@@ -389,6 +389,8 @@ class Importers(unittest.TestCase):
         self.assertEqual(b["queue_clean"]["stall_min_days"], 2)
         self.assertEqual(b["queue_clean"]["low_availability_hours"], 72)
         self.assertEqual(b["queue_clean"]["strikes"], {"slow": 5})
+        self.assertNotIn("slow_blocklist", b["queue_clean"])          # said, never staged: one turned off here stays off
+        self.assertEqual([m["value"] for m in out["mapped"] if m["to"] == "queue_clean.slow_blocklist"], [True])
         self.assertEqual(b["qbit_writes"], {"obsolete_tag": "Old"})
         self.assertEqual(b["queue_clean"]["ignore_clients"], ["emulerr"])
 
@@ -824,6 +826,9 @@ class Databases(unittest.TestCase):
             {"name": "stall: Private", "privacy": "private", "categories": ["stalled"], "strikes": 6},
             {"name": "stall: Public", "privacy": "public", "categories": ["stalled"], "strikes": 5},
             {"name": "slow: Slow", "privacy": "any", "categories": ["slow"], "strikes": 3}])
+        self.assertNotIn("slow_blocklist", qc)
+        self.assertEqual([m["value"] for m in out["mapped"] if m["to"] == "queue_clean.slow_blocklist"], [True])
+        self.assertFalse(any("search after a removal" in u["from"] for u in out["unmapped"]))     # its search is on
         self.assertEqual(T.strike_rules_checked(qc["strike_rules"])[0]["privacy"], "private")
         self.assertTrue(any("Force Import" in u["why"] for u in out["unmapped"]))
         self.assertTrue(any("private torrents" in w for w in out["warnings"]))
@@ -853,6 +858,18 @@ class Databases(unittest.TestCase):
         with open(p, "rb") as fh:
             data = fh.read()
         self.check_cleanuparr(T.import_run(model(), "cleanuparr", data, None, argparse.Namespace()).as_json())
+
+    def test_a_cleanuparr_that_never_searched_is_told_how_to_stop_it_here(self):
+        """1.1.9 (backlog 86)"""
+        p = os.path.join(self.tmp, "seek.db")
+        cleanuparr_db(p)
+        con = sqlite3.connect(p)
+        con.execute("update seeker_configs set search_enabled = 0")
+        con.commit()
+        con.close()
+        out = T.import_run(model(), "cleanuparr", None, p, argparse.Namespace()).as_json()
+        why, = [u["why"] for u in out["unmapped"] if "search after a removal" in u["from"]]
+        self.assertIn("Blocklisting slow torrents and searching again", why)
 
     def test_a_database_in_wal_mode(self):
         p = os.path.join(self.tmp, "wal.db")

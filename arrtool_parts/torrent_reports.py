@@ -15,9 +15,10 @@ def journal_at_utc(s):
     return d.astimezone(datetime.timezone.utc).replace(tzinfo=None)
 
 
-def queue_clean_removals(model):
+def queue_clean_removals(model, unclear=False):
     """every queue-clean removal in the journals: [{at, instance, title, release, category, detail, indexer, score,
-    tier, movieId, seriesId, added, protocol}]. at is the journal's local time; journal_at_utc reads it as UTC"""
+    tier, movieId, seriesId, added, protocol}]. at is the journal's local time; journal_at_utc reads it as UTC.
+    unclear: those that got no clear answer too (an "unknown" row, or an attempt with no outcome after it)"""
     d = state_path(model, "journals")
     out = []
     try:
@@ -26,11 +27,17 @@ def queue_clean_removals(model):
         return out
     for f in names:
         with open(os.path.join(d, f), errors="replace") as fh:
+            es = []
             for line in fh:
                 try:
-                    e = json.loads(line)
+                    es.append(json.loads(line))
                 except ValueError:
                     continue
+            if unclear:
+                es = [e if e.get("phase") not in ("attempt", "unknown") else dict(e, phase="ok") for i, e in enumerate(es)
+                      if isinstance(e, dict) and not (e.get("phase") == "attempt" and i + 1 < len(es) and isinstance(
+                          es[i + 1], dict) and es[i + 1].get("path") == e.get("path") and es[i + 1].get("phase") != "attempt")]
+            for e in es:
                 o = e.get("old") if isinstance(e.get("old"), dict) else None
                 # a removal is an "ok" line (older journals wrote one line, no phase); an attempt with no
                 # outcome, or an error, is not one
@@ -39,10 +46,11 @@ def queue_clean_removals(model):
                 out.append({"at": e.get("at"), "instance": e.get("instance"),
                             **{k: o.get(k) for k in ("title", "release", "category", "detail", "indexer", "score",
                                                      "tier", "movieId", "seriesId", "added", "protocol",
-                                                     "downloadId")},
+                                                     "downloadId", "loop_ids")},
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
                             "kept_why": o.get("keep_in_client"),
+                            "blocklisted": "blocklist=true" in str(e.get("path") or ""),
                             # Radarr/Sonarr search again only for a download the removal blocklisted
                             "searched": "blocklist=true" in str(e.get("path") or "")
                                         and "skipRedownload=false" in str(e.get("path") or "")})
@@ -60,14 +68,39 @@ def read_blocklist(cli, page_size=1000, max_pages=20):
     return out
 
 
+_RELEASE_EXT_RX = re.compile(r"\.(?:mkv|mp4|avi|ts|m2ts|torrent|nzb)\Z", re.I)
+
+
+def release_key(name):
+    """a release name to compare: the client's name for a torrent and the indexer's title differ in case, dots or an
+    extension"""
+    return re.sub(r"[^a-z0-9]+", "", _RELEASE_EXT_RX.sub("", str(name or "").strip()).lower())
+
+
+def blocklist_removal(b, rows, key):
+    """the queue-clean removal (of rows, one library's) that put blocklist entry b there, or None: the same name, else
+    the only one that asked for it, for that title, in the two minutes before the entry"""
+    want = release_key(b.get("sourceTitle"))
+    same = [r for r in rows if want and release_key(r.get("release")) == want]
+    if same:
+        return same[-1]
+    t = _utc(b.get("date"))
+    near = [r for r in rows if r.get("blocklisted") and t and b.get(key) and r.get(key) == b.get(key)
+            and journal_at_utc(r.get("at"))
+            and -5 <= (t - journal_at_utc(r.get("at"))).total_seconds() <= 120]
+    return near[0] if len(near) == 1 else None
+
+
 def cmd_blocklist_report(model, args):
     """the arrs' blocklists joined with queue-clean's own reasons: by reason, by indexer (flagging ones no longer
-    configured), and good-tier releases blocked only for stalling. Unblocking is the owner's call, in the arr."""
+    configured), and good-tier releases blocked only for being stalled or slow. Unblocking is the owner's call, in the arr."""
     banner(model, "blocklist-report")
     clients = connect(model, args.only)
     need_an_answer(model, clients)
     failed = []
-    mine = {(r["instance"], r.get("release")): r for r in queue_clean_removals(model)}
+    mine = collections.defaultdict(list)
+    for r in queue_clean_removals(model):
+        mine[r["instance"]].append(r)
     ranks = sorted(t["rank"] for t in (model.d.get("x265_tiers") or {}).values()) or [0]
     mid = ranks[len(ranks) // 2]                   # the upper half of the ladder counts as "good"
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
@@ -83,7 +116,7 @@ def cmd_blocklist_report(model, args):
         by_reason, by_ix, gone, stalled_good = collections.Counter(), collections.Counter(), collections.Counter(), []
         for b in bl:
             src = b.get("sourceTitle") or ""
-            j = mine.get((n, src))
+            j = blocklist_removal(b, mine[n], "movieId" if app == "radarr" else "seriesId")
             reason = f"queue-clean: {j['category']}" if j else (b.get("message") or "?")[:60]
             by_reason[reason] += 1
             ix = b.get("indexer") or "?"
@@ -92,8 +125,8 @@ def cmd_blocklist_report(model, args):
                 gone[ix] += 1
             g = _parse_ctx(src).get("group")
             tr = tier_rank_of_group(model, g) if g else None
-            if j and j.get("category") == "stalled" and tr and tr[1] >= mid:
-                stalled_good.append({"release": src, "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
+            if j and j.get("category") in ("stalled", "slow") and tr and tr[1] >= mid:
+                stalled_good.append({"release": src, "why": j["category"], "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
                                      "item": b.get("movieId") if app == "radarr" else b.get("seriesId"),
                                      "title": ((b.get("movie") or b.get("series") or {}).get("title")),
                                      "protocol": b.get("protocol"), "message": (b.get("message") or "")[:200]})
@@ -106,13 +139,13 @@ def cmd_blocklist_report(model, args):
         for ix, k in gone.items():
             print(f"  {k:5} from {ix}, which is no longer an indexer here")
         for x in stalled_good[:10]:
-            print(f"  STALLED, GOOD TIER ({x['tier']}): {x['release'][:90]}")
+            print(f"  {x['why'].upper()}, GOOD TIER ({x['tier']}): {x['release'][:90]}")
     down = libs_not_read(model, failed)
     kept = keep_last(model, last_report(model, "blocklist-report.json"), out["instances"], down)
     total += sum(v.get("count") or 0 for v in kept.values())
     write_json_atomic(state_path(model, "blocklist-report.json"), out)
     print(f"\nBLOCKLIST REPORT: {total} entries on {len(out['instances'])} libraries; "
-          f"{sum(len(v.get('stalled_good_tier') or []) for v in out['instances'].values())} good-tier stall(s)"
+          f"{sum(len(v.get('stalled_good_tier') or []) for v in out['instances'].values())} good-tier stalled or slow"
           + not_read_words(down, kept))
     return 0
 
@@ -631,6 +664,7 @@ def seed_value(snap, now_ts=None, limit=100):
             if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
                 rows.append(row)
     out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["low_marks"] = cut_marks("seed", rows, limit)
     out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
     return out
 
@@ -785,6 +819,20 @@ def space_saved(rows, days, at=None):
     return out
 
 
+SWAP_DAYS, SWAP_PAIRS_MIN = 30, 20       # x264 to x265 swaps: the days counted, and how many before sizes are shown
+
+
+def x265_swaps(rows, days, at=None):
+    """the x264 files an x265 file really replaced in the last days (SWAP_DAYS at most), whoever grabbed it, both sizes
+    known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. "unsized": the
+    replacements left out because a size isn't known. Kept beside the estimate to check it, never to price it"""
+    days = max(1, int(min(days, SWAP_DAYS)))
+    got = [r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and r.get("old_codec") == "x264"]
+    sw = _swaps([r for r in got if r.get("old_size") and r.get("size")])
+    every = _swaps([dict(r, old_size=r.get("old_size") or 0, size=r.get("size") or 0) for r in got])
+    return {"days": days, "files": len(sw), "unsized": max(0, len(every) - len(sw)), "old_bytes": sum(o for o, _n in sw), "new_bytes": sum(n for _o, n in sw)}
+
+
 # 1.1.8: what stands beside "space saved", on the pages (service.py uses these) and in upgrade-report's output
 SAME_DISK_BYTES = 10 * 10 ** 9      # free-space readings this close (or SAME_DISK_SHARE of them) are one disk
 SAME_DISK_SHARE = 0.002
@@ -845,7 +893,9 @@ RESIZE_STEPS = 2                    # ...with at most so many steps in the readi
 def size_steps(totals):
     """1.1.8 (RCB-1): where a disk was really added, removed or replaced -> ([index], drifts). totals: each night's total
     bytes, None when not known. A clear step only: one big change of a total that otherwise stands still. A total that
-    moves along with use, by however little (a ZFS dataset's is its own files plus the pool's free space), drifts: no step in it"""
+    moves along with use, by however little (a ZFS dataset's is its own files plus the pool's free space), drifts: no step in it.
+    1.1.9 (RCC-1): so does one that went down in two steps: on a quiet pool those are two big writes, and two disks removed
+    within the readings are rare. A false alert after two real removals is the price; it ends as free space holds"""
     known = [(i, t) for i, t in enumerate(totals) if isinstance(t, (int, float)) and t > 0]
     steps, still, small = [], 0, 0
     for (_i, a), (k, b) in zip(known, known[1:]):
@@ -855,8 +905,45 @@ def size_steps(totals):
             steps.append(k)
         else:
             small += 1
-    drifts = small > 0 or len(steps) > RESIZE_STEPS
+    val, before = dict(known), {k: a for (_i, a), (k, _b) in zip(known, known[1:])}
+    drifts = small > 0 or len(steps) > RESIZE_STEPS or sum(val[k] < before[k] for k in steps) > 1
     return ([] if drifts or still < RESIZE_STILL_NIGHTS else steps), drifts
+
+
+SAME_NIGHT = 6 * 3600               # two libraries' readings this close are one night's
+BORROW_NIGHTS = 3                   # as many nights must show the same free space before a total is borrowed...
+BORROW_SHARE = 0.01                 # ...to this share of it...
+BORROW_ALIKE = 5                    # ...and changes that differ by at most a fifth of their size
+
+
+def borrow_totals(by):
+    """1.1.9 (RCC-3): a library whose app never lists its disk gets the total of a library on the same disk, so a removed
+    disk is no trend for one of them and none for the other. by: {library: [(unix time, free bytes, total or None)]}, a
+    copy with the totals filled in back. The same disk: on every night both were read, the last one and BORROW_NIGHTS in all,
+    the free space was the same (same_disk_groups' tolerance, and BORROW_SHARE of it at most), and it moved alike from
+    night to night: two disks can have as much free, and even keep it, but don't change together. Any doubt: no total"""
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
+    out = dict(by)
+    lenders = {n: [p for p in pts if num(p[1])] for n, pts in by.items() if any(p[2] for p in pts)}
+    for n, pts in by.items():
+        mine = [p for p in pts if num(p[1])]
+        if n in lenders or len(mine) < BORROW_NIGHTS:
+            continue
+        for other in sorted(lenders):
+            pair = [(p, min(lenders[other], key=lambda q, t=p[0]: abs(q[0] - t))) for p in mine]
+            pair = [(p, q) for p, q in pair if abs(p[0] - q[0]) <= SAME_NIGHT]
+            if len(pair) < BORROW_NIGHTS or pair[-1][0] is not mine[-1] or any(
+                    abs(p[1] - q[1]) > min(BORROW_SHARE * min(p[1], q[1]),
+                                           max(SAME_DISK_BYTES, SAME_DISK_SHARE * max(p[1], q[1]))) for p, q in pair):
+                continue
+            moved = [(b[0][1] - a[0][1], b[1][1] - a[1][1]) for a, b in zip(pair, pair[1:])]
+            size = sum(abs(x) for x, _y in moved)
+            if any(p[1] != q[1] for p, q in pair) and not (size and size >= BORROW_ALIKE * sum(abs(x - y) for x, y in moved)):
+                continue
+            got = {p[0]: q[2] for p, q in pair}
+            out[n] = [(p[0], p[1], got.get(p[0])) for p in pts]
+            break
+    return out
 
 
 def disk_breaks(points):
@@ -1797,6 +1884,7 @@ def cmd_upgrade_report(model, args):
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     problems = 0
+    found = search_results_by_library(model)     # read once, for every library
     snap = False                          # the audit's file snapshot, read once when a library has flagged titles
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
@@ -1826,6 +1914,8 @@ def cmd_upgrade_report(model, args):
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
+                               "results": found.get(n) or {"days": RESULTS_SHOW_DAYS, "since": None, "kinds": {}},
+                               "x265_swaps": x265_swaps(rows, args.days),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
@@ -1856,6 +1946,13 @@ def cmd_upgrade_report(model, args):
                 print(f"    lane {ln}: {v['searches']} search(es), {v['earned']} import(s)"
                       + (f" from {v['worked']} of them ({v['rate'] * 100:.1f}%)" if v["rate"] is not None else "")
                       + (f": {v['suggest']}" if v["suggest"] else ""))
+        fc = found_counts(found.get(n))
+        if fc and sum(fc[w] for w in RESULT_WORDS):
+            print(f"  what the searches of the last {RESULTS_SHOW_DAYS} days brought: {fc['better']} better, {fc['other']} no "
+                  f"better, {fc['lost']} grabbed but never came in, {fc['nothing']} nothing grabbed; {fc['coming']} still "
+                  f"downloading, {fc['unknown']} not known"
+                  + (f"; {fc['better'] * 100 / fc['judged']:.0f}% of {fc['judged']} with a known result"
+                     if fc["judged"] >= FIND_RATE_MIN else f"; no rate under {FIND_RATE_MIN} known results"))
         for m, k in moves.most_common(8):
             print(f"  {k:4} x {m}")
         if bonus:
@@ -2686,7 +2783,11 @@ def cmd_group_audit(model, args):
                 it, f = by_file[r["file_id"]]
                 r["left"], r["left_why"] = size_row_left(model, app, it, by_prof.get(it.get("qualityProfileId")), f)
         # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
+        cut = collections.defaultdict(list)      # 1.1.9 (R2-5): by To fix row, when the list is cut
+        for r in rows if len(rows) > 500 else ():
+            cut[(r.get("stored") or "", r.get("found") or "", r.get("fix") or "")].append(HIDE_THING["group"](r))
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
+                               "marks": [[*k, hide_marks(v)] for k, v in cut.items()],
                                "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)

@@ -1,9 +1,61 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
 # ================================================================= search reports (read-only)
+SERIES_SKIP_SEASON = "*"         # sweep-meta.json's key for a whole series: "library:seriesId:*"
+SEARCH_LISTED_MAX = 2000         # rows the search report keeps in each list: To fix and Upgrade search count them
+
+
+def searched_titles(clients, keys):
+    """{search key: {"on": its title (and season) is still there and monitored, "profile": its quality profile's id}} for
+    the keys whose library answered. A key left out is not known: never taken for unmonitored or gone"""
+    libs, out = {}, {}
+    for k in keys:
+        n, i, s = (k.split(":") + ["", ""])[:3]
+        if n not in clients or not i.isdigit():
+            continue
+        cli, app = clients[n][:2]
+        if n not in libs:
+            try:
+                got = cli.get("/movie" if app == "radarr" else "/series")
+            except (Abort, Exception):
+                got = None
+            # an empty list from a library that was searched is an odd answer, not proof that every title is gone
+            libs[n] = {str(x.get("id")): x for x in got if isinstance(x, dict)} if isinstance(got, list) else {}
+        if not libs[n]:
+            continue
+        it = libs[n].get(i) or {}
+        on = it.get("monitored") is not False if it else False
+        if on and app == "sonarr" and s.isdigit() and isinstance(it.get("seasons"), list) and it["seasons"]:
+            on = any(isinstance(x, dict) and x.get("seasonNumber") == int(s) and x.get("monitored") is not False
+                     for x in it["seasons"])
+        out[k] = {"on": on, "profile": it.get("qualityProfileId")}
+    return out
+
+
+def streaks_under_profile(meta, titles, last):
+    """each searched title's empty searches under the profile it has now: a title that changed profile since the
+    last report counts from there. last: that report's "profiles", {key: {"id", "from": the count at the change}}.
+    -> ({key: count}, the "profiles" for this report). A title that can't be read keeps what was known"""
+    out, profs = {}, {}
+    for k, v in meta.items():
+        n = v.get("streak") if isinstance(v, dict) else None
+        if not _plain_int(n) or n < 1:
+            continue
+        was = last.get(k) if isinstance(last, dict) and isinstance(last.get(k), dict) else {}
+        base = was["from"] if _plain_int(was.get("from")) and was["from"] <= n else 0      # fewer now: it began again
+        pid = (titles.get(k) or {}).get("profile")
+        if pid is None:
+            pid = was.get("id")
+        elif was.get("id") is not None and pid != was["id"]:
+            base = n
+        profs[k] = {"id": pid, "from": base}
+        out[k] = n - base
+    return out, profs
+
+
 def cmd_search_report(model, args):
     """what the sweep planner knows, with no indexer call: lane sizes and today's use, snoozed titles, the give-up
-    list (searched again and again with nothing found), near misses, and Prowlarr's budget"""
+    list (searched again and again, nothing better came in), near misses, and Prowlarr's budget"""
     banner(model, "search-report")
     sw = dict(model.c.get("sweep") or {})
     meta = load_meta(model, lenient=True)
@@ -16,6 +68,23 @@ def cmd_search_report(model, args):
     lanes = sweep_lanes(sw)
     give_after = sw.get("snooze_after", 3) + 2
     snoozed, give = [], []
+    # 1.1.9 (P2-2): who is still monitored, there, and in the profile it was searched for. One list a library, and only
+    # for the libraries with an empty search on record
+    keys = [k for k, v in meta.items() if isinstance(v, dict) and _plain_int(v.get("streak")) and v["streak"] > 0]
+    clients, libs = {}, {k.split(":")[0] for k in keys}
+    known = {*model.c["instances"], *(sw.get("protected_libraries") or ())}
+    for n in sorted(libs & known):                            # one at a time: one that is down ends only its own read
+        try:
+            clients.update(connect(model, only=[n]))
+        except (Abort, Exception):
+            pass                                              # not known: its titles stay listed
+    titles = searched_titles(clients, keys)
+    # a library no longer in the config is never searched again: its titles are left out
+    titles.update({k: {"on": False, "profile": None} for k in keys if k.split(":")[0] not in known})
+    last = read_json_quiet(state_path(model, "search-report.json"))
+    streaks, profiles = streaks_under_profile(meta, titles, last.get("profiles") if isinstance(last, dict) else None)
+    yours = {k.removesuffix(SWEEP_MISSING_KEY) for k, v in meta.items()          # skipped by the owner: decided
+             if isinstance(v, dict) and v.get("manual") and (v.get("next") or 0) > t}
     for k, v in meta.items():
         if not isinstance(v, dict):
             continue
@@ -27,8 +96,9 @@ def cmd_search_report(model, args):
             row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
         if (v.get("next") or 0) > t:
             snoozed.append(row)
-        if row["streak"] >= give_after:
-            give.append(row)
+        if streaks.get(k, 0) >= give_after and (titles.get(k) or {}).get("on") is not False and row["key"] not in yours \
+                and ":".join(k.split(":")[:2] + [SERIES_SKIP_SEASON]) not in yours:
+            give.append(dict(row, streak=streaks[k]))
     for rows in (snoozed, give):                          # a season once: the owner's skip, else the longer rest
         best = {}
         for row in sorted(rows, key=lambda r: (r["manual"], r["next"] or 0, r["streak"])):
@@ -54,15 +124,16 @@ def cmd_search_report(model, args):
             reasons[r] += c
     out = {"at": now().isoformat(timespec="seconds"),
            "lanes": {L: {"per_day": lanes.get(L), "today": lane_count_today(meta, L)} for L in LANE_ORDER},
-           "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:300],
-           "give_up": sorted(give, key=lambda r: -r["streak"])[:200],
+           "snoozed": sorted(snoozed, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
+           "give_up": sorted(give, key=lambda r: -r["streak"])[:SEARCH_LISTED_MAX],
+           "give_up_count": len(give), "snoozed_count": len(snoozed), "profiles": profiles,
            "near_miss_reasons": reasons.most_common(15), "budget": budget,
            "caps": sweep_caps(model, _read_sweep_state(model), meta, t)}
     out["fix_lanes"] = fix_lane_report(model, sw, meta, t)
     write_json_atomic(state_path(model, "search-report.json"), out)
     print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
                                      for L, v in out["lanes"].items()))
-    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times with nothing found)")
+    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times, nothing better came in)")
     for r in out["give_up"][:20]:
         print(f"  GIVE UP? {r['key']} [{r['lane']}] {r['streak']} empty searches"
               + (f"; rejected for: {r['near'][0][0][:70]}" if r["near"] else ""))
@@ -522,7 +593,7 @@ def cmd_why_not(model, args):
                 print(f"            skipped now: {x['skip']}")
             if x.get("last_search"):
                 print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
-                      + (f"; {x['streak']} empty search(es) in a row" if x["streak"] else ""))
+                      + (f"; {x['streak']} empty search(es)" if x["streak"] else ""))
             for h in x["history"]:
                 print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
             nm = x.get("near_miss")
@@ -2175,6 +2246,323 @@ def cmd_overlay_pin(model, args):
     return 0
 
 
+DIFF_CAP = 200
+PROFILE_FIELDS = ("cutoff", "upgradeAllowed", "minFormatScore", "cutoffFormatScore", "minUpgradeFormatScore",
+                  "language")
+
+
+
+def _named(rows):
+    return {str(r.get("name")): r for r in rows or [] if isinstance(r, dict) and r.get("name") is not None}
+
+
+def _dict_diff(a, b, skip=("id",)):
+    a, b = (a if isinstance(a, dict) else {}), (b if isinstance(b, dict) else {})
+    return [{"key": k, "old": a.get(k), "new": b.get(k)} for k in sorted(set(a) | set(b))
+            if k not in skip and json.dumps(a.get(k), sort_keys=True) != json.dumps(b.get(k), sort_keys=True)]
+
+
+def _rows_diff(a, b, key):
+    """the delay or release profiles (key) that differ between snapshots a and b, matched by id: [{"name", "how"
+    (added | removed | changed), "fields"}], [] when either copy doesn't hold them. Tags are shown by label"""
+    if not isinstance(a.get(key), list) or not isinstance(b.get(key), list):
+        return []
+
+    def rows(s):
+        labels = {t.get("id"): str(t.get("label") or t.get("id")) for t in s.get("tag") or [] if isinstance(t, dict)}
+        return {x.get("id"): dict(x, **({"tags": sorted(labels.get(t, str(t)) for t in x["tags"])}
+                                        if isinstance(x.get("tags"), list) else {}))
+                for x in s[key] if isinstance(x, dict)}
+    ra, rb, out = rows(a), rows(b), []
+    for i in sorted(set(ra) | set(rb), key=str):
+        x, y = ra.get(i), rb.get(i)
+        r = y or x
+        name = str(r.get("name") or (f"#{i}" if key == "releaseprofile" else "the default" if not r.get("tags") else
+                                     "for " + ", ".join(r["tags"])))
+        fields = _dict_diff(x, y) if x and y else []
+        if fields or not (x and y):
+            out.append({"name": name, "how": "changed" if x and y else "added" if y else "removed", "fields": fields})
+    return out
+
+
+def case_renames(old_names, new_names):
+    """names that differ only in capital letters, paired: [(old, new)] where old is only in old_names, new only in
+    new_names and the two are equal ignoring case (each paired once)"""
+    only_old = sorted(set(old_names) - set(new_names))
+    only_new = {}
+    for n in sorted(set(new_names) - set(old_names)):
+        only_new.setdefault(n.lower(), []).append(n)
+    out = []
+    for o in only_old:
+        cand = only_new.get(o.lower())
+        if cand:
+            out.append((o, cand.pop(0)))
+    return out
+
+
+def backup_diff(a, b):
+    """what changed from snapshot a to snapshot b (one instance's arrtool backup each): custom formats, quality
+    profiles (settings and format scores), size limits, naming, media management, delay and release profiles
+    (when both copies hold them) and title -> profile assignments.
+    A custom format renamed only in its capital letters is one "renamed" change, not a removed and an added one (in a
+    profile's scores too: its score is compared across the rename). Pure; lists are capped at DIFF_CAP (each capped
+    list's full length is kept in *_total)."""
+    out = {}
+    ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
+    ren = case_renames(ca, cb)
+    ren_old, ren_new = {o for o, _ in ren}, {n for _, n in ren}
+    added = sorted(set(cb) - set(ca) - ren_new)
+    removed = sorted(set(ca) - set(cb) - ren_old)
+    changed = sorted(n for n in set(ca) & set(cb) if norm(ca[n]) != norm(cb[n]))
+    out["formats"] = {"added": added[:DIFF_CAP], "removed": removed[:DIFF_CAP], "changed": changed[:DIFF_CAP],
+                      "renamed": [list(x) for x in ren[:DIFF_CAP]]}
+    out["formats_total"] = len(added) + len(removed) + len(changed) + len(ren)
+    pa, pb = _named(a.get("qualityprofile")), _named(b.get("qualityprofile"))
+    profs = []
+    for n in sorted(set(pa) & set(pb)):
+        x, y = pa[n], pb[n]
+        fields = [d for d in _dict_diff({k: x.get(k) for k in PROFILE_FIELDS}, {k: y.get(k) for k in PROFILE_FIELDS})]
+        sx = {str(f.get("name")): f.get("score") for f in x.get("formatItems") or [] if isinstance(f, dict)}
+        sy = {str(f.get("name")): f.get("score") for f in y.get("formatItems") or [] if isinstance(f, dict)}
+        pairs = dict(case_renames(sx, sy))                # old name -> new name, capital letters only
+        paired_new = set(pairs.values())
+        scores = []
+        for k in sorted(set(sx) | set(sy)):
+            if k in paired_new:
+                continue
+            if k in pairs:
+                if (sx.get(k) or 0) != (sy.get(pairs[k]) or 0):
+                    scores.append({"format": pairs[k], "renamed_from": k, "old": sx.get(k), "new": sy.get(pairs[k])})
+            elif (sx.get(k) or 0) != (sy.get(k) or 0):
+                scores.append({"format": k, "old": sx.get(k), "new": sy.get(k)})
+        quals = json.dumps(x.get("items"), sort_keys=True) != json.dumps(y.get("items"), sort_keys=True)
+        if fields or scores or quals:
+            profs.append({"name": n, "fields": fields, "scores": scores[:DIFF_CAP], "scores_total": len(scores),
+                          "qualities_changed": quals})
+    out["profiles"] = {"added": sorted(set(pb) - set(pa)), "removed": sorted(set(pa) - set(pb)), "changed": profs}
+
+    def qd(rows):
+        return {str((r.get("quality") or {}).get("name") or r.get("title")): r for r in rows or [] if isinstance(r, dict)}
+    qa, qb = qd(a.get("qualitydefinition")), qd(b.get("qualitydefinition"))
+    out["sizes"] = [{"quality": k, "old": {f: (qa.get(k) or {}).get(f) for f in ("minSize", "preferredSize", "maxSize")},
+                     "new": {f: (qb.get(k) or {}).get(f) for f in ("minSize", "preferredSize", "maxSize")}}
+                    for k in sorted(set(qa) | set(qb))
+                    if any((qa.get(k) or {}).get(f) != (qb.get(k) or {}).get(f)
+                           for f in ("minSize", "preferredSize", "maxSize"))][:DIFF_CAP]
+    out["naming"] = _dict_diff(a.get("config/naming"), b.get("config/naming"))[:DIFF_CAP]
+    out["mediamanagement"] = _dict_diff(a.get("config/mediamanagement"), b.get("config/mediamanagement"))[:DIFF_CAP]
+    out["delay"], out["release"] = (_rows_diff(a, b, k)[:DIFF_CAP] for k in ("delayprofile", "releaseprofile"))
+    ma = a.get("profile_map") if isinstance(a.get("profile_map"), dict) else {}
+    mb = b.get("profile_map") if isinstance(b.get("profile_map"), dict) else {}
+    out["titles"] = {"moved": sum(1 for k in set(ma) & set(mb) if ma[k] != mb[k]), "added": len(set(mb) - set(ma)),
+                     "removed": len(set(ma) - set(mb))}
+    out["changes"] = (out["formats_total"] + len(out["profiles"]["added"]) +
+                      len(out["profiles"]["removed"]) + len(profs) + len(out["sizes"]) + len(out["naming"]) +
+                      len(out["mediamanagement"]) + len(out["delay"]) + len(out["release"]) + out["titles"]["moved"])
+    return out
+
+
+COMPARE_FIELD_WORDS = {"cutoff": "Upgrade until quality", "upgradeAllowed": "Upgrades allowed",
+                       "minFormatScore": "Minimum custom format score", "cutoffFormatScore": "Upgrade until score",
+                       "minUpgradeFormatScore": "Minimum score increment", "language": "Language"}
+
+
+def camel_words(k):
+    """an arr setting's key in words: "copyUsingHardlinks" -> "Copy using hardlinks" (the key stays on hover)"""
+    w = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(k)).replace("_", " ").strip().lower()
+    return w[:1].upper() + w[1:]
+
+
+# ---- what a restore puts back: the backup laid beside the library, by the same comparison as Compare
+RESTORE_LIST_HEAD = "goes back to the backup's (now -> backup):"       # the dry run's list (service.py reads it back)
+RESTORE_SAME = "formats, profiles, sizes, naming and settings are as in the backup already"
+RESTORE_LEFT_HEAD = "not as in the backup (now -> backup):"
+
+
+def _shared(a, b):
+    """two values cut to what both can say: an object to the keys both have (an app of another version adds or drops
+    some, and a restore can't set those), a list of plain values in one order, 2.0 as 2"""
+    if isinstance(a, dict) and isinstance(b, dict):
+        both = {k: _shared(a[k], b[k]) for k in a if k in b}
+        return {k: v[0] for k, v in both.items()}, {k: v[1] for k, v in both.items()}
+    if isinstance(a, list) and isinstance(b, list):
+        if not any(isinstance(x, (dict, list)) for x in a + b):
+            return sorted(a, key=str), sorted(b, key=str)
+        if len(a) == len(b):
+            both = [_shared(x, y) for x, y in zip(a, b)]
+            return [x for x, _ in both], [y for _, y in both]
+        return a, b
+    return tuple(int(x) if isinstance(x, float) and x.is_integer() else x for x in (a, b))
+
+
+def _restore_cf(c):
+    """a format with an unset "except language" read as off: an app that knows the setting answers off for a backup
+    from before it"""
+    specs = []
+    for s in c.get("specifications") or []:
+        f = s.get("fields")
+        if s.get("implementation") == "LanguageSpecification" and isinstance(f, list):
+            f = [x for x in f if x.get("name") != "exceptLanguage" or x.get("value") is not None]
+            if not any(x.get("name") == "exceptLanguage" for x in f):
+                f = f + [{"name": "exceptLanguage", "value": False}]
+            s = dict(s, fields=f)
+        specs.append(s)
+    return dict(c, specifications=specs)
+
+
+def restore_read(cli, app, s):
+    """the library as it is now, in a backup's shape, for restore_compare. Reads only; an answer of the wrong shape
+    is an error, never "no difference" """
+    shapes = dict(RESTORE_SNAP_SHAPES)
+    for k in ("delayprofile", "tag") + (("releaseprofile",) if app == "sonarr" else ()):
+        if s.get(k) is not None:
+            shapes[k] = list
+    live = {k: cli.get("/" + k) for k in shapes}
+    bad = sorted(k for k, t in shapes.items() if not isinstance(live[k], t))
+    if bad:
+        raise RuntimeError(f"the reply for {', '.join(bad)} is not the JSON it should be")
+    return live
+
+
+def restore_compare(s, live, app, ver, sizes=True, done=False):
+    """(backup_diff from the library now to what a restore of s leaves, notes on what a restore leaves alone). Left out,
+    because a restore doesn't touch or can't set them: profiles made since the backup, settings the app's other version
+    lacks, quality sizes where Sonarr 4 and 5 keep them apart (or sizes False: the app's gate refuses them), and a
+    release profile Sonarr 5 can't save. done: after the writes, when a delay or release profile deleted since the
+    backup is back under a new id. Pure"""
+    to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
+    notes, a, b = [], {}, {}
+    b["customformat"] = [_restore_cf(c) for c in s["customformat"]]
+    a["customformat"] = [_restore_cf(c) for c in live["customformat"]]
+    names = {str(c.get("name")).lower() for c in b["customformat"]}
+    want, have = _named(s["qualityprofile"]), _named(live["qualityprofile"])
+    a["qualityprofile"], b["qualityprofile"] = [], []
+    for n, p in want.items():
+        if to5 and not from5:
+            p = copy.deepcopy(p)
+            backup_sizes_into_profile(p, s.get("qualitydefinition"))
+        if n not in have:
+            b["qualityprofile"].append(p)
+            continue
+        x, y = _shared({k: v for k, v in have[n].items() if k != "formatItems"},
+                       {k: v for k, v in p.items() if k != "formatItems"})
+        # a format the restore deletes takes its score with it: said once, as the deleted format
+        a["qualityprofile"].append(dict(x, formatItems=[f for f in have[n].get("formatItems") or []
+                                                        if str(f.get("name")).lower() in names]))
+        b["qualityprofile"].append(dict(y, formatItems=p.get("formatItems")))
+    since = sorted(set(have) - set(want))
+    if since:
+        notes.append("left in place, made since the backup: quality profile " + ", ".join(f"'{n}'" for n in since))
+    if sizes and not to5 and not from5:
+        qname = lambda r: str((r.get("quality") or {}).get("name") or r.get("title"))  # noqa: E731
+        both = {qname(r) for r in live["qualitydefinition"]} & {qname(r) for r in s["qualitydefinition"]}
+        for side, rows in ((a, live), (b, s)):
+            side["qualitydefinition"] = [r for r in rows["qualitydefinition"] if qname(r) in both]
+    for k in ("config/naming", "config/mediamanagement"):
+        a[k], b[k] = _shared(live[k], s[k])
+    a["tag"], b["tag"] = live.get("tag"), s.get("tag")
+    for k, word in (("delayprofile", "delay profile"), ("releaseprofile", "release profile")):
+        if s.get(k) is None or live.get(k) is None:
+            continue
+        now_, was = {x.get("id"): x for x in live[k]}, {x.get("id"): x for x in s[k]}
+        if k == "releaseprofile" and to5:
+            for i, x in list(was.items()):
+                if not x.get("indexerId") and (i not in now_ or stable_hash(now_[i]) != stable_hash(x)):
+                    notes.append(f"not restored: release profile '{x.get('name') or i}' ({ANY_INDEXER_V5}). Set it back "
+                                 "by hand in Sonarr")
+                    now_.pop(i, None)
+                    was.pop(i)
+        same = lambda x: stable_hash({f: v for f, v in x.items() if f not in ("id", "order")})  # noqa: E731
+        for i, x in was.items():
+            if done and i not in now_:
+                j = next((j for j, y in now_.items() if j not in was and same(_shared(y, x)[0]) == same(
+                    _shared(y, x)[1])), None)
+                if j is not None:
+                    now_[i] = dict(now_.pop(j), id=i, order=x.get("order"))
+        extra = [i for i in now_ if i not in was]
+        if extra:
+            notes.append(f"left in place, made since the backup: {plural_n(len(extra), word)}")
+        pairs = {i: _shared(now_[i], was[i]) for i in was if i in now_}
+        a[k] = [x for x, _ in pairs.values()]
+        b[k] = [pairs[i][1] if i in pairs else x for i, x in was.items()]
+    return backup_diff(a, b), a, b, notes
+
+
+def _restore_val(x):
+    if isinstance(x, dict) and x.get("name") is not None:
+        x = x["name"]
+    return ("not set" if x is None else "on" if x is True else "off" if x is False else "(empty)" if x in ("", []) else
+            ", ".join(map(str, x)) if isinstance(x, list) and not any(isinstance(y, (dict, list)) for y in x) else
+            cf_cut(x if isinstance(x, str) else json.dumps(x), 600))
+
+
+def restore_lines(d, a, b):
+    """restore_compare's differences, a line each: what it is, then "now -> backup" """
+    L, f = [], d["formats"]
+    ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
+    L += [f"custom format '{n}': made again" for n in f["added"]]
+    L += [f"custom format '{n}': deleted (it isn't in the backup)" for n in f["removed"]]
+    L += [f"custom format '{n}': {'; '.join(cf_change_lines(ca[n], cb[n]))}" for n in f["changed"]]
+    L += [f"custom format '{o}': renamed to '{n}'" for o, n in f["renamed"]]
+    left = d["formats_total"] - len(L)
+    if left > 0:
+        L.append(f"and {plural_n(left, 'more custom format')}")
+    pa, pb = _named(a.get("qualityprofile")), _named(b.get("qualityprofile"))
+    size = lambda v: "min {}, preferred {}, max {}".format(*(  # noqa: E731
+        _restore_val((v or {}).get(k)) for k in ("minSize", "preferredSize", "maxSize")))
+    L += [f"quality profile '{n}': made again" for n in d["profiles"]["added"]]
+    for p in d["profiles"]["changed"]:
+        n = p["name"]
+        for x in p["fields"]:
+            old, new = (cutoff_name(pa[n]), cutoff_name(pb[n])) if x["key"] == "cutoff" else (x["old"], x["new"])
+            L.append(f"quality profile '{n}': {COMPARE_FIELD_WORDS.get(x['key'], x['key'])}: "
+                     f"{_restore_val(old)} -> {_restore_val(new)}")
+        if p["qualities_changed"]:
+            la, lb = quality_layout(pa[n].get("items")), quality_layout(pb[n].get("items"))
+            sa, sb = ({_qname(i): size(i) for i in leaf_items(x)} for x in (pa[n], pb[n]))
+            moved = [q for q in sb if q in sa and sa[q] != sb[q]]
+            if la != lb:
+                wa, wb = allowed_layout(pa[n].get("items")), allowed_layout(pb[n].get("items"))
+                L.append(f"quality profile '{n}': allowed qualities: {wa} -> {wb}" if wa != wb else
+                         f"quality profile '{n}': the order or grouping of qualities it doesn't allow")
+            L += [f"quality profile '{n}': size of {q}: {sa[q]} -> {sb[q]} MB/min" for q in moved]
+            if la == lb and not moved:
+                L.append(f"quality profile '{n}': details of its quality list")
+        for x in p["scores"]:
+            L.append(f"quality profile '{n}': score of '{x['format']}': {x['old'] or 0} -> {x['new'] or 0}")
+        if p["scores_total"] > len(p["scores"]):
+            L.append(f"quality profile '{n}': and {plural_n(p['scores_total'] - len(p['scores']), 'more score')}")
+    L += [f"size limit {x['quality']}: {size(x['old'])} -> {size(x['new'])} MB/min" for x in d["sizes"]]
+    for k, word in (("naming", "naming"), ("mediamanagement", "media management")):
+        L += [f"{word}: {camel_words(x['key'])}: {_restore_val(x['old'])} -> {_restore_val(x['new'])}" for x in d[k]]
+    for k, word in (("delay", "delay profile"), ("release", "release profile")):
+        for r in d[k]:
+            L += [f"{word} '{r['name']}': made again"] if r["how"] == "added" else [
+                f"{word} '{r['name']}': {camel_words(x['key'])}: {_restore_val(x['old'])} -> {_restore_val(x['new'])}"
+                for x in r["fields"]]
+    return L
+
+
+def restore_sizes_ok(cli):
+    """whether a restore may write the global quality sizes here (Sonarr 5's gate refuses them)"""
+    return "/qualitydefinition/update" not in (getattr(cli, "blocked_paths", None) or {})
+
+
+def restore_left(cli, app, s, ver, titles=True):
+    """after a restore's last write: the library read again and laid beside the backup -> a line for each thing that is
+    still different, [] when none is. Read again a few seconds apart while something is (an app may still answer the
+    quality sizes it had), never written again. titles False: not the titles' profiles (the caller lists those already)"""
+    was = {p.get("id") for p in s["qualityprofile"]}
+    known = dict(s, profile_map={i: p for i, p in (s.get("profile_map") or {}).items() if p in was})
+
+    def look():
+        d, a, b, _ = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli), done=True)
+        k = restore_title_moves(cli, app, known) if titles else 0
+        return restore_lines(d, a, b) + (
+            [f"{plural_n(k, 'title')} not in the profile {'it' if k == 1 else 'they'} had then"] if k else [])
+    return read_until(look, lambda left: not left)[0]
+
+
 def cmd_restore(model, args):
     banner(model, "restore")
     if args.apply:
@@ -2241,25 +2629,46 @@ def cmd_restore(model, args):
         if why:
             print(f"  WARNING: {why}")
         if not args.apply:
+            d, was, will, notes = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli))
+            rows = restore_lines(d, was, will)
+            print(f"  {RESTORE_LIST_HEAD}" if rows else f"  {RESTORE_SAME}")
+            for x in rows:
+                print(f"    - {x}")
+            for x in notes:
+                print(f"  {x}")
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
         except Exception as e:
+            after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
-                  f"before this run")
+                  f"before this run" + (f"; not touched: {', '.join(after)}" if after else ""))
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
             raise
-        left += len(stuck) + len(unsure)
+        # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
+        try:
+            off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure)), ""
+        except Exception as e:             # noqa: BLE001  any of them: written, and not known to be right
+            off, unread = [], redact(str(e))[:160] or type(e).__name__
+        left += len(stuck) + len(unsure) + len(off) + bool(unread)
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
         if unsure:
             print("  may or may not be back in the profile they had then (no clear answer): " + ", ".join(unsure))
         why = [f"except the profile of {len(stuck)} title(s)"] if stuck else []
         why += [f"the profile of {len(unsure)} title(s) is not certain"] if unsure else []
-        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else ""))
+        if off:
+            print(f"  {RESTORE_LEFT_HEAD}")
+            for x in off:
+                print(f"    - {x}")
+            why.append(f"but {plural_n(len(off), 'thing')} {'is' if len(off) == 1 else 'are'} not as in the backup")
+        if unread:
+            print(f"  could not read {n} back: {unread}")
+            why.append("but it couldn't be read back to check")
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
     if left:
         return 1
     if not args.apply:

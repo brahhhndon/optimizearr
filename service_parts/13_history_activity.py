@@ -250,25 +250,27 @@ def early_forecast(points):
     return min(got, key=lambda g: float("inf") if g["days"] is None else g["days"]) if got else None
 
 
-def disk_low_line(total=None, seen=None):
+def disk_low_line(total=None, seen=None, lent=False):
     """under how much free space a disk is nearly full: DISK_LOW_BYTES, or DISK_LOW_SHARE of its size when that is less.
     Without its total the size isn't guessed (RCB-3: 45 GB is a lot of a small disk): DISK_LOW_NO_TOTAL, or the same
-    share of the most free space seen on it, when that is more: the disk is at least that big"""
+    share of the most free space seen on it, when that is more: the disk is at least that big. lent: the total is another
+    library's (borrow_totals): it can raise the line, never lower it"""
     ok = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0               # noqa: E731
     if ok(total):
-        return min(DISK_LOW_BYTES, DISK_LOW_SHARE * total)
+        line = min(DISK_LOW_BYTES, DISK_LOW_SHARE * total)
+        return max(line, disk_low_line(None, seen)) if lent else line
     return max(DISK_LOW_NO_TOTAL, min(DISK_LOW_BYTES, DISK_LOW_SHARE * seen) if ok(seen) else 0)
 
 
-def disk_low(free, total=None, seen=None):
+def disk_low(free, total=None, seen=None, lent=False):
     """is a disk nearly full by its free space alone? seen: the most free space its readings show"""
-    return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen)
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen, lent)
 
 
-def disk_room(free, total=None, seen=None):
+def disk_room(free, total=None, seen=None, lent=False):
     """does this one reading show enough room to end a "nearly full"? Half as much again as its line, so it doesn't go
     back and forth"""
-    return isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 1.5 * disk_low_line(total, seen)
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 1.5 * disk_low_line(total, seen, lent)
 
 
 def forecast_shown(v):
@@ -337,17 +339,16 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
         if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
             continue
         by.setdefault(r["instance"], []).append(r)
-    libs = {}
+    libs, points = {}, {}
+    # one window for every page, alert and number (Trends itself shows up to 90 days)
+    since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
     for n, rows in by.items():
-        last = rows[-1]
-        pts = []
-        for r in rows:
-            t = parse_iso(r.get("at"))
-            if t:
-                pts.append((t.timestamp(), r.get("free_bytes"), r.get("total_bytes")))
-        # one window for every page, alert and number (Trends itself shows up to 90 days)
-        since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
-        pts = [p for p in pts if p[0] >= since]
+        ats = [(parse_iso(r.get("at")), r) for r in rows]
+        points[n] = [(t.timestamp(), r.get("free_bytes"), r.get("total_bytes")) for t, r in ats if t and
+                     t.timestamp() >= since]
+    own, points = points, arrtool.borrow_totals(points)
+    for n, rows in by.items():
+        last, pts, lent = rows[-1], points[n], points[n] is not own[n]
         fc, ea = disk_forecast(pts), early_forecast(pts)
         judged, fc = bool(fc or ea), fc or {}
         size = next((p[2] for p in reversed(pts) if isinstance(p[2], (int, float)) and p[2] > 0), None)    # the last known
@@ -372,7 +373,8 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"), "kind": fc.get("kind"),
                    "early": ea, "judged": judged,
-                   "low": disk_low(last.get("free_bytes"), size, seen), "total_now": size, "free_seen": seen,
+                   "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
+                   "lent": lent,
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
@@ -568,7 +570,7 @@ def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
     v = forecast_shown(v)
     if v.get("days_left") is not None:
-        return disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
+        return ("nearly full now, " if disk_low_shown(v) else "") + disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
     if v.get("low"):
         return "nearly full now"
     if "free" in v and not isinstance(v.get("free"), (int, float)):
@@ -750,9 +752,23 @@ def journal_row_title(r):
     """a journal row's title: the one a writer named (title=), else the record's own name the summary journal keeps
     (a profile's, a format's); '' when it names none"""
     t = r.get("title") if isinstance(r.get("title"), str) else ""
+    if not t and str(r.get("path") or "").split("?")[0].endswith("/command"):
+        return ""                              # its name is the command's ("SeasonSearch"), never a title
     if not t and isinstance(r.get("body"), dict) and isinstance(r["body"].get("name"), str):
         t = r["body"]["name"]
     return arrtool.redact(t.strip())[:200]
+
+
+JOURNAL_TARGET_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}):(\d{1,9}):(\d{0,4})(?::missing)?\Z")
+
+
+def journal_target(r):
+    """a journal row's (arr id, season or None) from the "library:id:season" the upgrade search notes with each send, when
+    the library is the row's own; else (None, None)"""
+    m = JOURNAL_TARGET_RX.match(str(r.get("target") or ""))
+    if not m or m.group(1) != r.get("instance") or not int(m.group(2)):
+        return None, None
+    return int(m.group(2)), int(m.group(3)) if m.group(3) else None
 
 
 def _journal_value_words(v):
@@ -812,7 +828,11 @@ def queue_removal_row(name, r):
             "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
-                                        str(r.get("path") or "") else ""))[:400],
+                                        str(r.get("path") or "") else "")
+                                     # Radarr/Sonarr search again only for a release they blocklist
+                                     + ("; blocklisted" + (" and searched again" if "&skipRedownload=false" in str(r["path"])
+                                                           else "") if "&blocklist=true" in str(r.get("path") or "") else "")
+                                     )[:400],
             "alarm": cat in ("malware", "fake")}
 
 
@@ -826,7 +846,7 @@ def journal_titles(rows, index):
              for t in index() if (t.get("lib"), t.get("item")) in need}
     for r in rows:
         if not r.get("title") and (r.get("instance"), r.get("item")) in names:
-            r["title"] = names[(r["instance"], r["item"])][:200]
+            r["title"] = names[(r["instance"], r["item"])][:200] + season_suffix(r.get("season"))
     return rows
 
 
@@ -864,6 +884,8 @@ def journal_rows(state_dir, limit=200):
                          not isinstance(r.get("item"), bool) else None,
                          # 1.0.8 (C1): the title a writer named, else the record's own name; what the write changed
                          "title": journal_row_title(r), "change": journal_change_words(r.get("body"), r.get("old"))})
+            if rows[-1]["item"] is None:
+                rows[-1]["item"], rows[-1]["season"] = journal_target(r)       # 1.1.9 (G6-3)
             rows[-1].update(queue_removal_row(f, r))
         # an "attempt" row with no ok/error/unknown row after it: the process died mid-write
         done = kinds.get("ok", 0) + kinds.get("error", 0) + kinds.get("unknown", 0)
@@ -1052,7 +1074,9 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         v = forecast_shown(v)
         if v["days_left"] is None:
             return "<div class=warn>nearly full</div>" if v.get("low") else ""
-        return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{disk_time(v['days_left'])} left "
+        low = disk_low_shown(v)
+        return (f"<div class={'warn' if low or v['days_left'] < 180 else 'mut'}>{'nearly full, ' if low else ''}"
+                f"{disk_time(v['days_left'])} left "
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
 
     def free_html(v):
@@ -2186,9 +2210,29 @@ def restore_understood(text):
     return RESTORE_UNDERSTOOD + (f", and {restore_titles_words(n)}" if n else "")
 
 
+def restore_values(text):
+    """each value a Restore…'s dry run says goes back, now -> backup (arrtool's RESTORE_LIST_HEAD list): [] when all are
+    as in the backup already, None when it doesn't say (cut short, or another version's words)"""
+    lines = str(text or "").splitlines()
+    if RESTORE_CUT in lines:
+        return None
+    if any(x.strip() == arrtool.RESTORE_SAME for x in lines):
+        return []
+    i = next((k for k, x in enumerate(lines) if x.strip() == arrtool.RESTORE_LIST_HEAD), None)
+    if i is None:
+        return None
+    out = []
+    for x in lines[i + 1:]:
+        if not x.startswith("    - "):
+            break
+        out.append(x[6:])
+    return out
+
+
 def restore_dry_run_html(text, inst):
-    """a Restore…'s dry run in words: how many custom formats change, how many titles go back to their old profile,
-    each WARNING line, and the dry run's own output, open (it is what the tick refers to; nothing is dropped)"""
+    """a Restore…'s dry run in words: how many custom formats change, each value that goes back (now -> backup), how
+    many titles go back to their old profile, each WARNING line, and the dry run's own output, open (it is what the tick
+    refers to; nothing is dropped)"""
     heads = RESTORE_HEAD_RX.findall(str(text or ""))
     n = next((int(c) for i, c in heads if i == inst), None)
     if n is None and heads:
@@ -2198,15 +2242,26 @@ def restore_dry_run_html(text, inst):
             "limits, naming and media-management settings back to the backup's." if n is not None else
             f"Restoring would put {_e(inst)}'s custom formats, quality profiles, size limits, naming and "
             "media-management settings back to the backup's.")
+    vals = restore_values(text)
+    if vals is not None:
+        said = (f"Restoring would put {plural(len(vals), 'value')} in {_e(inst)} back to the backup's:" if vals else
+                f"{_e(inst)}'s custom formats, quality profiles, size limits, naming and media-management settings are "
+                "as in the backup already.")
+    listed = ("<ul class=rvals>" + "".join(f"<li>{_e(x.replace(' -> ', ' → '))}</li>" for x in vals) + "</ul>"
+              if vals else "")
+    kept = "".join(f"<li>{_e(x.strip()[:600])}</li>" for x in str(text or "").splitlines()
+                   if x.startswith(("  left in place, made since the backup:", "  not restored: ")))
     titles = (f"<p><b>Titles:</b> {_e(restore_titles_words(t))} (each one is moved back to the quality profile the "
               "backup has it in).</p>" if t else
               "<p><b>Titles:</b> none change profile.</p>" if t == 0 else
               "<p><b>Titles:</b> each title also goes back to the quality profile the backup has it in.</p>")
     warns = "".join(f"<li>{_e(w.strip())}</li>" for w in RESTORE_WARN_RX.findall(str(text or ""))[:10])
-    return (f"<p>{said} Nothing has been restored yet.</p>" + titles
+    return ((f"<p>{said}</p>{listed}<p>Nothing has been restored yet.</p>" if listed else
+             f"<p>{said} Nothing has been restored yet.</p>") + titles
+            + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
             + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
-            f"<pre>{_e(text)}</pre></details>")
+            + f"<pre>{_e(text)}</pre></details>")
 
 
 def restore_refused_html(text, inst):
@@ -2229,8 +2284,6 @@ NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "r
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",
                "pilot": "The pilot rename is queued", "batch": "The batch rename is queued",
                "checked": "Pilot marked as checked: batches may run in that library"}
-PAGE_WRITE_WHAT = {"restore": "Restore", "rename-plan": "Preview the renames", "rename-format": "Set the naming format",
-                   "rename-pilot": "Pilot rename", "rename-batch": "Batch rename"}
 LS_DELETE_TIMEOUT = 900
 
 

@@ -2,6 +2,7 @@
 availability skips, the Prowlarr budget, the /indexerstatus 404 fallback, bonus-only upgrades, the tier-gap invariant,
 and the search/load reports. Offline. Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, sys, time, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -44,26 +45,38 @@ def pix(i, name, limit=None, unit=0):
     return {"id": i, "name": name, "enable": True, "fields": f}
 
 
-class FailedGrab(unittest.TestCase):
+class FailedGrab(RV.Base):
     """a grab whose download failed, with nothing imported from it, is an empty search"""
 
     def streak(self, *history):
-        t = time.time()
-        iso = T.utc_from_ts(t - 1800).strftime("%Y-%m-%dT%H:%M:%SZ")
-        cli = T.MemArr("radarr", history=[{"id": i, "movieId": 5, "eventType": e, "downloadId": d, "date": iso}
-                                          for i, (e, d) in enumerate(history)])
-        meta = {"radarr:5:": {"lane": "missing", "pending": t - 4000, "streak": 1}}
-        T.settle_snoozes(meta, {"radarr": (cli, "radarr", "6")}, {"snooze_after": 9}, t)
+        """a search of a title with one empty search behind it, and what its result row then says"""
+        t = time.time() - 9 * 86400
+        iso = lambda s: T.utc_from_ts(t + s).strftime("%Y-%m-%dT%H:%M:%SZ")     # noqa: E731
+        cli = T.MemArr("radarr", history=[
+            {"id": i, "movieId": 5, "eventType": e, "downloadId": d, "date": iso(60 + i), "sourceTitle": "A.x265-GRP",
+             "data": {"releaseSource": "Search"}} for i, (e, d) in enumerate(history, 1)])
+        real = cli.get
+        cli.get = lambda p: {"id": 7, "name": "MoviesSearch", "status": "completed", "started": iso(1),
+                             "ended": iso(120)} if p == "/command/7" else real(p)
+        meta = {"radarr:5:": {"lane": "missing", "pending": t, "streak": 1}}
+        r = {"instance": "radarr", "id": 5, "season": "", "title": "A", "lane": "missing", "score": None, "cmd": 7}
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        for f in ("sweep-history.jsonl", T.RESULTS_FILE):
+            open(os.path.join(self.model.state_dir, f), "w").close()
+        with mock.patch.object(T, "utcnow", lambda: T.utc_from_ts(t)):
+            T.log_search(self.model, r, "radarr", "searched")
+        T.settle_results(self.model, {"radarr": (cli, "radarr", "6")}, daily=True)
+        T.settle_snoozes(self.model, meta, {"snooze_after": 9})
         return meta["radarr:5:"]["streak"]
 
     def test_failed_and_nothing_came_in(self):
         self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "a")), 2)
-        self.assertEqual(self.streak(("grabbed", "A")), 0)
-        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("grabbed", "B")), 0)
+        self.assertEqual(self.streak(("grabbed", "A")), 2)                      # 1.1.9: never came in these 9 days
+        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("grabbed", "B"),
+                                     ("downloadFolderImported", "B")), 0)
         self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("downloadFolderImported", "A")), 0)
 
 
-# ---------------------------------------------------------------- lanes
 class Lanes(RV.Base):
     def test_defaults_and_overrides(self):
         self.assertEqual(T.sweep_lanes({}), T.SWEEP_LANES_DEFAULT)
@@ -144,17 +157,21 @@ class Snooze(RV.Base):
         sw = {"snooze_after": 3, "snooze_days": 7, "snooze_max_days": 90}
         for i in range(1, 5):
             meta[k] = dict(meta.get(k) or {}, lane="x264", last=t0, pending=t0)
-            T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed=set())
+            _testenv.result_row(self.model, k, t0, "nothing", lane="x264")
+            T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 7200)
+            T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 9000)              # looked at again: counted once
             self.assertEqual(meta[k]["streak"], i)
-            self.assertIsNone(meta[k]["pending"])
-        self.assertEqual(round((meta[k]["next"] - t0 - 7200) / 86400), 14)       # 3rd: 7 d, 4th: 14 d
+            nxt, t0 = (meta[k].get("next") or 0) - t0 - 7200, t0 + 86400
+        self.assertEqual(round(nxt / 86400), 14)                                 # 3rd: 7 d, 4th: 14 d
         meta[k].update(pending=t0)
-        T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed={("radarr", 2, None)})
-        self.assertEqual((meta[k]["streak"], meta[k]["next"]), (0, 0))
+        _testenv.result_row(self.model, k, t0, "better", lane="x264")
+        T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 7200)
+        self.assertEqual((meta[k]["streak"], meta[k]["next"], meta[k]["pending"]), (0, 0, None))
 
     def test_pending_under_an_hour_waits(self):
         meta = {"radarr:2:": {"pending": 1000}}
-        self.assertEqual(T.settle_snoozes(meta, {}, {}, now_ts=2000, grabbed=set()), 0)
+        self.assertEqual(T.settle_snoozes(self.model, meta, {}, now_ts=2000), 0)      # no result row yet
+        self.assertEqual(meta["radarr:2:"], {"pending": 1000})
 
     def test_data_change_wakes_everything(self):
         p = T.state_path(self.model, "sweep-meta.json")
@@ -351,6 +368,9 @@ class Reports(RV.Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("GIVE UP? radarr:1: [x264] 6 empty searches; rejected for: Not an upgrade", out)
         self.assertIn("SEARCH REPORT: 1 snoozed, 1 to give up on", out)
+        # a copy that was no better may have come in between: never "in a row", never "brought nothing in"
+        self.assertIn("(searched 5+ times, nothing better came in)", out)
+        self.assertNotIn("in a row", out)
         rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
         self.assertEqual(rep["lanes"]["x264"]["today"], 1)
         self.assertEqual(rep["lanes"]["cf_score"]["today"], 0)
@@ -367,7 +387,7 @@ class Reports(RV.Base):
         self.assertEqual(rc, 0, out)
         rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
         self.assertEqual([(r["key"], r["manual"]) for r in rep["snoozed"]], [("sonarr:1:1", True), ("sonarr:1:2", False)])
-        self.assertEqual([r["key"] for r in rep["give_up"]], ["sonarr:1:1"])
+        self.assertEqual(rep["give_up"], [])                                 # 1.1.9: skipped by you, so it is decided
 
     def test_load_report_flags_idle_library(self):
         self.radarr.config_indexer = {"rssSyncInterval": 60}
@@ -381,7 +401,104 @@ class Reports(RV.Base):
         self.assertTrue(rep["instances"]["radarr"]["idle"])
 
 
+class GiveUp(RV.Base):
+    """1.1.9 (P2-2): "Searched again and again" follows what the owner did about the title"""
+    def setUp(self):
+        super().setUp()
+        self.model._pcli = None
+        self.meta = {"_data_sha": self.model.tool_info()["data_sha"], "radarr:3:": {
+            "lane": "cutoff", "last": time.time() - 86400, "streak": 6, "next": 0}}
+
+    def listed(self):
+        T.save_meta(self.model, self.meta)
+        rc, out = self.run_cmd(T.cmd_search_report)
+        self.assertEqual(rc, 0, out)
+        self.meta = T.load_meta(self.model)
+        self.rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
+        self.assertEqual(self.rep["give_up_count"], len(self.rep["give_up"]))
+        return [(r["key"], r["streak"]) for r in self.rep["give_up"]]
+
+    def movie(self):
+        return next(m for m in self.radarr.items if m["id"] == 3)
+
+    def test_unmonitored_or_gone(self):
+        self.assertEqual(self.listed(), [("radarr:3:", 6)])
+        self.movie()["monitored"] = False
+        self.assertEqual(self.listed(), [])
+        self.movie()["monitored"] = True
+        self.assertEqual(self.listed(), [("radarr:3:", 6)])
+        self.radarr.items.remove(self.movie())
+        self.assertEqual(self.listed(), [])
+
+    def test_skipped_by_the_owner(self):
+        self.meta["radarr:3:"].update(next=time.time() + 30 * 86400, manual="30")
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.rep["snoozed_count"], 1)
+
+    def test_a_season_of_a_skipped_series_or_unmonitored(self):
+        show = self.sonarr.items[0]
+        key = f"sonarr:{show['id']}:1"
+        self.meta = {"_data_sha": self.meta["_data_sha"], key: {"lane": "cutoff", "streak": 7, "next": 0}}
+        self.assertEqual(self.listed(), [(key, 7)])
+        self.meta[f"sonarr:{show['id']}:*"] = {"manual": "30", "next": time.time() + 86400}
+        self.assertEqual(self.listed(), [])
+        self.meta.pop(f"sonarr:{show['id']}:*")
+        show["seasons"] = [{"seasonNumber": 1, "monitored": False}, {"seasonNumber": 2, "monitored": True}]
+        self.assertEqual(self.listed(), [])
+
+    def test_another_profile_starts_the_count_again(self):
+        self.assertEqual(self.listed(), [("radarr:3:", 6)])
+        self.movie()["qualityProfileId"] = 77
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.listed(), [])                                  # and stays so
+        self.meta["radarr:3:"]["streak"] = 12                                # six more, all under the new profile
+        self.assertEqual(self.listed(), [("radarr:3:", 6)])
+
+    def test_an_app_that_does_not_answer_keeps_the_title(self):
+        self.movie()["monitored"] = False
+        for bad in (RuntimeError("Connection refused"), []):
+            with self.subTest(bad), mock.patch.object(self.radarr, "get", side_effect=[bad] * 9 if bad == [] else bad):
+                self.assertEqual(self.listed(), [("radarr:3:", 6)])
+        with mock.patch.object(T, "connect", side_effect=T.Abort("no app")):
+            self.assertEqual(self.listed(), [("radarr:3:", 6)])
+
+
+    def test_one_library_down_or_removed_keeps_the_filter_for_the_rest(self):
+        """1.1.9 (R2-2): with the real connect, which ends when one of the libraries asked for can't be read"""
+        show = self.sonarr.items[0]
+        self.movie()["monitored"] = show["monitored"] = False
+        fakes = {"radarr": self.radarr, "sonarr": self.sonarr}
+        down = {"sonarr"}
+
+        class Cli:
+            def __init__(self, base, key, app, name, *a, **k):
+                self.name = name
+
+            def get(self, path):
+                if self.name in down:
+                    raise RuntimeError("Connection refused")
+                return {"appName": self.name, "version": "6.4.4"} if path == "/system/status" else fakes[self.name].get(path)
+        found = {n: ("http://127.0.0.1:1/api/v3", "k") for n in fakes}
+        there = f"sonarr:{show['id']}:"
+        for k in (there, "gone-lib:4:"):
+            self.meta[k] = {"lane": "cutoff", "streak": 7, "next": 0}
+        with mock.patch.object(T, "connect", self._connect), mock.patch.object(T, "Client", Cli), \
+                mock.patch.object(T, "discover", lambda model: dict(found)):
+            self.assertEqual(self.listed(), [(there, 7)])                    # it is down: its own title alone stays
+            down.clear()
+            self.assertEqual(self.listed(), [])
+
+
 class SearchPage(unittest.TestCase):
+    def test_a_cut_list_counts_the_whole(self):
+        rep = S.clean_report("search", {"at": "x", "give_up": [{"key": f"r:{k}:", "lane": "x264", "streak": 6}
+                                                               for k in range(1, 251)], "give_up_count": 2500,
+                                        "snoozed": [{"key": f"r:{k}:", "next": 9e9} for k in range(1, 311)]})
+        page = S.render_search(rep)
+        for want in ("gave up on <span class=mut>(2,500)", "Showing the first 200 of 2,500", "<span class=mut>(310)",
+                     "Showing the first 300 of 310"):
+            self.assertIn(want, page)
+
     def test_render_and_sanitize(self):
         rep = S.clean_report("search", {
             "at": "x", "lanes": {"x264": {"per_day": None, "today": 4}, "missing": {"per_day": 0, "today": 0}},

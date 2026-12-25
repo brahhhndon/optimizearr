@@ -53,7 +53,7 @@ class Filed(C.ServiceBase):
         two = dict(sd, title="Made Up Two", item_id=44, file_id=12, problems=sd["problems"] + ["no audio track"])
         wj(self.state, "import-check.json", {"instances": {"sonarr": {"rows": [sd, new, hd, two]}}})
         by = {i["what"]: i for i in self.items("import")}
-        self.assertIn("probably the best copy that exists", by["Made Up Ghost S01"]["filed"]
+        self.assertIn("has noted no better release so far", by["Made Up Ghost S01"]["filed"]
                       if "Made Up Ghost S01" in by else next(v for k, v in by.items() if "Ghost" in k)["filed"])
         for k, v in by.items():
             if "Ghost" not in k:

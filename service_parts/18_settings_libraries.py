@@ -1514,16 +1514,8 @@ def _v(x):
     return json.dumps(x)[:120]
 
 
-def camel_words(k):
-    """an arr setting's key in words: "copyUsingHardlinks" -> "Copy using hardlinks" (the key stays on hover)"""
-    w = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(k)).replace("_", " ").strip().lower()
-    return w[:1].upper() + w[1:]
-
-
-# a quality profile's settings a backup compare shows, in the arr's own words
-COMPARE_FIELD_WORDS = {"cutoff": "Upgrade until quality", "upgradeAllowed": "Upgrades allowed",
-                       "minFormatScore": "Minimum custom format score", "cutoffFormatScore": "Upgrade until score",
-                       "minUpgradeFormatScore": "Minimum score increment", "language": "Language"}
+# an arr setting's key in words, and a quality profile's settings a backup compare shows, in the arr's own words
+camel_words, COMPARE_FIELD_WORDS = arrtool.camel_words, arrtool.COMPARE_FIELD_WORDS
 BACKUP_KIND_WORDS = {"pre-apply": "Before the Apply", "pre-restore": "Before a Restore", "backup": "Backup taken"}
 COMPARE_SHOW = 40                   # rows of one compare table before the rest fold under "Show N more"
 
@@ -1621,6 +1613,12 @@ def backup_compare_html(cmp, bs, protected=()):
             out.append(f"<h3>{lab}</h3>" + _compare_rows([
                 (f"<span title='{_e(x['key'])}'>{_e(words.get(x['key']) or camel_words(x['key']))}</span>",
                  f"<code>{_e(_v(x['old']))}</code>", f"<code>{_e(_v(x['new']))}</code>") for x in d[k]], key=k))
+    for k, lab in (("delay", "Delay profiles"), ("release", "Release profiles")):
+        rows = [row for r_ in d.get(k) or [] for row in (
+            [(_e(r_["name"]), "", _e(r_["how"]))] if r_["how"] != "changed" else
+            [(f"{_e(r_['name'])}: {_e(camel_words(x['key']))}", _e(_v(x["old"])), _e(_v(x["new"]))) for x in r_["fields"]])]
+        if rows:
+            out.append(f"<h3>{lab}</h3>" + _compare_rows(rows, key=k))
     t = d["titles"]
     if any(t.values()):
         out.append(f"<h3>Titles</h3><p>{plural(t['moved'], 'title')} moved to another profile, {t['added']} added, "
@@ -1705,6 +1703,7 @@ def page_write_html(run, kinds=None):
         if u.get("backup") and u.get("instance"):
             out.append(f"<p><b>Undo:</b> restore the backup it took first, {_e(u['backup'])}: "
                        f"{restore_button(u['backup'], u['instance'])}</p>")
+        out.append(older_backup_html(run.get("older")))
     return f"<section id=restore><h2>Last run from this page</h2>{''.join(out)}</section>" if out else ""
 
 
@@ -2636,8 +2635,12 @@ def history_what(e, libs):
     """an Activity log entry's words, its title a link to its page where the entry names one"""
     what = str(e.get("what") or "")
     if e.get("log"):
-        return (f"{_e(what)} · <a href='{_e(page_url('/system/logs', job=e['log']))}#{run_anchor(e.get('run_at'))}'>"
-                "log</a>")
+        # 1.1.9 (S5-4): log_shown, the runs that log page has now: an older run is only in the file itself, and said so
+        a_ = shown_run_anchor(e.get("run_at"), e.get("log_shown"))
+        href_ = _e(page_url("/system/logs", job=e["log"]))
+        return (f"{_e(what)} · " + (f"<a href='{href_}#{a_}'>log</a>" if a_ else
+                f"<a href='{href_}'>log</a> <span class=mut>(this run is further back: it is in the file "
+                f"state/logs/{_e(e['log'])}.log)</span>"))
     if e.get("href") == "/search#searches":                          # a fixed page of this tool, never from a request
         return f"<a href='{e['href']}'>{_e(what)}</a>"
     href = str(e.get("href") or "")

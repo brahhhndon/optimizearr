@@ -167,7 +167,8 @@ save the new keys on Settings → Keys ([FAQ](FAQ.md), "Migrating from Huntarr?"
      the client* (`queue_clean.remove_from_client`, on by default; turning it back on is a red confirm)
    - `DRY_RUN` → nothing to set: queue cleaning only reports until you turn its removals on.
 
-   Make sure `queue_clean.categories` has `stalled` and `slow` on.
+   Make sure `queue_clean.categories` has `stalled` and `slow` on. A slow torrent it removes is then blocklisted and searched
+   again (`queue_clean.slow_blocklist`, on by default).
 2. **Check:** the Queue page in report mode.
 3. **Turn off:** every Swaparr container (there is one per arr).
 4. **Turn on:** queue cleaning's removals on Settings → Schedule.

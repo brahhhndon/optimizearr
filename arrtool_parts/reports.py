@@ -1146,6 +1146,29 @@ def search_lane(f, score, stop, best, min_gain):
     return "cf_score" if best is not None and best - score >= min_gain else None
 
 
+def listed_kw(f):
+    """what evaluate takes for one file of the audit's list, scored as the arr scores a file on disk (_demotion_ctx, so
+    every page counts the files FILES DEMOTED does): its stored quality's source, not the one its name says"""
+    num = (lambda v: isinstance(v, (int, float)) and not isinstance(v, bool))
+    res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
+    kw = {"group": str(f.get("group") or ""), "size_gib": f["size"] / 1024 ** 3 if num(f.get("size")) else 0,
+          "release_type": 1, "resolution": res or 1080, "filename": stored_file_name(f)}
+    kind = str(f.get("src") or "").lower()
+    src = _QUALITY_SOURCE.get(kind)
+    if src:
+        kw["source"] = src
+        if kind == "blurayraw" or f.get("remux"):
+            kw["modifier"] = 5
+    return kw
+
+
+def profile_line(b, R, prof, noup=()):
+    """(it upgrades, the score where its upgrades stop) of one profile under this config, as change_row takes them. noup:
+    the profiles the audit read with Upgrades Allowed off: one stays off unless the plan turns it on"""
+    stop = upgrades_stop_at(b, R, prof)
+    return stop is not None and not (prof in noup and not plan_turns_upgrades_on(R, prof)), stop
+
+
 def own_holds_count(b, R, scored, noup=()):
     """1.1.3 (CHG-1): {format: files} for each positive format of own_scored's R: the files that would fall under
     the score where upgrades stop without its points. scored: [(the formats a file matches, profile, score)]; noup:
@@ -1183,8 +1206,7 @@ def own_room_count(model, n, R, ops):
         # only the files one of the formats matches can change: the rest are never scored
         ready = {f["name"]: prepare_cfs([Rm["cfs"][f["name"]]]) for f in v["open"] if f["name"] in Rm["cfs"]}
         few = [f for f in files if isinstance(f.get("size"), (int, float)) and any(evaluate(
-            c, str(f.get("name") or ""), lib.get("app"), filename=stored_file_name(f), group=str(f.get("group") or ""),
-            size_gib=f["size"] / 1024 ** 3, release_type=1, resolution=f.get("res") or 1080) for c in ready.values())]
+            c, str(f.get("name") or ""), lib.get("app"), **listed_kw(f)) for c in ready.values())]
         m = ladder_file_matches(model, n, few, built=(b, Rm))
         got = own_holds_count(b, Rm, [(m["sets"][i], p, _whatif_score(b, Rm, m["sets"][i], p)) for i, p in m["files"]],
                               set(lib.get("noup_profiles") or ()))
@@ -1256,10 +1278,7 @@ def ladder_file_matches(model, name, files, built=None, prior=None):
     files = ladder_countable(files)
     for f in files[:LADDER_FILES_MAX]:
         prof = str(f.get("profile") or "")
-        res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
-        names = evaluate(cfs, str(f.get("name") or ""), app, filename=stored_file_name(f),
-                         group=str(f.get("group") or ""), size_gib=f["size"] / 1024 ** 3, release_type=1,
-                         resolution=res or 1080) if todo else set()
+        names = evaluate(cfs, str(f.get("name") or ""), app, **listed_kw(f)) if todo else set()
         if old_sets is not None:
             names |= old_sets[next(old_files)[0]] & same
         k = frozenset(names)
@@ -1271,6 +1290,25 @@ def ladder_file_matches(model, name, files, built=None, prior=None):
     return {"fp": _formats_fingerprint(R, app), "specs": specs, "sets": sets, "files": out, "app": app, "of": len(files)}
 
 
+def _ladder_sum(b, R, names, prof):
+    """(the row label, the whole score) of a file that matches `names`, in one profile"""
+    own = R.get("own_scores")                     # they add points, never a rank
+    return ladder_row_label(names - set(own) if own else names, R), _whatif_score(b, R, names, prof)
+
+
+def ladder_change(was, now_):
+    """1.1.9: {(row label, score, row label after, score after, profile): files} for the same files on two sides (the config
+    and the staged changes): the Ladder's half of change_effect, before any line. was, now_: (Builder, its built formats,
+    ladder_file_matches's answer). None when the two answers are of different file lists"""
+    (b0, R0, m0), (b1, R1, m1) = was, now_
+    if [p for _, p in m0["files"]] != [p for _, p in m1["files"]]:
+        return None
+    out = collections.Counter()
+    for (i, j, prof), k in collections.Counter((x[0], y[0], x[1]) for x, y in zip(m0["files"], m1["files"])).items():
+        out[_ladder_sum(b0, R0, m0["sets"][i], prof) + _ladder_sum(b1, R1, m1["sets"][j], prof) + (prof,)] += k
+    return out
+
+
 def ladder_file_sums(b, R, matched):
     """ladder_file_scores from ladder_file_matches: [(row label, score, profile)], the label and the score worked out
     once for each distinct (format set, profile). b, R: the library's Builder and its built formats, whose
@@ -1280,10 +1318,7 @@ def ladder_file_sums(b, R, matched):
     for i, prof in matched["files"]:
         got = memo.get((i, prof))
         if got is None:
-            names = sets[i]
-            own = R.get("own_scores")             # they add points, never a rank
-            got = memo[(i, prof)] = (ladder_row_label(names - set(own) if own else names, R),
-                                         _whatif_score(b, R, names, prof), prof)
+            got = memo[(i, prof)] = _ladder_sum(b, R, sets[i], prof) + (prof,)
         out.append(got)
     return out
 
@@ -1404,7 +1439,7 @@ def what_if(model, moves, state_dir=None, limit=200, library=None, places=None):
         cut0 = (b0.build().get("thresholds") or {}).get("cutoffFormatScore")
         return _what_if_rows(model, new, files, grabs, limit, library, names,
                              {"places": [{"rank": k, "to": v, "words": rank_place_words(model.d, v)} for k, v in places],
-                              "moves": [], "until": cut0})
+                              "moves": [], "until": cut0}, state_dir)
     # one move at a time on the data the moves before it made (as lay_rank_moves lays them on): several moves
     # that each leave a group in a rank could empty it together
     so_far = copy.deepcopy(model.d if library is None else model.d_for(library))
@@ -1428,7 +1463,7 @@ def what_if(model, moves, state_dir=None, limit=200, library=None, places=None):
         new.rank_moves = doc
     now_d = model.d if library is None else model.d_for(library)
     out = {"moves": [{"group": g, "to": t, "now": group_position(now_d, g)} for g, t in moves]}
-    return _what_if_rows(model, new, files, grabs, limit, library, [g for g, _ in moves], out)
+    return _what_if_rows(model, new, files, grabs, limit, library, [g for g, _ in moves], out, state_dir)
 
 
 def _what_if_matcher(Ro, Rn):
@@ -1457,12 +1492,29 @@ def _what_if_unsure(builder, R, own, names, profile):
         any(s.get("implementation") not in OWN_SPEC_KINDS for s in c.get("specifications") or ())
         or regex_unreadable(c.get("specifications") or []))]
     pts = [_whatif_score(builder, R, {k}, profile) for k in hard]
-    return sum(max(0, x) for x in pts + list(((own.get("scores") or {}).get(profile) or {}).values()))
+    mine = (own.get("scores") or {}).get(profile) or {}              # own_scored's are in the file's score already
+    return sum(max(0, x) for x in pts + [v for k, v in mine.items() if k not in (R.get("own_scores") or {})])
 
 
-def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
+def _what_if_foreign(state_dir, n, snap):
+    """the owner's formats only in the arr, as the last plan read them (the Ladder's own rule), else as the audit did"""
+    path, plan = latest_plan_file(state_dir), None
+    if path:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                plan = json.load(fh)
+        except (OSError, ValueError):
+            plan = None
+    if isinstance(plan, dict) and isinstance(plan.get("instances"), dict) and n in plan["instances"]:
+        return plan_foreign(plan, n)
+    return snapshot_foreign(snap.get("own"))
+
+
+def _what_if_rows(model, new, files, grabs, limit, library, groups, out, state_dir=None):
     """what_if's rows: the files and grabs that name one of `groups` (or their alias regex), scored as `model` and
-    as `new` build them; only changed rows are kept. out: the head of the answer, filled in"""
+    as `new` build them; only changed rows are kept. out: the head of the answer, filled in. 1.1.9: each file by its own
+    profile's line and with the owner's own formats: files_start and files_stop (change_row: better releases can replace
+    it from then on, or no longer), and files_down_kept, the ones that score lower and still can't be replaced"""
     pats = [model.d["group_aliases"].get(g, re.escape(g)) for g in groups] or ["(?!)"]
     hit = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(pats) + r")(?![A-Za-z0-9])", re.I)
     out.update({"files_at": (files or {}).get("at"), "grabs_at": (grabs or {}).get("at"), "instances": {},
@@ -1477,43 +1529,60 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out):
             continue
         bo, bn = Builder(model, n), Builder(new, n)
         Ro, Rn = bo.build(), bn.build()
+        snap = (files or {}).get("instances", {}).get(n) or {}
+        rows = _what_if_foreign(state_dir or model.state_dir, n, snap)
+        (Ro, _), (Rn, left) = own_scored(model, n, Ro, rows), own_scored(new, n, Rn, rows)
+        noup = {str(x) for x in snap.get("noup_profiles") or ()} if isinstance(snap.get("noup_profiles"), list) else set()
+        lines = {}                       # {profile: its line before, after}
+        own = set(Rn.get("own_scores") or ()) | set(Ro.get("own_scores") or ())
         match = _what_if_matcher(Ro, Rn)
         app = cfg["app"]
         # *_changed: every row that changed (the lists keep the first `limit`, so the page can say how many more);
         # *_stacked: rows that would match two ranks at once after the move
         res = {"files": [], "grabs": [], "counts": {"files_up": 0, "files_down": 0, "grabs_up": 0, "grabs_down": 0,
                                                     "files_checked": 0, "grabs_checked": 0, "files_changed": 0,
-                                                    "grabs_changed": 0, "files_stacked": 0, "grabs_stacked": 0}}
+                                                    "grabs_changed": 0, "files_stacked": 0, "grabs_stacked": 0,
+                                                    "files_start": 0, "files_stop": 0, "files_down_kept": 0},
+               "own_missing": [list(x) for x in left]}
         until = out.get("until")
         if isinstance(until, int):
             # a rank place (1.1.1): how many files reach the until score (never replaced again) or fall under it
             res["counts"].update({"files_settled": 0, "files_unsettled": 0})
-        snap = (files or {}).get("instances", {}).get(n) or {}
         for f in snap.get("files", []):
             if not (hit.search(f["name"]) or hit.fullmatch(f["group"] or "")):
                 continue
             res["counts"]["files_checked"] += 1
-            kw = {"group": f["group"], "size_gib": f["size"] / 1024 ** 3, "release_type": 1, "resolution": f["res"],
-                  "filename": stored_file_name(f)}
-            mo, mn = match(f["name"], app, **kw)
-            so, sn = _whatif_score(bo, Ro, mo, f["profile"]), _whatif_score(bn, Rn, mn, f["profile"])
+            mo, mn = match(f["name"], app, **listed_kw(f))
+            prof = f["profile"]
+            so, sn = _whatif_score(bo, Ro, mo, prof), _whatif_score(bn, Rn, mn, prof)
+            mo, mn = mo - own, mn - own                      # they add points, never a rank
             if so == sn and _label(mo, Ro) == _label(mn, Rn):
                 continue
+            if prof not in lines:
+                lines[prof] = profile_line(bo, Ro, prof, noup), profile_line(bn, Rn, prof, noup)
+            (up0, stop0), (up1, stop1) = lines[prof]
+            row = change_row((up0, so, stop0), (up1, sn, stop1))
+            if row in ("start", "stop"):
+                res["counts"]["files_" + row] += 1
+            kept = sn < so and not file_open(up1, sn, stop1)
+            res["counts"]["files_down_kept"] += int(kept)
             if sn != so:                  # a tier label that changes at the same score is listed, not counted down
                 res["counts"]["files_up" if sn > so else "files_down"] += 1
-                more = _what_if_unsure(bn, Rn, snap.get("own"), mn, f["profile"]) if sn < so else None
-                if sn < so and (demotion_hold(holds, n, f) or          # 1.1.3 (CHG-3): the upgrade search leaves it
-                                more is not None and drift(n, app, Rn, f, sn + more, f["profile"])):
+                more = _what_if_unsure(bn, Rn, snap.get("own"), mn, prof) if sn < so and not kept else None
+                if kept:
+                    pass                  # nothing may replace it: no guard is asked
+                elif sn < so and (demotion_hold(holds, n, f) or          # 1.1.3 (CHG-3): the upgrade search leaves it
+                                more is not None and drift(n, app, Rn, f, sn + more, prof)):
                     res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
                 elif sn < so and demotion_unread(holds, n, f):
                     res["counts"]["files_down_unread"] = res["counts"].get("files_down_unread", 0) + 1
-            if isinstance(until, int) and (so < until) != (sn < until):
-                res["counts"]["files_settled" if sn >= until else "files_unsettled"] += 1
+            if isinstance(until, int) and row in ("start", "stop"):
+                res["counts"]["files_settled" if row == "stop" else "files_unsettled"] += 1
             stack = _stacks(mn, Rn) and not _stacks(mo, Ro)
             res["counts"]["files_stacked"] += int(stack)
             res["counts"]["files_changed"] += 1
             res["files"].append({"title": f["title"], "year": f.get("year"), "season": f.get("season"),
-                                 "group": f["group"], "name": f["name"], "profile": f["profile"],
+                                 "group": f["group"], "name": f["name"], "profile": prof,
                                  "from": _label(mo, Ro), "to": _label(mn, Rn), "score_from": so, "score_to": sn,
                                  "stacked": stack})
         for r in ((grabs or {}).get("instances", {}).get(n) or {}).get("grabs", []):
@@ -1594,9 +1663,14 @@ def cmd_what_if(model, args):
         c = res["counts"]
         print(f"\n## {n}: files {c['files_up']} up / {c['files_down']} down (of {c['files_checked']} involving the "
               f"group); grabs {c['grabs_up']} up / {c['grabs_down']} down (of {c['grabs_checked']})")
-        if "files_settled" in c:
-            print(f"  {c['files_settled']} file(s) reach the until score (never replaced); {c['files_unsettled']} "
-                  "fall under it (upgrade targets again)")
+        if c["files_start"] or c["files_stop"] or "files_settled" in c:
+            print(f"  {c['files_stop']} file(s) reach their profile's until score (no better score replaces them); "
+                  f"{c['files_start']} fall under it (upgrade targets again)")
+        if c["files_down_kept"]:
+            print(f"  {c['files_down_kept']} of the files that go down still can't be replaced: over their profile's until "
+                  "score, or in a profile that never upgrades")
+        if res.get("own_missing"):
+            print(f"  note: scored without your format(s) {', '.join(x[0] for x in res['own_missing'])}")
         for x in res["files"][:args.show]:
             print(f"  file  {x['score_from']:>6} -> {x['score_to']:<6} {x['from']} -> {x['to']}  {x['title']}"
                   f"{' S' + str(x['season']) if x.get('season') not in (None, '') else ''}")
@@ -1642,7 +1716,7 @@ def ladder_key(label, files, scores):
 # the formats each file matched in the last Estimate, per library, kept while that library's format definitions are
 # unchanged: a score, a place or a new audit then evaluates only the files it hasn't seen (1.1.2: 104 s to seconds)
 ESTIMATE_CACHE = "estimate-cache.json.gz"
-ESTIMATE_CACHE_VERSION = 2        # round 2 (S12-O2): each format's definition digest kept too ("specs")
+ESTIMATE_CACHE_VERSION = 3        # 3 (1.1.9): a file is matched by its stored source, which its key holds too
 
 
 def _formats_fingerprint(R, app):
@@ -1760,11 +1834,9 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
                 continue
             prof = moves.get(f.get("item")) or f.get("profile") or ""
-            res = f.get("res") if isinstance(f.get("res"), int) and not isinstance(f.get("res"), bool) else 1080
-            kw = {"group": str(f.get("group") or ""), "size_gib": f["size"] / 1024 ** 3, "release_type": 1,
-                  "resolution": res or 1080, "filename": stored_file_name(f)}
+            kw = listed_kw(f)
             sig = "\x1f".join((str(f.get("name") or ""), kw["group"], repr(f["size"]), str(kw["resolution"]),
-                                kw["filename"] or ""))
+                                kw["filename"] or "", str(kw.get("source") or ""), str(kw.get("modifier") or "")))
             got = seen.get(sig)
             if isinstance(got, int) and 0 <= got < len(table) and isinstance(table[got], list):
                 names = set(table[got])
@@ -1797,11 +1869,11 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             if stuck:
                 noup_files += 1
             if prof not in ends:
-                ends[prof] = upgrades_stop_at(b, R, prof), best_rank_score(b, R, prof)
-            stop, best = ends[prof]
+                ends[prof] = profile_line(b, R, prof, noup) + (best_rank_score(b, R, prof),)
+            up, stop, best = ends[prof]
             # 1.1.8: the files the upgrade search takes, by its own rules: each against its own profile's line, a LQ or
             # unranked x265 file too, and none it never looks for (not monitored, a special it skips)
-            lane = None if stuck or variant_of(prof) == "Keep" else search_lane(f, score, stop, best, min_gain)
+            lane = search_lane(f, score, stop, best, min_gain) if file_open(up, score, stop) else None
             if lane and (f.get("monitored") is False or skip_sp and f.get("season") == 0):
                 unmon_files += 1
                 lane = None
@@ -1919,6 +1991,9 @@ def reencode_suspect(f):
         not REENCODE_X265.search(f["name"] or "")
 
 
+REMUX_LISTED_MAX = 2000          # rows a library lists on To fix, where each one counts: a cut list would count short
+
+
 def mismatch_report(n, app, mis, files, remux=None):
     """audit's mis-scored files grouped by cause, plus re-encode suspects (HEVC on disk, but the name the arr scores
     says x264: an in-place re-encode keeps the old name, so the file keeps scoring as x264 and the sweep keeps
@@ -1936,8 +2011,11 @@ def mismatch_report(n, app, mis, files, remux=None):
     counts = collections.Counter(r["cause"] for r in rows)
     remux = [{k: r.get(k) for k in ("title", "item", "file", "season", "name", "quality", "to", "why")}
              for r in remux or []]
-    return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500],
-            "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:200]}
+    # 1.1.9 (R2-5): a cut list keeps a mark for each file it leaves out too, so a Hide on To fix is for all of them
+    marks = {} if len(rows) <= 500 else {"marks": {
+        c: hide_marks(HIDE_THING["misscored"](r) for r in rows if r["cause"] == c) for c in counts}}
+    return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500], **marks,
+            "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:REMUX_LISTED_MAX]}
 
 
 # ================================================================= scored down by a file-only format (1.0.9, read-only)

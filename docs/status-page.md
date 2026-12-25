@@ -390,7 +390,7 @@ Dictionarry differences, and titles that never find anything.
   newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
-  from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
+  from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
   these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
@@ -448,7 +448,13 @@ Dictionarry differences, and titles that never find anything.
   the scan* when a newer import came in (left out of the counts). A series' row needs the import of the episodes it is
   about (1.1.6). A row that knows only the season stays until its check has run: an import into that season queues the
   check, at most once an hour (not one you turned off: that waits for **Check again**).
-- **Hide** (30 days or for good) takes a row off the list. Each section has its own *Selected in this section* bar,
+- **Hide** (30 days or for good) takes a row off the list. A row that sums up several things (**Edits in Radarr or
+  Sonarr**, mis-scored files of one cause, wrong release groups, unused tags, seasons, lists of torrents) has **Hide
+  until something new**: it stays hidden while it lists only what it listed then, and comes back when anything joins it,
+  within the 30 days too (1.1.9): also a library that can't be read, a refused key or another tool's writing beside a
+  hidden edit, and a file past the first 500 a report lists. That ends the Hide, also when the new thing goes away
+  again. A Hide on such a row from before 1.1.9 ends once, as it doesn't say what it was for.
+  Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
   phone it sits at the end of its list until you tick a row, then stays in view; each *What to do* band has
@@ -648,7 +654,10 @@ Dictionarry differences, and titles that never find anything.
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
   alerts. **Hide** hides a row as on any To fix row, for 30 days or for good.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
-  **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More).
+  **Searched again and again, nothing better came in** leads with **Unmonitor…** (Search now is under More). It leaves out a
+  title that is unmonitored, no longer in its app, or skipped by you, and a new quality profile starts its count again
+  from the next Search report. When the app doesn't answer, its titles stay listed; a library no
+  longer in the config leaves the list (1.1.9).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
 
 ## Queue
@@ -712,7 +721,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
   has in their own column (what that means said once above it), and good releases
-  blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
+  blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
   hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
@@ -898,11 +907,13 @@ backups, where Optimizearr's own settings are kept.
   the library now, and never a backup with itself (the page says so instead). The library menu lists only libraries
   both backups hold and names the ones left out. The result is a table per area in plain words: custom formats
   added, removed, changed and renamed (a rename in capital letters only is one change), each changed profile's
-  settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management and
-  title moves. The terminal command is folded under Command line, and Restore… shows only when something differs.
+  settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management,
+  delay and release profiles (when both backups hold them) and title moves. The terminal command is folded
+  under Command line, and Restore… shows only when something differs.
 
 - **Restore…** (one backup, one library; logged in; never a Read only library, a backup of another app, or while the
-  upgrade search runs) shows the restore's dry run, open, on a red confirm page with a tick box, then queues it. The
+  upgrade search runs) shows the restore's dry run, open, on a red confirm page with a tick box (each value that goes back,
+  now → backup), then queues it. The
   dry run counts the titles that go back to the profile they had then ("12 titles go back to the profile they had
   then"), and the confirm and its tick sentence say it. The confirm also says the config isn't restored (it links
   Config backups; "this Apply's changes" only for a pre-apply backup) and that the upgrade search stays held until
@@ -968,7 +979,9 @@ backups, where Optimizearr's own settings are kept.
   shown, not netted away); the upgrade searches of the report's days and the 3 before (the tile says its window), the
   upgrades imported within a few days (`sweep.yield_days`, 3) of one, the space those imports saved, beside the kind
   of search that earned them and a suggestion (how many searches each kind gets a day is set in the config file,
-  `sweep.lanes`); and the rank moves (old → new). The summary table's library names open that library's fold. With a
+  `sweep.lanes`); what each search itself brought (1.1.9: a better copy, no better, never came in, nothing grabbed), with
+  a rate only from 50 searches with a known result, which then takes the place of the table of imports after a search;
+  and the rank moves (old → new). The summary table's library names open that library's fold. With a
   text search the page shows only what matched ("Showing imports matching …"), never the totals; with a When or Kind
   filter on too, it says how many of those the list below shows. With a library picked, Imports still says how many of
   that library's imports are kept; a library the report doesn't hold says "No upgrade report for it yet". On a phone
@@ -1165,7 +1178,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     offer** and **Never grabbed**. **Your files only** marks a label for files you already have: no release gets it.
     A zone's file count goes by each file's own profile (an Efficient copy stops at its own line, a Keep copy keeps
     every file) and its whole score. The **Files** column counts by rank, so its rows can add up to another number.
-  - **Upgrades stop at** is the line across the table. **Move line** picks the rank to stop at, for every profile the
+  - **Upgrades stop at** is the line across the table. With staged changes it says how many more files can be replaced
+    and how many no longer, even when as many stand under it as before. **Move line** picks the rank to stop at, for every profile the
     library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
     the line, with today's kept as a thin mark.
   - **Move** on a row (**More** where it can't move) has everything for that rank:
@@ -1181,8 +1195,11 @@ back to the page it was opened from and its library (with a **disk use →** lin
   - **Staged** is the bar at the bottom of the window, with every library's staged changes, **Unstage** for each and
     **Run plan** (**Review and Apply** once the plan is done). A move in every library is one entry, and its Unstage
     takes all of it back. A **Careful:** line over the
-    table warns when a staged change puts a rank under the line, or leaves two ranks on the same score that you didn't
-    put on the same level. The message after a stage or an Unstage says it too. A score you type for a moved rank goes
+    table warns when a staged change puts a rank under the line, when a moved group's files or any others fall under
+    their profile's line by their whole score (with how many, once the files are counted), or leaves two ranks on the
+    same score that you didn't put on the same level. A group move names every library it does this in, and counts the
+    files of the one shown. Titles staged for another copy are counted on Changes, after Run plan. The message after a
+    stage or an Unstage says it too for a rank. A score you type for a moved rank goes
     over its place: until you apply it, clear the box and the rank is back at that place.
   - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
     new ones, and has **Show each rank's score per profile**.
@@ -1206,7 +1223,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
   list and stages a move for the ones you tick.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
-  this move on the Ladder →** to fill the move in (What if itself stages nothing). Picking the group's current rank
+  this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
+  says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
   (marked **(now)**) says **Nothing would change**. The rank list starts with the ranks every Managed library shares,
   then **Only <libraries>**. Every rank a file would match is shown, joined by +, with a warning when two would add up;
   each table lists the 100 biggest changes and says how many more there are. A move into a rank that excluded the group
@@ -1504,7 +1522,8 @@ button at all.
   what the jobs wrote, and the rest; a type with nothing in it is a link in one line under the tabs), pages and an
   **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
-  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time. Each **Apply** (and
+  nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
+  A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
   writes failed, linking to its backup and Restore… on Undo an apply; the backup itself reads "Backup taken before the
@@ -1827,7 +1846,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   server card's **Libraries the date fix may change** is the same list (`sections`). The Queue cleaning rules card
   also has **Removing torrents from the client** (on by default, `queue_clean.remove_from_client`): **Keep files in
   the client…** is one plain save and keeps a removed torrent's files; **Turn removing from the client on…** is a red
-  confirm, since removed torrents' files are deleted from then on. Under **Files and checks** (1.0.5), cards with the
+  confirm, since removed torrents' files are deleted from then on. **Blocklisting slow torrents and searching again** (on
+  by default, `queue_clean.slow_blocklist`) matters only with **Remove: slow** on; it has the same two buttons.
+  Under **Files and checks** (1.0.5), cards with the
   limits that were config file keys before, each blank field showing its default, a **Defaults** pill until one is
   saved: **Quarantine rules** (most files a press, `quarantine.max_per_confirm`; how long files wait,
   `quarantine.expire_days`, 7 to 3650; and **Turn Empty expired… on…**, a red confirm, `quarantine.cleanup_enabled`),
@@ -2259,7 +2280,9 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
   status page. You get one notification, reminders after 24 h and 72 h, and a "resolved" notification when the check
   passes again.
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
-  Dictionarry list changes, a job's first failure, a safety check holding the upgrade search for over 12 hours.
+  Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
+  read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
+  check holding the upgrade search for over 12 hours.
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 

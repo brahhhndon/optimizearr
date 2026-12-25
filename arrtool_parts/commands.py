@@ -601,7 +601,7 @@ def cmd_plan(model, args):
     print(describe_deletes(plan, len(all_profiles)))
     # 1.1.1 A1: the files on disk this plan would demote into upgrade targets (or that the check couldn't see)
     snap, snap_err = demotion_snapshot(model) if any(demotion_ops(r[2]) for r in dem_rows.values()) else (None, "")
-    plan["demotions"] = demotions_report(model, dem_rows, snap, snap_err)
+    plan["demotions"] = demotions_report(model, dem_rows, snap, snap_err, effect=True)
     snap = dem_rows = None
     print(describe_demotions(plan["demotions"]))
     path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
@@ -838,7 +838,77 @@ def demotion_drift(model):
     return held
 
 
-def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None):
+# 1.1.9 (P3-1): the one count of what a change does to the files on disk. The plan's FILES DEMOTED, Changes, the Ladder,
+# What if and the Estimate all ask these, so they can't disagree: each file by its own profile's line and its whole score
+CHANGE_ROWS = ("start", "stop", "higher", "lower", "same")
+
+
+def file_open(upgrades, score, stop):
+    """can a better release replace this file? Its profile upgrades, and its whole score is under the score where that
+    profile's upgrades stop (None: it never upgrades). The quality its profile asks for isn't known from the audit's list"""
+    return bool(upgrades) and stop is not None and score < stop
+
+
+def change_row(was, now):
+    """what a change does to one file: "start" (better releases can replace it now, and couldn't before), "stop" (the
+    other way round), else its score is "higher", "lower" or the "same". was, now: (its profile upgrades, its whole score,
+    the score where that profile's upgrades stop)"""
+    a, b = file_open(*was), file_open(*now)
+    if a != b:
+        return "start" if b else "stop"
+    return "same" if was[1] == now[1] else "higher" if now[1] > was[1] else "lower"
+
+
+def change_demotes(s0, stop0, s1, stop1, ranks=(), step=1):
+    """FILES DEMOTED's wider rule: more releases count as an upgrade for the file than before. It stands under the line
+    now, and it stood at or over its line before, or it fell under a rank's score (ranks), or to within one upgrade step
+    under one from less than that. So a file that could be replaced already counts here, though it is no "start" row"""
+    return s1 < stop1 and (s0 >= stop0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks))
+
+
+def change_effect(files):
+    """{row of CHANGE_ROWS: files}, every row there. files: [(was, now, how many)], as change_row takes them"""
+    out = dict.fromkeys(CHANGE_ROWS, 0)
+    for was, now_, k in files:
+        out[change_row(was, now_)] += k
+    return out
+
+
+def _demotion_points(cfs, sc):
+    """one profile's scored formats as _demotion_between reads them: (the rest, the ones that block, the least a block
+    takes off or None). The rest: [(points, format, the most the ones from here on can add, the most they can take off)],
+    the most points either way first"""
+    got = sorted(((sc[c.get("id")], c) for c in cfs if sc.get(c.get("id"))), key=lambda x: -abs(x[0]))
+    blocks, rest, up, down = [x for x in got if x[0] <= BLOCK_SCORE], [(0, None, 0, 0)], 0, 0
+    for x, c in reversed([x for x in got if x[0] > BLOCK_SCORE]):
+        up, down = up + max(0, x), down + min(0, x)
+        rest.append((x, c, up, down))
+    return rest[::-1], blocks, max((x for x, _ in blocks), default=None)
+
+
+def _demotion_between(points, ready, ctx, app, low, high):
+    """does a file score at or over `low` and under `high`? The same answer as its whole score gives, from as few formats as
+    it takes. points: _demotion_points. The formats that block (BLOCK_SCORE or lower) are the slow ones and come last: one
+    that matches takes the score under `low`, whichever side it was on, so they matter only to a file that is between the
+    two without them"""
+    rest, blocks, block = points
+    s = 0
+    if low >= high:
+        return False
+    for x, c, up, down in rest:
+        # what is still open can take it up to s + up and down to s + down, and a block that matches under all of that
+        if block is None or s + up + block < low:
+            if s + up < low or s + down >= high:
+                return False
+            if s + down >= low and s + up < high:
+                return not any(_prepared_matches(ready[id(b)], ctx, app) for _, b in blocks)
+        if c is not None and _prepared_matches(ready[id(c)], ctx, app):
+            s += x
+    return low <= s + sum(x for x, b in blocks if _prepared_matches(ready[id(b)], ctx, app)) < high
+
+
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None,
+                   effect=False):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
@@ -848,7 +918,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     only said ("first_line"). 1.1.8: a profile this plan turns Upgrades Allowed on for: how many of its files stand under
     its until score, so better releases can replace them ("opened"), and the same for the files of a title it moves from
     a profile with that off to one that has it on ("opened_moved", by the profile they go to). Said, never confirmed: not
-    in "demoted" nor in the digest, so Apply never compares it. drift: demotion_drift's answer. -> dict with counts, causes and examples"""
+    in "demoted" nor in the digest, so Apply never compares it. drift: demotion_drift's answer.
+    effect (1.1.9): count what the plan does to every file too, as "effect": change_effect's rows, "again" (the demoted
+    that could be replaced already) and "unread" (the owner's scored formats no file list can judge). For the page and
+    never for Apply: it scores more files, so only plan asks. -> dict with counts, causes and examples"""
     first = never_set_up(model, n, R, live)
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
@@ -871,7 +944,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     lib_moves = {str(g).lower() for g in (model.library_moves(n) or {})} | \
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
-    sc_cache, delta_cache = {}, {}
+    sc_cache, delta_cache, scored0, group_seen = {}, {}, {}, {}
     # formats no offline score can judge (a language, a regex only .NET reads): one may add its points to a file, so the
     # drift guard is only said to hold a file that is far enough down even with them
     unjudged = {c.get("id") for c in cfs1 if any(s.get("implementation") not in OWN_SPEC_KINDS for s in
@@ -890,6 +963,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     out = {"files_checked": 0, "demoted": 0, "no_upgrade": 0, "not_scored": 0, "causes": {}}
     keys = []
     seen = {}
+    rows, again = collections.Counter(), 0   # {(was, now): files} for effect, and the demoted that were open already
+    sure = collections.Counter()             # {row of CHANGE_ROWS: files}: those told without their whole score
     for f in files or []:
         if not isinstance(f, dict):
             continue
@@ -903,7 +978,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             out["not_scored"] += 1
             continue
         out["files_checked"] += 1
-        ctx = _demotion_ctx(f)
+        ctx = dict(_demotion_ctx(f), title_seen={}, group_seen=group_seen)
         sc0, _ = scores(p0)
         sc1, ranks1 = scores(p1)
         # first only the formats whose match or score can differ: a file whose score can't drop is done
@@ -916,25 +991,32 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
         # the profile it leaves against the one it goes to: a title this plan moves opens too
         opens = p0.get("upgradeAllowed") is False and p1.get("upgradeAllowed") is True
-        if not opens and until1 <= until0 and sum(d for c, d in delta_cache[pk]
-                                    if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
-            continue
+        up0, up1 = p0.get("upgradeAllowed") is not False, p1.get("upgradeAllowed") is not False
+        if not opens and until1 <= until0:
+            delta = sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app))
+            if delta >= 0:                   # never demoted
+                if effect:                   # nor a "start": its score doesn't fall and its line doesn't rise
+                    if id(p0) not in scored0:
+                        scored0[id(p0)] = _demotion_points(cfs0, sc0)
+                    stops = up0 and _demotion_between(scored0[id(p0)], ready, ctx, app,
+                                                      until1 - delta if up1 else float("-inf"), until0)
+                    sure["stop" if stops else "higher" if delta else "same"] += 1
+                continue
         m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
         m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
+        rows[(up0, s0, until0), (up1, s1, until1)] += 1
         if opens and s1 < until1:
             on = (by_id0.get(p1.get("id")) or {}).get("upgradeAllowed") is False      # this plan turns it on there
             by = out.setdefault("opened" if on else "opened_moved", {})
             by[str(p1.get("name") or "")] = by.get(str(p1.get("name") or ""), 0) + 1
-        raised = s1 >= s0
-        if raised and not s0 >= until0:
-            continue
         # 1.1.1 (scoring 25): a rank's bare release replaces a file only when it is the upgrade step over it, so a
         # drop that brings a rank within one step (a 2125 file to 2085 under Tier 7's 2200, step 100) makes a target
         # too, though it passes no rank score
         step = max(1, p1.get("minUpgradeFormatScore") or 1)
-        if s1 >= until1 or not (s0 >= until0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks1)):
+        if not change_demotes(s0, until0, s1, until1, ranks1, step):
             continue
+        raised = s1 >= s0
         if p1.get("upgradeAllowed") is False:
             out["no_upgrade"] += 1               # never replaced: not a target
             continue
@@ -954,6 +1036,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         else:
             cause = "score changed"
         out["demoted"] += 1
+        again += file_open(up0, s0, until0)
         keys.append(f"{item}|{f.get('season')}|{f.get('name')}|{s0}|{s1}|{cause}")
         c = out["causes"].setdefault(cause, {"count": 0, "examples": []})
         c["count"] += 1
@@ -980,13 +1063,21 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             c["examples"].append(ex)
             seen[ek] = ex
     out["digest"] = stable_hash(sorted(keys))
+    if effect:
+        eff = change_effect((a, b, k) for (a, b), k in rows.items())
+        out["effect"] = dict({k: v + sure[k] for k, v in eff.items()}, again=again, unread=sorted(
+            {str(c.get("name")) for c in cfs1 if c.get("name") not in (R.get("cfs") or {})
+             and (regex_unreadable(c.get("specifications") or []) or any(
+                 s.get("implementation") not in OWN_SPEC_KINDS for s in c.get("specifications") or ()))
+             and any(fi.get("format") == c.get("id") and fi.get("score") for p in by_id1.values()
+                     for fi in p.get("formatItems") or [] if isinstance(fi, dict))}))
     return out
 
 
-def demotions_report(model, rows, snap=None, snap_err=""):
+def demotions_report(model, rows, snap=None, snap_err="", effect=False):
     """rows: {library: (app, live, ops, R, cfs after, profiles after)} for the libraries planned (protected ones
     never). -> the plan's "demotions": per library what file_demotions found, the libraries it couldn't check, and
-    whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
+    whether apply needs --confirm-demotions. digest: what apply compares with its own check. effect: file_demotions's"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
     holds, drift = (demotion_holds(model), demotion_drift(model)) if snap is not None else ({}, None)
@@ -1001,7 +1092,8 @@ def demotions_report(model, rows, snap=None, snap_err=""):
             out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
                                                            "run audit, then plan again"})
             continue
-        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds, drift)
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds, drift,
+                                             effect)
     out["total"] = sum(r["demoted"] for r in out["instances"].values())
     out["checked"] = not out["unchecked"]
     out["needed"] = bool(out["total"] or out["unchecked"])
@@ -1118,6 +1210,19 @@ def plan_stale_part(plan, model):
     return "config or overlay"
 
 
+APPLY_STOPPED_AT = "WHERE IT STOPPED:"            # an apply's line of which libraries it did (service.py reads it back)
+
+
+def apply_stopped_at(plan, names, n, how):
+    """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
+    way", or "sent, not checked" when the read-back after its writes got no answer), and those not touched. A
+    library the plan changes nothing in is left out"""
+    has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
+    i = has.index(n)
+    return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
+            f"not touched: {', '.join(has[i + 1:]) or 'none'}")
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
@@ -1231,40 +1336,53 @@ def cmd_apply(model, args):
         ops = plan["instances"][n]["ops"]
         R = Builder(model, n).build()
         log(f"--- applying {n} ({count_ops(ops)} changes)")
+        wrote, how = False, "failed its check"
         try:
             execute(model, cli, ops, R, log)
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
+            wrote = True
+            live = read_live(cli, app)
+            f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
+            f += resource_invariants(n, R, live)
+            f = held_invariant_filter(model, n, R, live_before[n], ops, f)
+            ops2, _ = plan_instance(model, n, app, live)
+            if only_size_ops(ops2):
+                # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
+                def replan():
+                    return plan_instance(model, n, app, read_live(cli, app))[0]
+                ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
+                if waited:
+                    log(f"  {n}: re-read the quality sizes after {waited} s: "
+                        + ("they match the plan now" if _ok else "still the old sizes"))
+            if count_ops(ops2):
+                f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+            if (ops2.get("rollout") or {}).get("held"):
+                rollout_held[n] = fingerprint(live)
+                part1.append(n)
+            else:
+                full.append(n)
+                matched[n] = live
         except Exception as e:
-            log(f"STOPPED on {n}: {e}\n{undo}")
-            logf.close()
-            return 1
+            if wrote:                          # the read-back or a check got no answer: this library ends the run too
+                how = "sent, not checked" if count_ops(ops) else "not checked"
+                f = [f"{n}: {how}: {e}"]
+            else:
+                log(f"STOPPED on {n}: {e}\n{apply_stopped_at(plan, names, n, 'part way')}\n{undo}")
+                logf.close()
+                # the last line is what the page shows of this run: the error, not the way back
+                print(f"APPLY FAILED: {n}: {e}")
+                return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes: say it, then end as asked
-            log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}")
+            log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}\n"
+                f"{apply_stopped_at(plan, names, n, 'sent, not checked' if wrote else 'part way')}")
             logf.close()
             raise
-        live = read_live(cli, app)
-        f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
-        f += resource_invariants(n, R, live)
-        f = held_invariant_filter(model, n, R, live_before[n], ops, f)
-        ops2, _ = plan_instance(model, n, app, live)
-        if only_size_ops(ops2):
-            # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
-            def replan():
-                return plan_instance(model, n, app, read_live(cli, app))[0]
-            ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
-            if waited:
-                log(f"  {n}: re-read the quality sizes after {waited} s: "
-                    + ("they match the plan now" if _ok else "still the old sizes"))
-        if count_ops(ops2):
-            f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
-        if (ops2.get("rollout") or {}).get("held"):
-            rollout_held[n] = fingerprint(live)
-            part1.append(n)
-        else:
-            full.append(n)
-            matched[n] = live
         fails += f
+        if f:
+            # N14-4: what went wrong here may go wrong in the next library too, so nothing more is written
+            log(apply_stopped_at(plan, names, n, how))
+            break
     logf.close()
     if fails:
         print("\nPOST-APPLY CHECKS FAILED:")
@@ -1956,6 +2074,25 @@ def drift_keys(ops):
     return out
 
 
+def drift_differs(n, ops, live, back):
+    """1.1.9: one short mark for each thing that differs in a library, made from its name and how it is in the arr now.
+    To fix ties a Hide to them: the same edit stays hidden, a new one or another value shows. back: what another tool is
+    probably writing (writer_suspects). -> (the marks, whether each thing count_ops counts has one)"""
+    now_ = live_things(live)
+    out = {("another tool", k) for k in back}
+    if count_ops(ops):
+        out |= {(k, str(now_.get(drift_key_thing(k)))) for k in drift_keys(ops) if not k.startswith("profile '")}
+        out |= {(f"format '{c['name']}'", str(now_.get(f"format '{c['name']}'"))) for c in ops["cf_delete"]}
+        out |= {(f"profile '{p['name']}'", str(ch).rsplit(" -> ", 1)[0]) for p in ops["profile_update"]
+                for ch in p.get("changes") or []}
+        out |= {(k, str(p.get("name"))) for k in ("profile_create", "profile_delete") for p in ops[k]}
+        out |= {(k, stable_hash({x: m.get(x) for x in ("id", "title", "from")})) for k in ("moves", "unmonitor")
+                for m in ops.get(k) or []}
+        out |= {("size", stable_hash(p)) for k in ("size_update", "qsize_profile_update") for p in ops.get(k) or []}
+    every = all(p.get("changes") for k in ("profile_update", "delay_profiles", "release_profiles") for p in ops.get(k) or [])
+    return hide_marks([n, *x] for x in out), every
+
+
 def writer_suspects(hist, n, keys, now_ts=None):
     """hist {instance: {key: {"episodes", "open", "last"}}}: an episode starts when a key drifts after it was right.
     -> keys that drifted back two or more times"""
@@ -2013,6 +2150,9 @@ def cmd_drift(model, args):
             isinstance(hist.get("libraries"), dict) else {}
     except (OSError, ValueError):
         hist = {}
+    # for To fix's Hide: library -> drift_differs; and the lines those marks stand for (their numbers change with no
+    # new thing). Every other line gets a mark of its own words, below: none is ever left out
+    differs, marked = {}, set()
     by_lib = {}                  # each Managed library's own result: queue cleaning holds "not an upgrade" per library
     for n, (cli, app, ver) in clients.items():
         if model.protected(n):
@@ -2054,16 +2194,19 @@ def cmd_drift(model, args):
         # owner changed a score in Sonarr by hand, twice, and only "another tool" was named)
         back = writer_suspects(hist, n, drift_moved_keys(model, n, live, drift_keys(ops)))
         if back:
-            problems.append(writer_suspect_line(n, model.inst(n).get("app"), back,
-                                                max(hist[n][k]['episodes'] for k in back),
-                                                sorted(R["cfs"]) if model.inst(n).get("mode") == "addon"
-                                                and not model.inst(n).get("pack") else ()))
+            said = writer_suspect_line(n, model.inst(n).get("app"), back, max(hist[n][k]['episodes'] for k in back),
+                                       sorted(R["cfs"]) if model.inst(n).get("mode") == "addon"
+                                       and not model.inst(n).get("pack") else ())
+            problems.append(said)
         problems += f
         by_lib[n] = "clean" if len(problems) == before else "found edits"
+        got, every = drift_differs(n, ops, live, back)
+        if got:
+            differs[n] = got
+            marked |= {x for x in problems[before:] if every and x.startswith(f"{n}: {count_ops(ops)} difference(s) ")
+                       or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist})
-    last_match_mark(model, matched)
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
@@ -2080,6 +2223,11 @@ def cmd_drift(model, args):
         # nothing was compared: "no drift" would read as "all fine"
         problems.append("no library could be read: " + "; ".join(
             f"{n}: {connect_error_words(errs.get(n) or 'not reachable', lib_app_name(model, n))}" for n in ro_down))
+    rest = hide_marks(collections.Counter(x for x in problems if x not in marked).items())
+    if rest:
+        differs[""] = rest
+    write_json_atomic(hp, {"version": DRIFT_HISTORY_V, "libraries": hist, "differs": differs})
+    last_match_mark(model, matched)
     # service.py alerts on drift itself (once a day at most); without this, every 6-hourly run would alert too
     url = None if os.environ.get("ARRTOOL_NO_NOTIFY") else (model.c.get("notify") or {}).get("ntfy_url")
     if by_lib:

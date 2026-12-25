@@ -269,6 +269,13 @@ class BulkService(D.HttpBase):
         self.assertIn("Removed 1 download of the 2 you confirmed", msg)
         self.assertIn("Skipped 1", msg)
 
+    def test_the_confirm_says_when_no_new_search_starts(self):
+        """1.1.9 (backlog 86): a slow one that is blocklisted, but was searched for often enough"""
+        self.start()
+        self.out["preview"][0].update(category="slow", search=False, no_search="3 slow downloads removed without an import in 30 d")
+        body = self.req("POST", S.QUEUE_BULK_POST, self.html(self.login()), {})[1].decode()
+        self.assertIn("release blocklisted; no new search: 3 slow downloads removed without an import in 30 d", body)
+
     def test_confirmed_needs_the_tick_box_and_the_listed_count(self):
         self.start()
         ck = self.login()

@@ -34,7 +34,7 @@ line's `WHY NOT` line keeps the tool's own verdict.
 It uses the same rules as the upgrade search and calls no indexer. From a terminal:
 `arrtool.py why-not --title NAME [--season N] [--json]`; dashboards can ask `/api/why-not`.
 
-If the answer is "nothing better exists yet", **Skip in upgrade search** (7, 30, 90 days or for good) rests the
+If its searches bring nothing better in, **Skip in upgrade search** (7, 30, 90 days or for good) rests the
 title, and **Stage: Keep this copy** stops upgrades for it altogether. How the lanes work:
 [upgrade-search.md](upgrade-search.md).
 
@@ -55,6 +55,12 @@ rank, **Ladder → What if** shows how your files and recent grabs would score a
 no API and changes nothing. A button stages the move; it goes live only through **Run plan → Apply** on Changes to
 apply, and is saved as one line in `/config/rank-moves.json` on top of the image's ranks
 ([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.
+
+The page starts from what you have staged and says so, so it shows the files as they would score after the next Apply.
+A library that is staged to become Read only is answered as it is today, and the page says so.
+Each file is scored whole, with your own formats, and held against the line where its own profile's upgrades stop: the
+page says how many files better releases can replace from then on, how many no longer, and how many go down but still
+can't be replaced (over their line, or in a profile that never upgrades).
 
 ## Explain a release
 

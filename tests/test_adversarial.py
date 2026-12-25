@@ -215,6 +215,11 @@ class ApplyRobustness(Base):
         self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
         bdir = out.split("restore with: python3 arrtool.py restore ")[1].split()[0]
         self.sonarr.put = orig_put
+        with mock.patch.object(T, "restore_instance", side_effect=RuntimeError("HTTP 500")):      # 1.1.9: names the rest
+            rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 1)
+        self.assertIn("radarr: RESTORE STOPPED: HTTP 500", out)
+        self.assertTrue(out.rstrip().endswith("; not touched: sonarr"), out[-300:])
         rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("customformat", load(os.path.join(bdir, "radarr.json")))

@@ -217,6 +217,31 @@ class QueueClassify(RV.Base):
         self.assertEqual(st["radarr:H1:stalled"]["count"], 0)
         self.assertFalse(rows[1]["act"])
 
+    def test_a_download_linked_to_no_title_is_left_alone_while_it_downloads(self):
+        """1.1.9, from a run on real apps: the client's stall, the speed or a rule took it back into a category that
+        removes, with its files, though the docs say never"""
+        cfg = dict(self.cfg, strikes=1, min_hours=0, categories={k: True for k in self.cfg["categories"]})
+        lost = {"movieId": None, "movie": None, "timeleft": "90.00:00:00", "added": F.utc(hours=-200)}
+        cases = {"stalledDL": {}, "metaDL": {"has_metadata": False}, "downloading": {"availability": 0.2},
+                 "missingFiles": {}}
+        for state, more in cases.items():
+            for known in (False, True):
+                rec = self.stalled(1) if state == "stalledDL" else F.qrec(1, "Home.Video.2020", downloadId="H1", size=8e9,
+                                                                          sizeleft=7.9e9)
+                rec.update(dict(lost, movieId=1, movie={"title": "M", "runtime": 120}) if known else lost)
+                self.radarr.queue, st = [rec], {}
+                for _ in range(2):
+                    rows, st, _ = self.run_qc(FakeQb([torrent("h1", state=state, **more)]), cfg=cfg, strikes=st)
+                self.assertEqual(bool(rows), known, (state, rows))         # the same download with its title is listed
+        # finished: it is the owner's, whatever its state; a dangerous file inside is still malware
+        self.radarr.queue = [F.qrec(1, "Home.Video.2020", downloadId="H1", status="completed", **{
+            k: lost[k] for k in ("movieId", "movie")})]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="missingFiles")]), cfg=cfg)
+        self.assertEqual((rows[1]["category"], rows[1]["act"]), ("needs_you", False))
+        self.radarr.queue = [F.qrec(1, "Home.Video.2020", downloadId="H1", **{k: lost[k] for k in ("movieId", "movie")})]
+        rows, _, _ = self.run_qc(FakeQb([torrent("h1")], files={"h1": [{"name": "a.exe", "size": 1e6}]}), cfg=cfg)
+        self.assertEqual(rows[1]["category"], "malware")
+
     def test_unreachable_qb_freezes_and_keeps_torrents_in_client(self):
         self.radarr.queue = [self.stalled(1), F.blocked(2, "Caution: Found executable file with extension: '.exe'",
                                                          downloadId="H2")]
@@ -607,6 +632,42 @@ class Removals(F.QueueClean):
                                 "sourceTitle": "Later.x264-G", "data": {"customFormatScore": "200"}}]
         rc, out = self.run_cmd(T.cmd_removal_regret)
         self.assertIn("REMOVAL REGRET: 1 of 1", out)
+
+    def test_good_releases_blocked_as_slow_are_listed_too(self):
+        """R1-7: a slow removal blocklists as a stalled one does"""
+        rows = [{"instance": "radarr", "release": f"M{i}.1080p.x265-SEV", "category": c, "title": "M"}
+                for i, c in enumerate(("stalled", "slow", "malware"))]
+        self.radarr.blocklist = [{"id": i, "sourceTitle": r["release"], "indexer": "PublicIdx", "message": "x"}
+                                 for i, r in enumerate(rows)]
+        self.radarr.indexers = [{"name": "PublicIdx"}]
+        with mock.patch.object(T, "queue_clean_removals", lambda *a, **k: rows):
+            rc, out = self.run_cmd(T.cmd_blocklist_report)
+        self.assertEqual(rc, 0, out)
+        with open(T.state_path(self.model, "blocklist-report.json")) as fh:
+            rep = json.load(fh)["instances"]["radarr"]
+        self.assertEqual([x["why"] for x in rep["stalled_good_tier"]], ["stalled", "slow"])
+        self.assertIn("SLOW, GOOD TIER", out)
+
+
+class BlocklistJoin(unittest.TestCase):
+    """1.1.9, from a run on real apps: the client's name for a torrent isn't always the indexer's title"""
+    AT = "2026-12-24T12:00:00Z"
+
+    def row(self, release, movie=1, at=AT, asked=True):
+        return {"release": release, "movieId": movie, "at": at, "blocklisted": asked, "category": "slow"}
+
+    def test_the_same_release_under_another_name(self):
+        b = {"sourceTitle": "A Film 2020 1080p x265-SEV", "movieId": 1, "date": "2026-12-24T12:00:01Z"}
+        r = self.row("A.Film.2020.1080p.x265-SEV.mkv", at="2026-12-01T00:00:00Z")
+        self.assertIs(T.blocklist_removal(b, [self.row("Other.x265-SEV", movie=2), r], "movieId"), r)
+
+    def test_else_the_one_removal_of_that_title_just_before(self):
+        b = {"sourceTitle": "A.Film.2020.1080p.x265-SEV", "movieId": 1, "date": "2026-12-24T12:00:01Z"}
+        r = self.row("disc one")
+        self.assertIs(T.blocklist_removal(b, [r], "movieId"), r)
+        for other in ([r, self.row("disc two")], [self.row("disc one", movie=2)], [self.row("disc one", asked=False)],
+                      [self.row("disc one", at="2026-12-24T11:00:00Z")], []):
+            self.assertIsNone(T.blocklist_removal(b, other, "movieId"))
 
 
 class RegretByEpisode(unittest.TestCase):

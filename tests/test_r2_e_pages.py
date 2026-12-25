@@ -32,8 +32,8 @@ class UpgradesOneCount(unittest.TestCase):
         self.assertIn("17 titles to look at (1 more was resolved since the scan): 17 replaced with a lower-scoring "
                       "copy.", t)
         self.assertIn("All 17 on To fix →", h)
-        self.assertIn(f"{17 - S.UPGRADE_NEEDS_ROWS} more titles there", h)
-        self.assertIn("17 titles to do under Replaced with worse", t)
+        self.assertIn(f"{17 - S.UPGRADE_NEEDS_ROWS} more files there", h)
+        self.assertIn("17 files to do under Replaced with worse", t)
         self.assertNotIn("18 titles to look at", t)
         sec = h[h.index("id=needs"):h.index("id=titles")]
         self.assertNotIn(">Made Up 0<", sec)                      # the resolved one isn't a row to do
@@ -43,7 +43,7 @@ class UpgradesOneCount(unittest.TestCase):
         rep = report(1)
         h = S.render_upgrades(rep, libs=LIBS, loops={"todo": 0, "resolved": 1, "rows": 1, "ids": frozenset()})
         t = re.sub(r"<[^>]+>", "", h)
-        self.assertIn("Nothing to do (1 title in the report: 1 resolved since the scan).", t)
+        self.assertIn("Nothing to do (1 file in the report: 1 resolved since the scan).", t)
         self.assertNotIn("1 title to look at", t)
         self.assertNotIn("id=needs", h)
 

@@ -117,8 +117,11 @@ Right before each search the title's files are read again. When they changed sin
 a release meanwhile, say), it isn't searched until the next list.
 
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
-last, among titles searched equally long ago. A title that keeps finding nothing rests for a while (it shows as skipped), and a title grabbed or searched
-recently waits. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
+last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 empty searches
+(nothing was grabbed, or the download failed or never came) with no better copy in between, a title rests for a while and shows as
+skipped. A better copy that comes in ends the rest. A search whose result isn't known, or that brought a copy that is no
+better, changes nothing, and nor does one still without a known result after 15 days.
+A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care", unless its file is
 clearly worse than a copy it had: then it counts there. **Stop skipping** wakes it, and the same loop never puts it back to
@@ -200,7 +203,8 @@ and after an update (only the tool or its data changed) it queues the config che
 refuses on a stale check before it reads the libraries.
 
 While it is held, stopped, paused or off, or waits on a check that isn't set up or can't be read, the page shows no
-hit rate and no time estimate. An empty Upgrade search log
+hit rate and no time estimate. Otherwise it says how many of its searches brought a better copy or a first one, but only
+from 50 searches with a known result; before that it says it is too early, and how many there are. An empty Upgrade search log
 says where to turn it on; the first lines appear after its first batch.
 
 ## Turning it on

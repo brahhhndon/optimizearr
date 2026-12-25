@@ -1,11 +1,13 @@
 """The 2026-12-21 live review, Library pages (findings library-1 … library-25): counts that add up, numbers that say
 where they come from, tables that fit. Offline; made-up titles."""
-import os, re, sys, unittest
+import json, os, re, sys, tempfile, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 from test_r2_e_fine import row  # noqa: E402
 
@@ -62,6 +64,106 @@ class SearchCountsAgreeWithUpgrades(unittest.TestCase):
         self.assertIn("no better copy found yet", S.search_summary_html(st, act))
 
 
+def found(n_better, n_nothing, lane="x264", **more):
+    """an upgrade report's stored counts (arrtool.search_results_by_library)"""
+    return {"days": 90, "since": "2026-12-24T10:00:00Z", "kinds": {lane: dict(
+        dict.fromkeys(T.RESULT_WORDS + ("x265",), 0), better=n_better, nothing=n_nothing, **more)}}
+
+
+class WhatTheSearchesBrought(unittest.TestCase):
+    """1.1.9: a rate only from 50 searches with a known result, "nothing grabbed" and never "nothing better exists" """
+
+    def report(self, results):
+        return {"at": "2026-12-24T10:00:00", "days": 30, "instances": {"radarr": {
+            "app": "radarr", "imports": 3, "counts": {"up": 3}, "results": results,
+            "sweep": {"searches": 60, "upgrades": 20, "yield_days": 3, "lanes": {"x264": {
+                "searches": 60, "earned": 20, "worked": 20, "rate": 0.33, "suggest": "x"}}}}}}
+
+    def test_upgrades(self):
+        early = words(S.render_upgrades(self.report(found(1, 48, coming=2, unknown=1))))
+        self.assertIn("Too early to say how often searches bring a better copy or a first one: 49 have a known result so "
+                      "far. The rate shows from 50.", early)
+        self.assertIn("48 nothing grabbed", early)
+        self.assertIn("1 with no known result", early)
+        self.assertIn("led to an import", early)                        # the older count stays until there is a rate
+        full = words(S.render_upgrades(self.report(found(5, 45, coming=2, unknown=1))))
+        self.assertIn("5 of 50 searches with a known result brought a better copy or a first one (10%).", full)
+        self.assertIn("Not counted: 2 still downloading, 1 with no known result", full)
+        self.assertNotIn("led to an import", full)                      # one table, one rate
+        self.assertNotIn("(33%)", early.split("upgrades imported")[1][:9] + full)      # no rate beside "too early"
+        for h in (early, full):
+            self.assertNotIn("better exists", h)
+        self.assertNotIn("What the searches brought", S.render_upgrades(self.report(None)))    # a report before 1.1.9
+
+    def test_a_kind_shows_its_own_share_only_from_50(self):
+        r = found(5, 45)
+        r["kinds"]["missing"] = dict(r["kinds"]["x264"], better=2, nothing=2)
+        h = words(S.found_html({"results": r}))
+        self.assertIn("7 of 54", h)
+        self.assertIn("5 (10%)", h)
+        self.assertNotIn("(50%)", h)
+
+    def test_upgrade_search(self):
+        st = {"sweep": {"state": "running", "enabled": True}}
+        act = {"days": 30, "libraries": {"radarr": {"searches": 60, "grabbed": None}}, "imported": {}}
+        for a, b, want in ((2, 3, "5 have a known result so far"), (1, 0, "1 has a known result so far"),
+                           (0, 0, "none has a known result yet"), (5, 45, "5 of 50 searches with a known result brought")):
+            act["found"] = S.found_total(self.report(found(a, b)))
+            self.assertIn(want, words(S.search_summary_html(st, act)))
+        act["found"] = S.found_total(self.report(None))
+        self.assertNotIn("Too early", S.search_summary_html(st, act))
+        act["libraries"]["radarr"] = {"searches": 4, "grabbed": 1}               # its log's grabs: no rate from 4 either
+        h = S.search_summary_html(st, act)
+        self.assertNotIn("1 in", h)
+        self.assertIn("1 of 4 searches grabbed a better copy so far", h)
+
+    def test_the_report_beside_the_estimate_is_read_once(self):
+        """1.1.9 (R3-4): Changes and the Ladder worked the whole report out again on every view"""
+        with tempfile.TemporaryDirectory() as td:
+            svc, path = types.SimpleNamespace(state_dir=td), os.path.join(td, S.REPORTS["upgrades"])
+            self.assertEqual(S.Service.estimate_beside(svc), {})
+            for n in (1, 22):
+                with open(path, "w") as fh:
+                    json.dump({"instances": {"radarr": {"x265_swaps": {"files": n}, "rows": []}}}, fh)
+                with mock.patch.object(S.json, "load", side_effect=json.load) as load:
+                    for _ in range(3):
+                        self.assertEqual(S.Service.estimate_beside(svc)["radarr"]["x265_swaps"], {"files": n})
+                self.assertEqual(load.call_count, 1)
+
+    def test_the_estimate(self):
+        lanes = {"x264": {"files": 40, "size_gb": 400.0, "est_saved_gb": 148.0}}
+        sim = {"instances": {"radarr": {"mix": [], "lanes": lanes}}}
+
+        def beside(results, n, old, new):
+            up = {"instances": {"radarr": {"results": results, "x265_swaps": {
+                "days": 30, "files": n, "old_bytes": old, "new_bytes": new}}}}
+            return words(S.render_simulate(sim, beside=S.estimate_beside(up)))
+        h = beside(found(2, 3), 19, 190e9, 100e9)
+        self.assertIn("Too early to say how often searches here bring a better copy: 5 have a known result", h)
+        self.assertIn("Too early to check the sizes: x265 replaced 19 x264 files in the last 30 days, and it takes 20.", h)
+        self.assertNotIn("190 GB", h)                                   # no size under 20 pairs
+        h = beside(found(5, 45), 20, 200e9, 210e9)
+        self.assertIn("5 of 50 searches here with a known result brought a better copy (10%)", h)
+        self.assertIn("x265 replaced 20 x264 files in the last 30 days: 200 GB before, 210 GB after (5% larger). The "
+                      "estimate above goes by 37% smaller.", h)
+        up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 21, "unsized": 39, "old_bytes": 200e9, "new_bytes": 100e9}}}}
+        self.assertIn("x265 replaced 60 x264 files in the last 30 days. Both sizes are known for 21 of them: 200 GB before",
+                      words(S.render_simulate(sim, beside=S.estimate_beside(up))))
+        up["instances"]["radarr"]["x265_swaps"]["files"] = 5
+        self.assertIn("44 x264 files in the last 30 days (5 with both sizes known, 39 without), and it takes 20 with both sizes.",
+                      words(S.render_simulate(sim, beside=S.estimate_beside(up))))
+        # a first copy of a missing title is no upgrade: those searches aren't counted beside the estimate
+        self.assertIn("none has a known result yet", beside(found(5, 45, "missing"), 0, 0, 0))
+        self.assertNotIn("really happened", S.render_simulate(sim))
+
+    def test_why_not_never_says_more_than_is_known(self):
+        x = {"lane": "x264", "season": "", "last_search": "2026-12-20T10:00:00"}
+        say = lambda k: words(S.why_not_sentence({"title": "A", "instance": "radarr", "targets": [dict(x, streak=k)]}))   # noqa: E731
+        self.assertNotIn("better", say(0).split("last searched")[1][:60])
+        self.assertIn("Nothing better came in from the last search with a known result.", say(1))
+        self.assertIn("Nothing better came in from the last 3 searches with a known result.", say(3))
+
+
 class ImportsPerSearchIsARatio(unittest.TestCase):
     """library-7: a season search imports many episodes: never "550.0%" """
 
@@ -109,7 +211,7 @@ class UpgradesCountsExplainThemselves(unittest.TestCase):
 
     def test_funnel_line(self):
         h = words(S.upgrade_funnel_html(41, 17, 5, {"todo": 2, "filed": 15}))
-        self.assertEqual(h, "41 imports scored lower (each library's count) → 17 titles in the report, one per title, "
+        self.assertEqual(h, "41 imports scored lower (each library's count) → 17 files in the report, a row each, "
                             "going back and forth included (12 scored lower, 5 replaced a legacy label) → 2 to do, "
                             "15 filed as fine.")
         self.assertEqual(S.upgrade_funnel_html(41, 17, 5, None, searching=True), "")

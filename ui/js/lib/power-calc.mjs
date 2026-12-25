@@ -372,7 +372,7 @@ export function valueText(v, series) {
 
 /**
  * @typedef {{ files_up?: number, files_down?: number, files_checked?: number, grabs_up?: number,
- *   grabs_down?: number, grabs_checked?: number }} WhatIfCounts
+ *   grabs_down?: number, grabs_checked?: number, files_start?: number, files_stop?: number }} WhatIfCounts
  */
 
 /**
@@ -383,8 +383,14 @@ export function valueText(v, series) {
  */
 export function whatIfLine(lib, c) {
   const n = (/** @type {number | undefined} */ v) => (Number.isFinite(v) ? Number(v) : 0).toLocaleString("en-US");
+  // 1.1.9: the files that cross the line where their own profile's upgrades stop
+  const line =
+    c.files_start || c.files_stop
+      ? `${n(c.files_start)} more can be replaced by better releases, ${n(c.files_stop)} no longer. `
+      : "";
   return (
     `${lib}: ${n(c.files_up)} files would score up and ${n(c.files_down)} down (of ${n(c.files_checked)}). ` +
+    line +
     `Recent grabs: ${n(c.grabs_up)} up, ${n(c.grabs_down)} down.`
   );
 }

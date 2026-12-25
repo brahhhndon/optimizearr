@@ -4,6 +4,7 @@ counts and answers, never wall times.
 Run: python3 -m unittest tests.test_whatif_run -v"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -72,6 +73,60 @@ class Matcher(Base):
         c = r["instances"]["radarr"]["counts"]
         self.assertEqual(len(seen), c["files_checked"] + c["grabs_checked"])           # one pass a row, not two
         self.assertLess(seen[0], 1.5 * len(T.Builder(self.model, "radarr").build()["cfs"]))
+
+
+class Staged(Base):
+    def test_what_if_starts_from_what_is_staged(self):
+        """1.1.9 (P3-6): the same answer as after those changes, from the arrtool run and in this process; the page says so"""
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        m = self.svc._staged_model(self.svc.pending_edits())
+        want = json.loads(json.dumps(T.what_if(m, [("SEV", "qxr")], self.svc.state_dir, limit=100, library="radarr")))
+        self.assertNotEqual(want["instances"]["radarr"]["counts"], self.in_process("SEV", "qxr", "radarr")["instances"]["radarr"]["counts"])
+        self.svc.runner = RealRunner()
+        for runner in (RealRunner(), None):
+            self.svc.runner = runner
+            self.svc._org_cache = {}
+            got = self.svc.what_if("SEV", "qxr", "radarr")
+            self.assertEqual(json.loads(json.dumps(got["instances"])), want["instances"], runner)
+            self.assertEqual(got["staged"], 1)
+        self.assertIn("on top of your", S.render_whatif(got, [], "SEV", "qxr", lib="radarr"))
+
+    def test_a_staged_move_of_the_same_group_is_the_answer_not_the_start(self):
+        self.svc.stage({"kind": "move", "group": "SEV", "tier": "qxr", "instance": "radarr"})
+        model, edits, _ = self.svc.whatif_model("sev", "radarr")
+        self.assertEqual((edits, model.d_for("radarr") == self.model.d_for("radarr")), ([], True))
+        self.assertEqual(len(self.svc.whatif_model("NTb", "radarr")[1]), 1)
+
+
+    def test_a_library_staged_as_read_only_still_gets_its_answer(self):
+        """1.1.9 (R3-5): it stopped with "not a Managed library"; 1.1.8 answered from the config in use"""
+        want = self.in_process("SEV", "qxr", "radarr")["instances"]
+        self.svc.stage({"kind": "mode", "instance": "radarr", "mode": "protect"})
+        with mock.patch.object(S, "Runner", RealRunner):
+            for runner in (RealRunner(), None):
+                self.svc.runner = runner
+                self.svc._org_cache = {}
+                got = self.svc.what_if("SEV", "qxr", "radarr")
+                self.assertEqual(json.loads(json.dumps(got["instances"])), want)
+                self.assertIn("radarr is staged to become Read only", S.render_whatif(got, [], "SEV", "qxr", lib="radarr"))
+            every = self.svc.what_if("SEV", "qxr")
+        self.assertNotIn("radarr", every["instances"])
+        self.assertIn("Not scored: radarr", " ".join(every["notes"]))
+
+    def test_staged_changes_that_cannot_be_read_are_said(self):
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        with mock.patch.object(self.svc, "_staged_model", side_effect=ValueError("x")):
+            got = self.svc.what_if("SEV", "qxr", "radarr")
+        self.assertIn("Your staged changes are left out", " ".join(got["notes"]))
+        self.assertFalse(got.get("staged"))
+
+    def test_an_old_full_copy_in_use_is_its_own_reason(self):
+        """1.1.9 (RC3-3): it said that the staged changes can't be read together"""
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        shutil.copy(S.IMAGE_TIERS, self.svc.tiers_copy)
+        said = self.svc.whatif_model("SEV", "radarr")[2]
+        self.assertIn("old full copy", said)
+        self.assertNotIn("read together", said)
 
 
 class Command(Base):

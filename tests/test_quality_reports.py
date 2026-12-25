@@ -210,6 +210,17 @@ class DoctorChecks(RV.Base):
         self.assertTrue([f for f in T.invariants(self.model, "radarr", R, [], []) if "size condition" in f])
 
 
+class GroupAuditCut(RV.Base):
+    def test_a_cut_list_keeps_a_mark_for_each_file(self):
+        """1.1.9 (R2-5): To fix's Hide is for every file of the row, not the first 500"""
+        rows = [{"title": "Made Up", "file": f"f{k}.mkv", "stored": "", "found": "G", "fix": "repair-names"} for k in range(600)]
+        for n, want in ((600, [600]), (500, [])):
+            with mock.patch.object(T, "group_audit_rows", lambda *a: (rows[:n], 0)):  # noqa: B023
+                self.run_cmd(T.cmd_group_audit)
+            v = T.load_json(T.state_path(self.model, "group-audit.json"), "x")["instances"]["radarr"]
+            self.assertEqual((len(v["rows"]), [len(x[3]) for x in v["marks"]]), (500, want))
+
+
 # ---------------------------------------------------------------- trash-watch v2, bad dual groups
 def gspec(g):
     return {"name": g, "implementation": "ReleaseGroupSpecification", "negate": False, "fields": {"value": f"^({g})$"}}

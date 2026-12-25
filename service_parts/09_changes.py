@@ -69,6 +69,31 @@ def apply_card(ap, nxt=None, libs=None):
             f"{line}{undo}<p class=sc-actions>{btn}</p></div></div>")
 
 
+def apply_where_words(ap):
+    """which libraries a stopped Apply did, in a sentence each; "" when it doesn't say"""
+    w = (ap or {}).get("where")
+    if not isinstance(w, dict) or not w.get("at"):
+        return ""
+    done, left, how = _strs(w.get("done")), _strs(w.get("left")), str(w.get("how"))
+    said = ("its check failed" if how == "failed its check" else
+            "its changes were sent, but it couldn't be read back" if how == "sent, not checked" else
+            "it couldn't be read back" if how == "not checked" else "part way")
+    return (f"It stopped at {w['at']} ({said}). "
+            + (f"Done and checked: {', '.join(done)}. " if done else "")
+            + (f"Not touched: {', '.join(left)}." if left else "No other library was left to do.")).strip()
+
+
+def older_backup_html(older):
+    """C1-8: {library: {"backup", "at", "what"}}: the run before this one didn't finish there, so this run's own backup
+    holds that library half written. The older backup is named, with its own Restore…"""
+    return "".join(
+        f"<p class=sc-quiet>{_e(n)}: the {_e(str(u.get('what') or 'Apply'))} before this one ({_when(u.get('at'))}) didn't "
+        f"finish, so this run's backup holds {_e(n)} part way. As it was before both: {_e(u['backup'])} "
+        f"{restore_button(u['backup'], n)}</p>"
+        for n, u in (older.items() if isinstance(older, dict) else ())
+        if isinstance(u, dict) and BACKUP_DIR_RX.match(str(u.get("backup") or "")))
+
+
 def apply_undo_line(ap, libs=None):
     """1.1.2 (decision 13 of 2026-12-21): "Undo this Apply…" on the Apply's card and result: Restore… of the backup
     that Apply took first, a button a library it changed (the Restore gate's own form: its first press shows the dry
@@ -81,7 +106,8 @@ def apply_undo_line(ap, libs=None):
     if not btns:
         btns = f"<a class='btn small' href='/backups?show={_e(q)}#b-{_e(q)}'>Undo this Apply…</a>"
     return (f"<p class='sc-actions undoap'>{btns} <span class=mut>each shows what goes back first, then asks</span>"
-            "<span class=dsep> · </span><a class=nw href='/undo'>Every undo →</a></p>")
+            "<span class=dsep> · </span><a class=nw href='/undo'>Every undo →</a></p>"
+            + older_backup_html((ap or {}).get("older")))
 
 
 def _apply_changed_words(m):
@@ -346,6 +372,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         facts.append(f"The config check <span class='pill {'p-ok' if ap['verify_rc'] == 0 else 'p-bad'}'>"
                      f"{'passed' if ap['verify_rc'] == 0 else 'failed'}</span>"
                      + (f": {_e(stop(why))}" if why else "."))
+    if apply_where_words(ap):
+        facts.append(_e(apply_where_words(ap)))
     if ap.get("promoted"):
         facts.append(_e(promoted_words(ap["promoted"])))
     if ap.get("promote_error"):
@@ -557,6 +585,9 @@ def plan_freshness(cs, pl):
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
                 ". Run plan again. Apply waits for a " + ("plan that holds them." if new else "new plan."))
+    if apply_spent(cs.get("apply"), pl):
+        return ("stale", "Plan is out of date:", "the last Apply took it and didn't finish, or an app has changed since. "
+                "Run plan again before you apply.")
     if str(cs.get("apply_block") or "") and PLAN_FILE_MOVED in str(cs["apply_block"]):
         # 1.1.3: Apply refuses this plan because a settings file isn't what it was: never "current" and "ready" beside it
         return ("stale", "Plan is out of date:", "a settings file changed after this plan was made. Run plan again "
@@ -692,7 +723,7 @@ def apply_failed_words(ap, when=None, pl=None):
     app = arr_word(lib) if lib else "Radarr/Sonarr"
     app = lib if lib and app == "Radarr/Sonarr" else app
     code = _ERR_HTTP_RX.search(body)
-    stopped = "ended by SIGTERM" in body         # the time limit or a container stop, part way
+    stopped = "ended by SIGTERM" in body or raw == CUT_APPLY       # the time limit or a container stop, part way
     lost = stopped or bool(_APPLY_LOST_RX.search(body)) or ap.get("phase") == "unknown"
     if m and m.group(2) != "GET":
         what = next((w for k, w in APPLY_PATH_WORDS if m.group(3).startswith(k)), "a setting")
@@ -876,6 +907,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
+    out.append(change_effect_html(pd))
     if plan_demotions(pd):
         out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
@@ -1103,7 +1135,10 @@ def plan_rows(ops):
     for u in each("cf_update"):
         old, new = g(u, "old_name"), g(g(u, "body", {}), "name")
         rows.append((f"Format {old}", (f"rename to {new}, then " if new and new != old else "") +
-                     (str(g(u, "why")) or "update its conditions")))
+                     # S3-3: the groups added and removed, by name (a plan from before 1.1.9 has no "diff")
+                     (str(g(u, "why")) or "update its conditions" + (
+                         ": " + "; ".join(str(x) for x in g(u, "diff")) if g(u, "diff") and
+                         isinstance(g(u, "diff"), list) else ""))))
     for c in each("cf_delete"):
         rows.append((f"Format {g(c, 'name')}", f"delete it ({g(c, 'why')})" if g(c, "why") else "delete it"))
     for q in each("profile_create"):
@@ -1576,12 +1611,46 @@ def grouped_table(cols, groups, cls=""):
     return "".join(out) + "</table>"
 
 
-def render_simulate(sim, first=False, nothing=False):
+def estimate_beside_html(got, lanes):
+    """under a library's estimate, what really happened there (from the upgrade report's stored counts): how often its
+    searches for a better copy brought one, and the sizes before and after of the x264 files x265 really replaced
+    (N7-2: it checks the estimate, it never prices it). Each says it is too early until there is enough. lanes: the
+    estimate's own, for its share. "" with no report, or one from before 1.1.9"""
+    if not isinstance(got, dict):
+        return ""
+    out, c = [], arrtool.found_counts(got.get("results"), ("x264", "cf_score"))
+    if c:
+        out.append(f"{_e(found_rate_words(c, 'a better copy', 'searches here'))}.")
+    sw = got.get("x265_swaps") if isinstance(got.get("x265_swaps"), dict) else None
+    if sw:
+        n, days, need = _int(sw.get("files")), _int(sw.get("days")), arrtool.SWAP_PAIRS_MIN
+        old, new = _num(sw.get("old_bytes")), _num(sw.get("new_bytes"))
+        no = max(0, _int(sw.get("unsized")))
+        did = (f"x265 replaced {plural(n + no, 'x264 file')} in the last {days} days"
+               + (f" ({n:,} with both sizes known, {no:,} without)" if no else ""))
+        if n < need or old <= 0:
+            out.append(f"Too early to check the sizes: {did}, and it takes {need}" + (" with both sizes" if no else "") + ".")
+        else:
+            x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
+            est, size = x.get("est_saved_gb"), x.get("size_gb")
+            pct = lambda saved, of: f"{abs(saved) * 100 / of:.0f}% {'smaller' if saved >= 0 else 'larger'}"     # noqa: E731
+            if no:
+                did = (f"x265 replaced {plural(n + no, 'x264 file')} in the last {days} days. Both sizes are known for {n:,} of "
+                       "them")
+            out.append(f"{did}: {_e(size_words(old / 1e9))} before, {_e(size_words(new / 1e9))} after "
+                       f"({pct(old - new, old)})."
+                       + (f" The estimate above goes by {pct(est, size)}." if isinstance(est, (int, float)) and
+                          _num(size) > 0 else ""))
+    return ("<p class=mut><b>What really happened here</b></p><ul class='alist mut'>"
+            + "".join(f"<li>{x}</li>" for x in out) + "</ul>") if out else ""
+
+
+def render_simulate(sim, first=False, nothing=False, beside=None):
     """the plan's day-one estimate (arrtool.day_one_estimate), folded: one fold per library with its ranks in ladder
     order (SIM_MIX_SHOWN, the rest under "N more") and what would upgrade. Every number is labeled an estimate; a lane
     the snapshot can't judge says unknown. first: kept for callers; the fold stays closed (the summary at the top
     says what matters). nothing: the plan changes nothing, so the numbers are what today's live scores do, not
-    something this plan adds"""
+    something this plan adds. beside: {library: what its searches and swaps really brought} (estimate_beside_html)"""
     if not sim:
         return ""
     out = ["<details class=estimate id=estimate><summary><b>Estimate</b>: " +
@@ -1667,6 +1736,7 @@ def render_simulate(sim, first=False, nothing=False):
             # one table per library: the ranks and what would upgrade share its columns, so Files lines up
             out.append(grouped_table((("Name", False), ("Files", True), ("Size", True), ("Est. change", True)), gl,
                                      "simtab"))
+        out.append(estimate_beside_html((beside or {}).get(n), dict(lanes)))
         out.append("</details>")
     if no_rank:
         # one library a line
@@ -2779,6 +2849,11 @@ def plan_demotions_of(plan):
                 by = {str(p): _int(k) for p, k in r[key].items() if _int(k) > 0}
                 if by:
                     out.setdefault(key, {})[str(n)] = by
+        if isinstance(r, dict) and isinstance(r.get("effect"), dict):         # 1.1.9: what the plan does to every file
+            e = r["effect"]
+            out.setdefault("effect", {})[str(n)] = dict(
+                {k: _int(e.get(k)) for k in arrtool.CHANGE_ROWS + ("again",)},
+                left=_int(r.get("not_scored")), unread=_strs(e.get("unread")))
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2821,6 +2896,37 @@ def first_line_html(pd):
         f"{'scores' if sum(by.values()) == 1 else 'score'} under the line where upgrades stop, so better releases can "
         f"replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
         for n, by in ((dm or {}).get("opened_moved") or {}).items())
+
+
+def change_effect_html(pd):
+    """1.1.9: what Apply does to the files on disk, one line a library, from the plan's own count (arrtool.change_effect):
+    how many better releases can replace from then on, how many no longer, and the rest that score higher or lower. ""
+    for a plan without the count (an older one, or nothing that scores a file changes)"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    eff = (dm or {}).get("effect") or {}
+    lines = []
+    for n, e in eff.items():
+        said = []
+        if e["start"]:
+            said.append(f"better releases can replace {plural(e['start'], 'file')} they can't replace today")
+        if e["stop"]:
+            said.append(f"{plural(e['stop'], 'file')} can no longer be replaced by a better score")
+        turn = [f"{fmt_n(e[k])} {'score' if e[k] != 1 else 'scores'} {k}" for k in ("higher", "lower") if e[k]]
+        if turn:
+            said.append(("of the others, " if said else "") + " and ".join(turn))
+        more = e["again"]
+        w = " ".join(x[0].upper() + x[1:] + "." for x in said) or "No file's score changes."
+        if more > 0:
+            w += (f" FILES DEMOTED also lists {plural(more, 'file')} not counted here: "
+                  f"{'it' if more == 1 else 'they'} can be replaced today too, after Apply by more releases.")
+        if e["unread"]:
+            w += f" Not counted: the points of {names_words(e['unread'][:3])}" + (
+                f" and {len(e['unread']) - 3} more" if len(e["unread"]) > 3 else "") + ", which the file list can't tell."
+        if e["left"]:
+            w += f" {plural(e['left'], 'file')} not counted: the profile isn't known."
+        lines.append(f"<li{data_counts(**{k: e[k] for k in arrtool.CHANGE_ROWS if k != 'same'})}><b>{_e(n)}</b>: {_e(w)}</li>")
+    return ("<p>After Apply, by each file's own profile and whole score, as the last audit saw the files:</p>"
+            f"<ul class=alist data-effect>{''.join(lines)}</ul>") if lines else ""
 
 
 def demotion_rank_words(name):
@@ -3493,7 +3599,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        "library's changes and what it printed</summary>")
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
-        out.append("" if ref_fold else first_line_html(pd))
+        out.append("" if ref_fold else change_effect_html(pd) + first_line_html(pd))
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
         # the formats of yours are one line in the summary and a fold after step 3: no second pointer here (S06-03)
         out.append("" if show_sum or fold_fmt else render_plan_summary(pd))
@@ -3533,7 +3639,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        f"{plural(len(quiet), 'library', 'libraries')}:</p>"
                        + sc_chips([str(x.get("instance")) for x in quiet]) + "</div></div>")
         out.append(render_simulate(cs.get("simulate"), cs.get("first_apply"),
-                                   plan_has_nothing(cs.get("plan_details"), pl)))
+                                   plan_has_nothing(cs.get("plan_details"), pl), cs.get("estimate_beside")))
         out.append(f"<details class=planlib{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
                    f"<p class=mut>Lines that say 'apply with: python3 …' are for the command line. Here the Apply… button does that.</p><pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
         out.append("</details>" if busy or ref_fold else "")
@@ -4863,7 +4969,7 @@ def queue_outcome_html(x):
                  f"{'has' if brought == 1 else 'have'} a new file since")
         said += f", and {unknown:,} can't be told." if unknown else "."
     return [f"<p class=mut id=q-outcome>{_e(said)} A new search starts only when the release is blocklisted, so never for "
-            "a Usenet download, a slow one, or a torrent that stays in the client (unless Remove Failed is known to be "
+            "a Usenet download or a torrent that stays in the client (unless Remove Failed is known to be "
             "off for that download client in Radarr or Sonarr).</p>"]
 
 
@@ -5281,6 +5387,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             calm = ""
         bl, search, strikes, what = arrtool.QUEUE_CATEGORIES.get(cat, (False, False, False, "from another "
                                                                          "version of the tool"))
+        bl = bl and arrtool.queue_blocklists(cat, rep.get("settings") if isinstance(rep.get("settings"), dict) else {})
         # what already says "never removed" / "no strikes": how only adds what to do
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
@@ -5448,15 +5555,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 # G1 S7: no title or entry id to send (an older report, a library not set up here): the arr's own page
                 btn = "<span class=mut>in Radarr/Sonarr (Activity → Blocklist)</span>"
             trs.append(f"<tr id={bid}><td>{title_link(x.get('title') or '', n, x.get('item'), libs)}"
-                       f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, stalled</td>"
+                       f"{queue_rel_html(x.get('release'))}</td><td>{_e(n)}</td><td>rank {_e(x.get('tier'))}, {'slow' if x.get('why') == 'slow' else 'stalled'}</td>"
                        f"<td>{_e(str(x.get('date') or '')[:10])}</td>"
                        f"<td class='act fx'><div class=acts>{btn}</div></td></tr>")
         # the sentence names Unblock… only where a row has it
         intro = (f"<p class=mut>From the last Blocklist report ({when_text((blocked or {}).get('at'))}): upper-rank releases "
-                 "queue-clean removed only because the torrent stalled. "
+                 "queue-clean removed only because the torrent stalled or was slow. "
                  + ("Unblock… shows the entry and asks. It can search again too.</p>" if n_btn else
                     "Unblock them in Radarr/Sonarr (Activity → Blocklist) if you want them tried again.</p>"))
-        out.append(fold_section("q-blocklisted", "Good releases blocklisted for stalling", intro + fold_rows(
+        out.append(fold_section("q-blocklisted", "Good releases blocklisted as stalled or slow", intro + fold_rows(
             ("queue", "bl"), QUEUE_COLS + "<tr><th>release</th><th>library</th><th>why</th><th>blocklisted</th>"
                              "<th class=act><span class=sr>Actions</span></th></tr>", trs)
             + more_rows(len(bl), 100), count=len(bl)))

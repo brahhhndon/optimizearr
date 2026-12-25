@@ -207,6 +207,12 @@ class Demotions(RV.Base):
         self.assertIsNone(S.plan_demotions(pd))                                   # no red confirm on the page
         h = S.first_line_html(pd)
         self.assertIn("class=warn", h)
+        # 1.1.9: the plan's one count, in the page's words
+        e = dem["instances"][RADARR]["effect"]
+        self.assertEqual((e["start"], sum(e[k] for k in T.CHANGE_ROWS)), (1, 1))
+        said = S.change_effect_html(pd)
+        self.assertIn("data-count-start='1'", said)
+        self.assertIn("Better releases can replace 1 file", said)
         self.assertIn("turns Upgrades Allowed on in “1080p”. 1 file there scores under the line", h)
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertEqual(rc, 0, out)
@@ -359,6 +365,36 @@ class DemotionMath(unittest.TestCase):
         self.assertEqual(self.run_(2125, 2085, ranks=(2200, 1800))["demoted"], 0)             # no step: as before
 
 
+class ChangeRow(unittest.TestCase):
+    """1.1.9 (P3-1): the one rule every count of a change asks"""
+
+    def test_the_edges(self):
+        for was, now_, want in (((True, 3699, 3700), (True, 3700, 3700), "stop"),       # at the line is done
+                                ((True, 3700, 3700), (True, 3699, 3700), "start"),
+                                ((True, 3700, 3700), (True, 3700, 3701), "start"),      # the line goes up over it
+                                ((True, 100, 3700), (True, 200, 3700), "higher"),
+                                ((True, 200, 3700), (True, 100, 3700), "lower"),
+                                ((True, 200, 3700), (True, 200, 5200), "same"),         # open, and open still
+                                ((True, 5000, 3700), (True, 4000, 3700), "lower"),
+                                ((False, 200, 3700), (True, 200, 3700), "start"),       # upgrades turned on
+                                ((True, 200, 3700), (False, 200, 3700), "stop"),
+                                ((False, 200, 3700), (False, 100, 3700), "lower"),
+                                ((True, 200, None), (True, 100, None), "lower")):       # a Keep copy has no line
+            self.assertEqual(T.change_row(was, now_), want, (was, now_))
+
+    def test_every_file_is_in_one_row(self):
+        a, b, c = (True, 1, 5), (True, 9, 5), (True, 2, 5)
+        self.assertEqual(T.change_effect([(a, b, 3), (b, a, 2), (a, c, 4), (a, a, 1)]),
+                         {"start": 2, "stop": 3, "higher": 4, "lower": 0, "same": 1})
+
+    def test_the_list_of_the_plan_is_wider_than_start(self):
+        self.assertTrue(T.change_demotes(2500, 3700, 2000, 3700, [2200]))              # open before and after, under a rank
+        self.assertEqual(T.change_row((True, 2500, 3700), (True, 2000, 3700)), "lower")
+        self.assertFalse(T.change_demotes(2500, 3700, 2300, 3700, [2200]))
+        self.assertTrue(T.change_demotes(2125, 3700, 2085, 3700, [2200], 100))         # to within one step of it
+        self.assertFalse(T.change_demotes(3000, 3700, 3100, 5200, [2200]))             # open already, and higher
+
+
 class DemotionSpeed(unittest.TestCase):
     """1.1.3 (O-02): the check prepares each library's formats once. Its lists and digests are exactly the ones the
     plain matcher (cf_matches) gives: the confirm the owner ticks and Apply's own second check both rest on them"""
@@ -370,18 +406,19 @@ class DemotionSpeed(unittest.TestCase):
         with open(os.path.join(HERE, "fixtures.json")) as fh:
             self.fx = json.load(fh)
 
-    def check(self, lib, old, new, d_scores=None):
-        """file_demotions over every fixture title of lib, from Builder result `old` to `new`; d_scores moves scores"""
+    def check(self, lib, old, new, d_scores=None, until=5200, up=(True, True), effect=False):
+        """file_demotions over every fixture title of lib, from Builder result `old` to `new`; d_scores moves scores,
+        until: the line after, up: Upgrades Allowed before and after"""
         app, R = self.model.inst(lib)["app"], new
         old_id = {k: i for i, k in enumerate(old["cfs"], 1)}
         new_id = {k: old_id.get(k, 1000 + i) for i, k in enumerate(new["cfs"])}
 
-        def prof(r, ids, over=None):
+        def prof(r, ids, over=None, until=5200, up=True):
             sc = dict(r["scores"], **(over or {}))
-            return {"id": 1, "name": "P", "upgradeAllowed": True, "minUpgradeFormatScore": 100,
-                    "cutoffFormatScore": 5200, "formatItems": [{"format": i, "score": sc.get(k) or 0}
+            return {"id": 1, "name": "P", "upgradeAllowed": up, "minUpgradeFormatScore": 100,
+                    "cutoffFormatScore": until, "formatItems": [{"format": i, "score": sc.get(k) or 0}
                                                                for k, i in ids.items()]}
-        live = {"cfs": [dict(c, id=old_id[k]) for k, c in old["cfs"].items()], "profiles": [prof(old, old_id)],
+        live = {"cfs": [dict(c, id=old_id[k]) for k, c in old["cfs"].items()], "profiles": [prof(old, old_id, up=up[0])],
                 "items": [{"id": n, "qualityProfileId": 1} for n in range(len(self.fx[app]))]}
         after = [dict(c, id=new_id[k]) for k, c in new["cfs"].items()]
         files = []
@@ -391,8 +428,8 @@ class DemotionSpeed(unittest.TestCase):
                           "scene": bool(n % 2), "group": (case.get("ctx") or {}).get("group") or (m.group(1) if m else ""),
                           "size": (1 + n % 12) * 1024 ** 3, "res": (1080, 720, 2160)[n % 3],
                           "src": ("bluray", "webdl", "webrip", None)[n % 4]})
-        return T.file_demotions(self.model, lib, app, live, after, [prof(new, new_id, d_scores)], {"moves": []}, R,
-                                files)
+        return T.file_demotions(self.model, lib, app, live, after, [prof(new, new_id, d_scores, until, up[1])], {"moves": []}, R,
+                                files, effect=effect)
 
     def both(self, *a, **k):
         """(the check as it is, the same with every format matched the plain way)"""
@@ -424,6 +461,57 @@ class DemotionSpeed(unittest.TestCase):
                 if what == "nothing":
                     self.assertEqual(fast["demoted"], 0)
         self.assertGreater(demoted, 20)              # demoting plans are among them
+
+    def test_the_count_of_every_file_adds_up_and_leaves_the_list_as_it_is(self):
+        """1.1.9 (P3-1): "effect" is beside the list, never in it: the same demoted files, causes, examples and digest"""
+        old = T.Builder(self.model, "radarr").build()
+        down = {k: v - 900 for k, v in old["scores"].items() if k.startswith("x265") and isinstance(v, int)}
+        moved = {k: -v for k, v in down.items()}
+        for what, kw, rows in (("nothing", {}, {"same"}), ("lower", {"d_scores": down}, {"start", "lower", "same"}),
+                               ("line up", {"until": 6000}, {"start", "same"}), ("line down", {"until": 2000}, {"stop", "same"}),
+                               ("other way", {"d_scores": moved}, {"start", "lower", "same"}),
+                               ("on", {"up": (False, True)}, {"start", "same"}), ("off", {"up": (True, False)}, {"stop", "same"})):
+            with self.subTest(what):
+                plain, got = self.check("radarr", old, old, **kw), self.check("radarr", old, old, effect=True, **kw)
+                e = got.pop("effect")
+                self.assertEqual(got, plain)
+                self.assertNotIn("effect", plain)
+                self.assertEqual({k for k in T.CHANGE_ROWS if e[k]}, rows)
+                self.assertEqual(sum(e[k] for k in T.CHANGE_ROWS), got["files_checked"])
+                if e["start"] and kw.get("up") is None:
+                    self.assertGreaterEqual(got["demoted"], e["start"])       # the list is never the shorter one
+                self.assertEqual(got["demoted"] - e["again"], e["start"] if got["demoted"] else 0)
+
+    def test_the_count_reads_no_more_formats_than_it_needs(self):
+        """1.1.9: a file that can't be demoted is read only until it is sure on which side of its line it stands: the same
+        counts as with its whole score, with far fewer formats tried. A lowered line made a plan take ten times as long"""
+        old = T.Builder(self.model, "radarr").build()
+        moved = {k: v + 900 for k, v in old["scores"].items() if k.startswith("x265") and isinstance(v, int)}
+        whole = (lambda pts, ready, ctx, app, low, high: low <= sum(
+            r[0] for r in pts[0] + pts[1] if r[1] and T.cf_matches(r[1], ctx, app)) < high)
+        real, tried = T._prepared_matches, []
+        for kw in ({"until": 2000}, {"until": 3700}, {"d_scores": moved}, {"d_scores": moved, "until": 4000},
+                   {"until": 2000, "up": (True, False)}, {"until": 2000, "up": (False, False)}):
+            with self.subTest(kw if "d_scores" not in kw else "higher"):
+                with mock.patch("arrtool._demotion_between", whole):
+                    want = self.check("radarr", old, old, effect=True, **kw)
+                self.assertEqual(self.check("radarr", old, old, effect=True, **kw), want)
+        with mock.patch("arrtool._prepared_matches", side_effect=lambda *a: (tried.append(1), real(*a))[1]):
+            got = self.check("radarr", old, old, until=2000, effect=True)
+        scored = sum(1 for v in old["scores"].values() if v)
+        self.assertLess(len(tried), got["files_checked"] * scored / 2)
+
+    def test_between_two_lines_is_the_whole_score_s_answer(self):
+        """every mix of matching formats, blocks among them: the quick answer is the one the sum gives"""
+        pts = [-10000, -20000, 5200, 3700, -2000, 9500, 100, -25]
+        cfs = [{"id": i} for i in range(len(pts))]
+        ready = {id(c): i for i, c in enumerate(cfs)}
+        read = T._demotion_points(cfs, dict(enumerate(pts)))
+        with mock.patch("arrtool._prepared_matches", lambda i, ctx, app: bool(ctx >> i & 1)):
+            for mix in range(2 ** len(pts)):
+                s = sum(x for i, x in enumerate(pts) if mix >> i & 1)
+                for low, high in ((3200, 3700), (-5000, 100), (float("-inf"), 3700), (5200, 5200), (0, 9000)):
+                    self.assertEqual(T._demotion_between(read, ready, mix, "radarr", low, high), low <= s < high, (mix, low))
 
     def test_the_formats_are_prepared_once_not_per_file(self):
         old = T.Builder(self.model, "radarr").build()

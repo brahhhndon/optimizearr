@@ -261,6 +261,20 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
+def whatif_line_html(res):
+    """1.1.9: how many of a library's files cross the line where their own profile's upgrades stop with the move ("" when
+    none does), and the formats of the owner's the scores leave out"""
+    c, out = res.get("counts") or {}, []
+    a, b = _int(c.get("files_start")), _int(c.get("files_stop"))
+    if a:
+        out.append(f"better releases can replace {plural(a, 'more file')}")
+    if b:
+        out.append(f"{plural(b, 'file')} can no longer be replaced by a better score")
+    left = [str(x[0]) for x in res.get("own_missing") or () if isinstance(x, (list, tuple)) and x]
+    return (f"<p{data_counts(start=a, stop=b)}>With the move, {_e(' and '.join(out))}.</p>" if out else "") + (
+        f"<p class=mut>Scored without {_e(own_missing_words(left))}.</p>" if left else "")
+
+
 def whatif_choices_html(group, now, tiers, lib=""):
     """ranks-12 (1.1.2): a group chip's What if shows the likely moves at once, each a GET link that answers it (it
     only reads): the rank just above and just below the group's rank now (best first, LQ and no rank left out) and LQ,
@@ -341,6 +355,11 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    "its ranks.</p>")
     # 1.1.2 (the owner's decision of 2026-12-21): What if only reads; the move is staged on the Ladder, filled in there
     stacked = whatif_stacked(r)
+    if r.get("staged"):
+        # 1.1.9: What if starts from what the next Apply would leave
+        out.append(f"<p class=mut>This is on top of your <a href='/changes?at=staged#staged'>"
+                   f"{_e(plural(_int(r['staged']), 'staged change'))}</a>: files as they score with "
+                   f"{'it' if _int(r['staged']) == 1 else 'them'} applied.</p>")
     if stacked and not same:
         out.append(f"<section class=warn><p><b>{plural(stacked, 'file or grab', 'files and grabs')} would match two "
                    "ranks at once</b>: their score would be both ranks added together, not the one rank you picked "
@@ -376,7 +395,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
                    f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
                    f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>")
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res))
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue
@@ -470,9 +489,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.1.8"
+RESULTS_CHANGED_IN = "1.1.9"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.1.8"
+RESULTS_ASKED_IN = "1.1.9"
 
 
 def results_revision():
@@ -955,6 +974,16 @@ def run_anchor(at):
     return f"run-{t:%Y%m%d-%H%M}" if t else ""
 
 
+def shown_run_anchor(at, shown=None):
+    """run_anchor, only when the job's log page has that run now (shown: its log_shown_anchors; None: not checked), else
+    "". The run's ===== line is written a moment after its start time: it may carry the next minute"""
+    a, t = run_anchor(at), local_dt(at)
+    if not a or shown is None or a in shown:
+        return a
+    nxt = run_anchor((t + datetime.timedelta(minutes=1)).isoformat(timespec="seconds"))
+    return nxt if nxt in shown else ""
+
+
 def run_dots(name, j, shown=None):
     """the last runs of a job as dots, oldest first, each a link to that run in the job's log. shown: the run anchors
     the job's log page shows now (log_shown_anchors); a run no longer in them is a plain dot that says so, not a link
@@ -967,11 +996,7 @@ def run_dots(name, j, shown=None):
         kind = r.get("kind") if r.get("kind") in RUN_DOT_WORDS else "ok"
         t = local_dt(r["at"])
         tip = f"{RUN_DOT_WORDS[kind]} {t.day} {t:%b %H:%M}" + (f" (exit code {r.get('rc')})" if kind == "failed" else "")
-        anchor = run_anchor(r["at"])
-        if shown is not None and anchor not in shown:
-            # the run's ===== line is written a moment after its start time: it may carry the next minute
-            nxt = run_anchor((t + datetime.timedelta(minutes=1)).isoformat(timespec="seconds"))
-            anchor = nxt if nxt in shown else ""
+        anchor = shown_run_anchor(r["at"], shown)
         if not anchor:
             tip += " · not in the lines the log page shows"
             out.append(f"<span class='rdot gone rd-{kind}' title='{_e(tip)}' role=img aria-label='{_e(tip)}'></span>")
@@ -2170,6 +2195,7 @@ def status_lists(st):
         ew = error_words(re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", str(ap).strip(), flags=re.I))
         # its button is Run plan again, so the words end there too, not on "check again"
         ew = ew._replace(tail=ew.tail.replace("then check again.", "then run plan again."))
+        nothing = apply_wrote_nothing(ap)          # 1.1.9: refused before a write
         found = apply_check_items(ap)
         # 1.0.9: what a check after Apply found, one thing a line, the exact line under them
         said_ = ((f"<span class=errp>Applied, but a check after it found {plural(len(found), 'thing')}:</span>"
@@ -2177,7 +2203,7 @@ def status_lists(st):
                   + error_detail_html(str(ap).strip())) if found else
                  error_html(ew._replace(head=said_mid(ew.head))))
         broken.append(row("bad", "<b>Apply failed</b>: " + said_ +
-                          "<span class=fixline>Some changes may have gone through and others not.</span>"
+                          ("" if nothing else "<span class=fixline>Some changes may have gone through and others not.</span>") +
                           "<span class=fixline>Run plan again: it lists what is still different.</span>",
                           # review 6 (F2 5): the same pair as To fix's row, a button that acts, then a link that goes
                           post_form("/changes/plan", {}, "Run plan again", "small")
@@ -3034,7 +3060,7 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{disk_time(days)} left {pace_words(dl)}" if days is not None else
+             ("nearly full, " if disk_low_shown(dl) else "") + f"{disk_time(days)} left {pace_words(dl)}" if days is not None else
              "nearly full" if dl.get("low") else "no forecast yet" if dl.get("unknown") else "not filling up",
              "warn" if dl.get("low") or days is not None and days < DISK_SOON_DAYS else "",
              (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
@@ -3960,10 +3986,15 @@ def search_summary_html(st, activity):
     bits = []
     # a check that isn't set up holds it until the owner acts: no pace or estimate either
     if not stopped_now(word) and not sweep_wait_unset(sw.get("reason") if state == "waiting" else ""):
-        if s_ and g_:
+        found = (activity or {}).get("found")            # what the searches brought (the upgrade report's counts)
+        if found and found["judged"] >= arrtool.FIND_RATE_MIN:
+            bits.append(found_rate_words(found))
+        elif s_ >= arrtool.FIND_RATE_MIN and g_:
             n = max(1, round(s_ / g_))
-            bits.append(f"about 1 in {n} searches finds a better copy"
+            bits.append(f"about 1 in {n} searches grabs a better copy"
                         + (" (that's normal)" if 3 <= n <= 30 else ""))
+        elif s_ and g_:
+            bits.append(f"{g_:,} of {s_:,} searches grabbed a better copy so far")
         elif s_ and u_:
             # live review (library-2): the search log recorded no grab, but Upgrades traces imports to the searches:
             # say Upgrades' number, never "no better copy found"
@@ -3973,6 +4004,8 @@ def search_summary_html(st, activity):
             bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days"
                         + (", no better copy found yet" if g_ is not None else
                            ", no upgrade imported after them yet" if u_ is not None else ""))
+        if s_ and found and found["judged"] < arrtool.FIND_RATE_MIN:
+            bits.append(_e(found_rate_words(found)))
         left = _int(sw.get("remaining"))
         if sw.get("targets") is not None:
             per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24

@@ -120,12 +120,26 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
+  Each plan row for a format that changes names the release groups added and removed, or the condition that changes
+  (`diff`, part of what apply works out again and compares: a plan file with another one is refused).
+  Libraries go one at a time, each checked after its writes. The first one that fails, in a write or in its check, ends
+  the run: nothing is sent to the libraries after it. The line `WHERE IT STOPPED:` (output and `apply.log`) names those
+  done, the one that failed and those not touched, and the Apply card says it. A read-back that
+  gets no answer after a library's writes ends it the same way, as `sent, not checked`.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
   Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
   plain values, list lengths), never a full record. Undo is `restore <backup> --apply --understood` from the pre-apply backup,
   which holds the full records.
+- **A restart in between** (1.1.9). The service saves a record before it queues an Apply, a restore or a rename, and at
+  each phase (waiting, writing, copying, checking): the plan's id, who pressed it, the backup and library. Never a key,
+  a title, an argument or an app's record. At the next start an open one becomes its plain result with the next step, a
+  To fix row and a push. It is never run again by itself; only the config check after a finished Apply is (it reads).
+  When the last Apply or restore on a library didn't finish, the next one's result names the older backup too, with its
+  own **Restore…**: the newer one holds the library half written.
+  That ends when a config check that read the library passes, or a later Apply or restore leaves it right. A rename
+  preview that a restart cut off sends no push: it only reads.
 - **Apply from the page** applies exactly the plan file whose summary the page rendered, by the id the page gave it,
   never a path from the request. It must:
   - need the login (a session, as the arr apps: no second password prompt; Log out everywhere…, after its amber
@@ -445,7 +459,7 @@ everywhere.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
-  `queue_clean.remove_from_client`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
+  `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`, `cross_seed.trigger_after_upgrade`, `integrity_scan.replace_corrupt` and
   `sub_audit.low_score_real_groups` keep
   their own buttons and danger confirms. Keys are never fields of the card's form, only the names of the variables that
   hold them, and those sit in the card's closed **Advanced** fold: a blank one is named for the owner (below).
@@ -506,13 +520,14 @@ everywhere.
 - **Integrations → qBittorrent: Turn qBittorrent buttons on…** (`qbit_writes.enabled`), **Integrations →
   Transmission / Deluge / rTorrent: Turn Transmission buttons on…** etc. (`transmission.writes`, `deluge.writes`,
   `rtorrent.writes`; the confirm also says what that client can't do) and **Rules → Queue cleaning
-  rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) are the
+  rules: Turn removing from the client on…** (`queue_clean.remove_from_client`, on unless set false) and **Turn blocklist and search on…**
+  (`queue_clean.slow_blocklist`, on unless set false) are the
   `writer_switch` save (`writer_switch_mutation`, `PAGE_SWITCHES`): it sets only
   that one key, through the same config save (confirm, staged-clash check, model check, backup). Turning one **on**
   (off to on, as the tool reads it, `page_switch_on`) is a red danger confirm that says what becomes possible (the
   client's buttons, each behind its own confirm, and the torrent jobs already set to write that start at
   their next run; or that queue cleaning deletes removed torrents' files, only torrents nothing else uses, never
-  Usenet data), with a tick box (`understood`) the service checks; **Turn off…** (for
+  Usenet data; or that a slow torrent's release is blocklisted and searched again), with a tick box (`understood`) the service checks; **Turn off…** (for
   `queue_clean.remove_from_client`: **Keep files in the client…**) is one plain save. Undo: Turn
   off; files already deleted stay deleted. Roll back… counts them like every writer switch (`writers_turned_on`).
 - **Settings → Rules → Files and checks** (1.0.5) are more `integration` saves, the same gate as every Rules card
@@ -934,7 +949,9 @@ everywhere.
   bar's `run-all-update` queues the new and out of date checks, the same list; Tasks' Running and queued section
   only reads the queue).
 - The page may also stop the upgrade search after its batch (it resumes after the next nightly verify passes, never from a
-  page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row (Ignore, or **Hide selected for 30 days** / **Hide selected for good** on
+  page button; one that paused for an Apply isn't stopped by the owner, so it goes on by itself), hide a To fix row
+  (Ignore, or **Hide selected for 30 days** / **Hide selected for good**, on a
+  section of rows that sum up several things **Hide selected until something new**, on
   up to 200 ticked rows at `/fix/ignore-bulk`, `days` only `30` or `forever`, never a Broken now row, from each To fix
   section's own bar: only the service's own state; Hidden on the page lists them and Show again brings one back; a
   group row's Hide also stores its titles' ids, from the service's own To fix list, so they stay hidden if the group
@@ -1447,8 +1464,9 @@ Indexers' Set the suggested priorities…, and To fix's 4K HDR and Audio languag
 ## Writer switches
 
 Every setting that turns a writer on, or a guard of the upgrade search off. Only the owner sets one: an agent never
-does (AGENTS.md rule 8). Each is off until then, but `queue_clean.remove_from_client`, which is on unless set to
-false (and does nothing until queue cleaning removes). A test compares this list with the code's lists, both ways.
+does (AGENTS.md rule 8). Each is off until then, but `queue_clean.remove_from_client` and
+`queue_clean.slow_blocklist`, which are on unless set to false (and do nothing until queue cleaning removes; the second
+only with the `slow` category on, which is off by default). A test compares this list with the code's lists, both ways.
 
 - **On a card in Settings, or in the config** (`WRITER_SWITCH_KEYS`, service_parts/14_settings.py; Roll back…'s words
   for each are `ROLLBACK_SWITCH_WORDS`):
@@ -1456,7 +1474,7 @@ false (and does nothing until queue cleaning removes). A test compares this list
     qBittorrent has its own `writes` (`QBIT_SERVER_SWITCH`);
   - torrent jobs: `qbit_writes.mover_pause.enabled`, `qbit_writes.space_pause.enabled`,
     `qbit_writes.category_moves.enabled`, `qbit_writes.remove_files_to_quarantine`;
-  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`;
+  - queue cleaning: `queue_clean.change_category`, `queue_clean.remove_from_client`, `queue_clean.slow_blocklist`;
   - Leaving Soon: `leaving_soon.enabled`, `leaving_soon.delete.enabled`,
     `leaving_soon.delete.allow_protected`, `leaving_soon.delete.add_import_exclusion`,
     `leaving_soon.plex_promote.home`, `leaving_soon.plex_promote.shared_home`,
@@ -1525,7 +1543,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   and the same app as the backup's snapshot. The confirm page shows `restore <dir> --only <library>` (the dry run,
   only reads) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
-  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run's report also counts
+  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
+  scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
+  reads. After its last write the restore reads the library again and compares (restore, below). The report also counts
   the titles that go back to their old profile (only reads: `/qualityprofile` and the title list), which the confirm
   and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
   its confirm (and the Status card after the restore) says the config still asks for that Apply's changes
@@ -2092,7 +2112,12 @@ it wrongly.
   - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
     strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
     measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
-    can't be read or runs under a speed limit: kept. Never blocklisted. Every check below applies to it too.
+    can't be read or runs under a speed limit: kept. Every check below applies to it too.
+  - A slow torrent it removes is blocklisted and searched again (`queue_clean.slow_blocklist`, on unless set false; the
+    owner's yes of 2026-12-24), through the same `DELETE /queue/<id>` as every removal. No other gate, no search
+    command of its own. `slow_loop_reason` sends `skipRedownload=true` once `grab_loop_max` slow removals of the same
+    movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals,
+    and `state/queue-slow.json` for those since deleted). A removal with no clear answer counts too.
   - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
@@ -2601,7 +2626,10 @@ rule at the top of this file.
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
   /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
   definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
-  only). A backup file with an id that is not a whole number is refused. On Sonarr 5 a release profile for any indexer
+  only). A backup file with an id that is not a whole number is refused. After the last write it reads
+  the library back (reads only, waiting up to 15 s for a slow app) and says `restored and checked`, or lists what is
+  not as in the backup and exits 1. It doesn't count what a restore leaves alone: profiles made since, settings the
+  app's other version lacks, and sizes where Sonarr 4 and 5 keep them apart. On Sonarr 5 a release profile for any indexer
   is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with

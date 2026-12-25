@@ -765,6 +765,17 @@ VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then t
 CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
 CHECK_STALE_HOLD = ("removals paused: the settings or Optimizearr itself changed since the config check passed. They start "
                     "again once it passes")
+PAGE_WRITE_WHAT = {"restore": "Restore", "rename-plan": "Preview the renames", "rename-format": "Set the naming format",
+                   "rename-pilot": "Pilot rename", "rename-batch": "Batch rename"}
+RESTORE_PREVIEW_MAX = 200_000                  # characters of a Restore…'s dry run its confirm page shows
+RESTORE_CUT = "[too long to show here: run the printed command on Undo an apply to read the rest]"
+# an Apply, restore or rename a restart cut off (C1-3): its exit code in the saved result, its alert and its words
+CUT_RC = 137
+PAGE_WRITE_CUT = "restore or rename cut off"
+CUT_WAITING = "Optimizearr restarted before it began, so nothing was changed. Press the button again"
+CUT_APPLY = "cut off: Optimizearr stopped during the Apply, so some changes may be made and others not"
+CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. Radarr and Sonarr have the changes; the "
+               "settings may still be the old ones. Run plan again")
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
@@ -1473,13 +1484,36 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "drift found": "digest", "drift not checked": "digest", "state not writable": "high", "service error": "high",
                 "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
-                "apply from the page failed": "high"}
+                "apply from the page failed": "high", "restore or rename cut off": "high"}
+# 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
+# running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
+# "disk running out" cover it too
+DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
+DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
+DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
 
 
 def resolvable(key):
     """an alert whose check passes again later (a problem it opens gets resolved); other kinds are events"""
     return key in RESOLVED_BY_CHECK or key.startswith("job failed: ")
+
+
+def disk_worse(told, days):
+    """1.1.9: is a disk with this many days left (None: only nearly full) news though it was pushed lately (told: disk_check's
+    own)? Under DISK_URGENT_DAYS always; else either kind after the other (nearly full after a forecast too: RC1-1), or a
+    quarter of the time less than it said"""
+    was = told.get("days")
+    if days is None:
+        return not told.get("near")
+    return (days < DISK_URGENT_DAYS or not isinstance(was, (int, float)) or days <= 0.75 * was)
+
+
+def disk_low_shown(v):
+    """1.1.9 (RCC-4): does a page say "nearly full" for this row (a trends() or weekly_numbers() one, or disk_left's)? As
+    the alert does: on its own, and before a forecast of two weeks or more. Under two weeks the days are the news"""
+    d = v.get("days_left") if "days_left" in v else v.get("days")
+    return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
 # low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
@@ -1589,6 +1623,25 @@ def apply_wait_over(ap):
     vj = ap.get("verify_job") if isinstance(ap.get("verify_job"), dict) else {}
     passed, at = local_dt(vj.get("passed")), local_dt(ap.get("at"))
     return ap.get("verify_rc") not in (0, None) and passed is not None and at is not None and passed > at
+
+
+_APPLY_NOTHING_RX = re.compile(r"nothing was applied|made with a different|changed since the plan|BLOCKED before any write|"
+                               r"before anything was written|\A(?:STOP:\s*)?refused\b", re.I)
+
+
+def apply_wrote_nothing(summary):
+    """1.1.9: does a failed Apply's own line say that it was refused, or stopped, before its first write?"""
+    return bool(_APPLY_NOTHING_RX.search(str(summary or "").strip()))
+
+
+def apply_spent(ap, pl):
+    """1.1.9: the last Apply took this very plan and ended part way, or was refused because an app isn't as it was when the
+    plan was made: Apply refuses that plan from now on, so only a new one helps"""
+    ap, pl = ap if isinstance(ap, dict) else {}, pl if isinstance(pl, dict) else {}
+    said = str(ap.get("summary") or "")
+    if not pl.get("at") or str(ap.get("plan") or "") != str(pl["at"]) or ap.get("rc") in (0, None) or not said:
+        return False
+    return "changed since the plan" in said or not (apply_wrote_nothing(said) or "CHECKS FAILED" in said)
 
 
 def apply_part1(ap):
@@ -2380,7 +2433,7 @@ FIX_AREAS = collections.OrderedDict([
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
-    ("search", "Searched again and again, nothing found"),
+    ("search", "Searched again and again, nothing better came in"),
     ("held", "Held by the upgrade search's guards"),
     ("lqcand", "Groups that keep sending fakes"),
     ("plex", "Media server out of step with Radarr and Sonarr · Plex, Jellyfin, Emby"),
@@ -3143,6 +3196,18 @@ NO_ANSWER_RX = re.compile(r"connection refused|timed out|timeout|connection rese
                           r"name or service not known|temporary failure in name|HTTP 50[234]\b|not reachable", re.I)
 
 
+# a run that did its work except for what it couldn't read ("0 put back; 1 could not be read (looked at again next run)").
+# A write that failed in the same run is said as it always was
+_UNREAD_RX = re.compile(r"\b\d+ could not be read \(looked at again next run\)|: a server could not be read")
+
+
+def no_answer_kind(summ):
+    """why a failed run's last line says an app didn't answer: "app" (the one the job needs), "unread" (a part it
+    couldn't read), or "" when it says anything else"""
+    s = str(summ or "")
+    return "app" if NO_ANSWER_RX.search(s) else "unread" if _UNREAD_RX.search(s) and " FAILED" not in s else ""
+
+
 _VERIFY_DOWN_RX = re.compile(r"^\s*FAIL\s+([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): configured but not reachable\s*\Z")
 
 
@@ -3188,6 +3253,20 @@ def drift_libraries(rc, lines):
     if not out or len(out) > DRIFT_LIBS_MAX or (rc == 1 and all(v == "clean" for v in out.values())):
         return None
     return out
+
+
+def drift_differs_read(state_dir, since):
+    """1.1.9: the marks of what the drift run just ended found different (arrtool drift_differs), or None when its file
+    is not from this run (since: the wall clock at its start) or can't be read"""
+    p = os.path.join(state_dir, "drift-history.json")
+    try:
+        if os.stat(p).st_mtime < since - 2:
+            return None
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)["differs"]
+        return sorted({str(x)[:40] for v in d.values() for x in v})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 # ================================================================= running arrtool
@@ -3639,21 +3718,73 @@ def safe_mode_html():
 # ================================================================= scheduler
 # ---------------------------------------------------------------- Backups page (read-only) and the support bundle
 BACKUP_DIR_RX = re.compile(r"^(?P<label>pre-apply|pre-restore|backup)-(?P<ts>\d{8}-\d{6})\Z")
+APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way|sent, not checked|not checked): (\S+); "
+                            r"not touched: (.+)\Z")
+
+
+APPLYING_RX = re.compile(r"--- applying (\S+) \((\d+) changes\)\Z")
+
+
+def apply_where(lines):
+    """the line of an Apply that stopped (arrtool's apply_stopped_at) -> {"done": [...], "how", "at", "left": [...]}, or
+    None"""
+    for ln in reversed(lines or []):
+        m = APPLY_WHERE_RX.match(str(ln).strip())
+        if m:
+            done, left = ([x for x in g.split(", ") if x != "none"] for g in (m.group(1), m.group(4)))
+            return {"done": done, "how": m.group(2), "at": m.group(3), "left": left}
+    return None
+
+
+def apply_reached(lines):
+    """how far an Apply that ended with no WHERE IT STOPPED line got, from its "--- applying" lines -> (libraries done,
+    [the one it was on]). One the plan changes nothing in was never at risk"""
+    got = [m.groups() for m in (APPLYING_RX.match(str(ln).strip()) for ln in lines or []) if m]
+    return [n for n, _ in got[:-1]], [n for n, k in got[-1:] if k != "0"]
+
+
+def read_lines(path):
+    """a small log's lines: [] when there is no file, None when it can't be read"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read(BACKUP_MAX_BYTES).splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+
+
+def cut_over(cut, kind, instance):
+    """a page run of this kind ended well: does it settle the restore or rename a restart cut off ({"kind", "instance"})?
+    A restore only the same library's; a rename its own kind or the preview, which lists what is left"""
+    if cut.get("kind") == "restore":
+        return kind == "restore" and cut.get("instance") == instance
+    return kind in (cut.get("kind"), "rename-plan")
+
+
+def backup_taken(backups, label, at):
+    """the first of backups (Service.backups' rows) of this kind (pre-apply, pre-restore) taken in the two hours after a
+    run started at `at`: its name, or None. 1.1.9: never one from before it, which another run took"""
+    at = parse_iso(at)
+    if at is None:
+        return None
+    at = at.replace(tzinfo=None, microsecond=0)
+    for x in reversed(backups):                  # oldest first
+        if x["label"] != label:
+            continue
+        try:
+            t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
+        except ValueError:
+            continue
+        if at <= t <= at + datetime.timedelta(hours=2):
+            return x["name"]
+    return None
+
+
 BACKUP_FILE_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\.json\Z")    # arrtool.INSTANCE_NAME_RX + .json
 BACKUP_MAX_BYTES = 64 * 1024 * 1024
-DIFF_CAP = 200
-PROFILE_FIELDS = ("cutoff", "upgradeAllowed", "minFormatScore", "cutoffFormatScore", "minUpgradeFormatScore",
-                  "language")
-
-
-def _named(rows):
-    return {str(r.get("name")): r for r in rows or [] if isinstance(r, dict) and r.get("name") is not None}
-
-
-def _dict_diff(a, b, skip=("id",)):
-    a, b = (a if isinstance(a, dict) else {}), (b if isinstance(b, dict) else {})
-    return [{"key": k, "old": a.get(k), "new": b.get(k)} for k in sorted(set(a) | set(b))
-            if k not in skip and json.dumps(a.get(k), sort_keys=True) != json.dumps(b.get(k), sort_keys=True)]
+# Compare and Restore's dry run read two copies of a library the same way (arrtool_parts/page_reads.py)
+_named, _dict_diff, backup_diff = arrtool._named, arrtool._dict_diff, arrtool.backup_diff
 
 
 class CompareNote(ValueError):
@@ -3760,82 +3891,6 @@ def backup_cached(svc, cache_name, bs, field, build):
         for k in [k for k in list(cache) if k not in seen]:   # a folder pruned or written since
             cache.pop(k, None)
     return bs
-
-
-def case_renames(old_names, new_names):
-    """names that differ only in capital letters, paired: [(old, new)] where old is only in old_names, new only in
-    new_names and the two are equal ignoring case (each paired once)"""
-    only_old = sorted(set(old_names) - set(new_names))
-    only_new = {}
-    for n in sorted(set(new_names) - set(old_names)):
-        only_new.setdefault(n.lower(), []).append(n)
-    out = []
-    for o in only_old:
-        cand = only_new.get(o.lower())
-        if cand:
-            out.append((o, cand.pop(0)))
-    return out
-
-
-def backup_diff(a, b):
-    """what changed from snapshot a to snapshot b (one instance's arrtool backup each): custom formats, quality
-    profiles (settings and format scores), size limits, naming, media management and title -> profile assignments.
-    A custom format renamed only in its capital letters is one "renamed" change, not a removed and an added one (in a
-    profile's scores too: its score is compared across the rename). Pure; lists are capped at DIFF_CAP (each capped
-    list's full length is kept in *_total)."""
-    out = {}
-    ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
-    norm = lambda c: json.dumps(arrtool.norm(c), sort_keys=True, default=str)  # noqa: E731
-    ren = case_renames(ca, cb)
-    ren_old, ren_new = {o for o, _ in ren}, {n for _, n in ren}
-    added = sorted(set(cb) - set(ca) - ren_new)
-    removed = sorted(set(ca) - set(cb) - ren_old)
-    changed = sorted(n for n in set(ca) & set(cb) if norm(ca[n]) != norm(cb[n]))
-    out["formats"] = {"added": added[:DIFF_CAP], "removed": removed[:DIFF_CAP], "changed": changed[:DIFF_CAP],
-                      "renamed": [list(x) for x in ren[:DIFF_CAP]]}
-    out["formats_total"] = len(added) + len(removed) + len(changed) + len(ren)
-    pa, pb = _named(a.get("qualityprofile")), _named(b.get("qualityprofile"))
-    profs = []
-    for n in sorted(set(pa) & set(pb)):
-        x, y = pa[n], pb[n]
-        fields = [d for d in _dict_diff({k: x.get(k) for k in PROFILE_FIELDS}, {k: y.get(k) for k in PROFILE_FIELDS})]
-        sx = {str(f.get("name")): f.get("score") for f in x.get("formatItems") or [] if isinstance(f, dict)}
-        sy = {str(f.get("name")): f.get("score") for f in y.get("formatItems") or [] if isinstance(f, dict)}
-        pairs = dict(case_renames(sx, sy))                # old name -> new name, capital letters only
-        paired_new = set(pairs.values())
-        scores = []
-        for k in sorted(set(sx) | set(sy)):
-            if k in paired_new:
-                continue
-            if k in pairs:
-                if (sx.get(k) or 0) != (sy.get(pairs[k]) or 0):
-                    scores.append({"format": pairs[k], "renamed_from": k, "old": sx.get(k), "new": sy.get(pairs[k])})
-            elif (sx.get(k) or 0) != (sy.get(k) or 0):
-                scores.append({"format": k, "old": sx.get(k), "new": sy.get(k)})
-        quals = json.dumps(x.get("items"), sort_keys=True) != json.dumps(y.get("items"), sort_keys=True)
-        if fields or scores or quals:
-            profs.append({"name": n, "fields": fields, "scores": scores[:DIFF_CAP], "scores_total": len(scores),
-                          "qualities_changed": quals})
-    out["profiles"] = {"added": sorted(set(pb) - set(pa)), "removed": sorted(set(pa) - set(pb)), "changed": profs}
-
-    def qd(rows):
-        return {str((r.get("quality") or {}).get("name") or r.get("title")): r for r in rows or [] if isinstance(r, dict)}
-    qa, qb = qd(a.get("qualitydefinition")), qd(b.get("qualitydefinition"))
-    out["sizes"] = [{"quality": k, "old": {f: (qa.get(k) or {}).get(f) for f in ("minSize", "preferredSize", "maxSize")},
-                     "new": {f: (qb.get(k) or {}).get(f) for f in ("minSize", "preferredSize", "maxSize")}}
-                    for k in sorted(set(qa) | set(qb))
-                    if any((qa.get(k) or {}).get(f) != (qb.get(k) or {}).get(f)
-                           for f in ("minSize", "preferredSize", "maxSize"))][:DIFF_CAP]
-    out["naming"] = _dict_diff(a.get("config/naming"), b.get("config/naming"))[:DIFF_CAP]
-    out["mediamanagement"] = _dict_diff(a.get("config/mediamanagement"), b.get("config/mediamanagement"))[:DIFF_CAP]
-    ma = a.get("profile_map") if isinstance(a.get("profile_map"), dict) else {}
-    mb = b.get("profile_map") if isinstance(b.get("profile_map"), dict) else {}
-    out["titles"] = {"moved": sum(1 for k in set(ma) & set(mb) if ma[k] != mb[k]), "added": len(set(mb) - set(ma)),
-                     "removed": len(set(ma) - set(mb))}
-    out["changes"] = (out["formats_total"] + len(out["profiles"]["added"]) +
-                      len(out["profiles"]["removed"]) + len(profs) + len(out["sizes"]) + len(out["naming"]) +
-                      len(out["mediamanagement"]) + out["titles"]["moved"])
-    return out
 
 
 BUNDLE_LOG_LINES = 200
@@ -4074,3 +4129,29 @@ def _page_copy(v):
         return copy.deepcopy(v)
 
 
+def found_total(up):
+    """every library's stored counts of what the searches brought, added up (arrtool.found_counts), or None when the
+    upgrade report holds none"""
+    insts = up.get("instances") if isinstance(up, dict) else None
+    got = [c for c in (arrtool.found_counts(r.get("results")) for r in
+                       (insts.values() if isinstance(insts, dict) else ()) if isinstance(r, dict)) if c]
+    return {k: sum(c[k] for c in got) for k in got[0]} if got else None
+
+
+def found_rate_words(c, brought="a better copy or a first one", what="searches"):
+    """how often a search brings something, from found_counts' numbers: a rate only from arrtool.FIND_RATE_MIN searches
+    with a known result, before that that it is too early and how many there are"""
+    n, k = c["judged"], arrtool.FIND_RATE_MIN
+    if n >= k:
+        return (f"{c['better']:,} of {n:,} {what} with a known result brought {brought} "
+                f"({c['better'] * 100 / n:.0f}%)")
+    return (f"Too early to say how often {what} bring {brought}: "
+            + (f"{n:,} {'has' if n == 1 else 'have'} a known result so far" if n else "none has a known result yet")
+            + f". The rate shows from {k}")
+
+
+def estimate_beside(up):
+    """the upgrade report's stored counts estimate_beside_html shows -> {library: {"results", "x265_swaps"}}"""
+    insts = up.get("instances") if isinstance(up, dict) else None
+    return {str(n): {k: v.get(k) for k in ("results", "x265_swaps")}
+            for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict)}

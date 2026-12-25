@@ -2205,7 +2205,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
             hist = [h for h in x.get("history") or [] if isinstance(h, dict)] \
                 if isinstance(x.get("history"), list) else []
             srch = (f"last {_when(x.get('last_search'))}" if x.get("last_search") else "<span class=mut>never by "
-                    "the upgrade search</span>") + (f"<div class=mut>{_e(x.get('streak'))} empty in a row</div>"
+                    "the upgrade search</span>") + (f"<div class=mut>{_e(plural(_int(x.get('streak')), 'empty search', 'empty searches'))}</div>"
                                            if x.get("streak") else "")
             if hist:
                 srch += "<details><summary>history</summary><ul>" + "".join(
@@ -2385,8 +2385,11 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
         bits.append(f"{where} is downloading now (it's in the queue).")
     else:
         if x.get("last_search"):
-            nothing = " and nothing better turned up" if _int(x.get("streak")) else ""
-            bits.append(f"{where} was last searched {_when(x.get('last_search'))}{nothing}.")
+            bits.append(f"{where} was last searched {_when(x.get('last_search'))}.")
+            k = _int(x.get("streak"))           # settle_snoozes: a search whose result isn't known adds nothing
+            if k:
+                bits.append(f"Nothing better came in from the last {'search' if k == 1 else f'{k:,} searches'} with a "
+                            "known result.")
         else:
             bits.append(f"The upgrade search hasn't searched {'it' if where == 'It' else where} yet.")
         miss = why_not_missing_count(x)
@@ -2705,6 +2708,12 @@ def sweep_next_titles(plan, libs):
             "<th>title</th><th>kind</th><th>why</th></tr>" + "".join(rows) + "</table></details>")
 
 
+def search_cut_note(shown, listed, real):
+    """a list on Upgrade search longer than its table: how many it shows of how many, as its heading counts them"""
+    n = max(listed, _int(real))
+    return f"<p class=mut>Showing the first {min(shown, listed):,} of {n:,}.</p>" if n > min(shown, listed) else ""
+
+
 def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=None, first="", plan=None):
     """/search, the upgrade search's one page: what it is doing now (st: Service.status(): state, progress, the last
     searches, Stop), its safety checks, Why not, then the search-report job's last report (lanes, snoozed titles,
@@ -2794,9 +2803,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                             else "no daily cap") if cp_ else ""))
     give = rep.get("give_up") or []
     out.append(f"<section id=gave-up class=fold><details><summary><h2>Titles the search gave up on <span class=mut>"
-               f"({len(give)})</span></h2></summary>")
+               f"({max(len(give), _int(rep.get('give_up_count'))):,})</span></h2></summary>")
     # its lead always shows, so an empty list still says what would be here
-    out.append("<p class=mut>Titles searched again and again with nothing better found. For each: <b>keep the copy "
+    out.append("<p class=mut>Titles searched again and again, and nothing better came in. For each: <b>keep the copy "
                "you have</b> (recommended, where its library has a Keep profile), or skip it for 90 days."
                + ("" if give else " None right now.") + "</p>")
     if give:
@@ -2818,11 +2827,11 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), inst, item, libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(r.get('streak'))}</td>"
                        f"<td class=mut>{_e(str(top)[:120])}</td><td>{keep}{sn}</td></tr>")
-        out.append("</table>")
+        out.append("</table>" + search_cut_note(200, len(give), rep.get("give_up_count")))
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
-               f"<span class=mut>({len(sz)})</span></h2></summary>"
-               "<ul class=mut><li>Empty searches: a grab or a rank-data change ends the rest.</li>"
+               f"<span class=mut>({max(len(sz), _int(rep.get('snoozed_count'))):,})</span></h2></summary>"
+               "<ul class=mut><li>Empty searches (nothing grabbed, or it never came in): a better copy that comes in or a rank-data change ends the rest.</li>"
                "<li>Went back and forth: it rests until the date.</li>"
                "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
                "<p class=mut>As of the last search report.</p>")
@@ -2837,7 +2846,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                        f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
-        out.append("</table>")
+        out.append("</table>" + search_cut_note(300, len(sz), rep.get("snoozed_count")))
     out.append("</details></section>")
     nr = [x for x in rep.get("near_miss_reasons") or [] if isinstance(x, list) and len(x) == 2]
     if nr:

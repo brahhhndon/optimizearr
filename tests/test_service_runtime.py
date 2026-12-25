@@ -474,6 +474,34 @@ class QueueAndRestart(C.ServiceBase):
             self.run_lines(svc, "fleet", 1, "could not start: Connection refused")               # next run hours away
             self.assertEqual(len(self.sent), 2)
 
+    def test_a_run_that_could_not_read_is_no_answer_too(self):
+        """1.1.9 (G6-2): one library that didn't answer, then the media server an hour later: two short outages, no push"""
+        svc = self.start({"plex-addedat": {"enabled": True, "every_hours": 1}})
+        unread = "PLEX ADDEDAT: 0 put back; 1 could not be read (looked at again next run)"
+        down = "PLEX ADDEDAT: stopped, nothing changed: Plex /library/sections: [Errno 111] Connection refused"
+        with mock.patch.object(svc, "config_unedited", lambda: False):
+            for first, second in ((unread, down), (down, unread)):
+                self.run_lines(svc, "plex-addedat", 1, first)
+                self.run_lines(svc, "plex-addedat", 1, second)
+                self.assertEqual((self.sent, svc.problems.get("job failed: plex-addedat")), ([], None))
+                self.run_lines(svc, "plex-addedat", 0, "PLEX ADDEDAT: nothing to do")
+            # one that lasts is said: the same one twice, or any three in a row
+            for lines in ((unread, unread), (down, unread, down)):
+                for x in lines:
+                    self.run_lines(svc, "plex-addedat", 1, x)
+                self.assertIn("job failed: plex-addedat", svc.problems)
+                self.run_lines(svc, "plex-addedat", 0, "PLEX ADDEDAT: nothing to do")
+            # a write that failed is said at once, and so is a failure of another kind after a short outage
+            self.sent.clear()
+            self.clock.advance(days=2)
+            self.run_lines(svc, "plex-addedat", 1, "PLEX ADDEDAT: 1 put back, 2 FAILED; 1 could not be read (looked at again "
+                                                   "next run)")
+            self.assertEqual(len(self.sent), 1)
+            self.run_lines(svc, "plex-addedat", 0, "PLEX ADDEDAT: nothing to do")
+            self.run_lines(svc, "plex-addedat", 1, unread)
+            self.run_lines(svc, "plex-addedat", 1, "PLEX ADDEDAT: stopped: Plex: HTTP 401")
+            self.assertIn("job failed: plex-addedat", svc.problems)
+
     def test_drift_that_could_not_read_a_library_is_no_edit(self):
         svc = self.start({"drift": {"enabled": True, "every_hours": 6}})
         with mock.patch.object(svc, "config_unedited", lambda: False):

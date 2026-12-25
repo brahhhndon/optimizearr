@@ -927,7 +927,7 @@ def nav_foot_rows(foot):
         days = dl.get("days")
         soon = days is not None and days < DISK_SOON_DAYS
         rows.append({"h": "/trends", "d": "warn" if soon or dl.get("low") else "",
-                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {disk_time(days)} left" + (" (early estimate)" if (dl.get("nights") or FORECAST_NIGHTS) < FORECAST_NIGHTS
+                     "t": f"Disk: {size_text(dl['free'])} free" + (", nearly full" if disk_low_shown(dl) else f", {disk_time(days)} left" + (" (early estimate)" if (dl.get("nights") or FORECAST_NIGHTS) < FORECAST_NIGHTS
                                                                   else "") if soon else "")})
     return rows
 
@@ -1683,7 +1683,7 @@ def queue_filter_on(q):
 
 
 def filter_queue_reports(blocked, regret, q):
-    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked for stalling, the
+    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked as stalled or slow, the
     blocklist by reason, the removals report). A library narrows all three. The text narrows the good releases; the
     other two count by reason and by indexer, so a text, category or protocol filter leaves them out (None)"""
     if not queue_filter_on(q):
@@ -4850,8 +4850,8 @@ FILED_SHORT_SEASON = ("All {n} episodes of this season run {run}: Sonarr's runti
 FILED_SHORT_SERIES = ("All {n} episodes of these {s} seasons run {run}: Sonarr's runtime for this series is probably "
                       "wrong, not the files.")
 _FILED_SHORT_RX = re.compile(r"^All (\d+) episodes of this season run (?:about (\d+) min|(\d+) to (\d+) min):")
-FILED_OLD_SD = ("An SD file from before {year} and no better release has turned up: probably the best copy that "
-                "exists.")
+FILED_OLD_SD = ("An SD file from before {year}, and the upgrade search has noted no better release so far. SD is common "
+                "for a title that old.")
 FILED_OLD_SD_YEAR = 2008
 FILED_ORIG_AUDIO = "The audio is in the title's original language ({orig}), as Radarr/Sonarr says it should be."
 FILED_FIRST_TIP = ("{who} is in the file, just not first: one media server setting covers it (the row \"{who} is in "
@@ -4925,8 +4925,7 @@ def import_filed_rows(ic):
 
 def old_sd_best(n, r, problems, near=()):
     """True for a file whose only problem is a low bitrate, whose video is SD (480p or 576p), from a title released
-    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): probably the best
-    copy that exists"""
+    before FILED_OLD_SD_YEAR, that the upgrade search has seen no better release for (no near miss): common for its age"""
     if len(problems) != 1:
         return False
     m = _LOW_SD_RX.search(str(problems[0]))

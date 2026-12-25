@@ -45,6 +45,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   cleaning rules, `queue_clean.remove_from_client`). **Keep files in the client…** there is one save and leaves removed torrents in
   the client; turning it back on is a red confirm. It never deletes Usenet data, a private or cross-seeded torrent,
   or one below its seed target.
+- **Slow torrents are blocklisted and searched again** once *Remove: slow* (off by default) and queue cleaning's *remove* are
+  both on. This is on by default (`queue_clean.slow_blocklist`); its **Turn off…** is on the same card.
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
   ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
   and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
@@ -161,7 +163,8 @@ again instead).
 - **Undo an apply** (`/backups`) lists these backups, one group per backup with what it was taken before, and a
   per-library diff of any two (never a backup with itself, never against the library now). **Restore…** (one backup,
   one library; never a Read only library or while the upgrade search runs) shows the restore's dry run on a red
-  confirm page (it counts the titles that go back to their old profile), takes a pre-restore backup, then restores. From a terminal:
+  confirm page (each value that goes back, and how many titles go back to their old profile), takes a pre-restore
+  backup, restores, then reads the library back and says what isn't as in the backup. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.
 - **Radarr's and Sonarr's own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens

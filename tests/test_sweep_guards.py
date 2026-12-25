@@ -681,17 +681,17 @@ class HeldSeason(MissingSeasonGuarded):
     def test_a_first_empty_round_is_no_reason_to_rest(self):
         self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
         t = time.time() - 40 * self.DAY
-        cl = {"sonarr": self.clients["sonarr"]}
+        row = lambda at: _testenv.result_row(self.model, self.KEY + ":missing", at, "nothing", lane="missing")   # noqa: E731
         (m,) = [r for r in self.plan() if r["lane"] == "missing"]
         self.after(t, m)
-        with redirect_stdout(io.StringIO()):
-            T.settle_snoozes(self.meta, cl, {"snooze_after": 1})
+        row(t)
+        T.settle_snoozes(self.model, self.meta, {"snooze_after": 1}, now_ts=t + 7200)
         e = self.meta[self.KEY + ":missing"]
-        self.assertEqual((e["pending"], e.get("streak") or 0), (None, 0))
-        self.after(t + 1, m)                                          # the same two again: now it counts
-        with redirect_stdout(io.StringIO()):
-            T.settle_snoozes(self.meta, cl, {"snooze_after": 1})
-        self.assertEqual((e["pending"], e["streak"]), (None, 1))
+        self.assertEqual((e["counted"], e.get("streak") or 0), (t, 0))
+        self.after(t + 9000, m)                                       # the same two again: now it counts
+        row(t + 9000)
+        T.settle_snoozes(self.model, self.meta, {"snooze_after": 1}, now_ts=t + 18000)
+        self.assertEqual((e["counted"], e["streak"]), (t + 9000, 1))
 
     def test_stop_skipping_wakes_them(self):
         meta = {"_data_sha": self.model.tool_info().get("data_sha"), self.KEY + ":missing": {"next": time.time() + 9e5, "streak": 4, "eps": {"106": 5}}}

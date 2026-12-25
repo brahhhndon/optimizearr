@@ -1825,11 +1825,7 @@ def schedule_run_line(n, j, on, now=None, shown=None):
         return ""                         # off and never run: nothing to say beside the unticked box
     parts = []
     if j.get("last") and kind not in ("running", "queued"):
-        a_ = run_anchor(j["last"])
-        if a_ and shown is not None and a_ not in shown:
-            t_ = local_dt(j["last"])
-            nxt_ = run_anchor((t_ + datetime.timedelta(minutes=1)).isoformat(timespec="seconds")) if t_ else ""
-            a_ = nxt_ if nxt_ in shown else ""
+        a_ = shown_run_anchor(j["last"], shown)
         log = page_url("/system/logs", job=n) + (f"#{a_}" if a_ else "")
         parts.append(f"last run: {pill} <a href='{_e(log)}'>{when_text(j['last'], now)}</a>")
     elif kind in ("running", "queued"):
@@ -1934,6 +1930,7 @@ def _config_labels():
     for k in arrtool.TORRENT_WRITE_KINDS:
         labels[f"{k}.writes"] = f"{arrtool.DL_CLIENT_LABELS[k]}'s buttons"
     labels["queue_clean.remove_from_client"] = "Queue cleaning: remove torrents from the client too, with their files"
+    labels["queue_clean.slow_blocklist"] = "Queue cleaning: blocklist slow torrents and search again"
     # L10a (1.0.6): queue cleaning's settings with no field on Rules, named as the fields beside them are (an
     # import's map showed "Slow min kbps: 100 KB/s" and "Categories metadata stuck")
     qc = INTEGRATION_EDITORS["queue_clean"][0]
@@ -2134,6 +2131,9 @@ ROLLBACK_SWITCH_WORDS = {
                                             "deletes a removed torrent's files in the torrent client (only torrents "
                                             "nothing "
                                             "else uses; Usenet data is never deleted)"),
+    ("queue_clean", "slow_blocklist"): ("Queue cleaning: blocklist slow torrents and search again",
+                                        "blocklists the release of each slow torrent it removes and searches again (only "
+                                        "while Remove: slow is on; never a Usenet download)"),
     ("integrity_scan", "replace_corrupt"): ("Replace file… (integrity scan)", "offers deleting a file that fails to decode and "
                                             "searching again (each one still behind its own confirm)"),
     ("sub_audit", "low_score_real_groups"): ("Low score for dubbed and unsubtitled files (Subtitle check)",

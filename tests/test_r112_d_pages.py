@@ -46,7 +46,7 @@ class UpgradesShort(unittest.TestCase):
         self.assertIn("<p class=ulead><b>20</b> to do · 10 filed as fine · 30 in the report</p>", sec)
         # R2-E (S07-03): the button counts To fix's to-do rows, "more" what this list doesn't show
         self.assertIn("All 20 on To fix →", sec)
-        self.assertIn("12 more titles there", sec)
+        self.assertIn("12 more files there", sec)
         self.assertIn("href='/fix?area=loops#loops'", sec)
         # the release names are behind Explain, not printed on the row
         self.assertNotIn("Made.<wbr>Up.<wbr>0", sec)

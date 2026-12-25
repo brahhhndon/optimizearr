@@ -24,6 +24,7 @@ fails the test), and `serve()` runs a test server with a short poll interval, so
 `service_source()`, `service_files()` and `getsource()` read the service's code across service.py and its parts in
 service_parts/ (1.1.0 split); tests/test_service_parts.py checks no test reads service.py alone."""
 import faulthandler
+import json
 import os
 import sys
 import threading
@@ -330,3 +331,13 @@ def new_history(state_dir):
         with store.tx() as c:
             for table in ("lines", "files"):
                 c.execute(f"DELETE FROM {table} WHERE file LIKE 'history/%'")
+
+
+def result_row(model, key, sent, result, **more):
+    """what a search sent at `sent` ended with, as arrtool.settle_results writes it, for settle_snoozes"""
+    import arrtool as T
+    inst, i, sn = key.split(":")[:3]
+    os.makedirs(model.state_dir, exist_ok=True)
+    T.append_line(T.state_path(model, T.RESULTS_FILE), json.dumps(dict(
+        {"at": T.utc_from_ts(sent).strftime("%Y-%m-%dT%H:%M:%SZ"), "instance": inst, "id": int(i),
+         "season": int(sn) if sn else "", "result": result}, **more)) + "\n")

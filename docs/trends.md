@@ -20,6 +20,9 @@ snapshot, calls no API and changes nothing. It counts the files the upgrade sear
 profile's line where upgrades stop, and either x264 or far enough under the best rank (`sweep.cf_score_min_gain`). The
 search's guards (a file you picked by hand, for one) aren't asked, so the search can take fewer. With fewer than 5
 files on either side it says "unknown" rather than guess, and the page labels every number an estimate.
+Under each library, **What really happened here** (1.1.9) checks the estimate: how many of its searches for a better copy
+brought one (from 50 known results), and what the x264 files x265 replaced in the last 30 days weighed before and after
+(from 20 files). Until then it says it is too early.
 Points of your own formats that are only in Radarr or Sonarr count too: from the last plan, or from the last audit when the
 config changed since that plan.
 
@@ -69,7 +72,11 @@ than the careful one, every page shows it too and says "early estimate, from 3 n
 **After a jump** the line starts again from that day, so a disk that was added, removed or replaced never reads as a
 trend. A jump is one clear step in the disk's total size, or free space that goes up far more than it usually changes in a
 day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, when Radarr or Sonarr reports it. A total
-that moves along with use (a ZFS dataset's falls when other datasets fill the pool) is no jump: that is use. For
+that moves along with use (a ZFS dataset's falls when other datasets fill the pool) is no jump: that is use. So are two
+steps down within 30 days: on a quiet pool those are two big writes. The price: if you really remove two disks within 30
+days, you may get a false alert, which nearly always ends by itself. One removed disk gives none. An app that doesn't
+list the library's disk gets the total of a library on the same disk (the same free space every night, changing alike);
+that total never makes a disk count as less full. For
 readings without a total, a sudden drop of a tenth of the free space or more counts as a jump too. Until
 there are enough nights after it (a week again), the forecast is the pace from before the jump with today's free space. The page
 says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
@@ -80,8 +87,13 @@ When the forecast (not always the 30-day rate, see above) puts a disk under `not
 full, that is a high alert ([notifications.md](notifications.md#levels)). A disk with under 50 GB free (on a small
 disk: under 5% of its size) gives the same alert without any trend: "nearly full". Some apps don't list the library's
 disk, so its size isn't known: then the line is 10 GB, or 5% of the most free space seen in 30 days when that is more
-(50 GB at most). A library the open alert didn't name yet is pushed at once. The alert ends when the readings show
-enough room, never because a reading is missing. The levers that free space are gathered in
+(50 GB at most). A library the open alert didn't name yet is pushed at once; one that left it and comes back within 7
+days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
+days left after only "nearly full" or the other way round. Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
+The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
+because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
+or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
+The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
 

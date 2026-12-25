@@ -350,7 +350,8 @@ class Snooze(Act):
         self.assertEqual(m2["tv:4:1"]["next"], 0)
         # a grab never resets it either
         m2["tv:3:2"]["pending"] = time.time() - 7200
-        T.settle_snoozes(m2, {}, {}, grabbed={("tv", 3, 2)})
+        _testenv.result_row(self.model, "tv:3:2", m2["tv:3:2"]["pending"], "better")
+        T.settle_snoozes(self.model, m2, {})
         self.assertEqual(m2["tv:3:2"]["next"], T.SNOOZE_FOREVER)
         T.save_meta(self.model, m2)
         self.run_act(do="unsnooze", instance="tv", item=3, season=2, title="Show")

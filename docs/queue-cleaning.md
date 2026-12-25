@@ -16,7 +16,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
 | missing files | the download client lost the files | yes | after strikes |
-| slow | still downloading far too slowly or for too long ([Slow downloads](#slow-downloads)) | no | after strikes, no blocklist or new search |
+| slow | still downloading far too slowly or for too long ([Slow downloads](#slow-downloads)) | no | after strikes; a torrent is blocklisted and searched again (`slow_blocklist`) |
 | stuck metadata (`metadata_stuck`) | a magnet that never fetched its metadata for `metadata_stuck_hours` (6), never sooner than `min_hours` | no | after strikes |
 | low availability (`low_availability`) | a torrent below availability 1 (no peer has a full copy) for `low_availability_hours` (24), never sooner than `min_hours` | no | after strikes |
 | unmonitored | every movie or episode it covers is unmonitored in the arr | no | at once, no blocklist or new search |
@@ -56,8 +56,21 @@ How it is judged:
 - Left alone: a download 95% done or more, one whose size or progress isn't known, one that is paused, and any while the
   torrent client can't be read or runs under a speed limit (`slow_pause_on_limits`).
 - With the defaults (3 strikes, 6 hours) the first removal comes 6 hours after the first slow strike.
-- Radarr and Sonarr start a new search only for a release they blocklist, and a slow one isn't blocklisted. The title
-  waits for the next feed or the upgrade search, which may bring the same release again.
+
+What happens then:
+
+- Radarr or Sonarr blocklists the release and searches for another at once (their own Redownload Failed must be on, as
+  it is by default). This is `slow_blocklist`, **on by default** since 1.1.9.
+- To stop it: Settings → Rules → Queue cleaning rules → **Blocklisting slow torrents and searching again** → **Turn off…**.
+  A slow torrent then only leaves the queue, and the same release may come back. Turning it on again is a red confirm.
+- A Usenet download is never blocklisted, so it starts no search. A torrent that stays in the client (a cross-seed, a
+  private tracker's, one still seeding, or one that can't be checked) is blocklisted only when Remove Failed is known to
+  be off for its download client in Radarr or Sonarr.
+- A limit on repeats: after `grab_loop_max` (3) slow downloads of one movie or episode, none of them imported, the next is
+  blocklisted but not searched again. They count over 30 days, or over twice the longest time your rules let that many
+  slow downloads take, when that is more. A season pack counts for each of its episodes, and a removal that got no
+  clear answer counts too. What still gets past it: slow downloads farther apart than that, for example when the
+  client can't be read for weeks in between.
 
 Before 1.1.8 any small progress started a slow download's strikes again, so almost none was ever removed. If you had the
 slow rules on, look at **Queue** once after updating: they work now.
@@ -95,7 +108,8 @@ slow rules on, look at **Queue** once after updating: they work now.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
-  **Remove…**: no replacement search is possible, so it is never removed automatically.
+  **Remove…**: no replacement search is possible, so it is never removed automatically, however slow or stalled it is.
+  The one exception is a dangerous file inside it, with **Malware** on.
 - **Your Ignored downloads** (Settings → Rules: a hash, tag, category, tracker or client name).
 
 A torrent it does remove is taken out of its torrent client with its files while **Removing torrents from the client** is on
@@ -150,6 +164,7 @@ no restart):
 - `keep_in_client_indexers`: private trackers whose torrents keep seeding.
 - `categories`: turn a category on or off (`slow`, `metadata_stuck`, `low_availability`, `unmonitored` and `policy`
   are off by default).
+- `slow_blocklist` (true): a slow torrent it removes is blocklisted and searched again ([Slow downloads](#slow-downloads)).
 - `ignore` / `ignore_clients`: torrents (by tracker, category or tag) or whole download clients it never touches.
 - `quiet_hours`: the scheduled run removes nothing inside this window (strikes still count). Your own buttons still work.
 - `extra_malware_patterns`: your own file-name patterns. A download already checked and found clean isn't read again for a
@@ -160,7 +175,8 @@ no restart):
 A title with `grab_loop_max` (3) failed grabs in `grab_loop_days` (7) is listed under **Grab loops**
 on Queue (and said on To fix, Upgrades and the title's page when the title is there), with what took each grab out of
 the queue, what the arr said while it waited, and one hint. A grab still downloading is not a failed one. After that many grabs a removal no longer searches again, so
-the same title isn't grabbed over and over.
+the same title isn't grabbed over and over. Slow downloads also have a longer count of their own
+([Slow downloads](#slow-downloads)).
 
 ## Coming from Cleanuparr or Decluttarr
 

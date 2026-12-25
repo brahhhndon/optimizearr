@@ -10,6 +10,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -144,7 +145,6 @@ class DemoIsHermetic(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         self.port = srv.server_address[1]
-        import threading
         self.stop = threading.Event()
         threading.Thread(target=M.demo_worker, args=(self.svc, self.stop), daemon=True).start()
         self.addCleanup(self.stop.set)
@@ -239,20 +239,28 @@ class DemoIsHermetic(unittest.TestCase):
         self.assertEqual(self.spawned, [])
         self.assertEqual(self.dialed, [])
 
+    def until_done(self, method, start):
+        """start() queues a job; back when the worker's call of svc.<method> has returned. Not when the service is idle:
+        it is, for a moment, before it stores the job's result"""
+        done, real = threading.Event(), getattr(self.svc, method)
+
+        def run(*a, **k):
+            try:
+                return real(*a, **k)
+            finally:
+                done.set()
+        with mock.patch.object(self.svc, method, run):
+            start()
+            self.assertTrue(done.wait(60), f"{method} never finished")
+
     def test_run_plan_and_apply_finish(self):
-        self.svc.queue.append("plan")
-        for _ in range(100):
-            if self.svc.queue or self.svc.running:
-                time.sleep(0.05)
+        self.until_done("run_plan", lambda: self.svc.queue.append("plan"))
         pr = self.svc.plan_result
         self.assertEqual(pr["rc"], 0)
         self.assertTrue(os.path.exists(pr["file"]))
         cs = {"edits": self.svc.pending_edits(), "simulate": self.svc.simulate()}
         self.assertEqual(S.plan_freshness(cs, pr)[0], "current")
-        self.svc.queue_apply(pr["at"], "admin")
-        for _ in range(100):
-            if self.svc.queue or self.svc.running:
-                time.sleep(0.05)
+        self.until_done("run_apply", lambda: self.svc.queue_apply(pr["at"], "admin"))
         self.assertEqual(self.svc.apply_result["rc"], 0)
         self.assertEqual(self.svc.apply_result["verify_rc"], 0)
         self.assertEqual(self.svc.pending_edits(), [])          # promoted: nothing staged any more
@@ -260,10 +268,7 @@ class DemoIsHermetic(unittest.TestCase):
         self.assertEqual(self.dialed, [])
 
     def test_check_again_and_previews_come_back(self):
-        self.svc.run_now("drift")
-        for _ in range(100):
-            if self.svc.queue or self.svc.running:
-                time.sleep(0.05)
+        self.until_done("run_job", lambda: self.svc.run_now("drift"))
         self.assertEqual(self.svc.jobs["drift"]["summary"], "no drift")
         prev, rc = self.svc.act_preview({"do": "rename", "instance": "radarr", "item": "12"})
         self.assertEqual(rc, 0)

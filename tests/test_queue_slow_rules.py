@@ -1,7 +1,7 @@
 """Group 3 queue-clean slow rules: speed averaged between runs, time since the grab, a pause while qBittorrent's
 speed is capped, never_above_percent and min_progress_reset_pct. Read-only classification; removal is unchanged.
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import datetime, json, os, sys, time, unittest
+import datetime, glob, json, os, sys, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -586,6 +586,199 @@ class WholeRuns(RV.Base):
         r = T.queue_preview_row({"path": "/queue/1?removeFromClient=false&blocklist=false&skipRedownload=false"
                                          "&changeCategory=false"})
         self.assertFalse(r["search"])                              # no blocklist: the app starts no search
+
+    # ------------------------------------------------------------ 1.1.9 (backlog 86): blocklisted and searched again
+    AGAIN, NO_NEW, LEAVES = ("blocklist=true&skipRedownload=false", "blocklist=true&skipRedownload=true",
+                             "removeFromClient=false&blocklist=false")
+
+    def answers(self, name="radarr", remove_failed=False, imported=(), history=True):
+        """the library's download client with Remove Failed as told, and its own import history: [(id, when)]"""
+        cli, app = getattr(self, name), "radarr" if name == "radarr" else "sonarr"
+        k = "movieId" if app == "radarr" else "episodeId"
+        get = type(cli).get
+
+        def fake(path, *a, **kw):
+            if path == "/downloadclient":
+                return [{"name": "", "removeFailedDownloads": remove_failed}]
+            if path.startswith(("/history/movie?", "/history/series?")):
+                if not history:
+                    raise RuntimeError("HTTP 500")
+                return [{"eventType": "downloadFolderImported", k: i, "date": d} for i, d in imported]
+            return get(cli, path, *a, **kw)
+        p = mock.patch.object(cli, "get", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def one(self, **tor):
+        self.gone.clear()
+        T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
+        self.at, self.tor = self.T0, tor
+        self.rec["sizeleft"] = 7e9
+        self.go(30)
+        self.assertEqual(len(self.gone), 1, self.rows)
+        return self.gone[0]
+
+    def test_a_slow_torrent_is_blocklisted_and_searched_again(self):
+        with mock.patch.object(T, "removal_shared_reason", lambda t, snap: ""):       # known to share its files with none
+            for sets, want in (({}, self.AGAIN), ({"slow_blocklist": False}, "removeFromClient=true&blocklist=false")):
+                self.conf(slow_min_kbps=100, **sets)
+                self.assertIn(want, self.one())
+                self.assertIn("removeFromClient=true", self.gone[0])
+                self.assertIn(" (blocklisted, searched again)" if not sets else " (not blocklisted, no new search)", self.out)
+
+    def test_one_that_stays_is_blocklisted_only_with_remove_failed_off(self):
+        self.conf(slow_min_kbps=100)
+        for tor in ({"private": True}, {}):
+            for rf, want in ((False, "removeFromClient=false&" + self.AGAIN), (True, self.LEAVES), (None, self.LEAVES)):
+                with self.subTest(tor=tor, remove_failed=rf):
+                    self.answers(remove_failed=rf)
+                    self.assertIn(want, self.one(**tor))
+        self.rec["protocol"] = "usenet"                             # never, whatever Remove Failed says
+        self.answers()
+        self.assertIn(self.LEAVES, self.one())
+
+    def forget(self):
+        for f in glob.glob(T.state_path(self.model, "journals", "*")):
+            os.remove(f)
+        for f in ("queue-strikes.json", "queue-slow.json"):
+            T.write_json_atomic(T.state_path(self.model, f), {})
+
+    def slow_for_ever(self, name, grabs, n, sets):
+        """every release is slow: as soon as one is removed the next is grabbed. grabs(i) -> the i-th one's queue records.
+        -> what each removal asked for"""
+        cli, asked = getattr(self, name), []
+        self.radarr.queue, self.sonarr.queue, self.tor = [], [], {}
+        for i in range(n):
+            self.gone.clear()
+            cli.queue = grabs(i)
+            for r in cli.queue:
+                r.update(downloadId="H1", sizeleft=7e9, status="downloading", indexer=f"Idx{i}",
+                         added=T.utc_from_ts(self.at).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            self.rec = cli.queue[0]
+            self.conf(**sets)
+            self.go(500, 0.01, step=4 * 3600)
+            self.assertEqual(len(self.gone), 1, self.rows)
+            asked.append(self.AGAIN in self.gone[0])
+            self.assertIn("&blocklist=true", self.gone[0])          # always blocklisted, searched again or not
+        return asked
+
+    def ep(self, i, eps):
+        return [F.qrec(100 * i + e, f"Show.S01.{i}.1080p.x264-G", movieId=None, movie=None, seriesId=1, episodeId=e, size=8e9,
+                       series={"title": "Show", "runtime": 45}, episode={"seasonNumber": 1, "episodeNumber": e}) for e in eps]
+
+    def movie(self, i):
+        return [F.qrec(i + 1, f"M.{i}.1080p.x264-G", size=8e9)]
+
+    def test_no_loop_when_every_release_is_slow(self):
+        """each takes days to go, so three never fit in grab_loop_days: this count is its own, over 30 days or more"""
+        clock = mock.patch.object(T, "now", lambda: T.datetime.datetime.fromtimestamp(self.at))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.model.c["service"] = {"jobs": {"queue-clean": {"every_hours": 4}}}
+        packs = ([1, 2, 3], [2], [1, 2, 3, 4], [2, 3], [2])
+        for name, grabs in (("radarr", self.movie), ("sonarr", lambda i: self.ep(i, [2])),
+                            ("sonarr", lambda i: self.ep(i, packs[i]))):
+            for hours in (72, 240):
+                with self.subTest(name, hours=hours):
+                    self.forget()
+                    self.at = self.T0
+                    self.answers(name)
+                    self.assertEqual(self.slow_for_ever(name, grabs, 5, {"slow_max_hours": hours}),
+                                     [True, True, True, False, False])
+                    self.assertIn("3 slow downloads removed without an import in", self.rows[0]["no_research"])
+                    self.assertIn("(blocklisted, no new search)", self.out)
+
+    def test_the_limit_holds_when_the_rules_wait_longer(self):
+        """R1-2: a rule's own hours, many strikes, journals already deleted, and an app that gives no clear answer"""
+        clock = mock.patch.object(T, "now", lambda: T.datetime.datetime.fromtimestamp(self.at))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.model.c["service"] = {"jobs": {"queue-clean": {"every_hours": 4}}}
+        self.answers()
+        speed = {"slow_min_kbps": 100}
+
+        def gone_after_30_days(_i):
+            for f in glob.glob(T.state_path(self.model, "journals", "*")):
+                with open(f) as fh:
+                    if T.datetime.datetime.fromisoformat(json.loads(fh.readline())["at"]).timestamp() < self.at - 30 * 86400:
+                        os.remove(f)
+
+        def no_answer(path):
+            self.gone.append(path)
+            raise TimeoutError("timed out")
+        go = self.go
+        for name, sets, each, delete in (
+                ("a rule's hours", dict(speed, strike_rules=[{"privacy": "any", "strikes": 3, "min_hours": 336}]), None, None),
+                ("strikes", dict(speed, strikes=12, slow_window_minutes=1440), None, None),
+                ("journals", {"slow_max_hours": 240}, gone_after_30_days, None), ("no answer", {"slow_max_hours": 72}, None, no_answer)):
+            with self.subTest(name):
+                self.forget()
+                self.at = self.T0
+                with mock.patch.object(self.radarr, "delete", delete or self.gone.append), \
+                        mock.patch.object(self, "go", lambda *a, **kw: go(*a, each=each, **kw)):      # noqa: B023
+                    self.assertEqual(self.slow_for_ever("radarr", self.movie, 7, sets), [True] * 3 + [False] * 4)
+
+    def test_an_odd_limit_or_saved_row_ends_no_run(self):
+        """RC1-3, RC1-4: a hand-written grab_loop_max, and rows of queue-slow.json nobody can use"""
+        self.model.c["queue_clean"] = {"grab_loop_max": 999999, "slow_max_hours": 240}
+        days = T.slow_loop_days(T.queue_clean_settings(self.model))
+        at = T.utc_from_ts(T.time.time() - 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+        T.write_json_atomic(T.state_path(self.model, "queue-slow.json"), {"radarr": [
+            [at, [1], ["g"]], [at, [[1]], "g"], [at, [{}], "h"], [at, [1], None], [at, [7], "good"]]})
+        self.assertEqual(T.slow_searched(self.model, days), {"radarr": [[at, [7], "good"]]})
+
+    def test_an_import_starts_the_count_again_and_other_titles_have_their_own(self):
+        past = [(f"2026-01-0{d}T00:00:00Z", [1, 2], "") for d in (1, 2, 3)]
+        self.model.c["queue_clean"] = {}
+        cfg = T.queue_clean_settings(self.model)
+
+        def why(imported=(), eps=(2,), history=True):
+            self.answers("sonarr", imported=imported, history=history)
+            return T.slow_loop_reason(self.sonarr, "sonarr", self.ep(1, eps), cfg, past, 30)
+        self.assertIn("3 slow downloads", why())
+        self.assertIn("3 slow downloads", why(history=False))       # can't be read: no import is known
+        self.assertIn("3 slow downloads", why([(1, "2026-01-02T12:00:00Z")]))              # another episode's
+        self.assertIn("3 slow downloads", why([(2, "2025-12-31T12:00:00Z")]))              # from before them
+        self.assertEqual(why([(2, "2026-01-02T12:00:00Z")]), "")
+        self.assertEqual(why(eps=(3,)), "")
+        self.assertIn("3 slow downloads", why(eps=(3, 2)))
+
+    def test_only_removals_that_searched_count(self):
+        def line(path, cat="slow", at=None, phase="ok"):
+            return json.dumps({"at": at or T.now().isoformat(timespec="seconds"), "instance": "radarr", "method": "DELETE",
+                               "path": "/queue/1?removeFromClient=false&" + path, "phase": phase,
+                               "old": {"category": cat, "loop_ids": [1]}})
+        jd = T.state_path(self.model, "journals")
+        os.makedirs(jd, exist_ok=True)
+        with open(os.path.join(jd, "queue-clean-20251217-000000.jsonl"), "w") as fh:
+            fh.write("\n".join([line(self.AGAIN), line(self.NO_NEW), line("blocklist=false&skipRedownload=false"),
+                                line(self.AGAIN, "stalled"), line(self.AGAIN, at="2020-01-01T00:00:00"),
+                                line(self.AGAIN, phase="error")]))
+        self.model.c["queue_clean"] = {}
+        self.assertEqual([x for _at, x, _g in T.slow_searched(self.model, 30)["radarr"]], [[1]])
+
+    def test_a_removal_with_no_clear_answer_counts_once_a_grab(self):
+        """R1-2 d: the app may have searched. Tried again for the same grab, it is still one"""
+        def line(phase, added, path=self.AGAIN):
+            return json.dumps({"at": T.now().isoformat(timespec="seconds"), "instance": "radarr", "method": "DELETE",
+                               "path": "/queue/1?" + path, "phase": phase,
+                               "old": {"category": "slow", "loop_ids": [1], "downloadId": "H", "added": added}})
+        jd = T.state_path(self.model, "journals")
+        os.makedirs(jd, exist_ok=True)
+        with open(os.path.join(jd, "queue-clean-20251217-000000.jsonl"), "w") as fh:
+            fh.write("\n".join([line("attempt", "a"), line("unknown", "a"), line("attempt", "a"), line("ok", "a"),
+                                line("attempt", "b"), line("unknown", "b"), line("attempt", "c"), line("error", "c"),
+                                line("attempt", "d", self.NO_NEW), line("unknown", "d", self.NO_NEW), line("attempt", "e")]))
+        self.assertEqual(sorted(g for _at, _x, g in T.slow_searched(self.model, 30)["radarr"]), ["H a", "H b", "H e"])
+        self.assertEqual(len(T.queue_clean_removals(self.model)), 1)       # every other count: only what is known
+
+    def test_the_setting_is_checked_and_on_by_default(self):
+        self.model.c["queue_clean"] = {}
+        self.assertIs(T.queue_clean_settings(self.model)["slow_blocklist"], True)
+        self.assertFalse(T.queue_clean_settings(self.model)["categories"]["slow"])
+        self.model.c["queue_clean"] = {"slow_blocklist": "no"}
+        with self.assertRaises(T.Abort):
+            T.queue_clean_settings(self.model)
 
 
 if __name__ == "__main__":

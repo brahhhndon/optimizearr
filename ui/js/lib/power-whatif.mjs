@@ -12,7 +12,7 @@ import { getJSON, urlBase } from "./net.mjs";
 import { whatIfFailWords, whatIfLine, whatIfWait } from "./power-calc.mjs";
 
 /** @import { WhatIfCounts } from "./power-calc.mjs" */
-/** @typedef {{ instances?: Record<string, { counts?: WhatIfCounts }>, notes?: string[] }} WhatIf */
+/** @typedef {{ instances?: Record<string, { counts?: WhatIfCounts }>, notes?: string[], staged?: number }} WhatIf */
 
 const WAIT_MS = 400;
 
@@ -139,6 +139,10 @@ function preview(sec) {
       const inst = r && typeof r.instances === "object" && r.instances ? r.instances : {};
       const lines = Object.entries(inst).map(([lib, v]) => whatIfLine(lib, v?.counts || {}));
       const notes = Array.isArray(r?.notes) ? r.notes.map(String) : [];
+      const staged = Number(r?.staged) || 0;
+      if (staged) {
+        notes.unshift(`On top of your ${staged} staged change${staged === 1 ? "" : "s"}.`);
+      }
       say(
         lines.length ? [...lines, ...notes] : ["No file or grab of this group would score differently.", ...notes],
         `${urlBase()}/what-if?${new URLSearchParams(params)}`,

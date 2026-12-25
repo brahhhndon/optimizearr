@@ -52,6 +52,19 @@ class SpaceAndYield(unittest.TestCase):
         T.mark_shared_files(files)
         self.assertEqual(T.space_saved([f[0] for f in files], [7])["7"]["saved"], 6e9)
 
+    def test_x265_swaps_are_counted_with_their_sizes(self):
+        """1.1.9: the x264 files x265 really replaced, 30 days at most, a file of two episodes once"""
+        k = dict(codec="x265", old_codec="x264")
+        double = [(dict(up(e, 2, 8e9, 5e9, item=1, season=1), **k), "/tv/S/new.mkv", "/tv/S/old.mkv") for e in (1, 2)]
+        T.mark_shared_files(double)
+        rows = [r[0] for r in double] + [
+            dict(up(3, 5, 6e9, 7e9), **dict(k, change="down")),              # it grew, and scored lower: a swap too
+            dict(up(4, 40, 9e9, 3e9), **k),                                   # too long ago
+            dict(up(5, 2, 9e9, 3e9), codec="x264", old_codec="x264"), dict(up(6, 2, 9e9, 3e9), codec="x265", old_codec="?"),
+            {"date": utc(days=-1), "size": 5e9, "codec": "x265", "old_codec": "x264"}]          # the old size isn't known
+        self.assertEqual(T.x265_swaps(rows, 90), {"days": 30, "files": 2, "unsized": 1, "old_bytes": 14e9, "new_bytes": 12e9})
+        self.assertEqual(T.x265_swaps(rows, 3.0), {"days": 3, "files": 1, "unsized": 1, "old_bytes": 8e9, "new_bytes": 5e9})
+
     def test_the_ledger_marks_them(self):
         def pair(e):
             c = {"seriesId": 1, "episodeId": e, "series": {"title": "Show"}, "episode": {"seasonNumber": 1, "episodeNumber": e}}

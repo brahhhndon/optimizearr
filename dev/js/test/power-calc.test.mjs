@@ -172,6 +172,12 @@ test("a What if line in plain words, a missing count as 0", () => {
     whatIfLine("radarr", { files_up: 3, files_down: 1, files_checked: 1200, grabs_up: 2 }),
     "radarr: 3 files would score up and 1 down (of 1,200). Recent grabs: 2 up, 0 down.",
   );
+  // 1.1.9: the files that cross the line where upgrades stop
+  assert.equal(
+    whatIfLine("radarr", { files_down: 1200, files_checked: 1200, files_start: 1100 }),
+    "radarr: 0 files would score up and 1,200 down (of 1,200). 1,100 more can be replaced by better releases, " +
+      "0 no longer. Recent grabs: 0 up, 0 down.",
+  );
 });
 
 test("What if waits its turn: one every WHATIF_GAP_MS, the first at once", () => {

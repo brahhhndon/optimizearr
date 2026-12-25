@@ -147,6 +147,26 @@ def stable_hash(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def hide_marks(things):
+    """1.1.9: a short mark for each thing a To fix row sums up: what the row's Hide is tied to (the page's hide_set)"""
+    return sorted({hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()[:12]
+                   for x in things})
+
+
+# what a mark is made from, by kind of list: the report and the page make the same one
+HIDE_THING = {
+    "misscored": lambda r: [r.get("item"), r.get("season"), r.get("name")],
+    "group": lambda r: r.get("file_id") or r.get("file") or r.get("title"),
+    "pair": lambda r: [r.get("id"), r.get("why")],
+    "anime": lambda r: r.get("id") or r.get("title"),
+    "seed": lambda r: r.get("hash") or r.get("name")}
+
+
+def cut_marks(kind, rows, limit):
+    """the marks of every row, for a report that lists only the first `limit` (None: nothing is left out)"""
+    return hide_marks(HIDE_THING[kind](r) for r in rows) if len(rows) > limit else None
+
+
 def load_json(path, what):
     if not os.path.exists(path):
         hint = ("\n  Next step: copy config/instances.example.json to config/instances.json and edit it, or open the "

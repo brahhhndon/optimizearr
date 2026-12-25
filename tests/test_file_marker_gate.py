@@ -690,6 +690,66 @@ class AnUpdateIsSaid(Base):
             self.check(T.cmd_drift, 0)
         self.assertIn("another tool is probably writing this library", out)
 
+    def test_each_difference_has_its_own_mark(self):
+        """1.1.9 (P2-1): what To fix's Hide is tied to: the same edit, the same mark; another value or thing, a new one"""
+        def marks():
+            self.check(T.cmd_drift)
+            return set(T.read_json_quiet(T.state_path(self.model, "drift-history.json"))["differs"]["radarr"])
+        items = self.mem.profiles[0]["formatItems"]
+        items[0]["score"] += 7
+        one = marks()
+        self.assertEqual((len(one), marks()), (1, one))
+        items[1]["score"] += 7
+        self.assertLess(one, marks())
+        items[1]["score"] -= 7
+        items[0]["score"] += 1
+        self.assertFalse(one & marks())
+        items[0]["score"] -= 8
+        self.check(T.cmd_drift, 0)
+        self.assertEqual(T.read_json_quiet(T.state_path(self.model, "drift-history.json"))["differs"], {})
+
+    def marks(self):
+        d = T.read_json_quiet(T.state_path(self.model, "drift-history.json"))["differs"]
+        return {x for v in d.values() for x in v}
+
+    def test_every_line_of_the_check_has_a_mark(self):
+        """1.1.9 (R2-1): a refused key, a library that is down, another tool's line and any other line are new marks
+        beside a known edit; its count alone is none"""
+        self.mem.profiles[0]["formatItems"][0]["score"] += 7
+        self.check(T.cmd_drift)
+        edit = self.marks()
+        real, seen = T.connect, [edit]
+        for err, word in (("HTTP 401: Unauthorized", T.DRIFT_KEY_REFUSED), ("Connection refused", "not reachable")):
+            def connect(model, *a, **k):
+                got = real(model, *a, **k)
+                model.unreachable, model.connect_errors = ["sonarr"], {"sonarr": err}  # noqa: B023
+                return got
+            with self.subTest(word), mock.patch.object(T, "connect", connect):
+                self.assertIn(word, self.check(T.cmd_drift))
+                self.assertLess(edit, self.marks())
+                self.assertNotIn(self.marks(), seen)
+                seen.append(self.marks())
+        with mock.patch.object(T, "invariants", lambda *a: ["radarr: a made-up rule fails"]):
+            self.assertIn("made-up rule", self.check(T.cmd_drift))
+            self.assertLess(edit, self.marks())
+        with mock.patch.object(T, "drift_differs", lambda *a: (["0" * 12], False)):    # a difference with no mark
+            self.check(T.cmd_drift)
+            self.assertEqual(len(self.marks()), 2)
+
+    def test_another_tools_line_is_a_new_mark(self):
+        item = self.mem.profiles[0]["formatItems"][0]
+        was, got = item["score"], []
+        for _ in range(4):
+            item["score"] = was + 7
+            out = self.check(T.cmd_drift)
+            got.append(("another tool is probably writing" in out, self.marks()))
+            item["score"] = was
+            self.check(T.cmd_drift, 0)
+        plain, said = ([m for w, m in got if w is x] for x in (False, True))
+        self.assertTrue(plain and len(said) > 1, got)
+        self.assertLess(plain[-1], said[0])
+        self.assertEqual(said[0], said[-1])                              # "came back N times" counts on: nothing new
+
     def test_the_counts_from_before_start_again(self):
         T.write_json_atomic(T.state_path(self.model, "drift-history.json"),
                             {"radarr": {"open": [], "n": {"format 'LQ'": 9}}})
