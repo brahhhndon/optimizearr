@@ -129,7 +129,7 @@ def now():
 # between releases, works its number out at start instead. Either way PARTS_SHA is the sha of the parts that run, and
 # tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
 PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
-         "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
+         "own_score", "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")

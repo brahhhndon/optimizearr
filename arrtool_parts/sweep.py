@@ -646,7 +646,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
 SWEEP_GUARD_KEYS = {"blocked": "respect_blocked", "handpicked": "respect_handpicked", "drift": "respect_score_drift",
                     "compact": "respect_compact_collections"}
 # the order a held row names its guard in (the first that holds), and the preview's words for each class
-SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread")
+SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained")
 SWEEP_GUARD_WORDS = {
     "until": "at its profile's until score",
     "blocked": "scored as blocked",
@@ -654,6 +654,10 @@ SWEEP_GUARD_WORDS = {
     "drift": "scored lower than when it was grabbed",
     "compact": "a compact collection",
     "unread": "grab history not read",
+    # 1.2.0: only the search by the owner's own scores has these three (own_score_holds)
+    "grabbed": "its release scored higher than the file does",
+    "once": "searched once, and where it came from isn't known",
+    "gained": "the last round gained nothing",
 }
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
 DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
@@ -750,13 +754,13 @@ def load_provenance(model):
     return d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
 
 
-def read_provenance(model, clients, sw, now_ts=None):
+def read_provenance(model, clients, sw, now_ts=None, always=False):
     """where each library's files came from: {instance: index (provenance_index) or None when its history couldn't
     be read and nothing was cached}. Read-only on the arrs: the grab and import history since the last read
     (/history/since, the first read takes it all), kept in state/sweep-provenance.json. {} when the hand-picked and
-    score-drift guards are both off (nothing is read)"""
+    score-drift guards are both off (nothing is read), unless always (own_score has rules of its own that need it)"""
     on = sweep_guards_on(sw)
-    if not (on["handpicked"] or on["drift"]):
+    if not (always or on["handpicked"] or on["drift"]):
         return {}
     now_ts = now_ts or time.time()
     caches, out, changed = load_provenance(model), {}, False

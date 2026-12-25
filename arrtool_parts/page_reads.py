@@ -130,6 +130,10 @@ def cmd_search_report(model, args):
            "near_miss_reasons": reasons.most_common(15), "budget": budget,
            "caps": sweep_caps(model, _read_sweep_state(model), meta, t)}
     out["fix_lanes"] = fix_lane_report(model, sw, meta, t)
+    try:
+        out["own_score"] = own_score_report(model, connect(model), sw, meta, t)
+    except (Abort, Exception) as e:            # noqa: BLE001  a report: say it, never stop the rest
+        out["own_score"], out["own_score_error"] = {}, redact(str(e))[:160]
     write_json_atomic(state_path(model, "search-report.json"), out)
     print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
                                      for L, v in out["lanes"].items()))
@@ -160,6 +164,9 @@ def cmd_search_report(model, args):
               + (f" ({LANE_OFF_WORDS.format(lane=L)})" if cap == 0 else ""))
         for x in (v.get("cant") or [])[:5]:
             print(f"  [{L}] {x.get('instance')} {x.get('title')}: {x.get('reason')}")
+    if out.get("own_score_error"):
+        print(f"own scores not read: {out['own_score_error']}")
+    print_own_score(out["own_score"], lanes.get(OWN_SCORE, 0))
     print(f"\nSEARCH REPORT: {len(snoozed)} snoozed, {len(give)} to give up on")
     return 0
 

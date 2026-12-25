@@ -2679,6 +2679,64 @@ def render_fix_lanes(fx, libs=None):
     return "".join(out)
 
 
+def own_score_rows(rep):
+    """the search report's own_score, each library's counts checked: [(library, its row, [counts])] ([] without any)"""
+    libs = rep.get("own_score") if isinstance(rep, dict) else None
+    out = []
+    for n, v in sorted(libs.items()) if isinstance(libs, dict) else ():
+        if isinstance(v, dict):
+            cs = [c for c in (v["steps"] if isinstance(v.get("steps"), list) else []) + [v.get("mine")]
+                  if isinstance(c, dict) and _is_int(c.get("under"))]
+            out.append((str(n), v, cs))
+    return out
+
+
+def own_score_why(c):
+    """a count's held files, each reason a line of its own"""
+    why = c.get("why") if isinstance(c.get("why"), dict) else {}
+    return "".join(f"<li>{_int(x):,}: {_e(arrtool.own_score_class_words(str(k)))}</li>" for k, x in list(why.items())[:12])
+
+
+def render_own_scores(rep, libs=None):
+    """Upgrade search: how many files score under each of a few round numbers, in the libraries that keep their own
+    formats (the search report's own_score): how many the rules hold and why, how long one round takes, and a few
+    titles of that very count. Read-only: no button here"""
+    rows = own_score_rows(rep)
+    if not rows:
+        return ""
+    day = ((rep.get("lanes") or {}).get(arrtool.OWN_SCORE) or {}).get("per_day", 0) \
+        if isinstance(rep.get("lanes"), dict) else 0
+    out = ["<section id=own-scores><h2>Files by your own scores</h2><p class=mut>For libraries that keep their own "
+           "custom formats: how many monitored files score under a number, by the scores Radarr/Sonarr gives them now. "
+           "Counting searches nothing.</p>"]
+    for n, v, cs in rows:
+        out.append(f"<h3>{_e(n)}</h3>")
+        if v.get("error"):
+            out.append(f"<p class=mut>Not read this time: {_e(str(v['error'])[:200])}</p>")
+            continue
+        if not cs:
+            out.append("<p class=mut>No monitored file has a score.</p>")
+            continue
+        out.append("<table><tr><th>score under</th><th class=num>files</th><th class=num>held</th><th>one round</th></tr>")
+        for c in cs:
+            mine = c is v.get("mine")
+            names = [t for t in c.get("titles") or [] if isinstance(t, dict)] if isinstance(c.get("titles"), list) else []
+            eg = "".join("<li>" + title_link(title_words(t.get("title"), None if _is_int(t.get("season")) else t.get("year"),
+                                                         t["season"] if _is_int(t.get("season")) else None),
+                                             n, t.get("id"), libs) + "</li>" for t in names)
+            why = own_score_why(c)
+            out.append(f"<tr><td>{c['under']:,}{' <b>(your number)</b>' if mine else ''}</td>"
+                       f"<td class=num>{_int(c.get('files')):,}</td><td class=num>{_int(c.get('held')):,}</td>"
+                       f"<td>{_e(arrtool.own_score_round_words(_int(c.get('searches')), day))}"
+                       + (f"<details class=hfold><summary>Why some are held</summary><ul class=alist>{why}</ul></details>"
+                          if why else "")
+                       + (f"<details class=hfold><summary>Some of the titles a round would search</summary>"
+                          f"<ul class=alist>{eg}</ul></details>" if eg else "") + "</td></tr>")
+        out.append("</table>")
+    out.append("</section>")
+    return "".join(out)
+
+
 def lanes_count_note(rep, lanes_, st):
     """what the lanes table counts, said under it (review A4): titles in the 24 h before the search report, so its
     sum is not the "N searches in 24 h" Status and Tasks give (every search in the 24 h before now, from the search
@@ -2827,6 +2885,8 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                                     "report")]
     fxl = rep.get("fix_lanes")
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
+    own_ = render_own_scores(rep, libs)
+    out.append(search_fold(own_, plural(len(own_score_rows(rep)), "library", "libraries")))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
     out.append(search_fold(render_search_caps(rep.get("caps"), day),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
@@ -2893,6 +2953,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out[2] = search_index([("sweep" if not summ else "sweep-now", "Now", None), ("safety", "Safety checks", None),
                            ("lanes", "What it searches", None),
                            ("fix-lanes" if fxl else "", "Fix searches", None),
+                           ("own-scores" if own_ else "", "Your own scores", None),
                            ("caps" if cp_ else "", "Caps", None), ("gave-up", "Gave up", len(give)),
                            ("skipped", "Skipped", len(sz)), ("rejected" if nr else "", "Rejected", None),
                            ("budget" if b else "", "Prowlarr budget", None),
