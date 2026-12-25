@@ -75,7 +75,8 @@ day (a wiped pool, a big clean-up). The audit keeps the total size since 1.1.8, 
 that moves along with use (a ZFS dataset's falls when other datasets fill the pool) is no jump: that is use. So are two
 steps down within 30 days: on a quiet pool those are two big writes. The price: if you really remove two disks within 30
 days, you may get a false alert, which nearly always ends by itself. One removed disk gives none. An app that doesn't
-list the library's disk gets the total of a library on the same disk (the same free space every night). For
+list the library's disk gets the total of a library on the same disk (the same free space every night, changing alike);
+that total never makes a disk count as less full. For
 readings without a total, a sudden drop of a tenth of the free space or more counts as a jump too. Until
 there are enough nights after it (a week again), the forecast is the pace from before the jump with today's free space. The page
 says which pace it used ("at the pace before free space jumped"). Status, Trends, the weekly report, the alert,
@@ -87,7 +88,9 @@ full, that is a high alert ([notifications.md](notifications.md#levels)). A disk
 disk: under 5% of its size) gives the same alert without any trend: "nearly full". Some apps don't list the library's
 disk, so its size isn't known: then the line is 10 GB, or 5% of the most free space seen in 30 days when that is more
 (50 GB at most). A library the open alert didn't name yet is pushed at once; one that left it and comes back within 7
-days is not. The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
+days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
+days left after only "nearly full". Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
+The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
 because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
 The levers that free space are gathered in

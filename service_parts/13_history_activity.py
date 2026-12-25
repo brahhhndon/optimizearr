@@ -250,25 +250,27 @@ def early_forecast(points):
     return min(got, key=lambda g: float("inf") if g["days"] is None else g["days"]) if got else None
 
 
-def disk_low_line(total=None, seen=None):
+def disk_low_line(total=None, seen=None, lent=False):
     """under how much free space a disk is nearly full: DISK_LOW_BYTES, or DISK_LOW_SHARE of its size when that is less.
     Without its total the size isn't guessed (RCB-3: 45 GB is a lot of a small disk): DISK_LOW_NO_TOTAL, or the same
-    share of the most free space seen on it, when that is more: the disk is at least that big"""
+    share of the most free space seen on it, when that is more: the disk is at least that big. lent: the total is another
+    library's (borrow_totals): it can raise the line, never lower it"""
     ok = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0               # noqa: E731
     if ok(total):
-        return min(DISK_LOW_BYTES, DISK_LOW_SHARE * total)
+        line = min(DISK_LOW_BYTES, DISK_LOW_SHARE * total)
+        return max(line, disk_low_line(None, seen)) if lent else line
     return max(DISK_LOW_NO_TOTAL, min(DISK_LOW_BYTES, DISK_LOW_SHARE * seen) if ok(seen) else 0)
 
 
-def disk_low(free, total=None, seen=None):
+def disk_low(free, total=None, seen=None, lent=False):
     """is a disk nearly full by its free space alone? seen: the most free space its readings show"""
-    return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen)
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen, lent)
 
 
-def disk_room(free, total=None, seen=None):
+def disk_room(free, total=None, seen=None, lent=False):
     """does this one reading show enough room to end a "nearly full"? Half as much again as its line, so it doesn't go
     back and forth"""
-    return isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 1.5 * disk_low_line(total, seen)
+    return isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 1.5 * disk_low_line(total, seen, lent)
 
 
 def forecast_shown(v):
@@ -344,9 +346,9 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
         ats = [(parse_iso(r.get("at")), r) for r in rows]
         points[n] = [(t.timestamp(), r.get("free_bytes"), r.get("total_bytes")) for t, r in ats if t and
                      t.timestamp() >= since]
-    points = arrtool.borrow_totals(points)
+    own, points = points, arrtool.borrow_totals(points)
     for n, rows in by.items():
-        last, pts = rows[-1], points[n]
+        last, pts, lent = rows[-1], points[n], points[n] is not own[n]
         fc, ea = disk_forecast(pts), early_forecast(pts)
         judged, fc = bool(fc or ea), fc or {}
         size = next((p[2] for p in reversed(pts) if isinstance(p[2], (int, float)) and p[2] > 0), None)    # the last known
@@ -371,7 +373,8 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"), "kind": fc.get("kind"),
                    "early": ea, "judged": judged,
-                   "low": disk_low(last.get("free_bytes"), size, seen), "total_now": size, "free_seen": seen,
+                   "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
+                   "lent": lent,
                    "bytes": last.get("bytes")}
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
