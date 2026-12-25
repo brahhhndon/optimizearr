@@ -1041,7 +1041,7 @@ def render_instance_forms(v):
                      f"<a href='{_e(h_)}'>{_e(w_)}</a>" if h_ else _e(w_) for w_, h_ in m["refs"][:6])
                     + ". Take it out there first.</div>" if m.get("refs") else "")
                  + (f"<p class=bad>{_e(ferr)}</p>" if ferr and v.get("remove") == n else "") + "</td><td class=act>"
-                 + (post_form(CONFIG_POST, {"section": "instance_remove", "instance": n}, "Remove…", "small del")
+                 + (post_form(CONFIG_POST, {"section": "instance_remove", "instance": n}, "Remove…", "small del", aria=f"Remove {n}…")
                     if not m.get("refs") else "")
                  + "</td></tr>" for n, m in modes.items()) if len(modes) > 1 else ""
     addr = ("Address <input name=new_url size=28 required><span class=fhelp>e.g. http://192.168.1.10:7878</span>"

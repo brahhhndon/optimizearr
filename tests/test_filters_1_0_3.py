@@ -401,6 +401,11 @@ class MismatchesFiltered(unittest.TestCase):
         self.assertIn("<b>No mis-scored files in sonarr</b>", h)
         self.assertEqual(h.count("No mis-scored files"), 1)                       # said once, in the lead
         self.assertIn("<b>No mis-scored files</b>: every file", S.mismatches_lead({"instances": {}}))  # no filter
+        # 1.1.10: every library is Read only: none was checked, so nothing is called right
+        h = S.mismatches_lead({"instances": {}}, {"radarr": {"app": "radarr", "mode": "protect"}})
+        self.assertNotIn("every file", h)
+        self.assertIn("No library was checked", h)
+        self.assertIn("ot checked: radarr", h)
 
 
 class UpgradesFiltered(unittest.TestCase):

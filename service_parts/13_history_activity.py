@@ -2065,7 +2065,9 @@ def ls_off_steps(d):
             f"steps turn it on{', once that is done' if block else ''}:</p><ol class=help>"
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
-            + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
+            # 1.1.10: rules without their media server do nothing, so step 1 isn't done
+            + ("" if not libs else done(f"rules are set for {plural(len(libs), 'library', 'libraries')}")
+               if not d.get("needs_server") else " <span class=mut>It needs a media server first: see below.</span>") + "</li>"
             # B31 (1.0.8): a button with the red confirm every Settings switch has, not a config file edit
             "<li>Turn Leaving Soon on. It asks first, on a confirm page that says what it changes. Nothing is "
             "changed until its job runs."

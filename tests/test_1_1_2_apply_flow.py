@@ -362,7 +362,7 @@ class ApplyConfirm(unittest.TestCase):
 
     def test_nothing_staged(self):
         h = S.apply_confirm_text({"plan": ""}, self.pd(), {})
-        self.assertIn("No staged changes: this plan puts the libraries back to your saved config.", h)
+        self.assertIn("No staged changes: this plan makes the libraries match your saved config.", h)
         self.assertNotIn("holds every staged change", h)
         h = S.apply_confirm_text({"plan": ""}, {"libraries": [{"instance": "a", "changes": 0}]}, {})
         self.assertIn("No staged changes, and the plan finds nothing to change", h)

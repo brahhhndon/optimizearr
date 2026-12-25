@@ -914,6 +914,9 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
             f"Apply.{others}</p>" if before else
             f"<p class=pans><b>No mis-scored files in {_e(lib)}</b>: every file there scores as its name says."
             f"{others}</p>") + tail
+    if not total and allc["unchecked"] and not allc["libs"]:
+        # 1.1.10: with every library Read only, nothing was scored, so there is nothing to call right
+        return f"<p class=pans><b>No library was checked</b>, so this page can't say whether files score right.</p>{tail}"
     if not total:
         return (f"<p class=pans{data_counts(files=0, groups=0)}><b>No mis-scored files</b>: every file scores as its "
                 f"name says.</p>{tail}")

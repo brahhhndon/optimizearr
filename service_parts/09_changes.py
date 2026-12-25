@@ -881,8 +881,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
              # 1.1.2 (59): with nothing staged, say what the plan does instead
-             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan puts the libraries back "
-             "to your saved config.</p>" if not staged and total else
+             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan makes the libraries match "
+             "your saved config.</p>" if not staged and total else
              f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes, and the plan finds nothing to "
              "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
@@ -907,7 +907,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
-    out.append(change_effect_html(pd))
+    out.append(change_effect_html(pd) + first_line_html(pd))
     if plan_demotions(pd):
         out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
@@ -1359,14 +1359,16 @@ _HELD_PARTS_RX = re.compile(r"(Moves out of .+? are held back): (.*?)\. (Until t
 def _named_part_html(t, lead="", names=None, more=False):
     """"words: A, B, C" as the words on a line and the names one a line under them (three or more), else one line.
     names: the names exactly as arrtool listed them (NoteText), never split at commas; [] or a NoteText without
-    names: one line (its names can't be told apart). Plain text: split at top-level commas (counts, not titles)"""
+    names: one line (its names can't be told apart). Plain text: only a list of quoted names is one (1.1.10: a
+    sentence was cut into bullets at its commas)"""
     head, sep, tail = str(t).partition(": ")
     if names is None and isinstance(t, NoteText):
         names, more = t.names, t.more
         if names is None:
             names = []
     elif names is None:
-        names = split_top_commas(tail.rstrip(".")) if sep else []
+        got, more = repr_names(tail.strip().removesuffix(".").strip("[]")) if sep else (None, False)
+        names = got or []
     if len(names) >= 3 and sep and len(head) <= 160:
         shown = names[:40]
         rest = len(names) - len(shown)
@@ -2722,7 +2724,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             out.append("<p class=mut>Apply changes formats, scores and settings only. The upgrades and the space "
                        "in this table are what the <a href='/search#sweep'>upgrade search</a> does later, a few titles a day"
                        + (" (it is on)" if cs.get("sweep_on") else " (it is off now)" if cs.get("sweep_on") is False
-                          else "") + ".</p>")
+                          else "") + ". Radarr and Sonarr also replace files by themselves, with or without it.</p>")
         out.append(unstaged_change_note([str(x.get("instance")) for x in libs if _int(x.get("changes"))],
                                         [e for e in cs.get("edits") or [] if isinstance(e, dict)]
                                         if not plan_out_of_date(cs, pl) else None))
@@ -2877,16 +2879,21 @@ def plan_demotions(pd):
     return dm if isinstance(dm, dict) and dm.get("needed") else None
 
 
+# 1.1.10: said beside the count of files a plan opens to upgrades. "The upgrade search is off" doesn't stop them
+ARR_UPGRADES_TOO = ("Radarr and Sonarr do this by themselves when such a release shows up, also while the upgrade search here "
+                    "is off.")
+
+
 def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
     library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
     2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for, and for those of the titles it
     moves out of a profile with that off"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
-    return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
-                   "upgrades stop that this first Apply sets, so better releases can replace "
-                   f"{'it' if k == 1 else 'them'}.</p>"
-                   for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
+    out = "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+                  "upgrades stop that this first Apply sets, so better releases can replace "
+                  f"{'it' if k == 1 else 'them'}.</p>"
+                  for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
         f"<p class=warn>{_e(n)}: this Apply turns Upgrades Allowed on in {quoted_names(list(by))}. "
         f"{plural(sum(by.values()), 'file')} there {'scores' if sum(by.values()) == 1 else 'score'} under the line where "
         f"upgrades stop, so better releases can replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
@@ -2896,6 +2903,8 @@ def first_line_html(pd):
         f"{'scores' if sum(by.values()) == 1 else 'score'} under the line where upgrades stop, so better releases can "
         f"replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
         for n, by in ((dm or {}).get("opened_moved") or {}).items())
+    said = any(_int(e.get("start")) for e in ((dm or {}).get("effect") or {}).values())      # change_effect_html says it
+    return out + (f"<p>{ARR_UPGRADES_TOO}</p>" if out and not said else "")
 
 
 def change_effect_html(pd):
@@ -2926,7 +2935,8 @@ def change_effect_html(pd):
             w += f" {plural(e['left'], 'file')} not counted: the profile isn't known."
         lines.append(f"<li{data_counts(**{k: e[k] for k in arrtool.CHANGE_ROWS if k != 'same'})}><b>{_e(n)}</b>: {_e(w)}</li>")
     return ("<p>After Apply, by each file's own profile and whole score, as the last audit saw the files:</p>"
-            f"<ul class=alist data-effect>{''.join(lines)}</ul>") if lines else ""
+            f"<ul class=alist data-effect>{''.join(lines)}</ul>"
+            + (f"<p>{ARR_UPGRADES_TOO}</p>" if any(e["start"] for e in eff.values()) else "")) if lines else ""
 
 
 def demotion_rank_words(name):

@@ -1558,7 +1558,8 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
                       "held_other": held_o}
     if update:
         ops["rollout"]["update"] = True
-    what = f"{held_f} format, {held_p} profile changes" + (f", {held_o} other change(s)" if held_o else "")
+    what = f"{plural_n(held_f, 'format change')}, {plural_n(held_p, 'profile change')}" + (
+        f", {plural_n(held_o, 'other change')}" if held_o else "")
     if update:
         ops["notes"].append(f"{UPDATE_WORDS}: held until plan checks the marker: {what}. Plan, then Apply")
     elif stage == "P0":
