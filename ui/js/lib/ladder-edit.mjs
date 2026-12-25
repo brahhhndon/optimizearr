@@ -90,6 +90,97 @@ function keepFocusAt(row, ctl) {
   }
 }
 
+/** Where the work not sent yet is kept over the load a press makes (1.1.10): typed scores, ticks and open folds. */
+const WORK_KEY = "ladderWork";
+const WORK = "[data-kind] details, [data-kind] form.lscore input[name=value], [data-kind] input.ltick";
+
+/**
+ * @typedef {object} WorkPlace where a fold or a field is: its row, its tag and name, and which one of that tag in the row
+ * @property {string} id
+ * @property {string} tag
+ * @property {string} name
+ * @property {number} nth
+ */
+
+/**
+ * What each fold and field holds that the next page wouldn't: [its row, tag, name and number, the value] each. The sent
+ * form's own field is left out: the server has it now.
+ * @param {{at: WorkPlace, open?: boolean, type?: string, checked?: boolean, value?: string, defaultValue?: string,
+ *   sent?: boolean}[]} els
+ * @returns {[string, string | true][]}
+ */
+export function workOf(els) {
+  /** @type {[string, string | true][]} */
+  const out = [];
+  for (const el of els) {
+    const key = placeKey(el.at);
+    if (!key || el.sent) {
+      continue;
+    }
+    if (el.at.tag === "DETAILS" ? el.open : el.type === "checkbox" && el.checked) {
+      out.push([key, true]);
+    } else if (el.at.tag === "INPUT" && el.type !== "checkbox" && el.value !== el.defaultValue) {
+      out.push([key, (el.value ?? "").slice(0, 12)]);
+    }
+  }
+  return out;
+}
+
+/** @param {WorkPlace} at */
+function placeKey(at) {
+  return at.id ? [at.id, at.tag, at.name, at.nth].join("|") : "";
+}
+
+/**
+ * @param {Element} el
+ * @returns {WorkPlace}
+ */
+function placeOf(el) {
+  const row = el.closest("[data-kind]");
+  const nth = row ? Array.from(row.querySelectorAll(el.tagName)).indexOf(el) : -1;
+  return { id: row?.id ?? "", tag: el.tagName, name: el.getAttribute("name") ?? "", nth };
+}
+
+/** @param {HTMLFormElement} sent */
+function keepWork(sent) {
+  const els = Array.from(document.querySelectorAll(WORK), (el) => {
+    const at = placeOf(el);
+    if (el instanceof HTMLInputElement) {
+      const { type, checked, value, defaultValue } = el;
+      return { at, type, checked, value, defaultValue, sent: sent.contains(el) };
+    }
+    return { at, open: el instanceof HTMLDetailsElement && el.open };
+  });
+  try {
+    history.replaceState({ ...(history.state ?? {}), [WORK_KEY]: workOf(els) }, "");
+  } catch {
+    // no state: the page opens as it is drawn
+  }
+}
+
+/** Put the kept work back, once: a later load of this address starts as it is drawn. */
+function restoreWork() {
+  const { [WORK_KEY]: work, ...rest } = history.state ?? {};
+  if (!Array.isArray(work)) {
+    return;
+  }
+  history.replaceState(rest, "");
+  const kept = new Map(work);
+  for (const el of document.querySelectorAll(WORK)) {
+    const v = kept.get(placeKey(placeOf(el)));
+    if (v === undefined) {
+      continue;
+    }
+    if (el instanceof HTMLDetailsElement) {
+      el.open = true;
+    } else if (el instanceof HTMLInputElement && el.type === "checkbox") {
+      el.checked = true;
+    } else if (el instanceof HTMLInputElement) {
+      el.value = String(v);
+    }
+  }
+}
+
 /** Forget the kept control. */
 function dropFocus() {
   try {
@@ -212,6 +303,11 @@ function restoreFocus(table) {
       if (row.getBoundingClientRect().top < pad) {
         row.scrollIntoView({ block: "start" });
       }
+      // and the control itself: on a phone it could end under the staged bar or off the screen (1.1.10)
+      const low = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+      if (el.getBoundingClientRect().bottom > innerHeight - low) {
+        el.scrollIntoView({ block: "nearest" });
+      }
     });
     // the page may load itself again when the plan is done: the same control then, unless the focus has moved on
     keepFocusAt(got.row, got.ctl);
@@ -253,6 +349,7 @@ async function stage(form, fields, status, ctl) {
   }
   if (a?.ok) {
     keepFocus(form, ctl ?? controlOf(form));
+    keepWork(form);
     location.reload();
     return true;
   }
@@ -561,6 +658,7 @@ if (typeof document !== "undefined") {
     ladder(t);
     followHash();
     addEventListener("hashchange", followHash);
+    restoreWork();
     restoreFocus(t);
   }
 }
