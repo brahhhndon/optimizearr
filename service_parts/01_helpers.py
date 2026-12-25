@@ -3688,8 +3688,11 @@ def safe_mode_html():
 # ================================================================= scheduler
 # ---------------------------------------------------------------- Backups page (read-only) and the support bundle
 BACKUP_DIR_RX = re.compile(r"^(?P<label>pre-apply|pre-restore|backup)-(?P<ts>\d{8}-\d{6})\Z")
-APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way): (\S+); "
+APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way|written, not checked|not checked): (\S+); "
                             r"not touched: (.+)\Z")
+
+
+APPLYING_RX = re.compile(r"--- applying (\S+) \((\d+) changes\)\Z")
 
 
 def apply_where(lines):
@@ -3701,6 +3704,32 @@ def apply_where(lines):
             done, left = ([x for x in g.split(", ") if x != "none"] for g in (m.group(1), m.group(4)))
             return {"done": done, "how": m.group(2), "at": m.group(3), "left": left}
     return None
+
+
+def apply_reached(lines):
+    """how far an Apply that ended with no WHERE IT STOPPED line got, from its "--- applying" lines -> (libraries done,
+    [the one it was on]). One the plan changes nothing in was never at risk"""
+    got = [m.groups() for m in (APPLYING_RX.match(str(ln).strip()) for ln in lines or []) if m]
+    return [n for n, _ in got[:-1]], [n for n, k in got[-1:] if k != "0"]
+
+
+def read_lines(path):
+    """a small log's lines: [] when there is no file, None when it can't be read"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read(BACKUP_MAX_BYTES).splitlines()
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+
+
+def cut_over(cut, kind, instance):
+    """a page run of this kind ended well: does it settle the restore or rename a restart cut off ({"kind", "instance"})?
+    A restore only the same library's; a rename its own kind or the preview, which lists what is left"""
+    if cut.get("kind") == "restore":
+        return kind == "restore" and cut.get("instance") == instance
+    return kind in (cut.get("kind"), "rename-plan")
 
 
 def backup_taken(backups, label, at):

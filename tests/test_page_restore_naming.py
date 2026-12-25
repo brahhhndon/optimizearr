@@ -231,6 +231,61 @@ class RestorePage(A.PageBase):
         self.assertEqual(svc.unfinished["radarr"]["backup"], took)
         self.assertTrue([i for i in svc.fix_items() if "A restore or rename was cut off" in str(i)])
 
+    def cut_waiting(self, kind, **meta):
+        """a page run a restart finds still waiting -> the service after it"""
+        self.svc.queue.clear()
+        self.svc._open_write("page-write", "waiting", kind=kind, by="me", at="2026-12-09T10:00:00", meta=meta)
+        return self.after_restart()
+
+    def test_a_preview_that_waited_at_a_restart_gives_no_push(self):
+        self.ready()
+        svc = self.cut_waiting("rename-plan")
+        self.assertEqual((self.sent, svc.problems), ([], {}))
+        self.assertIn("restarted before it began", svc.page_write["summary"])      # its page still says so
+        svc = self.cut_waiting("rename-batch")
+        self.assertEqual(len(self.sent), 1, self.sent)
+
+    def test_the_cut_off_row_ends_only_with_what_settles_it(self):
+        self.ready()
+        self.svc = svc = self.cut_waiting("restore", backup="pre-apply-20261201-010101", instance="radarr")
+
+        def ran(kind, instance=None):
+            svc.pw_req = {"kind": kind, "args": [], "meta": {"instance": instance}, "who": "me"}
+            with mock.patch.object(svc, "page_write_refusal", lambda *a, **k: None), \
+                    mock.patch.object(svc, "_run_limited", lambda *a: (0, ["ok"])):
+                svc.run_page_write()
+
+        def checked(*libs):
+            with open(os.path.join(svc.state_dir, "verified.json"), "w") as fh:
+                json.dump({"instances": list(libs)}, fh)
+            svc._check_covered()
+        ran("rename-plan")
+        ran("restore", "sonarr")
+        checked("sonarr")
+        self.assertIn(S.PAGE_WRITE_CUT, svc.problems)              # another run, another library: it stays
+        checked("radarr")
+        self.assertNotIn(S.PAGE_WRITE_CUT, svc.problems)
+        self.svc = svc = self.cut_waiting("rename-batch")
+        checked("radarr", "sonarr")                                # a config check says nothing about file names
+        self.assertIn(S.PAGE_WRITE_CUT, svc.problems)
+        ran("rename-plan")
+        self.assertNotIn(S.PAGE_WRITE_CUT, svc.problems)
+
+    def test_restoring_the_half_written_backup_keeps_the_older_one_named(self):
+        self.ready()
+        old, half = "pre-apply-20261201-010101", "pre-apply-20261202-010101"
+        self.write(half, "radarr", A.snap())
+        self.svc.unfinished = {"radarr": {"backup": old, "at": "2026-12-01T01:01:01", "what": "Apply"}}
+        for i, (put_back, left) in enumerate(((half, {"radarr"}), (old, set()))):
+            def run(name, args, i=i):
+                self.write(f"pre-restore-2026120{i + 3}-010101", "radarr", A.snap())
+                return 0, ["  radarr: restored and checked"]
+            self.svc.pw_req = {"kind": "restore", "args": [], "meta": {"backup": put_back, "instance": "radarr"}}
+            with mock.patch.object(self.svc, "_run_limited", run):
+                self.svc.run_page_write()
+            self.assertEqual(self.svc.page_write["older"]["radarr"]["backup"], old)
+            self.assertEqual(set(self.svc.unfinished), left)
+
     def test_never_a_job(self):
         self.assertNotIn("page-write", S.RUN_NOW)
         self.assertIn("page-write", S.TURN_ON_NEVER)

@@ -704,6 +704,9 @@ class ApplyPage(D.HttpBase):
                 with open(os.path.join(self.svc.state_dir, f"pre-apply-{self.svc.clock():%Y%m%d-%H%M%S}",
                                        "radarr.json"), "w") as fh:
                     fh.write("{}")
+                with open(os.path.join(self.svc.state_dir, f"pre-apply-{self.svc.clock():%Y%m%d-%H%M%S}",
+                                       "apply.log"), "w") as fh:
+                    fh.write("--- applying radarr (3 changes)\n")
             if name == step:
                 raise KeyboardInterrupt
             return run(name, args, log, should_abort)
@@ -757,6 +760,73 @@ class ApplyPage(D.HttpBase):
         again = {"backup": newer, "at": "2099-12-31T01:00:00", "rc": 0}
         svc._note_unfinished("Apply", again, done=["radarr"])
         self.assertNotIn("older", again)
+
+    def unfinished(self, *libs):
+        self.start()
+        self.svc.unfinished = {n: {"backup": "pre-apply-20260101-000000", "at": "2026-01-01T00:00:00", "what": "Apply"}
+                               for n in libs}
+
+    def verified(self, *libs, **more):
+        with open(os.path.join(self.svc.state_dir, "verified.json"), "w") as fh:
+            json.dump(dict({"instances": list(libs)}, **more), fh)
+
+    def test_a_config_check_that_read_the_library_ends_unfinished(self):
+        self.unfinished("radarr", "sonarr", "lib-c")
+        self.verified("radarr", empty=["lib-c"])
+        self.rcs["verify"] = 1
+        self.svc.run_job("verify", manual=True)
+        self.assertEqual(set(self.svc.unfinished), {"radarr", "sonarr", "lib-c"})       # it failed: nothing is known
+        self.rcs["verify"] = 0
+        self.svc.run_job("verify", manual=True)
+        self.assertEqual(set(self.svc.unfinished), {"sonarr"})                 # the check didn't cover this one
+        os.remove(os.path.join(self.svc.state_dir, "verified.json"))
+        self.svc.run_job("verify", manual=True)
+        self.assertEqual(set(self.svc.unfinished), {"sonarr"})
+        self.verified("sonarr")
+        self.svc._record_verify(self.svc.clock(), 0, ["VERIFY PASSED"])        # the check after an Apply counts too
+        self.assertEqual(self.svc.unfinished, {})
+
+    def folder(self, name, *libs):
+        os.makedirs(os.path.join(self.svc.state_dir, name))
+        for n in libs:
+            with open(os.path.join(self.svc.state_dir, name, n + ".json"), "w") as fh:
+                fh.write("{}")
+
+    def test_an_apply_that_finds_the_library_right_ends_unfinished(self):
+        """the library it changes gets the older backup named (its check runs after); one it read and had nothing to
+        change in is just right; one the plan didn't read stays"""
+        self.unfinished("radarr", "sonarr", "lib-c")
+        self.set_password()
+        self.folder("pre-apply-20260101-000000", "radarr", "sonarr", "lib-c")
+        pid = self.make_plan()
+        run = self.svc.runner.run
+
+        def wrote(name, args, log, should_abort=lambda: False):
+            if name == "verify":
+                self.verified("radarr")              # the plan alone settles the one with nothing to change
+            return run(name, args, log, should_abort)
+        self.svc.runner.run = wrote
+        libs = [{"instance": "radarr", "changes": 2}, {"instance": "sonarr", "changes": 0}]
+        self.svc.queue_apply(pid, "me")
+        with mock.patch.object(self.svc, "plan_details", return_value={"libraries": libs}):
+            self.svc.run_apply()
+        self.assertEqual(self.svc.apply_result["rc"], 0)
+        self.assertEqual(set(self.svc.apply_result["older"]), {"radarr"})
+        self.assertEqual(set(self.svc.unfinished), {"lib-c"})
+
+    def test_only_the_library_an_apply_was_on_is_unfinished(self):
+        self.start()
+        name = "pre-apply-20260102-000000"
+        self.folder(name, "lib-a", "lib-b", "lib-c")
+        said = ["--- applying lib-a (3 changes)", "  updated x", "--- applying lib-b (2 changes)", "  updated y"]
+        res = {"at": "2026-01-02T00:00:00", "rc": 137, "backup": name}
+        self.svc._note_apply_ended(dict(res), said, ["lib-a", "lib-b", "lib-c"])
+        self.assertEqual(set(self.svc.unfinished), {"lib-b"})
+        self.svc.unfinished = {}
+        with open(os.path.join(self.svc.state_dir, name, "apply.log"), "w") as fh:
+            fh.write("\n".join(said) + "\n")
+        self.svc._note_apply_ended(dict(res), None, ["lib-a", "lib-b", "lib-c"])        # a restart: from its apply.log
+        self.assertEqual(set(self.svc.unfinished), {"lib-b"})
 
     def test_a_stopped_apply_shows_which_libraries_it_did(self):
         h = S.render_apply_state({"at": "2026-12-09T10:00:00", "rc": 1, "summary": "POST-APPLY CHECKS FAILED: - lib-b: x",
