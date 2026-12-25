@@ -1631,6 +1631,9 @@ def estimate_beside_html(got, lanes):
             x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
             est, size = x.get("est_saved_gb"), x.get("size_gb")
             pct = lambda saved, of: f"{abs(saved) * 100 / of:.0f}% {'smaller' if saved >= 0 else 'larger'}"     # noqa: E731
+            if no:
+                did = (f"x265 replaced {plural(n + no, 'x264 file')} in the last {days} days. Both sizes are known for {n:,} of "
+                       "them")
             out.append(f"{did}: {_e(size_words(old / 1e9))} before, {_e(size_words(new / 1e9))} after "
                        f"({pct(old - new, old)})."
                        + (f" The estimate above goes by {pct(est, size)}." if isinstance(est, (int, float)) and

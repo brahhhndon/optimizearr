@@ -855,6 +855,25 @@ class ResultsOfARun(_Sweep):
             self.sweep(search=search)
             self.assertEqual(T.load_meta(self.model)["radarr:3:"]["streak"], want, answered)
 
+    def test_a_probes_answer_that_made_no_sense_adds_nothing(self):
+        for answered, want in ((False, 1), (True, 2)):
+            T.save_meta(self.model, {"_data_sha": self.model.tool_info().get("data_sha"),
+                                     "radarr:3:": {"lane": "x264", "streak": 1}})
+            if os.path.exists(self.st_path):
+                os.remove(self.st_path)
+            asked = []
+
+            def probe(model, cli, app, r, near, a=answered):
+                asked.append(T.target_key(r))
+                r["answered"] = a
+                return {"found": 0, "approved": 0, "beats": False}
+            self.ready()
+            with mock.patch.object(T, "probe_target", probe):
+                rc, out = self.run_cmd(T.cmd_sweep, apply=False, probe=5, batch=5, pause=None, max_batches=1)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("radarr:3:", asked)
+            self.assertEqual(T.load_meta(self.model)["radarr:3:"]["streak"], want, answered)
+
     def test_the_search_itself_looks_again_at_a_download_on_its_way_once_a_day(self):
         """with the Upgrade report off: a grab still downloading at the first look, in or lost by a later one"""
         t = float(int(time.time() - 6 * 86400))
@@ -924,7 +943,8 @@ class ResultsOfARun(_Sweep):
             spent = (lambda meta, lane, when=None: 0) if hook else (lambda meta, lane, when=None: 99)
             with mock.patch.object(T, "settle_results", lambda *a, **k: got.append(k) or 0), \
                     mock.patch.object(T, "lane_count_today", spent):
-                self.sweep(plan_hook=hook, lanes={"x264": 1, "cf_score": 1, "cutoff": 1, "missing": 1})
+                for _ in range(2):                          # the service starts such a run every hour: one look a day
+                    self.sweep(plan_hook=hook, lanes={"x264": 1, "cf_score": 1, "cutoff": 1, "missing": 1})
             self.assertEqual((self.calls, got), ([], [{"daily": True}]), "no target" if hook else "every lane spent")
 
     def two_season_pack(self):

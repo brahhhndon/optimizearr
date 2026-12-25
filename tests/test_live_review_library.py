@@ -133,7 +133,7 @@ class WhatTheSearchesBrought(unittest.TestCase):
         self.assertIn("x265 replaced 20 x264 files in the last 30 days: 200 GB before, 210 GB after (5% larger). The "
                       "estimate above goes by 37% smaller.", h)
         up = {"instances": {"radarr": {"x265_swaps": {"days": 30, "files": 21, "unsized": 39, "old_bytes": 200e9, "new_bytes": 100e9}}}}
-        self.assertIn("x265 replaced 60 x264 files in the last 30 days (21 with both sizes known, 39 without): 200 GB before",
+        self.assertIn("x265 replaced 60 x264 files in the last 30 days. Both sizes are known for 21 of them: 200 GB before",
                       words(S.render_simulate(sim, beside=S.estimate_beside(up))))
         up["instances"]["radarr"]["x265_swaps"]["files"] = 5
         self.assertIn("44 x264 files in the last 30 days (5 with both sizes known, 39 without), and it takes 20 with both sizes.",

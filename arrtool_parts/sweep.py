@@ -3975,8 +3975,10 @@ def _cmd_sweep(model, args):
             if daily:
                 state["_results_day"] = t
             settle_results_quietly(model, clients, daily=daily)
+        return daily
     if args.apply and not getattr(args, "probe", None):
-        settle()                                        # also when nothing is left to search, or every lane is spent
+        if settle():                                    # also when nothing is left to search, or every lane is spent
+            write_json_atomic(st_path, state)           # such a run saves nothing else, and starts again every hour (RC2-1)
     if settle_snoozes(model, meta, sw) and args.apply:      # before the list is made: it goes by who rests
         save_meta(model, meta)
     rested = rest_looping(model, meta, time.time())
