@@ -276,24 +276,9 @@ def disk_looker(model):
     return look
 
 
-# the end of a range written without its E (S01E02-04): two or three digits and nothing glued on (not 720p, 10bit, 1080p)
-_EP_RANGE_END_RX = re.compile(r"-(\d{2,3})(?![A-Za-z0-9])")
-
-
 def _episodes_named(path):
     """{(season, episode)} a file or release name holds (S02E03, S02E03E04, and every one of S02E03-E05 or S02E03-05)"""
-    name, out = os.path.basename(str(path or "")), set()
-    for m in _EP_IN_NAME_RX.finditer(name):
-        eps = [int(x) for x in re.findall(r"\d+", m.group(2))]
-        end = _EP_RANGE_END_RX.match(name, m.end()) if len(eps) == 1 else None
-        if end:
-            eps.append(int(end.group(1)))
-            if not 0 < eps[1] - eps[0] < 50:
-                eps.pop()                           # not a range of episodes: some other number
-        if len(eps) == 2 and (end or "-" in m.group(2)) and 0 < eps[1] - eps[0] < 50:
-            eps = range(eps[0], eps[1] + 1)
-        out.update((int(m.group(1)), e) for e in eps)
-    return out
+    return set(episodes_in_name(os.path.basename(str(path or ""))))
 
 
 def unmanaged_rows(found, titles):
