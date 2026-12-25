@@ -3202,11 +3202,13 @@ def own_score_cell(sw, typed=None, libs=None, counts=None):
         v, cs = rows.get(n) or ({}, [])
         said = "".join(f"<li>under {c['under']:,}: {plural(_int(c.get('files')), 'file')}"
                        + (f", {_int(c['held']):,} held" if _int(c.get("held")) else "")
-                       + f". {_e(arrtool.own_score_round_words(_int(c.get('searches')), now_))}</li>"
+                       + (f". One round: {plural(_int(c['searches']), 'search', 'searches')}, about "
+                          f"{arrtool.plural_days(_int(c['searches']), now_ or 5)} at {now_ or 5:,} a day"
+                          if _int(c.get("searches")) else "") + "</li>"
                        for c in sorted({c["under"]: c for c in cs}.values(), key=lambda c: c["under"]))
         out.append(f"<label><input type=number name='os_{_e(n)}' min=-{arrtool.OWN_SCORE_LIMIT} "
                    f"max={arrtool.OWN_SCORE_LIMIT} class=pace value='{_e(val)}' "
-                   f"aria-label='{_e(n)}: search files that score under'> {_e(n)}: score under</label>"
+                   f"aria-label='{_e(n)}: search files that score under'> <span>{_e(n)}: score under</span></label>"
                    "<div class='mut fhelp'>" + (
                        f"<ul class=alist>{said}</ul>" if said else
                        f"Not counted: {_e(str(v['error'])[:160])}" if v.get("error") else

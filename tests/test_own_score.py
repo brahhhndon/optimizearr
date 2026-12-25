@@ -464,6 +464,20 @@ class Search(OwnBase):
         T.save_meta(self.model, {})
         self.assertEqual(self.run_sweep([0, 1, 2, 3], lanes=0)[0].sent, [])
 
+    def test_the_run_checks_the_library_again_before_each_search(self):
+        real, keep = T.sweep_plan, {}
+
+        def plan(*args, **kw):
+            """a plan with rows for a library that lost its number since"""
+            out = real(*args, **kw)
+            keep["rows"] = [r for r in out["own_score"] if not r["skip"]]
+            self.model.c["sweep"]["own_score_under"] = {}
+            return out
+        with mock.patch("arrtool.sweep_plan", plan):
+            arr, _out = self.run_sweep([40])
+        self.assertEqual(len(keep["rows"]), 1)
+        self.assertEqual(arr.sent, [])
+
     def test_a_search_that_brought_a_lower_file_is_not_an_upgrade(self):
         arr = self.movies([100])
         h = {"id": 1, "season": "", "was": 100}

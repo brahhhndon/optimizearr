@@ -6,8 +6,8 @@
 # number per library (sweep.own_score_under) and searches a day (sweep.lanes.own_score, 0 by default); without both
 # nothing is searched. Only today's search commands are sent, through Client._sweep_search_write on a Read only library.
 # own_score_holds has every rule that stops the same release from coming in again and again: the counts, the preview
-# and the search all ask it, so they say the same.
-OWN_SCORE = "own_score"
+# and the search all ask it, so they say the same. What sweep.py itself needs (own_score_numbers, own_score_ok,
+# own_score_note, own_score_gained) is there, and it finds own_score_targets in LANE_TARGETS.
 OWN_SCORE_LIMIT = 1_000_000              # a number further from 0 than this is a typing mistake
 OWN_REST_DAYS = 90                       # a round that gained nothing rests this long; the second one stays off
 OWN_ROUNDS_MAX = 2
@@ -29,13 +29,6 @@ OWN_HOLD_WORDS = {
 }
 
 
-def own_score_numbers(sw):
-    """{library: number} from sweep.own_score_under ({} when not set)"""
-    v = sw.get("own_score_under") if isinstance(sw, dict) else None
-    return {k: x for k, x in v.items() if isinstance(k, str) and not k.startswith("_") and _cf_int(x)} \
-        if isinstance(v, dict) else {}
-
-
 def own_score_check(sw):
     """the config check of sweep.own_score_under: its shape only (whether a profile can reach it is the plan's)"""
     v = sw.get("own_score_under")
@@ -44,14 +37,6 @@ def own_score_check(sw):
             for k, x in v.items())):
         die('config: sweep.own_score_under maps a library to a whole number: files that score under it are searched, '
             'e.g. {"radarr-4k": 1600}')
-
-
-def own_score_ok(model, n, sw=None):
-    """whether this kind may look at library n: an add-on library (Language guards only, 4K, anime), or a Read only one
-    the owner listed in sweep.protected_libraries. Never a Managed one"""
-    if model.protected(n):
-        return n in sweep_protected(model, sw)
-    return (model.inst(n) or {}).get("mode") == "addon"
 
 
 def own_score_naming(cli, app):
@@ -249,24 +234,6 @@ def own_score_judge(m, now_files, now_ts):
     own["next"] = SNOOZE_FOREVER if own["rounds"] >= OWN_ROUNDS_MAX else int(now_ts + OWN_REST_DAYS * 86400)
 
 
-def own_score_note(m, r, t):
-    """a search of target r went out: its files and their scores (own_score_judge), and those whose past isn't known,
-    which are never searched for again (rule 3)"""
-    own = m["own"] = dict(m["own"]) if isinstance(m.get("own"), dict) else {}
-    own.update(files=r["own_files"], next=0, once=sorted({*(own.get("once") or []), *r["own_once"]})[-5000:])
-
-
-def own_score_gained(cli, app, h):
-    """whether the files a search's title (season) has now score above the lowest it had (h["was"]): the score at import
-    is the release's, and the file's may be lower. False when it can't be read"""
-    try:
-        fs = cli.get(f"/moviefile?movieId={h['id']}" if app == "radarr" else f"/episodefile?seriesId={h['id']}")
-        got = [f["customFormatScore"] for f in fs if app == "radarr" or f.get("seasonNumber") == h.get("season")]
-        return bool(got) and _cf_int(h.get("was")) and min(got) > h["was"]
-    except Exception:                                   # noqa: BLE001
-        return False
-
-
 def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None):
     """the own_score lane's rows (as sweep_targets') in each library with a number. A file its own rules hold (or a guard)
     is a held row; a library or profile that can't be searched has no rows, and is said. Reads only; meta is changed in
@@ -296,6 +263,9 @@ def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=Non
         if left and not only:
             print(f"  {n}: own_score leaves out {sum(left.values())} file(s) under {under:,}: {own_score_why_words(left)}")
     return rows
+
+
+LANE_TARGETS[OWN_SCORE] = own_score_targets
 
 
 def _own_title_rows(ctx, n, it, files, under, meta, now_ts, left):

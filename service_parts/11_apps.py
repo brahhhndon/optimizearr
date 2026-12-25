@@ -2721,7 +2721,8 @@ def render_own_scores(rep, libs=None):
             out.append("<p class=mut>No monitored file has a score.</p>")
             continue
         out.append("<table><tr><th>score under</th><th class=num>files</th><th class=num>held</th><th>one round</th></tr>")
-        for c in cs:
+        by = {c["under"]: c for c in cs}                # the owner's own number is the last: it stands for its twin
+        for c in sorted(by.values(), key=lambda c: c["under"]):
             mine = c is v.get("mine")
             names = [t for t in c.get("titles") or [] if isinstance(t, dict)] if isinstance(c.get("titles"), list) else []
             eg = "".join("<li>" + title_link(title_words(t.get("title"), None if _is_int(t.get("season")) else t.get("year"),
@@ -2865,9 +2866,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
-               + sweep_next_titles(plan, libs) + "<p class=mut>The daily limits of the fix kinds and of Your own scores are set on <a href='/settings?tab=schedule&amp;"
+               + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
-               "one a few searches a day to turn it on (Your own scores needs a number too).</p><p class=mut>The upgrade kinds' limits are set in "
+               "one a few searches a day to turn it on. Your own scores is set there too: a number and a daily limit.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")

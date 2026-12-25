@@ -508,6 +508,8 @@ def parity_state(mdcmd_out):
 # the upgrade lanes look for a better copy of a file that is fine; the fix lanes (language, hdr, badfile) look for a
 # copy without a problem a report found. The fix lanes come last (a title is in the first lane that has it) and are
 # off (0) until the owner gives each searches a day in sweep.lanes. Every lane only searches: never a delete.
+OWN_SCORE = "own_score"
+LANE_TARGETS = {}                        # {lane: the function that lists its rows}, for a lane a later part brings
 # own_score (own_score.py) is for libraries with their own formats: after today's four, off (0) as the fix lanes are
 SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "own_score": 0, "language": 0, "hdr": 0,
                        "badfile": 0}
@@ -1365,6 +1367,39 @@ def sweep_protected(model, sw=None):
     sw = sw if sw is not None else (model.c.get("sweep") or {})
     names = sw.get("protected_libraries") if isinstance(sw, dict) else None
     return {n for n in (names or []) if isinstance(n, str) and model.protected(n)}
+
+
+def own_score_numbers(sw):
+    """{library: number} from sweep.own_score_under ({} when not set)"""
+    v = sw.get("own_score_under") if isinstance(sw, dict) else None
+    return {k: x for k, x in v.items() if isinstance(k, str) and not k.startswith("_") and _cf_int(x)} \
+        if isinstance(v, dict) else {}
+
+
+def own_score_ok(model, n, sw=None):
+    """whether this kind may look at library n: an add-on library (Language guards only, 4K, anime), or a Read only one
+    the owner listed in sweep.protected_libraries. Never a Managed one"""
+    if model.protected(n):
+        return n in sweep_protected(model, sw)
+    return (model.inst(n) or {}).get("mode") == "addon"
+
+
+def own_score_note(m, r, t):
+    """a search of target r went out: its files and their scores (own_score_judge), and those whose past isn't known,
+    which are never searched for again (rule 3)"""
+    own = m["own"] = dict(m["own"]) if isinstance(m.get("own"), dict) else {}
+    own.update(files=r["own_files"], next=0, once=sorted({*(own.get("once") or []), *r["own_once"]})[-5000:])
+
+
+def own_score_gained(cli, app, h):
+    """whether the files a search's title (season) has now score above the lowest it had (h["was"]): the score at import
+    is the release's, and the file's may be lower. False when it can't be read"""
+    try:
+        fs = cli.get(f"/moviefile?movieId={h['id']}" if app == "radarr" else f"/episodefile?seriesId={h['id']}")
+        got = [f["customFormatScore"] for f in fs if app == "radarr" or f.get("seasonNumber") == h.get("season")]
+        return bool(got) and _cf_int(h.get("was")) and min(got) > h["was"]
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 def sweep_targets(model, clients, sw, prov=None):
@@ -3217,7 +3252,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
         rows += wanted_targets(model, clients, sw, lane, prov)
     own_on = bool(own_score_numbers(sw)) and (include_off or lanes.get(OWN_SCORE) != 0)
     if own_on:                         # no number or 0 a day: nothing is read for it
-        rows += own_score_targets(model, clients, sw, meta, prov, now_ts)
+        rows += LANE_TARGETS[OWN_SCORE](model, clients, sw, meta, prov, now_ts)
     fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
     if fix_on:                         # off by default: nothing is read for a lane that is off
         fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
