@@ -588,6 +588,104 @@ class HideTiedToWhatItLists(Base):
         self.mismatches(["Made Up C"])
         self.assertFalse(row()["ignored"])
 
+    def test_a_line_beside_a_hidden_edit_shows(self):
+        """1.1.9 (R2-1): also in the row for a profile not scored yet, and when the run's marks can't be read"""
+        svc = self.service(jobs={"drift": {"at": "04:00"}})
+        for line in ("radarr: 1 difference(s) from desired state", "sonarr: configured but not reachable"):
+            svc.ignore_fix(self.drift(svc, "a", text=line)["id"], "forever")
+            self.assertTrue(self.drift(svc, "a", text=line)["ignored"])
+            self.assertFalse(self.drift(svc, "a", "b", text=line)["ignored"])
+        with mock.patch.object(svc, "score_profiles_hint", lambda: "Name a profile"):
+            svc.ignore_fix(self.drift(svc, "a")["id"], "forever")
+            self.assertTrue(self.drift(svc, "a")["ignored"])
+            self.assertFalse(self.drift(svc, "a", "b")["ignored"])
+        svc.jobs["drift"].update(differs=None, last="2026-12-24T04:00:00")
+        row = lambda: next(i for i in svc._fix_items_build() if i["area"] == "drift")    # noqa: E731
+        svc.ignore_fix(row()["id"], "forever")
+        self.assertTrue(row()["ignored"])
+        svc.jobs["drift"]["last"] = "2026-12-25T04:00:00"                 # the same first lines, another run
+        self.assertFalse(row()["ignored"])
+
+    def over(self, names):
+        mis = [{"title": n, "item_id": 1, "season": None, "sceneName": n, "group": "G"} for n in names]
+        r = T.mismatch_report("radarr", "radarr", mis, [])
+        wj(self.state, "mismatches.json", {"at": "x", "instances": {"radarr": r}})
+        return r
+
+    def test_a_list_past_500_is_hidden_as_a_whole(self):
+        """1.1.9 (R2-5): one gone shows nothing new; a new file past the cut shows the row"""
+        svc = self.service(jobs={})
+        names = [f"Made Up {k:03}" for k in range(600)]
+        self.assertEqual(len(self.over(names)["rows"]), 500)
+        row = lambda: self.items(svc, "misscored")[0]                      # noqa: E731
+        svc.ignore_fix(row()["id"], "forever")
+        for left in (names[1:], names[150:], names):
+            self.over(left)                                               # 450 files: the list is whole again
+            self.assertTrue(row()["ignored"], len(left))
+        self.over(names[1:] + ["Made Up new"])
+        self.assertFalse(row()["ignored"])
+
+    def test_the_other_cut_lists_mark_every_row(self):
+        rows = [{"id": k, "why": "w", "title": f"T{k}", "hash": f"h{k}", "file": f"f{k}"} for k in range(6)]
+        for kind in T.HIDE_THING:
+            self.assertIsNone(T.cut_marks(kind, rows, 6))                 # nothing left out: the page marks the rows
+        svc = self.service(jobs={})
+
+        def hygiene(rs):
+            wj(self.state, T.HYGIENE_REPORT, {"at": "x", "instances": {"sonarr": {
+                "anime_type": rs[:3], "anime_marks": T.cut_marks("anime", rs, 3)}}, "pairs": [{
+                    "uhd": "radarr-4k", "hd": "radarr", "profile": rs[:3], "profile_marks": T.cut_marks("pair", rs, 3),
+                    "counts": {"profile": len(rs), "both": 9}}]})
+            wj(self.state, "group-audit.json", {"at": "x", "instances": {"radarr": {"rows": [
+                dict(r, stored="", found="G", fix="repair-names") for r in rs[:3]], "marks": [
+                    ["", "G", "repair-names", T.cut_marks("group", rs, 3)]] if len(rs) > 3 else []}}})
+            wj(self.state, "torrent-audit.json", {"at": "x", "seed_value": {
+                "low": rs[:3], "low_marks": T.cut_marks("seed", rs, 3)}})
+            got = {i["id"]: i for i in svc.fix_items() if i.get("hide_for")}
+            return {k: v for k, v in got.items() if "anime-type" in k or ":profile" in k or k.startswith("group:")
+                    or "seed-value" in k}
+        ids = list(hygiene(rows[:5]))
+        self.assertEqual(len(ids), 4, ids)
+        for i in ids:
+            svc.ignore_fix(i, "forever")
+        for rs, hidden in ((rows[:5], True), (rows[1:5], True), (rows[2:5], True), (rows[2:6], False)):
+            for i, r in hygiene(rs).items():
+                self.assertEqual(r["ignored"], hidden, (i, len(rs)))
+
+    def test_the_reports_store_marks_for_what_they_cut(self):
+        class Cli:
+            def __init__(self, top):
+                self.top = top
+
+            def get(self, path):
+                if path == "/tag":
+                    return []
+                if path == "/qualityprofile":
+                    return [{"id": 1, "items": [{"allowed": True, "quality": {"resolution": self.top}}]}]
+                return [{"id": k, "tmdbId": k, "title": f"T{k}", "qualityProfileId": 1, "genres": ["Anime"]}
+                        for k in range(1, 5)]
+        got = T.pair_report(Cli(1080), Cli(1080), "radarr", limit=3)
+        self.assertEqual((len(got["profile"]), len(got["profile_marks"])), (3, 4))
+        self.assertEqual(len(T.anime_type_check(Cli(1080))), 4)
+        old = time.time() - 90 * 86400
+        ts = {f"{k}": {"name": f"n{k}", "progress": 1, "size": 9e9, "uploaded": 1, "last_activity": old,
+                       "completion_on": old} for k in range(4)}
+        got = T.seed_value({"torrents": ts}, limit=3)
+        self.assertEqual((len(got["low"]), len(got["low_marks"])), (3, 4))
+
+    def test_a_hide_right_after_a_restart_lasts(self):
+        """1.1.9 (R2-8): pressed on a page from before the restart, before To fix was built again"""
+        self.mismatches(["Made Up A"])
+        rid = self.items(self.service(jobs={}), "misscored")[0]["id"]
+        for press in (lambda s: s.ignore_fix(rid, "forever"), lambda s: s.ignore_fix_bulk([rid], "forever")):
+            svc = self.service(jobs={})
+            press(svc)
+            self.assertEqual(svc.hide_tied([rid]), "set")                 # what the answer says
+            self.assertTrue(self.items(svc, "misscored")[0]["ignored"])
+            self.mismatches(["Made Up B"])
+            self.assertFalse(self.items(svc, "misscored")[0]["ignored"])
+            self.mismatches(["Made Up A"])
+
     def test_every_row_that_sums_up_is_tied(self):
         demo = big_demo()
         self.addCleanup(demo.close)

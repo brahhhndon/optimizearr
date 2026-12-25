@@ -2047,7 +2047,10 @@ def mismatch_report(n, app, mis, files, remux=None):
     counts = collections.Counter(r["cause"] for r in rows)
     remux = [{k: r.get(k) for k in ("title", "item", "file", "season", "name", "quality", "to", "why")}
              for r in remux or []]
-    return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500],
+    # 1.1.9 (R2-5): a cut list keeps a mark for each file it leaves out too, so a Hide on To fix is for all of them
+    marks = {} if len(rows) <= 500 else {"marks": {
+        c: hide_marks(HIDE_THING["misscored"](r) for r in rows if r["cause"] == c) for c in counts}}
+    return {"app": app, "counts": dict(counts), "reencode_suspects": len(reenc), "rows": rows[:500], **marks,
             "reencode": reenc[:200], "remux_mislabeled": len(remux), "remux": remux[:REMUX_LISTED_MAX]}
 
 

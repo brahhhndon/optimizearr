@@ -71,11 +71,16 @@ def cmd_search_report(model, args):
     # 1.1.9 (P2-2): who is still monitored, there, and in the profile it was searched for. One list a library, and only
     # for the libraries with an empty search on record
     keys = [k for k, v in meta.items() if isinstance(v, dict) and _plain_int(v.get("streak")) and v["streak"] > 0]
-    try:
-        clients = connect(model, only=sorted({k.split(":")[0] for k in keys})) if keys else {}
-    except (Abort, Exception):
-        clients = {}                                          # not known: every title stays listed
+    clients, libs = {}, {k.split(":")[0] for k in keys}
+    known = {*model.c["instances"], *(sw.get("protected_libraries") or ())}
+    for n in sorted(libs & known):                            # one at a time: one that is down ends only its own read
+        try:
+            clients.update(connect(model, only=[n]))
+        except (Abort, Exception):
+            pass                                              # not known: its titles stay listed
     titles = searched_titles(clients, keys)
+    # a library no longer in the config is never searched again: its titles are left out
+    titles.update({k: {"on": False, "profile": None} for k in keys if k.split(":")[0] not in known})
     last = read_json_quiet(state_path(model, "search-report.json"))
     streaks, profiles = streaks_under_profile(meta, titles, last.get("profiles") if isinstance(last, dict) else None)
     yours = {k.removesuffix(SWEEP_MISSING_KEY) for k, v in meta.items()          # skipped by the owner: decided

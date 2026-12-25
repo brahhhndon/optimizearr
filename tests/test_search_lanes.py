@@ -460,6 +460,32 @@ class GiveUp(RV.Base):
             self.assertEqual(self.listed(), [("radarr:3:", 6)])
 
 
+    def test_one_library_down_or_removed_keeps_the_filter_for_the_rest(self):
+        """1.1.9 (R2-2): with the real connect, which ends when one of the libraries asked for can't be read"""
+        show = self.sonarr.items[0]
+        self.movie()["monitored"] = show["monitored"] = False
+        fakes = {"radarr": self.radarr, "sonarr": self.sonarr}
+        down = {"sonarr"}
+
+        class Cli:
+            def __init__(self, base, key, app, name, *a, **k):
+                self.name = name
+
+            def get(self, path):
+                if self.name in down:
+                    raise RuntimeError("Connection refused")
+                return {"appName": self.name, "version": "6.4.4"} if path == "/system/status" else fakes[self.name].get(path)
+        found = {n: ("http://127.0.0.1:1/api/v3", "k") for n in fakes}
+        there = f"sonarr:{show['id']}:"
+        for k in (there, "gone-lib:4:"):
+            self.meta[k] = {"lane": "cutoff", "streak": 7, "next": 0}
+        with mock.patch.object(T, "connect", self._connect), mock.patch.object(T, "Client", Cli), \
+                mock.patch.object(T, "discover", lambda model: dict(found)):
+            self.assertEqual(self.listed(), [(there, 7)])                    # it is down: its own title alone stays
+            down.clear()
+            self.assertEqual(self.listed(), [])
+
+
 class SearchPage(unittest.TestCase):
     def test_a_cut_list_counts_the_whole(self):
         rep = S.clean_report("search", {"at": "x", "give_up": [{"key": f"r:{k}:", "lane": "x264", "streak": 6}
