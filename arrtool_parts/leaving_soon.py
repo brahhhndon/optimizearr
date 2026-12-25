@@ -1123,8 +1123,12 @@ def _ls_uri(mid, rk):
     return f"server://{mid}/com.plexapp.plugins.library/library/metadata/{rk}"
 
 
+LS_NO_ANSWER = "no clear answer, it may have been done: the next run looks first"
+
+
 def ls_plex_write(pc, journal, method, path, params, **extra):
-    """one collection write, journaled before and after (attempt, then ok / error / unknown) -> (ok, answer)"""
+    """one collection write, journaled before and after (attempt, then ok / error / unknown) -> (ok, answer).
+    ok None: no clear answer (it may have been done; the next run reads the collection first)"""
     if not any(method == m and rx.match(path) for m, rx in _LS_WRITES):
         raise Abort(f"leaving-soon: refusing {method} {path} (not a collection membership write)")
     journal.write("plex", method, path, params, None, phase="attempt", **extra)
@@ -1132,7 +1136,7 @@ def ls_plex_write(pc, journal, method, path, params, **extra):
         ans = pc.write(method, path, **params)
     except PlexUnsure as e:
         journal.write("plex", method, path, params, None, phase="unknown", error=f"no answer: {redact(e)}", **extra)
-        return False, None
+        return None, None
     except RuntimeError as e:
         journal.write("plex", method, path, params, None, phase="error", error=redact(e), **extra)
         return False, None
@@ -1160,7 +1164,7 @@ def _ls_add(pc, journal, col, sec, title, rk, extra):
             ok, ans = ms_ls_write(pc, journal, "POST", "/Collections", {"Name": title, "Ids": rk, "IsLocked": "false"},
                                   ls_create=True, **extra)
             if not ok:
-                return False, None, False
+                return ok, None, False
             col = ms_find_collection(pc, title)
             if not col:
                 raise RuntimeError(f"{pc.label} answered but no collection {title!r} is listed")
@@ -1182,7 +1186,7 @@ def _ls_add(pc, journal, col, sec, title, rk, extra):
                                  "title": title, "smart": 0, "sectionId": sec["key"]},
                                 ls_create=True, **extra)
         if not ok:
-            return False, None, False
+            return ok, None, False
         col = ls_find_collection(pc, sec, title)
         if not col:
             raise RuntimeError(f"Plex answered but no collection {title!r} is listed")
@@ -1247,6 +1251,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             raise Abort(f"Plex collection {title!r} in {sec['title']!r} is a smart collection: this tool only adds "
                         "to a regular one. Rename it, or set leaving_soon.collection to another name")
         members = set(col["members"]) if col else set()
+        unsure_create = False             # this run's create had no clear answer: no library of this scope sends another
         for n in insts:
             c = comp[n]
             old = (st["instances"].get(n) or {})
@@ -1292,6 +1297,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 else:
                     entries.pop(k)
                     held[k] = {"at": int(now_ts), "rules": rh, "why": f"the owner's title, taken out in {srv}"}
+            # in the collection by this tool's own add that was never confirmed, and no longer a candidate: taken over
+            # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
+            for k, (at, op, rk) in mine.items():
+                if op == "add" and rk in members and k not in c["cands"] and (
+                        (entries.get(k) or {}).get("status") not in ("in", "owner")):
+                    it = (c.get("items") or {}).get(k) or entries.get(k) or {}
+                    entries[k] = {"title": it.get("title") or k, "year": it.get("year"), "id": it.get("id"), "rk": rk,
+                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False}
             # leave: an entry that is no longer a candidate
             for k, e in sorted(entries.items()):
                 if e.get("status") != "in" or k in c["cands"]:
@@ -1303,7 +1316,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         ok = _ls_remove(pc, journal, col, rk, ls_op="remove", instance_name=n, key=k,
                                         title=e.get("title"), entered=e.get("entered"), collection=title, why=why)
                         if not ok:
-                            rep["failed"].append(f"{e.get('title')}: not taken out")
+                            rep["failed"].append(f"{e.get('title')}: {LS_NO_ANSWER if ok is None else 'not taken out'}")
                             continue
                         members.discard(rk)
                 status = "unmonitored" if why == "not monitored" and e.get("unmonitored_at") else "removed"
@@ -1322,8 +1335,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             new = [r for k, r in c["cands"].items() if (entries.get(k) or {}).get("status") not in ("in", "owner")
                    and not (k in held and held[k].get("rules") == rh)]
             # in the collection already, by this tool's own add in a run that was stopped: taken over, its days start now
-            ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"]) and
-                    (r["key"] not in entries or str(entries[r["key"]].get("left_why") or "").startswith(LS_UNCONFIRMED))}
+            # (new holds no title that is in or the owner's; an older entry of one that left before doesn't count)
+            ours = {r["key"] for r in new if r["rk"] in members and mine.get(r["key"], ())[1:] == ("add", r["rk"])}
             # a candidate already in the collection that this tool didn't put there: the owner's, left alone
             owners = [r for r in new if r["rk"] in members and r["key"] not in ours]
             back = [r for r in new if r["key"] in ours]
@@ -1341,15 +1354,21 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 new = new[:mx]
             rep["waiting"] += held_back
             just = {r["key"] for r in new} | ours
-            for r in back + new:
+            for i, r in enumerate(back + new):
                 if apply and r["key"] not in ours:
+                    if unsure_create and col is None:
+                        rep["failed"].append(f"{len(back + new) - i} title(s) not sent: making the collection had no "
+                                             "clear answer, and a second one must not be made. The next run looks first")
+                        break
                     extra = dict(ls_op="add", instance_name=n, key=r["key"], title=r["title"], entered=int(now_ts),
                                  collection=title)
                     ok, col, created = _ls_add(pc, journal, col, sec, title, r["rk"], extra)
                     if created:
                         members = set(col["members"])
                     if not ok:
-                        rep["failed"].append(f"{r['title']}: not added")
+                        rep["failed"].append(f"{r['title']}: {LS_NO_ANSWER if ok is None else 'not added'}")
+                        if ok is None and col is None:
+                            unsure_create = True       # it may exist now: a second create would make another one
                         continue
                     members.add(r["rk"])
                 if apply:
@@ -1923,12 +1942,30 @@ def leaving_soon_undo(model, args, conf):
         return run()
 
 
+def ls_pins_now(pc, skey, rk):
+    """where Plex shows one collection pinned now: (Recommended, Home, Friends' Home) as 0/1, or None when that can't be
+    read. The read python-plexapi's Collection.visibility() makes; a collection never pinned has no Hub in the answer"""
+    try:
+        mc = pc.get(f"/hubs/sections/{skey}/manage", metadataItemId=rk)
+    except RuntimeError:
+        return None
+    hubs = mc.get("Hub", [])
+    if not mc or not isinstance(hubs, list) or not all(isinstance(h, dict) for h in hubs):
+        return None
+    hub = next((h for h in hubs if str(h.get("identifier") or "").endswith(f".{rk}")), None)
+    if hub is None:
+        return None if hubs else (0, 0, 0)
+    return tuple(int(str(hub.get(k)).lower() in ("1", "true"))
+                 for k in ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome"))
+
+
 def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
     """plex_promote: pin the Leaving Soon collection of each Plex library in comp to Home, Friends' Home and/or
     Recommended (POST /hubs/sections/<id>/manage, the call python-plexapi's and Maintainerr's hub settings make).
     Only the collection this tool finds by its name, never smart; sent only when the wanted flags differ from the
     ones last sent, journaled; an undo (the same call with every flag 0) holds until plex_promote changes. Off
-    (every flag false) sends nothing unless an earlier run turned one on. -> (lines, failed)"""
+    (every flag false) sends nothing unless an earlier run turned one on. A pin with no clear answer is never sent again
+    blind: the next run reads what Plex has first (ls_pins_now). -> (lines, failed)"""
     if isinstance(pc, MediaServerClient):
         return [], 0
     flags = ls_promote_flags(conf)
@@ -1956,8 +1993,24 @@ def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
                 lines.append(f"plex_promote: {sec['title']}: undone by you; change leaving_soon.plex_promote to pin "
                              "it again")
             continue
+        if same and old.get("unclear"):
+            before = ls_pins_now(pc, sec["key"], col["rk"])
+            if before is None and old.get("conf") == chash:
+                # a note, not a failure: the run that sent it failed already, and nothing here would end a daily one
+                lines.append(f"plex_promote: note: the last pin of {conf['collection']!r} in {sec['title']} had no clear "
+                             "answer, and Plex doesn't say where it is pinned: look in Plex. It is not sent again until "
+                             "leaving_soon.plex_promote changes")
+                continue
+            if before == flags:
+                lines.append(f"plex_promote: {conf['collection']!r} in {sec['title']} is pinned to {words(flags)}: the last "
+                             "run's pin went through")
+                if apply:
+                    secs[sec["key"]] = {"rk": col["rk"], "flags": list(flags), "conf": chash, "at": int(now_ts)}
+                    changed = True
+                continue
         if before == flags:
             continue
+        before = before or (0, 0, 0)              # not readable, and plex_promote changed since: the new wish is sent
         if not apply:
             lines.append(f"plex_promote: would pin {conf['collection']!r} in {sec['title']} to {words(flags)}")
             continue
@@ -1967,7 +2020,12 @@ def ls_promote(model, pc, conf, comp, apply, journal, now_ts):
                               section=sec["key"], collection=conf["collection"], before=list(before), after=list(flags))
         if not ok:
             failed += 1
-            lines.append(f"plex_promote: FAILED to pin {conf['collection']!r} in {sec['title']} (see the journal)")
+            lines.append(f"plex_promote: {'FAILED to pin' if ok is False else 'no clear answer to pinning'} "
+                         f"{conf['collection']!r} in {sec['title']} (see the journal)")
+            if ok is None:
+                secs[sec["key"]] = {"rk": col["rk"], "flags": list(before), "conf": chash, "unclear": True,
+                                    "at": int(now_ts)}
+                changed = True
             continue
         secs[sec["key"]] = {"rk": col["rk"], "flags": list(flags), "conf": chash, "at": int(now_ts)}
         changed = True
@@ -2003,6 +2061,7 @@ def _ls_undo_promote(model, args, conf, rows):
                               before=r.get("after"), after=[0, 0, 0])
         if not ok:
             failed += 1
+            print(f"  {fail_words(ok)}: unpinning {conf['collection']!r} in library {skey} (see the journal)")
             continue
         secs[skey] = {"rk": rk, "flags": [0, 0, 0], "conf": stable_hash(list(ls_promote_flags(conf))), "undone": True,
                       "at": int(time.time())}
@@ -2216,9 +2275,6 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 # unmonitored title may be cleared (seerr_write: two exact DELETE shapes). Keys stay in this process.
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
-LS_DELETE_SHAPES = {"radarr": (re.compile(r"^/movie/\d{1,9}\?deleteFiles=true&addImportExclusion=(true|false)\Z"),),
-                    "sonarr": (re.compile(r"^/series/\d{1,9}\?deleteFiles=true&addImportListExclusion=(true|false)\Z"),
-                               re.compile(r"^/episodefile/\d{1,9}\Z"))}
 LS_KEEP_TAGS = ("keep",)
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))
@@ -2433,21 +2489,34 @@ def ls_franchise(items, plex, watch, by_item=False):
     return dict(out)
 
 
+def disk_of_folder(path, disks):
+    """the /diskspace row that holds the folder (the longest path it lies under), or None"""
+    rp, best, long = str(path or "").rstrip("/") + "/", None, 0
+    for x in disks:
+        dp = str(x.get("path") or "").rstrip("/") + "/"
+        if rp.startswith(dp) and len(dp) > long:
+            best, long = x, len(dp)
+    return best
+
+
+LS_SAME_FREE = 50 * 1000 * 1000     # two readings of one disk, moments apart
+
+
 def ls_free_space(cli):
     """(free bytes, total bytes) of the disk under the library's root folders with the lowest free share, as the
-    arr reports them -> or None when unknown"""
-    roots = [str(r.get("path")) for r in cli.get("/rootfolder") or [] if isinstance(r, dict) and r.get("path")]
+    arr reports them -> or None when unknown. A list can leave the library's mount out, and then "/" is the container's
+    own disk (seen on a real Sonarr, 1.1.8): "/" counts for a folder below it only with the folder's own free space"""
+    roots = [r for r in cli.get("/rootfolder") or [] if isinstance(r, dict) and r.get("path")]
     disks = [x for x in cli.get("/diskspace") or [] if isinstance(x, dict)]
     pcts = []
     for r in roots:
-        rp = r.rstrip("/") + "/"
-        best = None
-        for x in disks:
-            dp = str(x.get("path") or "").rstrip("/") + "/"
-            if rp.startswith(dp) and (best is None or len(dp) > len(str(best.get("path") or "").rstrip("/") + "/")):
-                best = x
+        best = disk_of_folder(r["path"], disks)
         tot = (best or {}).get("totalSpace")
         free = (best or {}).get("freeSpace")
+        own = r.get("freeSpace")
+        if best and not str(best.get("path") or "").rstrip("/") and str(r["path"]).rstrip("/") and not (
+                isinstance(own, (int, float)) and isinstance(free, (int, float)) and abs(own - free) <= LS_SAME_FREE):
+            continue
         if isinstance(tot, (int, float)) and tot > 0 and isinstance(free, (int, float)) and free >= 0 and \
                 not isinstance(tot, bool) and not isinstance(free, bool):
             pcts.append((free / tot, free, tot))
@@ -2958,8 +3027,7 @@ class _LsDeleteJournal(Journal):
         if _ActJournal.current_item is not None and "item" not in extra:
             extra["item"] = _ActJournal.current_item
         if extra.get("error"):
-            m = re.search(r"HTTP \d{3}", str(extra["error"]))
-            extra["error"] = m.group(0) if m else redact(str(extra["error"]).split(":")[0])[:80]
+            extra["error"] = short_error(extra["error"], 80)
         extra["ls_delete"] = self.info
         super().write(inst, method, path, None, None, what=self.what, **extra)
 
@@ -2967,7 +3035,8 @@ class _LsDeleteJournal(Journal):
 def seerr_write(conf, journal, method, path):
     """the only writes Seerr gets: DELETE one request (/api/v1/request/<id>) or one media item (/api/v1/media/<id>:
     Seerr's own "Clear Data", which makes the title requestable again; never its /file variant). The key from the
-    variable api_key_env names, in a header; journaled before and after. -> "ok" or "gone" (a 404)"""
+    variable api_key_env names, in a header; journaled before and after. -> "ok" or "404": Seerr answers a delete that
+    failed for any reason with 404, so the caller looks whether it is still there (seerr_clear_one)"""
     report_only_gate(f"{method} {path} on Seerr")
     if method != "DELETE" or not any(rx.match(path) for rx in SEERR_CLEAR_SHAPES):
         die(f"BLOCKED: {method} {path} on Seerr: only one request or one media item is cleared")
@@ -2981,17 +3050,47 @@ def seerr_write(conf, journal, method, path):
                                  headers={"X-Api-Key": key, "Accept": "application/json"})
     try:
         with _SIDE_OPENER.open(req, timeout=conf.get("timeout") or 30) as r:
-            r.read(1 << 16)
+            write_answer(method, path, r.read(1 << 20), answer_type(r))
     except urllib.error.HTTPError as e:
-        journal.write("seerr", method, path, None, phase="error", error=f"HTTP {e.code}")
+        journal.write("seerr", method, path, None, phase=write_outcome(e), error=f"HTTP {e.code}")
         if e.code == 404:
-            return "gone"
-        raise RuntimeError(f"Seerr: HTTP {e.code} on {path}") from None
+            return "404"
+        raise (UnclearAnswer if write_outcome(e) == "unknown" else RuntimeError)(f"Seerr: HTTP {e.code} on {path}"
+                                                                                 ) from None
+    except BadAnswer as e:
+        journal.write("seerr", method, path, None, phase=write_outcome(e), error=str(e))
+        raise type(e)(f"Seerr: {redact(e)}") from None
     except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
         journal.write("seerr", method, path, None, phase="unknown", error=type(e).__name__)
-        raise RuntimeError(f"Seerr: no answer on {path} ({type(e).__name__})") from None
+        raise UnclearAnswer(f"Seerr: no answer on {path} ({type(e).__name__})") from None
     journal.write("seerr", method, path, None, phase="ok")
     return "ok"
+
+
+def seerr_clear_one(conf, journal, sc, app, it, kind, num):
+    """one of Seerr's requests ("request") or its media item ("media") deleted -> how many were gone already (0 or 1).
+    After a 404 it is looked up once: still there, or not readable, raises instead of reading as gone"""
+    path = f"/api/v1/{kind}/{num}"
+    if seerr_write(conf, journal, "DELETE", path) != "404":
+        return 0
+    if kind == "request":
+        try:
+            there = isinstance(sc.get(path), dict)
+        except RuntimeError as e:
+            there = False if "HTTP 404" in str(e) else None
+    else:                                   # Seerr has no read of one media item: the title's own page names it
+        try:
+            tmdb = it.get("tmdbId")
+            info = _side_obj(sc, f"/api/v1/{'movie' if app == 'radarr' else 'tv'}/{int(tmdb)}").get("mediaInfo")
+            there = isinstance(info, dict) and info.get("id") == num
+        except (RuntimeError, TypeError, ValueError):
+            there = None
+    if there is False:
+        return 1
+    what = "the request" if kind == "request" else "the media entry"
+    raise RuntimeError(f"Seerr: {what} {num} was not cleared: Seerr answered 404 and still has it" if there else
+                       f"Seerr: {what} {num} may still be there: Seerr answered 404 and couldn't be read after it. Look in "
+                       "Seerr")
 
 
 def seerr_clear_targets(sc, app, it, max_pages=LS_SEERR_PAGES, is4k=None):
@@ -3059,9 +3158,9 @@ def seerr_clear(model, app, it, label, jpath, sc=None, preview=False, n=None, he
                           "requests": reqs, "media": media})
     gone = 0
     for rid in reqs:
-        gone += seerr_write(conf, j, "DELETE", f"/api/v1/request/{rid}") == "gone"
+        gone += seerr_clear_one(conf, j, sc, app, it, "request", rid)
     for mid in media:
-        gone += seerr_write(conf, j, "DELETE", f"/api/v1/media/{mid}") == "gone"
+        gone += seerr_clear_one(conf, j, sc, app, it, "media", mid)
     return (f"Seerr: cleared {len(reqs)} request(s) and {len(media)} media entr{'y' if len(media) == 1 else 'ies'} "
             f"for {label}" + (f" ({gone} already gone)" if gone else "") + (kept or "; it can be requested again"))
 
@@ -3452,7 +3551,7 @@ def ls_unclear(e):
     have done it. A refusal (any other HTTP status, or a gate's) is clear"""
     if isinstance(e, Abort):
         return False
-    return isinstance(e, NO_ANSWER_ERRORS) or gateway_answer(e) or \
+    return write_outcome(e) == "unknown" or \
         (isinstance(e, RuntimeError) and not re.match(r"^DELETE \S+: HTTP \d{3}", str(e)))
 
 

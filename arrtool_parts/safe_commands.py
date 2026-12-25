@@ -3,11 +3,6 @@
 # ================================================================= safe commands (the page's buttons)
 # These run on protected libraries too, one button press each, journaled. They search,
 # refresh or grab one title and change no setting, file or profile. Deletes and profile edits stay plan -> apply.
-SAFE_COMMAND_SHAPES = {          # command name -> {body key: "id" (one int) or "ids" (a one-int list)}
-    "radarr": {"MoviesSearch": {"movieIds": "ids"}, "RefreshMovie": {"movieIds": "ids"}},
-    "sonarr": {"SeriesSearch": {"seriesId": "id"}, "SeasonSearch": {"seriesId": "id", "seasonNumber": "id"},
-               "RefreshSeries": {"seriesId": "id"}, "EpisodeSearch": {"episodeIds": "ids"}},
-}
 # episode search and releases, queue Grab now, Unblock, Rename one title, Plex
 # refresh and date-added fix for one item, NZBGet resume, Leaving Soon Keep, and Snooze/Unsnooze in the upgrade
 # search. The last two write only this tool's own state (no arr or Plex call).
@@ -71,18 +66,54 @@ FIX_COMPUTED_ACTIONS = {            # do -> (app, field, words)
 }
 CUTOFF_SCORE_MAX = 1000000
 PROXY_HOST_RX = re.compile(r"^https?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\d{1,5})?/?\Z")
-FIX_RUN_ACTIONS = ("prowlarr-retest", "arr-retest", "prowlarr-sync")       # no setting changes
-FIX_DANGER_ACTIONS = ("indexer-delete",)
+# ---- the table of writes (1.1.8; AGENTS.md, "One table of writes"). One row per page command, with what decides how it
+# is offered; the lists below are worked out from it. The Apps fix buttons are here so far: a command not in it keeps its
+# lists by hand. The live checks, their order and an Undo's rights stay code (act_fix).
+#   app: whose record; kind: what it does; confirm: "confirm" or "danger"; cap: records a press; target: takes a record's
+#   id; undo: how it is put back ("" = none); script, schedule: whether page script may send it, whether a job may run it
+FIX_TARGETS_MAX = 20
+_SAME = "the same button with the old value"
+
+
+class WriteRow:
+    def __init__(self, app, kind, confirm, cap, target, undo, script, schedule):
+        self.app, self.kind, self.confirm, self.cap, self.target = app, kind, confirm, cap, target
+        self.undo, self.script, self.schedule = undo, script, schedule
+
+
+WRITE_TABLE = {
+    "indexer-disable": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
+    "indexer-priority": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
+    "indexer-reject-blocklisted": WriteRow("arr", "field", "confirm", FIX_TARGETS_MAX, True, _SAME, False, False),
+    "delay-protocol": WriteRow("arr", "field", "confirm", 1, True, _SAME, False, False),
+    "mm-propers": WriteRow("arr", "field", "confirm", 1, False, _SAME, False, False),
+    "mm-episode-title": WriteRow("sonarr", "field", "confirm", 1, False, _SAME, False, False),
+    "cutoff-score": WriteRow("arr", "computed", "confirm", 1, True, _SAME, False, False),
+    "proxy-host": WriteRow("prowlarr", "computed", "confirm", 1, True, _SAME, False, False),
+    "prowlarr-retest": WriteRow("prowlarr", "run", "confirm", 1, True, "", False, False),
+    "arr-retest": WriteRow("arr", "run", "confirm", 1, False, "", False, False),
+    "prowlarr-sync": WriteRow("prowlarr", "run", "confirm", 1, False, "", False, False),
+    "indexer-delete": WriteRow("prowlarr", "delete", "danger", 1, True, "", False, False),
+    "indexer-suggested": WriteRow("prowlarr", "batch", "confirm", FIX_TARGETS_MAX, True,
+                                  "indexer-priority, one indexer at a time", False, False),
+}
+
+
+def write_rows(**want):
+    """the commands of WRITE_TABLE whose row has these values, in the table's order"""
+    return tuple(do for do, r in WRITE_TABLE.items() if all(getattr(r, k) == v for k, v in want.items()))
+
+
+FIX_RUN_ACTIONS = write_rows(kind="run")                # no setting changes
+FIX_DANGER_ACTIONS = write_rows(confirm="danger")
 # Indexers' "Set the suggested priorities…": each indexer's Priority to the scorecard's suggestion, the numbers read by
 # arrtool from its own scorecard.json (never from the request; --target is that report's time, so a confirm opened on
 # an older report is refused). Each write is journaled as an indexer-priority change: its Undo is that button's Undo.
-FIX_BATCH_ACTIONS = ("indexer-suggested",)
+FIX_BATCH_ACTIONS = write_rows(kind="batch")
 FIX_ACTIONS = tuple(FIX_FIELD_ACTIONS) + tuple(FIX_COMPUTED_ACTIONS) + FIX_RUN_ACTIONS + FIX_DANGER_ACTIONS + \
     FIX_BATCH_ACTIONS
-FIX_PROWLARR_ACTIONS = ("prowlarr-retest", "prowlarr-sync", "indexer-disable", "indexer-priority", "indexer-delete",
-                        "indexer-suggested", "proxy-host")
-FIX_NO_TARGET_ACTIONS = ("mm-propers", "mm-episode-title")      # one media-management record per app: no --target
-FIX_TARGETS_MAX = 20
+FIX_PROWLARR_ACTIONS = write_rows(app="prowlarr")
+FIX_NO_TARGET_ACTIONS = write_rows(kind="field", target=False)      # one media-management record per app: no --target
 SAFE_ACTIONS += FIX_ACTIONS
 # the page asks "are you sure?" first for these (and for import-as --apply, which is its own command)
 CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete-file", "unblock", "rename",
@@ -90,13 +121,6 @@ CONFIRM_ACTIONS = ("monitor", "unmonitor", "queue-remove", "queue-keep", "delete
 # these print a read-only preview (act ... --preview) that the confirm page shows
 PREVIEW_ACTIONS = ("unblock", "rename", "plex-fix-date", "ms-fix-date", "add-title", "sweep-allow",
                    "queue-keep") + FIX_ACTIONS
-# Queue's "Remove from the queue, keep the torrent and its files" (queue-keep, the owner's decision 7 of 2026-12-21):
-# the arr forgets one torrent's queue record and nothing else. Its own gate (Client._queue_keep_ok): exactly this
-# shape, the one path cmd_act bound (queue_keep), and the record read again inside the gate as a torrent; never Usenet,
-# never blocklisted, never from the client. skipRedownload is false: without a blocklist the arr starts no search
-# either way (its MarkAsFailed is the only caller that reads it)
-QUEUE_KEEP_RX = re.compile(r"^/queue/(\d+)\?removeFromClient=false&blocklist=false&skipRedownload=false"
-                           r"&changeCategory=false\Z")
 QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (Radarr/Sonarr says this download is "
                           "not a torrent): use Remove… instead. Nothing was sent")
 # Queue's Remove… of a torrent that leaves the client with its files (8a, 2026-12-21): the red confirm's tick box,
@@ -104,10 +128,7 @@ QUEUE_KEEP_NOT_TORRENT = ("only a torrent can be taken off the queue this way (R
 QUEUE_REMOVE_FILES_UNTICKED = ("queue-remove needs --understood (the confirm page's tick box: the torrent and its "
                                "downloaded files are deleted from the download client); nothing was sent")
 QUEUE_REMOVE_KEPT_AS_SAID = "the confirm page said it stays"
-SAFE_GUID_MAX = 2000
-FILE_SEARCH_MAX = 10             # episodes one replaced file may hold and still be searched by id (Client._file_search_write)
 SAFE_RELEASES_MAX = 150
-SAFE_RENAME_MAX = 200            # files in one Rename (a series: one season at a time past this)
 SNOOZE_DAYS = ("7", "30", "90", "forever")
 SNOOZE_FOREVER = 4102444800      # 2100-01-01: "forever" is a `next` no sweep reaches (plan_skip compares it)
 QUEUE_GRAB_STATES = ("delay", "pending")
@@ -142,10 +163,6 @@ def bulk_act_refusal(do, n):
     if not _plain_int(n) or not 1 <= n <= cap:
         return f"--bulk: at most {cap} {do} commands a press"
     return None
-
-
-def _plain_int(v):
-    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 2 ** 31
 
 
 def safe_command_body(app, do, item, season=None):
@@ -261,6 +278,18 @@ def _act_journal_body(method, path, body):
     return body
 
 
+def _side_failed(journal, inst, method, shown, what, path, e, hide):
+    """side_action's end when its write raised e: journaled as write_outcome says, then said that way. hide: the key"""
+    http_e = isinstance(e, urllib.error.HTTPError)
+    why = f"HTTP {e.code}" if http_e else redact(str(e)).replace(hide, "[redacted]")[:200]
+    phase = write_outcome(e)
+    journal.write(inst, method, shown, None, phase=phase,
+                  error=why if http_e else short_error(why, 80) if isinstance(e, BadAnswer) else type(e).__name__)
+    if phase == "unknown":
+        die(maybe_done_words(what, why))
+    die(f"{what}: {why}" + (f" on {path}" if http_e else ""))
+
+
 def side_action(what, conf, header, query, path, params, journal, inst):
     """the one write each of Bazarr, SABnzbd and NZBGet may get from the page: Bazarr's "search missing subtitles"
     for one title, SABnzbd's resume, NZBGet's resumedownload. A fixed method, path and parameter set; journaled like
@@ -293,22 +322,15 @@ def side_action(what, conf, header, query, path, params, journal, inst):
     try:
         with _SIDE_OPENER.open(urllib.request.Request(url, method=method, headers=hdr),
                                timeout=conf.get("timeout") or 30) as r:
-            raw = r.read(1 << 20)
-    except urllib.error.HTTPError as e:
-        journal.write(inst, method, shown, None, phase="error", error=f"HTTP {e.code}")
-        die(f"{what}: HTTP {e.code} on {path}")
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-        journal.write(inst, method, shown, None, phase="unknown", error=type(e).__name__)
-        die(f"{what}: " + redact(str(e)).replace(key, "[redacted]")[:200])
+            ans = write_answer(method, path, r.read(1 << 20), answer_type(r), json_only=what == "SABnzbd")
+        if what == "SABnzbd" and not (isinstance(ans, dict) and isinstance(ans.get("status"), bool)):
+            raise UnclearAnswer(f"{method} {path}: the answer is cut short or can't be read")
+    except (BadAnswer, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        _side_failed(journal, inst, method, shown, what, path, e, key)
     if what == "SABnzbd":
         # SABnzbd answers a refused call (a wrong key, say) with HTTP 200 and {"status": false, "error": ...}
-        try:
-            ans = json.loads(raw or b"null")
-        except ValueError:
-            ans = None
-        if not (isinstance(ans, dict) and ans.get("status") is True):
-            why = str(ans.get("error") or "status false")[:120] if isinstance(ans, dict) else "not a JSON answer"
-            why = redact(why).replace(key, "[redacted]")
+        if not ans["status"]:
+            why = redact(str(ans.get("error") or "status false")[:120]).replace(key, "[redacted]")
             journal.write(inst, method, shown, None, phase="error", error=why)
             die(f"SABnzbd refused the resume: {why}")
     journal.write(inst, method, shown, None, phase="ok")
@@ -334,15 +356,13 @@ def _nzbget_resume(conf, journal, inst):
         "Content-Type": "application/json", "Accept": "application/json", "Authorization": "Basic " + tok})
     try:
         with _SIDE_OPENER.open(req, timeout=conf.get("timeout") or 30) as r:
-            ans = json.loads(r.read(1 << 20) or b"null")
-    except urllib.error.HTTPError as e:
-        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=f"HTTP {e.code}")
-        die(f"NZBGet: HTTP {e.code} on /jsonrpc")
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-        journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="unknown", error=type(e).__name__)
-        die("NZBGet: " + redact(str(e)).replace(pw, "[redacted]")[:200])
-    if not isinstance(ans, dict) or ans.get("result") is not True:
-        err = (ans.get("error") or {}) if isinstance(ans, dict) else {}
+            ans = write_answer("POST", "/jsonrpc", r.read(1 << 20), answer_type(r), json_only=True)
+        if not isinstance(ans, dict) or not (ans.get("error") or isinstance(ans.get("result"), bool)):
+            raise UnclearAnswer("POST /jsonrpc: the answer is cut short or can't be read")
+    except (BadAnswer, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+        _side_failed(journal, inst, "POST", "/jsonrpc resumedownload", "NZBGet", "/jsonrpc", e, pw)
+    if ans.get("result") is not True:
+        err = ans.get("error") or {}
         msg = err.get("message") if isinstance(err, dict) else err
         journal.write(inst, "POST", "/jsonrpc resumedownload", None, phase="error", error=str(msg or "no result")[:200])
         die(f"NZBGet did not resume: {redact(str(msg or 'no result'))[:150]}")
@@ -429,10 +449,12 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
     def decide(meta):
         m = meta.get(key) if isinstance(meta.get(key), dict) else {}
         if days is None:
-            if not ((m.get("next") or 0) > time.time()):
+            own = meta.get(key + SWEEP_MISSING_KEY)          # a held season's missing episodes rest on their own
+            if not any((x.get("next") or 0) > time.time() for x in (m, own) if isinstance(x, dict)):
                 die(f"{label} is not snoozed")
             # its loop_at stays: the same loop never puts it back to sleep
-            return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest"]},
+            return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest"],
+                     "wake": True},
                     f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
         return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}},
@@ -790,14 +812,6 @@ def act_remove_failed(cli, client_name):
 
 
 # ---------------------------------------------------------------- the Apps page's fix buttons
-def _json_eq(a, b):
-    return json.dumps(a, sort_keys=True, default=str) == json.dumps(b, sort_keys=True, default=str)
-
-
-def _same_typed(a, b):
-    return type(a) is type(b) and a == b
-
-
 def fix_get(rec, field):
     """(found, value) of a record's field; "fields.<name>" is the value of that entry of its fields list"""
     if not isinstance(rec, dict):
@@ -817,36 +831,6 @@ def fix_set(rec, field, value):
     else:
         out[field] = value
     return out
-
-
-def fix_only_field(cur, body, field, value):
-    """the client's check for a fix button's PUT: body is the record the app has now (cur) with only `field` set to
-    `value` (same type); every other key, and every other entry of fields, compared equal"""
-    if not isinstance(cur, dict) or not isinstance(body, dict) or set(cur) != set(body) or \
-            cur.get("id") != body.get("id"):
-        return False
-    if field.startswith("fields."):
-        name, a, b = field[7:], cur.get("fields"), body.get("fields")
-        if not isinstance(a, list) or not isinstance(b, list) or len(a) != len(b):
-            return False
-        hits = 0
-        for x, y in zip(a, b):
-            if not isinstance(x, dict) or not isinstance(y, dict):
-                return False
-            if x.get("name") == name and y.get("name") == name:
-                hits += 1
-                if "value" not in x or set(x) != set(y) or not _same_typed(y.get("value"), value) or \
-                        not _json_eq({k: v for k, v in x.items() if k != "value"},
-                                     {k: v for k, v in y.items() if k != "value"}):
-                    return False
-            elif not _json_eq(x, y):
-                return False
-        return hits == 1 and _json_eq({k: v for k, v in cur.items() if k != "fields"},
-                                      {k: v for k, v in body.items() if k != "fields"})
-    if field not in cur or field == "id":
-        return False
-    return _same_typed(body.get(field), value) and _json_eq({k: v for k, v in cur.items() if k != field},
-                                                            {k: v for k, v in body.items() if k != field})
 
 
 def fix_value(do, raw):
@@ -976,8 +960,12 @@ def fix_secrets(rec):
 
 
 def fix_refused(what, e):
-    """an app's error answer without its body (it can echo a record's fields): the status and its own messages"""
+    """an app's error answer without its body (it can echo a record's fields): the status and its own messages. A write
+    with no clear answer says that it may have been done"""
     t = str(e)
+    if isinstance(e, BadAnswer) or (gateway_answer(e) and not t.startswith("GET ")):
+        why = short_error(t, 60)
+        return f"{what}: {why}" if write_outcome(e) == "error" or t.startswith("GET ") else maybe_done_words(what, why)
     m = re.search(r"HTTP (\d{3})", t)
     msgs = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,200})"', t)
     return (f"{what} answered HTTP {m.group(1) if m else '?'}" if m else f"{what}: no answer ({type(e).__name__})") + \
@@ -1034,8 +1022,7 @@ class _FixJournal(_ActJournal):
 
     def write(self, inst, method, path, body, old=None, **extra):
         if extra.get("error"):
-            m = re.search(r"HTTP \d{3}", str(extra["error"]))
-            extra["error"] = m.group(0) if m else redact(str(extra["error"]).split(":")[0])[:60]
+            extra["error"] = short_error(extra["error"], 60)
         if self.fix:
             extra["fix"] = self.fix
         super().write(inst, method, path, None, None, **extra)

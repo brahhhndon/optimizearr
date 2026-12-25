@@ -167,6 +167,7 @@ class Service:
         # when a saved key last tested OK (older missing-key failures are stale), kept across a restart
         self.key_ok_at = parse_iso(st.get("key_ok_at")) if isinstance(st.get("key_ok_at"), str) else None
         self.running = None
+        self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
         now = self.clock()
         self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS)
                      for n in JOB_ORDER}
@@ -983,7 +984,7 @@ class Service:
             body += f"\nOpen: {base}/"
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
-            self.note_delivery(kind, key, level, delivery_result(r))
+            self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
             self.note_delivery(kind, key, level, delivery_result(None, e))
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
@@ -1314,32 +1315,81 @@ class Service:
 
     def trends(self, days=90, now=None):
         """trends() over the libraries the config has now"""
-        return trends(self.state_dir, days, now, only=self.history_libs())
+        return trends(self.state_dir, days, now, only=self.history_libs(), soon=self.disk_soon())
+
+    def disk_soon(self):
+        """notify.disk_days: a disk forecast to be full within this many days is alerted"""
+        return float((self.cfg.get("notify") or {}).get("disk_days") or DISK_SOON)
 
     def disk_check(self):
-        """alert when a library's free space runs out within notify.disk_days (14) at the 30-day rate"""
-        days = float((self.cfg.get("notify") or {}).get("disk_days") or 14)
+        """alert when a library's disk runs out within notify.disk_days (14), by the careful forecast or the early one
+        (early_forecast: 1.1.7's own rule), or is nearly full by its free space alone (disk_low). 1.1.8 (R3-1): an open
+        alert is resolved only when each library it was about has enough readings that say otherwise (one that was only
+        nearly full: one reading with room), or is no longer in the config or Managed; a missing reading leaves it as it
+        is. A library the open alert didn't name yet is pushed at once (RCB-2): "libs" and "full" (only nearly full) are
+        kept with the problem"""
+        key, days = "disk running out", self.disk_soon()
         try:
             libs, _ = self.trends(30, now=self.clock())
             # a Read only library isn't audited: its old readings are no forecast
-            ro = set(read_only_libs(self.cfg)[0])
+            ro, have = set(read_only_libs(self.cfg)[0]), self.history_libs()
             libs = {n: v for n, v in libs.items() if n not in ro}
         except Exception:
             return
-        low = sorted((v["days_left"], n) for n, v in libs.items()
-                     if v.get("days_left") is not None and v["days_left"] < days)
+        p = self.problems.get(key)
+        held, full = set(), set((p or {}).get("full") or ())
+        if p:                                    # an alert from before 1.1.8 names its libraries only in its text
+            held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
+        low = []
+        for n, v in libs.items():
+            v = forecast_shown(v)
+            if v.get("days_left") is not None and v["days_left"] < days:
+                low.append((v["days_left"], n, v))
+            elif v.get("low") or n in full and v.get("free_now") is not None and not disk_room(
+                    v["free_now"], v.get("total_now"), v.get("free_seen")):
+                low.append((0, n, dict(v, days_left=None)))
+        named = {n for _d, n, _v in low}
+        new = named - held if p else set()
+        low.sort(key=lambda x: (x[1] not in new, *x[:2]))            # the news first: a long list is cut
+
+        def fine(n):
+            v = libs.get(n) or {}
+            if "free_now" in v and v["free_now"] is None:            # RCB-4: tonight's reading has no free space
+                return False
+            return n in full or bool(v.get("judged", v.get("days_left") is not None or bool(v.get("pace"))))
+        wait = {n for n in held - named - ro if (have is None or n in have) and not (n in libs and fine(n))}
         if low:
-            old = [n for _d, n in low[:6] if libs[n].get("pace") == "before"]
+            old = [n for _d, n, v in low[:6] if v.get("days_left") is not None and v.get("pace") == "before"]
+            line = any(v.get("days_left") is not None for _d, _n, v in low[:6])
             # 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends and the weekly report use
-            self.alert("disk running out", "; ".join(
-                f"{n}: about {d:.0f} day{'' if f'{d:.0f}' == '1' else 's'} left "
-                + (pace_words(libs[n]) if libs[n].get("pace") else DISK_PACE) for d, n in low[:6]) +
-                       " (a straight line; a share's free space is the sum across its disks). "
-                       + (f"{', '.join(old)}: free space jumped up lately, so this is the pace from before that, with "
+            self.alert(key, "; ".join(
+                f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
+                f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left "
+                + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in low[:6]) +
+                       (" (a straight line; a share's free space is the sum across its disks). " if line else ". ")
+                       + (f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
                           "today's free space. " if old else "")
-                       + "Free some space, or let the upgrade search shrink files (Storage).")
-        else:
-            self.resolve("disk running out", "the forecast is above " + f"{days:g} days")
+                       + "Free some space, or let the upgrade search shrink files (Storage).",
+                       again=bool(new))
+            p, names = self.problems.get(key), sorted(named | wait)
+            only = sorted({n for _d, n, v in low if v.get("days_left") is None} | (full & wait))
+            if p is not None and (p.get("libs"), p.get("full")) != (names, only):
+                p["libs"], p["full"] = names, only
+                self.save()
+        elif not wait:
+            self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")
+
+    def space_beside(self, days=(7, 30), lib=None):
+        """1.1.8: what stands beside "space saved": the change in free space over the upgrade report's own days (up to
+        its time, so both numbers cover one period) and what the Recycle Bins hold -> {"free": {"7": free_change's},
+        "bins": recycle_bins_total's, "lib"}. lib: one library's disk and bin. Files already saved; no app is asked"""
+        end = parse_iso((self.report("upgrades") or {}).get("at")) or self.clock()
+        # a Read only library isn't audited: its old readings say nothing about today
+        ro, have = set(read_only_libs(self.cfg)[0]), self.history_libs()
+        only = {n for n in (have if have is not None else {r["instance"] for r in load_history(self.state_dir, 90, end)})
+                if n not in ro and (not lib or n == lib)}
+        return {"free": {str(d): free_change(self.state_dir, d, end, only) for d in days},
+                "bins": recycle_bins_total(self.report("storage"), lib), "lib": lib or None}
 
     def proxy_untrusted_warning(self):
         """the address of a reverse proxy the page is reached through while it has a login but the proxy isn't a
@@ -2480,6 +2530,7 @@ class Service:
             if gone:
                 raise ValueError(f"a staged change is for {gone}, which is not in the config any more. Unstage it on "
                                  f"Changes first ({describe_edit(e)}), or discard them all when there are several")
+        scored = []
         for e in edits:
             if e["kind"] in ("move", "convert"):
                 continue
@@ -2489,6 +2540,7 @@ class Service:
                     ov.pop(e["key"], None)
                 else:
                     ov[e["key"]] = e["value"]
+                    scored.append((e["instance"], e["key"]))
             elif e["kind"] == "decision":
                 cfg["decisions"][e["key"]]["enabled"] = bool(e["enabled"])
             elif e["kind"] == "profile":
@@ -2519,12 +2571,34 @@ class Service:
                 lst = [x for x in tw.get("acknowledged") or [] if str(x).lower() != e["key"]] \
                     if isinstance(tw.get("acknowledged"), list) else []
                 tw["acknowledged"] = lst + ([e["key"]] if e["on"] else [])
+        for lib, key in scored:
+            # 1.1.8 (X4-1): a library can't set one rank both ways, so a staged score of the owner's own stands in for the
+            # rank's place, live or staged. The place stays where it is, so it is back once the score is cleared
+            ic = cfg["instances"][lib]
+            if key in arrtool.rank_places_of(ic):
+                rp = collections.OrderedDict((k, v) for k, v in ic["rank_places"].items() if k != key)
+                if rp:
+                    ic["rank_places"] = rp
+                else:
+                    ic.pop("rank_places")
         return data, cfg
 
     def stage(self, edit):
         """add or replace one edit, check the result loads and builds, write the pending files. ValueError if not."""
         with self.pending_lock:
             return self._stage(edit)
+
+    def stage_all(self, edits):
+        """1.1.8 (C10-3): several changes of one press, all or none: nothing else (a Discard in another tab) comes between
+        them, and one that is refused leaves the list as it was"""
+        with self.pending_lock:
+            before = self.pending_edits()
+            try:
+                for e in edits:
+                    self.stage(e)
+            except Exception:
+                self._write_pending(before)
+                raise
 
     def stage_one(self, edit):
         """1.1.2 (R05-01): Changes' own forms (Move a group, Score override, Decision, Stage: Keep this copy): stage()
@@ -2652,10 +2726,12 @@ class Service:
             out.note = (f"Unstaged: {describe_edit(gone[-1]) if gone else 'the earlier change'}. It stays as it is "
                         "now, so nothing is staged for it.")
             return out
-        if k == "score" and edit.get("value") is not None:
-            # 1.1.2 (R05-05): a score typed for a rank that has a place (live or staged) takes the place off in the
-            # same step, all or none (stage_rank_own's rule: a library can't set one rank both ways)
-            edits = self._score_takes_place_off(before, edits, edit)
+        if not single and k in ("place", "score") and self._same_staged(base, edits):
+            # 1.1.8 (X4-4): the Ladder's own presses too: what is so already is never a line on the list
+            self._write_pending(base)
+            out = StagedEdits(base)
+            out.nothing = True
+            return out
         if k == "move":
             # a move (back to this version's rank too) must not leave another saved move unused: putting a group back
             # in a rank can make another move the one that empties it
@@ -2687,23 +2763,6 @@ class Service:
                 _same_json(self.materialize_moves(a), self.materialize_moves(b))
         except Exception:                    # noqa: BLE001  unsure: the change is staged and checked as always
             return False
-
-    def _score_takes_place_off(self, before, edits, edit):
-        """edits with the place of edit's rank taken off when it has one in its library (live: a staged place-off
-        edit; staged only: that edit dropped). The caller writes the list once: all or none"""
-        inst, key = edit.get("instance"), edit.get("key")
-        try:
-            staged_cfg = self.materialize(before)[1]["instances"].get(inst) or {}
-            live_cfg = (self.load_model().inst(inst) or {})
-        except Exception:                    # noqa: BLE001  the model check in _write_pending has the last word
-            return edits
-        if key not in arrtool.rank_places_of(staged_cfg):
-            return edits
-        rest = [e for e in edits if self._edit_key(e) != ("place", "", inst, key)]
-        if key in arrtool.rank_places_of(live_cfg):
-            rest = [e for e in rest if e is not edit] + [{"kind": "place", "instance": inst, "key": key, "value": None},
-                                                         edit]
-        return rest
 
     def _stage_gap_words(self, edits, edit):
         """gap_words for the rank this score or place edit touches, on the staged ladder of its library ("" when it
@@ -3553,21 +3612,24 @@ class Service:
         cfg = self.materialize(edits)[1]
         ov = self.materialize_overlay(edits)
         moves = self.materialize_moves(edits)
-        tmpdir = os.path.join(self.pending_dir, ".check")
-        os.makedirs(tmpdir, exist_ok=True)
+        # 1.1.8 (C10-1): a folder of its own for each check. A page that loads and a press check at the same moment, and in
+        # one shared folder each read, or deleted, the other's files
+        tmpdir = tempfile.mkdtemp(prefix="optimizearr-staged-")
         cpath, opath = os.path.join(tmpdir, "instances.json"), os.path.join(tmpdir, "overlay.json")
         mpath = os.path.join(tmpdir, arrtool.RANK_MOVES_FILE)
-        self._write_json(cpath, cfg)
-        self._write_json(opath, ov)
-        if moves is not None:
-            self._write_json(mpath, arrtool.rank_moves_to_save(moves))
         try:
+            self._write_json(cpath, cfg)
+            self._write_json(opath, ov)
+            if moves is not None:
+                self._write_json(mpath, arrtool.rank_moves_to_save(moves))
             return arrtool.Model(data_path=IMAGE_TIERS if moves is not None else self.tiers_copy, config_path=cpath,
                                  overlay_path=opath, moves_path=mpath if moves is not None else False)
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
-    def _write_pending(self, edits):
+    def _write_pending(self, edits, applied=False):
+        """check what the edits make and write the pending files (none: they go). applied: Apply itself takes off what it
+        has just put in place, which nothing else may do while it runs"""
         cfg = self.materialize(edits)[1]
         ov = self.materialize_overlay(edits)
         moves = self.materialize_moves(edits)
@@ -3594,7 +3656,7 @@ class Service:
         # the tier data follows from the rank moves (or is the old copy, unchanged): the moves are compared, not it
         same_moves = _same_json(moves, live_moves)
         nothing = not edits or (cfg == live_cfg and ov == live_ov and same_moves and not converting)
-        if self.running == "apply":
+        if self.running == "apply" and not applied and not self.apply_live:
             # a change of the plan being applied goes live whatever this list says: it can't be taken off it now
             keep = set() if nothing else {self._edit_key(e) for e in edits}
             if any(self._edit_key(e) not in keep for e in (self.plan_result or {}).get("edits") or []):
@@ -3628,7 +3690,7 @@ class Service:
         """the owner's Discard: refused while Apply runs (what it applies goes live anyway). While Apply only waits it
         works, and Apply then refuses: there is no plan for it any more"""
         with self.pending_lock:
-            if self.running == "apply" and self.pending_edits():
+            if self.running == "apply" and not self.apply_live and self.pending_edits():
                 raise ValueError(APPLY_HOLDS_STAGED)
             self._drop_pending()
 
@@ -4798,7 +4860,8 @@ class Service:
         try:
             r = notify_open(target_request(t, u, "Optimizearr test", "A test from Settings → Notifications.",
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
-            self.note_delivery(kind, "test", "low", delivery_result(r))
+            res = delivery_result(r, kind=kind)
+            self.note_delivery(kind, "test", "low", res)
         except Exception as e:
             res = delivery_result(None, e)
             self.note_delivery(kind, "test", "low", res)
@@ -4806,6 +4869,8 @@ class Service:
             words = delivery_words(res, kind)
             raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
                               f"The exact error: {arrtool.redact(e)}")[:400])
+        if res == WEB_PAGE_RESULT:
+            raise ValueError(f"The test didn't arrive. {delivery_words(res, kind)}")
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
     def test_key(self, env, draft=None, manual=None):
@@ -5770,10 +5835,50 @@ class Service:
         return {n: os.path.join(self.pending_dir, n) for n in PENDING_FILES
                 if os.path.exists(os.path.join(self.pending_dir, n))}
 
-    def pending_promoted(self):
-        """after the generated command copied the pending files into place, the pending change is done"""
+    def pending_promoted(self, applied=None):
+        """after the generated command copied the pending files into place, the pending change is done. applied: the changes
+        of the plan Apply has just put in place; those go off the list even when something else was staged meanwhile.
+        None (every tick): the shown plan's, once the live files are that plan's copies (the printed command ran)"""
         with self.pending_lock:
-            return self._pending_promoted()
+            return self._pending_promoted() or self._drop_applied(self._plan_live_edits() if applied is None else applied)
+
+    def _plan_live_edits(self):
+        """the changes of the shown plan when each file it puts in place is live as the plan copied it, else ()"""
+        pr = self.plan_result or {}
+        if pr.get("rc") != 0 or not pr.get("edits") or not pr.get("promote") or not self.pending_files():
+            return ()
+        live, src = self.live_files(), self.plan_sources(pr)
+        try:
+            same = all(_same_json(self._read_json(src[n]), self._read_json(live[n])) for n in pr["promote"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return ()
+        return pr["edits"] if same else ()
+
+    def _drop_applied(self, applied):
+        """1.1.8 (C10-2, G5-2): take off the list each change of the applied plan that is still as it was planned and that
+        the live files hold now (without it the list makes the same config), so it never reads as "not applied yet".
+        -> True when some went; the caller holds pending_lock"""
+        def plain(e):
+            return {k: v for k, v in e.items() if k not in ("press", "home")}      # what links or words it, not what it sets
+        edits = self.pending_edits()
+        done = [plain(e) for e in applied or () if isinstance(e, dict)]
+        left = list(edits)
+        for e in edits if done else ():
+            rest = [x for x in left if x is not e]
+            if plain(e) in done and self._same_staged(left, rest):
+                left = rest
+        if len(left) == len(edits) or edits == getattr(self, "_drop_refused", None):
+            return False                             # nothing to take off, or this same list was refused before (said once)
+        try:
+            self._write_pending(left, applied=True)
+        except (ValueError, OSError, arrtool.Abort) as e:
+            self._drop_refused = edits
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} the applied changes stay on the staged list: "
+                                      f"{arrtool.redact(e)[:200]}\n")
+            return False
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} {plural(len(edits) - len(left), 'staged change')} now live and "
+                                  f"off the list; {len(left)} staged since\n")
+        return True
 
     def _pending_promoted(self):
         files = self.pending_files()
@@ -6960,6 +7065,11 @@ class Service:
                 except (OSError, ValueError) as e:
                     res["promote_error"] = arrtool.redact(f"copying the staged files into place failed: {e}")[:300]
                     self.log("apply").write(f"PROMOTE FAILED: {res['promote_error']}\n")
+                if not res.get("promote_error"):
+                    # 1.1.8: before the config check, which takes minutes: a stop during it left them on the list. From
+                    # here on what is staged is new, so it can be taken back while the check runs
+                    self.apply_live = True
+                    self.pending_promoted(pr.get("edits") or ())
                 vstart, vt0 = self.clock(), self.mono()
                 vrc, vlines = self._run_limited("verify", self.flags(self.config_path) + ["verify"])
                 vtook = round(self.mono() - vt0, 1)
@@ -6972,7 +7082,6 @@ class Service:
                     with self.lock:
                         self.recheck_wait["verify"] = iso(vstart)
                     self._recheck_save()
-                    self.pending_promoted()
                     vrc = vlines = None
                 else:
                     res.update(verify_rc=vrc, verify_summary=summary_of(vlines))
@@ -6981,7 +7090,6 @@ class Service:
                     res["verify_down"] = down     # 1.1.2 (65): the check failed only because these didn't answer
                 if vlines is not None:
                     self._record_verify(vstart, vrc, vlines, vtook)
-                    self.pending_promoted()
                 if vrc != 0 and isinstance(self.plan_result, dict):
                     # 1.1.2 (S06-01): the check after this Apply failed: what the other libraries matched is no
                     # longer known, so the next plan reads every library
@@ -6995,7 +7103,7 @@ class Service:
                         self.plan_result["others_clean"] = sorted(set(cl) | set(changed))
                         self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
-            self.running = None
+            self.running, self.apply_live = None, False
         self.apply_result = res
         self.log("service").write(
             f"{self.clock():%m-%d %H:%M} Apply ({who}) of the plan from {plan_id}: exit {res['rc']}"
@@ -9488,6 +9596,8 @@ class Service:
                 refuse_moved_step(tier_word(key), shown, cur)
             if do == "place":
                 st = next(((t, v) for t, _, v in opts if t == place), None)
+                if st is None and place == "default" and cur == (m.d_for(instance).get("scores") or {}).get(key):
+                    raise ValueError(f"{tier_word(key)} is at its default place already. Nothing was staged.")
                 if st is None:
                     raise ValueError("Place: pick one of the places in the list. Nothing was staged.")
             else:
@@ -9529,6 +9639,9 @@ class Service:
             live_p = arrtool.rank_places_of(live.inst(e["instance"]) or {}).get(e["key"])
             if e["value"] != live_p:
                 edits.append(e)              # the same as live: the staged one (if any) just goes
+        if [e for e in edits if e not in before] == [e for e in before if e not in edits] == []:
+            raise ValueError("Nothing was staged: " + ("those ranks stand" if len(keys) > 1 else
+                                                       f"{tier_word(keys[0])} stands") + " there already.")
         joined = set()                       # 1.1.3 (Q-01): the libraries where it builds on an earlier staged move
         for n, ed, _, _ in plan:
             if ed:
@@ -9587,17 +9700,8 @@ class Service:
             cur = arrtool.Builder(m, instance).scores().get(key)
             if not isinstance(cur, int) or isinstance(cur, bool):
                 raise ValueError(STALE_FORM)
-            try:
-                if key in arrtool.rank_places_of(model.inst(instance)):
-                    self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
-                else:                            # only a staged place: it comes off the list
-                    self._write_pending([e for e in self.pending_edits()
-                                         if self._edit_key(e) != ("place", "", instance, key)])
-                edit = {"kind": "score", "instance": instance, "key": key, "value": cur}
-                self._stage(edit)
-            except (ValueError, arrtool.Abort):
-                self._write_pending(before)
-                raise
+            edit = {"kind": "score", "instance": instance, "key": key, "value": cur}
+            self._stage(edit)
             return describe_edit(edit), cur
 
     def stage_ladder_score(self, key, instance, value):
@@ -9629,22 +9733,17 @@ class Service:
                 # round 2 (S03-05): the same number pins nothing new (a placed rank would lose its place and its ▲▼
                 # for no change); "your own score…" in its Move list pins it on purpose
                 raise ValueError(f"Nothing staged: {score_key_word(key)} already scores {fmt_n(cur)} in {instance}.")
-            try:
-                if not v and key not in ov_l:
-                    # only a staged score of yours: it comes off the list
-                    self._write_pending([e for e in before if self._edit_key(e) != ("score", "", instance, key)])
-                    return f"{instance}: {score_key_word(key)} back to its place", cur
-                if v and key in arrtool.rank_places_of(cfg_s):
-                    if key in arrtool.rank_places_of(model.inst(instance) or {}):
-                        self._stage({"kind": "place", "instance": instance, "key": key, "value": None})
-                    else:                        # only a staged place: it comes off the list
-                        self._write_pending([e for e in self.pending_edits()
-                                             if self._edit_key(e) != ("place", "", instance, key)])
-                edit = {"kind": "score", "instance": instance, "key": key, "value": v or None}
-                edits = self._stage(edit)
-            except (ValueError, arrtool.Abort):
-                self._write_pending(before)
-                raise
+            rest = [e for e in before if self._edit_key(e) != ("score", "", instance, key)]
+            if len(rest) < len(before):
+                # only a staged score of yours, cleared, or (1.1.8, X4-4) the score it has without it typed back: it comes
+                # off the list, and a place it stood in for is back
+                m0 = self._staged_model(rest) if rest else model
+                was = arrtool.Builder(m0, instance).scores().get(key)
+                if (int(v) == was) if v else key not in ov_l:
+                    self._write_pending(rest)
+                    return f"{instance}: {score_key_word(key)} back to " + (fmt_n(was) if v else "its place"), cur
+            edit = {"kind": "score", "instance": instance, "key": key, "value": v or None}
+            edits = self._stage(edit)
             mine = [x for x in edits if self._edit_key(x) == self._edit_key(edit)]
             return describe_edit(mine[-1] if mine else edit), cur
 
@@ -9696,6 +9795,10 @@ class Service:
                     else:
                         e = {"kind": "score", "instance": n, "key": key, "value": v, "place": place}
                     edits = self._stage(dict(e, home=home))
+                    if getattr(edits, "nothing", False):       # 1.1.8 (X4-4): the score it has without a staged change
+                        out.append(f"{n}: {score_key_word(key)} back to {fmt_n(v)}, as it is now" if (n, key) in staged else
+                                   f"{n}: {score_key_word(key)} is at {fmt_n(v)} already")
+                        continue
                     mine = [x for x in edits if self._edit_key(x) == self._edit_key(e)]
                     out.append(describe_edit(mine[-1]) if mine else describe_edit(e))
             except (ValueError, arrtool.Abort):
@@ -9855,9 +9958,11 @@ class Service:
 
     @staticmethod
     def _organizer_counts(scored):
-        """the file counts Organize shows, from ladder_file_sums: per row label, per (profile, score), and the total"""
+        """the file counts Organize shows, from ladder_file_sums: per row label, per (profile, score), per (label,
+        profile, score) (1.1.8: the Ladder's zones go by each file's own profile), and the total"""
         return {"labels": collections.Counter(lb for lb, _, _ in scored),
-                "scores": collections.Counter((pr, sc) for _, sc, pr in scored), "total": len(scored)}
+                "scores": collections.Counter((pr, sc) for _, sc, pr in scored),
+                "by": collections.Counter((lb, pr, sc) for lb, sc, pr in scored), "total": len(scored)}
 
     def _organizer_now(self, model, lib, snap_t):
         """Organize's live half: _organizer_side for the live Model, which formats each snapshot file matches (kept by
@@ -10062,6 +10167,10 @@ class Service:
                 "levels": L_["levels"], "files_total": now["total"], "files_at": live.get("files_at"),
                 "fleet_at": (fl_ or {}).get("at"), "staged": side is not None,
                 "own_missing": live.get("own_missing") or [],
+                # 1.1.8: every file by (label, profile, score), now and with the staged changes (None while they are
+                # counted), and how many files the audit listed (more than files_total when the count was cut)
+                "files_by": dict(now["by"]), "files_by_after": dict(fa["by"]) if fa is not None else None,
+                "files_of": (live.get("matched") or {}).get("of"),
                 "own": copy.deepcopy(s_["own"])}
 
     # -- Preferences (1.1.1, backlog 44): the owner's taste in one place, read only; its buttons are existing staging
@@ -11016,6 +11125,7 @@ class Service:
                                if at and t > at and apps.get(lib) == "radarr"}
             out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
             out["all_saved"] = upgrades_all_saved(self.report("upgrades"))
+            out["space_beside"] = self.safe_space_beside((30,)) if view == "hogs" else None
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()
@@ -13829,7 +13939,9 @@ class Service:
         n = collections.Counter()
         for r in rows:
             skip = str(r.get("skip") or "")
-            n["done" if _num(st.get(f"{r['instance']}:{r['id']}:{r['season']}")) >= cutoff or
+            k = f"{r['instance']}:{r['id']}:{r['season']}"
+            own = st.get(k + arrtool.SWEEP_MISSING_KEY) if r.get("lane") == "missing" else 0
+            n["done" if _num(own or st.get(k)) >= cutoff or
               skip.startswith("searched in the last") else
               "remaining" if not skip else "resting" if not skip.startswith("held: ") else
               "met" if "at or above its profile's until score" in skip else "held"] += 1
@@ -13964,6 +14076,13 @@ class Service:
             r["staged"] = moves.get(r["group"].lower())
         return rows
 
+    def safe_space_beside(self, days=(7, 30), lib=None):
+        """space_beside for a page: None (the lines are left out) when an odd file stops it"""
+        try:
+            return self.space_beside(days, lib)
+        except Exception:                        # noqa: BLE001  the page's own numbers still show
+            return None
+
     def _safe_summary(self):
         try:
             s = self.summary()
@@ -13988,6 +14107,10 @@ class Service:
         # Trends and the weekly report use (a Read only library isn't audited: its old history is not counted)
         ro_now = set(read_only_libs(self.cfg)[0])
         scored = {n: v for n, v in libs.items() if n not in ro_now}
+        beside = self.space_beside((30,))
+        # a count that starts after a jump isn't 30 days' change: null here, said in words on the pages
+        f30, bins = beside["free"]["30"], beside["bins"]["bytes"]
+        free30 = None if f30.get("jump") else f30["bytes"]
         open_alerts = sum(1 for t in list(self.alerts.values()) if parse_iso(t) and (now - parse_iso(t)).total_seconds() < 86400)
         failing = [n for n, j in self.jobs_now().items() if job_failing(n, j) and self.job_spec(n).get("enabled") is not False]
         verify_age = round((now - va).total_seconds() / 3600, 1) if va else None
@@ -14001,6 +14124,9 @@ class Service:
                 "queue_needs_you": sum(1 for r in q.get("rows") or [] if r.get("category") == "needs_you"),
                 "upgrades_7d": ups, "x265_pct": libs_x265_share(scored),
                 "saved_gb_30d": round(sum(saved) / 1e9, 1) if saved else None,
+                # 1.1.8: beside it, null when not known
+                "free_change_gb_30d": round(free30 / 1e9, 1) if free30 is not None else None,
+                "recycle_bins_gb": round(bins / 1e9, 1) if bins is not None else None,
                 "cutoff_unmet": sum(v["cutoff_now"] or 0 for v in scored.values()), "open_alerts": open_alerts,
                 # R2 S05-15: a job's alert only while the job fails as Status says it (a job that exits non-zero to
                 # mean findings is Findings there, not Broken now)
@@ -14018,7 +14144,9 @@ class Service:
                                "free_gb": round(v["free_now"] / 1e9) if v["free_now"] is not None else None,
                                "free_bytes": v["free_now"], "days_left": v["days_left"],
                                # the pace behind days_left: recent, or after / before a jump up in free space
-                               "days_left_pace": v.get("pace")} for n, v in libs.items()],
+                               "days_left_pace": v.get("pace"),
+                               # 1.1.8: the early estimate the pages and the alert say while it is the shorter one
+                               "days_left_early": (v.get("early") or {}).get("days")} for n, v in libs.items()],
                 "not_checked": not_checked}
 
     def metrics(self):
@@ -14040,8 +14168,13 @@ class Service:
         m("searches_24h", "sweep searches in the last 24 h", "gauge", [({}, s["searches_today"])])
         m("queue_needs_you", "queued downloads that need a manual import", "gauge", [({}, s["queue_needs_you"])])
         m("upgrades_7d", "upgrades imported in the last 7 days", "gauge", [({}, s["upgrades_7d"])])
-        m("space_saved_30d_bytes", "bytes upgrades freed in 30 days (negative when they grew the library)", "gauge",
+        m("space_saved_30d_bytes", "bytes smaller the replacements of 30 days are than the files they replaced (negative "
+          "when they grew the library)", "gauge",
           [({}, s["saved_gb_30d"] * 1e9 if s["saved_gb_30d"] is not None else None)])
+        m("free_change_30d_bytes", "change in free space over the same 30 days (absent: not known)", "gauge",
+          [({}, s["free_change_gb_30d"] * 1e9 if s["free_change_gb_30d"] is not None else None)])
+        m("recycle_bins_bytes", "bytes in the Recycle Bins of Radarr and Sonarr at the last Storage check (absent: not known)", "gauge",
+          [({}, s["recycle_bins_gb"] * 1e9 if s["recycle_bins_gb"] is not None else None)])
         m("open_alerts", "alerts sent in the last 24 h", "gauge", [({}, s["open_alerts"])])
         m("open_problems", "high alerts not resolved yet", "gauge", [({}, len(s["open_problems"]))])
         m("to_fix", "items on the To fix page (ignored ones left out)", "gauge",
@@ -14060,6 +14193,9 @@ class Service:
         m("disk_days_left", "days until the library's disk is full at the last 30 days' rate, or the rate around a jump in free space "
           "(absent: not filling, or too few nights to say)",
           "gauge", [({"library": x["name"]}, x.get("days_left")) for x in libs])
+        m("disk_days_left_early", "the early estimate from fewer nights, only while it puts the disk within notify.disk_days "
+          "of full and is shorter than disk_days_left", "gauge",
+          [({"library": x["name"]}, x.get("days_left_early")) for x in libs])
         m("info", "this Optimizearr's version (the value is always 1)", "gauge", [({"version": arrtool.VERSION}, 1)])
         m("job_last_rc", "exit code of each job's last run", "gauge",
           [({"job": n}, j.get("rc")) for n, j in sorted(self.jobs_now().items()) if isinstance(j, dict)])
@@ -14079,7 +14215,7 @@ class Service:
         then = cur - datetime.timedelta(weeks=weeks_ago)
         sunday = then.date() + datetime.timedelta(days=6 - then.weekday())
         now = min(cur, datetime.datetime.combine(sunday, datetime.time(23, 59, 59)))
-        every = weekly_numbers(self.state_dir, now, only=self.history_libs())
+        every = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         # the current week's rule: a Read only library isn't checked, so it is never in a share (the weeks compare)
         ro, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in every.items() if n not in set(ro)}
@@ -14093,7 +14229,7 @@ class Service:
     def weekly_data(self, now=None):
         """the weekly report as data; /report/weekly renders it, the Sunday push carries the headline"""
         now = now or self.clock()
-        libs = weekly_numbers(self.state_dir, now, only=self.history_libs())
+        libs = weekly_numbers(self.state_dir, now, only=self.history_libs(), soon=self.disk_soon())
         _ro_now, _ = read_only_libs(self.cfg)
         libs = {n: v for n, v in libs.items() if n not in set(_ro_now)}       # not checked, never a share
         up = self.report("upgrades") or {}
@@ -14174,10 +14310,16 @@ class Service:
             links.append(page_url("/system/logs", job=n))
         if wsaved:
             # R19-12: a negative saving is space the upgrades used, said so, never "saved: -129.1 GB"
-            robots.insert(1, f"space saved by upgrades in 7 days: {arrtool.fmt_bytes_signed(sum(wsaved))}"
-                          if sum(wsaved) >= 0 else
-                          f"more space upgrades used in 7 days: {arrtool.fmt_bytes_signed(-sum(wsaved))}")
-            links.insert(1, "/upgrades")
+            # 1.1.8: the sum is every replacement's: the upgrades and the others said apart, then the free space over
+            # the same days and the Recycle Bins
+            split = week_space_split(up)
+            sb = self.space_beside((7,))
+            robots[1:1] = [(f"space saved by replacements in 7 days{split}: {arrtool.fmt_bytes_signed(sum(wsaved))}"
+                            if sum(wsaved) >= 0 else
+                            f"more space replacements used in 7 days{split}: {arrtool.fmt_bytes_signed(-sum(wsaved))}"),
+                           f"free space over the same 7 days: {free_change_words(sb['free']['7'])}",
+                           f"in the Recycle Bins: {recycle_bins_words(sb['bins'])}"]
+            links[1:1] = ["/upgrades", "/trends", "/storage"]
         sa, rq, us = self.report("subs") or {}, self.report("requests") or {}, self.report("usenet") or {}
         nosub = sum(max(0, _int(x.get("files")) - subs_unchecked(v, x))
                     for v in (sa.get("instances") or {}).values() if isinstance(v, dict)
@@ -14222,8 +14364,10 @@ class Service:
                           + (f", in the report. On To fix: {plural(n_w, 'row')}" if n_w else ""))
             links.append("")
         sc = self.report("scorecard") or {}
+        # 1.1.8: one turned off in Prowlarr is left out, as Indexers leaves it out: nothing to do about its share
+        off = indexers_turned_off(self.report("fleet"))
         ranked = [r for r in sc.get("indexers") or [] if isinstance(r, dict) and isinstance(r.get("success"), int)
-                  and _int(r.get("resolved")) >= arrtool.SCORE_MIN_GRABS]
+                  and _int(r.get("resolved")) >= arrtool.SCORE_MIN_GRABS and str(r.get("indexer")) not in off]
         if len(ranked) >= 2:
             ranked.sort(key=lambda r: -r["success"])
             robots.append(f"indexers (30 days, share of grabs imported): best {ranked[0].get('indexer')} "
@@ -17853,6 +17997,7 @@ class Service:
             "audit": self.audit_numbers(),
             "codec": {n: v.get("codec") for n, v in self.trends(30)[0].items()},
             "disk_left": self.disk_left_cached(),
+            "space_beside": self.safe_space_beside((30,)),
             "strip": self._safe_summary(),
             "groups": self.groups(),
             "whatif_tiers": self.whatif_tiers(),
@@ -17983,8 +18128,8 @@ class Service:
         still asks for what that Apply set, so the config check fails until the config is rolled back too or a plan
         and Apply put it back. {"instance", "at", "kept"} until a config check passes after it, else None"""
         pw = self.page_write or {}
-        # a restore that left only some titles' profiles behind (exit 1) put the rest back all the same
-        if pw.get("kind") != "restore" or pw.get("rc") != 0 and ": restored, except " not in str(pw.get("summary")):
+        # a restore that left only some titles' profiles behind, or uncertain (exit 1), put the rest back all the same
+        if pw.get("kind") != "restore" or pw.get("rc") != 0 and ": restored, " not in str(pw.get("summary")):
             return None
         at, ap = parse_iso(pw.get("at")), parse_iso((self.apply_result or {}).get("at"))
         if at is None or ap is None or ap > at:

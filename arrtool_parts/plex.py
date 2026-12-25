@@ -6,8 +6,12 @@ PLEX_TOKEN_ENV = "PLEX_TOKEN"
 PLEX_PAGE = 2000
 
 
-class PlexUnsure(RuntimeError):
-    """a write that got no answer: Plex may or may not have applied it"""
+class PlexUnsure(UnclearAnswer):
+    """a write with no clear answer: Plex (Jellyfin, Emby) may or may not have applied it"""
+
+
+class PlexStatusPage(PlexUnsure):
+    """the answer was a bare status page: Plex's own, or a proxy's"""
 
 
 class PlexNoAnswer(RuntimeError):
@@ -93,20 +97,33 @@ class PlexClient:
         return mc or {}
 
     def put(self, path, **params):
-        """plex-addedat's edit, and the page's Refresh of one item (PUT /library/metadata/<id>/refresh), only. Any
-        2xx is accepted whatever its body (the read-back checks the result). An HTTP error status means Plex refused
-        it; no answer at all (a timeout, a dropped connection) raises PlexUnsure: Plex may have applied it."""
+        """plex-addedat's edit, and the page's Refresh of one item (PUT /library/metadata/<id>/refresh), only. The
+        answer means what write_outcome says: an HTTP error status or a login page is a refusal (RuntimeError); no
+        answer, a gateway's or a cut one raises PlexUnsure: Plex may have applied it."""
         report_only_gate(f"Plex PUT {path}")
         if not re.match(r"^/library/(sections/\d+/all|metadata/\d+/refresh)\Z", path):
             raise RuntimeError(f"Plex {path}: not a write this tool makes")
         refusal = plex_put_refusal(path, params)
         if refusal:
             raise RuntimeError(f"Plex {path}: {refusal}")
+        self._sent("PUT", path, params)
+
+    def _sent(self, method, path, params):
+        """send one write put() or write() let through -> its JSON, or None. A bare status page ("200 OK") raises
+        PlexStatusPage: Plex's clients take any 2xx, so it may be Plex's own answer and not a proxy's"""
         try:
-            with self._open(path, "PUT", params) as r:
-                r.read()
+            with self._open(path, method, params) as r:
+                raw = r.read()
+                if plex_status_page(raw):
+                    raise PlexStatusPage(f"Plex {path}: a bare status page answered")
+                return write_answer(method, path, raw, answer_type(r))
+        except PlexStatusPage:
+            raise
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Plex {path}: HTTP {e.code}") from None
+            raise (PlexUnsure if write_outcome(e) == "unknown" else RuntimeError)(f"Plex {path}: HTTP {e.code}"
+                                                                                  ) from None
+        except BadAnswer as e:
+            raise (PlexUnsure if write_outcome(e) == "unknown" else RuntimeError)(f"Plex {redact(e)}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             raise PlexUnsure(f"Plex {path}: {redact(e)}") from None
 
@@ -122,17 +139,8 @@ class PlexClient:
         refusal = ls_plex_write_refusal(method, path, params, self._ls_cols)
         if refusal:
             raise RuntimeError(f"Plex {path}: {refusal}")
-        try:
-            with self._open(path, method, params) as r:
-                raw = r.read()
-        except urllib.error.HTTPError as e:
-            raise RuntimeError(f"Plex {path}: HTTP {e.code}") from None
-        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
-            raise PlexUnsure(f"Plex {path}: {redact(e)}") from None
-        try:
-            return json.loads(raw or b"{}").get("MediaContainer") or {}
-        except (ValueError, AttributeError):
-            return {}
+        d = self._sent(method, path, params)
+        return (d.get("MediaContainer") if isinstance(d, dict) else None) or {}
 
     def metadata(self, rk):
         """-> {addedAt, locked} of one movie or episode"""
@@ -157,6 +165,14 @@ class PlexClient:
             # total that ends it; only without one does a short page
             if not rows or (start >= total if isinstance(total, int) else len(rows) < PLEX_PAGE):
                 return
+
+
+def plex_status_page(raw):
+    """whether an answer is a small web page that says only OK, with nothing to sign in to"""
+    t = (raw or b"")[:1025].decode(errors="replace")
+    return len(raw or b"") <= 1024 and t.lstrip()[:1] == "<" and "<html" in t.lower() and \
+        re.sub(r"<[^>]*>", " ", t).split() in (["OK"], ["200", "OK"], ["OK", "200", "OK"], ["200", "OK"] * 2) and \
+        not re.search(r"<(?:form|input|script|a|meta|iframe)\b", t, re.I)
 
 
 def plex_rows(mc, path, *keys):
@@ -1036,6 +1052,7 @@ def addedat_original(snap_items, keys, upgraded_at, imports, fallback, fb_label=
     return None, None
 
 
+ADDEDAT_OLDER_NO_SNAPSHOT = "Plex's date is older than the upgrade, and no snapshot from before it says it changed"
 ADDEDAT_READ_SKIP = "Radarr/Sonarr could not be read (tried again next run)"
 ADDEDAT_UNREACHABLE = "instance(s) not reachable (their upgrades wait for the next run)"
 ADDEDAT_NO_ROOTS = "instance(s) whose root folders could not be read"
@@ -1164,9 +1181,15 @@ def plex_addedat_plan(model, clients, pc, conf, snap, days, now_ts=None, log=pri
                     if held is not None and cur <= held:     # upgraded again, but Plex kept the date undo put back
                         skipped["put back by plex-addedat --undo"] += 1
                         continue
-                    if cur < u["at"] - ADDEDAT_PAIR_SECS:     # Plex's date predates the upgrade: Plex didn't reset it
-                        skipped["Plex kept its date through the upgrade"] += 1
-                        continue
+                    if cur < u["at"] - ADDEDAT_PAIR_SECS:
+                        # Plex's date predates the upgrade: Plex didn't reset it. Jellyfin and Emby take the new file's
+                        # own time, often days older (1.1.8, G7-1): only a snapshot's earlier date says it changed
+                        if not isinstance(pc, MediaServerClient):
+                            skipped["Plex kept its date through the upgrade"] += 1
+                            continue
+                        if src != "snapshot":
+                            skipped[ADDEDAT_OLDER_NO_SNAPSHOT] += 1
+                            continue
                     if orig >= cur:                           # never later than Plex's own date
                         skipped["already at or before the original date"] += 1
                         continue
@@ -1186,8 +1209,8 @@ def plex_addedat_plan(model, clients, pc, conf, snap, days, now_ts=None, log=pri
 
 def plex_set_addedat(pc, journal, row, value, locked, phase_note="", before=None):
     """one edit, as python-plexapi's editAddedAt sends it (PUT /library/sections/<id>/all?type=&id=&addedAt.value=
-    &addedAt.locked=), journaled before and after, then read back -> (ok, what was there before). A read-back that
-    fails after the PUT went out is journaled as "unknown": undo still covers it."""
+    &addedAt.locked=), journaled before and after, then read back -> (ok, what was there before); ok None: no
+    clear answer, or a read-back that failed after the PUT went out, journaled as "unknown": undo still covers it."""
     before = before or pc.metadata(row["rk"])
     path = f"/library/sections/{row['section']}/all"
     body = {"type": row["type"], "id": row["rk"], "addedAt.value": int(value), "addedAt.locked": 1 if locked else 0}
@@ -1197,10 +1220,13 @@ def plex_set_addedat(pc, journal, row, value, locked, phase_note="", before=None
         extra["change"] = row["change"]
     journal.write("plex", "PUT", path, body, old, phase="attempt", **extra)
     try:
-        pc.put(path, **body)
+        try:
+            pc.put(path, **body)
+        except PlexStatusPage:
+            pass                                # may be Plex's own: the read back below says what happened
     except PlexUnsure as e:                     # no answer: it may have been applied, so undo must cover it
         journal.write("plex", "PUT", path, body, old, phase="unknown", error=f"no answer: {redact(e)}", **extra)
-        return False, before
+        return None, before
     except RuntimeError as e:
         journal.write("plex", "PUT", path, body, old, phase="error", error=redact(e), **extra)
         return False, before
@@ -1208,7 +1234,7 @@ def plex_set_addedat(pc, journal, row, value, locked, phase_note="", before=None
         after = pc.metadata(row["rk"])
     except RuntimeError as e:
         journal.write("plex", "PUT", path, body, old, phase="unknown", error=f"read back failed: {redact(e)}", **extra)
-        return False, before
+        return None, before
     ok = after["addedAt"] == int(value) and after["locked"] == bool(locked)
     journal.write("plex", "PUT", path, body, old, phase="ok" if ok else "error",
                   error=None if ok else f"read back addedAt={after['addedAt']} locked={after['locked']}", **extra)
@@ -1310,11 +1336,11 @@ def _plex_addedat_run(model, args, conf, pc, st, now_ts, days):
             results[k] = "left alone (changed since the plan)"
             continue                                    # changed since the plan was made: leave it
         ok, _ = plex_set_addedat(pc, journal, r, r["new"], True, before=cur)
-        done += ok
+        done += bool(ok)
         failed += not ok
-        results[k] = "put back" if ok else "FAILED (see the journal)"
+        results[k] = "put back" if ok else f"{fail_words(ok)} (see the journal)"
         if not ok:
-            print(f"  FAILED: {r['title']} (see the journal)")
+            print(f"  {fail_words(ok)}: {r['title']} (see the journal)")
     jpath = journal.path if os.path.exists(journal.path) else None
     if jpath:
         print(f"journal: {journal.path}  (undo: plex-addedat --undo {journal.path} --apply)")
@@ -1473,7 +1499,7 @@ def _undo_one(pc, journal, r, allowed, done, apply):
     ok, _ = plex_set_addedat(pc, journal, row, r["old"]["addedAt"], bool(r["old"].get("locked")), "undo",
                              before=cur)
     if not ok:
-        print(f"  FAILED: {r.get('title') or rk} (see the journal)")
-    return ok
+        print(f"  {fail_words(ok)}: {r.get('title') or rk} (see the journal)")
+    return bool(ok)
 
 

@@ -1082,11 +1082,11 @@ def cmd_relabel_files(model, args):
         if args.apply:
             try:
                 wrote = write_label(cli, app, journal, n, f, found, f.get("releaseGroup") or "")
-            except RuntimeError as e:
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
                 if "HTTP 404" in str(e):        # deleted or replaced (an upgrade gives a new id) since the dry run
                     missing += 1
                     continue
-                stopped = redact(str(e))[:160]  # the arr refused: stop here; what was done stays journaled
+                stopped = change_stopped(e)     # stop here; what was done stays journaled
                 break
             if wrote:
                 done += 1
@@ -1105,7 +1105,7 @@ def cmd_relabel_files(model, args):
                                               if gone else "")
                        + (f"; {missing} no longer exist" if missing else ""))
         if stopped:
-            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: {stopped}; the files before it stay relabeled")
     jname = os.path.basename(journal.path) if journal else None
     if args.page:
         print(json.dumps({"ok": stopped is None, "rows": rows[:RELABEL_LIST], "more": more + max(0, len(rows) - RELABEL_LIST),
@@ -1263,39 +1263,6 @@ REMUX_WEBDL_RX = re.compile(r"(?<![A-Za-z0-9])web[ ._-]?dl(?![A-Za-z0-9])"
                             r"(?![A-Za-z0-9])", re.I)
 REMUX_BLURAY_RX = re.compile(r"(?<![A-Za-z0-9])(?:blu[ ._-]?ray|bdrip|brrip|bdremux)(?![A-Za-z0-9])", re.I)
 REMUX_WEBRIP_RX = re.compile(r"(?<![A-Za-z0-9])web[ ._-]?rip(?![A-Za-z0-9])", re.I)
-# the file editor, quality only: one exact shape per app (quality_editor_refusal, checked in Client._req)
-QUALITY_EDITOR = {"radarr": ("/moviefile/editor", "movieFileIds"), "sonarr": ("/episodefile/editor", "episodeFileIds")}
-QUALITY_EDITOR_PATHS = {p for p, _ in QUALITY_EDITOR.values()}
-QUALITY_EDITOR_MAX = 200          # file ids per editor call
-QUALITY_REVISION_KEYS = {"version", "real", "isRepack"}
-QUALITY_KEYS = ("id", "name", "source", "resolution", "modifier")
-
-
-def quality_editor_refusal(app, method, path, body):
-    """"" when (method, path, body) is the file editor's quality-only shape for this app; else why it is refused.
-    The shape: PUT /moviefile/editor {movieFileIds: [1..200 ids], quality: {quality: {id, name, ...}, revision}} (Radarr)
-    or /episodefile/editor {episodeFileIds: [...], quality: {...}} (Sonarr). Nothing else in the body: no group, no
-    languages, no scene name, never a full record."""
-    want = QUALITY_EDITOR.get(app)
-    if not want or method != "PUT" or path != want[0]:
-        return f"not the {app} file editor (PUT {want[0] if want else '?'})"
-    if not isinstance(body, dict) or set(body) != {want[1], "quality"}:
-        return f"the body must hold exactly {want[1]} and quality"
-    ids = body[want[1]]
-    if not (isinstance(ids, list) and 0 < len(ids) <= QUALITY_EDITOR_MAX and
-            all(isinstance(x, int) and not isinstance(x, bool) and x > 0 for x in ids)):
-        return f"{want[1]} must be 1 to {QUALITY_EDITOR_MAX} file ids"
-    q = body["quality"]
-    if not isinstance(q, dict) or "quality" not in q or not set(q) <= {"quality", "revision"}:
-        return "quality must be {quality, revision}"
-    qq = q["quality"]
-    if not (isinstance(qq, dict) and isinstance(qq.get("id"), int) and not isinstance(qq.get("id"), bool)
-            and isinstance(qq.get("name"), str) and qq["name"].strip() and set(qq) <= set(QUALITY_KEYS)):
-        return "quality.quality must be Radarr/Sonarr's own quality ({id, name, source, resolution, modifier})"
-    rv = q.get("revision")
-    if rv is not None and not (isinstance(rv, dict) and set(rv) <= QUALITY_REVISION_KEYS):
-        return "quality.revision must be {version, real, isRepack}"
-    return ""
 
 
 def quality_repair_libraries(model):
@@ -1509,6 +1476,9 @@ def repair_quality_write(model, n, cli, app, rows, journal, log=print):
     return done
 
 
+REPAIR_CHANGE = "the quality change"         # repair_quality_page finds the line that stopped a run by these words
+
+
 def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo, log):
     """repair_quality_write's edits, one file at a time; each file set is added to todo (item -> file ids) as soon as
     its edit is accepted. An edit the arr refuses stops the run (the caller still renames what was set). -> files set"""
@@ -1538,8 +1508,8 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
         try:
             journaled_write(cli, journal, n, "PUT", path, body, body, {"quality": old}, file=f["id"], item=r["item"],
                             title=str(r.get("title") or "").strip("?")[:200])
-        except RuntimeError as e:
-            log(f"  {n}: {r['name'][:70]}: Radarr/Sonarr refused the quality change ({str(e)[:100]}); stopped here")
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            log(f"  {n}: {r['name'][:70]}: {change_stopped(e, REPAIR_CHANGE)}; stopped here")
             break
         item = f.get("movieId") if app == "radarr" else f.get("seriesId")
         todo[item if item is not None else r["item"]].add(f["id"])
@@ -1637,8 +1607,7 @@ def repair_quality_page(model, args):
             # files set are renamed; an edit the arr refuses stops the run
             got = repair_quality_write(model, n, cli, app, todo, journal, log=log.append)
             done += got or 0
-            if any("refused the quality change" in str(x) for x in log):
-                stopped = next(redact(str(x))[:160] for x in log if "refused the quality change" in str(x))
+            stopped = next((redact(str(x))[:300] for x in log if REPAIR_CHANGE in str(x)), None)
     summary = [f"{len(rows) + more} file(s) held as Remux that are encodes can be fixed"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if more:
@@ -1959,8 +1928,8 @@ def cmd_fix_resolution_label(model, args):
             try:
                 journaled_write(cli, journal, n, "PUT", path, body, body, _reslabel_quality(f.get("quality")),
                                 file=f["id"], title=r["title"], kind=RESLABEL_KIND)
-            except RuntimeError as e:
-                stopped = redact(str(e))[:160]
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = change_stopped(e)
                 r["result"] = "error"
                 break
             r["result"] = "set"
@@ -1973,7 +1942,7 @@ def cmd_fix_resolution_label(model, args):
         summary.append(f"{done} set" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay set")
+            summary.append(f"stopped: {stopped}; the files before it stay set")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the 4K HDR check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -2447,8 +2416,8 @@ def cmd_relabel_replace(model, args):
                 journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
                                 {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REPLABEL_KIND,
                                 reason=r["reason"])
-            except RuntimeError as e:
-                stopped = redact(str(e))[:160]
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = change_stopped(e)
                 r["result"] = "error"
                 break
             r["result"] = "set"
@@ -2464,7 +2433,7 @@ def cmd_relabel_replace(model, args):
         summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: {stopped}; the files before it stay relabeled")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -2894,8 +2863,8 @@ def cmd_relabel_real(model, args):
                 journaled_write(cli, journal, n, "PUT", f"{ep}/{r['file']}", f, {"releaseGroup": label},
                                 {"releaseGroup": r["from"]}, file=r["file"], title=r["title"], kind=REALLOW_KIND,
                                 reason=r["reason"])
-            except RuntimeError as e:
-                stopped = redact(str(e))[:160]
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = change_stopped(e)
                 r["result"] = "error"
                 break
             r["result"] = "set"
@@ -2911,7 +2880,7 @@ def cmd_relabel_real(model, args):
         summary.append(f"{done} relabeled" + (f"; {changed} left alone (changed since the list)" if changed else "")
                        + (f"; {gone} no longer exist" if gone else ""))
         if stopped:
-            summary.append(f"stopped: Radarr/Sonarr refused a change ({stopped}); the files before it stay relabeled")
+            summary.append(f"stopped: {stopped}; the files before it stay relabeled")
     elif gone:
         summary.append(f"{gone} no longer exist (deleted or replaced since the check)")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None

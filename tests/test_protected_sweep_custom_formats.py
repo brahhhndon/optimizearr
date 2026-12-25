@@ -308,6 +308,32 @@ class Simulate(RV.Base):
         self.write(fs)
         self.assertEqual(T.day_one_estimate(self.model)["instances"]["radarr"]["lanes"]["x264"]["files"], 0)
 
+    def test_the_files_are_the_ones_the_upgrade_search_takes(self):
+        """1.1.8 (P3-3): by each file's own line, a low-quality or unranked x265 file too, and none the search skips"""
+        eff = "HD-1080p" + T.SEP + "Efficient"
+        unranked = "Plain.Title.{}.2010.1080p.BluRay.x265-NOBODY"
+        fs = [dict(snap_file(1, unranked.format(1), "NOBODY", 4, "x265")),
+              dict(snap_file(2, unranked.format(2), "NOBODY", 4, "x265"), monitored=False),
+              dict(snap_file(3, unranked.format(3), "NOBODY", 4, "x265"), season=0),
+              snap_file(4, "Plain.Title.4.2010.1080p.BluRay.x264-DON", "DON", 10, "x264"),
+              dict(snap_file(5, "Plain.Title.5.2010.1080p.BluRay.x264-DON", "DON", 10, "x264"), monitored=False),
+              snap_file(6, "Plain.Title.6.2010.1080p.BluRay.x265-edge2020", "edge2020", 2, "x265", eff),
+              snap_file(7, "Plain.Title.7.2010.1080p.BluRay.x265-edge2020", "edge2020", 2, "x265")]
+        self.write(fs)
+        self.model.c.setdefault("sweep", {})["skip_specials"] = True
+        b = T.Builder(self.model, "radarr")
+        R = b.build()
+        cf = R["tier_cf"]["compact"]
+        self.assertLess(R["scores"][cf], T.upgrades_stop_at(b, R, "HD-1080p"))
+        self.assertGreaterEqual(b.variant_scores(R, "Efficient")[0].get(cf, R["scores"][cf]),
+                                T.upgrades_stop_at(b, R, eff))                    # done in its own copy
+        r = T.day_one_estimate(self.model)["instances"]["radarr"]
+        self.assertEqual((r["lanes"]["x264"]["files"], r["lanes"]["cf_score"]["files"], r["unmon_files"]), (1, 2, 3))
+        self.assertIn("<li>radarr: 3 files</li>", S.render_simulate(T.day_one_estimate(self.model)))
+        self.model.c["sweep"]["cf_score_min_gain"] = 10 ** 6              # no gain is that big: only the x264 lane is left
+        r = T.day_one_estimate(self.model)["instances"]["radarr"]
+        self.assertEqual((r["lanes"]["x264"]["files"], r["lanes"]["cf_score"]["files"]), (1, 0))
+
     def test_corrupt_snapshot_is_a_note(self):
         os.makedirs(self.model.state_dir, exist_ok=True)
         with open(os.path.join(self.model.state_dir, "snapshot-files.json.gz"), "wb") as fh:

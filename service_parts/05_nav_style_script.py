@@ -926,8 +926,9 @@ def nav_foot_rows(foot):
     if isinstance(dl, dict) and isinstance(dl.get("free"), (int, float)):
         days = dl.get("days")
         soon = days is not None and days < DISK_SOON_DAYS
-        rows.append({"h": "/trends", "d": "warn" if soon else "",
-                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {weeks_text(days)} left" if soon else "")})
+        rows.append({"h": "/trends", "d": "warn" if soon or dl.get("low") else "",
+                     "t": f"Disk: {size_text(dl['free'])} free" + (f", {disk_time(days)} left" + (" (early estimate)" if (dl.get("nights") or FORECAST_NIGHTS) < FORECAST_NIGHTS
+                                                                  else "") if soon else "")})
     return rows
 
 
@@ -1248,7 +1249,7 @@ def clear_url(path, keep=None):
 FILTER_WORDS = {"name_lacks_group": "Name lacks the release group", "no_release_name": "No stored release name",
                 "scores_as_x264": "Name lacks x265/HEVC", "no_tier_match": "x265 file matches no rank",
                 "needs_you": "Needs you", "unpacking": "Waiting to unpack", "will_resolve": "Will sort itself out",
-                "delayed": "Waiting on a delay profile"}
+                "delayed": "Waiting on a delay profile", "client_error": "Torrent in error"}
 
 
 def filter_word(v):

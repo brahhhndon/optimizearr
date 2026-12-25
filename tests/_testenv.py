@@ -316,3 +316,17 @@ def with_ctok(req, path, headers, form, typed=()):
     first = {k: v for k, v in form.items() if k not in ("confirmed", "understood", "ctok") and k not in typed}
     tok = ctok(req("POST", path, dict(headers or {}, Accept="text/html"), first)[1])
     return dict(form, ctok=tok) if tok else dict(form)
+
+
+def new_history(state_dir):
+    """empty state/history for a test that writes it afresh: the files, and the state database's copy of them (the
+    app only ever appends, so the database rightly keeps the rows of a file whose size didn't shrink)"""
+    import shutil
+    import statedb
+    shutil.rmtree(os.path.join(state_dir, "history"), ignore_errors=True)
+    os.makedirs(os.path.join(state_dir, "history"))
+    store = statedb.get(state_dir)
+    if store:
+        with store.tx() as c:
+            for table in ("lines", "files"):
+                c.execute(f"DELETE FROM {table} WHERE file LIKE 'history/%'")

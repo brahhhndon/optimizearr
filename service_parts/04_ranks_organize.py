@@ -110,7 +110,7 @@ def rank_place_refusal(f):
 def rank_place_options(model, lib, key):
     """[(place token, words, score)] the places shipped x265 rank `key` may take in Managed library lib, best first:
     at the top (over every rank, never under the until score), with each other rank (one per score; a rank that is
-    placed itself can't be a target), and this version's own score ("default"). [] when the rank can't be placed
+    placed itself can't be a target), and this version's own score ("default"; not for a rank that stands there). [] when the rank can't be placed
     there: not an x265 rank of its ladder, a score of the owner's own (score_overrides), or another rank placed with it"""
     b = arrtool.Builder(model, lib)
     cfg = b.cfg
@@ -123,7 +123,7 @@ def rank_place_options(model, lib, key):
     default = (b.d.get("scores") or {}).get(key)
     trial = dict(cfg, rank_places=dict({k: v for k, v in places.items() if k != key}, **{key: arrtool.RANK_PLACE_TOP}))
     top = arrtool.Builder(model, lib, cfg=trial).scores().get(key)
-    out = [(arrtool.RANK_PLACE_TOP, "top, never replaced", top)]
+    out = [(arrtool.RANK_PLACE_TOP, "top, kept once its quality is right", top)]
     seen = {default, top}
     for t in lad:
         # 1.1.2: a rank in another's slot (slot:) keeps a score of its own, so it can be a "with" target
@@ -134,9 +134,13 @@ def rank_place_options(model, lib, key):
         # 1.1.2 (R05-07): the rank's whole level name, as a legacy label's list says it ("with x265 Tier 7 (all
         # three rows)"), so a cut name never stands for several ranks
         out.append((f"with:{t}", "with " + rank_level_name(b.d, t), s[t]))
-    if isinstance(default, int) and default != top:
+    if isinstance(default, int) and default != top and (default != s.get(key) or key in places):
         # 1.1.2 (R21-04): one entry a score: its default place only where it isn't the top already
+        # 1.1.8 (X4-4): nor where the rank stands there: it would change nothing
         out.append(("default", "its default place", default))
+    # 1.1.8 (X4-3): another rank has that score now (its swap partner, one at the top too): the choice says the tie
+    out = [(t, w + next((f", same level as {tier_word(x)}" for x in lad if x != key and s.get(x) == v), "")
+            if t in ("default", arrtool.RANK_PLACE_TOP) and v != s.get(key) else w, v) for t, w, v in out]
     out = [o for o in out if isinstance(o[2], int) and not isinstance(o[2], bool)]
     out.sort(key=lambda o: -o[2])
     # round 2 (S03-06): "top" is over every other rank, which can be under where this rank sits now (a rank level
@@ -147,7 +151,8 @@ def rank_place_options(model, lib, key):
         if top == cur and rest:
             out = rest
         elif top < cur:
-            out = [(t, "top, lower than now", v) if t == arrtool.RANK_PLACE_TOP else (t, w, v) for t, w, v in out]
+            out = [(t, w.replace("top, kept once its quality is right", "top, lower than now"), v) if t == arrtool.RANK_PLACE_TOP else
+                   (t, w, v) for t, w, v in out]
     # 1.1.2 (the owner's decision 2 of 2026-12-21): just above or just below each other level, no tie (ladder_reorder)
     return out + ladder_order_options(model, lib, key)
 
@@ -425,8 +430,9 @@ def legacy_labels_html(v, flash=None):
          Html("Here is where each label sits on <b>" + _e(lib) + "</b>'s ladder. Move one on the <a href='"
               + _e(page_url(LADDER_PATH, lib=lib)) + "'>Ladder</a> tab (Move it). Prefer legacy files over low ranks, "
               "below, places them at once.")],
-        more=[f"A release replaces a file only when it scores at least {fmt_n(v['gap'])} more. A file at "
-              f"{fmt_n(v['cutoff'])} (the cutoff) is never replaced.",
+        more=[f"A release replaces a file of the same quality only when it scores at least {fmt_n(v['gap'])} more. A "
+              f"file at {fmt_n(v['cutoff'])} (the cutoff) is never replaced once it also has the quality its profile "
+              "asks for.",
               "Just above a rank: that rank's releases don't replace the file, the next rank up's do. Just below: "
               "that rank's releases replace it, the rank under it doesn't. The default: this version's own score."]
         + ([f"A LEGACY264 file over the Large x264 size scores as Large x264 ({fmt_n(v['large'])}), whatever "
@@ -707,6 +713,14 @@ def profile_apply_thresholds(th, variants, name):
     return out
 
 
+def ladder_plan_scores(p, sp):
+    """1.1.8: does the plan score this live profile (a row of the Apps check) in a Managed library whose score_profiles is
+    sp: named there, a copy of a named one, or already carrying a format score, and never a 4K profile the config
+    doesn't name. The plan's own rule (planning, profile_tool_sets), so a second profile's files are counted too"""
+    return (arrtool.scored_by_name(p.get("name"), sp) or _int(p.get("scored")) > 0) and \
+        not arrtool.left_out_4k({"mode": "tiered", "score_profiles": sp}, p)
+
+
 def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
     """the cutoff lines across one library's ladder: [{arr, apply, profiles, read, differs}], best first. arr: the
     score the arr stops upgrading at (cutoffFormatScore, from the last Apps check; the config's own when it hasn't
@@ -722,7 +736,7 @@ def organizer_cutoffs(fleet, lib, cfg, R, d, before_apply=False):
 
     def apply_of(name):
         return profile_apply_thresholds(R.get("thresholds"), d.get("variants"), name).get("cutoffFormatScore", th)
-    matched = [p for p in live if arrtool.base_of(p["name"]) in sp]
+    matched = [p for p in live if ladder_plan_scores(p, sp)]
     # a Keep copy never upgrades (Apply keeps its Upgrades Allowed off), nor does a profile with it off that Apply
     # won't turn on (the owner's own upgrade_allowed): no cutoff line, and its files are no upgrade candidates. A
     # scored profile with it off today that the next Apply turns on keeps its line (final review 1.0.9 L3)
@@ -986,15 +1000,17 @@ def prefs_until_html(v):
     stop at 5,600 today; 3,700 after the next Apply'), from the cutoff lines Organize draws (v["cutoffs"]); the plan's
     one number when there are none. The numbers are staged on the Ladder only (ranks-15, 1.1.2)"""
     cuts = [c for c in v.get("cutoffs") or () if isinstance(c, dict) and isinstance(c.get("arr"), int)]
-    gap = f"A release replaces a file only when it scores at least {_e(fmt_n(v.get('gap')))} more."
+    # 1.1.8: quality first: Radarr and Sonarr take a better quality whatever it scores until the profile's own is reached
+    gap = (f"A release of the same quality needs at least {_e(fmt_n(v.get('gap')))} points more. A better quality (1080p over 720p) "
+           "still replaces a file under the quality its profile asks for.")
     # 1.1.2 (owner decision 3): where they are changed, a line of its own (one fact a line)
     # ranks-15 (1.1.2): the Ladder, where the same form sits next to the cutoff line
     where = ("<p class=mut>The upgrade-until score, the minimum and the step are staged on the "
              f"<a href='{_e(threshold_ladder_href(v.get('library') or None))}'>Ladder</a>, next to where "
              "upgrades stop, then applied on Changes.</p>")
     if not cuts:
-        return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is never "
-                f"replaced. {gap}</p>{where}")
+        return (f"<p>Upgrades stop at <b>{_e(fmt_n(v.get('until')))}</b> points: a file at or above it is not "
+                f"replaced by score. {gap}</p>{where}")
     lis = []
     for c in cuts:
         if c.get("read") and c.get("differs"):
@@ -1005,7 +1021,7 @@ def prefs_until_html(v):
         else:
             w = f"Upgrades stop at <b>{_e(fmt_n(c['arr']))}</b>"
         lis.append(f"<li>{w} · {_org_who_html(c)}</li>")
-    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is never replaced. {gap}</p>"
+    return (f"<ul class=prefu>{''.join(lis)}</ul><p class=mut>A file at or above its line is not replaced by score. {gap}</p>"
             + where)
 
 
@@ -1537,11 +1553,20 @@ def link_places(before, edits, lib, keys):
 
 def linked_edits(edits, i):
     """the indexes of the staged changes that go with number i (itself, and the rest of the same Ladder move, in every
-    library it was staged in)"""
-    e = edits[i]
-    p = e.get("press") if isinstance(e, dict) and e.get("kind") == "place" else None
-    return [j for j, x in enumerate(edits) if j == i or
-            (p and isinstance(x, dict) and x.get("kind") == "place" and x.get("press") == p)]
+    library it was staged in). 1.1.8 (X4-1): and a score of the owner's own with the place it stands in for, so Unstage
+    never takes back half of the swap that place is in"""
+    def marks(e):
+        if not isinstance(e, dict) or e.get("kind") not in ("place", "score") or \
+                e["kind"] == "score" and e.get("value") is None:
+            return set()
+        return {("rank", e.get("instance"), e.get("key"))} | ({("press", e["press"])} if e.get("press") else set())
+    got, mine = {i}, marks(edits[i])
+    while True:
+        more = {j for j, x in enumerate(edits) if j not in got and marks(x) & mine}
+        if not more:
+            return sorted(got)
+        got |= more
+        mine = mine.union(*(marks(edits[j]) for j in more))
 
 
 def staged_rows(edits):
@@ -1558,6 +1583,9 @@ def staged_rows(edits):
 
 def describe_row(es):
     """one row of staged_rows in words"""
+    own = {(e.get("instance"), e.get("key")) for e in es if e.get("kind") == "score"}
+    # 1.1.8 (X4-1): a place that a score of the owner's own stands in for isn't in force: the score is said
+    es = [e for e in es if e.get("kind") != "place" or (e.get("instance"), e.get("key")) not in own]
     if len(es) == 1:
         return describe_edit(es[0])
     libs = list(dict.fromkeys(e.get("instance") for e in es))
@@ -1576,7 +1604,7 @@ def describe_row(es):
     if len(by) == 2 and all(by.get(str(v)[5:]) == "slot:" + k for k, v in by.items()):
         a, b = by
         return f"{lib}: {tier_word(a)} and {tier_word(b)} swap places, in {lib} only"
-    each = [tier_word(k) + (" back to its default place" if v is None else
+    each = [tier_word(k) + (" back to its default place" if v is None else f" at your own score, {fmt_n(v)}" if (lib, k) in own else
                             " " + arrtool.rank_place_words(tiers_data(), v)) for k, v in by.items()]
     return (f"{lib}: {', '.join(each[:-1])} and {each[-1]}, in {lib} only (moved together: Unstage takes back all "
             f"{len(each)})")

@@ -196,10 +196,11 @@ class Act(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): return False
             def read(self, n=-1): return self.body
-        for body in (b'{"status": false, "error": "API Key Incorrect"}', b"<html>login</html>"):
+        for body, words in ((b'{"status": false, "error": "API Key Incorrect"}', "SABnzbd refused the resume"),
+                            (b"<html>login</html>", "SABnzbd: .*a login page or a reverse proxy")):
             with mock.patch.dict(os.environ, {"SAB_KEY": "sab-secret-123456"}), \
                     mock.patch.object(T._SIDE_OPENER, "open", lambda req, timeout=None: R(body)), \
-                    self.assertRaisesRegex(T.Abort, "SABnzbd refused the resume"):
+                    self.assertRaisesRegex(T.Abort, "(?i)" + words):
                 self.run_act(do="sab-resume", instance=None, item=None)
         phases = [r["phase"] for r in self.journal() if "SABnzbd" in r.get("what", "")]
         self.assertEqual(phases, ["attempt", "error", "attempt", "error"])

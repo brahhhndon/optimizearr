@@ -575,6 +575,50 @@ class AddedAt(Base):
         self.assertIn("media-addedat", S.CONFIG_HELD_WRITERS)
         self.assertEqual(S.JOB_ARGS["media-addedat"], ["media-addedat", "--days", "2", "--apply"])
 
+    def older_file(self, old_for, snapshot=True):
+        """Alpha, on the server for 700 days, upgraded a day ago by a file whose own time is old_for seconds older than
+        that: a new item with the file's time as its date (seen on Jellyfin 12.4 and Emby 4.10)"""
+        if snapshot:
+            self.ms.items[self.a]["DateCreated"] = iso(NOW - 700 * DAY)
+            self.assertEqual(self.run_cmd("media-snapshot")[0], 0)
+        del self.ms.items[self.a]
+        self.a = self.ms.movie(31, "Alpha", 100, NOW - DAY - old_for)
+
+    def test_an_upgrade_whose_file_is_older_gets_its_date_back(self):
+        for old_for in (9 * DAY, 2.4 * 3600):
+            with self.subTest(old_for):
+                self.older_file(old_for)
+                rc, out = self.run_cmd("media-addedat")
+                self.assertIn("1 to put back (dry run)", out)
+                self.assertEqual(self.ms.writes, [])
+                rc, out = self.run_cmd("media-addedat", apply=True)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.ms.created(self.a), NOW - 700 * DAY)
+                rc, out = self.run_cmd("media-addedat", undo=self.journals(f"{self.KIND}-addedat-2*.jsonl")[-1], apply=True)
+                self.assertEqual(self.ms.created(self.a), NOW - DAY - old_for, out)
+                n = len(self.ms.writes)
+                rc, out = self.run_cmd("media-addedat", apply=True)      # undone: left alone, and named as this command's
+                self.assertEqual(len(self.ms.writes), n)
+                self.assertIn("put back by media-addedat --undo", out)
+                self.tearDown()
+                self.setUp()
+
+    def test_an_older_date_without_a_snapshot_is_left(self):
+        """no snapshot: the server may have kept its own date, so the arr's history doesn't replace it"""
+        self.older_file(9 * DAY, snapshot=False)
+        rc, out = self.run_cmd("media-addedat", apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ms.writes, [])
+        self.assertIn("no snapshot from before it says it changed", out)
+        self.assertNotIn("Plex", out)
+
+    def test_a_date_the_server_kept_is_left(self):
+        self.ms.items[self.a]["DateCreated"] = iso(NOW - 700 * DAY)
+        self.run_cmd("media-snapshot")
+        rc, out = self.run_cmd("media-addedat", apply=True)
+        self.assertEqual(self.ms.writes, [])
+        self.assertIn("already at or before the original date", out)
+
     def test_single_item_safe_command_preview_then_apply(self):
         self.run_cmd("media-addedat")                  # the dry run's report holds the row
         model = self.model()
@@ -729,6 +773,44 @@ class LeavingSoonMS(LS.Base):
         self.assertEqual(self.ms.members(), {hexid(13)})
         self.assertEqual(len(self.ms.boxsets()), 1)
         self.assertFalse([w for w in self.ms.writes if w[1].startswith("/Items")])
+
+    def unclear_create(self):
+        """the server makes a collection and a proxy answers 504"""
+        real = self.ms.handle
+
+        def handle(method, path, *a):
+            got = real(method, path, *a)
+            return (504, {}) if method == "POST" and path.endswith("/Collections") else got
+        self.ms.handle = handle
+        return lambda: setattr(self.ms, "handle", real)
+
+    def one_collection(self, only, members):
+        """1.1.8: a create with no clear answer is not sent again for the run's next library, nor by the next run"""
+        back = self.unclear_create()
+        rc, out = self.run_ls(apply=True, only=only)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual([w[1] for w in self.ms.writes], ["/Collections"], out)
+        self.assertEqual(out.count("making the collection had no clear answer"), len(only), out)
+        back()
+        for _ in range(2):
+            rc, out = self.run_ls(apply=True, only=only)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(len(self.ms.boxsets()), 1)
+            self.assertEqual(self.ms.members(), {hexid(n) for n in members}, out)
+
+    def test_an_unclear_create_with_two_libraries(self):
+        self.one_collection(["radarr", "sonarr"], (11, 12, 51))
+
+    def test_an_unclear_create_with_three_libraries(self):
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr-disney"] = dict(libs["radarr"])
+        self.write_cfg()
+        disney = T.MemArr("radarr", profiles=self.radarr.profiles, items=[LS.movie(1, "Kilo", 111, 900)],
+                          files=[{"id": 1, "movieId": 1, "size": 5e9, "path": "/m/k.mkv"}])
+        self.ms.play(self.ms.movie(21, "m21", 111, NOW - 900 * DAY), NOW - 800 * DAY, uid=UID2)
+        real = self.clients
+        self.clients = lambda: dict(real(), **{"radarr-disney": (disney, "radarr", "5.0.0")})
+        self.one_collection(["radarr", "radarr-disney", "sonarr"], (11, 12, 21, 51))
 
     def test_a_half_watched_title_is_not_never_played(self):
         self.ms.half(hexid(12), NOW - 2 * DAY, uid=UID2)                 # Bravo, excluded: played 2 days ago

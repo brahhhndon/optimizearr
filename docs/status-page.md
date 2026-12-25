@@ -659,8 +659,8 @@ removes downloads, a removed torrent leaves the client with its files while **Re
 on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…** keeps the files). Cross-seeds, private
 trackers' torrents and Usenet data are never deleted. The **Strikes** tab (`/queue/strikes`) lists each download
 with strikes so far, newest first: the reason, each strike's time, and when queue cleaning would remove it; the
-Queue shows the latest few under **Recent strikes**. A stalled or slow download that moves a little between checks
-starts its strikes again; when that keeps happening the row says so, and **Progress to reset strikes (%)**
+Queue shows the latest few under **Recent strikes**. A stalled download that moves a little between checks
+starts its strikes again (a slow one only once it is fast enough); when that keeps happening the row says so, and **Progress to reset strikes (%)**
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
@@ -725,9 +725,12 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 Every change staged from any page waits here: a rank move, a score override, a decision, a Keep this copy or
 Efficient entry, a profile setting, a library made Managed, an import from another tool. Each staged row has **Unstage**
 (a move on the Ladder that shifts several ranks is one row, and Unstage takes all of it back; a later move of one of
-those ranks joins that row). After an Unstage, what is still staged is planned again by itself (only reads), and Apply
+those ranks, or a score of your own for one, joins that row). A change to what the config has already is not staged.
+**Use all N recommendations** stages all of them, or none when one is refused.
+After an Unstage, what is still staged is planned again by itself (only reads), and Apply
 waits for that plan. **Discard staged changes…** (a danger confirm that lists everything it throws away) drops them
-all. While Apply runs, what it is applying can't be unstaged or discarded. While changes are staged,
+all. While Apply runs, what it is applying can't be unstaged or discarded; when it is done that leaves the list, and a
+change staged meanwhile stays. While changes are staged,
 Settings' Save buttons are off, with links to review or discard them.
 
 1. Press **Run plan** (it only reads). The page then leads with **one answer**, a single sentence for where things
@@ -1155,10 +1158,13 @@ back to the page it was opened from and its library (with a **disk use →** lin
   chips; its tabs are **Ladder**, **Groups** and **Your ranks and formats**, then **What if**, **Explain a release**
   and **Other guides**. Every press only stages: nothing reaches Radarr or Sonarr until you plan and Apply on Changes.
   - **One row a level**: place, rank, files and score. Ranks that share a score are one row (*2 ranks, one level*), and
-    none of them replaces another. **Count files** fills in the file counts from the last library audit.
-  - **Zones:** **Kept** (nothing replaces the file), **Replaced when better shows up** (a release must score at least the
-    minimum upgrade step more), **Only when nothing else is on offer** and **Never grabbed**. **Your files only** marks
-    a label for files you already have: no release gets it.
+    none of them replaces another. **Count files** fills in the file counts from the last library audit. A library with
+    more than 50,000 files says how many were counted ("The first 50,000 of 103,011 files").
+  - **Zones:** **Kept** (nothing replaces the file once it also has the quality its profile asks for), **Replaced
+    when better shows up** (a release must score at least the minimum upgrade step more), **Only when nothing else is on
+    offer** and **Never grabbed**. **Your files only** marks a label for files you already have: no release gets it.
+    A zone's file count goes by each file's own profile (an Efficient copy stops at its own line, a Keep copy keeps
+    every file) and its whole score. The **Files** column counts by rank, so its rows can add up to another number.
   - **Upgrades stop at** is the line across the table. **Move line** picks the rank to stop at, for every profile the
     library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
     the line, with today's kept as a thin mark.
@@ -1175,7 +1181,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   - **Staged** is the bar at the bottom of the window, with every library's staged changes, **Unstage** for each and
     **Run plan** (**Review and Apply** once the plan is done). A move in every library is one entry, and its Unstage
     takes all of it back. A **Careful:** line over the
-    table warns when a staged change puts a rank under the line.
+    table warns when a staged change puts a rank under the line, or leaves two ranks on the same score that you didn't
+    put on the same level. The message after a stage or an Unstage says it too. A score you type for a moved rank goes
+    over its place: until you apply it, clear the box and the rank is back at that place.
   - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
     new ones, and has **Show each rank's score per profile**.
 - **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a

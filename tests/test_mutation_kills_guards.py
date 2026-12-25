@@ -299,7 +299,7 @@ class SideServiceWrites(unittest.TestCase):
             raise urllib.error.HTTPError(req.full_url, 404, "gone", {}, io.BytesIO(b""))
         os.environ["KILLS_SIDE_KEY"] = "seerr-plain-key-q7"
         with mock.patch.object(T._SIDE_OPENER, "open", gone):
-            self.assertEqual(T.seerr_write(self.conf, self.j, "DELETE", "/api/v1/request/5"), "gone")
+            self.assertEqual(T.seerr_write(self.conf, self.j, "DELETE", "/api/v1/request/5"), "404")
         self.assertNotIn("seerr-plain-key-q7", T.redact("a log line with seerr-plain-key-q7 in it"))
 
 

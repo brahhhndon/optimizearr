@@ -397,6 +397,9 @@ class CrossSeed(unittest.TestCase):
             def __exit__(self, *a):
                 return False
 
+            def read(self, n=-1):
+                return b""
+
         def opener(req, timeout=None):
             seen.append((req.get_method(), req.full_url, json.loads(req.data), req.get_header("X-api-key")))
             return R()
@@ -409,6 +412,13 @@ class CrossSeed(unittest.TestCase):
     def test_only_torrent_imports_the_sweep_caused(self):
         c = T.cross_seed_candidates(self.model(), self.clients, self.state, self.now - 86400, self.now)
         self.assertEqual([(x["hash"], x["key"]) for x in c], [(H1, "radarr:5:")])
+
+    def test_a_held_seasons_missing_episode_the_sweep_searched(self):
+        recs = [dict({k: v for k, v in r.items() if k != "movieId"}, seriesId=9, episode={"seasonNumber": 2})
+                for r in self.recs[:2]]
+        cl = {"sonarr": (FakeArr(recs), "sonarr", "4")}
+        got = T.cross_seed_candidates(self.model(), cl, {"sonarr:9:2:missing": self.now - 5 * 3600}, self.now - 86400, self.now)
+        self.assertEqual([(x["hash"], x["key"]) for x in got], [(H1, "sonarr:9:2")])
 
     def test_sends_once_journaled_and_remembers(self):
         m, cs = self.model(), FakeCrossSeed()

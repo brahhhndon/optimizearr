@@ -134,6 +134,45 @@ function followHash() {
 }
 
 /**
+ * The staged list's Unstage buttons, top to bottom.
+ * @returns {HTMLElement[]}
+ */
+function unstageButtons() {
+  return Array.from(document.querySelectorAll(".lstagedp li form button")).filter((b) => b instanceof HTMLElement);
+}
+
+/**
+ * After an Unstage and its load: the list open again and the focus on the Unstage that took the pressed one's place, or
+ * the last one; with nothing left, on the bar's heading.
+ * @param {number} at
+ */
+function focusStaged(at) {
+  const all = unstageButtons();
+  const el = all[Math.min(at, all.length - 1)] ?? document.querySelector(".lstagedp h2");
+  if (!(el instanceof HTMLElement)) {
+    return;
+  }
+  if (all.length) {
+    unfold(el);
+  } else {
+    el.tabIndex = -1;
+  }
+  pageFocus(el, dropFocus);
+  keepFocusAt("", `unstage:${at}`);
+}
+
+/** On a phone the libraries are one strip that scrolls sideways: bring the open one's into view. */
+function showChip() {
+  const on = document.querySelector(".lchips .lchip.on");
+  const box = on?.parentElement;
+  if (on && box && box.scrollWidth > box.clientWidth) {
+    const a = on.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    box.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+  }
+}
+
+/**
  * After a load: focus the control kept by keepFocus in its row (moved to its new place), else that row's grip.
  * @param {HTMLTableElement} table
  */
@@ -144,6 +183,11 @@ function restoreFocus(table) {
     return;
   }
   dropFocus();
+  const staged = typeof got.ctl === "string" ? /^unstage:(\d{1,3})$/.exec(got.ctl) : null;
+  if (staged) {
+    focusStaged(Number(staged[1]));
+    return;
+  }
   const id = got && typeof got.row === "string" && /^lr-[a-z0-9_-]{1,60}$/.test(got.row) ? got.row : "";
   const row = id ? document.getElementById(id) : null;
   if (!row || !table.contains(row)) {
@@ -244,8 +288,10 @@ function ladder(table) {
       // ladder's scores show the list as it is now
       ev.preventDefault();
       const btn = ev.submitter instanceof HTMLButtonElement ? ev.submitter : null;
+      const at = unstageButtons().findIndex((b) => form.contains(b));
       void unstageInPlace(form, btn).then(() => {
         if (!form.isConnected) {
+          keepFocusAt("", `unstage:${Math.max(0, at)}`); // 1.1.8: the list and the focus are back after the load
           location.reload();
         }
       });
@@ -509,6 +555,7 @@ function ladder(table) {
 }
 
 if (typeof document !== "undefined") {
+  showChip();
   const t = document.querySelector("table[data-oa=ladder]");
   if (t instanceof HTMLTableElement) {
     ladder(t);

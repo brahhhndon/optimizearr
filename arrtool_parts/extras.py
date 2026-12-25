@@ -328,8 +328,8 @@ def cross_seed_write_ok(method, path, body):
             and isinstance(body["infoHash"], str) and CROSS_SEED_HASH_RX.match(body["infoHash"]) is not None)
 
 
-class CrossSeedUnsure(RuntimeError):
-    pass
+class CrossSeedUnsure(UnclearAnswer):
+    """no clear answer: cross-seed may have started its search, so the hash is never sent again"""
 
 
 class CrossSeedClient:
@@ -353,9 +353,14 @@ class CrossSeedClient:
                                      headers={"Content-Type": "application/json", "X-Api-Key": self.key})
         try:
             with _SIDE_OPENER.open(req, timeout=self.timeout) as r:
+                write_answer(method, path, r.read(1 << 20), answer_type(r))
                 return r.status
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"cross-seed: HTTP {e.code} on {path}") from None
+            raise (CrossSeedUnsure if write_outcome(e) == "unknown" else RuntimeError)(
+                f"cross-seed: HTTP {e.code} on {path}") from None
+        except BadAnswer as e:
+            raise (CrossSeedUnsure if write_outcome(e) == "unknown" else RuntimeError)(
+                f"cross-seed: {redact(e)}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             raise CrossSeedUnsure("cross-seed: " + redact(str(e)).replace(self.key, "[redacted]")[:200]) from None
 
@@ -392,9 +397,10 @@ def cross_seed_candidates(model, clients, state, since_ts, now_ts=None):
                 key = f"{n}:{r.get('movieId')}:"
             else:
                 key = f"{n}:{r.get('seriesId')}:{(r.get('episode') or {}).get('seasonNumber')}"
-            searched = state.get(key) if isinstance(state.get(key), (int, float)) else None
+            # the season's own search, or that of its missing episodes alone
+            searched = [t for t in (state.get(key), state.get(key + SWEEP_MISSING_KEY)) if isinstance(t, (int, float)) and t]
             g = grabbed.get(h.upper())
-            if not searched or g is None or not (searched <= g <= searched + CROSS_SEED_CAUSE_DAYS * 86400):
+            if g is None or not any(t <= g <= t + CROSS_SEED_CAUSE_DAYS * 86400 for t in searched):
                 continue
             seen.add(h.upper())
             out.append({"hash": h.lower(), "instance": n, "key": key, "at": at,

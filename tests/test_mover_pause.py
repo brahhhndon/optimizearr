@@ -176,6 +176,23 @@ class Run(unittest.TestCase):
         self.assertNotIn(QW.PW, j)
         self.assertIn('"attempt"', j)
 
+    def test_the_client_is_asked_only_when_there_is_something_to_do(self):
+        asked = []
+        real = T.mover_pause_qbit
+        with mock.patch.object(T, "mover_pause_qbit", lambda *a, **k: asked.append(1) or real(*a, **k)):
+            def look(*a, **k):
+                asked.clear()
+                rc, out = self.run_(*a, **k)
+                self.assertEqual(rc, 0, out)
+                return len(asked)
+            self.assertEqual([look(DT(2026, 12, 9, h, 0)) for h in range(4, 24)], [0] * 20)      # all day: not once
+            self.assertEqual(look(DT(2026, 12, 9, 12, 0), apply=False), 1)      # a dry run by hand still looks
+            self.assertEqual(look(DT(2026, 12, 10, 2, 50), mover="running"), 0)
+            self.assertEqual(look(DT(2026, 12, 10, 2, 50)), 1)                  # near the mover's start
+            self.assertEqual(sorted(self.state()["paused"]), [H1, H2])
+            self.assertEqual(look(DT(2026, 12, 10, 9, 0)), 1)                   # it holds some, whatever the hour
+            self.assertEqual(self.state()["paused"], {})
+
     def test_cap_and_cache_and_usenet(self):
         self.c["qbit_writes"]["mover_pause"]["max_per_run"] = 1
         self.run_(DT(2026, 12, 9, 2, 50), on=lambda ps: {p for p in ps if "T aaaa" in p})

@@ -241,10 +241,10 @@ class QueueClassify(RV.Base):
         cfg = dict(self.cfg, stall_min_days=2, strikes=1, min_hours=0)
         rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")]), cfg)
         self.assertFalse(rows[1]["act"])
-        self.assertIn("stall_min_days", rows[1]["waiting"])
+        self.assertIn("needs 2 days without activity (now ", rows[1]["waiting"])
         cfg = dict(self.cfg, ignore_above_gb=5, strikes=1, min_hours=0)
         rows, _, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")]), cfg)
-        self.assertIn("ignore_above_gb", rows[1]["held"])
+        self.assertIn("over your 5 GB limit", rows[1]["held"])
 
     def test_content_blocker(self):
         self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1"),

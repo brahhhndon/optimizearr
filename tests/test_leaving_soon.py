@@ -304,6 +304,98 @@ class Rules(Base):
         self.assertIn("needs the plex block", str(cm.exception))
 
 
+class UnclearAdds(Base):
+    """1.1.8: a write Plex made and a proxy answered with 504"""
+    def unclear(self, *methods):
+        """answer 504 to these methods, after doing them"""
+        real = self.plex.handle
+
+        def handle(method, path, q, token):
+            code, body = real(method, path, q, token)
+            return (504, {}) if method in methods else (code, body)
+        self.plex.handle = handle
+        return lambda: setattr(self.plex, "handle", real)
+
+    def more_libraries(self, names):
+        """more Radarr libraries in the same Plex section, each with one title that matches the rules"""
+        libs, more = self.cfg["leaving_soon"]["libraries"], {}
+        for i, n in enumerate(names):
+            self.cfg["instances"].setdefault(n, dict(self.cfg["instances"]["radarr-disney"], url=f"http://{n}:7878"))
+            libs[n] = dict(libs["radarr"])
+            arr = T.MemArr("radarr", profiles=self.radarr.profiles, items=[movie(1, f"Kilo {i}", 111 + i, 900)],
+                           files=[{"id": 1, "movieId": 1, "size": 5e9, "path": f"/m/k{i}.mkv"}])
+            self.plex.movie(21 + i, f"m{21 + i}", 111 + i, NOW - 800 * DAY)
+            more[n] = (arr, "radarr", "5.0.0")
+        self.write_cfg()
+        real = self.clients
+        self.clients = lambda: dict(real(), **more)
+
+    def one_collection(self, more, members):
+        self.more_libraries(more)
+        back = self.unclear("POST")
+        rc, out = self.run_ls(apply=True, only=["radarr", *more])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual([w[0] for w in self.plex.writes], ["POST"], out)
+        self.assertEqual(out.count("1 title(s) not sent: making the collection had no clear answer"), 1 + len(more), out)
+        back()
+        rc, out = self.run_ls(apply=True, only=["radarr", *more])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.plex.collections), 1)
+        self.assertEqual(self.plex.members("Leaving Soon", "1"), members)
+
+    def test_two_libraries_in_one_section_make_one_collection(self):
+        self.one_collection(["radarr-disney"], {"11", "12", "21"})
+
+    def test_three_libraries_in_one_section_make_one_collection(self):
+        self.one_collection(["radarr-disney", "radarr-extra"], {"11", "12", "21", "22"})
+
+    def test_an_unclear_add_that_no_longer_matches_is_taken_out(self):
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY
+        self.run_ls(apply=True, only=["radarr"])                     # Alpha
+        self.plex.items["12"]["lastViewedAt"] = None
+        time.sleep(1.1)
+        back = self.unclear("PUT")
+        self.run_ls(apply=True, only=["radarr"])                     # Bravo: added, and answered 504
+        back()
+        self.assertEqual(self.plex.members(), {"11", "12"})
+        self.plex.items["12"]["lastViewedAt"] = NOW - DAY            # played before the next run
+        self.plex.collections[next(iter(self.plex.collections))]["members"].append("13")       # and the owner's own
+        rc, out = self.run_ls()
+        self.assertIn("would REMOVE  Bravo", out)
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members(), {"11", "13"}, out)
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:102"]["status"], "removed")
+        self.no_arr_writes()
+
+    def back_again(self):
+        """Bravo was in, was played, left, matches again, and its new add was done but answered 504"""
+        played = self.plex.items["12"]
+        self.run_ls(apply=True, only=["radarr"])
+        for at in (NOW - DAY, None):
+            time.sleep(1.1)
+            played["lastViewedAt"] = at
+            back = self.unclear("PUT") if at is None else None
+            self.run_ls(apply=True, only=["radarr"])
+            self.assertEqual(self.plex.members(), {"11", "12"} if at is None else {"11"})
+        back()
+        return played
+
+    def test_an_unclear_add_of_a_title_that_left_before(self):
+        self.back_again()
+        rc, out = self.run_ls(apply=True, only=["radarr"])           # it still matches: this tool's, never the owner's
+        self.assertEqual(rc, 0, out)
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:102"]
+        self.assertEqual(e["status"], "in", out)
+        self.assertGreater(e["deadline"], e["entered"])
+
+    def test_an_unclear_add_of_a_title_that_left_before_is_taken_out(self):
+        self.back_again()["lastViewedAt"] = NOW - DAY
+        rc, out = self.run_ls(apply=True, only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.plex.members(), {"11"}, out)
+
+
 class Sync(Base):
     def test_apply_creates_the_collection_and_records_entry(self):
         rc, out = self.run_ls(apply=True)

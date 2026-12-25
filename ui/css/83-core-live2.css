@@ -13,6 +13,8 @@ table td.qlib{overflow-wrap:normal!important;word-break:normal}
 minmax(8.6em,.8fr) minmax(0,2.4fr) minmax(9.8em,1.1fr)}
 /** PHONE-6: a state pill breaks between its words, never inside one ("remove / d") */
 table:has(>colgroup.qcols) td .pill{overflow-wrap:normal;word-break:normal}}
+/** a long state ("held: ignored: tracker made.up.example") wraps in its column, never under the row's buttons */
+table:has(>colgroup.qcols) td .pill.pw{white-space:normal}
 /** core-14: a To fix row's text takes the spare width and its buttons column is as wide as its buttons (it was a fixed
     260 to 310 px, leaving a 200 to 350 px gap and wrapping file names); when the buttons wrap, the row's own action
     stays first (on top) and More after it, the same order as on one line */

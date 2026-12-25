@@ -761,7 +761,7 @@ class LeavingSoonCollectionWrite(unittest.TestCase):
             raise T.PlexUnsure("timed out")
         self.mc.write = boom
         self.assertEqual(T.ms_ls_write(self.mc, self.journal, "POST", "/Collections/c1/Items", {"Ids": "5"}),
-                         (False, None))
+                         (None, None))
         self.assertEqual([r["phase"] for r in self.rows()], ["attempt", "unknown"])
 
     def test_a_refusal_is_journaled_error(self):

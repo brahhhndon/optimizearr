@@ -14,6 +14,7 @@ import builtins
 import hashlib
 import inspect
 import os
+import re
 import subprocess
 import symtable
 import sys
@@ -413,6 +414,77 @@ class Image(unittest.TestCase):
                            capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(compiles(), [0, n_parts])                # compiled once: loaded from the .pyc
+
+
+def part_files(which):
+    """service.py's or arrtool.py's files in load order -> [(name, source)]"""
+    main = os.path.join(ROOT, which + ".py")
+    with open(main, encoding="utf-8") as fh:
+        src = fh.read()
+    order = re.findall(r'^_load_part\("([^"]+)"\)', src, re.M) if which == "service" else list(T.PARTS)
+    out = [(which + ".py", src)]
+    for p in order:
+        with open(os.path.join(ROOT, which + "_parts", p + ".py"), encoding="utf-8") as fh:
+            out.append((p, fh.read()))
+    return out
+
+
+def names_from_later_parts(files):
+    """the names some part uses that only a later part defines (it works because the parts are one namespace)"""
+    seen = [global_names(src) for _p, src in files]
+    owner = {}
+    for i, (defined, _u, imported) in enumerate(seen):
+        for n in defined - imported:
+            owner.setdefault(n, i)
+    return {n for i, (defined, used, _i) in enumerate(seen) for n in used if n not in defined and owner.get(n, -1) > i}
+
+
+def gate_names_elsewhere():
+    """the names gates.py uses, and those these use in turn, that another part defines"""
+    uses, owner = {}, {}
+    for p, src in part_files("arrtool"):
+        tab = symtable.symtable(src, p, "exec")
+        for s in tab.get_symbols():
+            if (s.is_assigned() or s.is_namespace()) and not s.is_imported():
+                owner.setdefault(s.get_name(), p)
+
+        def walk(t, own):
+            for s in t.get_symbols():
+                if s.is_global() and s.is_referenced():
+                    uses.setdefault((p, own), set()).add(s.get_name())
+            for c in t.get_children():
+                walk(c, own)
+        for c in tab.get_children():
+            walk(c, c.get_name())
+    todo = [k for k in uses if k[0] == "gates"]
+    reached = set()
+    while todo:
+        for n in uses.get(todo.pop(), ()):
+            if n in owner and n not in reached:
+                reached.add(n)
+                todo.append((owner[n], n))
+    return {n for n in reached if owner[n] not in ("gates", "arrtool.py")}
+
+
+class TheMapDoesNotGrow(unittest.TestCase):
+    """how tied together the parts are (1.1.8). Lower a number when it falls; never raise one to get a change through:
+    put the new name in the part that uses it, or in an earlier one"""
+    LATER = {"service": 1156, "arrtool": 363}
+    GATE = 5
+
+    def test_names_used_from_a_later_part(self):
+        for which, most in self.LATER.items():
+            n = len(names_from_later_parts(part_files(which)))
+            self.assertLessEqual(n, most, f"{which}: a part uses {n - most} more name(s) that a later part defines")
+
+    def test_what_the_write_gate_reaches_outside_its_file(self):
+        out = gate_names_elsewhere()
+        self.assertLessEqual(len(out), self.GATE, f"the write gate's names belong in gates.py: {sorted(out)}")
+
+    def test_the_count_sees_a_new_one(self):
+        files = [("a", "def f():\n    return later() + own()\ndef own():\n    return 1\n"), ("b", "def later():\n    return 1\n")]
+        self.assertEqual(names_from_later_parts(files), {"later"})
+        self.assertEqual(names_from_later_parts(files[::-1]), set())
 
 
 if __name__ == "__main__":

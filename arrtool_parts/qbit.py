@@ -53,6 +53,10 @@ class QbitError(RuntimeError):
     pass
 
 
+class QbitUnsure(QbitError, UnclearAnswer):
+    """a write with no clear answer: the client may have done it (write_outcome: "unknown")"""
+
+
 class QbitClient:
     """qBittorrent WebUI API v2, reads only. Auth: a qB >= 5.2 API key (Bearer), or one cookie login with
     user/password. A failed login is never retried: qBittorrent bans the address after repeated failures."""
@@ -210,10 +214,14 @@ def arr_qb_clients(clients, kinds=("qbit",), servers=None):
                 continue
             f = {x.get("name"): x.get("value") for x in dc.get("fields") or []
                  if x.get("name") in ("host", "port", "useSsl", "urlBase", "movieCategory", "tvCategory",
-                                      "musicCategory")}
+                                      "musicCategory", "movieImportedCategory", "tvImportedCategory",
+                                      "musicImportedCategory")}
             row = {"name": dc.get("name"), "host": f.get("host"), "port": f.get("port"), "ssl": bool(f.get("useSsl")),
                    "urlBase": (f.get("urlBase") or "").strip("/"),
                    "category": f.get("movieCategory") or f.get("tvCategory") or f.get("musicCategory")}
+            imported = f.get("movieImportedCategory") or f.get("tvImportedCategory") or f.get("musicImportedCategory")
+            if imported:
+                row["imported"] = imported              # the label an arr swaps its category for after the import
             found[kind] += 1
             if many:
                 row["instance"] = n
@@ -313,6 +321,9 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
                 snap["why"] = why if plain else f"{label}: {why}"
                 return snap
         snap["clients"][cid] = cl
+        if kind == "transmission":             # 1.1.8 (X1-3): which of its labels is the category
+            cl.arr_categories = tuple(str(d[k]) for k in ("category", "imported") for d in dcs.values()
+                                      if d.get("kind") == kind and d.get(k))
         if snap["client"] is None:
             snap["client"] = cl
         try:
@@ -631,17 +642,20 @@ class QbitWriter(QbitClient):
         body = urllib.parse.urlencode(params).encode()
         try:
             with self._open(path, body) as r:
-                r.read(4096)
-        except urllib.error.HTTPError as e:
-            # a gateway's 502/503/504 may come after qBittorrent did it (gateway_answer): no answer, never a refusal
-            lost = e.code in (502, 503, 504)
-            self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown" if lost else "error",
-                               error=f"HTTP {e.code}", qbit=summary)
-            raise QbitError(f"qBittorrent {path}: " + (f"no answer (HTTP {e.code})" if lost else f"HTTP {e.code}"))
+                raw = r.read(1 << 20)
+            write_answer("POST", path, raw)            # "Ok." or nothing; a login page with status 200 raises
+        except (urllib.error.HTTPError, BadAnswer) as e:
+            # a gateway's 502/503/504 may come after qBittorrent did it (write_outcome): no answer, never a refusal
+            why = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:300]
+            phase = write_outcome(e)
+            self.journal.write("qbittorrent", "POST", path, dict(params), phase=phase, error=why, qbit=summary)
+            if phase == "unknown":
+                raise QbitUnsure(f"qBittorrent {path}: no answer ({why})") from None
+            raise QbitError(f"qBittorrent {path}: {why}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             self.journal.write("qbittorrent", "POST", path, dict(params), phase="unknown", error=type(e).__name__,
                                qbit=summary)
-            raise QbitError(f"qBittorrent {path}: no answer ({type(e).__name__})")
+            raise QbitUnsure(f"qBittorrent {path}: no answer ({type(e).__name__})")
         self.sent.append((path, dict(params)))
         self.journal.write("qbittorrent", "POST", path, dict(params), phase="ok", qbit=summary)
 
@@ -1611,7 +1625,9 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
             undo_row(row, any(x["hash"] == row["hash"] for x in go[i + 1:]))
             back.add(row["hash"])
         except (QbitError, PermissionError) as e:   # this one didn't go: the others still do
-            failed[row["hash"]] = f"{row.get('name') or row['hash'][:8]} ({redact(str(e))[:160]})"
+            failed[row["hash"]] = (f"{row.get('name') or row['hash'][:8]} ("
+                                   + ("no clear answer, so it may be undone: " if isinstance(e, UnclearAnswer) else "")
+                                   + f"{redact(str(e))[:160]})")
             back.discard(row["hash"])
     left = [r for r in rows if not r["ok"]]
     msg = f"{label}: undid {b} on {plural_n(len(back), 'torrent')}"
@@ -1789,18 +1805,26 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         try:
             _act_qbit_row(model, do, r, tw, batch, qbatch, to_q, qj)
         except (QbitError, PermissionError) as e:     # a client refused at send time (its own re-check): the rows
-            stopped = (r, redact(str(e))[:160])        # before it went, this one and the rest are not sent
+            # before it went and the rest are not sent; this one neither, unless its answer wasn't clear
+            stopped = (r, redact(str(e))[:160], isinstance(e, UnclearAnswer))
             break
         done.append(r)
         with_files += r.pop("_with_files", 0)
         moved += r.pop("_moved", 0)
         qfail += r.pop("_qfail", [])
     if stopped is not None:
-        r, err = stopped
+        r, err, unsure = stopped
+        kept = to_q and r.get("delete_files")
         msg = (f"{label}: {QBIT_WORDS[do].lower()}: stopped at {r.get('name') or r['hash'][:8]} ({err}): "
                f"{plural_n(len(done), 'torrent')} done before it" +
                (f" ({', '.join(str(x.get('name') or x['hash'][:8]) for x in done[:3])})" if done else "") +
-               f", {plural_n(len(go) - len(done), 'torrent')} not sent")
+               (f". {r.get('name') or r['hash'][:8]} may or may not have been "
+                f"{'removed' if do.startswith('qbit-remove') else 'changed'}: look in "
+                f"{snap_label(snap, r.get('client') or 'qbit')}"
+                + (". Its files were not moved to the quarantine" if kept else
+                   ". If it was removed, its files are deleted too" if do.endswith("-files") and r.get("delete_files")
+                   else "") + "; " if unsure else ", ") +
+               f"{plural_n(len(go) - len(done) - unsure, 'torrent')} not sent")
         if to_q and done:
             msg += f". Quarantine Undo id (moves the files back): {qbatch}"
             if qfail:
@@ -1962,72 +1986,7 @@ MOVER_PAUSE_RUN_MIN = 15             # the job's own schedule: how long a stoppe
 HELD_RUNNING = ("uploading", "stalledUP", "forcedUP", "downloading", "stalledDL", "forcedDL", "metaDL", "forcedMetaDL",
                 "queuedDL")
 MOVER_PAUSE_CHUNK = 50               # hashes in one stop or start request
-_CRON_RANGES = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 MOVER_SCHEDULE_RX = re.compile(r'^shareMoverSchedule="([^"\n]{1,100})"[ \t]*$', re.M)
-
-
-def _cron_field(text, lo, hi):
-    out = set()
-    for part in text.split(","):
-        m = re.fullmatch(r"(\*|\d{1,2}(?:-\d{1,2})?)(?:/(\d{1,2}))?", part)
-        if not m:
-            return None
-        step = int(m.group(2)) if m.group(2) else 1
-        if step < 1:
-            return None
-        if m.group(1) == "*":
-            a, b = lo, hi
-        elif "-" in m.group(1):
-            a, b = (int(x) for x in m.group(1).split("-"))
-        else:
-            a = int(m.group(1))
-            b = hi if m.group(2) else a
-        if not lo <= a <= b <= hi:
-            return None
-        out.update(range(a, b + 1, step))
-    return out
-
-
-def cron_fields(expr):
-    """a five-field cron schedule (numbers, *, a-b, lists and /steps; no names or @words) -> [minutes, hours, days,
-    months, weekdays, days-is-*, weekdays-is-*], or None when it isn't one"""
-    if not isinstance(expr, str) or len(expr) > 100:
-        return None
-    parts = expr.split()
-    if len(parts) != 5:
-        return None
-    sets = [_cron_field(p, lo, hi) for p, (lo, hi) in zip(parts, _CRON_RANGES)]
-    if any(not x for x in sets):
-        return None
-    sets[4] = {d % 7 for d in sets[4]}
-    return sets + [parts[2] == "*", parts[4] == "*"]
-
-
-def _cron_match(f, t):
-    if t.minute not in f[0] or t.hour not in f[1] or t.month not in f[3]:
-        return False
-    dom, dow = t.day in f[2], (t.isoweekday() % 7) in f[4]
-    return (dom and dow) if (f[5] or f[6]) else (dom or dow)      # cron: both day fields set means either
-
-
-def cron_next(f, after, days=8):
-    """the first minute after `after` (local time) the schedule fires, or None within `days`"""
-    t = after.replace(second=0, microsecond=0) + datetime.timedelta(minutes=1)
-    for _ in range(days * 1440):
-        if _cron_match(f, t):
-            return t
-        t += datetime.timedelta(minutes=1)
-    return None
-
-
-def cron_prev(f, at, days=8):
-    """the last minute at or before `at` the schedule fired, or None within `days`"""
-    t = at.replace(second=0, microsecond=0)
-    for _ in range(days * 1440):
-        if _cron_match(f, t):
-            return t
-        t -= datetime.timedelta(minutes=1)
-    return None
 
 
 def mover_pause_conf(model_or_c):
@@ -2515,7 +2474,7 @@ def _mover_send(w, path, hashes, label, rows, batch, client=None, unsure=None):
             sent += [h for h in part if h.lower() in e.hashes]
             failed += [h for h in part if h.lower() not in e.hashes]
         except QbitError as e:
-            if "no answer" in str(e):
+            if write_outcome(e) == "unknown":
                 (sent if unsure is None else unsure).extend(part)       # it may have gone through: kept, looked at again
             else:
                 failed += part
@@ -2621,7 +2580,8 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     remove_completed=None, readers=None):
     """one run: start what it holds once the mover is done, then (inside lead_minutes before the mover's next
     scheduled start, the mover idle) stop the seeding torrents on the cache. Without apply it only prints what it
-    would do. qb, when, sched ((fields, text, why)), mover ((state, why)), on_cache (paths -> set),
+    would do. The torrent clients are asked only when it holds a torrent, near the mover's start, or for a dry run.
+    qb, when, sched ((fields, text, why)), mover ((state, why)), on_cache (paths -> set),
     remove_completed (model -> arrs_remove_completed's answer): stand-ins for the tests. -> 0, or 1 when torrents it stopped could not be started again (a high alert on the page)"""
     conf, qw = mover_pause_conf(model), qbit_writes_conf(model)
     when = when or now()
@@ -2644,7 +2604,11 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             mover_pause_save(model, st)
         print("\n".join(lines))
         return 0
-    cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
+    if held or not apply or in_lead and mstate == "idle" and st.get("window") != nxt.isoformat(timespec="minutes"):
+        cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
+    else:
+        # nothing to start, and not the time to stop anything: the torrent client isn't asked
+        cls, rows, paths, unread = {}, {}, {}, {}
     stuck = held_unread(held, unread)
     jpath = state_path(model, "journals", f"actions-{now():%Y%m%d}.jsonl")
     batch = f"mp{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"

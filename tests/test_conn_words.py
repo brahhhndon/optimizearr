@@ -228,6 +228,29 @@ class ActRefusal(unittest.TestCase):
         self.assertIn("the rest was not sent", send([delete]))              # a read in between failed
         self.assertIn("may or may not have done it", send([("POST", "/command", "unknown")]))
 
+    def said(self, err, sent=()):
+        def send(model, args):
+            T._ActJournal.sent_ok.extend(sent)
+            raise err
+        with mock.patch.object(T, "cmd_act_send", side_effect=send):
+            with self.assertRaises(T.Abort) as cm:
+                T.cmd_act(None, SimpleNamespace(instance="radarr", do="search"))
+        return str(cm.exception)
+
+    def test_a_login_page_a_cut_answer_and_a_redirect_are_stop_lines(self):
+        """1.1.8: they ended the run as "an error inside Optimizearr itself\""""
+        page = T.BadAnswer(T.not_json_hint("POST", "/command", b"<html>Sign in</html>"))
+        self.assertRegex(self.said(page), r"got a web page, not JSON\..*Nothing was changed\Z")
+        self.assertRegex(self.said(page, ["DELETE /blocklist/1"]), r"\APart of it went through.*The rest was not sent\Z")
+        cut = T.UnclearAnswer("POST /command: the answer is cut short or can't be read: '{'")
+        self.assertRegex(self.said(cut), r"\Aradarr didn't answer clearly, so it may or may not have done it: look in radarr")
+        self.assertIn("radarr refused it: PUT redirected",
+                      self.said(RuntimeError("PUT /movie/1: HTTP 302 PUT redirected to http://x/login; refused")))
+
+    def test_the_app_that_failed_is_named_not_the_library(self):
+        self.assertTrue(self.said(T.UnclearAnswer("Seerr: no answer on /api/v1/request/1")).startswith("Seerr didn't"))
+        self.assertTrue(self.said(RuntimeError("Seerr: HTTP 500 on /api/v1/request/1")).startswith("Seerr answered"))
+
     def test_other_errors_pass_through(self):
         for err in (ConnectionError("POST /command: reset"), T.Abort("radarr: not a library in the config")):
             with mock.patch.object(T, "cmd_act_send", side_effect=err):

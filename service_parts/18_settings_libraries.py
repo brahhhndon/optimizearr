@@ -5731,6 +5731,19 @@ def cutoff_unused_note(f, matrix):
                 ". No monitored title uses this profile, so it does nothing now")
 
 
+def plain_protocol(r):
+    """a queue row with its protocol as "torrent" or "usenet": some Lidarr versions name it by its class
+    ("TorrentDownloadProtocol"). arrtool treats such a download as not known to be a torrent (it only ever leaves the
+    queue), so the row says that its torrent stays in the client"""
+    m = re.match(r"(torrent|usenet)downloadprotocol\Z", str(r.get("protocol") or ""), re.I)
+    if not m:
+        return r
+    r = dict(r, protocol=m.group(1).lower())
+    if r["protocol"] == "torrent" and r.get("category") and not r.get("keep_in_client"):
+        r["keep_in_client"] = "Lidarr's downloads only leave its queue"
+    return r
+
+
 def clean_report(kind, rep):
     """a report file from this or another arrtool version, or hand-edited: keep only the shapes the pages read"""
     if not isinstance(rep, dict):
@@ -5801,6 +5814,8 @@ def clean_report(kind, rep):
             x["hint"] = str(x.get("hint") or "")[:400]
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
+        for k in ("rows", "delayed", "normal"):
+            rep[k] = [plain_protocol(r) for r in rep[k]]
     else:
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {str(k): v for k, v in inst.items() if isinstance(v, dict)}

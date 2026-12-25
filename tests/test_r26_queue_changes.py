@@ -268,7 +268,7 @@ class Round26Check(unittest.TestCase):
         css = S.CSS
         self.assertIn("table.applytab col.c-pr{width:8%}table.applytab col.c-ot{width:8%}", css)
         self.assertIn("table.applytab col.c-sp{width:18%}", css)
-        self.assertIn("@media (min-width:1100px){table.applytab td:nth-child(6){white-space:nowrap}}", css)
+        self.assertIn("table.applytab td:nth-child(6){white-space:normal}", css)        # 1.1.8 (X2-1): never past the card
 
     def test_qc4_qc5_confirm_heading_and_one_plan_time(self):
         libs = [{"instance": f"radarr-{i}", "changes": 1, "summary": {"updated": 1}} for i in range(5)]

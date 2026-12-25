@@ -118,6 +118,22 @@ class Ledger(F.RV.Base):
         rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
         self.assertIn("space: 7.0 GB saved by 1 replacement(s)", out)
         self.assertIn("sweep: 1 search(es), then 1 upgrade(s)", out)
+        # 1.1.8: never the space saved alone
+        self.assertIn("Free space over the same 30 days: not known (no reading).", out)
+        self.assertIn("The Recycle Bins hold: not known", out)
+        os.makedirs(os.path.join(self.model.state_dir, "history"), exist_ok=True)
+        for d in range(33):
+            at = T.now() - datetime.timedelta(days=d)
+            with open(os.path.join(self.model.state_dir, "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                fh.write(json.dumps({"at": at.isoformat(timespec="seconds"), "instance": "radarr",
+                                     "free_bytes": 9e12 + d * 4e10}) + "\n")
+        with open(T.state_path(self.model, "storage-audit.json"), "w") as fh:
+            json.dump({"at": "2026-12-22T21:50:10", "fs": {"ran": True, "recycle_bins": {
+                "radarr": {"path": "/r", "gb": 546.2}}}}, fh)
+        rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=3)
+        self.assertIn("Free space over the same 30 days: 1.20 TB less.", out)
+        self.assertIn("The Recycle Bins hold: 546.2 GB (Dec 22", out)
+        self.assertIn(T.SPACE_WHY, out)
         with open(os.path.join(self.model.state_dir, "upgrades.json")) as fh:
             rep = json.load(fh)["instances"]["radarr"]
         self.assertEqual(rep["space"]["30"]["saved"], 7e9)
@@ -164,6 +180,133 @@ class Pages(C.ServiceBase):
         self.assertNotIn("sweep.yield_days", html)
         self.assertIn("class=bar", S.render_trends(libs, shared))
 
+    def beside(self, free, bins=None, now=None):
+        """a service with a reading a night (free: GB or (GB, total GB), oldest first, the last one now), an upgrade
+        report of now and a storage report with these Recycle Bins"""
+        svc = self.service(jobs={})
+        now = now or svc.clock()
+        _testenv.new_history(self.state)
+        for i, f in enumerate(free):
+            at = now - datetime.timedelta(days=len(free) - 1 - i)
+            f, tot = f if isinstance(f, tuple) else (f, None)
+            with open(os.path.join(self.state, "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                for n in ("radarr", "sonarr"):                   # one disk, read twice: counted once
+                    r = P5.hist_line(n, at.isoformat(timespec="seconds"), 50, 50, 0, 5, f * 1e9)
+                    fh.write(json.dumps(dict(r, total_bytes=tot and tot * 1e9)) + "\n")
+        sp = lambda up, ot: {"saved": up + ot, "sized": 2, "up": {"saved": up, "sized": 1},      # noqa: E731
+                             "other": {"saved": ot, "sized": 1}}
+        with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
+            json.dump({"days": 30, "at": now.isoformat(timespec="seconds"), "instances": {"radarr": {
+                "app": "radarr", "imports": 2, "counts": {"up": 1, "same": 1},
+                "space": {"7": sp(-22.1e9, -53.8e9), "30": sp(3e12, -76e9)}}}}, fh)
+        if bins is not None:
+            with open(os.path.join(self.state, "storage-audit.json"), "w") as fh:
+                json.dump({"at": now.isoformat(timespec="seconds"), "fs": {"ran": True, "recycle_bins": bins}}, fh)
+        return svc, now
+
+    def test_space_saved_stands_beside_free_space_and_the_bins(self):
+        """G6-7, G7-7, S5-2: the free space over the same days, the Recycle Bins and why, wherever saved is shown"""
+        svc, now = self.beside([9000 - 40 * i for i in range(33)], {
+            "radarr": {"path": "/r/bin", "gb": 500.0}, "sonarr": {"path": "/r/bin/", "gb": 500.0},   # one folder
+            "sonarr-4k": {"path": "/r/bin/tv", "gb": 20.0}, "kids": {"path": "/k", "gb": 46.0},
+            "anime": {"path": "/a", "note": "not in storage.path_map: not measured"}})
+        sb = svc.space_beside()
+        self.assertEqual({k: v["bytes"] for k, v in sb["free"].items()}, {"7": -280e9, "30": -1200e9})
+        self.assertEqual((sb["bins"]["bytes"], sb["bins"]["missing"]), (546e9, ["anime"]))
+        s = svc.summary()
+        self.assertEqual((s["free_change_gb_30d"], s["recycle_bins_gb"]), (-1200.0, 546.0))
+        self.assertIn("optimizearr_recycle_bins_bytes 546000000000", svc.metrics())
+        d = svc.weekly_data()
+        self.assertEqual(d["robots"][1:4], [
+            "more space replacements used in 7 days (upgrades used 22.1 GB more, other replacements used 53.8 GB "
+            "more): 75.9 GB", "free space over the same 7 days: 280.0 GB less",
+            f"in the Recycle Bins: 546.0 GB ({S.day_label(now.isoformat())}, not measured for anime)"])
+        self.assertEqual(len(d["robots"]), len(d["robot_links"]))
+        self.assertIn(S._e(S.SPACE_WHY), S.render_weekly(d))
+        h = S.render_upgrades(svc.report("upgrades"), beside=sb)
+        self.assertIn("7 days, 280.0 GB less · 30 days, 1.20 TB less", h)
+        self.assertIn("The Recycle Bins hold: 546.0 GB", h)
+        self.assertIn(S._e(S.SPACE_WHY), h)
+        self.assertIn("Free space: 1.20 TB less. Recycle Bins: 546.0 GB", S.status_tiles(svc.status()))
+        good = S.needs_you_html({"jobs": {}, "strip": {"saved_gb_30d": 2924.0}, "space_beside": sb})
+        self.assertIn("2.92 TB saved in 30 days (free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
+        hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}},
+                                      (7e9, 30), 2.9e12, svc.space_beside((30,)))
+        self.assertIn("Free space over the same 30 days: 1.20 TB less.", hogs)
+
+    def test_not_known_is_said(self):
+        svc, now = self.beside([9000 - 40 * i for i in range(12)])
+        sb = svc.space_beside()
+        self.assertEqual(sb["free"]["7"]["bytes"], -280e9)
+        first = S.day_label((now - datetime.timedelta(days=11)).isoformat())
+        ws = " ".join(S.space_beside_words(sb))
+        self.assertIn(f"30 days, not known (first reading {first})", ws)
+        self.assertIn("The Recycle Bins hold: not known", ws)
+        self.assertIsNone(svc.summary()["free_change_gb_30d"])
+        self.assertIsNone(svc.summary()["recycle_bins_gb"])
+        self.assertIsNone(S.free_change(self.state, 30, now, {"nobody"})["bytes"])
+
+    def test_a_disk_added_or_removed_is_no_space_won_or_used(self):
+        """1.1.8: counted from after it, and said; the same with the total size unknown, and for a wiped pool"""
+        before = [9000 - 40 * i for i in range(30)]
+        for by, kind in ((12000, "up"), (-5000, "down")):
+            after = [before[-1] + by - 40 * i for i in range(4)]
+            sized = [(f, 40000) for f in before] + [(f, 40000 + by) for f in after]
+            for free, k in ((before + after, kind), (sized, "size")):
+                svc, now = self.beside(free)
+                c = svc.space_beside()["free"]["30"]
+                day = (now - datetime.timedelta(days=3)).date().isoformat()
+                self.assertEqual(c, {"bytes": -120e9, "since": None, "jump": day, "kind": k})
+                self.assertIn(f"120.0 GB less since {S.day_label(day)}, when {S.FREE_JUMP_WORDS[k]}", S.free_change_words(c))
+                self.assertIsNone(svc.summary()["free_change_gb_30d"])           # not 30 days' change
+        # wiped: the same total, much more free. The very last reading: nothing to count yet
+        svc, now = self.beside([(f, 40000) for f in before] + [(30000, 40000)])
+        c = svc.space_beside()["free"]["30"]
+        self.assertEqual((c["bytes"], c["kind"]), (None, "up"))
+        self.assertIn("not known yet", S.free_change_words(c))
+
+    def two_disks(self, a, b, silent=0):
+        """free GB a night for two libraries on disks of their own; b has no reading in the last `silent` nights"""
+        svc, now = self.beside([1])
+        for f in os.listdir(os.path.join(self.state, "history")):
+            os.remove(os.path.join(self.state, "history", f))
+        for n, free in (("radarr", a), ("sonarr", b)):
+            for i, f in enumerate(free[:len(free) - silent] if n == "sonarr" else free):
+                at = now - datetime.timedelta(days=len(free) - 1 - i, minutes=1)
+                with open(os.path.join(self.state, "history", f"{at:%Y-%m}.jsonl"), "a") as fh:
+                    fh.write(json.dumps(P5.hist_line(n, at.isoformat(timespec="seconds"), 50, 50, 0, 5, f * 1e9)) + "\n")
+        return S.free_change(self.state, 30, now), now
+
+    def test_a_disk_without_a_reading_makes_it_not_known(self):
+        """R3-2: named, never left out; a library that shares a disk that was read is no gap"""
+        a = [9000 - 100 * i for i in range(33)]
+        c, now = self.two_disks(a, [20000] * 33, silent=5)
+        self.assertIsNone(c["bytes"])
+        day = S.day_label((now - datetime.timedelta(days=5)).isoformat())
+        self.assertEqual(S.free_change_words(c), f"not known (no reading of sonarr since {day})")
+        self.assertEqual(self.two_disks(a, a, silent=5)[0]["bytes"], -3000e9)
+
+    def test_a_jump_on_one_disk_starts_every_disk_there(self):
+        """R3-3: one period: the other disk's use before that day isn't put in it"""
+        a = [5000 - 20 * i for i in range(28)]
+        a += [a[-1] + 4000 - 20 * i for i in range(5)]
+        c, now = self.two_disks(a, [20000 - 100 * i for i in range(33)])
+        self.assertEqual((c["bytes"], c["jump"]), (-480e9, (now - datetime.timedelta(days=4)).date().isoformat()))
+
+    def test_one_jump_is_said_once(self):
+        """R4-5"""
+        c = {"bytes": -112e9, "since": None, "jump": "2026-12-20", "kind": "size"}
+        ws = S.space_beside_words({"free": {"7": c, "30": dict(c)}, "bins": None})[0]
+        self.assertTrue(ws.startswith("Free space over the same time: 112.0 GB less since Dec 20"), ws)
+        self.assertEqual(ws.count("total size"), 1)
+        ws = S.space_beside_words({"free": {"7": {"bytes": -5e9}, "30": {"bytes": -5e9}}, "bins": None})[0]
+        self.assertIn("7 days, 5.0 GB less · 30 days, 5.0 GB less", ws)
+
+    def test_why_free_space_goes_down_stands_by_itself(self):
+        """R4-4"""
+        self.assertTrue(S.SPACE_WHY.startswith("Free space can go down even though replacements saved space: a replaced file"))
+        self.assertNotIn("and the Recycle Bins: ", S.render_weekly(self.beside([9, 8])[0].weekly_data()))
+
     def test_summary_and_weekly_carry_space_saved(self):
         svc = self.service(jobs={})
         with open(os.path.join(self.state, "upgrades.json"), "w") as fh:
@@ -174,7 +317,7 @@ class Pages(C.ServiceBase):
         self.assertIn("optimizearr_space_saved_30d_bytes 7000000000", svc.metrics())
         d = svc.weekly_data()
         self.assertEqual(d["saved_7d"], 2e9)
-        self.assertTrue(any("space saved by upgrades in 7 days: 2.0 GB" in x for x in d["robots"]))
+        self.assertTrue(any("space saved by replacements in 7 days: 2.0 GB" in x for x in d["robots"]))
 
 
 
@@ -254,6 +397,14 @@ class ScorecardPage(C.ServiceBase):
         self.assertIn("No indexer scorecard yet", S.render_scorecard(None))
         self.assertIn("Spam", [i["what"] for i in svc.fix_items() if i["area"] == "lqcand"])
         self.assertTrue(any("best EZTV 90%, worst Knaben 30%" in x for x in svc.weekly_data()["robots"]))
+        # S5-6: one turned off in Prowlarr is left out of the ranking, as Indexers leaves it out
+        rep["indexers"].append(dict(rep["indexers"][0], indexer="Third", success=50))
+        with open(os.path.join(self.cfg["state_dir"], "scorecard.json"), "w") as fh:
+            json.dump(rep, fh)
+        with open(os.path.join(self.cfg["state_dir"], "fleet.json"), "w") as fh:
+            json.dump({"instances": {}, "prowlarr": {"indexer_health": {"rows": [
+                {"name": "Knaben", "enable": False}, {"name": "EZTV", "enable": True}]}}}, fh)
+        self.assertTrue(any("best EZTV 90%, worst Third 50%" in x for x in svc.weekly_data()["robots"]))
         code, body = self.req("GET", "/indexers") if hasattr(self, "req") else (200, "")
         self.assertEqual(code, 200)
 

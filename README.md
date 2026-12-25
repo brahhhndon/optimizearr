@@ -322,7 +322,8 @@ night on the maintainer's own Unraid server. What keeps that honest:
 
 - **Over 8,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
-  Deluge, rTorrent and qBittorrent.
+  Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
+  Lidarr have only met made-up answers.
 - **Every write is listed** in [docs/write-gates.md](docs/write-gates.md): its exact request, its gate in code, its
   confirm page, its journal entry and its Undo. Each client refuses any request that isn't one of those shapes.
 - **Mutation tests** break each safety check on purpose and make sure a test catches it: 84 mutation-&#8288;kill tests

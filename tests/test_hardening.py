@@ -345,7 +345,7 @@ class OnlyIsHonored(RV.Base):
     def test_queue_clean_only_keeps_other_strikes(self):
         self.model.c["queue_clean"] = {"min_hours": 0}
         T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"),
-                            {"sonarr:D9:stalled": {"first": 1, "count": 2, "seen": 1}})
+                            {"sonarr:D9:stalled": {"first": 1, "count": 2, "seen": time.time() - 3600}})
         rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, only=["radarr"])
         self.assertEqual(rc, 0, out)
         with open(T.state_path(self.model, "queue-strikes.json")) as fh:

@@ -65,6 +65,13 @@ def weeks_text(days):
     return f"about {w} week{'' if w == 1 else 's'}"
 
 
+def disk_time(days):
+    """how long a disk lasts, as every page and the alert say it: in days under two weeks ("about 4 days"), else weeks"""
+    if not isinstance(days, (int, float)) or round(days) >= 14:
+        return weeks_text(days)
+    return f"about {days:.0f} day{'' if f'{days:.0f}' == '1' else 's'}"
+
+
 NAV_FOOT_DISK_S = 300      # the sidebar foot's free space is read again after this long
 DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months; Status' Disk tile says the same
 
@@ -76,11 +83,16 @@ def disk_left(libs):
     rows = [(n, v) for n, v in (libs or {}).items() if isinstance(v.get("free_now"), (int, float))]
     if not rows:
         return None
+    rows = [(n, forecast_shown(v)) for n, v in rows]
     soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
+    full = [(v["free_now"], n) for n, v in rows if v.get("low") and v.get("days_left") is None]
+    if full and not (soon and min(soon, key=lambda x: x[:2])[0] < DISK_SOON):
+        return {"lib": min(full)[1], "free": min(full)[0], "days": None, "low": True}      # 1.1.8: nearly full by itself
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
-        return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump")} \
-            if v.get("jump") else {"lib": n, "free": v["free_now"], "days": d}
+        return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump"),
+                "kind": v.get("kind"), "nights": v.get("nights")} \
+            if v.get("jump") or v.get("nights") else {"lib": n, "free": v["free_now"], "days": d}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
     # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"
     return dict({"lib": n, "free": v["free_now"], "days": None}, **({"unknown": True} if "pace" in v and
@@ -228,6 +240,7 @@ def title_queue_rows(qs, libs, marks, back):
     def cells(r):
         grab = r.get("queue_id") and not r.get("category") and str(r.get("status") or "") in arrtool.QUEUE_GRAB_STATES
         state = queue_mark(r, marks) or ("held by a delay profile" if grab else
+                                         "torrent in error" if r.get("category") == "client_error" else
                                          str(r.get("category") or r.get("status") or "").replace("_", " "))
         return (f"{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
                 + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
@@ -245,9 +258,7 @@ def title_queue_rows(qs, libs, marks, back):
             name, state, why, acts = g[0][1]
             out.append(f"<tr><td>{name}</td><td>{_e(state)}{why}</td><td class='act fx'>{acts}</td></tr>")
             continue
-        eps = [file_episodes(r.get("release")) for r, _ in g]
-        what = "episode" if all(eps) else "download"
-        span = _wanted_ep_span([dict(season=e[0], episode=k) for e in eps for k in e[1]]) if all(eps) else ""
+        what, span = queue_season_count([r for r, _ in g])
         whys = {c[2] for _, c in g}
         out.append(f"<tr class='grp tqgrp'><td>Season {key(g[0])[0]}<div class=mut>{plural(len(g), what)}{_e(span)}</div></td>"
                    f"<td>{_e(g[0][1][1])}{whys.pop() if len(whys) == 1 else '<div class=mut>Different reasons: each says its own</div>'}"
@@ -606,7 +617,8 @@ def title_state(res, ctx=None):
             # IMP-TITLE-4b: the search's own rule: at its profile's best rank there is nothing to search for
             key, hint = "below", True
             words.append(f"Score {score:,} (target {cut:,}): that is at or above its profile's best rank ({best:,}), so "
-                         "the upgrade search leaves it. Only a release with more bonus formats can replace it.")
+                         "the upgrade search leaves it. Only a better quality or a release with more bonus formats can "
+                         "replace it.")
         elif cut and score is not None and idle:
             key = "below"
             words.append(f"Score {score:,} (target {cut:,}): Radarr still grabs better releases. {idle}")
@@ -1692,12 +1704,13 @@ def conversion_html(cv):
             "</div></section>")
 
 
-def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0):
+def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, lib=None, staged=0, back=()):
     """on the Ladder's Groups tab: which release-group ranks are in use (this version's, with the owner's rank moves
     on top, or an old full copy in /config), each move with this version's rank (and a note when that rank changed
     since the move), and where an old copy differs, with the commands to make it the repo's. lib: the
     Ladder's library: each move's Stage (back to this version's rank, /changes/move back=ladder) returns to it.
-    staged: the group moves waiting for Apply (PIC-20)"""
+    staged: the group moves waiting for Apply (PIC-20). back: the (group, library or "") already staged to go back:
+    said on the row, with no button that would stage it again (1.1.8)"""
     # the heading says "in use" once
     src = {"image": "the ones that came with this version (no rank moves saved" + (f", {staged} staged)" if staged else ")"),
            "moves": "the ones that came with this version, with your rank moves on top (/config/rank-moves.json"
@@ -1744,10 +1757,13 @@ def ranks_in_use_html(source, diff, upstream=None, moves=None, conversion=None, 
                         "Your move still wins")
             else:
                 note = ""
+            gone = (str(r["group"]).lower(), at or "") in back
+            if gone:
+                note = "going back: it waits for plan and Apply on Changes" + (f" ({note})" if note else "")
             lbl_ = "Stage: every library's rank" if at else "Stage: this version's rank"
             aria_ = (f"Stage {r['group']} in {at} back to the rank every library uses" if at else
                      f"Stage {r['group']} back to this version's rank")
-            act = post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
+            act = "" if gone else post_form("/changes/move", dict({"group": r["group"], "tier": arrtool.RANK_SHIPPED},
                                                   **({"library": at} if at else {}), back=LADDER_BACK, lib=lib),
                             lbl_, "small", aria=aria_)
             out.append(f"<tr><td>{_e(r['group'])}</td>" +

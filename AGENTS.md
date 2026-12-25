@@ -141,6 +141,12 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
   the cross-seed guard (Refusals).
 - **Fixed shapes.** A new write gets its own exact-shape gate in the client (method, path, parameters, body); never
   widen an existing gate or reuse it for something else.
+- **One table of writes.** The page's commands are moving into one declared table (`WRITE_TABLE`: app, kind, confirm,
+  cap, undo, may script send it, may it run on a schedule). Lists such as `CONFIRM_ACTIONS` and `DANGER_ACTIONS` are
+  worked out from it. Until a command has moved, its lists stay by hand. Moving one changes no behavior: a test compares
+  old and new. Live checks, their order and undo rights stay code.
+- **One rule for the answer.** Refused, unknown and a login page mean the same in every writer (docs/write-gates.md):
+  go through `write_outcome`, add the writer to `tests/test_write_answers.py`, never resend an "unknown" by itself.
 - **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook unless
   the maintainer's yes to its card says so (the exceptions today, by design: `mover-pause` stops and starts its own
   seeding torrents and `space-pause` its own downloading ones on a schedule, as docs/write-gates.md says; and

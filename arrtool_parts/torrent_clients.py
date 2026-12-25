@@ -13,8 +13,9 @@ class TorrentClientError(QbitError):
     qBittorrent fails closed on these too."""
 
 
-class TorrentUnprovenError(TorrentClientError):
-    """1.1.6 (X1-6): the client answered, but not that the write was done: journaled unknown, never ok"""
+class TorrentUnprovenError(TorrentClientError, QbitUnsure):
+    """no answer, a gateway's, or (1.1.6, X1-6) one that doesn't say the write was done: a write is journaled unknown,
+    never ok and never refused. For a read it is a TorrentClientError like any other"""
 
 
 class TorrentPartialError(TorrentClientError):
@@ -199,18 +200,21 @@ class _ReadOnlyDl:
         except urllib.error.HTTPError:
             raise
         except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            raise TorrentClientError(f"{self.what} not reachable: {redact(str(e))[:150]}") from None
+            raise TorrentUnprovenError(f"{self.what} not reachable: {redact(str(e))[:150]}") from None
         if len(raw) > DL_MAX_BYTES:
-            raise TorrentClientError(f"{self.what}: answer larger than {DL_MAX_BYTES >> 20} MiB")
+            raise TorrentUnprovenError(f"{self.what}: answer larger than {DL_MAX_BYTES >> 20} MiB")
         return raw, hdrs
 
     def _json(self, raw, method):
         try:
             return json.loads(raw)
         except ValueError:
-            raise TorrentClientError(f"{self.what} {method}: " + not_json_hint("POST", method, raw)[:150]) from None
+            err = TorrentClientError if web_page(raw) else TorrentUnprovenError
+            raise err(f"{self.what} {method}: " + not_json_hint("POST", method, raw)[:150]) from None
 
     def _http_error(self, method, e):
+        if write_outcome(e) == "unknown":
+            return TorrentUnprovenError(f"{self.what} {method}: HTTP {e.code}")
         if e.code in (401, 403):
             self.login_failed = f"HTTP {e.code}"
         why = f" ({e.msg})" if 300 <= e.code < 400 and "refused" in str(e.msg or "") else ""
@@ -292,9 +296,14 @@ class TransmissionClient(_TorrentReader):
               "seedRatioMode", "seedRatioLimit", "seedIdleMode", "seedIdleLimit"]
     SESSION_KEYS = ("version", "rpc-version", "seedRatioLimit", "seedRatioLimited", "idle-seeding-limit",
                     "idle-seeding-limit-enabled", "download-dir")
+    # a name Transmission before 4.1 writes differently on disk: a reserved character is "_", a space or dot at an
+    # end is cut, a Windows device name gets a "_" in front (seen on 4.0.6; 4.1.4 keeps every name)
+    DISK_NAME_RX = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f\ufffd\ud800-\udfff]|\A\s|[\s.]\Z|'
+                              r"\A(?:con|prn|aux|nul|clock\$|com\d|lpt\d)(?:\.|\Z)", re.I)
 
     def __init__(self, url, **kw):
         super().__init__(url, **kw)
+        self.arr_categories = ()          # the categories the arrs' own Transmission clients use (qbit_snapshot)
         # the RPC base the arrs ask for (/transmission) or the web UI's address (/transmission/web/) pasted as the url:
         # the RPC is under the same /transmission
         base = re.sub(r"/transmission(?:/web)?\Z", "", self.url)
@@ -325,8 +334,10 @@ class TransmissionClient(_TorrentReader):
                     continue
                 raise self._http_error(method, e) from None
             d = self._json(raw, method)
-            if not isinstance(d, dict) or d.get("result") != "success":
-                why = d.get("result") if isinstance(d, dict) else "not a JSON object"
+            if not isinstance(d, dict) or "result" not in d:
+                raise TorrentUnprovenError(f"Transmission {method}: not a Transmission answer")
+            if d["result"] != "success":
+                why = d["result"]
                 raise TorrentClientError(f"Transmission {method}: {redact(str(why))[:100]}")
             return d.get("arguments") or {}
         raise TorrentClientError(f"Transmission {method}: refused the session id twice")
@@ -348,7 +359,40 @@ class TransmissionClient(_TorrentReader):
         return ts
 
     def torrents(self):
-        return [self._row(t) for t in self._torrent_get(self.FIELDS) if isinstance(t, dict) and t.get("hashString")]
+        rows = [self._row(t) for t in self._torrent_get(self.FIELDS) if isinstance(t, dict) and t.get("hashString")]
+        for r in rows:
+            r["category"] = self._category(split_labels(r)) or r["category"]
+        self._disk_names(rows)
+        return rows
+
+    def _category(self, labels):
+        """1.1.8 (X1-3): which label is the category: one an arr's download client is set to use (the arrs send their
+        labels in no fixed order), else the first; None without labels"""
+        for c in self.arr_categories:
+            hit = next((x for x in labels if x.lower() == c.lower()), None)
+            if hit:
+                return hit
+        return labels[0] if labels else None
+
+    def _disk_names(self, rows):
+        """1.1.8 (X1-7): content_path from the torrent's own file list where its name may not be the one on disk
+        (DISK_NAME_RX). A list that can't be read, is missing or names no one top file or folder fails the whole
+        read: a path guessed from the name could hide a shared file. A magnet without its metadata has no files yet"""
+        odd = [r for r in rows if r["content_path"] and self.DISK_NAME_RX.search(str(r["name"]))]
+        if not odd:
+            return
+        tops = {}
+        for t in self._torrent_get(["hashString", "files"], ids=[r["hash"] for r in odd]):
+            if isinstance(t, dict):
+                tops[str(t.get("hashString") or "").lower()] = {
+                    str(f.get("name") or "").split("/", 1)[0] for f in t.get("files") or [] if isinstance(f, dict)}
+        for r in odd:
+            top = tops.get(r["hash"]) or set()
+            if len(top) == 1 and min(top) not in ("", ".", ".."):
+                r["content_path"] = f"{r['save_path']}/{min(top)}"
+            elif r["has_metadata"]:
+                raise TorrentClientError("Transmission torrent-get gave no usable file list for a torrent whose name may "
+                                         "differ on disk")
 
     @staticmethod
     def _row(t):
@@ -373,7 +417,7 @@ class TransmissionClient(_TorrentReader):
                 "size": t.get("totalSize"), "amount_left": t.get("leftUntilDone"), "added_on": t.get("addedDate"),
                 "last_activity": t.get("activityDate") or None, "num_seeds": t.get("peersSendingToUs"),
                 "dlspeed": t.get("rateDownload"), "upspeed": t.get("rateUpload"), "has_metadata": meta >= 1,
-                # Transmission 4's labels are its tags (the arrs add their category as one, kept first)
+                # Transmission 4's labels are its tags (the arrs add their category as one, in any place)
                 "tags": ", ".join(labels),
                 # its seed limits as qBittorrent words them (-2 the session's, -1 none); no seeding-time limit
                 "ratio_limit": TransmissionClient._limit(t.get("seedRatioMode"), t.get("seedRatioLimit")),
@@ -397,7 +441,15 @@ class TransmissionClient(_TorrentReader):
         if not ts:
             return []
         t, out = ts[0], []
-        for x in t.get("trackerStats") or []:
+        rows = [x for x in t.get("trackerStats") or [] if isinstance(x, dict)]
+        # 1.1.8 (X1-5): a tier has one tracker in use; its others are backups, which carry no answer of their own. The
+        # answer shown on the one in use may be a backup's (Transmission moves on after a refusal and keeps the
+        # words), so a backup is left out only when it is the same tracker (host); else it counts as not asked yet
+        hosts = {x.get("tier"): _tracker_host(x.get("announce")) for x in rows if x.get("isBackup") is not True}
+        for x in rows:
+            if x.get("isBackup") is True and hosts.get(x.get("tier")) and \
+                    hosts[x.get("tier")] == _tracker_host(x.get("announce")):
+                continue
             ok = x.get("lastAnnounceSucceeded")
             out.append({"url": str(x.get("announce") or ""), "status": 2 if ok else 4 if x.get("hasAnnounced") else 1,
                         "msg": str(x.get("lastAnnounceResult") or "")})
@@ -435,6 +487,20 @@ class TransmissionClient(_TorrentReader):
         return {"ratio": s.get("seedRatioLimit") if s.get("seedRatioLimited") else None, "minutes": None,
                 "idle_minutes": s.get("idle-seeding-limit") if s.get("idle-seeding-limit-enabled") else None,
                 "action": "stop"}
+
+
+def split_labels(t):
+    """a row's labels in the client's order (_qb_tags gives a set)"""
+    return [x.strip() for x in str(t.get("tags") or "").split(",") if x.strip()]
+
+
+def torrent_categories(t):
+    """1.1.8 (X1-3): every name an Ignored category may match, lower case: the category and, in Transmission, each
+    label, because its category is one label among others and the arrs send them in no fixed order"""
+    names = [str(t.get("category") or "").strip()]
+    if t.get("client_kind") == "transmission":
+        names += split_labels(t)
+    return {x.lower() for x in names if x}
 
 
 def _byte_count(v):
@@ -478,7 +544,7 @@ class DelugeClient(_TorrentReader):
             raise self._http_error(method, e) from None
         d = self._json(raw, method)
         if not isinstance(d, dict):
-            raise TorrentClientError(f"Deluge {method}: not a JSON object")
+            raise TorrentUnprovenError(f"Deluge {method}: not a JSON object")
         if d.get("error"):
             msg = d["error"].get("message") if isinstance(d["error"], dict) else d["error"]
             raise TorrentClientError(f"Deluge {method}: {redact(str(msg))[:120]}")
@@ -751,7 +817,10 @@ class RTorrentClient(_TorrentReader):
         except xmlrpc.client.Fault as e:
             raise TorrentClientError(f"rTorrent {method}: fault {e.faultCode}: {str(e.faultString)[:100]}") from None
         except Exception as e:                       # ExpatError, an empty params tuple
-            raise TorrentClientError(f"rTorrent {method}: not an XML-RPC answer ({type(e).__name__})") from None
+            if web_page(raw):
+                raise TorrentClientError(f"rTorrent {method}: " + not_json_hint("POST", method, raw, page=True)[:150]
+                                         ) from None
+            raise TorrentUnprovenError(f"rTorrent {method}: not an XML-RPC answer ({type(e).__name__})") from None
 
     def _scgi_post(self, body):
         """one SCGI request (a netstring of headers, CONTENT_LENGTH first, then the body); the answer is CGI-style
@@ -772,18 +841,19 @@ class RTorrentClient(_TorrentReader):
                     chunks.append(c)
                     n += len(c)
                     if n > DL_MAX_BYTES:
-                        raise TorrentClientError(f"rTorrent: answer larger than {DL_MAX_BYTES >> 20} MiB")
+                        raise TorrentUnprovenError(f"rTorrent: answer larger than {DL_MAX_BYTES >> 20} MiB")
         except OSError as e:
-            raise TorrentClientError(f"rTorrent not reachable: {str(e)[:120]}") from None
+            raise TorrentUnprovenError(f"rTorrent not reachable: {str(e)[:120]}") from None
         raw = b"".join(chunks)
         head, sep, rest = raw.partition(b"\r\n\r\n")
         if not sep:
             head, sep, rest = raw.partition(b"\n\n")
         if not sep:
-            raise TorrentClientError("rTorrent: not an SCGI answer")
+            raise TorrentUnprovenError("rTorrent: not an SCGI answer")
         m = re.search(rb"^Status:\s*(\d+)", head, re.M | re.I)
         if m and m.group(1) != b"200":
-            raise TorrentClientError(f"rTorrent: SCGI status {m.group(1).decode()}")
+            err = TorrentUnprovenError if int(m.group(1)) in GATEWAY_CODES else TorrentClientError
+            raise err(f"rTorrent: SCGI status {m.group(1).decode()}")
         return rest
 
     def version(self):
@@ -1177,7 +1247,10 @@ class _DlWriterMixin:
         n = len(str(params.get("hashes") or "").split("|"))
         if n > min(self.cap, QBIT_WRITES_HARD_MAX):           # one press, however many calls it takes
             raise PermissionError(f"{self.what} {path}: {n} torrents, more torrents than one press may change")
-        calls = self.native(path, params)                   # PermissionError for an operation it can't do
+        try:
+            calls = self.native(path, params)               # PermissionError for an operation it can't do
+        except UnclearAnswer as e:                          # a read before the write got no answer: nothing was sent
+            raise TorrentClientError(str(e)) from None
         for m, a in calls:
             why = self.refusal(m, a, self.cap)
             if why:
@@ -1192,8 +1265,7 @@ class _DlWriterMixin:
                 done += 1
         except (urllib.error.HTTPError, TorrentClientError) as e:
             err = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else redact(str(e))[:120]
-            lost = not isinstance(e, urllib.error.HTTPError) and (isinstance(e, TorrentUnprovenError) or
-                                                                  "not reachable" in str(e))
+            lost = write_outcome(e) == "unknown"
             if done:
                 # some calls landed (one torrent or file after another): journaled ok for what may have changed, the
                 # call without an answer included, so Undo, mover-pause and space-pause see it; the caller is told
@@ -1204,8 +1276,10 @@ class _DlWriterMixin:
                 self.sent.append((path, dict(params)))
                 raise TorrentPartialError(f"{self.what} {path}: partly sent ({len(landed)} of {len(calls)} calls), "
                                           f"then {err}", hashes=self._landed_hashes(landed)) from None
-            self.journal.write(app, "POST", path, body, phase="unknown" if lost else "error", error=err, qbit=summary)
-            raise TorrentClientError(f"{self.what} {path}: " + (f"no answer ({err[:80]})" if lost else err)) from None
+            self.journal.write(app, "POST", path, body, phase=write_outcome(e), error=err, qbit=summary)
+            if lost:
+                raise TorrentUnprovenError(f"{self.what} {path}: no answer ({err[:80]})") from None
+            raise TorrentClientError(f"{self.what} {path}: {err}") from None
         self.sent.append((path, dict(params)))
         self.journal.write(app, "POST", path, body, phase="ok", qbit=summary)
 
@@ -1321,7 +1395,7 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
             old = self._labels_now(h)                     # read again right before the send: never drop a label
             if path == "torrents/addTags":
                 if not old:
-                    raise TorrentClientError("it has no label: the first label reads as its category (Radarr and Sonarr add "
+                    raise TorrentClientError("it has no label: a lone label reads as its category (Radarr and Sonarr add "
                                              "theirs as one), so a tag would read as its category")
                 if tag in old:
                     raise TorrentClientError(f"already labeled {tag}")
@@ -1329,8 +1403,8 @@ class TransmissionWriter(_DlWriterMixin, TransmissionClient):
             else:
                 if tag not in old:
                     raise TorrentClientError(f"no label {tag} now: left as it is")
-                if old[0] == tag:
-                    raise TorrentClientError(f"{tag} is its first label now (read as its category): left as it is")
+                if tag in (old[0], self._category(old)):
+                    raise TorrentClientError(f"{tag} is its first label now, or read as its category: left as it is")
                 new = [x for x in old if x != tag]
             if len(set(new) ^ set(old)) != 1 or not set(new) ^ set(old) == {tag}:
                 raise PermissionError("a label change other than the one tag")
@@ -1370,7 +1444,10 @@ class DelugeWriter(_DlWriterMixin, DelugeClient):
 
     def send(self, method, params):
         if self.cookie is None:
-            self.login()
+            try:
+                self.login()
+            except UnclearAnswer as e:                      # the write itself was never sent
+                raise TorrentClientError(str(e)) from None
         ans = self._rpc(method, list(params), write_ok=True)[0]
         # 1.1.6 (X1-6): Deluge answers a remove with true; the other writes answer null
         if method == "core.remove_torrent" and ans is not True:
@@ -2423,12 +2500,14 @@ def grab_loop_hint(app, said, why, by_hand=False):
     return ""
 
 
-def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None):
+def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None, blocks=None, left=None, gone=None,
+               came=None):
     """titles grabbed again and again without an import: {key: {title, grabs, failed, imported, releases, why, said,
     hint}}. A season pack's many rows count once (by downloadId). min_count: queue_clean.grab_loop_max (a fixed 3
     here made a lower setting do nothing). ours: {downloadId (upper): Optimizearr's removal reason}; blocks:
     {downloadId (upper): the arr's last queue status message, as queue-clean saw it}. left: the downloads (upper)
     that were in the queue at the last check; gone: {downloadId (upper): when a check first missed it}, added to here.
+    came: gets {downloadId (upper): when all it was grabbed for were last imported, by any download ("" when not)}.
     "last" on a loop is {why: when that last happened}, only where that is known. A loop whose movie or episodes
     were all imported after its last failed grab, by any download (a season pack too), is over and left out: it
     no longer stops a removal from searching again. A download still in the queue is not counted against its title."""
@@ -2482,6 +2561,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
                                              "downloads": [], "_rel": [], "_why": collections.Counter(),
                                              "_items": set(), "_last_fail": "", "said": [], "_hand": True,
                                              "_when": collections.defaultdict(list)})
+    if came is not None:
+        for dl, d in by_dl.items():
+            what = {d["item"]} if app == "radarr" else d["eps"]
+            if what - {None}:
+                came[dl] = min(got.get(x, "") for x in what)
     for dl, d in by_dl.items():
         if d["item"] is None:
             continue

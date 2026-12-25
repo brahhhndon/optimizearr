@@ -40,6 +40,9 @@ class FailedApply(unittest.TestCase):
         w = S.apply_failed_words(ap, when="3 h ago")[0]
         self.assertIn("may or may not have gone through", w)
         self.assertIn("Run plan again: it shows what is still different.", w)
+        # 1.1.8: an answer cut short is unknown too, never "returned an error"
+        ap["summary"] = "APPLY FAILED: radarr: PUT /customformat/12: the answer is cut short or can't be read: '{\"id'"
+        self.assertIn("may or may not have gone through", S.apply_failed_words(ap, when="3 h ago")[0])
 
     def test_an_apply_stopped_part_way_names_no_library_and_leaves_no_hole(self):
         ap = {"at": "2026-12-20T03:00:00", "rc": 143, "summary":

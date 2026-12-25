@@ -19,7 +19,9 @@ def cmd_search_report(model, args):
     for k, v in meta.items():
         if not isinstance(v, dict):
             continue
-        row = {"key": k, "lane": v.get("lane"), "streak": v.get("streak") or 0, "next": v.get("next"),
+        # a held season's missing episodes are listed under the season: Skip and Stop skipping there cover both
+        row = {"key": k.removesuffix(SWEEP_MISSING_KEY), "lane": v.get("lane"), "streak": v.get("streak") or 0,
+               "next": v.get("next"),
                "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
         if v.get("loop_rest"):
             row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
@@ -27,6 +29,11 @@ def cmd_search_report(model, args):
             snoozed.append(row)
         if row["streak"] >= give_after:
             give.append(row)
+    for rows in (snoozed, give):                          # a season once: the owner's skip, else the longer rest
+        best = {}
+        for row in sorted(rows, key=lambda r: (r["manual"], r["next"] or 0, r["streak"])):
+            best[row["key"]] = row
+        rows[:] = [row for row in rows if best[row["key"]] is row]
     try:
         pcli = prowlarr_client(model, discover(model))[0]
         used = None
@@ -180,7 +187,7 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
         return rows
     files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
     now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
-    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": []})
+    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": []})
     unaired = young = 0
     for e in cli.get(f"/episode?seriesId={it['id']}") or []:
         sn = e.get("seasonNumber")
@@ -196,6 +203,7 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
                 young += 1
                 continue
             by[sn]["missing"].append(e["id"])
+            by[sn]["eps"].append({"id": e["id"], "last": e.get("lastSearchTime") or "", "rel": release_ts(e, app)})
             by[sn]["last"].append(e.get("lastSearchTime") or "")
         else:
             unaired += 1
@@ -210,9 +218,16 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
                              "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
                              "episodes": sorted(d[lane]), "path": None,
                              "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
+                here = [f for f in files.values() if f.get("seasonNumber") == sn]
                 if lane == "cutoff":
-                    _cutoff_hold(rows[-1:], notes, [f for f in files.values() if f.get("seasonNumber") == sn],
-                                 list(files.values()), it, ctx, app)
+                    _cutoff_hold(rows[-1:], notes, here, list(files.values()), it, ctx, app)
+                else:
+                    rows[-1]["missing"] = d["eps"]
+                    if here:                         # as wanted_targets: held files, so its missing episodes by id
+                        seen = [dict(rows[-1])]
+                        _cutoff_hold(seen, [], here, list(files.values()), it, ctx, app)
+                        if seen[0].get("guard"):
+                            search_by_episode(rows[-1])
     return rows
 
 
@@ -363,7 +378,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
-        seen = set()
+        seen, held = set(), set()
         if blocked is None:
             blocked = naming_blocked(model, clients, sw)
         if n not in recent:
@@ -371,16 +386,21 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
             queued[n] = queued_targets({n: clients[n]})
         for lane in LANE_ORDER:
             for r in (x for x in rows if x["lane"] == lane):
-                k = target_key(r)
-                if k in seen:
+                if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
+                    search_by_episode(r)             # as sweep_plan: a held season keeps its missing episodes' row
+                k = season_key(r)
+                if k in seen and not (k in held and r.get("by_episode")):
                     continue
                 seen.add(k)
+                k = target_key(r)
                 if lanes.get(lane) == 0:
                     res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
                                         f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
                     continue
                 t = {"lane": lane, "season": r["season"], "reason": r["reason"],
                      "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
+                if r.get("guard"):
+                    held.add(k)
                 if r.get("holds"):           # 1.1.1: every guard on it, for Allow an upgrade…
                     t.update(guard=r.get("guard"), holds=r["holds"], files_fp=r.get("files_fp"),
                              files_n=r.get("files_n"), files_names=r.get("files_names"))
@@ -395,10 +415,15 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                     t["queued"] = True
                 m = meta.get(k) if isinstance(meta.get(k), dict) else {}
                 t["streak"] = m.get("streak") or 0
+                whole = meta.get(season_key(r))
+                if r.get("by_episode") and isinstance(whole, dict) and (whole.get("next") or 0) > max(
+                        now_ts, 0 if whole.get("manual") else m.get("next") or 0):
+                    m = whole                        # its season's skip or rest covers it (plan_skip)
                 if (m.get("next") or 0) > now_ts:
                     t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
-                if state.get(k):
-                    t["last_search"] = datetime.datetime.fromtimestamp(state[k]).isoformat(timespec="seconds")
+                if last_searched(r, state):
+                    t["last_search"] = datetime.datetime.fromtimestamp(last_searched(r, state)).isoformat(
+                        timespec="seconds")
                 t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release")}
                                 for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                                 and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
@@ -2219,7 +2244,7 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
-            stuck = restore_instance(cli, app, s, acts, ver) or []
+            stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
         except Exception as e:
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
                   f"before this run")
@@ -2227,11 +2252,14 @@ def cmd_restore(model, args):
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
             raise
-        left += len(stuck)
+        left += len(stuck) + len(unsure)
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
-        print(f"  {n}: restored" + (f", except the profile of {len(stuck)} title(s): run the restore again"
-                                    if stuck else ""))
+        if unsure:
+            print("  may or may not be back in the profile they had then (no clear answer): " + ", ".join(unsure))
+        why = [f"except the profile of {len(stuck)} title(s)"] if stuck else []
+        why += [f"the profile of {len(unsure)} title(s) is not certain"] if unsure else []
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else ""))
     if left:
         return 1
     if not args.apply:
@@ -2368,8 +2396,8 @@ def restore_snapshot_problem(s):
 def restore_instance(cli, app, s, acts, ver=None):
     """write one instance's backup back: formats, profiles (re-created if deleted), floors, naming, settings, and
     which profile each title was in. Sonarr 5 (ver): sizes go back inside the profiles, never through
-    /qualitydefinition/update (which would overwrite every profile's sizes there). -> the names of the titles the
-    arr refused to put back in their profile"""
+    /qualitydefinition/update (which would overwrite every profile's sizes there). -> (the names of the titles the
+    arr refused to put back in their profile, those it gave no clear answer for)"""
     ver = ver if ver is not None else getattr(cli, "version", None)
     to5, from5 = sizes_in_profiles(app, ver), sizes_in_profiles(app, s.get("version"))
     for a, c in acts:
@@ -2410,7 +2438,7 @@ def restore_instance(cli, app, s, acts, ver=None):
     pm = s.get("profile_map") or {}
     # a title deleted since the backup made the editor refuse its whole batch of 200: only live ids are sent
     live_ids = {it.get("id"): it.get("title") for it in cli.get("/movie" if app == "radarr" else "/series") or []}
-    stuck = []
+    stuck, unsure = [], []
     gone = sorted(int(i) for i in pm if int(i) not in live_ids)
     if gone:
         print(f"  {len(gone)} title(s) in the backup no longer exist; their profile is not restored: {gone[:10]}")
@@ -2425,8 +2453,10 @@ def restore_instance(cli, app, s, acts, ver=None):
                 cli.put("/movie/editor" if app == "radarr" else "/series/editor", {key: iids[i:i + 200],
                                                                                   "qualityProfileId": pid})
             except RuntimeError as e:
-                print(f"  could not restore profile assignment batch: {str(e)[:120]}")
-                stuck += [str(live_ids[x] or f"#{x}") for x in iids[i:i + 200]]
-    return stuck
+                unclear = write_outcome(e) == "unknown"
+                print(f"  {'no clear answer to a' if unclear else 'could not restore'} profile assignment batch: "
+                      f"{str(e)[:120]}")
+                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200])
+    return stuck, unsure
 
 

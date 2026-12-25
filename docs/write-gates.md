@@ -31,6 +31,18 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   calls an app with a key.
 - Every write is journaled (attempt, then ok / error / unknown) before it is sent. Journals hold ids, names, fields
   and before/after values, never a full record (records carry keys, cookies and passwords), a key or a cookie.
+- **One rule for the answer (1.1.8)**, the same in every app (`write_outcome` and `write_answer` in
+  `arrtool_parts/gates.py`): **ok** is a 2xx with the app's own body, or none. **error** (refused, nothing changed) is
+  any other HTTP status, a refused redirect, a gate's refusal, or a web page with status 200 (a login page: the write
+  never reached the app). **unknown** (it may have been done) is no answer, a gateway's (502, 503, 504, Cloudflare's
+  520 to 524), or a 2xx that is cut short or can't be read. From Plex, a bare "200 OK" page is unknown too: its clients
+  take any 2xx, so it may be Plex's own; a changed date is then read back. Whoever sees "unknown" says so, says where to look, and
+  never sends the write again by itself. `tests/test_write_answers.py` runs every writer through each answer and fails
+  when a new one isn't in its table. Notifications write to no app; a login page there is a failed delivery.
+- **A Managed library takes a fixed list of writes too (1.1.8)**, `MANAGED_WRITES` in `gates.py`: the writes of plan →
+  apply, restore, the file fixes, queue cleaning and the upgrade search, by app, method, path and the body's shape.
+  `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
+  write needs its own row.
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files stay the record during
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
@@ -205,7 +217,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     ladder's invariants (`ladder_steps`); a rank that shares its level gets no swap. `with:<rank>` (same level, a tie)
     is only ever the owner's pick from the list. The staged config must load, build and pass the ladder invariants. It
     stages at once, no confirm page (a place, as Rank it like); a page-script route since 1.1.2 (in `JS_POSTS`,
-    approved by the owner on 2026-12-21, staging only). Undo: Unstage on Changes or the Ladder before Apply (every rank the move shifted, together); after
+    approved by the owner on 2026-12-21, staging only). 1.1.8: a staged score of the owner's own goes over the rank's staged place, which stays in the list with
+    it (`linked_edits`: one row, one Unstage). Undo: Unstage on Changes or the Ladder before Apply (every rank the
+    move shifted, together); after
     Apply, Place → its default place (and the ranks it swapped with), or Roll back…. The plan's FILES DEMOTED gate
     lists any file a place lowers. Styles (Preferences until 1.1.5) only reads (no form posts there).
   - **The Ladder's group move and "In every Managed library"** (1.1.2, the owner's decisions 2 and 12 of
@@ -1573,7 +1587,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `_LS_PROMOTE_PATH`); `ls_plex_write_refusal` allows exactly `{metadataItemId, promotedToRecommended,
   promotedToOwnHome, promotedToSharedHome}`, the id only of a collection `ls_find_collection` found by the configured
   name (never smart), the flags only 0 or 1. Sent by `leaving-soon --apply` only when the wanted flags differ from the
-  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). Plex only: Jellyfin and
+  last sent (`leaving-soon-promote.json`); journaled (`ls_op: "promote"`, before/after flags). After a pin with no clear
+  answer the next run reads where Plex has it pinned (`GET` of the same path), and sends it again only when Plex says it
+  isn't there; when Plex can't say, it is not sent again until `plex_promote` changes. Plex only: Jellyfin and
   Emby get no promote call (the run says so). Undo: `leaving-soon
   --undo JOURNAL --apply` sends the same call with every flag 0 and holds it until `plex_promote` changes. Plex only.
   The endpoint is unverified against a live server and may need Plex Pass; the docs say so.
@@ -1623,9 +1639,10 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 - **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts
   unticked) and **Clear in Seerr…** for a title Leaving Soon unmonitored (its own required tick box; refused for a
   title taken per season). `seerr_write` allows only `DELETE /api/v1/request/<id>` and `DELETE /api/v1/media/<id>`
-  (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr is otherwise
-  only read. While another library still has the title with a file, or can't be read, only this library's kind of
-  request (4K or not) goes and the media entry stays.
+  (never `/file`), the key from `seerr.api_key_env` in a header, inside arrtool, journaled. Seerr answers 404 to
+  a delete that failed for any reason, so after a 404 the request (or the title's media entry) is read once more: still
+  there, or not readable, is said and the rest isn't sent (1.1.8). Seerr is otherwise only read. While another library
+  still has the title with a file, or can't be read, only this library's kind of request (4K or not) goes and the media entry stays.
 - The library rules (`disk_tiers`, `keep_tags`, `skip_favorites`, `skip_requested_days`, `skip_requesters`,
   `per_season`, `skip_watchlisted`, `keep_until_requester_watched`, `require_all_users_watched`, `sonarr_status`,
   `keep_franchise_watched_days`, `min_size_gb`, `order_by`, `free_target_gb`, `free_target_percent`,
@@ -1653,7 +1670,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     replaceAllMetadata=false&replaceAllImages=false`; Emby: the same names capitalized plus `Recursive=true`), only
     for the one id `ms_refresh_one` bound (`MediaServerClient.refresh_id`) after reading its ancestors and finding a
     library `<server>.sections` lists. Journaled (attempt → ok / error / unknown), rate-limited like every page
-    command. Undo: none, it only rescans. (Emby's parameter names are from its API docs, not checked on a live Emby.)
+    command. Undo: none, it only rescans. (Checked once on Jellyfin 12.4 and Emby 4.10.)
   - **One item's DateCreated** (`media-addedat --apply`, and `ms-fix-date`): `POST /Items/<id>` with the item's own
     full DTO read just before, only `DateCreated` changed, never later than now, matched by provider ids only (never
     a title; an id two items share is skipped), journaled and read back: every other field must read back
@@ -1858,7 +1875,7 @@ it wrongly.
     `torrent-stop` / `torrent-start` (`ids`; mover-pause and space-pause alone), `torrent-verify` (one id),
     `torrent-set` with one id and exactly one of: `labels` (Tag by tracker, Tag obsolete, signal tags and their Undo:
     the torrent's labels read again right before the send, only the one tag added or taken off, never its first
-    label, which the arrs use as its category; a torrent with no label is refused, since a tag would become its
+    label nor the one the arrs use as its category; a torrent with no label is refused, since a tag would become its
     category), `files-unwanted` / `files-wanted` (file indexes; Skip unwanted files changes only wanted files, which
     Undo makes wanted again), or `seedRatioMode` + `seedIdleMode` (0 global, 1 own, 2 unlimited) with
     `seedRatioLimit` / `seedIdleLimit` only for mode 1 (Seed without limit: 2 / 2; Undo the modes and limits before).
@@ -2032,7 +2049,8 @@ it wrongly.
   - Never on a schedule, in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`, except `mover-pause`, `space-pause`, `qbit-tag`,
     `qbit-signals` and `qbit-category`. Don't add other qBittorrent endpoints.
   - **Mover pause** (`mover-pause`, the one scheduled qBittorrent write): off until
-    its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. Each
+    its client's switch, `qbit_writes.mover_pause.enabled` and `service.jobs.mover-pause.enabled` are all on. A
+    run asks the torrent clients only near a scheduled start or while it holds torrents (a dry run always asks). Each
     run reads the Unraid mover's schedule (`qbit_writes.mover_pause.schedule`, else `shareMoverSchedule` from
     share.cfg over SSH or the file `connection.share_cfg` (read, never written); unreadable: it stops nothing) and the mover
     guard. Within `lead_minutes` before a scheduled start, the mover idle, it stops only torrents seeding now
@@ -2049,8 +2067,8 @@ it wrongly.
     after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped, and so is
     one a recheck left stopped with pieces missing (it is not started; the run says to look). One being checked,
-    moved or in error stays held until it shows as stopped, and so does one a stop or start got no answer for (a
-    gateway's 502, 503 or 504 included). A start that fails, one held because its client's switch went off, or one that
+    moved or in error stays held until it shows as stopped, and so does one a stop or start got no clear answer for (in
+    every torrent client). A start that fails, one held because its client's switch went off, or one that
     can't be started after `max_pause_hours`, is a high alert. Without `--apply` it prints what it would do.
     Never in `RUN_NOW`, `WEBHOOK_JOBS` or Turn on and run now. Undo: To fix → Storage ideas → Torrent clients: torrents
     to tidy → **Start the torrents paused for the mover…** (`qbit-mover-resume`, a confirm page) starts every torrent it holds
@@ -2071,6 +2089,14 @@ it wrongly.
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
   Remove buttons are the owner's and still work).
+  - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
+    strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
+    measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
+    can't be read or runs under a speed limit: kept. Never blocklisted. Every check below applies to it too.
+  - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
+  - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
+    not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
+    A download gone from a queue that was read loses them.
   - A Usenet download (anything not known to be a torrent) is never blocklisted by queue-clean, even when the arr's
     Remove Failed is known to be off (`queue_delete_path`): a blocklisted download counts as failed, and Remove Failed
     can be turned back on. A kept torrent (cross-seed, private, below its seed target) is blocklisted only when its
@@ -2290,8 +2316,9 @@ it wrongly.
     red). The search can't be taken back.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
-  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A failed Refresh is
-  retried next run. It never deletes, unmonitors or searches.
+  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
+  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). It never
+  deletes, unmonitors or searches.
 
 ### Give files a low score from To fix (the page's "Let the upgrade search replace…")
 
@@ -2488,8 +2515,8 @@ whose stored group is a real release group the same low label, `LEGACYREPLACE` (
 Commands the owner runs (or turns on as a job) outside plan → apply. Each is a dry run without `--apply`; protect
 mode refuses every one of them except where noted. Each write is journaled through `journaled_write` (or the
 client's own journal): an "attempt" row before it is sent, then "ok", "error" or "unknown", each row with only the
-fields written and the values before (never the full record). A 502, 503 or 504 answer is "unknown": a proxy or a
-starting app said it, and the arr may have applied the write.
+fields written and the values before (never the full record). Which answer is "error" and which "unknown": the one
+rule at the top of this file.
 
 - **Labels** (`labels-YYYYmmdd-HHMMSS.jsonl`): `PUT /moviefile/<id>` / `/episodefile/<id>`, the arr's own record
   read just before with only `releaseGroup` changed (`write_label`), and only while the stored group is still what
@@ -2587,7 +2614,8 @@ starting app said it, and the arr may have applied the write.
     is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
-    `state/sweep-preview.json` are local files. A library whose history was never read has its targets held.
+    `state/sweep-preview.json` are local files. A held season's missing episodes are searched by id, one or two in one
+    `EpisodeSearch`, never with a season search (1.1.8, `search_by_episode`). A library whose history was never read has its targets held.
     A file with the tool's own low score (`LEGACYREPLACE`) is judged without the drop the low score itself makes
     (`label_cost_reader`, 1.1.3): any other drop of that file, and every other guard, still holds it. That drop is
     worked out from the group the file had before the press (the press's journal, else the file's own name), never from
@@ -2635,8 +2663,9 @@ starting app said it, and the arr may have applied the write.
 - **Changes to apply → Discard staged changes…** (`POST /changes/discard`) throws away every staged change only with `confirmed=1`, after
   an amber confirm page that lists them; a same-origin POST without the confirm gets 400 (a bearer token alone gets 403).
   The confirm carries a digest of the list it shows (`list`): a list that changed since is shown again, nothing discarded.
-  While Apply runs, Discard and an Unstage of a change it applies are refused (`APPLY_HOLDS_STAGED`): that change goes
-  live anyway. While Apply only waits, Discard works and Apply then refuses.
+  While Apply runs, until it has copied the staged files into place, Discard and an Unstage of a change it applies are
+  refused (`APPLY_HOLDS_STAGED`): that change goes live anyway. During the config check after the copy both work: what
+  was applied stays live. While Apply only waits, Discard works and Apply then refuses.
 - **"A person pressed this" (Fetch Metadata, 1.1.0).** A confirmed POST is one whose form carries `confirmed=1` or
   `understood=1` (a danger tick box). Where the browser sends Fetch Metadata
   (`Sec-Fetch-*`: HTTPS and localhost; plain HTTP on a LAN address gets none), `_press_gate` in `_post` judges it

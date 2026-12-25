@@ -470,9 +470,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.1.6"
+RESULTS_CHANGED_IN = "1.1.8"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.1.7"
+RESULTS_ASKED_IN = "1.1.8"
 
 
 def results_revision():
@@ -1376,15 +1376,8 @@ def tasks_sort_rows(rows, sort, d):
 
 
 def job_every_hours(spec):
-    """R2 S05-16: how often a job's schedule runs it, in hours (every_hours; a weekly "at" 168, a daily one 24);
-    None for a job with no schedule of its own (the upgrade search) or an odd spec"""
-    spec = spec if isinstance(spec, dict) else {}
-    e = spec.get("every_hours")
-    if isinstance(e, (int, float)) and not isinstance(e, bool) and e > 0:
-        return float(e)
-    if spec.get("at"):
-        return 168.0 if spec.get("weekday") else 24.0
-    return None
+    """how often a job's schedule runs it, in hours, or None (arrtool's: queue cleaning goes by it too)"""
+    return arrtool.job_every_hours(spec)
 
 
 def job_overdue(n, j, now=None):
@@ -2659,7 +2652,9 @@ def needs_you_html(st, hide=False):
         ok = sum(1 for n, j in jobs.items() if j.get("enabled") and job_pill(n, j)[0] in ("ok", "findings", "counted"))
         bits = ([f"{plural(ok, 'job')} OK"] if ok else []) + (
             [plural(_int(day.get("grabs")), "grab") + " in 24 h"] if _int(day.get("grabs")) else []) + (
-            [f"{saved_words(strip['saved_gb_30d'])} saved in 30 days"] if strip.get("saved_gb_30d") else [])
+            ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
+                saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
+            if strip.get("saved_gb_30d") else [])
         verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
                                                            "Nothing is waiting for you.") + "</span>"
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
@@ -3039,14 +3034,19 @@ def status_tiles(st):
     if isinstance(dl, dict):
         days = dl.get("days")
         tile("/trends", "Disk", f"{size_text(dl['free'])} free",
-             f"{weeks_text(days)} left {pace_words(dl)}" if days is not None else
-             "no forecast yet" if dl.get("unknown") else "not filling up",
-             "warn" if days is not None and days < DISK_SOON_DAYS else "",
+             f"{disk_time(days)} left {pace_words(dl)}" if days is not None else
+             "nearly full" if dl.get("low") else "no forecast yet" if dl.get("unknown") else "not filling up",
+             "warn" if dl.get("low") or days is not None and days < DISK_SOON_DAYS else "",
              (f"{dl.get('lib')}: the library whose disk fills first. {pace_long(dl)}" if dl.get("jump") else
               f"{dl.get('lib')}: the library whose disk fills first, at the last 30 days' rate") if days is not None
-             else "")
+             else "", whole=True)
     if s.get("saved_gb_30d"):
-        tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), "in the last 30 days")
+        # 1.1.8: the free space over the same days and the Recycle Bins beside it, and why on hover
+        sb = st.get("space_beside")
+        free_, bins_ = arrtool.space_beside_short(sb, 30)
+        sub_ = f"in the last 30 days. Free space: {free_}. Recycle Bins: {bins_}"
+        hint_ = " ".join([*space_beside_words(sb), SPACE_WHY])
+        tile("/upgrades", "Space saved", saved_words(s["saved_gb_30d"]), sub_, "", hint_, whole=True)
     return "<div class=tiles>" + "".join(tiles) + "</div>"
 
 

@@ -502,5 +502,22 @@ class Example(unittest.TestCase):
         self.assertEqual(ex["service"]["jobs"]["detect-deletions"], S.DEFAULTS["jobs"]["detect-deletions"])
 
 
+class FreeSpaceDisk(unittest.TestCase):
+    """1.1.8: a real Sonarr left the library's mount out of /diskspace, and "/" was the container's own small disk"""
+    OWN = {"path": "/", "freeSpace": 1_000_000_000, "totalSpace": 40_000_000_000}
+
+    def free(self, root, disks):
+        return T.ls_free_space(mock.Mock(get=lambda p: [root] if p == "/rootfolder" else disks))
+
+    def test_the_containers_own_disk_is_not_the_librarys(self):
+        self.assertIsNone(self.free({"path": "/data/tv", "freeSpace": 9_000_000_000_000}, [self.OWN]))
+        self.assertIsNone(self.free({"path": "/data/tv"}, [self.OWN]))         # no word on its own free space
+
+    def test_a_library_on_the_systems_disk_still_counts(self):
+        self.assertEqual(self.free({"path": "/srv/tv", "freeSpace": 1_000_000_000}, [self.OWN]), (1_000_000_000, 40_000_000_000))
+        data = {"path": "/data", "freeSpace": 5, "totalSpace": 100}
+        self.assertEqual(self.free({"path": "/data/tv", "freeSpace": 5}, [self.OWN, data]), (5, 100))
+
+
 if __name__ == "__main__":
     unittest.main()

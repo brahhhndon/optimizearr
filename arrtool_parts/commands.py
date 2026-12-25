@@ -845,7 +845,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     that rank is an upgrade now and wasn't before). A file only counts while it stays under
     the until score and its profile (after the plan) allows upgrades. A file whose score doesn't drop counts too when
     the until score rose over it (1.1.4); on a library's first Apply nearly every file can be one, so there they are
-    only said ("first_line"). drift: demotion_drift's answer. -> dict with counts, causes and examples"""
+    only said ("first_line"). 1.1.8: a profile this plan turns Upgrades Allowed on for: how many of its files stand under
+    its until score, so better releases can replace them ("opened"), and the same for the files of a title it moves from
+    a profile with that off to one that has it on ("opened_moved", by the profile they go to). Said, never confirmed: not
+    in "demoted" nor in the digest, so Apply never compares it. drift: demotion_drift's answer. -> dict with counts, causes and examples"""
     first = never_set_up(model, n, R, live)
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
@@ -911,12 +914,18 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
                                if c.get("id") not in same or sc0.get(c.get("id"), 0) != sc1.get(c.get("id"), 0)] + \
                 [(c, sc1.get(c.get("id"), 0)) for c in fresh]
         until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
-        if until1 <= until0 and sum(d for c, d in delta_cache[pk]
+        # the profile it leaves against the one it goes to: a title this plan moves opens too
+        opens = p0.get("upgradeAllowed") is False and p1.get("upgradeAllowed") is True
+        if not opens and until1 <= until0 and sum(d for c, d in delta_cache[pk]
                                     if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
             continue
         m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
         m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
+        if opens and s1 < until1:
+            on = (by_id0.get(p1.get("id")) or {}).get("upgradeAllowed") is False      # this plan turns it on there
+            by = out.setdefault("opened" if on else "opened_moved", {})
+            by[str(p1.get("name") or "")] = by.get(str(p1.get("name") or ""), 0) + 1
         raised = s1 >= s0
         if raised and not s0 >= until0:
             continue
@@ -929,6 +938,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         if p1.get("upgradeAllowed") is False:
             out["no_upgrade"] += 1               # never replaced: not a target
             continue
+        if raised and first and opens:
+            continue                             # said once, with the files Upgrades Allowed opens
         if raised and first:
             out["first_line"] = out.get("first_line", 0) + 1
             continue
@@ -1018,6 +1029,11 @@ def describe_demotions(dem):
         if r.get("first_line"):
             L.append(f"  {n:33} {r['first_line']} file(s) score under the until score this first Apply sets: better "
                      "releases can replace them")
+        for prof, k in (r.get("opened") or {}).items():
+            L.append(f"  {n:33} Upgrades Allowed goes on in '{prof}': better releases can replace {k} of its file(s)")
+        for prof, k in (r.get("opened_moved") or {}).items():
+            L.append(f"  {n:33} titles move to '{prof}' from a profile with Upgrades Allowed off: better releases can "
+                     f"replace {k} of their file(s)")
         if not r["demoted"]:
             continue
         L.append(f"  !! {n:30} {r['demoted']} of {r['files_checked']} file(s) would score lower or fall under a raised "

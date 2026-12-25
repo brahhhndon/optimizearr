@@ -204,6 +204,53 @@ test("a table with only part of its list leaves the sort to the server; the filt
   }
 });
 
+test("Ladder: the open library's chip is in view, and the focus is on the next Unstage after a load (1.1.8)", async () => {
+  const strip = new El({ scrollWidth: 900, clientWidth: 300, scrollLeft: 0 });
+  strip.getBoundingClientRect = () => ({ left: 10, top: 0, bottom: 40, width: 300, height: 40 });
+  const chip = new El({ parentElement: strip });
+  chip.getBoundingClientRect = () => ({ left: 510, top: 0, bottom: 40, width: 100, height: 40 });
+  /** @type {any} */
+  let focused = null;
+  const fold = new g.HTMLDetailsElement();
+  const btn = () => {
+    const b = new El({}, { "^details": fold });
+    /** @type {any} */ (b).focus = () => {
+      focused = b;
+    };
+    return b;
+  };
+  const all = [btn(), btn()];
+  const h2 = btn();
+  const finds = {
+    "table[data-oa=ladder]": new Table(),
+    ".lchips .lchip.on": chip,
+    ".lstagedp li form button": all,
+    ".lstagedp h2": h2,
+  };
+  const load = async (/** @type {number} */ n, /** @type {string} */ ctl) => {
+    page(finds);
+    g.HTMLDetailsElement = fold.constructor;
+    const key = "ladderFocus";
+    g.history = {
+      state: { [key]: { row: "", ctl } },
+      replaceState(/** @type {any} */ s) {
+        this.state = s;
+      },
+    };
+    await import(`../../../ui/js/lib/ladder-edit.mjs?load=${n}`);
+    return g.history.state[key];
+  };
+  await load(1, "unstage:0");
+  assert.equal(/** @type {any} */ (strip).scrollLeft, 400); // the chip in the middle of the strip
+  assert.equal(focused, all[0]);
+  assert.equal(/** @type {any} */ (fold).open, true);
+  assert.deepEqual(await load(2, "unstage:7"), { row: "", ctl: "unstage:7" }); // kept for the next load of its own
+  assert.equal(focused, all[1]); // the last one, when the pressed one was the last
+  finds[".lstagedp li form button"] = [];
+  await load(3, "unstage:0");
+  assert.equal(focused, h2); // nothing left: the bar's heading
+});
+
 test("Ladder: Alt+arrow held down sends one move", async () => {
   const form = new Form({}, {}, { action: "/changes/rank-place", "data-inplace": "" });
   const row = new Row({}, { "form:has(input[name=do][value=up])": form });
