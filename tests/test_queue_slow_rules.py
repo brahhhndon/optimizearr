@@ -718,6 +718,15 @@ class WholeRuns(RV.Base):
                         mock.patch.object(self, "go", lambda *a, **kw: go(*a, each=each, **kw)):      # noqa: B023
                     self.assertEqual(self.slow_for_ever("radarr", self.movie, 7, sets), [True] * 3 + [False] * 4)
 
+    def test_an_odd_limit_or_saved_row_ends_no_run(self):
+        """RC1-3, RC1-4: a hand-written grab_loop_max, and rows of queue-slow.json nobody can use"""
+        self.model.c["queue_clean"] = {"grab_loop_max": 999999, "slow_max_hours": 240}
+        days = T.slow_loop_days(T.queue_clean_settings(self.model))
+        at = T.utc_from_ts(T.time.time() - 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
+        T.write_json_atomic(T.state_path(self.model, "queue-slow.json"), {"radarr": [
+            [at, [1], ["g"]], [at, [[1]], "g"], [at, [{}], "h"], [at, [1], None], [at, [7], "good"]]})
+        self.assertEqual(T.slow_searched(self.model, days), {"radarr": [[at, [7], "good"]]})
+
     def test_an_import_starts_the_count_again_and_other_titles_have_their_own(self):
         past = [(f"2026-01-0{d}T00:00:00Z", [1, 2], "") for d in (1, 2, 3)]
         self.model.c["queue_clean"] = {}

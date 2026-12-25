@@ -265,6 +265,11 @@ class RestorePage(A.PageBase):
         self.assertIn(S.PAGE_WRITE_CUT, svc.problems)              # another run, another library: it stays
         checked("radarr")
         self.assertNotIn(S.PAGE_WRITE_CUT, svc.problems)
+        for insts in ({"sonarr": {"mode": "tiered"}}, {"radarr": {"mode": "protect"}, "sonarr": {"mode": "tiered"}}):
+            self.svc = svc = self.cut_waiting("restore", backup="pre-apply-20261201-010101", instance="radarr")
+            with mock.patch.dict(svc.cfg, instances=insts):
+                checked("sonarr")                              # out of the config, or Read only now: no check can come
+            self.assertNotIn(S.PAGE_WRITE_CUT, svc.problems)
         self.svc = svc = self.cut_waiting("rename-batch")
         checked("radarr", "sonarr")                                # a config check says nothing about file names
         self.assertIn(S.PAGE_WRITE_CUT, svc.problems)

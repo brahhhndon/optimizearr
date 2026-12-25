@@ -376,7 +376,8 @@ class OneForecastEverywhere(R.Base):
                 ("under a week", lambda n: 7.4 if n == 6 else 6.6 if n >= 8 else None, [6, 8]),
                 ("under a week again", lambda n: 5.0 if n in (6, 8, 9) else None, [6, 8]),
                 ("a night's noise", lambda n: 10.0 if n == 6 else 9.2 if n in (8, 10) else None, [6]),
-                ("milder", lambda n: 9.0 if n == 6 else 11.0 if n == 8 else "near" if n == 10 else None, [6]),
+                ("milder", lambda n: 9.0 if n == 6 else 11.0 if n == 8 else None, [6]),
+                ("nearly full after two weeks left", lambda n: 12.0 if n == 6 else "near" if n >= 9 else None, [6, 9]),
                 ("the same, still there after the week", lambda n: 10.0 if n == 6 or n >= 8 else None, [6, 13]),
                 ("the same, then worse", lambda n: 12.0 if n == 6 or n in (8, 9) else 8.0 if n >= 10 else None, [6, 10])):
             with self.subTest(name):

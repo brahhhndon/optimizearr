@@ -86,6 +86,7 @@ QUEUE_CATEGORIES = {
 }
 EARLY_DAYS = 7
 SLOW_LOOP_DAYS = 30         # slow downloads of one title count toward grab_loop_max at least this long
+SLOW_LOOP_MOST = 3650       # and at most this long, whatever the config says
 _RX_HOME_SOURCE = re.compile(r"web[ .-]?(dl|rip)|\bweb\b|blu-?ray|bdrip|brrip|remux|\bbd(25|50|66|100)?\b", re.I)
 # no .com / .js: tracker web addresses ("www.1337x.com") end in those; checked only at the very end of a file name
 DANGEROUS_EXT = r"\.(exe|lnk|scr|bat|cmd|msi|vbs|vbe|jse|wsf|ps1|jar|apk|hta|pif|cpl)"
@@ -1275,8 +1276,8 @@ def slow_loop_days(cfg, every=0):
     strikes = max([queue_strikes(cfg, "slow")] + [r["strikes"] for r in rules])
     cycle = (cfg.get("slow_max_hours") or 0) + max([cfg.get("min_hours") or 0] + [r["min_hours"] or 0 for r in rules]) + \
         strikes * max((cfg.get("slow_window_minutes") or 0) / 60, every / 3600) + (24 if cfg.get("quiet_hours") else 0)
-    return max(SLOW_LOOP_DAYS, cfg.get("grab_loop_days") or 0,
-               math.ceil(2 * max(1, cfg.get("grab_loop_max") or 0) * cycle / 24))
+    return min(SLOW_LOOP_MOST, max(SLOW_LOOP_DAYS, cfg.get("grab_loop_days") or 0,
+                                   math.ceil(2 * max(1, cfg.get("grab_loop_max") or 0) * cycle / 24)))
 
 
 QUEUE_SLOW = "queue-slow.json"      # slow_searched's rows, kept past the journals' own days (service.retention)
@@ -1289,7 +1290,8 @@ def slow_searched(model, days):
     cut = utc_from_ts(time.time() - days * 86400).strftime("%Y-%m-%dT%H:%M:%SZ")
     kept = read_json_quiet(state_path(model, QUEUE_SLOW))
     rows = [(str(n), *x) for n, xs in (kept.items() if isinstance(kept, dict) else ()) for x in (xs if isinstance(xs, list) else ())
-            if isinstance(x, list) and len(x) == 3 and isinstance(x[0], str) and isinstance(x[1], list)]
+            if isinstance(x, list) and len(x) == 3 and isinstance(x[0], str) and isinstance(x[2], str) and
+            isinstance(x[1], list) and all(_plain_int(i) for i in x[1])]
     for r in queue_clean_removals(model, unclear=True):
         at = _local_iso_ts(r.get("at"))
         if r.get("category") == "slow" and r.get("searched") and at is not None:

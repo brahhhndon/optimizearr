@@ -394,13 +394,18 @@ class Service:
 
     def _check_covered(self):
         """a config check passed: each library it read (its own list in verified.json) is as the config asks, so nothing
-        there is unfinished any more. One it didn't check keeps its older backup and its To fix row"""
+        there is unfinished any more. One it didn't check keeps its older backup and its To fix row, unless it is no longer
+        a Managed library of the config: no check or restore can come for that one (RC1-2)"""
         d = arrtool.read_json_quiet(os.path.join(self.state_dir, "verified.json"))
         d = d if isinstance(d, dict) else {}
         libs = _strs(d.get("instances")) + _strs(d.get("empty"))    # an empty one's formats and settings are checked too
+        insts = self.cfg.get("instances")
+        managed = {n for n, i in insts.items() if isinstance(i, dict) and i.get("mode", "tiered") != "protect"} \
+            if isinstance(insts, dict) else None
         with self.lock:
             self.unfinished = {n: u for n, u in self.unfinished.items() if n not in libs}
-            self.page_cut = [x for x in self.page_cut if not (x.get("kind") == "restore" and x.get("instance") in libs)]
+            self.page_cut = [x for x in self.page_cut if not (x.get("kind") == "restore" and (
+                x.get("instance") in libs or managed is not None and x.get("instance") not in managed))]
         if not self.page_cut:
             self.resolve(PAGE_WRITE_CUT, "the config check passed")
 

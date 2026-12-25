@@ -1501,9 +1501,12 @@ def resolvable(key):
 
 def disk_worse(told, days):
     """1.1.9: is a disk with this many days left (None: only nearly full) news though it was pushed lately (told: disk_check's
-    own)? Under DISK_URGENT_DAYS always; else a forecast after "nearly full", or a quarter of the time less than it said"""
+    own)? Under DISK_URGENT_DAYS always; else either kind after the other (nearly full after a forecast too: RC1-1), or a
+    quarter of the time less than it said"""
     was = told.get("days")
-    return days is not None and (days < DISK_URGENT_DAYS or not isinstance(was, (int, float)) or days <= 0.75 * was)
+    if days is None:
+        return not told.get("near")
+    return (days < DISK_URGENT_DAYS or not isinstance(was, (int, float)) or days <= 0.75 * was)
 
 
 def disk_low_shown(v):
