@@ -3,6 +3,89 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.9 (2026-12-24)
+
+See what the upgrade search really brought, and one count of what a change does to your files, the same on every page.
+Restore lists the values that go back and checks them after. Two things act differently after the update: if you turned
+on removing slow downloads, their releases are now blocklisted and searched again; and some rows you hid in To fix show
+once more. The scoring data didn't change, so there is nothing to Apply: if the page asks you to run plan after the
+update, it finds no changes.
+
+**Changes, Apply and Undo**
+
+- **Restore… lists what goes back.** Its dry run and confirm page name every value, now → backup: scores, minimum
+  scores, conditions, sizes, naming, delay and release profiles. Before, only the number of formats was shown.
+- **Restore checks itself.** It reads the library back after its last write and says "restored and checked", or lists
+  what isn't as in the backup and counts as failed.
+- **Apply stops at the first library that fails its check.** The libraries after it get no changes, and the result says
+  which are done, which failed and which were not touched.
+- **The plan names the release groups.** A format's update says which groups are added and removed, instead of only
+  "update its conditions".
+- **A restart during Apply is no longer silent.** An Apply, restore or rename that a restart cut off or never started
+  shows as a result with what to do next, on To fix and as a push. It is never started again by itself.
+- **Undo after a half-finished run names the right backup.** When the run before didn't finish on a library, its older
+  backup is shown too, with its own Restore…
+- **Compare shows delay and release profiles** when both backups hold them.
+
+**Alerts**
+
+- **Disk alert: two big writes count as use.** On a disk whose total size normally stays the same they could look like
+  two removed disks, so the alert came late or never. The price: if you really remove two disks within 30 days, you may
+  get a false alert, which nearly always ends by itself.
+- **"Disk nearly full" can be muted on its own** (Settings → Notifications). Its push now has that name instead of
+  "Disk running out". A mute of "Disk running out" still covers both.
+- **Fewer repeats of the disk alert.** A library that leaves the open alert and comes back within a week is not sent
+  again, unless it has under 7 days left or is clearly worse than before. The first alert about a library never comes later.
+- **Status, Trends and the weekly report say "nearly full"** also when more than two weeks are left, for as long as the
+  alert does.
+- **Two libraries on one disk now say the same time left** after a disk was removed, also when Radarr or Sonarr lists
+  that disk's size for only one of them.
+
+**Changes to apply**
+
+- **The Ladder warns when a moved group's files fall under the line.** Moving a group to a lower rank could make many
+  files upgrade targets with no warning. A **Careful:** line now names the move and counts the files.
+- **Every page counts files the same way.** Changes, the Ladder, What if and the Estimate go by each file's whole score
+  and the line where its own profile's upgrades stop.
+- **Changes says what a plan does to your files.** For each library: how many can be replaced from then on, how many no
+  longer, and how many score higher or lower.
+- **What if starts from your staged changes.** It counts your own formats too, and says how many files cross their
+  profile's line.
+
+**Upgrades and the upgrade search**
+
+- **What the searches brought.** Upgrades and Upgrade search now count how each search ended: a better copy, no better,
+  never came in, or nothing grabbed. A rate shows only from 50 searches with a known result. Until then the page says it
+  is too early, and how many there are.
+- **The Estimate is checked against what happened.** Under each library: how often its searches brought a better copy,
+  and the sizes before and after of the x264 files x265 replaced in 30 days, once there are 20.
+- **When a title rests, by real results.** A download that fails or never comes counts as an empty search, so
+  that title rests sooner. A search with no known result no longer counts: that title may be searched
+  again sooner than before. A better copy that comes in ends the rest.
+- **No page says more than the search knows.** A title page says nothing better came in, and from how many searches with
+  a known result.
+- **Upgrades says files where it counts files,** not titles.
+
+**Queue cleaning**
+
+- **A slow torrent that is removed is now blocklisted and searched again.** If you have **Remove: slow** and queue
+  cleaning's removals on, this starts after you update. To turn it off: Settings → Rules → Queue cleaning rules →
+  **Blocklisting slow torrents and searching again** → **Turn off…**.
+- **Slow downloads have a limit.** After three slow downloads of the same movie or episode with no import, within 30 days
+  or longer if your rules wait longer, the next is blocklisted but not searched again. A Usenet download is never
+  blocklisted.
+- **The Blocklist report also lists good releases blocked for being slow,** not only the stalled ones.
+
+**To fix and Activity log**
+
+- **Hide no longer hides later edits.** Hide on Edits in Radarr or Sonarr, mis-scored files, wrong release groups, unused tags, seasons and lists of torrents is for what the row lists now. It comes back when something new joins it.
+- **An old Hide on those rows ends once.** It didn't record what it was for, so the row shows again after the update, one row a list and library, with no alert. Press Hide again if you still want it hidden.
+- **Searched again and again follows what you did.** Titles that are unmonitored, gone or skipped by you leave the list, and a new quality profile starts the count again. If the app doesn't answer, its titles stay.
+- **One short outage no longer sends an alert.** An hourly job that couldn't read a library is treated like one that got no answer: the alert comes an hour later, when it lasts. A write that failed is still said at once.
+- **Last night names season searches.** They show the show's title and season, not "SeasonSearch".
+- **Log links go to a run you can read.** When the log page no longer shows that run, the row says so and names the file.
+- **List counts are the true count.** To fix, its chips and Upgrade search count every title, also when a list is cut, and a chip follows a Hide at once. Up to 2,000 mislabeled Remux files a library are listed, not 200.
+
 ## Version 1.1.8 (2026-12-24)
 
 Truer numbers: space saved now stands beside what happened to your free space, and the Ladder and the Estimate count
