@@ -226,7 +226,9 @@ class Importers(unittest.TestCase):
         self.assertIn("preferred", s["Bluray-1080p"])                      # what the file leaves out: the type's own
         self.assertIn("radarr.movies.api_key", out["dropped"])
         self.assertTrue(any("reset_unmatched_scores" in w for w in out["warnings"]))
-        self.assertTrue(any("Repack/Proper" in w and "by name" in w for w in out["warnings"]))
+        # 1.1.10: ours have names of their own, so the formats are no longer fought over; the scores still are
+        self.assertEqual([w for w in out["warnings"] if "by name" in w and "Repack" in w], [])
+        self.assertTrue(any("Repack/Proper" in w and "scores off for these profiles" in w for w in out["warnings"]))
         self.assertTrue(any("delete_old_custom_formats" in w for w in out["warnings"]))
         why = " ".join(u["from"] + u["why"] for u in out["unmapped"])
         for word in ("media_naming", "custom_format_groups", "not in the vendored", "score thresholds"):

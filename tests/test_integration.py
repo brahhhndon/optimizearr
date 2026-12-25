@@ -30,7 +30,9 @@ def quality_items():
 
 
 def old_state(model, name, app):
-    """an arr left in an older state: a model with known-bad values"""
+    """an arr left in an older state: a model with known-bad values. Its first full Apply is on record, so its formats
+    are the tool's (1.1.10: format_owners)"""
+    T.setup_done_mark(model, [name])
     old = copy.deepcopy(model)
     old.d = copy.deepcopy(model.d)
     old.d["large264"]["radarr"]["min"] = 7

@@ -1278,6 +1278,7 @@ class Builder:
                 specs += self.group_tier_specs("trusted", self.trusted265_groups())
             add(td["cf"], specs, S[t], cfg.get("adopt", {}).get(t, []) + tier_adopt.get(t, []))
             R["tier_cf"][t] = td["cf"]
+        R["adopt_config"] = {a for v in (cfg.get("adopt") or {}).values() if isinstance(v, list) for a in v}
         th = dict(d["thresholds"]) if mode == "tiered" else {}
         th.update(cfg.get("thresholds", {}))
         R["thresholds"] = th
@@ -1337,16 +1338,16 @@ class Builder:
             add(cfname, specs, sc)
             R["custom_cf"].append(cfname)
         lq = [g for g in d["lq_groups"] if g not in cfg.get("lq_exclude", [])]
-        add("LQ", self.group_tier_specs("lq", lq), S["lq"])
+        add("LQ groups (block)", self.group_tier_specs("lq", lq), S["lq"], ["LQ"])
         add("LQ groups (last resort)", self.group_tier_specs("lq", d["lq_soft"]), S["lq_soft"])
         add("LQ titles (last resort)", [spec("PiRaTeS (no WEB)", "ReleaseTitleSpecification", m.rx("pirates_nonweb"))],
             S["lq_soft"])
         if d.get("obfuscated") and "obfuscated" in S:   # Usenet re-posts under a made-up name: last resort, not LQ
             add("Obfuscated re-post (last resort)", [spec(nm, "ReleaseTitleSpecification", rx)
                                                      for nm, rx in d["obfuscated"]], S["obfuscated"])
-        add("LQ (Release Title)", [spec(nm, "ReleaseTitleSpecification", rx) for nm, rx in d["lq_title"]
+        add("LQ titles (block)", [spec(nm, "ReleaseTitleSpecification", rx) for nm, rx in d["lq_title"]
                                    if app == "radarr" or nm not in d["lq_title_radarr_only"]], S["lq"],
-            ["LQQ", "LQ PiRaTeS (non-WEB)", "YTS Yiffy", "x265 (Yify)"])
+            ["LQ (Release Title)", "LQQ", "LQ PiRaTeS (non-WEB)", "YTS Yiffy", "x265 (Yify)"])
         add("HDR/DV (block)", [spec("HDR/DV", "ReleaseTitleSpecification", m.rx("hdr"), required=True)],
             S["hdr_block"], ["HDR/DV"])
         if app == "radarr":
@@ -1398,8 +1399,8 @@ class Builder:
         r2, r3 = r"\b(Repack2|Proper2|Rerip2|REAL[ ._-](?:PROPER|REPACK))\b", r"\b(Repack3|Proper3|Rerip3|REAL[ ._-]REAL)\b"
         # every ReleaseTitle spec of one format is OR'd by the arr, so the "not a later version" part sits inside
         # each regex as a lookahead, not as a negated spec
-        add("Repack/Proper", [spec(w, "ReleaseTitleSpecification", rf"^(?!.*(?:{r2}|{r3})).*\b({w})\b")
-                              for w in ("Repack", "Proper", "Rerip")], S["repack"])
+        add("Repack or proper", [spec(w, "ReleaseTitleSpecification", rf"^(?!.*(?:{r2}|{r3})).*\b({w})\b")
+                              for w in ("Repack", "Proper", "Rerip")], S["repack"], ["Repack/Proper"])
         add("Repack v2", [spec("Repack v2", "ReleaseTitleSpecification", rf"^(?!.*{r3}).*{r2}", required=True)],
             S.get("repack2", S["repack"]))
         add("Repack v3", [spec("Repack v3", "ReleaseTitleSpecification", r3, required=True)], S.get("repack3", S["repack"]))
@@ -1554,6 +1555,10 @@ class Builder:
         vd = self.d["variants"][variant]
         # a variant's penalty (Efficient refuses AI upscales and extra-language dual audio in full) only where this
         # library builds the format: with language guards off a copy left in the arr stays at 0
+        if self.cfg.get("mode") == "addon":
+            # 1.1.10: Language guards only sets the guards, at one score in every profile: a copy that held Managed's
+            # own -10,000 kept the library from leaving Managed, since the check wants the guard's score there
+            return {}, {}, dict(vd.get("fields", {}))
         sc = {k: v for k, v in (vd.get("scores") or {}).items() if not (v < 0 and k not in R["cfs"])}
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:

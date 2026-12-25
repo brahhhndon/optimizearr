@@ -124,7 +124,7 @@ class FixtureTests(unittest.TestCase):
         R = T.Builder(self.model, INST[app]).build()
         S, d = R["scores"], self.model.d
         audio = {n: v for n, rx, v, only in d["audio"] if v > 0 and (not only or app == "radarr")}
-        repack = max(S[n] for n in ("Repack/Proper", "Repack v2", "Repack v3"))
+        repack = max(S[n] for n in ("Repack or proper", "Repack v2", "Repack v3"))
         src = S["x265 Bluray source"] if bluray else \
             S["Streaming service (top)"] + S.get("Streaming service: MA (below 2160p)", 0)
         lossless = audio.get("Audio lossless", 0) if bluray else 0         # WEB releases carry no lossless audio
@@ -174,7 +174,7 @@ class FixtureTests(unittest.TestCase):
             self.assertFalse(large_cfs & got, (app, "release"))
             # release ceiling: a repack never gets a size band, so the most an unknown release adds is the larger
             _, _, bstack = self.tiebreakers(app, True)
-            repack = max(S[n] for n in ("Repack/Proper", "Repack v2", "Repack v3"))
+            repack = max(S[n] for n in ("Repack or proper", "Repack v2", "Repack v3"))
             band = max(S[n] for n in ("x264 Bluray size: a bit small", "x264 Bluray size: sweet spot",
                                       "x264 Bluray size: a bit big"))
             unknown = (S[lift_cf] + bstack - repack + max(repack, band)

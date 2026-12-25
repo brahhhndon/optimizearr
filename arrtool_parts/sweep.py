@@ -624,7 +624,8 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
            "compact_names": ({R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
-           "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R)}
+           "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R),
+           "rescored": rescored_reader(model, n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -820,7 +821,8 @@ def _profile_scores(prof):
 # here, so still held: 3D, Extras, HDR/DV, Hi10P, Suspicious release, the language guards that read the arr's own
 # language (Not original language, Language code tag, Dual audio) and the edition and Efficient refusals, which can
 # be a choice
-NAME_MATCH_BLOCKS = frozenset(("LQ", "LQ (Release Title)", "Foreign dub (RU/UA)", "Polish voice-over (block)",
+NAME_MATCH_BLOCKS = frozenset(("LQ groups (block)", "LQ titles (block)", "LQ", "LQ (Release Title)",
+                               "Foreign dub (RU/UA)", "Polish voice-over (block)",
                                "AI dub (block)", "Audio description"))
 
 
@@ -1016,16 +1018,18 @@ def drift_words(hits, app):
     return f"{why}{more}. Check it before the upgrade search replaces it (sweep.{SWEEP_GUARD_KEYS['drift']})"
 
 
-def drift_score(p, f, label_cost=None, pname=""):
+def drift_score(p, f, label_cost=None, pname="", rescored=None):
     """the score-drift guard's rule for one file (hold_reasons; the plan's FILES DEMOTED asks it with the score the file
     will have): its score when the guard holds it, None when it doesn't. p: its import (file_provenance). A file with
     the tool's own low score counts without that label's drop (label_cost: label_cost_reader's): that is no drift, any
-    other drop of the same file still is"""
+    other drop of the same file still is. rescored (rescored_reader's): the points an Apply took away since the grab by
+    setting a format that still matches the file to 0 leave its grab score, or every file of a library that starts or
+    leaves Managed would be held for a score this tool changed"""
     fs = f.get("customFormatScore")
     if not (_cf_int(p[1]) and _cf_int(fs) and p[1] >= DRIFT_FROM_MIN and p[1] - fs > DRIFT_STEP):
         return None
     fs += label_cost(f, p[4] if len(p) > 4 else None, pname) if label_cost else 0
-    return fs if p[1] - fs > DRIFT_STEP else None
+    return fs if p[1] - (rescored(f, p, pname) if rescored else 0) - fs > DRIFT_STEP else None
 
 
 def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
@@ -1066,7 +1070,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
                     how = "imported by hand" if p[2] == "manual" else "picked by hand (Interactive Search)"
                     hand = ("handpicked", (f"its file was {how}; the upgrade search never replaces a hand-picked "
                                            f"file (sweep.{SWEEP_GUARD_KEYS['handpicked']})"))
-                fs = drift_score(p, f, ctx.get("label_cost"), pname) if on["drift"] else None
+                fs = drift_score(p, f, ctx.get("label_cost"), pname, ctx.get("rescored")) if on["drift"] else None
                 if fs is not None:
                     cost = fs - f["customFormatScore"]
                     drift.append((dict(f, customFormatScore=fs, _label_cost=cost) if cost else f, p))
@@ -1565,7 +1569,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
     ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
-           "orig": movies}
+           "rescored": rescored_reader(model, n), "orig": movies}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1605,7 +1609,8 @@ def label_holds_reader(model, n, cli, app, profs, label):
         return lambda f, it: None
     index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
     R = Builder(model, n).build()
-    ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}}
+    ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)},
+           "rescored": rescored_reader(model, n)}
     cost = label_cost_reader(model, n, app, R)
     meta = read_json_quiet(state_path(model, "sweep-meta.json"))
     series = {}

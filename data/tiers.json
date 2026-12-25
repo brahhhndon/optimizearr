@@ -1517,6 +1517,24 @@
   ],
   "min": 10
  },
+ "shared_names": {
+  "LQ groups (block)": "LQ",
+  "LQ titles (block)": "LQ (Release Title)",
+  "Repack or proper": "Repack/Proper"
+ },
+ "_shared_names_note": "Our name -> the name these three formats had before 1.1.10. TRaSH's guide has formats of the same names, so another tool may have made the one in the arr. Ours by the record (format-owners.json) is renamed; any other stays as it is, beside ours.",
+ "past_names": [
+  "HEVC WEB-DL (untouched)",
+  "Legacy remux",
+  "QxR low-bitrate encoders",
+  "Remux (block new)",
+  "x265 PiRaTeS",
+  "x265 SARTRE",
+  "x265 Sev",
+  "x265 Tier 6 (HONE, not WEB-DL)",
+  "x265 Tier 7 WEB (PiRaTeS, SARTRE)"
+ ],
+ "_past_names_note": "Format names only this tool ever built and no longer does, or builds only with a decision on. Leaving Managed sets a copy of them to 0 too.",
  "retired_formats": [
   "Large x264 (Tier 1)",
   "Large x264 (Tier 2)",

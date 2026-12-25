@@ -865,17 +865,24 @@ def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
             continue
         _recyclarr_profile(res, app, target, f"{pre}quality_profiles.{n}", p, tp)
     tcf = (trash.get("cf") or {}).get(app, {})
-    managed = set()
+    managed, job = set(), {}            # job: {a name of theirs: the format of ours that does its job}
     try:
         R = Builder(res.model, target).build()
         managed = set(R.get("cfs") or {}) | set(R.get("managed_extra") or ())
+        job = {a: t for t, v in R["adopt"].items() for a in v}
     except (Abort, Exception):          # a library that doesn't build: every name is "left alone"
-        managed = set()
+        managed, job = set(), {}
     shared = sorted(managed & set(tcf.values()))
     if shared:
         res.warn(f"{target}: {IMPORT_LABEL[res.source]} takes over a format it finds by name, and {', '.join(shared)} "
                  f"{'has' if len(shared) == 1 else 'have'} TRaSH's own {'name' if len(shared) == 1 else 'names'} here. Stop it for "
                  "this app before you apply, or each sync puts TRaSH's conditions back and changes scores.")
+    twice = sorted(set(job) & {tcf.get(str(t)) for cf in inst.get("custom_formats") or [] if isinstance(cf, dict)
+                               for t in (cf.get("trash_ids") if isinstance(cf.get("trash_ids"), list) else [])})
+    if twice or job and any(isinstance(p, dict) and p.get("trash_id") for p in inst.get("quality_profiles") or []):
+        res.warn(f"{target}: Optimizearr has formats of its own for the job of {', '.join(twice) or 'TRaSH tier formats, LQ and Repack/Proper'}, "
+                 f"and sets those to 0 in the profiles it scores. Turn {IMPORT_LABEL[res.source]}'s scores off for these profiles, or each sync puts its "
+                 "scores back (its formats may stay).")
     for n, cf in enumerate(inst.get("custom_formats") or []):
         if not isinstance(cf, dict):
             continue
@@ -890,6 +897,9 @@ def _recyclarr_instance(res, app, target, pre, inst, trash, cleanup):
             if name in managed:
                 res.miss(f"{frm} ({name})", "Optimizearr builds this format itself: its score comes from the tiers "
                          "(score_overrides to change it)")
+            elif name in job:
+                res.miss(f"{frm} ({name})", f"Optimizearr's own '{job[name]}' does this job: this one stays in Radarr/Sonarr "
+                         "as it is and scores 0 where Optimizearr scores")
             elif name in cleanup:
                 res.put_inst(target, "keep_formats", None, name, f"{frm} ({name})",
                              "kept: Optimizearr's cleanup would otherwise retire it")

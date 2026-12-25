@@ -30,6 +30,7 @@ class RenamedFormats(RV.Base):
             for fi in p["formatItems"]:
                 fi["name"] = RENAMES.get(fi["name"], fi["name"])
         self.assertEqual(set(self.ids), set(RENAMES))
+        os.remove(os.path.join(self.model.state_dir, T.OWNERS_FILE))     # an older version kept no such record
 
     def test_data_names_and_adopts_the_old_ones(self):
         d = self.model.d

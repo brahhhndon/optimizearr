@@ -200,7 +200,7 @@ KNOWN_INSTANCE_KEYS = {"primary", "app", "mode", "ladder", "tiers", "scores", "s
                        "tier_names", "extra_names", "lq_exclude", "large264", "streaming", "thresholds", "remux",
                        "merge_qualities", "features", "url", "discovery_url", "api_key_env", "rename", "naming",
                        "score_profiles", "group_relabel", "pack", "quality_profiles", "delay_profiles",
-                       "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "verify_cases", "archived", "uhd",
+                       "release_profiles", "quality_sizes", "keep_formats", "zero_formats", "claim_formats", "verify_cases", "archived", "uhd",
                        "custom_formats", "custom_tiers",
                        # 1.1.1: a shipped x265 rank placed elsewhere in this library only (rank_place_errors)
                        "rank_places", "styles",
@@ -639,6 +639,13 @@ class Model:
             if both:
                 die(f"config: instance {inst} lists {both} in both zero_formats and delete_cfs: a format is either "
                     f"scored 0 and left in place, or deleted; list it in one")
+            claim = cfg.get("claim_formats", [])
+            if not isinstance(claim, list) or not all(isinstance(k, str) and k for k in claim):
+                die(f"config: instance {inst} claim_formats must be a list of format names")
+            both = sorted(set(claim) & (set(keep) | set(zero)))
+            if both:
+                die(f"config: instance {inst} lists {both} in claim_formats and in keep_formats or zero_formats: a format "
+                    "is either Optimizearr's or yours")
             if not isinstance(feats.get("language_guards", True), bool):
                 die(f"config: instance {inst} features.language_guards must be true or false")
             for v in feats.get("variants", []):

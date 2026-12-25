@@ -1791,7 +1791,7 @@ def _ladder_units(v):
 
 
 # the group list each LQ row is made from: what a staged group move takes a group out of, or puts it in
-LADDER_LQ_LISTS = {"LQ": "lq_groups", "LQ groups (last resort)": "lq_soft"}
+LADDER_LQ_LISTS = {"LQ groups (block)": "lq_groups", "LQ groups (last resort)": "lq_soft"}
 
 
 def _ladder_touched(r, v):

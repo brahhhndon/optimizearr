@@ -4241,9 +4241,9 @@ def big_changes(svc, sd):
                         "conds": conds}
             o["foreign_scored"] = [
                 fs("BR-DISK", -10000, "other", ["release title matches BR-DISK"]),
-                fs("LQ (Release Title)", -10000, "other", ["release title matches a low-quality word"]),
+                fs("LQ titles (block)", -10000, "other", ["release title matches a low-quality word"]),
                 fs("x265 (HD)", -10000, "other", ["codec x265 (required)", "resolution 1080p"]),
-                fs("Repack/Proper", 5, "other", ["release title matches REPACK or PROPER"]),
+                fs("Repack or proper", 5, "other", ["release title matches REPACK or PROPER"]),
                 fs("HD Bluray Tier 02", 1650, "groups", ["release group Basalt", "release group Dovetail",
                                                          "release group Gossamer"]),
                 fs("Streaming service (top)", 60, "other", ["release title matches a streaming service"])]

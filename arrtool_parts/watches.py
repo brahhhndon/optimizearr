@@ -185,7 +185,7 @@ def _our_x264_tier(d, app, g):
 
 
 def lq_title_blocks(d, group, app=None):
-    """does an "LQ (Release Title)" pattern of the tier data match every release of this group already? app: "radarr"
+    """does an "LQ titles (block)" pattern of the tier data match every release of this group already? app: "radarr"
     or "sonarr" (the patterns that format has there), None: in both"""
     if app is None:
         return all(lq_title_blocks(d, group, a) for a in ("radarr", "sonarr"))
@@ -247,7 +247,7 @@ def trash_watch(model, fetch=None, info=None):
         pos = group_position(d, g)
         if g.lower() in ours_lq:
             continue
-        # 1.1.3: blocked already by your LQ (Release Title) format, in each app whose list names it: no gap
+        # 1.1.3: blocked already by the LQ titles (block) format, in each app whose list names it: no gap
         if not pos and all(lq_title_blocks(d, g, a) for a in {x.split("/")[0] for x in src}):
             continue
         rows.append({"group": g, "trash": sorted(src), "ours": pos,

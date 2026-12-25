@@ -3500,7 +3500,7 @@ def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
             return out
         if kind == "new_lq" and arrtool.lq_title_blocks(now, g):
             out["note"] = True
-            out["words"].insert(0, "Your LQ (Release Title) format blocks its releases already.")
+            out["words"].insert(0, "The LQ titles (block) format blocks its releases already.")
             return out
     mine = "low" if any(x in ("lq_groups", "lq_soft") for x in ours) else "ranked" if ours else ""
     other = "dict" if src == "trash" else "trash"

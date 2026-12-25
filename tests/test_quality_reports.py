@@ -84,8 +84,8 @@ class Repacks(unittest.TestCase):
 
     def test_each_version_is_its_own_format(self):
         want = {"Movie.2020.1080p.BluRay.x264-DON": set(),
-                "Movie.2020.REPACK.1080p.BluRay.x264-DON": {"Repack/Proper"},
-                "Movie.2020.PROPER.1080p.BluRay.x264-DON": {"Repack/Proper"},
+                "Movie.2020.REPACK.1080p.BluRay.x264-DON": {"Repack or proper"},
+                "Movie.2020.PROPER.1080p.BluRay.x264-DON": {"Repack or proper"},
                 "Movie.2020.REPACK2.1080p.BluRay.x264-DON": {"Repack v2"},
                 "Movie.2020.REAL.PROPER.1080p.BluRay.x264-DON": {"Repack v2"},
                 "Movie.2020.REPACK3.1080p.BluRay.x264-DON": {"Repack v3"},
@@ -96,9 +96,9 @@ class Repacks(unittest.TestCase):
     def test_repack2_scores_above_repack(self):
         R = T.Builder(self.m, "radarr").build()
         s = R["scores"]
-        self.assertLess(s["Repack/Proper"], s["Repack v2"])
+        self.assertLess(s["Repack or proper"], s["Repack v2"])
         self.assertLess(s["Repack v2"], s["Repack v3"])
-        self.assertLess(s["Repack v3"] - s["Repack/Proper"], R["thresholds"]["minUpgradeFormatScore"])
+        self.assertLess(s["Repack v3"] - s["Repack or proper"], R["thresholds"]["minUpgradeFormatScore"])
 
 
 class RepackOtherGroup(RV.Base):
@@ -471,10 +471,10 @@ class TrashPage(unittest.TestCase):
 class BadDual(unittest.TestCase):
     def test_short_names_are_exact_group_specs(self):
         m = model()
-        self.assertIn("LQ", matched(m, "radarr", "Movie.2020.1080p.BluRay.x264-FF"))
-        self.assertNotIn("LQ", matched(m, "radarr", "Movie.2020.1080p.BluRay.x264-FFT"))
-        self.assertNotIn("LQ", matched(m, "radarr", "FF.Movie.2020.1080p.BluRay.x264-DON"))
-        self.assertIn("LQ", matched(m, "radarr", "Movie.2020.1080p.WEB-DL.x264-Will1869"))
+        self.assertIn("LQ groups (block)", matched(m, "radarr", "Movie.2020.1080p.BluRay.x264-FF"))
+        self.assertNotIn("LQ groups (block)", matched(m, "radarr", "Movie.2020.1080p.BluRay.x264-FFT"))
+        self.assertNotIn("LQ groups (block)", matched(m, "radarr", "FF.Movie.2020.1080p.BluRay.x264-DON"))
+        self.assertIn("LQ groups (block)", matched(m, "radarr", "Movie.2020.1080p.WEB-DL.x264-Will1869"))
 
 
 if __name__ == "__main__":

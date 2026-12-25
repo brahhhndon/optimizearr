@@ -128,7 +128,7 @@ def now():
 # made: an installed copy refuses to run parts that don't match it (_load_parts). A git checkout, where parts change
 # between releases, works its number out at start instead. Either way PARTS_SHA is the sha of the parts that run, and
 # tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
-PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
+PARTS = ("model", "formats", "gates", "connect", "planning", "owners", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
          "monitor_review", "config_review", "cli")

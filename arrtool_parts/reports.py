@@ -1572,7 +1572,7 @@ def _what_if_rows(model, new, files, grabs, limit, library, groups, out, state_d
                 if kept:
                     pass                  # nothing may replace it: no guard is asked
                 elif sn < so and (demotion_hold(holds, n, f) or          # 1.1.3 (CHG-3): the upgrade search leaves it
-                                more is not None and drift(n, app, Rn, f, sn + more, prof)):
+                                more is not None and drift(n, app, Rn, f, sn + more, prof, mn)):
                     res["counts"]["files_down_held"] = res["counts"].get("files_down_held", 0) + 1
                 elif sn < so and demotion_unread(holds, n, f):
                     res["counts"]["files_down_unread"] = res["counts"].get("files_down_unread", 0) + 1
@@ -2659,7 +2659,7 @@ def _print_explain(res):
 
 # ================================================================= groups-report (read-only)
 GROUP_CF_EXTRA = ("x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "Large x264 (Tier 1)", "Large x264 (Tier 2)",
-                  "Large x264 (Tier 3)", "LQ", "LQ groups (last resort)")
+                  "Large x264 (Tier 3)", "LQ groups (block)", "LQ", "LQ groups (last resort)")
 
 
 def grab_history(cli, since_iso, max_pages=50):

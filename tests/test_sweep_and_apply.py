@@ -401,7 +401,7 @@ class ApplyChecks(RV.Base):
 
         def wrote(*a, **k):
             exe(*a, **k)
-            if not k:                             # not apply's own try-out in memory, before any write
+            if k.get("owners"):                   # not apply's own try-out in memory, before any write
                 self.radarr.get = down
         try:
             with mock.patch.object(T, "execute", wrote):

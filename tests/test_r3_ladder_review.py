@@ -252,7 +252,7 @@ class RealCounts(AC.Base):
         v, _ = self.page()
         x, = [x for x in v["group_drops"] if "trusted" in x["name"]]
         self.assertEqual((x["was"], x["until"], x["profiles"], x["groups"]), (2200, 2200, [eff], ["FLUX"]))
-        self.assertIn("LQ", x["to_name"])
+        self.assertIn("LQ groups (block)", x["to_name"])
 
     def test_a_row_with_no_file_of_its_own_does_not_point_at_another_line(self):
         """1.1.9 (RC3-2): any falling file made it say that its own are counted elsewhere"""
@@ -375,7 +375,7 @@ class RealCounts(AC.Base):
         self.svc.stage({"kind": "move", "group": x, "tier": "t3"})
         self.svc.stage({"kind": "move", "group": lq, "tier": "t2"})
         L = Ladder(S.render_ladder(S.ladder_view(self.svc, "radarr")))
-        self.assertEqual(L.staged_keys(), ["LQ", "t1", "t2", "t3"])
+        self.assertEqual(L.staged_keys(), ["LQ groups (block)", "t1", "t2", "t3"])
 
     def test_a_move_staged_to_go_back_has_no_second_stage_button(self):
         rows = [{"group": "GRP", "to": "qxr", "shipped_now": ["t1"], "shipped_then": ["t1"], "library": None}]
@@ -409,9 +409,9 @@ class Rows(CH.Base):
     """ranks-2, 7, 8, 10, 11, 14; mobile-18"""
 
     def test_lq_rows_read_only_at_the_bottom(self):
-        R = {"scores": {"LQ": -10000, "LQ groups (last resort)": -25, "x265 Prof": 5200}}
+        R = {"scores": {"LQ groups (block)": -10000, "LQ groups (last resort)": -25, "x265 Prof": 5200}}
         rows = S.ladder_lq_rows(R)
-        self.assertEqual({r["cf"]: r["lq"] for r in rows}, {"LQ": "block", "LQ groups (last resort)": "soft"})
+        self.assertEqual({r["cf"]: r["lq"] for r in rows}, {"LQ groups (block)": "block", "LQ groups (last resort)": "soft"})
         v = S.ladder_view(self.svc, "sonarr")
         lq = [r for r in v["rows"] if r["kind"] == "lq"]
         self.assertTrue(lq)
