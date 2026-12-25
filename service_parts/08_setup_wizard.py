@@ -2802,6 +2802,7 @@ def _wiz_review(draft, ctx):
                           asked={r.get("kind") for r in ctx.get("app_slots") or [] if r.get("login_asked")})))
     else:
         out.append("<p>Nothing to change: the config already says all of this.</p>")
+    out.append(ctx.get("look") or "")                    # wiz_look_section: what the picked types mean for the files
     rows = wizard_diff(cfg, new) if forms and not err else []
     if rows:
         g_ = wizard_groups(draft, cfg, ctx.get("no_trackers"), set(), usage=ctx.get("usage"))
@@ -2860,7 +2861,7 @@ def render_wizard(i, draft, ctx, msg="", err=""):
             4: lambda: _wiz_profiles(draft, ctx), 5: lambda: _wiz_apps(draft, ctx), 6: lambda: _wiz_jobs(draft, ctx),
             7: lambda: _wiz_review(draft, ctx)}[i]()
     body = (ctx.get("opening") or "") + body            # wizard_opening's words, on the page the wizard opens at
-    return _wiz_page(i, body, msg, err, warn=wiz_warn_steps(draft, ctx) if i > 2 else frozenset())
+    return _wiz_page(i, body, msg, err, refresh=5 if i == 7 and ctx.get("look_busy") else False, warn=wiz_warn_steps(draft, ctx) if i > 2 else frozenset())
 
 
 def wizard_confirm_body(draft, cfg, noted=False, saved_envs=(), usage=None, asked=()):

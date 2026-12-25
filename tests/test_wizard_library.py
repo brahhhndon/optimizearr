@@ -11,6 +11,7 @@ sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import _fakearr as F  # noqa: E402
 import test_setup_wizard as W  # noqa: E402
 
 
@@ -285,6 +286,204 @@ class LibrarySection(Base):
         ran = self.saved_jobs(storage={"path_map": {}})
         self.assertIn("audit", ran)
         self.assertNotIn("storage-audit", ran)
+
+
+def video(name, group, codec, src="bluray", size=5 * 10 ** 9):
+    return {"id": 1, "size": size, "sceneName": name, "relativePath": name + ".mkv", "releaseGroup": group,
+            "quality": {"quality": {"name": "Bluray-1080p", "resolution": 1080, "source": src}},
+            "mediaInfo": {"videoCodec": codec}}
+
+
+class Lib:
+    """a fake app's answers for LiveArr: two profiles, its titles, its files. It takes no write"""
+
+    def __init__(self, app, files, other=1):
+        self.app, self.asked, self.wait = app, [], None
+        self.items = [{"id": i, "title": f"T {i}", "year": 2000 + i, "qualityProfileId": 4, "monitored": True,
+                       "hasFile": True, "movieFile": dict(f, id=i)} for i, f in enumerate(files, 1)]
+        self.items += [{"id": 900 + i, "title": "Other", "qualityProfileId": 1, "hasFile": True,
+                        "movieFile": dict(files[0], id=900 + i)} for i in range(other)]
+        if app == "sonarr":
+            self.files = [dict(f, id=i, seasonNumber=1) for i, f in enumerate(files, 1)]
+            self.items = [{"id": 1, "title": "S", "qualityProfileId": 4, "statistics": {"episodeFileCount": len(files)}},
+                          {"id": 2, "title": "O", "qualityProfileId": 1, "statistics": {"episodeFileCount": 7}}]
+
+    def get(self, path):
+        self.asked.append(path)
+        if self.wait and path in ("/movie", "/series"):
+            self.wait.wait(20)
+        if path == "/system/status":
+            return {"appName": self.app.capitalize(), "version": "6.0.0.1"}
+        if path == "/qualityprofile":
+            return [{"id": 1, "name": "Any"}, {"id": 4, "name": "HD-1080p"}]
+        if path in ("/movie", "/series"):
+            return self.items
+        if path == "/episodefile?seriesId=1":
+            return self.files
+        raise KeyError(path)
+
+    def _no(self, *a):
+        self.asked.append("WRITE")
+        raise RuntimeError("no writes")
+    post = put = delete = _no
+
+
+QXR = "A.Film.2001.1080p.BluRay.x265.10bit.AAC.5.1-Tigole"
+FILES = [video(QXR, "Tigole", "x265"), video("A.Film.2002.1080p.BluRay.AAC.5.1-Tigole", "Tigole", "x265"),
+         video("A.Film.2003.1080p.BluRay.x264-SomeoneElse", "SomeoneElse", "x264")]
+
+
+class Look(Base):
+    """Review's "What this means for your files": a real setup-preview run against fake apps"""
+
+    def look(self, radarr=None, sonarr=None, modes=("tiered", "protect"), profiles=("HD-1080p",)):
+        apps = {"radarr": radarr or Lib("radarr", FILES), "sonarr": sonarr or Lib("sonarr", FILES)}
+        cfg = {"schema": 1, "connection": {"method": "static"}, "ladders": W.fixture()["ladders"],
+               "decisions": W.fixture().get("decisions") or {}, "instances": {},
+               "notify": {"ntfy_url": "https://ntfy.example/made-up-topic"}}
+        for (n, mem), mode in zip(apps.items(), modes):
+            srv = F.LiveArr(mem)
+            self.addCleanup(srv.stop)
+            cfg["instances"][n] = {"app": n, "mode": mode, "url": srv.url, "api_key_env": f"FAKEARR_{n.upper()}_API_KEY"}
+            if mode == "tiered":
+                cfg["instances"][n].update(ladder="standard" if n == "radarr" else "tv", score_profiles=list(profiles))
+        self.start(cfg)
+        self.svc.cfg["state_dir"] = cfg["state_dir"] = self.svc.state_dir
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(cfg, fh)
+        self.apps, self.cfg = apps, cfg
+        env = mock.patch.dict(os.environ, {f"FAKEARR_{n.upper()}_API_KEY": F.KEY for n in apps})
+        env.start()
+        self.addCleanup(env.stop)
+        self.svc.runner = S.Runner([sys.executable, S.ARRTOOL])
+        self.dir = self.svc.wizard_look_dir()
+        self.draft = S.wizard_draft_from_config(self.svc.cfg)
+        self.addCleanup(self.settle)
+
+    def ask(self):
+        return S.wiz_look_section(self.svc, self.draft)
+
+    def settle(self, limit=40):
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            box = self.svc.__dict__.get("_wizard_look")
+            if box is None or box.running is None:
+                return
+            time.sleep(0.02)
+        self.fail("the preview run never ended")
+
+    def answer(self):
+        self.assertTrue(self.ask()[1])
+        self.settle()
+        h, busy = self.ask()
+        self.assertFalse(busy)
+        return h
+
+    def test_files_by_rank_and_the_names_that_cost_score(self):
+        self.look(sonarr=Lib("sonarr", FILES + [video("", "", "x264")]), modes=("tiered", "tiered"))
+        h = self.answer()
+        self.assertIn("<h4>radarr</h4><p>3 files. 1 more file in profiles you didn&#x27;t pick: not scored.</p>", h)
+        self.assertIn("<h4>sonarr</h4><p>4 files. 7 more files in profiles you didn&#x27;t pick: not scored.</p>", h)
+        self.assertEqual(h.count("<b>1 file</b> would score too low because of the name"), 2)
+        self.assertIn("x265 Tier 6 (Tigole", h)
+        self.assertNotIn("GB", h)                                       # no promise of saved space
+        for a in self.apps.values():
+            self.assertNotIn("WRITE", a.asked)
+        self.assertNotIn("/episodefile?seriesId=2", self.apps["sonarr"].asked)     # not in a picked profile: not read
+
+    def test_the_folder_holds_no_key_and_is_gone_afterwards(self):
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        r = Lib("radarr", FILES)
+        r.wait = hold
+        self.look(radarr=r)
+        with open(self.svc.config_path) as fh:
+            before = fh.read()
+        self.ask()
+        end = time.monotonic() + 30
+        while "/movie" not in r.asked and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertIn("/movie", r.asked)
+        text = ""
+        for d, _s, fs in os.walk(self.dir):
+            for f in fs:
+                with open(os.path.join(d, f), errors="replace") as fh:
+                    text += fh.read()
+        self.assertIn('"instances"', text)
+        self.assertNotIn(F.KEY, text)
+        self.assertNotIn("made-up-topic", text)                         # nor a block the run doesn't need
+        self.assertEqual(os.stat(self.dir).st_mode & 0o077, 0)
+        h = self.page("/wizard?step=7")                                 # Review shows at once, and reloads by itself
+        self.assertIn("The numbers show here when they are ready", h)
+        self.assertIn("http-equiv=refresh content=5", h)
+        hold.set()
+        self.settle()
+        self.assertFalse(os.path.exists(self.dir))
+        self.assertNotIn("http-equiv=refresh", self.page("/wizard?step=7"))
+        with open(self.svc.config_path) as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual([f for f in os.listdir(self.svc.state_dir) if "snapshot" in f or "mismatch" in f], [])
+
+    def test_too_slow_is_said_and_what_was_read_still_shows(self):
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        s = Lib("sonarr", FILES)
+        s.wait = hold
+        self.look(sonarr=s, modes=("tiered", "tiered"))
+        with mock.patch.object(S, "WIZ_LOOK_LIMIT_S", 6):
+            h = self.answer()
+        self.assertIn("<h4>radarr</h4>", h)
+        self.assertIn("<b>sonarr</b>: couldn't read it in time", h)
+        self.assertFalse(os.path.exists(self.dir))
+
+    def test_a_library_that_does_not_answer_is_said(self):
+        self.look()
+        self.svc.cfg["instances"]["radarr"]["url"] = "http://127.0.0.1:9"
+        self.draft = S.wizard_draft_from_config(self.svc.cfg)
+        self.assertIn("<b>radarr</b>: couldn't be read", self.answer())
+
+    def test_one_run_at_a_time_and_a_new_choice_ends_the_old_one(self):
+        self.look()
+        runs, live, most = [], [0], [0]
+
+        def run(name, args, log, should_abort):
+            live[0] += 1
+            most[0] = max(most[0], live[0])
+            runs.append(args)
+            end = time.monotonic() + (10 if len(runs) == 1 else 0)
+            while not should_abort() and time.monotonic() < end:
+                time.sleep(0.01)
+            live[0] -= 1
+            return (0, []) if len(runs) > 1 else (-15, [])
+        self.svc.runner = SimpleNamespace(run=run)
+        box = S.WizLook(self.svc)
+        self.svc._wizard_look = box
+        self.assertTrue(box.get("one", self.cfg)[2])
+        self.assertTrue(box.get("one", self.cfg)[2])
+        time.sleep(0.1)
+        self.assertEqual(len(runs), 1)
+        t = time.monotonic()
+        self.assertTrue(box.get("two", self.cfg)[2])
+        self.settle()
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertEqual((len(runs), most[0], box.done[0]), (2, 1, "two"))
+        self.assertFalse(box.get("two", self.cfg)[2])                   # the same choices: the answer it has
+
+    def test_read_only_and_no_profile_start_nothing(self):
+        self.look(modes=("protect", "protect"))
+        self.assertEqual(self.ask(), ("", False))
+        self.draft["libs"]["radarr"].update(mode="tiered", profiles=[], profiles_set=True)
+        h, busy = self.ask()
+        self.assertFalse(busy)
+        if h:
+            self.assertIn("no quality profile is picked", h)
+        self.assertNotIn("_wizard_look", self.svc.__dict__)
+
+    def test_a_folder_left_by_a_killed_service_goes_at_the_next_start(self):
+        self.look()
+        os.makedirs(self.dir)
+        S.Service(self.svc.config_path, notifier=lambda *a: None)
+        self.assertFalse(os.path.exists(self.dir))
 
 
 for _n in [n for n in dir(W.Page) if n.startswith("test_")]:      # W.Page's own tests run in test_setup_wizard

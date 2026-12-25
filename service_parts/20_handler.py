@@ -1202,6 +1202,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ctx["facts"] = wiz_facts(ctx.get("usage"))
             if opening:
                 ctx["opening"] = wizard_opening(step, draft, ctx)
+            if step == 7 and ctx.get("auth"):
+                ctx["look"], ctx["look_busy"] = wiz_look_section(svc, draft)
             msg_ = svc.flash.get(q.get("msg", ""), "")
             restarted = state.pop("restarted", False)
             if restarted:

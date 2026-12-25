@@ -183,6 +183,9 @@ def cli_parser():
     sp.add_argument("--names", required=True, help="library names, comma separated (configured or discovered)")
     sp.add_argument("--url", action="append", metavar="NAME=URL", help=WIZARD_URL_HELP)
     sp.add_argument("--host", help=WIZARD_HOST_HELP)
+    sp = p("setup-preview", help="only reads: per Managed library of the config, its files by rank and those whose name "
+                                 "costs them score (the setup wizard's Review step)")
+    sp.add_argument("--out", required=True, metavar="FILE", help="write the answer as JSON to FILE")
     p("now-playing", help="only reads: what Plex, Jellyfin and Emby play now (titles and a count of people), one JSON line")
     sp = p("posters", help="only reads: cache Radarr/Sonarr posters of the titles the page lists (Leaving Soon first, then "
                            "the audit's titles) in state/posters")

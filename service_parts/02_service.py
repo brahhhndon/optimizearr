@@ -236,6 +236,7 @@ class Service:
             if os.path.exists(stop):   # left over from a run that ended before reading it: it would stop the next one
                 os.remove(stop)        # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
             remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
+            shutil.rmtree(self.wizard_look_dir(), ignore_errors=True)      # a preview the last stop cut short
         self._recheck_init()
         # C1-3: the Apply, restore or rename that waits or runs now, saved before it is queued and at each phase
         # ({"apply" | "page-write": {...}}), so a restart in between can say what became of it; and, per library, a write
@@ -9169,6 +9170,10 @@ class Service:
         with self.lock:
             hit = self.profile_usage_cache
         return hit[2] if hit and time.monotonic() - hit[0] < DISCOVER_TTL else None
+
+    def wizard_look_dir(self):
+        """the folder of the wizard's preview run (WizLook): only its own files, removed after each run and at start"""
+        return os.path.join(self.state_dir, "setup-preview")
 
     def wizard_path(self):
         return os.path.join(self.state_dir, WIZARD_FILE)

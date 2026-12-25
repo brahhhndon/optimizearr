@@ -86,3 +86,149 @@ def wiz_library_section(job, rep):
         return "", False
     return (f"<section id=wiz-libs><h2>Your libraries</h2><ul>{''.join(rows)}</ul>"
             "<p><a href='/storage'>More on Storage →</a></p></section>", False)
+
+
+# ---- Review: what the picked types mean for the owner's files, before Save
+# One `arrtool.py setup-preview` run (GETs only) on the config Save would write. That config goes to a folder of its own in
+# the state folder, without the blocks the run doesn't need (so no app's address or webhook), and its keys are read from
+# the live secrets.json by path (Service.flags), never copied. The page shows at once; the numbers fill in.
+WIZ_LOOK_LIMIT_S = 180              # seconds one run may take; libraries read by then still show
+WIZ_LOOK_KEEP_S = 900               # seconds an answer is shown again for the same choices
+WIZ_LOOK_RETRY_S = 60               # seconds before a run that couldn't read is tried again (by opening the page)
+WIZ_LOOK_BLOCKS = ("schema", "connection", "decisions", "ladders", "instances")
+WIZ_LOOK_RANKS = 8                  # ranks shown per library; the rest are one line
+
+
+def wiz_look_config(new, state_dir):
+    """the config the run gets: only what scoring and reading the libraries need, with a state folder of its own"""
+    return dict({k: new[k] for k in WIZ_LOOK_BLOCKS if k in new}, state_dir=state_dir)
+
+
+class WizLook:
+    """the preview runs of one service: one at a time, each for one set of choices (fp)"""
+
+    def __init__(self, svc):
+        self.svc, self.lock = svc, threading.Lock()
+        self.want = self.running = None              # fp asked for last; fp of the run under way
+        self.done = None                             # (fp, when, {library: row}, why it stopped or None)
+
+    def get(self, fp, cfg):
+        """-> ({library: row}, why or None, busy). Starts the run when there is no fresh answer for these choices; a run
+        for other choices is stopped first (its loop sees self.want change)"""
+        with self.lock:
+            d, now = self.done, time.monotonic()
+            if d and d[0] == fp and now - d[1] < (WIZ_LOOK_RETRY_S if d[3] or any(
+                    r.get("error") for r in d[2].values()) else WIZ_LOOK_KEEP_S):
+                return d[2], d[3], False
+            self.want = fp
+            self.cfg = cfg
+            if self.running is None:
+                self.running = fp
+                threading.Thread(target=self._work, daemon=True, name="setup-preview").start()
+            return {}, None, True
+
+    def _work(self):
+        while True:
+            with self.lock:
+                fp, cfg = self.want, self.cfg
+                self.running = fp
+            try:
+                libs, why = self._run(fp, cfg)
+            except Exception as e:                   # noqa: BLE001  said on the page; the wizard goes on without it
+                libs, why = {}, arrtool.redact(str(e))[:160]
+            with self.lock:
+                if self.want == fp or self.svc.shutdown_at is not None:
+                    self.done, self.running = (fp, time.monotonic(), libs, why), None
+                    return
+
+    def _run(self, fp, cfg):
+        svc, tmp = self.svc, self.svc.wizard_look_dir()
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            os.makedirs(os.path.join(tmp, "state"), mode=0o700)
+            os.chmod(tmp, 0o700)
+            cpath, out = os.path.join(tmp, "instances.json"), os.path.join(tmp, "preview.json")
+            with open(cpath, "w", encoding="utf-8") as fh:
+                json.dump(wiz_look_config(cfg, os.path.join(tmp, "state")), fh)
+            t0 = time.monotonic()
+            rc, lines = svc.runner.run("setup-preview", svc.flags(cpath) + ["setup-preview", f"--out={out}"], _NullLog(),
+                                       should_abort=lambda: svc.shutdown_at is not None or self.want != fp or
+                                       time.monotonic() - t0 > WIZ_LOOK_LIMIT_S)
+            try:
+                with open(out, encoding="utf-8") as fh:
+                    libs = json.load(fh)["libraries"]
+                libs = {str(n): r for n, r in libs.items() if isinstance(r, dict)}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                libs = {}
+            if rc == 0:
+                return libs, None
+            if time.monotonic() - t0 > WIZ_LOOK_LIMIT_S:
+                return libs, "time"
+            return libs, stop_words("\n".join(lines or []), rc=rc, cmd="setup-preview")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def wiz_look_section(svc, draft):
+    """Review's "What this means for your files" for the libraries Save would make Managed. -> (html, still being read);
+    ("", False) with none, or when these choices can't be saved yet (Review says why)"""
+    try:
+        new, _forms, err = wizard_preview(draft, svc.cfg or {})
+    except Exception:                                # noqa: BLE001  Review itself says what is wrong
+        return "", False
+    insts = {n: i for n, i in (new.get("instances") or {}).items() if isinstance(i, dict) and i.get("mode") == "tiered"}
+    if err or not insts:
+        return "", False
+    want = [n for n, i in insts.items() if i.get("score_profiles")]
+    if want:
+        cfg = wiz_look_config(new, "")
+        fp = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        libs, why, busy = svc.__dict__.setdefault("_wizard_look", WizLook(svc)).get(fp, cfg)
+    else:
+        libs, why, busy = {}, None, False
+    return wiz_look_html(sorted(insts), set(want), libs, why, busy), busy
+
+
+def wiz_look_html(names, want, libs, why, busy):
+    head = "<section id=wiz-look" + (" class=info" if busy else "") + "><h3>What this means for your files</h3>"
+    if busy:
+        return (head + f"<p>Reading {_e(', '.join(names[:6]))} to count your files by rank. The numbers show here when "
+                "they are ready; you can Save without them.</p></section>")
+    out = [head + "<p class=mut>Your files as they are, scored with the ranks Save sets up. Nothing was changed.</p>"]
+    for n in names:
+        r = libs.get(n)
+        if n not in want:
+            out.append(f"<p><b>{_e(n)}</b>: no quality profile is picked, so nothing is scored. "
+                       "<a href='/wizard?step=4'>Pick one on step 4</a></p>")
+        elif r and not r.get("error"):
+            out.append(wiz_look_library(n, r))
+        elif r or why != "time":
+            said = (r or {}).get("error") or why or "no answer"
+            out.append(f"<p><b>{_e(n)}</b>: couldn't be read ({_e(str(said))}). You can Save without it.</p>")
+        else:
+            out.append(f"<p><b>{_e(n)}</b>: couldn't read it in time. You can Save without it: the library audit counts "
+                       "its files after Save.</p>")
+    return "".join(out) + "</section>"
+
+
+def wiz_look_library(n, r):
+    files, of, other = (_int(r.get(k)) for k in ("files", "of", "other"))
+    tail = f" {plural(other, 'more file')} in profiles you didn't pick: not scored." if other else ""
+    if not files:
+        return f"<p><b>{_e(n)}</b>: no files in the quality profiles you picked.{_e(tail)}</p>"
+    out = [f"<h4>{_e(n)}</h4><p>{_e(arrtool.ladder_counted_words(files, of))}.{_e(tail)}</p>"]
+    bad = _int(r.get("name_costs"))
+    causes = r.get("causes") if isinstance(r.get("causes"), dict) else {}
+    if bad:
+        why = "".join(f"<li>{_e(plural(_int(c), 'file'))}: {_e(arrtool.MISMATCH_CAUSES.get(k, k))}</li>"
+                      for k, c in sorted(causes.items(), key=lambda kv: -_int(kv[1])))
+        out.append(f"<p><b>{_e(plural(bad, 'file'))}</b> would score too low because of the name:</p><ul>{why}</ul>")
+    else:
+        out.append("<p>No file's name costs it score.</p>")
+    rows = [x for x in r.get("ranks") or [] if isinstance(x, list) and len(x) == 2]
+    show, rest = rows[:WIZ_LOOK_RANKS], rows[WIZ_LOOK_RANKS:]
+    out.append("<table><tr><th>rank, best first</th><th class=num>files</th></tr>" + "".join(
+        f"<tr><td>{_e(str(k))}</td><td class=num>{_int(c):,}</td></tr>" for k, c in show)
+        + (f"<tr><td class=mut>{plural(len(rest), 'more rank')}</td><td class=num>{sum(_int(c) for _k, c in rest):,}</td></tr>"
+           if rest else "") + "</table>")
+    return "".join(out)
