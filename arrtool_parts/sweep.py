@@ -508,14 +508,17 @@ def parity_state(mdcmd_out):
 # the upgrade lanes look for a better copy of a file that is fine; the fix lanes (language, hdr, badfile) look for a
 # copy without a problem a report found. The fix lanes come last (a title is in the first lane that has it) and are
 # off (0) until the owner gives each searches a day in sweep.lanes. Every lane only searches: never a delete.
-SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "language": 0, "hdr": 0, "badfile": 0}
+# own_score (own_score.py) is for libraries with their own formats: after today's four, off (0) as the fix lanes are
+SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "own_score": 0, "language": 0, "hdr": 0,
+                       "badfile": 0}
 UPGRADE_LANES = ("x264", "cf_score", "cutoff", "missing")
 FIX_LANES = ("language", "hdr", "badfile")
-LANE_ORDER = UPGRADE_LANES + FIX_LANES
+LANE_ORDER = UPGRADE_LANES + ("own_score",) + FIX_LANES
 LANE_WHY = {"x264": "x264 file: an x265 tier would replace it",
             "cf_score": "x265 file scoring below the best tier its profile can reach",
             "cutoff": "quality below the profile's cutoff (e.g. 720p in a 1080p profile)",
             "missing": "monitored, released, no file",
+            "own_score": "scores under the number you set for its library (sweep.own_score_under)",
             "language": "the file's name marks a wrong audio language (a language guard lowers its score): a "
                         "right-language release scores higher",
             "hdr": "4K file with Dolby Vision and no HDR10 fallback, SDR, or generated HDR: its profile scores a "
@@ -1356,8 +1359,9 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
 
 
 def sweep_protected(model, sw=None):
-    """sweep.protected_libraries: protect-mode (or unlisted) libraries whose missing and cutoff lanes the sweep
-    searches with the arr's own search commands. Never a managed library (the config check refuses one)."""
+    """sweep.protected_libraries: protect-mode (or unlisted) libraries whose missing and cutoff lanes (and own_score,
+    where the owner set a number) the sweep searches with the arr's own search commands. Never a managed library (the
+    config check refuses one)."""
     sw = sw if sw is not None else (model.c.get("sweep") or {})
     names = sw.get("protected_libraries") if isinstance(sw, dict) else None
     return {n for n in (names or []) if isinstance(n, str) and model.protected(n)}
@@ -1650,7 +1654,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
 # Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
 # blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
 # and add-on libraries only: a protected library never gets them (Client._sweep_search_write allows only the
-# missing and cutoff lanes' searches there, and fix_lane_targets leaves it out before that).
+# missing, cutoff and own_score lanes' searches there, and fix_lane_targets leaves it out before that).
 LANGUAGE_GUARD_FORMATS = frozenset(ADDON_LANGUAGE + ADDON_LANGUAGE_BLOCKS)
 HDR_LANE_GOOD = ("DV Boost", "HDR", "HDR10+ Boost")            # the 4K pack's HDR formats a clean release can have
 HDR_LANE_FORMATS = frozenset(HDR_LANE_GOOD + ("DV (w/o HDR fallback)", "HLG", "SDR (no WEBDL)", "Generated Dynamic HDR"))
@@ -1746,7 +1750,7 @@ def fix_lane_targets(model, clients, sw, meta=None, lanes_on=FIX_LANES, now_ts=N
             continue
         cfg = model.inst(n)
         # never a protected library (read only, or listed in sweep.protected_libraries): its searches are the
-        # missing and cutoff lanes' only
+        # missing and cutoff lanes', and own_score's where the owner set a number
         if model.protected(n) or n in prot or not cfg or cfg.get("mode") not in ("tiered", "addon") or \
                 app not in ("radarr", "sonarr"):
             continue
@@ -2001,6 +2005,8 @@ def rank_lane(rows, lane):
         return sorted(rows, key=lambda r: r["gbh"])
     if lane == "cf_score":
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), -(r.get("gbh") or 0), r.get("last_search") or ""))
+    if lane == OWN_SCORE:              # the lowest score first, then the one searched longest ago
+        return sorted(rows, key=lambda r: (r["score"], r.get("last_search") or "", r["title"]))
     if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
     return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
@@ -2848,7 +2854,7 @@ class SweepBusy(Exception):
 
 def sweep_change_apply(meta, ch):
     """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}. "wake": true
-    also ends the rest of the season's missing episodes (Stop skipping)"""
+    also ends the rest of the season's missing episodes (Stop skipping), "wake_own" one of own_score's rounds"""
     own = meta.get(ch["key"] + SWEEP_MISSING_KEY)
     if ch.get("wake") and isinstance(own, dict):
         own.update(next=0, streak=0, pending=None)
@@ -2859,6 +2865,8 @@ def sweep_change_apply(meta, ch):
     m.update(ch.get("set") or {})
     for k in ch.get("drop") or []:
         m.pop(k, None)
+    if ch.get("wake_own") and isinstance(m.get("own"), dict):
+        m["own"].update(next=0, rounds=0)
     meta[ch["key"]] = m
 
 
@@ -3191,9 +3199,11 @@ def requested_first(rows, req):
 def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
-    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile). But a
+    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, own_score, then the fix lanes language, hdr,
+    badfile); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
     season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
-    include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
+    include_off (the preview): a fix lane (or own_score with a number set) that is off (0) is still listed, every row
+    skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
     can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
     x264 and cf_score lanes (each such row gets file_only_skip: True), or on Sonarr, a season with only some of its
@@ -3205,6 +3215,9 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     rows = sweep_targets(model, clients, sw, prov)
     for lane in ("cutoff", "missing"):
         rows += wanted_targets(model, clients, sw, lane, prov)
+    own_on = bool(own_score_numbers(sw)) and (include_off or lanes.get(OWN_SCORE) != 0)
+    if own_on:                         # no number or 0 a day: nothing is read for it
+        rows += own_score_targets(model, clients, sw, meta, prov, now_ts)
     fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
     if fix_on:                         # off by default: nothing is read for a lane that is off
         fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
@@ -3221,7 +3234,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
         else None
     for lane in LANE_ORDER:
         off = lanes.get(lane) == 0
-        if off and not (include_off and lane in FIX_LANES):
+        if off and not (include_off and lane in FIX_LANES + (OWN_SCORE,)) or lane == OWN_SCORE and not own_on:
             continue
         out = []
         if lane == "missing":
@@ -3236,10 +3249,10 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             k = season_key(r)
             if k in seen and not (k in held and r.get("by_episode")):
                 continue
-            if not off:                # an off lane's rows (the preview's) never hide a later lane's
-                seen.add(k)
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if not off and not (lane == OWN_SCORE and r.get("guard")):
+                seen.add(k)            # an off lane's rows (the preview's) never hide a later lane's
             if r.get("guard") and not off:
                 held.add(k)
             if not r["skip"] and file_only:
@@ -3821,6 +3834,8 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
                "title": str(h.get("title") or "")[:200], "lane": h.get("lane"), "was": h.get("was"), "win": wins[k]}
         row.update({"result": "unknown", "why": why, "again": True} if why else
                    search_result(model, h, wins[k], by[h["id"]], now_ts, taken, until[k]))
+        if h.get("lane") == OWN_SCORE and row["result"] == "better" and not own_score_gained(cli, app, h):
+            row["result"] = "other"                     # the score at import isn't the file's
         row = {f: v for f, v in row.items() if v is not None}
         if row != p:
             out.append(row)
@@ -4095,7 +4110,8 @@ def _cmd_sweep(model, args):
         if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
             die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
     if prot_sweep & {r["instance"] for rs in plan.values() for r in rs}:
-        print(f"  protected libraries searched (missing and cutoff lanes only, Radarr/Sonarr's own search): "
+        print("  protected libraries searched (missing and cutoff lanes, and own_score where you set a number, with "
+              "Radarr/Sonarr's own search): "
               f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
@@ -4119,6 +4135,8 @@ def _cmd_sweep(model, args):
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
+        if r["lane"] == OWN_SCORE:
+            own_score_note(meta[key], r, t)
         return t
 
     def rest(seconds):
@@ -4243,7 +4261,10 @@ def _cmd_sweep(model, args):
                           f"{r['season']}", flush=True)
                     continue
                 if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
-                    continue                            # never: a protected library gets missing and cutoff only
+                    continue                            # never: a protected library gets no fix lane
+                if r["lane"] == OWN_SCORE and not (r["instance"] in own_score_numbers(sw) and
+                                                   own_score_ok(model, r["instance"], sw)):
+                    continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
                 if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
                     todo.append(r)                      # this lane's share for today is spent: parked, not dropped

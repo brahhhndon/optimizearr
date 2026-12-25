@@ -279,7 +279,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     # 1.1.1: the upgrade search's guards, on unless set to false (turning one off is the owner's)
                     "respect_handpicked", "respect_score_drift", "respect_compact_collections", "respect_blocked",
                     # 1.1.2: which library goes first in each turn of the upgrade search (the order only)
-                    "library_priority"}
+                    "library_priority",
+                    # 1.2.0: search by the owner's own scores: a number per library (own_score.py)
+                    "own_score_under"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -389,7 +391,8 @@ class Model:
                        c["instances"][x].get("mode") != "protect"]
             if managed:
                 die(f"config: sweep.protected_libraries names {managed}: those are managed already, so the sweep "
-                    "covers them; the list is for protect-mode (or unlisted) libraries only")
+                    "covers them; the list is for protect-mode (or unlisted) libraries only (their missing and cutoff "
+                    "lanes, and own_score where you set a number)")
         qrc = c.get("quality_repair")
         if qrc is not None:
             if not isinstance(qrc, dict) or any(k != "rename_only_libraries" for k in qrc if not k.startswith("_")):

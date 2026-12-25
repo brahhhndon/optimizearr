@@ -224,6 +224,148 @@ def _own_under(f, under):
     return _cf_int(f.get("customFormatScore")) and f["customFormatScore"] < under
 
 
+# ---------------------------------------------------------------- the targets
+OWN_LEFT_OUT = ("names", "upgrades_off", "no_scores", "number")      # a whole library's or profile's: counted, no rows
+
+
+def own_score_judge(m, now_files, now_ts):
+    """rule 4, on a sweep-meta.json entry in place: once a search has ended and files came in, the lowest score of the
+    files that came against the lowest of those they replaced, by what they score now. No gain: a rest of OWN_REST_DAYS,
+    and at OWN_ROUNDS_MAX in a row until the owner presses Stop skipping. now_files: {"" for a movie, else an episode's
+    id: its file}"""
+    own = m.get("own") if isinstance(m, dict) else None
+    was = own.get("files") if isinstance(own, dict) else None
+    if not isinstance(was, dict) or not was or m.get("pending"):
+        return
+    came = [(old[1], now_files[k].get("customFormatScore")) for k, old in was.items()
+            if k in now_files and now_files[k].get("id") != old[0]]
+    if not came or not all(_cf_int(b) for _a, b in came):
+        return
+    own.pop("files")
+    if min(b for _a, b in came) > min(a for a, _b in came):
+        own["rounds"] = 0
+        return
+    own["rounds"] = (own.get("rounds") or 0) + 1
+    own["next"] = SNOOZE_FOREVER if own["rounds"] >= OWN_ROUNDS_MAX else int(now_ts + OWN_REST_DAYS * 86400)
+
+
+def own_score_note(m, r, t):
+    """a search of target r went out: its files and their scores (own_score_judge), and those whose past isn't known,
+    which are never searched for again (rule 3)"""
+    own = m["own"] = dict(m["own"]) if isinstance(m.get("own"), dict) else {}
+    own.update(files=r["own_files"], next=0, once=sorted({*(own.get("once") or []), *r["own_once"]})[-5000:])
+
+
+def own_score_gained(cli, app, h):
+    """whether the files a search's title (season) has now score above the lowest it had (h["was"]): the score at import
+    is the release's, and the file's may be lower. False when it can't be read"""
+    try:
+        fs = cli.get(f"/moviefile?movieId={h['id']}" if app == "radarr" else f"/episodefile?seriesId={h['id']}")
+        got = [f["customFormatScore"] for f in fs if app == "radarr" or f.get("seasonNumber") == h.get("season")]
+        return bool(got) and _cf_int(h.get("was")) and min(got) > h["was"]
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None):
+    """the own_score lane's rows (as sweep_targets') in each library with a number. A file its own rules hold (or a guard)
+    is a held row; a library or profile that can't be searched has no rows, and is said. Reads only; meta is changed in
+    memory (own_score_judge), only the sweep saves it. only: (library, title id) for Why not"""
+    now_ts, rows, prov = now_ts or time.time(), [], prov or {}
+    for n, under in own_score_numbers(sw).items():
+        if n not in clients or (only and n != only[0]):
+            continue
+        cli, app = clients[n][:2]
+        if app not in ("radarr", "sonarr") or not own_score_ok(model, n, sw):
+            print(f"  {n}: own_score left out: it is for libraries with their own formats (Language guards only, 4K, "
+                  "anime, or Read only and in sweep.protected_libraries)")
+            continue
+        index = prov[n] if n in prov else read_provenance(model, {n: clients[n]}, sw, now_ts, always=True).get(n)
+        try:
+            ctx = own_score_read(model, n, cli, app, sw, index, only[1] if only else None)
+            left, got = collections.Counter(), []
+            for it, files in ctx["titles"]:
+                got += _own_title_rows(ctx, n, it, files, under, meta, now_ts, left)
+        except Abort:
+            raise
+        except Exception as e:                          # noqa: BLE001  one library's read error leaves only it out
+            print(f"  {n}: own_score skipped ({redact(str(e))[:80]})")
+            continue
+        ctx["parse"].save()
+        rows += got
+        if left and not only:
+            print(f"  {n}: own_score leaves out {sum(left.values())} file(s) under {under:,}: {own_score_why_words(left)}")
+    return rows
+
+
+def _own_title_rows(ctx, n, it, files, under, meta, now_ts, left):
+    app, rows, eps_of = ctx["app"], [], None
+
+    def episodes(f):
+        nonlocal eps_of
+        if eps_of is None:                              # one read a series, only when a season is looked at
+            got = ctx["cli"].get(f"/episode?seriesId={it['id']}")
+            if not isinstance(got, list):
+                raise RuntimeError("a series' episodes weren't read")
+            eps_of = collections.defaultdict(list)
+            for e in got:
+                if isinstance(e, dict) and _plain_int(e.get("id")) and e.get("episodeFileId") and e.get("monitored"):
+                    eps_of[e["episodeFileId"]].append(e)
+        return eps_of.get(f.get("id")) or []
+    for sn, part in sorted(_own_seasons(app, files).items(), key=lambda kv: str(kv[0])):
+        m = meta.get(f"{n}:{it['id']}:{sn}")
+        m = m if isinstance(m, dict) else {}
+        low = [f for f in part if _own_under(f, under)]
+        if isinstance(m.get("own"), dict) and m["own"].get("files"):
+            own_score_judge(m, {"": part[0]} if app == "radarr" else
+                            {str(e["id"]): f for f in part for e in episodes(f)}, now_ts)
+        if app == "sonarr":
+            low = [f for f in low if episodes(f)]       # an unmonitored episode is never searched
+        if not low:
+            continue
+        holds = {f["id"]: own_score_holds(ctx, it, f, under, m, now_ts) for f in low}
+        wide = next((c for c, _w in holds[low[0]["id"]] if c in OWN_LEFT_OUT), None)
+        if wide:
+            left[wide] += len(low)
+            continue
+        free = [f for f in low if not holds[f["id"]]]
+        pick = free or low
+        row = {"instance": n, "app": app, "id": it["id"], "title": it.get("title") or "?", "year": it.get("year"),
+               "season": sn, "gbh": 0, "lane": OWN_SCORE, "gain": 0, "path": None, "tmdb": it.get("tmdbId")}
+        few = ""
+        if app == "radarr":
+            row.update(path=low[0].get("path"), last_search=it.get("lastSearchTime"))
+            files_ = {"": low[0]}
+        else:
+            es = {e["id"]: (e, f) for f in pick for e in episodes(f)}
+            if len(es) > OWN_EPISODES and (not free or any(
+                    c != "until" for f in part for c, _w in own_score_holds(ctx, it, f, under, m, now_ts))):
+                # a season search would also bring the held files' releases again: a few episodes at a time, by id
+                few = f", {OWN_EPISODES} episodes at a time: the season has files that are held"
+                es = dict(sorted(es.items(), key=lambda x: (x[1][0].get("lastSearchTime") or "", x[0]))[:OWN_EPISODES])
+            files_ = {str(i): f for i, (_e, f) in es.items()}
+            row.update(tvdb=it.get("tvdbId"), episodes=sorted(es), anime=it.get("seriesType") == "anime",
+                       last_search=min((e.get("lastSearchTime") or "") for e, _f in es.values()) or None)
+        took = list({f["id"]: f for f in files_.values()}.values())
+        score = min(f["customFormatScore"] for f in took)
+        row.update(score=score, files=sorted(f["id"] for f in took), file_ids=file_id_list(part),
+                   reason=f"scores {score:,}, under your number {under:,}"
+                          + (f" ({len(row['episodes'])} episode(s){few})" if app == "sonarr" else ""),
+                   own_files={k: [f["id"], f["customFormatScore"]] for k, f in files_.items()},
+                   own_once=sorted(f["id"] for f in took if own_score_known(ctx, it["id"], f) is None))
+        if not free:
+            by = {}
+            for f in low:
+                for c, w in holds[f["id"]]:
+                    by.setdefault(c, w)
+            hs = [[c, w] for c, w in by.items()]
+            row.update(guard=hs[0][0], guard_why=hs[0][1], holds=hs, files_fp=files_fp(part), files_n=len(part),
+                       files_names=[_base_name(f.get("relativePath") or f.get("path") or "")[:200]
+                                    for f in part[:SWEEP_ALLOW_NAMES]])
+        rows.append(row)
+    return rows
+
+
 # ---------------------------------------------------------------- the counts (nothing is searched)
 def own_score_steps(scores):
     """up to four round numbers from a library's own scores, each with more files under it than the one before"""

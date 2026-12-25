@@ -18,7 +18,8 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups"}
+                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups",
+                "own_score", "own_score_under"}
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"
@@ -592,10 +593,10 @@ class ImportResult:
         """propose where.key = value (where: "sweep", "queue_clean.categories", "leaving_soon.libraries.<lib>")"""
         if key in IMPORT_NEVER:
             raise AssertionError(f"an importer proposed the writer switch {where}.{key}")
-        if where == "sweep" and key == "lanes" and isinstance(value, dict) and set(value) & set(FIX_LANES):
-            # a fix lane from 0 to above 0 turns a writer on (AGENTS.md rule 8): the owner sets it on Schedule
+        if where == "sweep" and key == "lanes" and isinstance(value, dict) and set(value) & {*FIX_LANES, OWN_SCORE}:
+            # a fix lane (or own_score) from 0 to above 0 turns a writer on (AGENTS.md rule 8): the owner sets it on Schedule
             raise AssertionError("an importer proposed a fix lane, sweep.lanes."
-                                 f"{sorted(set(value) & set(FIX_LANES))[0]}")
+                                 f"{sorted(set(value) & {*FIX_LANES, OWN_SCORE})[0]}")
         to = f"{where}.{key}"
         if not self._known(where, key):
             raise AssertionError(f"an importer proposed {to}, a key this version doesn't know")

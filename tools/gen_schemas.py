@@ -86,6 +86,12 @@ def instances_schema():
                                                  "lane_exclude_tags": closed(T.LANE_ORDER, {k: STRS for k in
                                                                                             T.LANE_ORDER}),
                                                  "skip_file_only": BOOL,
+                                                 # 1.2.0: library -> a score: files under it are searched (own_score)
+                                                 "own_score_under": {
+                                                     "type": "object", "patternProperties": {"^_": {}},
+                                                     "additionalProperties": {"type": "integer",
+                                                                              "minimum": -T.OWN_SCORE_LIMIT,
+                                                                              "maximum": T.OWN_SCORE_LIMIT}},
                                                  # 1.1.1: the upgrade search's guards, on unless false
                                                  **{k: BOOL for k in T.SWEEP_GUARD_KEYS.values()},
                                                  # 1.1.2: library -> 0..9, higher searched first in each turn

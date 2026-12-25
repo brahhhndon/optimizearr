@@ -94,7 +94,10 @@ def cmd_search_report(model, args):
                "near": (near.get(k) or {}).get("reasons", [])[:3], "manual": bool(v.get("manual"))}
         if v.get("loop_rest"):
             row["loop_rest"] = str(v["loop_rest"])[:60]       # rested after looping (rest_looping)
-        if (v.get("next") or 0) > t:
+        rounds = v["own"] if isinstance(v.get("own"), dict) else {}
+        if (rounds.get("next") or 0) > max(t, v.get("next") or 0):          # a round of own_score that gained nothing
+            snoozed.append(dict(row, lane=OWN_SCORE, next=rounds["next"], manual=False, own_rounds=rounds.get("rounds")))
+        elif (v.get("next") or 0) > t:
             snoozed.append(row)
         if streaks.get(k, 0) >= give_after and (titles.get(k) or {}).get("on") is not False and row["key"] not in yours \
                 and ":".join(k.split(":")[:2] + [SERIES_SKIP_SEASON]) not in yours:
@@ -410,9 +413,17 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                "monitored": it.get("monitored"), "notes": [], "targets": [], "mode": (cfg or {}).get("mode")}
         out.append(res)
         if model.protected(n) and n in sweep_protected(model, sw):
+            under = own_score_numbers(sw).get(n)
             res["verdict"] = ("a protected library in sweep.protected_libraries: the sweep searches only its Missing "
-                              "and Cutoff Unmet lists, with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
+                              "and Cutoff Unmet lists"
+                              + (f" and files that score under your number ({under:,})" if under is not None else "")
+                              + ", with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
+            for r in own_score_targets(model, {n: clients[n]}, sw, meta, None, now_ts, only=(n, it["id"])):
+                if season is None or r["season"] == season:
+                    res["notes"].append((f"season {r['season']}: " if r["season"] != "" else "") + f"{r['reason']}: " + (
+                        "that kind of search is off" if lanes.get(OWN_SCORE) == 0 else
+                        plan_skip(r, meta, state, None, set(), sw, now_ts) or "it waits for its turn"))
             continue
         if model.protected(n):
             res["verdict"] = "a protected library: the sweep never searches it (Read only here)"
@@ -444,9 +455,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
             res["notes"].append(f"the file-only format check could not read ({str(e)[:80]})")
         best = ctx["best"].get(it.get("qualityProfileId"))
         res["profile_best"] = best
-        # an add-on library has only the missing and cutoff lanes (no tier formats to upgrade towards)
+        # an add-on library has only the missing, cutoff and own_score lanes (no tier formats to upgrade towards)
         rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
         rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
+        rows += own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache, now_ts, only=(n, it["id"]))
         # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
         fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta, FIX_LANES, now_ts, only=(n, it["id"]))
         rows += fr
@@ -469,7 +481,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 k = season_key(r)
                 if k in seen and not (k in held and r.get("by_episode")):
                     continue
-                seen.add(k)
+                if not (lane == OWN_SCORE and r.get("guard")):       # as sweep_plan: a held one hides no fix lane
+                    seen.add(k)
                 k = target_key(r)
                 if lanes.get(lane) == 0:
                     res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
@@ -499,6 +512,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                     m = whole                        # its season's skip or rest covers it (plan_skip)
                 if (m.get("next") or 0) > now_ts:
                     t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
+                elif lane == OWN_SCORE and isinstance(m.get("own"), dict) and (m["own"].get("next") or 0) > now_ts:
+                    t["snoozed"] = "sweep"
                 if last_searched(r, state):
                     t["last_search"] = datetime.datetime.fromtimestamp(last_searched(r, state)).isoformat(
                         timespec="seconds")

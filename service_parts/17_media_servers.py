@@ -1654,6 +1654,14 @@ SCHEDULE_WRITER_DOES = {
     "sweep.lanes.badfile": ("searches files the import check found broken, a few a day, so Radarr or Sonarr downloads "
                             "another copy and replaces the file. Only searches: nothing is deleted, and the searches "
                             "count toward the upgrade search's limits"),
+    # 1.2.0: search by the owner's own scores: its searches a day, and a library's number (new or raised)
+    "sweep.lanes.own_score": ("searches files that score under the number you set for their library, a few a day, so "
+                              "Radarr or Sonarr may download a release that scores higher and replace the file. Only "
+                              "searches: nothing is deleted, and the searches count toward the upgrade search's "
+                              "limits"),
+    "sweep.own_score_under": ("sets which files the Your own scores search looks for: every monitored file that "
+                              "scores under the number. Radarr or Sonarr may download a release that scores higher "
+                              "and replace the file. Only searches: nothing is deleted"),
     # their Schedule write ticks (APPLY_TICK_KEY)
     "qbit_tag_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_signals_apply": "tags torrents in the torrent clients whose buttons are on, every run",
@@ -1916,7 +1924,8 @@ CONFIG_KEY_WORDS = {"url": "address", "discovery_url": "address", "mode": "mode"
                     "batch_sweep": "titles a batch", "pause_sweep": "wait between batches",
                     "max_searches_per_day_sweep": "searches a day",
                     # 1.0.5: sweep.lanes.<lane>, as the Schedule row and Upgrade search name them (SWEEP_LANE_WORDS)
-                    **{f"lanes.{k}_sweep": f"{w} searches a day" for k, w in SWEEP_LANE_WORDS.items()}}
+                    **{f"lanes.{k}_sweep": f"{w} searches a day" for k, w in SWEEP_LANE_WORDS.items()},
+                    "own_score_under_sweep": "your numbers (search files that score under)"}
 
 
 def _config_labels():
@@ -1967,6 +1976,8 @@ def config_key_name(k, labels=None):
         return f"{job_label(parts[2])[0]} (its schedule)"
     if parts[0] == "sweep" and len(parts) >= 2:
         rest = ".".join(parts[1:])
+        if parts[1] == "own_score_under" and len(parts) > 2:
+            return f"Upgrade search: search files that score under, in {'.'.join(parts[2:])}"
         return f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep') or CONFIG_KEY_WORDS.get(rest) or words(rest)}"
     if parts[0] in ("notify", "service", "connection") and len(parts) >= 2:
         rest = ".".join(parts[1:]) if parts[0] != "connection" else k
@@ -2035,7 +2046,8 @@ def config_change_words(path, mutate, cap=8):
         elif parts[0] == "sweep" and len(parts) >= 2:
             # the upgrade search's own quiet hours, batch and pace, not the notifications' words
             rest = ".".join(parts[1:])
-            name = f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep', rest)}"
+            name = (config_key_name(k, labels) if parts[1] == "own_score_under" else
+                    f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep', rest)}")
         elif parts[0] in ("notify", "service", "connection", "sweep"):
             name = CONFIG_KEY_WORDS.get(".".join(parts[1:]) if parts[0] != "connection" else k,
                                         ".".join(parts[1:]) or parts[0])
@@ -2089,7 +2101,7 @@ def schedule_turning_on(f, cfg):
     # 1.0.5: a fix lane given searches a day (it searches from the upgrade search's next batch, if that is on)
     sw_off = f.get("en_sweep") != "on" and (cur.get("sweep") or {}).get("enabled") is not True
     out += [(k, lbl + (" (the upgrade search is off: this takes effect when you turn it on)" if sw_off else ""))
-            for k, lbl in sweep_lanes_turning_on(f, cfg)]
+            for k, lbl in own_score_turning_on(f, cfg) + sweep_lanes_turning_on(f, cfg)]
     return out
 
 
@@ -2513,7 +2525,10 @@ def writers_turned_on(old, new):
     if isinstance(sw_new, dict) and sw_new.get("repair_quality") is True and \
             not (isinstance(sw_old, dict) and sw_old.get("repair_quality") is True):
         out.append(("sweep.repair_quality", "Upgrade search: repair quality", "sets the quality of recent imports"))
-    for L in SWEEP_FIX_LANES:
+    up = own_score_raised(sw_old, sw_new)
+    if up:
+        out.append(("sweep.own_score_under", own_score_label(up), SCHEDULE_WRITER_DOES["sweep.own_score_under"]))
+    for L in SWEEP_SET_LANES:
         # 1.0.5: a fix lane off (0, or not set) in today's config and given searches a day (or no limit) in the backup
         b_ = sweep_lane_now(sw_new if isinstance(sw_new, dict) else {}, L)
         if b_ != 0 and sweep_lane_now(sw_old if isinstance(sw_old, dict) else {}, L) == 0:
@@ -2595,7 +2610,8 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
     goes on (Service.sweep_on_notes), shown when it is among them. repairs: sweep_repairs_on"""
     warn = "".join(f"<p>{_help_h(x)}</p>" for x in notes) if notes and any(k == "sweep" for k, _ in on) else ""
     sweep = any(k == "sweep" for k, _ in on)
-    lanes_on = any(k in SCHED_LANE_KEYS for k, _ in on)
+    own_on = any(k in ("sweep.lanes.own_score", "sweep.own_score_under") for k, _ in on)
+    lanes_on = own_on or any(k in SCHED_LANE_KEYS for k, _ in on)
 
     def does(k):
         w, extra = writer_does(k, repairs)
@@ -2611,8 +2627,11 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
             does="These jobs run on their schedule, without asking each time, and change things in your apps.",
             keeps=("Everything not listed stays as it is." if changes is not None else
                    "The config file could not be read, so the other changes in this save could not be listed.")
-                  + (" Read only libraries are not searched." if sweep or lanes_on else ""),
-            undo=Html(("set a fix search back to blank or 0 on Settings → Schedule and save, " if lanes_on else "")
+                  + (" Read only libraries are not searched" + (
+                      ", except the ones you listed for the upgrade search." if own_on else ".")
+                     if sweep or lanes_on else ""),
+            undo=Html((("clear the number or the searches a day" if own_on else "set a fix search back to blank or 0")
+                       + " on Settings → Schedule and save, " if lanes_on else "")
                       + SCHEDULE_UNDO),
             detail=(sweep_repairs_fold(repairs) + "<p class=mut><code>sweep.repair_quality</code> (off unless set) "
                     "fixes encodes held as a Remux. </p>" if sweep else "") + keys +
@@ -2623,7 +2642,7 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
                              r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
-                             r"ln_(?:language|hdr|badfile))\Z")
+                             r"ln_(?:language|hdr|badfile|own_score)|os_shown|os_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
 
 def schedule_typed_values(f, err=None):
@@ -2749,6 +2768,7 @@ def sweep_pace_form(f, cfg):
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
     out = _skip_file_only_form(f, sw)
     out.update(_sweep_first_form(f, sw, cfg))
+    out.update(_own_score_form(f, sw, cfg))
     if "sw_shown" not in f:
         return out
     qh = f.get("sw_quiet", "").strip()
@@ -2796,7 +2816,7 @@ SWEEP_FIRST_WORDS = ("Searched first: in each turn of the upgrade search, this l
 
 def sweep_first_libraries(cfg):
     """the Radarr and Sonarr libraries the upgrade search may search: not Read only, or listed in
-    sweep.protected_libraries (its missing and cutoff kinds)"""
+    sweep.protected_libraries (its missing and cutoff kinds, and own_score where the owner set a number)"""
     cfg = cfg if isinstance(cfg, dict) else {}
     sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
     prot = sw.get("protected_libraries") if isinstance(sw.get("protected_libraries"), list) else []
@@ -3062,7 +3082,7 @@ def posters_night_cell(spec, typed=None):
 
 # 1.0.5: the upgrade search's three fix lanes on its Schedule row (sweep.lanes.<lane>, searches a day, 0 = off). Off
 # to on is a writer turned on: the Schedule's danger confirm (schedule_turning_on), and Roll back…'s (writers_turned_on)
-SCHED_LANE_KEYS = tuple(f"sweep.lanes.{L}" for L in SWEEP_FIX_LANES)
+SCHED_LANE_KEYS = tuple(f"sweep.lanes.{L}" for L in SWEEP_SET_LANES)
 SCHED_LANES_WORDS = ("These only search, never delete, and count toward the upgrade search's quiet hours, titles a "
                      "batch and searches a day (under Pace).")
 
@@ -3090,7 +3110,9 @@ def sweep_lanes_form(f, cfg):
         return {}
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
     out = {}
-    for L in SWEEP_FIX_LANES:
+    for L in SWEEP_SET_LANES:
+        if L == arrtool.OWN_SCORE and f.get("os_shown") != "1":
+            continue                                    # its field wasn't on the form (no library it may search)
         raw = str(f.get(f"ln_{L}", "")).strip()
         now_ = sweep_lane_now(sw, L)
         if not re.match(r"^\d{0,5}\Z", raw) or raw and int(raw) > arrtool.SWEEP_LANE_MAX:
@@ -3111,7 +3133,92 @@ def sweep_lanes_turning_on(f, cfg):
         return []
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
     return [(f"sweep.lanes.{L}", f"Upgrade search: {sweep_lane_words(L)} ({new[L]} a day)")
-            for L in SWEEP_FIX_LANES if new.get(L) and sweep_lane_now(sw, L) == 0]
+            for L in SWEEP_SET_LANES if new.get(L) and sweep_lane_now(sw, L) == 0]
+
+
+# 1.2.0: search by the owner's own scores: a number a library and searches a day, side by side on the upgrade search's
+# row. A new or raised number, and searches a day from 0 up, each ask first (the Schedule's danger confirm)
+def own_score_libraries(cfg):
+    """the libraries that search may look at: with their own formats (Language guards only, 4K, anime), or Read only
+    and listed for the upgrade search. Never a Managed one"""
+    inst = (cfg or {}).get("instances") if isinstance((cfg or {}).get("instances"), dict) else {}
+    return [n for n in sweep_first_libraries(cfg) if inst[n].get("mode") in ("addon", "protect")
+            and not inst[n].get("archived")]
+
+
+def _own_score_form(f, sw, cfg):
+    """the numbers -> {"own_score_under": {library: number} or None} when one changed, else {}. Blank takes a library's
+    number out; whatever else the block holds stays as written"""
+    if f.get("os_shown") != "1":
+        return {}
+    was = sw.get("own_score_under") if isinstance(sw.get("own_score_under"), dict) else {}
+    new = dict(was)
+    for n in own_score_libraries(cfg):
+        if f"os_{n}" not in f:
+            continue
+        raw = str(f.get(f"os_{n}") or "").strip()
+        if not raw:
+            new.pop(n, None)
+            continue
+        if not re.match(r"^-?[0-9]{1,7}\Z", raw) or abs(int(raw)) > arrtool.OWN_SCORE_LIMIT:
+            raise ScheduleFieldError(f"{n}: a whole number of points like 1600, or leave it blank for none.", "sweep")
+        new[n] = int(raw)
+    return {} if new == was else {"own_score_under": new or None}
+
+
+def own_score_raised(old, new):
+    """{library: number} of the numbers a change adds or raises: more files are searched from then on"""
+    a, b = arrtool.own_score_numbers(old), arrtool.own_score_numbers(new)
+    return {n: v for n, v in sorted(b.items()) if n not in a or v > a[n]}
+
+
+def own_score_label(up):
+    return "Upgrade search: search files that score under your number (" + ", ".join(
+        f"{n}: {v:,}" for n, v in up.items()) + ")"
+
+
+def own_score_turning_on(f, cfg):
+    """the new and raised numbers of a Schedule save, as sweep_lanes_turning_on's list"""
+    sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
+    try:
+        up = own_score_raised(sw, _own_score_form(f, sw, cfg))
+    except ValueError:
+        return []
+    return [("sweep.own_score_under", own_score_label(up))] if up else []
+
+
+def own_score_cell(sw, typed=None, libs=None, counts=None):
+    """the row's fields for it: a number a library with what the last search report counted, and the searches a day.
+    "" without a library it may look at. counts: the search report (own_score_rows)"""
+    if not libs:
+        return ""
+    nums, now_ = arrtool.own_score_numbers(sw), sweep_lane_now(sw, arrtool.OWN_SCORE)
+    rows = {n: (v, cs) for n, v, cs in own_score_rows(counts or {})}
+    out = ["<div id=own-score-fields><input type=hidden name=os_shown value=1><b class=pacehd>Your own scores</b>"
+           "<div class='mut fhelp lanehd'>Search files that score under your number, in libraries that keep their own "
+           "custom formats. Both a number and searches a day are needed. Turning it on asks first.</div>"]
+    for n in libs:
+        val = str(typed.get(f"os_{n}", "")) if typed else str(nums.get(n, ""))
+        v, cs = rows.get(n) or ({}, [])
+        said = "".join(f"<li>under {c['under']:,}: {plural(_int(c.get('files')), 'file')}"
+                       + (f", {_int(c['held']):,} held" if _int(c.get("held")) else "")
+                       + f". {_e(arrtool.own_score_round_words(_int(c.get('searches')), now_))}</li>"
+                       for c in sorted({c["under"]: c for c in cs}.values(), key=lambda c: c["under"]))
+        out.append(f"<label><input type=number name='os_{_e(n)}' min=-{arrtool.OWN_SCORE_LIMIT} "
+                   f"max={arrtool.OWN_SCORE_LIMIT} class=pace value='{_e(val)}' "
+                   f"aria-label='{_e(n)}: search files that score under'> {_e(n)}: score under</label>"
+                   "<div class='mut fhelp'>" + (
+                       f"<ul class=alist>{said}</ul>" if said else
+                       f"Not counted: {_e(str(v['error'])[:160])}" if v.get("error") else
+                       "The next search report counts its files.") + "</div>")
+    dval = str(typed.get("ln_own_score", "")) if typed else "" if not now_ else str(now_)
+    out.append(f"<label><input type=number name=ln_own_score min=0 max={arrtool.SWEEP_LANE_MAX} class=pace "
+               f"value='{_e(dval)}'{default_placeholder(0)} aria-label='Your own scores: searches a day'> "
+               "searches a day</label><div class='mut fhelp'>Blank or 0: off."
+               + (" Now: no daily limit (<code>null</code> in the config file). Blank keeps it."
+                  if now_ is None and not typed else "")
+               + " <a href='/search#own-scores'>See the files and why some are held</a></div></div>")
+    return "".join(out)
 
 
 # 1.0.7: "Use recommended" on the upgrade search's row: each fix lane's searches a day from what it would search now
@@ -3236,6 +3343,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
             "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
+            + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
 

@@ -527,7 +527,7 @@ def notify_add_words(kind, t, household, details):
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
 SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
-                       "lanes")
+                       "lanes", "own_score_under")
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
 
@@ -5793,6 +5793,8 @@ def clean_report(kind, rep):
         rep["lanes"] = {str(k): v for k, v in (rep.get("lanes") or {}).items() if isinstance(v, dict)} \
             if isinstance(rep.get("lanes"), dict) else {}
         fx = rep.get("fix_lanes") if isinstance(rep.get("fix_lanes"), dict) else {}
+        rep["own_score"] = {str(n): v for n, v in rep["own_score"].items() if isinstance(v, dict)} \
+            if isinstance(rep.get("own_score"), dict) else {}
         rep["fix_lanes"] = {"error": str(fx["error"])[:200]} if fx.get("error") else {
             L: dict(v, rows=[x for x in v.get("rows") or [] if isinstance(x, dict)]
                     if isinstance(v.get("rows"), list) else [],

@@ -2316,7 +2316,7 @@ def why_notes_grouped(notes):
 
 _WHY_KEY_PAREN_RX = re.compile(r"\s*\(([^()]*\b(?:sweep|decisions)\.[\w.]+[^()]*)\)")
 _WHY_KEY_RX = re.compile(r"\b(?:sweep|decisions)\.[A-Za-z_][\w.]*(?: / [A-Za-z_]\w*)?")
-_WHY_LANE_RX = re.compile(r"\b(?:the|a|an) (x264|cf_score|cutoff|missing|language|hdr|badfile) lane\b")
+_WHY_LANE_RX = re.compile(r"\b(?:the|a|an) (x264|cf_score|cutoff|missing|own_score|language|hdr|badfile) lane\b")
 _WHY_KEY_WORDS = {"sweep.skip_keep": "the upgrade search's Keep setting",
                   "sweep.include_tags / exclude_tags": "tag rules for the upgrade search",
                   "sweep.protected_libraries": "the Read only libraries the upgrade search may search",
@@ -2358,8 +2358,10 @@ def why_off_list_words(t):
     mode the search skips, or the first note)"""
     v = str(t.get("verdict") or "")
     if v.startswith("a protected library in sweep.protected_libraries"):
-        return ("its library is Read only, so the upgrade search looks there only for missing titles and ones below "
-                "the cutoff, with Radarr/Sonarr's own search and scores")
+        m = re.search(r"under your number \((-?[\d,]{1,12})\)", v)
+        return ("its library is Read only, so the upgrade search looks there only for missing titles, ones below the "
+                "cutoff" + (f" and files that score under your number ({m.group(1)})" if m else "")
+                + ", with Radarr/Sonarr's own search and scores")
     if v.startswith("a protected library"):
         return ("its library is Read only, so the upgrade search never searches it (a library's kind is set on "
                 "<a href='/settings?tab=libraries'>Settings → Libraries</a>)")
@@ -2708,7 +2710,8 @@ def render_own_scores(rep, libs=None):
         if isinstance(rep.get("lanes"), dict) else 0
     out = ["<section id=own-scores><h2>Files by your own scores</h2><p class=mut>For libraries that keep their own "
            "custom formats: how many monitored files score under a number, by the scores Radarr/Sonarr gives them now. "
-           "Counting searches nothing.</p>"]
+           "Counting searches nothing. Your number and the searches a day are set on "
+           "<a href='/settings?tab=schedule&amp;open=sweep#own-score-fields'>Settings → Schedule</a>.</p>"]
     for n, v, cs in rows:
         out.append(f"<h3>{_e(n)}</h3>")
         if v.get("error"):
@@ -2852,7 +2855,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         v = lanes_[k]
         cap = v.get("per_day")
         fix = k in SWEEP_FIX_LANES
-        limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if fix else "off") if cap == 0 else _e(cap))
+        limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if k in SWEEP_SET_LANES else "off") if cap == 0 else _e(cap))
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
@@ -2862,9 +2865,9 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
-               + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
+               + sweep_next_titles(plan, libs) + "<p class=mut>The daily limits of the fix kinds and of Your own scores are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
-               "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
+               "one a few searches a day to turn it on (Your own scores needs a number too).</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")
@@ -2924,6 +2927,8 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                f"<span class=mut>({max(len(sz), _int(rep.get('snoozed_count'))):,})</span></h2></summary>"
                "<ul class=mut><li>Empty searches (nothing grabbed, or it never came in): a better copy that comes in or a rank-data change ends the rest.</li>"
                "<li>Went back and forth: it rests until the date.</li>"
+               "<li>Nothing it found scored higher (Your own scores): it rests 90 days. The second time only Stop "
+               "skipping ends it.</li>"
                "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
                "<p class=mut>As of the last search report.</p>")
     if sz:
@@ -2934,7 +2939,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"
-                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
+                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'nothing it found scored higher' if r.get('own_rounds') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>" + search_cut_note(300, len(sz), rep.get("snoozed_count")))

@@ -98,14 +98,14 @@ class WriteGatesComplete(unittest.TestCase):
         code = {f"{b}.{k}" for b, k in S.WRITER_SWITCH_KEYS} | \
             {f"service.jobs.{j}.enabled" for j in S.SCHEDULE_WRITERS} | \
             {f"service.jobs.{j}.apply" for j in S.APPLY_JOBS} | \
-            {f"sweep.lanes.{k}" for k in S.SWEEP_FIX_LANES} | \
+            {f"sweep.lanes.{k}" for k in S.SWEEP_SET_LANES} | {"sweep.own_score_under"} | \
             {f"sweep.{k}" for k in S.arrtool.SWEEP_GUARD_KEYS.values()}
         # three names the config check refuses (test_docs_sync allows no such dotted key in a doc): said in words there
         refused = ["leaving_soon.allow_protected", "queue_clean.allow_protected", "queue_clean.apply"]
         self.assertEqual(sorted(code - named), refused, "in the code's lists, not in docs/write-gates.md")
         self.assertEqual(named - code, set(self.OWN_CHECKS))
         self.assertEqual(set(S.ROLLBACK_SWITCH_WORDS), set(S.WRITER_SWITCH_KEYS))
-        for k in S.SWEEP_FIX_LANES:                      # each fix lane has its danger confirm's words
+        for k in S.SWEEP_SET_LANES:                      # each fix lane, and own_score, has its danger confirm's words
             self.assertIn(f"sweep.lanes.{k}", S.SCHEDULE_WRITER_DOES)
 
     # switches in none of the code's lists: sweep.skip_file_only is no writer (it only skips titles), the two
@@ -121,7 +121,7 @@ class WriteGatesComplete(unittest.TestCase):
         for name, path in (("WRITER_SWITCH_KEYS", "service_parts/14_settings.py"),
                            ("SCHEDULE_WRITERS", "service_parts/17_media_servers.py"),
                            ("APPLY_JOBS", "service_parts/01_helpers.py"),
-                           ("SWEEP_FIX_LANES", "service_parts/10_queue_storage.py"),
+                           ("SWEEP_SET_LANES", "service_parts/10_queue_storage.py"),
                            ("SWEEP_GUARD_KEYS", "arrtool_parts/sweep.py")):
             self.assertRegex(flat, rf"`{name}` \({re.escape(path)}")
             self.assertRegex(_read(*path.split("/")), rf"(?m)^{name} = ")
