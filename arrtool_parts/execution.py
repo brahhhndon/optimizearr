@@ -810,7 +810,11 @@ class MemArr:
                             it[k] = d.get(k)
 
     def nid(self):
-        self._id += 1
+        """an id nothing here has. 1.1.10: over every live one too: past 1,000 a new format got a live format's id, and the
+        plan's check of the files on disk read one format's score for the other"""
+        have = [x.get("id") for k in ("cfs", "profiles", "delayprofile", "releaseprofile", "tag", "indexers")
+                for x in getattr(self, k, None) or () if isinstance(x, dict)]
+        self._id = max([self._id] + [i for i in have if _plain_int(i)]) + 1
         return self._id
 
     def _pending_v5(self, r):
