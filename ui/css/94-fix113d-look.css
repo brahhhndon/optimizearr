@@ -57,6 +57,8 @@ section>details>summary>.fxsum{padding-left:17px}
 /* Last night on a phone: each kind keeps its count beside its name */
 table.cfgbk td,table.rmlib td{vertical-align:middle}
 div.qf.kinds{grid-template-columns:repeat(3,auto)}div.qf.kinds>a{flex-wrap:nowrap}}
+/** 1.1.10: with the browser's text at 200% three kinds don't fit side by side on a phone: two (em here is that text) */
+@media (max-width:15em){div.qf.kinds{grid-template-columns:repeat(2,minmax(0,1fr))}div.qf.kinds>a{flex-wrap:wrap}}
 /* a movie's Files on a desktop: the release group is one word, so its column is as wide as it (never "Tigol / e") */
 @media (min-width:761px){table.tfiles td.tgrp{overflow-wrap:break-word}}
 /* R4-3 (1.1.6): a torrent confirm's Result keeps room for its reason; a long release name breaks instead */
