@@ -1189,9 +1189,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         plan["libraries"] = (svc.plan_details() or {}).get("libraries") if pr.get("file") else []
                     except Exception:
                         plan["libraries"] = []
-                return self._send(200, render_wizard_done(svc.status(), state, svc.report("mismatches"),
+                st_ = svc.status()
+                library = wiz_library_section((st_.get("jobs") or {}).get("storage-audit"), svc.report("storage"))
+                return self._send(200, render_wizard_done(st_, state, svc.report("mismatches"),
                                                           svc.wizard_key_rows(), managed, plan,
-                                                          wizard_unscored(svc, managed)),
+                                                          wizard_unscored(svc, managed), library),
                                   "text/html; charset=utf-8")
             opening = not _WIZ_STEP_RX.match(q.get("step", "")) and (state.get("step") or 1) == 1
             step = wizard_open_step(svc, draft) if opening else \

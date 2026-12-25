@@ -61,3 +61,28 @@ def wiz_facts(usage):
                     _gb2(_int(f.get("size")))] + ([f"{_int(f['x265'])}% x265"] if "x265" in f else [])
             out[n] = f"<div class='mut wfacts'>{_e(' · '.join(bits))}</div>"
     return out
+
+
+def wiz_library_section(job, rep):
+    """the done page's "Your libraries": files, size and the x265 share of the size per library, from the storage check
+    Save started. Every library type, Read only too. -> (html, still being read)"""
+    job = job if isinstance(job, dict) else {}
+    if job.get("running") or job.get("queued"):
+        return ("<section class=info id=wiz-libs><h2>Your libraries</h2><p>Files, size and x265 share are being read "
+                "(the storage check, reading only).</p></section>", True)
+    space = rep.get("space") if isinstance(rep, dict) else None
+    rows = []
+    for n, s in sorted(space.items()) if isinstance(space, dict) else ():
+        if not isinstance(s, dict):
+            continue
+        gb = {k: v for k, v in (s.get("by_codec") if isinstance(s.get("by_codec"), dict) else {}).items()
+              if isinstance(v, (int, float)) and not isinstance(v, bool)}
+        tot = sum(gb.values())
+        line = f"{plural(_int(s.get('files')), 'file')}, {_gb2((s.get('gb') or 0) * 1e9)}"
+        if tot > 0:
+            line += f", {round(100 * gb.get('x265', 0) / tot)}% of the size is x265"
+        rows.append(f"<li><b>{_e(n)}</b>: {_e(line)}</li>")
+    if not rows:
+        return "", False
+    return (f"<section id=wiz-libs><h2>Your libraries</h2><ul>{''.join(rows)}</ul>"
+            "<p><a href='/storage'>More on Storage →</a></p></section>", False)

@@ -64,6 +64,8 @@ class WizardQueuesTheCheck(C.ServiceBase):
         self.assertEqual(self.runner.calls, ["verify"])
         self.assertNotIn("Optimizearr: Config check failed", self.sent)
         self.assertEqual(self.runner.spawned, [])
+        svc.tick()                                                           # 1.2.0: the storage check Save queued last
+        self.assertEqual(self.runner.calls, ["verify", "storage-audit"])
         self.clock.advance(minutes=5)
         svc.run_now("verify", every=0)
         svc.tick()

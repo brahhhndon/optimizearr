@@ -9374,6 +9374,8 @@ class Service:
             self.ignore_fix(PRIVATE_TRACKERS_ID, "forever")
         started = []
         for job in WIZARD_FIRST_LOOK:
+            if job == "storage-audit":
+                continue                 # last, below: nothing waits for it
             try:
                 self.run_now(job, every=0)
                 started.append(job)
@@ -9396,6 +9398,12 @@ class Service:
                 self.verify_quiet_once = True
         except ValueError:
             pass
+        if not (self.cfg or {}).get("storage"):      # with a storage block it walks the disks: left to its weekly run
+            try:
+                self.run_now("storage-audit", every=0)
+                started.append("storage-audit")
+            except ValueError:
+                pass
         d = dict(d, done_at=iso(self.clock()), dismissed=False, draft={}, step=1, started=started, appkeys=[],
                  warned=[], typed=None, restarted=None)
         self.wizard_store(d)

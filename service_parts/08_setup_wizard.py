@@ -11,8 +11,9 @@ WIZARD_STEPS = (("welcome", "Welcome and password", "Welcome"), ("libraries", "Y
                 ("apps", "Download clients and media server", "Apps"),
                 ("jobs", "Reports that run on their own", "Reports"), ("review", "Review and save", "Review"))
 # read-only jobs started after Save (a plan is queued too). upgrade-report reads Read only libraries too, so Upgrades
-# fills at once even when the audit has nothing to score
-WIZARD_FIRST_LOOK = ("fleet", "audit", "upgrade-report")
+# fills at once even when the audit has nothing to score; storage-audit (1.2.0) gives even a Read only setup its files,
+# size and x265 share
+WIZARD_FIRST_LOOK = ("fleet", "audit", "upgrade-report", "storage-audit")
 # read-only jobs that are off by default and the wizard may turn on (job_on refuses anything else); the block a
 # job needs, when it needs one
 WIZARD_JOBS = (("backup", None), ("backup-check", None), ("hygiene-audit", None), ("integrity-scan", None),
@@ -2911,12 +2912,13 @@ def wizard_unscored(svc, managed):
     return out
 
 
-def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscored=None):
+def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscored=None, library=None):
     """after Save: the first look (Apps check and audit running, then what the audit found), the keys still
     missing and what is left. plan: {"busy", "rc", "libraries"} (the plan the Save queued); unscored:
-    wizard_unscored()"""
+    wizard_unscored(); library: wiz_library_section()"""
     jobs = st.get("jobs") or {}
-    busy = [n for n in WIZARD_FIRST_LOOK if (jobs.get(n) or {}).get("running") or (jobs.get(n) or {}).get("queued")]
+    # the storage check has its own section below, so the audit's result never waits for it
+    busy = [n for n in WIZARD_FIRST_LOOK if n != "storage-audit" and (jobs.get(n) or {}).get("running") or (jobs.get(n) or {}).get("queued")]
     plan = plan or {}
     unscored = dict(unscored or ())
     out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is saved. Nothing was sent to an app. "
@@ -2959,6 +2961,8 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         else:
             out.append("<section><h2>What it found</h2><p class=mut>The audit hasn't saved a result yet; Status shows "
                        "it when it has.</p></section>")
+    lib_sec, sbusy = library or ("", False)
+    out.append(lib_sec)
     # a key saved for an address the Save changed is as missing as one never saved
     need = [r for r in keys or [] if r.get("state") in ("unset", "moved")
             and not (r.get("state") == "unset" and key_is_optional(r) and not r.get("login_asked"))]
@@ -3016,7 +3020,7 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
             + (f" <span class=mut>{_e(h)}</span>" if k == "config edited" else "") + "</li>"
             for i, k, h in left) + "</ol><p><a href='/setup'>Setup</a> keeps this list, with the same numbers.</p>"
             "</section>")
-    return page("Setup wizard", "".join(out), refresh=10 if busy or plan.get("busy") or vbusy else False,
+    return page("Setup wizard", "".join(out), refresh=10 if busy or sbusy or plan.get("busy") or vbusy else False,
                 h1="Setup wizard: done", current="/wizard")
 
 

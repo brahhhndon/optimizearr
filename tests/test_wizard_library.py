@@ -239,6 +239,54 @@ class FactsServed(Base):
         self.assertNotIn("error=", h["Location"])
 
 
+class LibrarySection(Base):
+    """the page after Save: files, size and x265 share for every library, Read only ones too"""
+    REP = {"space": {"radarr": {"files": 228, "gb": 1800.0, "by_codec": {"x265": 774.0, "x264": 1026.0}},
+                     "sonarr": {"files": 1, "gb": 1.0, "by_codec": {}}, "odd": None}}
+
+    def done(self, job=None, rep=None):
+        return S.render_wizard_done({"jobs": {"storage-audit": job or {}}}, {}, None, [], [], {"rc": 0},
+                                    library=S.wiz_library_section(job, rep))
+
+    def test_every_library_has_its_line(self):
+        h = self.done(rep=self.REP).replace("\xa0", " ")
+        self.assertIn("<b>radarr</b>: 228 files, 1.80 TB, 43% of the size is x265", h)
+        self.assertIn("<b>sonarr</b>: 1 file, 1.0 GB</li>", h)
+
+    def test_being_read_never_hides_what_the_audit_found(self):
+        h = self.done({"running": True}, self.REP)
+        self.assertIn("are being read", h)
+        self.assertIn("What it found", h)
+        self.assertNotIn("Reading your libraries", h)
+        self.assertNotIn("228 files", h)
+
+    def test_no_report_no_section(self):
+        for rep in (None, {}, {"space": None}, {"space": {"a": 1}}):
+            self.assertNotIn("wiz-libs", self.done(rep=rep))
+
+    def saved_jobs(self, **extra):
+        self.go(first_start(**extra), answers={"radarr": None, "sonarr": None})
+        ran = []
+        with mock.patch.object(self.svc, "run_now", side_effect=lambda job, every=0: ran.append(job)), \
+                mock.patch.object(self.svc, "queue_plan"):
+            self.svc.wizard_store(dict(self.svc.wizard_load(), step=7, draft=dict(
+                S.wizard_draft_from_config(self.svc.cfg), started=True)))
+            with mock.patch.object(S, "wizard_forms", return_value=[]), \
+                    mock.patch.object(S, "wizard_notes_no_trackers", return_value=True), \
+                    mock.patch.object(self.svc, "ignore_fix"):
+                self.svc.wizard_save()
+        return ran
+
+    def test_save_starts_the_storage_check(self):
+        self.assertEqual(self.saved_jobs()[-1], "storage-audit")          # last: nothing waits for it
+        self.assertIn("storage-audit", self.state()["started"])
+
+    def test_a_storage_block_keeps_the_disk_walk_with_its_weekly_run(self):
+        ran = self.saved_jobs(storage={"path_map": {}})
+        self.assertIn("audit", ran)
+        self.assertNotIn("storage-audit", ran)
+
+
 for _n in [n for n in dir(W.Page) if n.startswith("test_")]:      # W.Page's own tests run in test_setup_wizard
     setattr(Base, _n, None)
 
