@@ -2596,6 +2596,9 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         if L["_last_fail"] and L["_items"] and all(got.get(i, "") > L["_last_fail"] for i in L["_items"]):
             continue                          # imported since its last failed grab: over
         L["releases"] = [x[1] for x in sorted(L.pop("_rel"), key=lambda x: x[0], reverse=True)][:5]
+        # 1.1.10: which episode, from the newest release's own name (the arr's history rows give numbers of its own only)
+        eps = [f"S{a:02d}E{b:02d}" for a, b in episodes_in_name(L["releases"][0])] if app == "sonarr" and L["releases"] else []
+        L["episodes"] = ", ".join(eps[:3]) + (f" and {len(eps) - 3} more" if len(eps) > 3 else "")
         L["why"] = [[w, c] for w, c in L.pop("_why").most_common(5)]
         # a download that left before a check could see it has no time of its own: grabbed after the last known loss,
         # it may be the last one, so nothing is said

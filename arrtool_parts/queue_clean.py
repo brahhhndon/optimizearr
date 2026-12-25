@@ -402,7 +402,7 @@ def queue_torrent_rule(t, cat, cfg, r):
     state = str(t.get("state") or "")
     if cfg["categories"].get("metadata_stuck") and cat in (None, "stalled") and \
             (state in ("metaDL", "forcedMetaDL") or t.get("has_metadata") is False):
-        return "metadata_stuck", f"qBittorrent: {state or 'no metadata'}: its metadata hasn't arrived"
+        return "metadata_stuck", f"{client_label(tid(t))}: {state or 'no metadata'}: its metadata hasn't arrived"
     a = t.get("availability")
     if cat is None and _qb_num(a) and 0 <= a < 1 and state not in (
             "pausedDL", "stoppedDL", "queuedDL", "checkingDL", "checkingResumeData", "moving", "metaDL",
@@ -1083,7 +1083,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 cat, detail = None, ""
             elif cat is None and t.get("state") in QB_STALLED and (r.get("status") or "").lower() not in (
                     "completed", "paused", "delay"):
-                cat, detail = "stalled", f"qBittorrent: {t['state']}"
+                cat, detail = "stalled", f"{client_label(tid(t))}: {t['state']}"
         # queue rules: stuck fetching metadata, availability below 1
         low_note = ""
         if t is not None and proto == "torrent":
@@ -1253,8 +1253,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if t is not None:
             row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "tracker", "category",
                                                "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
-            if snap.get("many_qbit"):
-                row["qb"]["client"] = snap_label(snap, tid(t))     # several qBittorrents: which one it is in
+            if snap.get("many_qbit") or tid(t) != "qbit":
+                # several qBittorrents: which one it is in; another client by its own name (1.1.10)
+                row["qb"]["client"] = snap_label(snap, tid(t))
         # keep in the client: private torrents, unknown privacy, and below the indexer's seed target
         if proto == "torrent":
             why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n, dc_name=row["client"])
@@ -2226,12 +2227,12 @@ def queue_clean_extras(model, ctx, args):
     out["removals"] = removal_outcome(model, ctx.get("came") or {}, ctx.get("block_days", 7))
     by_title = collections.OrderedDict()
     for x in loops:
-        g = by_title.setdefault((x["instance"], x["title"]), {"sets": 0, "grabs": 0, "imported": 0, "failed": 0})
+        g = by_title.setdefault((x["instance"], x["title"]), {"sets": 0, "eps": x.get("episodes") or "", "grabs": 0, "imported": 0, "failed": 0})
         g["sets"] += 1
         for k in ("grabs", "imported", "failed"):
             g[k] += x[k]
     for (n, t), g in by_title.items():
-        print(f"  grab loop: {n} {t}: {g['grabs']} grabs, {g['imported']} imported, {g['failed']} gone without an "
+        print(f"  grab loop: {n} {t}{' ' + g['eps'] if g['eps'] and g['sets'] == 1 else ''}: {g['grabs']} grabs, {g['imported']} imported, {g['failed']} gone without an "
               f"import" + (f" ({g['sets']} episode sets)" if g["sets"] > 1 else ""))
     if new:
         nt = list(collections.OrderedDict(((x["instance"], x["title"]), 1) for x in new))

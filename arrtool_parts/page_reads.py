@@ -2871,7 +2871,13 @@ def restore_instance(cli, app, s, acts, ver=None):
                 unclear = write_outcome(e) == "unknown"
                 print(f"  {'no clear answer to a' if unclear else 'could not restore'} profile assignment batch: "
                       f"{str(e)[:120]}")
-                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200])
+                # 1.1.10: only the titles that are elsewhere: the refused batch also held those that never moved
+                try:
+                    at = {it.get("id"): it.get("qualityProfileId")
+                          for it in cli.get("/movie" if app == "radarr" else "/series") or [] if isinstance(it, dict)}
+                except Exception:              # noqa: BLE001  not read: every title of the batch is named, as before
+                    at = {}
+                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200] if at.get(x) != pid)
     return stuck, unsure
 
 

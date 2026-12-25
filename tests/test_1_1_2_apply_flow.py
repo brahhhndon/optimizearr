@@ -348,6 +348,13 @@ class ApplyConfirm(unittest.TestCase):
         self.assertIn("<b>sonarr-bravo</b>", h)
         self.assertIn("<li>1080p: x265 MeGusta: 650 → 3400</li>", h)
 
+    def test_a_delay_profile_is_named(self):
+        """1.1.10: the confirm said "1 other change" where the plan's table said "1 delay profile\""""
+        pd = {"libraries": [{"instance": "a", "changes": 3, "summary": {"profiles": 2, "other": 1}, "other_words": ["1 delay profile"]}]}
+        h = S.apply_confirm_text({"plan": ""}, pd, {})
+        self.assertIn("2 profiles changed, also changed: 1 delay profile", h)
+        self.assertNotIn("other change", h)
+
     def test_capped_rest_in_details(self):
         h = S.apply_confirm_profile_lines(self.pd(10)["libraries"])
         self.assertEqual(h.count("<li>"), 20)

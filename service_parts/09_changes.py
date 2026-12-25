@@ -663,7 +663,14 @@ def staged_title_words(es):
 def apply_confirm_counts(libs):
     """the Apply confirm's per-library lines: counts in words and the updated formats by name; libraries whose
     changes are the same collapse into one line"""
-    rows = [(str(x.get("instance")), plan_counts_words(x["summary"]),
+    def counts(x):
+        # 1.1.10: "1 delay profile changed", as What Apply changes names it, never "1 other change"
+        said = _strs(x.get("other_words"))
+        if not (_int(x["summary"].get("other")) and said):
+            return plan_counts_words(x["summary"])
+        named = plan_counts_words(dict(x["summary"], other=0))
+        return ("" if named == "no changes" else named + ", ") + "also changed: " + ", ".join(said)
+    rows = [(str(x.get("instance")), counts(x),
              (tuple(_strs(x.get("renamed_names"))), tuple(_strs(x.get("updated_names")))))
             for x in libs if _int(x.get("changes")) or plan_counts_words(x["summary"]) != "no changes"]
     if not rows:
@@ -5475,7 +5482,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             notes = [str(r[k]) for k in ("junk_files", "score_gap", "unpack_waited") if r.get(k)]
             qbs = r.get("qb") if isinstance(r.get("qb"), dict) else {}
             if qbs.get("state"):
-                # several qBittorrents: the server the torrent was found in ("qBittorrent (qbit2)")
+                # several qBittorrents, or another client: the server the torrent is in ("qBittorrent (qbit2)", "Deluge")
                 srv = qbs.get("client") if isinstance(qbs.get("client"), str) else "qBittorrent"
                 notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
                              "availability "
@@ -5614,7 +5621,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                  "label": "Interactive Search"}, "/queue#q-grab-loops")
             any_act = any_act or bool(acts)
             # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
-            trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
+            ep = f"{_e(x['episodes'])} · " if x.get("episodes") else ""
+            trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{ep}{_e(n)} · "
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
                         f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"

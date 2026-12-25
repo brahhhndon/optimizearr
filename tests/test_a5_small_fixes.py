@@ -73,10 +73,11 @@ class Tables(unittest.TestCase):
     def test_grab_loops_header_and_a_row_without_a_button(self):
         loops = [{"instance": "radarr", "key": "7", "title": "Harbor Lights", "grabs": 4, "imported": 0,
                   "why": [["failed import", 3]], "releases": ["Harbor.Lights.2001.1080p-GRP"]},
-                 {"instance": "sonarr", "key": "8", "title": "Quiet Pines", "grabs": 4, "imported": 0,
+                 {"instance": "sonarr", "key": "8", "title": "Quiet Pines", "grabs": 4, "imported": 0, "episodes": "S01E02",
                   "why": [["failed import", 3]], "releases": ["Quiet.Pines.S01.1080p-GRP"]}]
         import test_ux_fix_queue_wanted as Q
         h = S.render_queue(Q.Queue("rep").rep(grab_loops=loops), "report only", "cmd", libs=LIBS)
+        self.assertIn("<div class=mut>S01E02 · sonarr · ", h)
         self.assertIn("<th class='act gl-a'>Actions</th>", h)      # 1.1.2 (R22-05): only when a row has one
         self.assertIn("title='Interactive Search is offered for movies only'>a series: search it on its title page</span>", h)
 
