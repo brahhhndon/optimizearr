@@ -451,7 +451,8 @@ Dictionarry differences, and titles that never find anything.
 - **Hide** (30 days or for good) takes a row off the list. A row that sums up several things (**Edits in Radarr or
   Sonarr**, mis-scored files of one cause, wrong release groups, unused tags, seasons, lists of torrents) has **Hide
   until something new**: it stays hidden while it lists only what it listed then, and comes back when anything joins it,
-  within the 30 days too (1.1.9). A Hide on such a row from before 1.1.9 ends once, as it doesn't say what it was for.
+  within the 30 days too (1.1.9): also a library that can't be read, a refused key or another tool's writing beside a
+  hidden edit, and a file past the first 500 a report lists. A Hide on such a row from before 1.1.9 ends once, as it doesn't say what it was for.
   Each section has its own *Selected in this section* bar,
   right under its rows (Hide selected for 30 days, Hide selected for good, Stage selected, Select all N in
   this section), which stays in view at the bottom of the window while you scroll a long section, ticked or not. On a
@@ -654,7 +655,8 @@ Dictionarry differences, and titles that never find anything.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
   **Searched again and again, nothing better came in** leads with **Unmonitor…** (Search now is under More). It leaves out a
   title that is unmonitored, no longer in its app, or skipped by you, and a new quality profile starts its count again
-  from the next Search report. When the app doesn't answer, its titles stay listed (1.1.9).
+  from the next Search report. When the app doesn't answer, its titles stay listed; a library no
+  longer in the config leaves the list (1.1.9).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.
 
 ## Queue

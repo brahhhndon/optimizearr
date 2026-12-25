@@ -141,7 +141,7 @@ class Service:
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
                             if isinstance(k, str) and isinstance(v, str) and k in self.ignored} \
             if isinstance(st.get("ignored_for"), dict) else {}
-        self._hide_tokens = {}
+        self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
         self.folder_hides = None if fh is None else {
@@ -14826,22 +14826,24 @@ class Service:
         if job_found_something("drift", dj) and not self.drift_stale():
             sp = self.score_profiles_hint()
             summ = str(dj.get("summary") or "")
+            # what the run found, a mark for each line; not known: the summary (its first lines only) and that very run,
+            # so the next run shows the row again
+            found = _strs(dj.get("differs")) or [summ, str(dj.get("last") or "")]
             # 1.1.9 (P2-1): three different findings, three ids; each Hide is for what the row lists now (hide_set)
             if sp:
                 add("drift", None, "unscored", "No quality profile is scored yet", sp,
                     "Name the profile(s) on Settings, Libraries (quality profiles to score), then review the plan on "
-                    "Changes and apply it.", cmd=self.cli_line(["doctor"]), link="/changes")["hide_for"] = hide_set([sp])
+                    "Changes and apply it.", cmd=self.cli_line(["doctor"]), link="/changes")["hide_for"] = hide_set([sp, *found])
             elif only_unreachable(summ):
                 add("drift", None, "unreachable", "A library can't be reached", summ,
                     "Check its address and key (Settings, Libraries and Keys), then run the Apps check.",
-                    link="/apps#unreachable")["hide_for"] = hide_set(summ[len("DRIFT:"):].split("; "))
+                    link="/apps#unreachable")["hide_for"] = hide_set(found)
             else:
                 add("drift", None, "live", "A format or score was changed in Radarr/Sonarr by hand",
                     summary_text(dj.get("summary") or ""),
                     "Decide which to keep: to put the config's version back, Plan it on Changes, then Apply. To keep "
                     "Radarr/Sonarr's edit, put it in config/overlay.json or stage a score override instead. Nothing is "
-                    "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")["hide_for"] = hide_set(
-                        _strs(dj.get("differs")) or [summ])
+                    "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")["hide_for"] = hide_set(found)
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
             for h in v.get("health") or []:
@@ -14895,8 +14897,9 @@ class Service:
                         fix,
                         link=page_url("/mismatches", lib=n, kind=cause), means=long_)
                     items[-1]["hide_for"] = hide_set(
-                        [[x.get("item"), x.get("season"), x.get("name")] for x in _lst(v.get("rows"))
-                         if isinstance(x, dict) and x.get("cause") == cause], c)
+                        [arrtool.HIDE_THING["misscored"](x) for x in _lst(v.get("rows"))
+                         if isinstance(x, dict) and x.get("cause") == cause], c,
+                        v["marks"].get(cause) if isinstance(v.get("marks"), dict) else None)
                     items[-1]["nfiles"] = _int(c)      # the files this row stands for (To fix's "N files in M groups")
                     # the titles Rename… would fix, for Rename selected… (the same gate, at most 10, each
                     # previewed on its confirm page) right on the row
@@ -15027,7 +15030,9 @@ class Service:
                     cmd=self.cli_line([cmd_name, "--only", n]),
                     gate={"action": RELABEL_POST, "fields": {"row": f"group:{n}:{st}>{fd}"}, "label": "Relabel…"}
                     if f"group:{n}:{st}>{fd}" in relabel else None)["hide_for"] = hide_set(
-                        [r.get("file_id") or r.get("file") or _title(r) for r in rs])
+                        [arrtool.HIDE_THING["group"](r) for r in rs], 0, next(
+                            (x[3] for x in _lst(v.get("marks")) if isinstance(x, list) and x[:3] == [st, fd, fx]
+                             and len(x) == 4), None))
             for r in v.get("size_outliers") or [] if isinstance(v.get("size_outliers"), list) else []:
                 if isinstance(r, dict):
                     acts = []
@@ -16266,7 +16271,7 @@ class Service:
                                 for x in at][:200])
                 if isinstance(it, dict):
                     it["files_noun"] = "series"           # "5 series", not "5 files"
-                    it["hide_for"] = hide_set([x.get("id") or x.get("title") for x in at])
+                    it["hide_for"] = hide_set([arrtool.HIDE_THING["anime"](x) for x in at], 0, v.get("anime_marks"))
         for p in rep.get("pairs") or [] if isinstance(rep.get("pairs"), list) else []:
             if not isinstance(p, dict):
                 continue
@@ -16279,7 +16284,8 @@ class Service:
                     "Change the profile in Radarr/Sonarr. A title in the 4K library whose profile stops at 1080p, or one "
                     "in the 1080p library whose profile allows 2160p, ends up with the same file twice or the wrong one. "
                     "Nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200]
-                    )["hide_for"] = hide_set([[_title(x), x.get("why")] for x in prof], _int(c.get("profile")))
+                    )["hide_for"] = hide_set([arrtool.HIDE_THING["pair"](x) for x in prof], c.get("profile"),
+                                                p.get("profile_marks"))
             for side, other, k in ((un, hn, "uhd_only"), (hn, un, "hd_only")):
                 rows = [x for x in p.get(k) or [] if isinstance(x, dict)] if isinstance(p.get(k), list) else []
                 if rows:
@@ -16992,7 +16998,8 @@ class Service:
                 "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
-                       for r in low][:200])["hide_for"] = hide_set([r.get("hash") or r.get("name") for r in low])
+                       for r in low][:200])["hide_for"] = hide_set(
+                           [arrtool.HIDE_THING["seed"](r) for r in low], 0, sv.get("low_marks"))
         for r in rows("unregistered"):
             acts = None
             if mine([r]):
@@ -17387,6 +17394,7 @@ class Service:
             raise ValueError(STALE_FORM)
         until = "forever" if days == "forever" else iso(self.clock() + datetime.timedelta(days=int(days)))
         members = self._fix_hide_members(ids)
+        self._hide_ready()
         with self.lock:
             for i in ids:
                 self.ignored[i] = until
@@ -17497,6 +17505,15 @@ class Service:
         return {i["id"]: [m for m in i.get("members") or [] if isinstance(m, str)] for i in items
                 if i.get("members") and i.get("id") in want}
 
+    def _hide_ready(self):
+        """1.1.9 (R2-8): a Hide pressed before the first To fix list since a start: build it, so the Hide knows what it
+        is for. Call without the lock"""
+        if getattr(self, "_hide_tokens", None) is None:
+            try:
+                self.fix_items()
+            except Exception:            # an odd report: hidden as pressed, without what it is for
+                pass
+
     def _tie_hide(self, item_id):
         """a row tied to one file is hidden for the file it showed (the last To fix list's); call with the lock held"""
         tok = (getattr(self, "_hide_tokens", None) or {}).get(item_id)
@@ -17524,6 +17541,8 @@ class Service:
         until = None if days == "0" else "forever" if days == "forever" else \
             iso(self.clock() + datetime.timedelta(days=int(days)))
         members = self._fix_hide_members([item_id]).get(item_id) or []
+        if until is not None:
+            self._hide_ready()
         with self.lock:                  # save() walks self.ignored under the lock from other threads
             if until is None:
                 was = self.ignored.pop(item_id, None)
@@ -18532,11 +18551,11 @@ HIDE_SET = "set:"             # how the Hide of a row that sums up several thing
 HIDE_UNTIL = {"set": "until something new joins it", "file": "until a new import"}     # what ends a tied row's Hide
 
 
-def hide_set(things, count=0):
+def hide_set(things, count=0, marks=None):
     """1.1.9 (P2-1): what a row that sums up several things (edits, files, tags, torrents) is about now, for its Hide:
-    a short mark for each and how many there are. count: the real number, where the report lists only the first ones"""
-    marks = sorted({hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()[:12]
-                    for x in things})
+    a short mark for each and how many there are. Where the report lists only the first ones: count, the real number,
+    and marks, its own mark for every one (arrtool cut_marks; a report from before 1.1.9 has none)"""
+    marks = (_strs(marks) if isinstance(marks, list) else None) or arrtool.hide_marks(things)
     return f"{HIDE_SET}{max(_int(count), len(marks))}:{','.join(marks)}"
 
 

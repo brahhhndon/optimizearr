@@ -146,7 +146,7 @@ def hygiene_instance(n, app, cli, stats, ls_entries, seen, now_ts):
 ANIME_TAG_RX = re.compile(r"(?:^|[^a-z])anime(?:$|[^a-z])", re.I)
 
 
-def anime_type_check(cli, limit=500):
+def anime_type_check(cli, limit=None):
     """Sonarr series that look like anime (genre Anime, or a tag with "anime" in its label) but are set to Standard
     or Daily: Sonarr then numbers their episodes by season, so absolute-numbered anime releases don't import.
     -> [{"id", "title", "year", "type", "why"}]"""
@@ -241,6 +241,7 @@ def pair_report(uhd_cli, hd_cli, app, limit=500):
         if why:
             bad.append(dict(row(k, u[k]), why="; ".join(why)))
     return {"uhd_only": uhd_only[:limit], "hd_only": hd_only[:limit], "profile": bad[:limit],
+            "profile_marks": cut_marks("pair", bad, limit),
             "counts": {"uhd_only": len(uhd_only), "hd_only": len(hd_only), "profile": len(bad), "both": len(both)}}
 
 
@@ -422,7 +423,8 @@ def cmd_hygiene_audit(model, args):
         seen_all[n] = seen
         if app == "sonarr":
             try:
-                res["anime_type"] = anime_type_check(cli)
+                at = anime_type_check(cli)
+                res["anime_type"], res["anime_marks"] = at[:500], cut_marks("anime", at, 500)
             except Exception as e:           # noqa: BLE001  read-only and optional
                 res["notes"].append(f"anime series type not checked ({redact(str(e))[:80]})")
     pairs, pnotes = uhd_pairs(model)

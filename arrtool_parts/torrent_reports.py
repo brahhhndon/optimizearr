@@ -631,6 +631,7 @@ def seed_value(snap, now_ts=None, limit=100):
             if row["per_gb_month"] is not None and row["per_gb_month"] < SEED_LOW_PER_GB_MONTH:
                 rows.append(row)
     out["low"] = sorted(rows, key=lambda r: (r["per_gb_month"], -r["size"]))[:limit]
+    out["low_marks"] = cut_marks("seed", rows, limit)
     out["gb"], out["uploaded_gb"] = round(out["gb"], 1), round(out["uploaded_gb"], 1)
     return out
 
@@ -2740,7 +2741,11 @@ def cmd_group_audit(model, args):
                 it, f = by_file[r["file_id"]]
                 r["left"], r["left_why"] = size_row_left(model, app, it, by_prof.get(it.get("qualityProfileId")), f)
         # rank_norms (1.0.8): the usual size an hour of each rank you hold, the new groups' suggested rank's yardstick
+        cut = collections.defaultdict(list)      # 1.1.9 (R2-5): by To fix row, when the list is cut
+        for r in rows if len(rows) > 500 else ():
+            cut[(r.get("stored") or "", r.get("found") or "", r.get("fix") or "")].append(HIDE_THING["group"](r))
         out["instances"][n] = {"app": app, "files": len(files), "empty_group": empty, "rows": rows[:500],
+                               "marks": [[*k, hide_marks(v)] for k, v in cut.items()],
                                "size_outliers": small, "rank_norms": rank_norms(model.d, app, bands)}
         total += len(rows)
         by = collections.Counter((r["stored"] or "(none)", r["found"]) for r in rows)
