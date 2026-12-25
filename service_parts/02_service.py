@@ -340,7 +340,7 @@ class Service:
                 res.update(rc=CUT_RC, summary=f"Optimizearr stopped while it ran: some of it may be done. {nxt}")
                 words = f"{what} was cut off: {res['summary']}"
                 if kind == "restore":
-                    bk = self._backup_taken("pre-restore", res["at"])
+                    bk = backup_taken(self.backups(), "pre-restore", res["at"])
                     if bk:
                         res["undo"] = {"backup": bk, "instance": meta.get("instance")}
                     self._note_unfinished("Restore", res, bad=[meta.get("instance")])
@@ -360,23 +360,6 @@ class Service:
             self.alert(key, words + ".")
         if said:
             self.save()
-
-    def _backup_taken(self, label, at):
-        """the first backup of this kind (pre-apply, pre-restore) taken in the two hours after a run started, or None"""
-        at = parse_iso(at)
-        if at is None:
-            return None
-        at = at.replace(tzinfo=None)
-        for x in reversed(self.backups()):                  # oldest first
-            if x["label"] != label:
-                continue
-            try:
-                t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
-            except ValueError:
-                continue
-            if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
-                return x["name"]
-        return None
 
     def _note_unfinished(self, what, res, bad=(), done=()):
         """C1-8: an Apply or Restore ended. A library in done finished; one in bad (None: every library of its backup)
@@ -13347,7 +13330,7 @@ class Service:
             return str(ap["backup"])
         if parse_iso(ap.get("at")) is None or "backup" in ap or ap.get("rc") is None:
             return None                         # looked up once already (None: none was found), or never ran
-        found = self._backup_taken("pre-apply", ap.get("at"))
+        found = backup_taken(self.backups(), "pre-apply", ap.get("at"))
         with self.lock:
             if self.apply_result is ap:
                 # kept with the result, so Changes and Status don't list the state folder on every draw. A new dict,

@@ -19,10 +19,6 @@ def verify_why(summary):
 BACKUP_WRITTEN_RX = re.compile(r"^backup written to (\S{1,400})\s*\Z")
 
 
-APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way): (\S+); "
-                            r"not touched: (.+)\Z")
-
-
 def apply_backup_from(lines):
     """the pre-apply backup an apply run printed ("backup written to <folder>"): its folder name, or None"""
     for ln in lines or []:
@@ -71,17 +67,6 @@ def apply_card(ap, nxt=None, libs=None):
         btn = again + " " + btn
     return (f"<div class='allclear sc' role=status>{_ALLCLEAR_TICK}<div><b class=ach>Applied and checked</b>"
             f"{line}{undo}<p class=sc-actions>{btn}</p></div></div>")
-
-
-def apply_where(lines):
-    """the line of an Apply that stopped (arrtool's apply_stopped_at) -> {"done": [...], "how", "at", "left": [...]}, or
-    None"""
-    for ln in reversed(lines or []):
-        m = APPLY_WHERE_RX.match(str(ln).strip())
-        if m:
-            done, left = ([x for x in g.split(", ") if x != "none"] for g in (m.group(1), m.group(4)))
-            return {"done": done, "how": m.group(2), "at": m.group(3), "left": left}
-    return None
 
 
 def apply_where_words(ap):

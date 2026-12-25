@@ -899,7 +899,8 @@ backups, where Optimizearr's own settings are kept.
   both backups hold and names the ones left out. The result is a table per area in plain words: custom formats
   added, removed, changed and renamed (a rename in capital letters only is one change), each changed profile's
   settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management,
-  delay and release profiles (when both backups hold them) and title moves. The terminal command is folded under Command line, and Restore… shows only when something differs.
+  delay and release profiles (when both backups hold them) and title moves. The terminal command is folded
+  under Command line, and Restore… shows only when something differs.
 
 - **Restore…** (one backup, one library; logged in; never a Read only library, a backup of another app, or while the
   upgrade search runs) shows the restore's dry run, open, on a red confirm page with a tick box (each value that goes back,

@@ -2164,8 +2164,6 @@ RESTORE_UNDERSTOOD = "I read the dry run: this library's formats, profiles and s
 RESTORE_HEAD_RX = re.compile(r"^=====\s*([^:\s]{1,80}):\s*(\d+) custom-format change", re.M)
 RESTORE_WARN_RX = re.compile(r"^\s*WARNING:\s*(.{1,600})$", re.M)
 # arrtool restore's dry-run line (restore_titles_line): how many titles go back to the profile they had then
-RESTORE_PREVIEW_MAX = 200_000                  # characters of a Restore…'s dry run its confirm page shows
-RESTORE_CUT = "[too long to show here: run the printed command on Undo an apply to read the rest]"
 RESTORE_TITLES_RX = re.compile(r"^\s*(\d{1,7}) titles? go(?:es)? back to the profile", re.M)
 
 
@@ -2262,8 +2260,6 @@ NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "r
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",
                "pilot": "The pilot rename is queued", "batch": "The batch rename is queued",
                "checked": "Pilot marked as checked: batches may run in that library"}
-PAGE_WRITE_WHAT = {"restore": "Restore", "rename-plan": "Preview the renames", "rename-format": "Set the naming format",
-                   "rename-pilot": "Pilot rename", "rename-batch": "Batch rename"}
 LS_DELETE_TIMEOUT = 900
 
 

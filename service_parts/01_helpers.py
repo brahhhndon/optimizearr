@@ -765,6 +765,10 @@ VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then t
 CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
 CHECK_STALE_HOLD = ("removals paused: the settings or Optimizearr itself changed since the config check passed. They start "
                     "again once it passes")
+PAGE_WRITE_WHAT = {"restore": "Restore", "rename-plan": "Preview the renames", "rename-format": "Set the naming format",
+                   "rename-pilot": "Pilot rename", "rename-batch": "Batch rename"}
+RESTORE_PREVIEW_MAX = 200_000                  # characters of a Restore…'s dry run its confirm page shows
+RESTORE_CUT = "[too long to show here: run the printed command on Undo an apply to read the rest]"
 # an Apply, restore or rename a restart cut off (C1-3): its exit code in the saved result, its alert and its words
 CUT_RC = 137
 PAGE_WRITE_CUT = "restore or rename cut off"
@@ -3646,6 +3650,40 @@ def safe_mode_html():
 # ================================================================= scheduler
 # ---------------------------------------------------------------- Backups page (read-only) and the support bundle
 BACKUP_DIR_RX = re.compile(r"^(?P<label>pre-apply|pre-restore|backup)-(?P<ts>\d{8}-\d{6})\Z")
+APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way): (\S+); "
+                            r"not touched: (.+)\Z")
+
+
+def apply_where(lines):
+    """the line of an Apply that stopped (arrtool's apply_stopped_at) -> {"done": [...], "how", "at", "left": [...]}, or
+    None"""
+    for ln in reversed(lines or []):
+        m = APPLY_WHERE_RX.match(str(ln).strip())
+        if m:
+            done, left = ([x for x in g.split(", ") if x != "none"] for g in (m.group(1), m.group(4)))
+            return {"done": done, "how": m.group(2), "at": m.group(3), "left": left}
+    return None
+
+
+def backup_taken(backups, label, at):
+    """the first of backups (Service.backups' rows) of this kind (pre-apply, pre-restore) taken in the two hours after a
+    run started at `at`: its name, or None"""
+    at = parse_iso(at)
+    if at is None:
+        return None
+    at = at.replace(tzinfo=None)
+    for x in reversed(backups):                  # oldest first
+        if x["label"] != label:
+            continue
+        try:
+            t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
+        except ValueError:
+            continue
+        if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
+            return x["name"]
+    return None
+
+
 BACKUP_FILE_RX = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}\.json\Z")    # arrtool.INSTANCE_NAME_RX + .json
 BACKUP_MAX_BYTES = 64 * 1024 * 1024
 # Compare and Restore's dry run read two copies of a library the same way (arrtool_parts/page_reads.py)
