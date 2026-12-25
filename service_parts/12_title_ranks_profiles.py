@@ -79,20 +79,23 @@ DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months
 def disk_left(libs):
     """Status' Disk tile from Trends' own numbers (trends()): the library whose disk fills first at the last 30 days'
     rate -> {"lib", "free", "days"}; with no forecast (nothing shrinking), the one with the least free space and days
-    None; None when no library has a free-space reading"""
+    None; None when no library has a free-space reading. "low": the fullest one that is nearly full (disk_low_shown)"""
     rows = [(n, v) for n, v in (libs or {}).items() if isinstance(v.get("free_now"), (int, float))]
     if not rows:
         return None
     rows = [(n, forecast_shown(v)) for n, v in rows]
     soon = [(v["days_left"], n, v) for n, v in rows if v.get("days_left") is not None]
-    full = [(v["free_now"], n) for n, v in rows if v.get("low") and v.get("days_left") is None]
-    if full and not (soon and min(soon, key=lambda x: x[:2])[0] < DISK_SOON):
-        return {"lib": min(full)[1], "free": min(full)[0], "days": None, "low": True}      # 1.1.8: nearly full by itself
+    full = [(v["free_now"], n, v) for n, v in rows if disk_low_shown(v)]
+    low = {}
+    if full and not (soon and min(soon, key=lambda x: x[:2])[0] < DISK_SOON):              # 1.1.8: nearly full by itself
+        free, n, v = min(full, key=lambda x: x[:2])
+        if v.get("days_left") is None:
+            return {"lib": n, "free": free, "days": None, "low": True}
+        soon, low = [(v["days_left"], n, v)], {"low": True}
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
-        return {"lib": n, "free": v["free_now"], "days": d, "pace": v.get("pace"), "jump": v.get("jump"),
-                "kind": v.get("kind"), "nights": v.get("nights")} \
-            if v.get("jump") or v.get("nights") else {"lib": n, "free": v["free_now"], "days": d}
+        more = {k: v.get(k) for k in ("pace", "jump", "kind", "nights")} if v.get("jump") or v.get("nights") else {}
+        return {"lib": n, "free": v["free_now"], "days": d, **more, **low}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
     # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"
     return dict({"lib": n, "free": v["free_now"], "days": None}, **({"unknown": True} if "pace" in v and

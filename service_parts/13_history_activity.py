@@ -177,6 +177,7 @@ def _forecast_ok(pts):
 DISK_SOON = 14                      # notify.disk_days' own default: the alert's days
 DISK_LOW_BYTES = 50 * 10 ** 9       # under this much free (and DISK_LOW_SHARE of a known total) a disk is nearly full
 DISK_LOW_SHARE = 0.05
+DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_LOW_NO_TOTAL = 10 * 10 ** 9    # the line when the total isn't known (the Apps check's own margin)
 
 
@@ -337,17 +338,16 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
         if now is not None and r["at"] > iso(now):       # a past week's report: nothing after its end
             continue
         by.setdefault(r["instance"], []).append(r)
-    libs = {}
+    libs, points = {}, {}
+    # one window for every page, alert and number (Trends itself shows up to 90 days)
+    since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
     for n, rows in by.items():
-        last = rows[-1]
-        pts = []
-        for r in rows:
-            t = parse_iso(r.get("at"))
-            if t:
-                pts.append((t.timestamp(), r.get("free_bytes"), r.get("total_bytes")))
-        # one window for every page, alert and number (Trends itself shows up to 90 days)
-        since = (now or datetime.datetime.now()).timestamp() - FORECAST_DAYS * 86400
-        pts = [p for p in pts if p[0] >= since]
+        ats = [(parse_iso(r.get("at")), r) for r in rows]
+        points[n] = [(t.timestamp(), r.get("free_bytes"), r.get("total_bytes")) for t, r in ats if t and
+                     t.timestamp() >= since]
+    points = arrtool.borrow_totals(points)
+    for n, rows in by.items():
+        last, pts = rows[-1], points[n]
         fc, ea = disk_forecast(pts), early_forecast(pts)
         judged, fc = bool(fc or ea), fc or {}
         size = next((p[2] for p in reversed(pts) if isinstance(p[2], (int, float)) and p[2] > 0), None)    # the last known
@@ -564,11 +564,18 @@ def _weekly_count_delta(a, b):
     return f"{n:+,d}".replace("-", "\u2212") if n else "0"
 
 
+def disk_low_shown(v):
+    """1.1.9 (RCC-4): does a page say "nearly full" for this row (a trends() or weekly_numbers() one, or disk_left's)? As
+    the alert does: on its own, and before a forecast of two weeks or more. Under two weeks the days are the news"""
+    d = v.get("days_left") if "days_left" in v else v.get("days")
+    return bool(v.get("low")) and (d is None or d >= DISK_SOON)
+
+
 def _weekly_disk(v):
     """a library's "Disk full in" cell: the forecast, or why there is none"""
     v = forecast_shown(v)
     if v.get("days_left") is not None:
-        return disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
+        return ("nearly full now, " if disk_low_shown(v) else "") + disk_time(v["days_left"]) + (f", {pace_words(v)}" if v.get("jump") or v.get("nights") else "")
     if v.get("low"):
         return "nearly full now"
     if "free" in v and not isinstance(v.get("free"), (int, float)):
@@ -1056,7 +1063,9 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         v = forecast_shown(v)
         if v["days_left"] is None:
             return "<div class=warn>nearly full</div>" if v.get("low") else ""
-        return (f"<div class={'warn' if v['days_left'] < 180 else 'mut'}>{disk_time(v['days_left'])} left "
+        low = disk_low_shown(v)
+        return (f"<div class={'warn' if low or v['days_left'] < 180 else 'mut'}>{'nearly full, ' if low else ''}"
+                f"{disk_time(v['days_left'])} left "
                 f"{pace_words(v)}</div>" + (f"<div class=mut>{_e(pace_long(v))}</div>" if v.get("jump") else ""))
 
     def free_html(v):

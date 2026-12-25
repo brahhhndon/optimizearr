@@ -42,7 +42,7 @@ ALLOWED = {
     "Service.bulk_rename": (1, FLASH),
     "Service.checklist": (1, WORDS),
     "Service.custom_tier_request": (1, REFUSAL),
-    "Service.disk_check": (1, ALERT + " (problem_lines)"),
+    "Service.disk_check.words": (1, ALERT + " (problem_lines)"),
     "Service.fix_bulk_send": (1, FLASH),
     "Service._fix_items_build": (2, FIX_DETAIL),
     "new_to_fix_words": (2, ALERT),

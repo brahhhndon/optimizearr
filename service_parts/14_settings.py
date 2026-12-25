@@ -2282,6 +2282,10 @@ def mute_confirm(key, days):
              "Its reminders and its \"fixed\" notification are held too.",
         # NOTIFY-log: a report (weekly, digest) isn't a problem the status page shows
         keeps="Other alerts are not muted." if str(key) in MUTE_NAMES else
+              "A forecast that puts a disk within your days of full is still sent, and the status page still shows the "
+              "problem." if key == DISK_LOW_ALERT else
+              "Other alerts are not muted, and the status page still shows the problem. \"Disk nearly full\" is part of "
+              "this alert and is held back too: to mute only that, use Mute… on its own row." if key == DISK_ALERT else
               "Other alerts are not muted, and the status page still shows the problem.",
         undo="unmute it from Settings → Notifications at any time.",
         detail=f"<p class=mut>Its alert key: <code>{_e(key)}</code></p>"))
@@ -3599,7 +3603,8 @@ def render_notify_log(rows, mutes, always=()):
                                                                                          "handed to the notifier") \
                 else "bad"
             act = ""
-            if key and key not in seen and key not in (mutes or {}) and key not in always and key != "test":
+            if key and key not in seen and key not in (mutes or {}) and key not in always and key != "test" and \
+                    not (key == DISK_LOW_ALERT and DISK_ALERT in (mutes or {})):
                 act = (f"<form class='inline small' method=post action='{MUTE_POST}'><input type=hidden name=action "
                        f"value=mute><input type=hidden name=key value='{_e(key)}'><select name=days "
                        f"aria-label='mute for'>{opts}</select><button>Mute…</button></form>")
@@ -4848,7 +4853,7 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
                                       f"imported (in {arrtool.QUEUE_CLEAN_DEFAULTS['grab_loop_days']} days unless the "
-                                      f"config says another number; {arrtool.SLOW_LOOP_DAYS} or more for slow ones).",
+                                      f"config says another number). Slow ones count for {arrtool.SLOW_LOOP_DAYS} days or more.",
     ("leaving_soon", "collection"): "The collection's name in your media server.",
     ("leaving_soon", "grace_days"): "How long a title stays in the collection before anything happens to it.",
     ("leaving_soon", "warn_days"): "Notifications name a title this many days before its deadline.",

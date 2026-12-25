@@ -1474,6 +1474,10 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high"}
+# 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
+# running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
+# "disk running out" cover it too
+DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
 
 
