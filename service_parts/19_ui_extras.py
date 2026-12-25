@@ -127,7 +127,7 @@ JOB_BLURB = {
     "load-report": ("RSS load report", "Shows how often each library checks its indexers for new releases and which "
                                        "ones grabbed nothing in 30 days."),
     "blocklist-report": ("Blocklist report", "Counts each library's blocklist by reason and finds good releases "
-                                             "blocked only for stalling."),
+                                             "blocked only for being stalled or slow."),
     "removal-regret": ("Removal regret report", "Compares each queue-cleaning removal with what the title got "
                                                 "later."),
     "detect-deletions": ("Deleted file check", "Asks Radarr/Sonarr to rescan titles whose files went missing, so "
@@ -324,7 +324,7 @@ JOB_WORDS = {
                    "grabbed in 30 days, and names the idle ones, where you can turn RSS off in Radarr/Sonarr. Shown on "
                    "[[rssload|Indexers → RSS load per library]].",
     "blocklist-report": "Only reads. Counts each library's blocklist by reason (queue cleaning's own, or Radarr/Sonarr's), "
-                        "flags entries from indexers you no longer have and good releases blocked only for stalling. "
+                        "flags entries from indexers you no longer have and good releases blocked only for being stalled or slow. "
                         "Unblocking is yours to do. Shown on [[blrep|Queue → Blocklist, by reason]].",
     "removal-regret": "Only reads. Compares each download queue cleaning removed with what the title got later, and "
                       "lists removals that were better, so you can loosen a rule that costs you good copies. Shown on "
@@ -1402,20 +1402,20 @@ def when_date(at):
 def render_blocklist_report(rep, job=None):
     """Queue → Blocklist by reason (the blocklist-report job's last report): each library's blocklist counted by why it
     was blocked (queue cleaning's own reason when it removed it), entries from indexers no longer set up, and good
-    releases blocked only for stalling. Unblocking stays the owner's: in the arr, or Unblock… on the Queue's list"""
+    releases blocked only for being stalled or slow. Unblocking stays the owner's: in the arr, or Unblock… on the Queue's list"""
     title = "Blocklist, by reason"
     if not isinstance(rep, dict):
         if not job:
             return ""
         return fold_section("q-blrep", title, _report_empty(
             "blocklist-report", "It counts each library's blocklist by why each release was blocked, and finds good "
-            "releases blocked only because their download stalled.", job, "/queue#q-blrep"), open_=False)
+            "releases blocked only because their download stalled or was slow.", job, "/queue#q-blrep"), open_=False)
     inst = {str(k): v for k, v in (rep.get("instances") or {}).items() if isinstance(v, dict)} \
         if isinstance(rep.get("instances"), dict) else {}
     # APPS-8: the list with Unblock… is named only when it is on the page (it has a row)
     good = any(isinstance(v.get("stalled_good_tier"), list) and v["stalled_good_tier"] for v in inst.values())
     out = [f"<p class=mut>Read {when_text(rep.get('at'))}. Unblocking is your call: in Radarr/Sonarr (Activity → "
-           "Blocklist)" + (", or under <a href='#q-blocklisted'>Good releases blocklisted for stalling</a>" if good
+           "Blocklist)" + (", or under <a href='#q-blocklisted'>Good releases blocklisted as stalled or slow</a>" if good
                            else "") + ". This list changes nothing.</p>"]
     if not inst:
         out.append("<p class=mut>No library's blocklist could be read on that run. Check <a href='/apps'>Apps</a>, "
@@ -1433,9 +1433,9 @@ def render_blocklist_report(rep, job=None):
     stalls = sum(len(v.get("stalled_good_tier") or []) for v in inst.values() if isinstance(v.get("stalled_good_tier"), list))
     if stalls:
         out.append(f"<p class=warn><b class=ln>{plural(stalls, 'good release')} {'is' if stalls == 1 else 'are'} "
-                   "blocked only because the download stalled.</b><span class=ln>A stall is often the tracker or the "
+                   "blocked only because the download stalled or was slow.</b><span class=ln>That is often the tracker or the "
                    "client, not the release.</span><span class=ln>Unblock it in Radarr/Sonarr, or with <b>Unblock…</b> under "
-                   "<a href='#q-blocklisted'>Good releases blocklisted for stalling</a>, if you want it tried again."
+                   "<a href='#q-blocklisted'>Good releases blocklisted as stalled or slow</a>, if you want it tried again."
                    "</span></p>")
     # A16: one table for every library (library, why, from indexers you removed, by indexer), the "a removed indexer
     # still blocks" sentence said once above it, not once per indexer per library

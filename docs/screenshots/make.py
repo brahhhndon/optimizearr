@@ -3209,7 +3209,7 @@ def big_prowlarr(svc, sd):
 def big_reports(svc, sd):
     """Indexers and Queue: the three weekly read-only reports (1.0.5), each run last Sunday. RSS load: two libraries
     grabbed nothing in 30 days (one already has RSS off); the blocklist by reason, with entries from an indexer no
-    longer set up and two good releases blocked only for stalling; removals queue cleaning may regret (two of nine
+    longer set up and two good releases blocked only for being stalled or slow; removals queue cleaning may regret (two of nine
     scored higher than what came in later) and hours from grab to removal per indexer"""
     libs = sorted(n for n, c in (svc.cfg.get("instances") or {}).items()
                   if isinstance(c, dict) and c.get("app") in ("radarr", "sonarr") and n not in BIG_READ_ONLY)
@@ -3243,7 +3243,7 @@ def big_reports(svc, sd):
                  "indexer_gone": {"OldTracker": 4} if i == 0 else {}, "stalled_good_tier": stalled}
     wj(os.path.join(sd, "blocklist-report.json"), {"at": t.isoformat(timespec="seconds"), "instances": bl})
     _job(svc, "blocklist-report", 50.9, 0, f"BLOCKLIST REPORT: {sum(v['count'] for v in bl.values())} entries on "
-                                          f"{len(bl)} libraries; 2 good-tier stall(s)", 9)
+                                          f"{len(bl)} libraries; 2 good-tier stalled or slow", 9)
     rows = {libs[0]: [], libs[1]: []}
     plan = [(libs[0], "Arrival", "Arrival.2016.1080p.BluRay.DDP5.1.x265-SEV", "stalled", "TorrentHub", 1850,
              "Arrival.2016.1080p.WEB-DL.DDP5.1.H.264-NTb", 650),

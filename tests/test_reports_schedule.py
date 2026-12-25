@@ -108,6 +108,8 @@ class Jobs(unittest.TestCase):
         self.assertIsNone(S.report_findings("load-report", "LOAD REPORT: 512 RSS calls/day; 0 idle libraries"))
         self.assertEqual(S.report_findings("blocklist-report", "BLOCKLIST REPORT: 40 entries on 2 libraries; 2 "
                                            "good-tier stall(s)"), "/queue#q-blrep")
+        self.assertEqual(S.report_findings("blocklist-report", "BLOCKLIST REPORT: 40 entries on 2 libraries; 2 "
+                                           "good-tier stalled or slow"), "/queue#q-blrep")
         self.assertIsNone(S.report_findings("blocklist-report", "BLOCKLIST REPORT: 40 entries on 2 libraries; 0 "
                                             "good-tier stall(s)"))
         self.assertEqual(S.report_findings("removal-regret", "REMOVAL REGRET: 2 of 9 removal(s) scored above what "
@@ -179,7 +181,7 @@ class BlocklistView(unittest.TestCase):
         # A16: one table; the removed indexer in its column, what it means said once
         self.assertIn("4 entries came from indexers you removed", t)
         self.assertIn("OldTracker 4", t)
-        self.assertIn("1 good release is blocked only because the download stalled", t)
+        self.assertIn("1 good release is blocked only because the download stalled or was slow", t)
         self.assertIn("href='#q-blocklisted'", h)
         self.assertIn("Unblocking is your call", t)
         self.assertNotIn("<form", h)

@@ -51,8 +51,8 @@ Not in any tool on this page, by their public docs on 2026-12-11. If one does it
 9. **Every upgrade checked.** Each import is paired with the file it replaced on **Upgrades**: space saved, files
    that grew, copies that scored lower, and loops.
 10. **It grades its own work.** Each arr's newest backup opened and checked, each import list's payoff counted, good
-    releases blocked only for stalling listed, and **Removals you might regret** on Queue for queue removals where the title
-    later came in worse.
+    releases blocked only for being stalled or slow listed, and **Removals you might regret** on Queue for queue removals
+    where the title later came in worse.
 11. **A journal of every write, written before it is sent.** On the **Activity log**, with Undo where one exists.
 
 ## Formats and profiles

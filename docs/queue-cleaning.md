@@ -66,9 +66,11 @@ What happens then:
 - A Usenet download is never blocklisted, so it starts no search. A torrent that stays in the client (a cross-seed, a
   private tracker's, one still seeding, or one that can't be checked) is blocklisted only when Remove Failed is known to
   be off for its download client in Radarr or Sonarr.
-- No endless loop: after `grab_loop_max` (3) slow downloads of one movie or episode, none of them imported, the next is
-  blocklisted but not searched again. They count over 30 days, longer when `slow_max_hours` is set to several days. A
-  season pack counts for each of its episodes.
+- A limit on repeats: after `grab_loop_max` (3) slow downloads of one movie or episode, none of them imported, the next is
+  blocklisted but not searched again. They count over 30 days, or over twice the longest time your rules let that many
+  slow downloads take, when that is more. A season pack counts for each of its episodes, and a removal that got no
+  clear answer counts too. What still gets past it: slow downloads farther apart than that, for example when the
+  client can't be read for weeks in between.
 
 Before 1.1.8 any small progress started a slow download's strikes again, so almost none was ever removed. If you had the
 slow rules on, look at **Queue** once after updating: they work now.

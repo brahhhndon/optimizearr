@@ -718,7 +718,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   jobs, on in a new config and off in an older one until you turn them on; they only read): each library's blocklist counted by why it was blocked (queue
   cleaning's own reason, or the arr's message) in one table, folded, entries from an indexer the library no longer
   has in their own column (what that means said once above it), and good releases
-  blocked only for stalling; then each queue-cleaning removal against what the title imported later, listing the
+  blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
   hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run

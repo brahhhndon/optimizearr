@@ -637,6 +637,12 @@ class WholeRuns(RV.Base):
         self.answers()
         self.assertIn(self.LEAVES, self.one())
 
+    def forget(self):
+        for f in glob.glob(T.state_path(self.model, "journals", "*")):
+            os.remove(f)
+        for f in ("queue-strikes.json", "queue-slow.json"):
+            T.write_json_atomic(T.state_path(self.model, f), {})
+
     def slow_for_ever(self, name, grabs, n, sets):
         """every release is slow: as soon as one is removed the next is grabbed. grabs(i) -> the i-th one's queue records.
         -> what each removal asked for"""
@@ -674,9 +680,7 @@ class WholeRuns(RV.Base):
                             ("sonarr", lambda i: self.ep(i, packs[i]))):
             for hours in (72, 240):
                 with self.subTest(name, hours=hours):
-                    for f in glob.glob(T.state_path(self.model, "journals", "*")):
-                        os.remove(f)
-                    T.write_json_atomic(T.state_path(self.model, "queue-strikes.json"), {})
+                    self.forget()
                     self.at = self.T0
                     self.answers(name)
                     self.assertEqual(self.slow_for_ever(name, grabs, 5, {"slow_max_hours": hours}),
@@ -684,14 +688,44 @@ class WholeRuns(RV.Base):
                     self.assertIn("3 slow downloads removed without an import in", self.rows[0]["no_research"])
                     self.assertIn("(blocklisted, no new search)", self.out)
 
+    def test_the_limit_holds_when_the_rules_wait_longer(self):
+        """R1-2: a rule's own hours, many strikes, journals already deleted, and an app that gives no clear answer"""
+        clock = mock.patch.object(T, "now", lambda: T.datetime.datetime.fromtimestamp(self.at))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.model.c["service"] = {"jobs": {"queue-clean": {"every_hours": 4}}}
+        self.answers()
+        speed = {"slow_min_kbps": 100}
+
+        def gone_after_30_days(_i):
+            for f in glob.glob(T.state_path(self.model, "journals", "*")):
+                with open(f) as fh:
+                    if T.datetime.datetime.fromisoformat(json.loads(fh.readline())["at"]).timestamp() < self.at - 30 * 86400:
+                        os.remove(f)
+
+        def no_answer(path):
+            self.gone.append(path)
+            raise TimeoutError("timed out")
+        go = self.go
+        for name, sets, each, delete in (
+                ("a rule's hours", dict(speed, strike_rules=[{"privacy": "any", "strikes": 3, "min_hours": 336}]), None, None),
+                ("strikes", dict(speed, strikes=12, slow_window_minutes=1440), None, None),
+                ("journals", {"slow_max_hours": 240}, gone_after_30_days, None), ("no answer", {"slow_max_hours": 72}, None, no_answer)):
+            with self.subTest(name):
+                self.forget()
+                self.at = self.T0
+                with mock.patch.object(self.radarr, "delete", delete or self.gone.append), \
+                        mock.patch.object(self, "go", lambda *a, **kw: go(*a, each=each, **kw)):      # noqa: B023
+                    self.assertEqual(self.slow_for_ever("radarr", self.movie, 7, sets), [True] * 3 + [False] * 4)
+
     def test_an_import_starts_the_count_again_and_other_titles_have_their_own(self):
-        past = [(f"2026-01-0{d}T00:00:00Z", {1, 2}) for d in (1, 2, 3)]
+        past = [(f"2026-01-0{d}T00:00:00Z", [1, 2], "") for d in (1, 2, 3)]
         self.model.c["queue_clean"] = {}
         cfg = T.queue_clean_settings(self.model)
 
         def why(imported=(), eps=(2,), history=True):
             self.answers("sonarr", imported=imported, history=history)
-            return T.slow_loop_reason(self.sonarr, "sonarr", self.ep(1, eps), cfg, past)
+            return T.slow_loop_reason(self.sonarr, "sonarr", self.ep(1, eps), cfg, past, 30)
         self.assertIn("3 slow downloads", why())
         self.assertIn("3 slow downloads", why(history=False))       # can't be read: no import is known
         self.assertIn("3 slow downloads", why([(1, "2026-01-02T12:00:00Z")]))              # another episode's
@@ -712,7 +746,22 @@ class WholeRuns(RV.Base):
                                 line(self.AGAIN, "stalled"), line(self.AGAIN, at="2020-01-01T00:00:00"),
                                 line(self.AGAIN, phase="error")]))
         self.model.c["queue_clean"] = {}
-        self.assertEqual([x for _at, x in T.slow_searched(self.model, T.queue_clean_settings(self.model))["radarr"]], [{1}])
+        self.assertEqual([x for _at, x, _g in T.slow_searched(self.model, 30)["radarr"]], [[1]])
+
+    def test_a_removal_with_no_clear_answer_counts_once_a_grab(self):
+        """R1-2 d: the app may have searched. Tried again for the same grab, it is still one"""
+        def line(phase, added, path=self.AGAIN):
+            return json.dumps({"at": T.now().isoformat(timespec="seconds"), "instance": "radarr", "method": "DELETE",
+                               "path": "/queue/1?" + path, "phase": phase,
+                               "old": {"category": "slow", "loop_ids": [1], "downloadId": "H", "added": added}})
+        jd = T.state_path(self.model, "journals")
+        os.makedirs(jd, exist_ok=True)
+        with open(os.path.join(jd, "queue-clean-20251217-000000.jsonl"), "w") as fh:
+            fh.write("\n".join([line("attempt", "a"), line("unknown", "a"), line("attempt", "a"), line("ok", "a"),
+                                line("attempt", "b"), line("unknown", "b"), line("attempt", "c"), line("error", "c"),
+                                line("attempt", "d", self.NO_NEW), line("unknown", "d", self.NO_NEW), line("attempt", "e")]))
+        self.assertEqual(sorted(g for _at, _x, g in T.slow_searched(self.model, 30)["radarr"]), ["H a", "H b", "H e"])
+        self.assertEqual(len(T.queue_clean_removals(self.model)), 1)       # every other count: only what is known
 
     def test_the_setting_is_checked_and_on_by_default(self):
         self.model.c["queue_clean"] = {}

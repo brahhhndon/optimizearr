@@ -1490,12 +1490,20 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
 # "disk running out" cover it too
 DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
+DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
 
 
 def resolvable(key):
     """an alert whose check passes again later (a problem it opens gets resolved); other kinds are events"""
     return key in RESOLVED_BY_CHECK or key.startswith("job failed: ")
+
+
+def disk_worse(told, days):
+    """1.1.9: is a disk with this many days left (None: only nearly full) news though it was pushed lately (told: disk_check's
+    own)? Under DISK_URGENT_DAYS always; else a forecast after "nearly full", or a quarter of the time less than it said"""
+    was = told.get("days")
+    return days is not None and (days < DISK_URGENT_DAYS or not isinstance(was, (int, float)) or days <= 0.75 * was)
 
 
 def disk_low_shown(v):

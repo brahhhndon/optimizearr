@@ -1451,7 +1451,8 @@ class Service:
         out = trends(self.state_dir, days, now, only=self.history_libs(), soon=self.disk_soon())
         for n in (self.problems.get(DISK_ALERT) or {}).get("full") or ():
             v = out[0].get(n)
-            if v and v.get("free_now") is not None and not disk_room(v["free_now"], v.get("total_now"), v.get("free_seen")):
+            if v and v.get("free_now") is not None and not disk_room(v["free_now"], v.get("total_now"), v.get("free_seen"),
+                                                                     v.get("lent")):
                 v["low"] = True
         return out
 
@@ -1465,10 +1466,11 @@ class Service:
         alert is resolved only when each library it was about has enough readings that say otherwise (one that was only
         nearly full: one reading with room), or is no longer in the config or Managed; a missing reading leaves it as it
         is. A library the open alert didn't name yet is pushed at once (RCB-2): "libs" and "full" (only nearly full) are
-        kept with the problem. 1.1.9: "told" is {library: {"at": its last push, "near": as nearly full}}: one that left the
-        alert and is back within DISK_TOLD_DAYS is no news (RCC-2). When only nearly full disks are left to say, the
-        push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the libraries nearly full while it is
-        muted, so a forecast that puts one of them under the days is news"""
+        kept with the problem. 1.1.9: "told" is {library: {"at": its last push, "near": as nearly full, "days": the days
+        it said}}: one that left the alert and is back within DISK_TOLD_DAYS, no worse than it was told (disk_worse), is
+        no news (RCC-2). "back" are those: news once they are worse, or when the week is over. When only nearly full
+        disks are left to say, the push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the
+        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news"""
         key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
         try:
             libs, _ = self.trends(30, now=now)
@@ -1493,8 +1495,10 @@ class Service:
         told = {n: t for n, t in ((p or {}).get("told") or {}).items() if isinstance(t, dict) and parse_iso(t.get("at")) and
                 (now - parse_iso(t["at"])).total_seconds() < DISK_TOLD_DAYS * 86400}
         quiet = set((p or {}).get("quiet") or ()) & named
-        new = {n for n in named - held if n not in told} | {
-            n for n in quiet - near if n not in told or told[n].get("near")} if p else set()
+        back = set((p or {}).get("back") or ()) & named
+        left = {n: None if n in near else v["days_left"] for _d, n, v in low}
+        new = {n for n in (named - held) | (quiet - near) | back
+               if n not in told or disk_worse(told[n], left[n])} if p else set()
         was_open = p is not None
         # with "nearly full" muted, a push about a forecast leaves the nearly full ones out
         hush = self.muted(DISK_LOW_ALERT) and not self.muted(key)
@@ -1527,9 +1531,10 @@ class Service:
             p, names = self.problems.get(key), sorted(named | wait)
             if p is not None:
                 if sent and not self.muted(part):
-                    told.update({n: {"at": iso(now), "near": n in near} for _d, n, _v in rows})
+                    told.update({n: {"at": iso(now), "near": n in near, "days": left[n]} for _d, n, _v in rows})
                 was = dict(p)
-                p.update(libs=names, full=sorted(near | (full & wait)), told=told,
+                back = (back | (named - held if was_open else set())) - ({n for _d, n, _v in rows} if sent else set())
+                p.update(libs=names, back=sorted(back), full=sorted(near | (full & wait)), told=told,
                          quiet=sorted(near if hush else quiet & near))
                 # whether its "fixed" is the forecast's or only nearly full's. One open since before 1.1.9: as before
                 p["days_told"] = was.get("days_told", was_open) or part == key

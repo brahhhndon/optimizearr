@@ -1683,7 +1683,7 @@ def queue_filter_on(q):
 
 
 def filter_queue_reports(blocked, regret, q):
-    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked for stalling, the
+    """Queue's weekly reports under the page's filters (APPS-1) -> (the good releases blocked as stalled or slow, the
     blocklist by reason, the removals report). A library narrows all three. The text narrows the good releases; the
     other two count by reason and by indexer, so a text, category or protocol filter leaves them out (None)"""
     if not queue_filter_on(q):

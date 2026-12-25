@@ -346,12 +346,43 @@ class OneForecastEverywhere(R.Base):
 
         def odd(*a, **kw):
             libs, shared = real(*a, **kw)
-            libs["sonarr"].update(early=None, judged=True, low=False, days_left=5.0 if self.night in back else 90.0, pace="recent")
+            libs["sonarr"].update(early=None, judged=True, low=False, days_left=10.0 if self.night in back else 90.0, pace="recent")
             return libs, shared
         with mock.patch.object(S, "trends", odd):
             got = self.nights(16, lambda _n: [("radarr", 45e9, TB), ("sonarr", 5 * TB, 9 * TB)])
         self.assertEqual([n for n, *_ in got], [0, 1, 2, 3, 12])      # 1 and 3: the reminders. Not on night 5
-        self.assertIn("sonarr: about 5 days left", got[2][3])
+        self.assertIn("sonarr: about 10 days left", got[2][3])
+
+    def swings(self, days):
+        """radarr nearly full throughout; days(night) -> sonarr's days left, "near" or None (fine) -> its nights of news"""
+        real = S.trends
+
+        def odd(*a, **kw):
+            libs, shared = real(*a, **kw)
+            d = days(self.night)
+            libs["sonarr"].update(early=None, judged=True, low=d == "near", pace="recent", days_left=d if isinstance(
+                d, (int, float)) else 90.0)
+            return libs, shared
+        with mock.patch.object(S, "trends", odd):
+            got = self.nights(24, lambda _n: [("radarr", 45e9, TB), ("sonarr", 5 * TB, 9 * TB)])
+        return [n for n, *_ in got if n not in (0, 1, 3)]            # not the first push and its reminders
+
+    def test_one_that_comes_back_worse_is_news(self):
+        """R1-1: the 7 days hold back only the same news, and only for 7 days"""
+        for name, days, want in (
+                ("fewer days", lambda n: 5.0 if n in (4, 5) else 1.0 if n >= 7 else None, [4, 7]),
+                ("days after nearly full", lambda n: "near" if n in (6, 7) else 2.0 if n >= 9 else None, [6, 9]),
+                ("two weeks after nearly full", lambda n: "near" if n in (6, 7) else 13.0 if n >= 9 else None, [6, 9]),
+                ("under a week", lambda n: 7.4 if n == 6 else 6.6 if n >= 8 else None, [6, 8]),
+                ("under a week again", lambda n: 5.0 if n in (6, 8, 9) else None, [6, 8]),
+                ("a night's noise", lambda n: 10.0 if n == 6 else 9.2 if n in (8, 10) else None, [6]),
+                ("milder", lambda n: 9.0 if n == 6 else 11.0 if n == 8 else "near" if n == 10 else None, [6]),
+                ("the same, still there after the week", lambda n: 10.0 if n == 6 or n >= 8 else None, [6, 13]),
+                ("the same, then worse", lambda n: 12.0 if n == 6 or n in (8, 9) else 8.0 if n >= 10 else None, [6, 10])):
+            with self.subTest(name):
+                _testenv.new_history(self.cfg["state_dir"])
+                self.svc.problems.clear()
+                self.assertEqual(self.swings(days), want)
 
     def test_a_library_without_a_total_takes_its_disks(self):
         """1.1.9 (RCC-3): a disk removed under two libraries, one of which never lists it"""
@@ -373,8 +404,28 @@ class OneForecastEverywhere(R.Base):
                             ("not its last night", b + [(5 * DAY, 4.9 * TB, None)]),
                             ("read at another time", [(t + 8 * 3600, y, None) for t, y, _x in b])):
             self.assertTrue(all(p[2] is None for p in T.borrow_totals({"a": a, "b": other})["b"]), name)
+        # two disks can have as much free, and keep it: only changes together tell one disk (or the very same number)
+        still = {"a": [(i * DAY, 505e9, TB) for i in range(5)], "b": [(i * DAY, 503e9, None) for i in range(5)]}
+        self.assertTrue(all(p[2] is None for p in T.borrow_totals(still)["b"]))
+        still["b"] = [(t, 505e9, None) for t, _y, _x in still["b"]]
+        self.assertEqual({p[2] for p in T.borrow_totals(still)["b"]}, {TB})
+        apart = {"a": [(i * DAY, 505e9 - 1e9 * i, TB) for i in range(5)], "b": [(i * DAY, 503e9 + 5e8 * (i % 2), None) for i in range(5)]}
+        self.assertTrue(all(p[2] is None for p in T.borrow_totals(apart)["b"]))
+        small = {"a": [(i * DAY, 4e9 - 1e8 * i, 100e9) for i in range(5)], "b": [(i * DAY, 8e9 - 1e8 * i, None) for i in range(5)]}
+        self.assertTrue(all(p[2] is None for p in T.borrow_totals(small)["b"]))
         own = [(t, y, 7 * TB) for t, y, _x in b]
         self.assertEqual(T.borrow_totals({"a": a, "b": own})["b"], own)      # its own total is never replaced
+
+    def test_a_borrowed_total_never_hides_nearly_full(self):
+        """R1-6: 8 GB free beside a small full disk; and even on the same disk its own line stays"""
+        for other in (lambda n: 4e9, lambda n: 8e9 - 1e8 * n):
+            _testenv.new_history(self.cfg["state_dir"])
+            self.nights(5, lambda n: [("radarr", other(n), 100e9), ("sonarr", 8e9 - 1e8 * n, None)])       # noqa: B023
+            libs = S.trends(self.cfg["state_dir"], now=self.clock() + datetime.timedelta(days=4))[0]
+            self.assertTrue(libs["sonarr"]["low"])
+        self.assertEqual((libs["sonarr"]["total_now"], libs["radarr"]["low"]), (100e9, False))
+        self.assertFalse(S.disk_room(12e9, 100e9, lent=True))
+        self.assertTrue(S.disk_room(12e9, 100e9))
 
     def test_pages_say_nearly_full_with_the_weeks_left(self):
         """1.1.9 (RCC-4): as the alert does, and as long as it does"""
