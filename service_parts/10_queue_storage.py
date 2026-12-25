@@ -2506,30 +2506,9 @@ def per_search_words(imports, searches):
     return f"{imports / searches:,.1f}".rstrip("0").rstrip(".") + " per search"
 
 
-def found_total(up):
-    """every library's stored counts of what the searches brought, added up (arrtool.found_counts), or None when the
-    upgrade report holds none"""
-    insts = up.get("instances") if isinstance(up, dict) else None
-    got = [c for c in (arrtool.found_counts(r.get("results")) for r in
-                       (insts.values() if isinstance(insts, dict) else ()) if isinstance(r, dict)) if c]
-    return {k: sum(c[k] for c in got) for k in got[0]} if got else None
-
-
-def found_rate_words(c, brought="a better copy or a first one", what="searches"):
-    """how often a search brings something, from found_counts' numbers: a rate only from arrtool.FIND_RATE_MIN searches
-    with a known result, before that that it is too early and how many there are"""
-    n, k = c["judged"], arrtool.FIND_RATE_MIN
-    if n >= k:
-        return (f"{c['better']:,} of {n:,} {what} with a known result brought {brought} "
-                f"({c['better'] * 100 / n:.0f}%)")
-    return (f"Too early to say how often {what} bring {brought}: "
-            + (f"{n:,} {'has' if n == 1 else 'have'} a known result so far" if n else "none has a known result yet")
-            + f". The rate shows from {k}")
-
-
 FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "brought a copy that is no better"),
                ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "still downloading"),
-               ("unknown", "result not known"))
+               ("unknown", "with no known result"))
 
 
 def found_html(r):
@@ -2548,7 +2527,7 @@ def found_html(r):
     if c["judged"] < arrtool.FIND_RATE_MIN:
         return (out + f"<p class=mut>So far, of {count_words(every, 'search', 'searches')}{since}:</p><ul class='alist mut'>"
                 + "".join(f"<li>{c[k]:,} {w}</li>" for k, w in FOUND_WORDS if c[k]) + "</ul>")
-    rows = ""
+    rows = []
     for ln, v in sorted(res["kinds"].items(), key=lambda x: str(x[0])):
         k = arrtool.found_counts({"kinds": {ln: v}})
         if not k["judged"]:
@@ -2556,17 +2535,20 @@ def found_html(r):
         enough = k["judged"] >= arrtool.FIND_RATE_MIN
         tip = lane_suggest_words({"suggest": True, "worked": k["better"], "rate": k["better"] / k["judged"]},
                                  "brought a better copy") if enough else ""
-        rows += (f"<tr><td>{_e(SWEEP_LANE_WORDS.get(ln) or LANE_WORDS.get(ln) or ('not recorded' if ln == '?' else ln))}</td>"
+        rows.append((f"<tr><td>{_e(SWEEP_LANE_WORDS.get(ln) or LANE_WORDS.get(ln) or ('not recorded' if ln == '?' else ln))}</td>"
                  f"<td class=num>{k['judged']:,}</td><td class=num>{k['better']:,}"
                  + (f" ({k['better'] * 100 / k['judged']:.0f}%)" if enough else "")
                  + "".join(f"</td><td class=num>{k[x]:,}" for x in ("other", "lost", "nothing"))
-                 + f"</td><td>{_e(tip)}</td></tr>")
+                 + "</td>", tip))
+    tips = any(t for _h, t in rows)
     left = [f"{c[k]:,} {w}" for k, w in FOUND_WORDS[-2:] if c[k]]
     return (out + "<table><tr><th>kind of search</th><th class=num>known results</th><th class=num>better or first copy</th>"
             "<th class=num>no better</th><th class=num>never came in</th><th class=num>nothing grabbed</th>"
-            f"<th>suggestion</th></tr>{rows}</table><p class=mut>The searches of the last {_int(res.get('days'))} days"
-            + since + (f"; not counted: {', '.join(left)}" if left else "")
-            + ". A season search counts once, however many files it brings.</p>")
+            + ("<th>suggestion</th>" if tips else "") + "</tr>"
+            + "".join(h + (f"<td>{_e(t)}</td>" if tips else "") + "</tr>" for h, t in rows)
+            + f"</table><p class=mut>The searches{since or ' so far'}, {_int(res.get('days'))} days at most."
+            + (f" Not counted: {', '.join(left)}." if left else "")
+            + " A season search counts once, however many files it brings.</p>")
 
 
 def lane_suggest_words(v, did="led to an import"):
@@ -3014,7 +2996,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
         y = r.get("sweep") if isinstance(r.get("sweep"), dict) else {}
         if _int(y.get("searches")):
             s_, u_ = _int(y.get("searches")), _int(y.get("upgrades"))
-            rated = (arrtool.found_counts(r.get("results")) or {}).get("judged", 0) >= arrtool.FIND_RATE_MIN
+            known = arrtool.found_counts(r.get("results"))
+            rated = bool(known) and known["judged"] >= arrtool.FIND_RATE_MIN
             yd = _int(y.get("yield_days"))
             yields.add(yd)
             within = f"within {count_words(yd, 'day')}" if yd > 0 else "within a few days"
@@ -3025,7 +3008,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                        f"<span class=ust title='the upgrade searches of the last {days + 3} days'><b>{s_:,}</b> "
                        f"upgrade searches ({days + 3} days)</span>"
                        f"<span class=ust title='an upgrade imported {within} of a search'><b class=ok>→ "
-                       f"{u_:,}</b> upgrades imported" + ("" if rated else f" ({per_search_words(u_, s_)})") + "</span>"
+                       f"{u_:,}</b> upgrades imported" + ("" if known else f" ({per_search_words(u_, s_)})") + "</span>"
                        + (f"<span class=ust><b>{_int(y.get('new')):,}</b> first copies imported</span>"
                           if _int(y.get("new")) else "")
                        + (f"<span class=ust><b class=ok>{_e(bytes_signed(_int(y.get('saved'))))}</b> saved by "
@@ -3034,7 +3017,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
             lrows = [(k, v) for k, v in lanes.items() if isinstance(v, dict) and _int(v.get("searches"))]
             if rated:
                 lrows = []               # what each search itself brought says it better (found_html): one table, one rate
-                lane_tip = True
+                lane_tip = lane_tip or "<th>suggestion</th>" in found_html(r)
             if lrows:
                 lane_tip = lane_tip or any(lane_suggest_words(v) for _, v in lrows)
                 # the searches that led to an import, and the imports beside them: a season search imports many
@@ -3044,7 +3027,8 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                                f"<tr><td>{_e(SWEEP_LANE_WORDS.get(k) or LANE_WORDS.get(k) or ('not recorded' if k == '?' else k))}"
                                f"</td><td class=num>{_int(v.get('searches')):,}</td>"
                                "<td class=num>" + (f"{_int(v['worked']):,} "
-                                                   f"({_int(v['worked']) * 100 / _int(v['searches']):.0f}%)"
+                                                   + ("" if known and _int(v["searches"]) < arrtool.FIND_RATE_MIN else
+                                                      f"({_int(v['worked']) * 100 / _int(v['searches']):.0f}%)")
                                                    if "worked" in v else "?")
                                + f"</td><td class=num>{_int(v.get('earned')):,}</td><td>{_e(lane_suggest_words(v))}</td></tr>" for k, v in lrows) + "</table>"
                            + ("<p class=mut>One season search can import a whole season, so a kind can import more "

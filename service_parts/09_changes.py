@@ -1576,13 +1576,6 @@ def grouped_table(cols, groups, cls=""):
     return "".join(out) + "</table>"
 
 
-def estimate_beside(up):
-    """the upgrade report's stored counts estimate_beside_html shows -> {library: {"results", "x265_swaps"}}"""
-    insts = up.get("instances") if isinstance(up, dict) else None
-    return {str(n): {k: v.get(k) for k in ("results", "x265_swaps")}
-            for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict)}
-
-
 def estimate_beside_html(got, lanes):
     """under a library's estimate, what really happened there (from the upgrade report's stored counts): how often its
     searches for a better copy brought one, and the sizes before and after of the x264 files x265 really replaced
