@@ -89,7 +89,7 @@ disk: under 5% of its size) gives the same alert without any trend: "nearly full
 disk, so its size isn't known: then the line is 10 GB, or 5% of the most free space seen in 30 days when that is more
 (50 GB at most). A library the open alert didn't name yet is pushed at once; one that left it and comes back within 7
 days is pushed only with under 7 days left, or clearly worse than its last push said: a quarter of the time less, or
-days left after only "nearly full". Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
+days left after only "nearly full" or the other way round. Otherwise it is pushed when the 7 days are over, if it is still in the alert then.
 The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
 because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
