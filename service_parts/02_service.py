@@ -15365,7 +15365,7 @@ class Service:
                 acts = sorted(self._key_acts(key, what), key=lambda a: a.get("do") != "unmonitor")
                 sn = key_snooze(key, self.libs(), _int(r.get("next")) > time.time())
                 add("search", lib if lib in (self.cfg.get("instances") or {}) else None, r.get("key"), what,
-                    f"searched {r.get('streak')} times with nothing grabbed"
+                    f"{r.get('streak')} searches in a row brought nothing in"
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in _lst(r.get("near")) if x)
                        if r.get("near") else ""),
                     ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search has "

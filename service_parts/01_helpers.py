@@ -2403,7 +2403,7 @@ FIX_AREAS = collections.OrderedDict([
     ("unmonitored", "Unmonitored but upgradable"), ("at-quality", "At your quality and still monitored"),
     ("loops", LOOPS_NAME), ("newgroups", "New release groups to place"),
     ("trash", "Differences from TRaSH"), ("dict", "Differences from Dictionarry"),
-    ("search", "Searched again and again, nothing found"),
+    ("search", "Searched again and again, nothing better came in"),
     ("held", "Held by the upgrade search's guards"),
     ("lqcand", "Groups that keep sending fakes"),
     ("plex", "Media server out of step with Radarr and Sonarr · Plex, Jellyfin, Emby"),

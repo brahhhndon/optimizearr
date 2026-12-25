@@ -55,7 +55,7 @@ def streaks_under_profile(meta, titles, last):
 
 def cmd_search_report(model, args):
     """what the sweep planner knows, with no indexer call: lane sizes and today's use, snoozed titles, the give-up
-    list (searched again and again with nothing found), near misses, and Prowlarr's budget"""
+    list (searched again and again, nothing better came in), near misses, and Prowlarr's budget"""
     banner(model, "search-report")
     sw = dict(model.c.get("sweep") or {})
     meta = load_meta(model, lenient=True)
@@ -128,7 +128,7 @@ def cmd_search_report(model, args):
     write_json_atomic(state_path(model, "search-report.json"), out)
     print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
                                      for L, v in out["lanes"].items()))
-    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times with nothing found)")
+    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times in a row, nothing brought in)")
     for r in out["give_up"][:20]:
         print(f"  GIVE UP? {r['key']} [{r['lane']}] {r['streak']} empty searches"
               + (f"; rejected for: {r['near'][0][0][:70]}" if r["near"] else ""))

@@ -652,7 +652,7 @@ Dictionarry differences, and titles that never find anything.
   (`state/config-review.json`), and **Check again** runs the Config check. It never changes the config, and it never
   alerts. **Hide** hides a row as on any To fix row, for 30 days or for good.
 - **Groups that keep sending fakes** has **Stage: block this group** (a rank move, staged on Changes to apply), and
-  **Searched again and again, nothing found** leads with **Unmonitor…** (Search now is under More). It leaves out a
+  **Searched again and again, nothing better came in** leads with **Unmonitor…** (Search now is under More). It leaves out a
   title that is unmonitored, no longer in its app, or skipped by you, and a new quality profile starts its count again
   from the next Search report. When the app doesn't answer, its titles stay listed (1.1.9).
 - Space hogs, Mis-scored files and To fix have CSV and JSON downloads.

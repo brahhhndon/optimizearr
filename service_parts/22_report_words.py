@@ -1087,7 +1087,7 @@ FIX_BROKEN_AREAS = ("problem", "health")
 # review 7 (7): the To fix headline's names for the areas whose own name holds a comma: a comma list of names reads
 # one item per comma
 FIX_AREA_LEAD_WORDS = {"loops": "replaced with worse or back and forth",
-                       "search": "searched again and again with nothing found",
+                       "search": "searched again and again, nothing better came in",
                        "setup": "library setup", "plex": "media server out of step with Radarr and Sonarr",
                        "storage": "duplicates and files in no app", "usenet": "Usenet"}
 
