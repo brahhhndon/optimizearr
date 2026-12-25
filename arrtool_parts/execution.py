@@ -960,7 +960,8 @@ class MemArr:
             return out
         m = re.match(r"/(movie|series)/(\d+)$", p)
         if m and m.group(1) == ("movie" if self.app == "radarr" else "series"):
-            return next((it for it in self.get("/" + m.group(1)) if it.get("id") == int(m.group(2))), None)
+            rows = self.get("/" + m.group(1))
+            return rows[self._find(rows, int(m.group(2)), "GET", p)]
         if p == "/episode":
             return [copy.deepcopy(e) for e in getattr(self, "episodes", []) if e.get("seriesId") == int(q["seriesId"])]
         if p == "/episodefile":
