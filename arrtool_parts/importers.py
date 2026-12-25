@@ -11,7 +11,6 @@ IMPORT_SOURCES = ("recyclarr", "configarr", "huntarr", "newtarr", "neutarr", "ra
 IMPORT_MAX_BYTES = 1024 * 1024              # a YAML, JSON or .conf file
 IMPORT_MAX_DB_BYTES = 8 * 1024 * 1024       # a Cleanuparr, Huntarr 9 or Huntarr2 settings database
 SQLITE_MAGIC = b"SQLite format 3\x00"
-TRASH_IDS = "trash-ids.json"                # vendored by tools/vendor_trash_ids.py
 # the blocks an import may propose (top level) and, per library, the keys
 IMPORT_BLOCKS = ("sweep", "queue_clean", "qbit_writes", "quarantine", "leaving_soon")
 IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
@@ -641,16 +640,6 @@ class ImportResult:
             ("dropped", sorted(set(self.dropped))), ("warnings", self.warnings), ("blockers", self.blockers)])
 
 
-def import_trash_ids():
-    """the vendored TRaSH ids (data/trash-ids.json); {} when missing"""
-    try:
-        with open(os.path.join(TOOL_DIR, "data", TRASH_IDS), encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def import_target(model, app, want=None):
     """the library an import for this app goes to -> (name or None, why not). want: a name the owner gave, or the
     source's own instance name (used when it is a library of this app)"""
@@ -668,9 +657,6 @@ def import_target(model, app, want=None):
     if len(prim) == 1:
         return prim[0], ""
     return None, f"several {APP_LABEL.get(app, app)} libraries ({', '.join(ok)}): pick one"
-
-
-APP_LABEL = {"radarr": "Radarr", "sonarr": "Sonarr"}
 
 
 def _imp_num(v, lo=None, hi=None):

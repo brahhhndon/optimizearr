@@ -1753,11 +1753,13 @@ def stage_changes(svc):
         "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd + [
             {"old_name": "x265 Sev", "body": {"name": "x265 SEV"}},
             {"old_name": "x265 Tier 7 WEB (Driftline)", "body": {"name": "x265 Tier 7 WEB (DriftLine)"}}],
-            own_replaced=[
-                {"name": "x265 Sev", "to": "x265 SEV", "how": "renamed", "same": "case", "diff": []},
-                {"name": "x265 Tier 7 WEB (Driftline)", "to": "x265 Tier 7 WEB (DriftLine)", "how": "renamed",
-                 "same": "differs", "diff": ["only yours: release group Driftline",
-                                             "only the tool's: release group DriftLine"]}],
+            # 1.1.10: whose formats these are: two of the owner's do the job of one of ours, so they go to 0 beside it
+            whose={"ours": 58, "yours": 6, "again": [], "kept": [], "scored_4k": [], "untouched": [], "own": [],
+                   "give": [], "taken": [],
+                   "zero": [{"name": "WEB Tier 01", "ours": "x264 Tier 1", "scores": sc(1700)},
+                            {"name": "LQ", "ours": "LQ groups (block)", "scores": sc(-10000)}],
+                   "renamed": [["x265 Sev", "x265 SEV"],
+                               ["x265 Tier 7 WEB (Driftline)", "x265 Tier 7 WEB (DriftLine)"]]},
             foreign_scored=[
                 fs("MP4", sc(-500, three[:2]), "other", ["container mp4"]),
                 fs("Legacy remux HD-1080p", sc(2150, three[:1]), "other",

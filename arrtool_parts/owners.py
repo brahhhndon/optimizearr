@@ -6,6 +6,47 @@ Names, ids, hashes and scores only: never a key, never a title. The page never w
 OWNERS_FILE = "format-owners.json"
 OWNER_ROWS_MAX = 600             # "rescored" rows kept per library: one a format and profile, the newest
 _PRE_DIR_RX = re.compile(r"pre-(apply|restore)-(\d{8}-\d{6})\Z")
+APP_LABEL = {"radarr": "Radarr", "sonarr": "Sonarr"}
+TRASH_IDS = "trash-ids.json"                # vendored by tools/vendor_trash_ids.py
+SETUP_DONE_FILE = "library-setup.json"
+
+
+def norm_spec(s):
+    f = s.get("fields")
+    if isinstance(f, dict):
+        sig = str(f.get("value"))
+    else:
+        dd = {x.get("name"): x.get("value") for x in f or []}
+        sig = str([dd.get(k) for k in ("value", "min", "max", "exceptLanguage")])
+    return (s["implementation"], bool(s["negate"]), bool(s["required"]), sig)
+
+
+def norm(cf):
+    return (cf["name"], sorted(norm_spec(s) for s in cf["specifications"]))
+
+
+def import_trash_ids():
+    """the vendored TRaSH ids (data/trash-ids.json); {} when missing"""
+    try:
+        with open(os.path.join(TOOL_DIR, "data", TRASH_IDS), encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def read_json_quiet(path):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def setup_done_libraries(model):
+    d = read_json_quiet(state_path(model, SETUP_DONE_FILE))
+    d = d.get("done") if isinstance(d, dict) else None
+    return d if isinstance(d, dict) else {}
 
 
 def owners_read(model):
@@ -296,11 +337,13 @@ class OwnerBook:
         """a profile written and read back: before is {format name: score}"""
         pid, at = str(after["id"]), now().isoformat(timespec="seconds")
         self.b["profiles"][pid] = after["name"]
-        # a format of the owner's this setup scores itself (Criterion Collection, a library's bonus list): their score is
-        # kept, and ours beside it, so leaving Managed gives theirs back unless they changed it since
+        # a format of the owner's this setup scores itself (Criterion Collection, a library's bonus list, a pack's
+        # format under TRaSH's name with other conditions): their score is kept, and ours beside it, so leaving Managed
+        # gives theirs back unless they changed it since
         for fi in after["formatItems"]:
             n = fi["name"]
-            if n in self.R["managed_extra"] and n not in self.b["formats"] and before.get(n) != fi["score"]:
+            if (n in self.R["managed_extra"] or n in self.R["cfs"]) and n not in self.b["formats"] and \
+                    before.get(n) != fi["score"]:
                 r = self.b["beside"].setdefault(n, {"id": fi["format"], "scores": {}})
                 r["id"] = fi["format"]
                 r["scores"].setdefault(pid, before.get(n) or 0)
@@ -404,7 +447,7 @@ def _few(names, n=8):
 
 
 OTHER_TOOL_WORDS = ("If another tool (Recyclarr, Configarr, Profilarr, Notifiarr) scores {profiles} too, turn its scores off "
-                    "for it: its next sync puts these back. Its formats may stay. Recyclarr's reset_unmatched_scores "
+                    "there: its next sync puts these back. Its formats may stay. Recyclarr's reset_unmatched_scores "
                     "also sets ours to 0")
 
 

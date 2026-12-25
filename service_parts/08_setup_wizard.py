@@ -44,11 +44,13 @@ KIND_PICK_IF = {
 # what to know before picking a pack, said on the confirm and the wizard's Review (docs/tiers.md, "Before you turn a
 # pack on")
 KIND_CAVEATS = {
-    "tiered": ["Managed replaces formats of the same purpose the library already has (TRaSH's or Recyclarr's tier "
-               "formats, for one): the plan renames, rewrites or deletes them, each one marked, and sets the "
-               "profiles' minimum and cutoff scores.",
-               "Turn off Recyclarr, Configarr or Notifiarr for this library, or the two undo each other."],
-    "addon": ["Your own formats and scores stay. If Recyclarr resets the scores of formats it doesn't manage, add the "
+    "tiered": ["Managed adds its own formats beside yours. Where one of yours does the same job (TRaSH's or Recyclarr's "
+               "tier formats, for one), the plan sets yours to 0 in the profiles it scores and names each one. Nothing "
+               "of yours is renamed or rewritten. It also sets the profiles' minimum and cutoff scores.",
+               "If Recyclarr, Configarr or Notifiarr scores these profiles too, turn its scores off for them (its formats "
+               "may stay) and Recyclarr's reset_unmatched_scores, or each sync undoes these."],
+    "addon": ["Your own formats and scores stay. Coming from Managed, the plan sets this tool's scores to 0 and gives "
+              "yours back. If Recyclarr resets the scores of formats it doesn't manage, add the "
               "guard formats to its config or turn that reset off for these profiles, or each sync undoes them."],
     "uhd": ["Its own formats, profiles and qualities stay. The pack's formats are added and scored in the profiles "
             "it scores (Upgrades Allowed is left as it is).",
@@ -2030,9 +2032,9 @@ def wiz_own_formats(usage, n):
 def own_formats_words(own):
     """what Managed does to the formats a library already scores, said plainly (step 3, Review, the Save confirm)"""
     shown = ", ".join(own[:3]) + (f" and {len(own) - 3} more" if len(own) > 3 else "")
-    return (f"its profiles already score {plural(len(own), 'format')} of their own ({shown}). Managed replaces "
-            "formats of the same purpose: the plan renames, rewrites or deletes them, each marked. If Recyclarr or "
-            "another tool syncs this library, stop it for this library first. Language guards only keeps them.")
+    return (f"its profiles already score {plural(len(own), 'format')} of their own ({shown}). They stay. Managed sets "
+            "those that do the same job as its own to 0 there, each named in the plan. If Recyclarr or another tool "
+            "scores these profiles, turn its scores off first. Language guards only keeps your scores.")
 # names that say a library isn't films or series the ladder knows: no suggestion
 WIZ_4K_PROFILE = ("This profile is for 4K. Managed's ranks are for 1080p and would refuse every HDR and Dolby Vision "
                   "release in it. Leave it unticked, and keep 4K in a Radarr or Sonarr of its own.")
@@ -3068,12 +3070,14 @@ WIZ_MAP_FATES = {
     "deleted": ("Deleted", "Deleted: {why}."),
     "held_delete": ("Held", "Would be deleted, but deleting unused formats is off. It stays."),
     "held_shape": ("Held", "Stays: its conditions don't look like this tool's old format of that name."),
+    # 1.1.10: a format that isn't this tool's is never renamed or rewritten: it stops scoring beside the ladder's
+    "beside": ("Set to 0", "Stays as it is, but scores 0: the ladder's {to} does the same job."),
     "kept_choice": ("Kept", "Kept as it is, as you chose."),
     "zeroed": ("Kept", "Stays, scored 0 in the scored profiles, as you chose."),
     "kept_scored": ("Kept", "Stays and still scores releases. Its points add to or take away from the ladder's."),
     "kept": ("Kept", "Stays as it is. It scores nothing."),
 }
-WIZ_MAP_ORDER = ("Renamed", "Updated", "Deleted", "Held", "Kept")
+WIZ_MAP_ORDER = ("Renamed", "Updated", "Set to 0", "Deleted", "Held", "Kept")
 
 
 def wizard_map_libraries(cfg):
@@ -3239,6 +3243,10 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
         head = (f"<section id='map-{_e(fmt_slug(n))}'><h2>{_e(n)} <span class=mut>"
                 f"{_e(mode_words(lib.get('mode'), c.get('ladder'), lib.get('pack')))}</span></h2>")
         m = lib.get("map")
+        if lib.get("unproven"):
+            out.append(head + f"<p class=warn>{_e(arrtool.unproven_words(n, lib, False))}.</p><p><a class=btn "
+                       "href='/changes'>Open Changes →</a></p></section>")
+            continue
         if not isinstance(m, dict):
             continue                                    # said once, in the notice at the top
         shown += 1
@@ -3272,6 +3280,8 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
                     elif fate == "kept_scored":
                         ch = (f"<a href='/changes#{_e(fmt_anchor(pd, n, name))}' title='Keep it scored as it is, or "
                               "Stop scoring it'>Choose on Changes →</a>")
+                    elif fate == "beside":
+                        ch = "<a href='/changes#whose' title='Keep it scored as it is'>Choose on Changes →</a>"
                     elif fate == "held_delete":
                         ch = "<a href='/changes#add'>Delete unused formats: a decision on Changes</a>"
                     else:
@@ -3318,8 +3328,8 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
         out.append("<p class=mut>Read only, so not planned: " + _e(", ".join(ro_libs[:10])) + ".</p>")
     if shown:
         out.append("<section id=map-change><h2>Change it before Apply</h2><ul class=wwords>"
-                   "<li>A format of yours the plan takes over: Let the tool take it over, or Keep mine separate, on <a href='/changes#own-formats'>Changes</a>."
-                   "</li><li>A format you didn't build: Keep it scored as it is, or Stop scoring it, on "
+                   "<li>A format of yours the plan sets to 0: Keep it scored as it is, on <a href='/changes#whose'>Changes</a>. "
+                   "Its points then add to the ladder's.</li><li>A format you didn't build: Keep it scored as it is, or Stop scoring it, on "
                    "<a href='/changes#formats'>Changes</a>.</li>"
                    "<li>Move a release group to another rank: try it on <a href='/what-if'>What if</a>, then Move a "
                    "group on <a href='/changes#add'>Changes</a>.</li>"

@@ -49,7 +49,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   is gone and the journal is over 60 days old (the nightly housekeep drops them then, if the file went earlier). If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
-  `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
+  `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write joins it only as
+  AGENTS.md, "Page script", allows: a command that is already one click, in a reviewed change, one at a time.
   The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
   season or one episode; Safe commands, below).
   Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
@@ -119,6 +120,16 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
+
+  - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
+    and scores only) says per library which formats Optimizearr made. Only `apply` and `restore` write it, never the
+    page. A plan renames, rewrites and deletes only a format the record proves, or one the config names (`adopt`,
+    `delete_cfs`, *Delete formats this tool didn't build*). A format of the owner's that does the job of one of ours
+    stays, and the plan sets it to **0** in the profiles it scores, inside the same `PUT /qualityprofile/<id>`; the
+    old score is recorded first. `keep_formats` keeps it scored. A 4K profile that isn't named is never touched.
+    With no proof for a name and other conditions, or a record that can't be read, that library plans nothing and says
+    why; the others go on. Undo: when a library leaves Managed, the next plan sets our scores to 0 and gives back
+    the recorded ones (a score changed since stays as it is), or Restore.
 
   Each plan row for a format that changes names the release groups added and removed, or the condition that changes
   (`diff`, part of what apply works out again and compares: a plan file with another one is refused).
@@ -277,12 +288,14 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
   - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |
-    later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool; or
+    claim | later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool; or
     `all=recommended`, with or without `instance`, for the recommended choice of every format that has none yet,
-    worked out again on the server from the last plan file, never from the form, at most 200) stage the
-    library's `keep_formats` / `zero_formats` in the pending `instances.json`. Only a Managed library, and only a
+    worked out again on the server from the last plan file, never from the form, at most 200; or (1.1.10) `all=claim` with
+    `instance`, **These are Optimizearr's**, for the names the last plan couldn't prove, read from the plan file) stage
+    the library's `keep_formats` / `zero_formats` / `claim_formats` in the pending `instances.json`. Only a Managed library, and only a
     format the last good plan named for it (not built by this tool and still scored, or one of the library's own the
-    plan renames or deletes) or one its config already lists; zero is refused for the library's own formats. Nothing
+    plan sets to 0, renames or deletes) or one its config already lists; zero is refused for the library's own formats.
+    Claim is refused for any name the plan didn't ask about, and is the only choice for one it did. Nothing
     reaches an arr until Run plan → Apply: `zero_formats` sets those scores to 0 as planned profile changes, and
     `keep_formats` keeps a format from being adopted, renamed or deleted. Undo: Decide later or Unstage.
   - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
@@ -2769,8 +2782,9 @@ rule at the top of this file.
     and "Nothing was done", with one link that opens in the whole tab; `/login` itself is never framed. Every other
     reply keeps `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain
     HTTP and script off: the full confirm page, as before.
-  - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS` (Search
-    now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
+  - Never add a route with a confirm page, or any other write to an app, a client, a media server, a file or the config,
+    to `JS_POSTS`. Only a command that is already one click may join, one at a time, in a reviewed change (AGENTS.md,
+    "Page script"); today Search now's own route is the only one. Never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a
   Settings save with a danger tick box (`POST /settings/config` with `understood=1`: it turns a writer or quarantine
   on, turns Report only off, stops waiting for a check, switches to Static, or adds a Read only library to a

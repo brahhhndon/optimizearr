@@ -807,8 +807,9 @@ KIND_DOES = {
              "that already has format scores. A dub or a release not in the original language is refused. Dual "
              "audio is ranked lower. Its own formats and scores stay as they are.",
     "tiered": "sets this tool's custom formats and scores (x265 first) in the profiles you name, after you review a "
-              "plan and press Apply on Changes. Formats with the same purpose are renamed, rewritten or deleted, each "
-              "one marked in the plan. Stop Recyclarr or any tool that syncs this library's formats. Naming and the "
+              "plan and press Apply on Changes. Your own formats stay. One that does the same job as "
+              "one of this tool's is set to 0 there, each named in the plan. Turn off the scores Recyclarr or any other "
+              "tool sets in these profiles. Naming and the "
               "upgrade search have their own steps.",
     "uhd": "adds TRaSH's 2160p formats and scores them: Dolby Vision and HDR ranked above SDR, then the remux, UHD "
            "Blu-ray and WEB groups, audio as a tie-breaker. SDR Blu-ray encodes and Dolby Vision without an HDR10 "

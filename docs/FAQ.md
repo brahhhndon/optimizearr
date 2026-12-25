@@ -58,11 +58,13 @@ If you keep the tool on purpose, press **This is mine, stop telling me** on its 
 Nothing changes until you apply a plan, so start by looking:
 
 1. Install it. Every library starts **Read only** (`"mode": "protect"` in the config).
-2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create,
-   adopt by name, change or delete, and every profile score it would set. It lists each existing format it would
-   remove, in red (`FORMAT DELETES` on the command line). Those go only when you pass `apply --confirm-deletes` on the
-   command line after reading them; a plan that deletes a format a profile still scores (TRaSH's WEB Tier 01-03, usually) can't be applied from the page. Press **Keep mine separate** on those and run plan again, or run the command on the server. This happens with *Delete formats this tool didn't build* off too: that switch only covers formats the tool has no use for.
-3. Stop the other tool from syncing that library: take it out of its config, or remove its schedule. If both keep
+2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create
+   or change, and every profile score it would set. Your own formats stay: none is renamed, rewritten or deleted (only
+   *Delete formats this tool didn't build*, off as shipped, deletes any). One of yours that does the same job as one of
+   Optimizearr's (TRaSH's WEB Tier 01-03, usually) is set to 0, so its points don't count twice. **Whose formats** on
+   Changes names each one, with **Keep it scored as it is**. Leaving Managed puts your scores back.
+3. Turn off the other tool's scores for those profiles. Its formats may stay. In Recyclarr also turn off
+   `reset_unmatched_scores` there: it sets Optimizearr's scores to 0. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
    An update's own changes are never counted as that.
 4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
@@ -84,8 +86,8 @@ TRaSH's `x265 (HD)` at -10,000 outweighs every x265 rank, so no x265 release is 
 **Stop scoring it**, the plan marks it `!!`, and the config check passes with a warning while it stays. One tied to
 some titles, one that only pushes other
 releases down, or one you added for something else (IMAX, a streaming service, Repack) is safe to keep. A format of
-yours the plan would rename into the ladder or delete has two choices: **Let the tool take it over** (recommended, what happens if you press nothing) and
-**Keep mine separate** (yours stays, the tool's is added beside it, both score). In the config these are the library's
+yours that does the same job as one of Optimizearr's is under **Whose formats** instead: the plan sets it to 0, and
+**Keep it scored as it is** keeps its points beside ours. In the config these are the library's
 `keep_formats` and `zero_formats` lists. To have Optimizearr manage a format of your own instead, write it in the
 library's `custom_formats` (name, score, and conditions in the arr's export shape; see below). Going back is **Undo
 an apply → Restore…** on **Changes to apply** ([install.md](install.md#undoing-and-uninstalling)).

@@ -5583,6 +5583,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     svc.stage_all([{"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice} for nm in names])
                     msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
+                elif f.get("all") == "claim":
+                    # 1.1.10: the names come from the plan file, never from the form
+                    dest = "/changes?at=plan"
+                    names = [k for k, v in svc.fmtkeep_choices().get(inst, {}).items() if v == "unproven"]
+                    if not names:
+                        raise ValueError(f"nothing to say for {inst}: the last plan asks about no format there")
+                    svc.stage_all([{"kind": "fmtkeep", "instance": inst, "name": nm, "choice": "claim"} for nm in names])
+                    msg = (f"Staged: {plural(len(names), 'format')} in {inst} {'is' if len(names) == 1 else 'are'} "
+                           "Optimizearr's. " + plan_after_stage(svc)[1])
                 else:
                     nm = f.get("name", "")
                     a_ = fmt_anchor(pd, inst, nm)

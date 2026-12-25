@@ -427,14 +427,6 @@ def read_json_aside(path):
     return {}
 
 
-def read_json_quiet(path):
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
-
-
 def sweep_snooze(model, n, app, item, season, days, label, jpath):
     """Snooze (days: 7/30/90/forever) or Unsnooze (days None) one upgrade-search target in sweep-meta.json, this
     tool's own state (sweep_meta_change: a running search takes it in before its next search)."""

@@ -14,7 +14,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_format_choices_clear as FC  # noqa: E402
 import test_integration as I  # noqa: E402
 
 NEW = {"LQ groups (block)": "LQ", "LQ titles (block)": "LQ (Release Title)", "Repack or proper": "Repack/Proper"}
@@ -438,6 +440,105 @@ class DriftGuard(Case):
         with open(self.path(), "w") as fh:
             fh.write("{")
         self.assertTrue(self.held(3700, 2000, ["WEB Tier 01"]))
+
+
+class Page(Case):
+    """Changes and the setup wizard's map say it from the plan's own facts"""
+    def pd(self):
+        path, plan, _ = self.plan()
+        svc = S.Service.__new__(S.Service)
+        svc.plan_result, svc.simulate = {"file": path, "rc": 0}, lambda: {}
+        return svc.plan_details()
+
+    def page(self, pd, edits=()):
+        return FC.page(list(edits), pd=pd)
+
+    def test_what_goes_to_0_is_named_with_its_button(self):
+        self.arr(dict(THEIRS))
+        self.settle()
+        next(fi for fi in self.radarr.profiles[0]["formatItems"] if fi["name"] == "WEB Tier 01")["score"] = 1700
+        pd = self.pd()
+        h = self.page(pd)
+        sec = h[h.index("id=whose>"):].split("</section>")[0]
+        for words in ("1 format of yours goes to 0 beside ours", "are yours and stay as they are", "<b>WEB Tier 01</b>",
+                      "Same job as Optimizearr's x264 Tier 1.", "Scored again since the last Apply:</b> WEB Tier 01",
+                      "Leaving Managed puts your scores back", "reset_unmatched_scores", ">Keep it scored as it is</button>"):
+            self.assertIn(words, sec)
+        keep = {"kind": "fmtkeep", "instance": self.LIB, "key": "WEB Tier 01", "choice": "keep"}
+        self.assertIn("Staged: keep it scored as it is", self.page(pd, [keep]))
+
+    def test_leaving_managed(self):
+        self.arr(dict(THEIRS))
+        self.settle()
+        self.leave(mode="addon")
+        h = S.whose_html(self.pd())
+        for words in ("<h4>Leaving Managed</h4>", "of Optimizearr&#x27;s go to 0 in 1080p" if "&#x27;s go" in h else
+                      "of Optimizearr's go to 0 in 1080p", "Back in 1080p, as before Managed: ", "WEB Tier 01 1,700",
+                      "minimum score ", "<a href='/backups'>Undo an apply</a>"):
+            self.assertIn(words, h)
+
+    def test_the_refusal_word_for_word_and_its_one_button(self):
+        self.arr({"x265 Prof": 3000})
+        pd = self.pd()
+        h = self.page(pd)
+        self.assertIn(T.html_escape(T.unproven_words(self.LIB, pd["libraries"][0], False)) if hasattr(T, "html_escape") else
+                      S._e(T.unproven_words(self.LIB, pd["libraries"][0], False)), h)
+        self.assertEqual(h.count(S._e("These are Optimizearr's") + "</button>"), 1)
+        self.assertIn(S.UNPROVEN_WAITS, h)
+        self.assertNotIn(S.NOTHING_TO_APPLY, h)
+        claim = {"kind": "fmtkeep", "instance": self.LIB, "key": "x265 Prof", "choice": "claim"}
+        self.assertIn("Run plan again to go on", self.page(pd, [claim]))
+
+    def test_a_broken_record_has_no_button(self):
+        self.arr({})
+        with open(self.path(), "w") as fh:
+            fh.write("{")
+        h = self.page(self.pd())
+        self.assertIn("can&#x27;t be used" if "can&#x27;t be used" in h else "can't be used", h)
+        self.assertNotIn("These are Optimizearr", h)
+
+    def test_the_map_has_a_word_for_it(self):
+        w, t = S.wiz_map_fate({"fate": "beside", "to": "x264 Tier 1"})
+        self.assertEqual(w, "Set to 0")
+        self.assertIn(w, S.WIZ_MAP_ORDER)
+        self.assertIn("x264 Tier 1 does the same job", t)
+
+
+class Claim(FC.PR.Base):
+    """These are Optimizearr's: staged like any change, by a plain form, only for the names the plan asks about"""
+    def setUp(self):
+        super().setUp()
+        self.inst = next(n for n, i in self.file()["instances"].items() if i.get("mode") == "tiered")
+        self.pd = {"libraries": [{"instance": self.inst, "app": "radarr", "changes": 0, "mode": "tiered",
+                                  "unproven": {"names": ["x265 Prof"], "broken": ""}}], "foreign": [], "deletes": []}
+        p = mock.patch.object(S.Service, "plan_details", lambda s: self.pd)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def edits(self):
+        return [e for e in self.svc.pending_edits() if e.get("kind") == "fmtkeep"]
+
+    def test_the_press_stages_it_and_unstage_takes_it_back(self):
+        code, _, h = self.post(S.FMTKEEP_POST, {"all": "claim", "instance": self.inst, "name": "Mine"})
+        self.assertEqual(code, 303)
+        self.assertEqual([(e["key"], e["choice"]) for e in self.edits()], [("x265 Prof", "claim")])
+        self.assertEqual(self.svc.materialize(self.svc.pending_edits())[1]["instances"][self.inst]["claim_formats"], ["x265 Prof"])
+        self.assertNotIn("claim_formats", json.dumps(self.file()))
+        self.assertIn("x265 Prof is Optimizearr's", S.describe_edit(self.edits()[0]))
+        self.post(S.UNSTAGE_POST, S.unstage_fields(0, self.svc.pending_edits()[0]))
+        self.assertEqual(self.edits(), [])
+
+    def test_only_what_the_plan_asks_about(self):
+        for bad in ({"name": "Mine", "choice": "claim"}, {"name": "x265 Prof", "choice": "keep"},
+                    {"name": "x265 Prof", "choice": "zero"}):
+            self.post(S.FMTKEEP_POST, dict(bad, instance=self.inst))
+            self.assertEqual(self.edits(), [], bad)
+        self.pd["libraries"][0].update(unproven={}, whose={"zero": [{"name": "LQ", "ours": "LQ groups (block)",
+                                                                     "scores": [["HD", -10000]]}]})
+        self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "claim"})
+        self.assertEqual(self.edits(), [])
+        self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "keep"})
+        self.assertEqual([(e["key"], e["choice"]) for e in self.edits()], [("LQ", "keep")])
 
 
 if __name__ == "__main__":

@@ -26,9 +26,11 @@ are never imported.
    (`config.yml`); on the command line `arrtool.py import --from recyclarr FILE`. It maps `quality_profiles`,
    `quality_sizes` and `keep_formats`; scores, naming and format groups are listed as not mapped.
 2. **Check:** the import's warnings about `delete_old_custom_formats` and `reset_unmatched_scores`, then the plan:
-   every `FORMAT DELETES` line, and what it would set on each profile.
-3. **Turn off:** take each library you put in `score_profiles` out of Recyclarr's or Configarr's config, or stop its
-   schedule.
+   **Whose formats** names each of your formats that goes to 0 because Optimizearr has one for the same job. None is
+   renamed, rewritten or deleted.
+3. **Turn off its scores** for the profiles you put in `score_profiles`: take the `assign_scores_to` of those profiles
+   out of its config, and `reset_unmatched_scores`, which sets Optimizearr's scores to 0. Its formats may stay. With the
+   scores left on, each sync puts back what the plan set to 0, and both count.
 4. **Turn on:** make one library Managed first and leave the rest Read only, apply the plan, and wait for the
    config check to pass.
 5. **Keep it?** Yes, if you want it for formats Optimizearr doesn't manage (HDR, audio, streaming): press **Keep it

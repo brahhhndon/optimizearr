@@ -9,6 +9,10 @@ class _NullLog:
         return None
 
 
+# the library's lists a format choice on Changes is saved in, and the choice each one holds
+FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats": "claim"}
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -3127,9 +3131,10 @@ class Service:
         return ({k for k in now if TRASH_ACK_RX.match(k)}, {k for k in acked if TRASH_ACK_RX.match(k)})
 
     def fmtkeep_choices(self):
-        """{library: {format name: "foreign" | "own"}}: the formats the last good plan reports for a Managed library,
-        that the owner may keep scored, stop scoring (foreign only) or leave for later, plus the ones the config
-        already keeps or zeroes (so a choice can be taken back)"""
+        """{library: {format name: "foreign" | "own" | "beside" | "unproven"}}: the formats the last good plan reports
+        for a Managed library, that the owner may keep scored, stop scoring (foreign only) or leave for later, the ones
+        nothing proves this tool made (claim only), plus the ones the config already keeps, zeroes or claims (so a
+        choice can be taken back)"""
         out = collections.defaultdict(dict)
         pd = self.plan_details() or {}
         for f in pd.get("foreign") or []:
@@ -3139,9 +3144,14 @@ class Service:
             for o in lib.get("own") or [] if isinstance(lib, dict) else []:
                 if o.get("name") and o.get("why") != "retired format" and o.get("how") != "rewritten":
                     out[str(lib.get("instance"))].setdefault(str(o["name"]), "own")
+            if isinstance(lib, dict):
+                for r in (lib.get("whose") or {}).get("zero") or []:
+                    out[str(lib.get("instance"))].setdefault(str(r["name"]), "beside")
+                for x in (lib.get("unproven") or {}).get("names") or []:
+                    out[str(lib.get("instance"))][str(x)] = "unproven"
         for n, ic in ((self.cfg or {}).get("instances") or {}).items():
             if isinstance(ic, dict):
-                for key in ("keep_formats", "zero_formats"):
+                for key in FMTKEEP_KEYS:
                     for x in ic.get(key) or [] if isinstance(ic.get(key), list) else []:
                         out[n].setdefault(str(x), "config")
         return out
@@ -3165,21 +3175,27 @@ class Service:
 
     def _fmtkeep_edit(self, edit):
         """keep a format scored as it is (keep_formats), stop scoring it (zero_formats: a format this tool didn't
-        build, 0 in the profiles it scores) or decide later (out of both): only a Managed library's format the last
-        plan named, or one its config lists already"""
+        build, 0 in the profiles it scores), say it is this tool's (claim_formats: only one the plan couldn't prove) or
+        decide later (out of all three): only a Managed library's format the last plan named, or one its config lists
+        already"""
         n, name, choice = edit.get("instance"), str(edit.get("name") or ""), edit.get("choice")
         ic = ((self.cfg or {}).get("instances") or {}).get(n)
-        if not isinstance(ic, dict) or ic.get("mode") != "tiered":
+        kind = self.fmtkeep_choices().get(n, {}).get(name) if isinstance(ic, dict) else None
+        # a library that isn't Managed has nothing to keep or zero, but its plan can stop for a name it can't prove too
+        if not isinstance(ic, dict) or ic.get("mode") not in (("tiered", "ladder", "addon") if kind == "unproven" else
+                                                              ("tiered",)):
             raise ValueError("library: a Managed library of this config")
         if choice not in FMTKEEP_WORDS:
             raise ValueError(f"choice: one of {', '.join(FMTKEEP_WORDS)}")
         if not 0 < len(name) <= 120 or re.search(r"[\x00-\x1f\x7f]", name):
             raise ValueError("format: a format name, up to 120 characters")
-        kind = self.fmtkeep_choices().get(n, {}).get(name)
         if kind is None:
             raise ValueError(f"{name} is not a format the last plan named for {n}: run plan again")
         if choice == "zero" and kind == "own":
             raise ValueError(f"{name} is one of the formats the plan takes over: keep it, or let the plan replace it")
+        if (choice == "claim") != (kind == "unproven") and choice != "later":
+            raise ValueError(f"{name}: the last plan " + ("couldn't prove whose it is: say it is Optimizearr's, or rename it"
+                                                          if kind == "unproven" else "doesn't ask whose it is"))
         return {"kind": "fmtkeep", "instance": n, "key": name, "choice": choice}
 
     def _ack_edit(self, edit):
@@ -7653,6 +7669,9 @@ class Service:
                                        for u in inst["ops"].get("cf_update") or [] if isinstance(u, dict)
                                        and _cf_adopted(u)],
                      "own": [o for o in inst["ops"].get("own_replaced") or [] if isinstance(o, dict)],
+                     # 1.1.10: whose formats these are, and why a library plans nothing
+                     "app": inst["ops"].get("app"), "whose": inst["ops"].get("whose") or {},
+                     "unproven": inst["ops"].get("unproven") or {},
                      # 1.1.0 (backlog 29): the room for the owner's own formats, as the plan worked it out
                      "own_room": inst["ops"].get("own_room") if isinstance(inst["ops"].get("own_room"), dict)
                      else None,

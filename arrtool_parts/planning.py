@@ -1,20 +1,6 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
 # ================================================================= planning (pure; works against any client)
-def norm_spec(s):
-    f = s.get("fields")
-    if isinstance(f, dict):
-        sig = str(f.get("value"))
-    else:
-        dd = {x.get("name"): x.get("value") for x in f or []}
-        sig = str([dd.get(k) for k in ("value", "min", "max", "exceptLanguage")])
-    return (s["implementation"], bool(s["negate"]), bool(s["required"]), sig)
-
-
-def norm(cf):
-    return (cf["name"], sorted(norm_spec(s) for s in cf["specifications"]))
-
-
 def _group_member(it):
     """a single quality item moved into a group: a deep copy that keeps every field the arr sent (Sonarr 5's
     minSize/maxSize/preferredSize live here, and a PUT without them sets them to null = unlimited), allowed, with no
@@ -1644,16 +1630,9 @@ def rollout_words(ops):
     return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
 
 
-# 1.1.3: the libraries that had their first full Apply ({"done": {library: time}}), so a new library's checks can say
+# 1.1.3: the libraries that had their first full Apply (setup_done_libraries), so a new library's checks can say
 # "part 1 of 2 done" or "not applied yet" instead of a failure, and an established one never can
-SETUP_DONE_FILE = "library-setup.json"
 SETUP_WAITING_WORDS = {"first": "not applied yet", "part2": "part 1 of 2 applied"}
-
-
-def setup_done_libraries(model):
-    d = read_json_quiet(state_path(model, SETUP_DONE_FILE))
-    d = d.get("done") if isinstance(d, dict) else None
-    return d if isinstance(d, dict) else {}
 
 
 def setup_done_mark(model, names):
@@ -2735,7 +2714,7 @@ def own_replaced_lines(ops):
            and o.get("why") != "retired format"]
     if not own:
         return []
-    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), even with 'delete formats this tool didn't build' off:"]
+    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), because your settings say so:"]
     for how, word in (("renamed", "replaced"), ("rewritten", "rewritten"), ("deleted", "deleted")):
         rows = [o for o in own if o.get("how") == how]
         if rows:

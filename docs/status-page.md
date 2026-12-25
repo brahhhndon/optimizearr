@@ -752,7 +752,7 @@ Settings' Save buttons are off, with links to review or discard them.
    instead, and the green Apply… is the one in the box below; with an out-of-date plan, **Run plan again ↓**; with
    Apply off, nothing). When the strip has the green Apply…, the box below says in words what Apply does instead of
    showing a second button.
-   The Apply confirm and its result say **Renamed** (formats of yours the plan takes over) apart from **Updated**,
+   The Apply confirm and its result say **Renamed** (formats your `adopt` list names, or Optimizearr's own under a new name) apart from **Updated**,
    each on its own line under the library's counts with the format names as chips. The confirm lists the libraries
    with **Nothing to change** and the **Read only, never written** ones the same way, as chips under a line each; a
    failed last Apply reads first, in red, as three lines: what failed, what is still written, what to do.
@@ -771,11 +771,14 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
-   Then **Formats of yours this tool takes over**: formats already in the
-   library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
-   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
-   is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
-   so both score. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
+   Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
+   are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
+   sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
+   scores in those profiles. When a library leaves Managed it lists the scores that go to 0, the ones of yours that
+   come back, and what stays. A library the plan stopped for, because nothing shows whose a format is, has its own box
+   above the answer, with the plan's own words and **These are Optimizearr's** (`claim_formats`, staged like any
+   change). **Formats of yours this tool takes over** shows only for formats your `adopt` list names or that *Delete
+   formats this tool didn't build* deletes. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
    what Apply does and doesn't do.
 
    **Optional: formats you didn't build** is last, calm (no ⚠): formats from TRaSH, Recyclarr or by hand that still
