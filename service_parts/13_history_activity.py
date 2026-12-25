@@ -1404,6 +1404,18 @@ def clean_ls_report(rep):
             "efficient_first": ef.get("enabled") is True, "promote": _strs(rep.get("promote"))}
 
 
+def clean_ls_preview(rep):
+    """a preview's leaving-soon.json (made while Leaving Soon was off) as the page reads it: when, why it stopped, and
+    per library who would enter and why. Nothing else is taken over, so nothing on the page can act on it"""
+    c = clean_ls_report(rep)
+    still = {str(x.get("instance") or ""): _int(x.get("still_in")) for x in rep.get("libraries") or []
+             if isinstance(x, dict)} if isinstance(rep.get("libraries"), list) else {}
+    return {"at": c["at"], "error": c["error"], "libraries": [
+        dict({k: lb.get(k) for k in ("instance", "section", "server", "waiting", "notes", "skipped")},
+             added=[{k: x.get(k) for k in ("title", "year", "reason", "rule", "id")} for x in lb["added"]],
+             still_in=still.get(lb["instance"], 0)) for lb in c["libraries"]]}
+
+
 LS_PAGE_ROWS = 500             # rows one Leaving Soon table shows; the rest are counted
 
 
@@ -1851,7 +1863,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     col = d.get("collection") or "Leaving Soon"
     off = not d.get("enabled")
     if off:
-        out.append(ls_off_steps(d))
+        out.append(ls_off_steps(d) + ls_preview_html(d, libs))
     if d.get("needs_server"):
         out.append(f"<section class=warn><p>{settings_links_html(d['needs_server'])}</p></section>")
     if d.get("plex_owner_plays_only"):
@@ -2019,8 +2031,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     if lr and stageable:
         out.insert(hint_at, f"<p class='mut lshint'>{_e(bulk_hint_words())}</p>")
     if d.get("dry_run") and d.get("enabled"):
-        # while Leaving Soon is off the dry run picks nothing and stops with an error: no command is offered then;
-        # H12: one fold that says what it is
+        # H12: one fold that says what it is (while Leaving Soon is off, ls_preview_html has it)
         out.append("<details class='cmd lsdry'><summary>Dry run command (changes nothing)</summary>"
                    f"<code class=cmd>{_e(d['dry_run'])}</code></details>")
     out.append((bulk_form("bulk-ls", ov, stageable, "/leaving-soon", section=True, hint=False) if stageable else "")
@@ -2041,6 +2052,50 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append("<p class=mut>Leaving Soon has never changed anything in a media server.</p>")
     out.append(ALL_UNDOS + "</section>" + ls_rules_section(d.get("rules")) + ls_why_section(d))
     return page("Leaving Soon", "".join(out), current="/leaving-soon")
+
+
+def ls_preview_html(d, libs=None):
+    """Leaving Soon while it is off: who would enter and why, from a preview (`leaving-soon` without --apply). Only
+    reading: no form, tick box, button or date here. With none yet, the command that makes one"""
+    pv = d.get("preview") if isinstance(d.get("preview"), dict) else None
+    ready = bool(d.get("libraries")) and not d.get("needs_server")
+    cmd = ("<details class='cmd lsdry'><summary>Preview command (changes nothing)</summary>"
+           f"<code class=cmd>{_e(d['dry_run'])}</code></details>") if ready and d.get("dry_run") else ""
+    if not pv:
+        return ("<section id=ls-preview><h2>See who would enter first</h2><p>A preview lists the titles your rules "
+                "would pick, and why. It only reads: nothing goes into a collection. Run it on the server, then open "
+                f"this page again.</p>{cmd}</section>") if cmd else ""
+    out = ["<section id=ls-preview><h2>Preview: who would enter</h2>"
+           f"<p>This is a preview, made {_when(pv.get('at'))}. These titles are in no collection, no days are "
+           "counted, and nothing was changed.</p>"]
+    if pv.get("error"):
+        out.append(f"<div class='bad errbox'>The preview stopped: {_e(plain_error(pv['error']))}</div>")
+    elif not pv["libraries"]:
+        out.append("<p>It read no library.</p>")
+    rules = d.get("rules") if isinstance(d.get("rules"), dict) else {}
+    for lb in pv["libraries"]:
+        rows = lb["added"]
+        out.append(f"<details class=libfold{' open' if rows else ''}><summary><h3>{_e(lb['instance'])} &rarr; "
+                   f"{_e(arrtool.LS_LABEL.get(lb.get('server'), 'Plex'))} {_e(lb['section'])}: "
+                   f"{len(rows)} would enter</h3></summary>")
+        if rows:
+            out.append("<table class=lsout><tr><th>title</th><th>why</th></tr>" + "".join(
+                f"<tr><td>{title_link(x['title'], lb['instance'], x.get('id'), libs)}"
+                + (f" ({_e(x['year'])})" if x.get("year") else "") + f"</td><td>{ls_rule_cell(x)}</td></tr>"
+                for x in rows[:LS_PAGE_ROWS]) + "</table>" + ls_more(len(rows)))
+        if lb["waiting"]:
+            out.append(f"<p class=mut>{lb['waiting']} more match and would wait for a later run.</p>")
+        if lb["still_in"]:
+            out.append(f"<p class=mut>{plural(lb['still_in'], 'title')} {'is' if lb['still_in'] == 1 else 'are'} still "
+                       "in the collection from when Leaving Soon was on.</p>")
+        for nt in lb.get("notes") or []:
+            out.append(f"<p class=mut>{_e(ls_note_words(nt))}</p>")
+        if lb["skipped"]:
+            out.append("<details class=lsskip><summary>Titles not picked, by reason</summary>" + labeled_rows(
+                [[("Reason", _e(w), ""), ("Titles", _e(v), "")]
+                 for w, v in ls_skip_rows(lb["skipped"], rules.get(lb["instance"]))]) + "</details>")
+        out.append("</details>")
+    return "".join(out) + cmd + "</section>"
 
 
 def ls_off_steps(d):

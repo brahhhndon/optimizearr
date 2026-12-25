@@ -304,6 +304,153 @@ class Rules(Base):
         self.assertIn("needs the plex block", str(cm.exception))
 
 
+class PreviewWhileOff(Base):
+    """1.2.0: while Leaving Soon is off, a run without --apply shows who would enter. It is no run: nothing is written
+    but its report, and nothing may act on that report"""
+    def setUp(self):
+        super().setUp()
+        self.cfg["leaving_soon"]["enabled"] = False
+        self.write_cfg()
+
+    def files(self):
+        return sorted(os.path.relpath(os.path.join(d, f), self.cfg["state_dir"])
+                      for d, _, fs in os.walk(self.cfg["state_dir"]) for f in fs)
+
+    def page(self, **kw):
+        """what the page gets, from the service's own reading of the state folder"""
+        svc = mock.MagicMock()
+        svc.cfg, svc.state_dir, svc.jobs, svc.next = self.cfg, self.cfg["state_dir"], {}, {}
+        svc.clock = S.datetime.datetime.now
+        svc.cli_line = lambda a: "arrtool.py " + " ".join(a)
+        svc.pending_edits.return_value, svc.auth_on.return_value = [], True
+        svc.job_spec.return_value = {"enabled": False}
+        return dict(S.Service.leaving_soon_page(svc), **kw)
+
+    def test_lists_who_would_enter_and_writes_only_its_report(self):
+        before = self.files()
+        rc, out = self.run_ls()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(set(self.files()) - set(before), {T.LEAVING_SOON_REPORT})
+        rep = self.report()
+        self.assertEqual((rep["enabled"], rep["preview"], rep["mode"], rep["error"]), (False, True, "dry run", None))
+        libs = {x["instance"]: x for x in rep["libraries"]}
+        self.assertEqual({x["title"] for x in libs["radarr"]["added"]}, {"Alpha", "Bravo"})
+        self.assertIn("last played 800 d ago", {x["title"]: x["reason"] for x in libs["radarr"]["added"]}["Alpha"])
+        for lb in libs.values():
+            self.assertFalse({"in", "past_grace", "due", "removed"} & set(lb))
+            for x in lb["added"]:
+                self.assertFalse({"key", "deadline"} & set(x))           # nothing entered: no date, nothing for Keep
+        self.assertEqual((self.plex.writes, self.plex.unknown), ([], []))
+        self.no_arr_writes()
+        self.assertIn("2 would enter", out)
+        self.assertIn("Nothing was changed", out)
+        self.assertNotIn("deadline", out)
+        self.assertNotIn("--apply", out)
+
+    def test_on_again_is_no_preview(self):
+        self.cfg["leaving_soon"]["enabled"] = True
+        self.write_cfg()
+        self.run_ls()
+        self.assertIs(self.report()["preview"], False)
+        self.assertIn("deadline", self.report()["libraries"][0]["added"][0])
+
+    def test_why_not_works_while_off_and_writes_nothing(self):
+        before = self.files()
+        rc, out = self.run_ls(title="Charlie")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("LEAVING SOON TITLE: 1 title", out)
+        self.assertEqual(self.files(), before)
+
+    def test_apply_refuses_and_leaves_the_preview(self):
+        self.run_ls()
+        was = self.report()
+        rc, out = self.run_ls(apply=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("leaving_soon is off", out)
+        self.assertEqual(self.report(), was)
+        self.assertEqual(self.plex.writes, [])
+        self.assertFalse(os.path.exists(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)))
+        os.remove(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_REPORT))        # with no preview: as before 1.2.0
+        self.run_ls(apply=True)
+        self.assertEqual((self.report()["preview"], self.report()["error"]), (False, "leaving_soon is off"))
+
+    def test_nothing_acts_on_a_preview(self):
+        """a title past its days from when it was on, and a preview's report: no unmonitor, no delete, no Keep"""
+        self.cfg["leaving_soon"]["delete"] = {"enabled": True}
+        self.write_cfg()
+        m = self.model()
+        T.write_ls_state(m, {"radarr": {"synced_at": NOW, "section": "1", "held": {}, "entries": {"tmdb:101": {
+            "title": "Alpha", "year": 2001, "id": 1, "rk": "11", "status": "in", "entered": NOW - 40 * DAY,
+            "deadline": NOW - 20 * DAY}}}})
+        self.run_ls()
+        self.assertTrue(self.report()["preview"])
+        self.assertEqual(T.leaving_soon_unmonitor(m, "radarr", "radarr", {"items": self.radarr.items}, NOW), ([], []))
+        with self.assertRaisesRegex(T.Abort, "Leaving Soon is off"):
+            T.cmd_ls_delete(m, type("A", (), {"sel": ["radarr:tmdb:101"], "preview": False, "understood": True})())
+        svc = mock.MagicMock()
+        svc.cfg = self.cfg
+        with self.assertRaisesRegex(ValueError, "Leaving Soon is off"):
+            S.Service.ls_delete_args(svc, "delete", ["radarr:tmdb:101"])
+        jp = os.path.join(self.tmp, "actions.jsonl")
+        for item, key in ((1, "tmdb:101"), (2, "tmdb:102")):       # one from before, one only the preview lists
+            with self.assertRaisesRegex(T.Abort, "preview"):
+                T.ls_keep(m, "radarr", item, key, "A title", jp)
+        self.cfg["leaving_soon"]["enabled"] = True                 # on, but not synced yet: still only a preview
+        self.write_cfg()
+        with self.assertRaisesRegex(T.Abort, "preview"):
+            T.ls_keep(self.model(), "radarr", 2, "tmdb:102", "Bravo", jp)
+        self.assertFalse(os.path.exists(jp))
+        self.assertEqual(self.plex.writes, [])
+        self.no_arr_writes()
+
+    def test_page_shows_it_with_nothing_to_press(self):
+        self.run_ls()
+        d = self.page()
+        self.assertIsNone(d["last_run"])
+        h = S.render_leaving_soon(d, {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}, ov={"radarr": ["Keep"]})
+        sec = h.split("id=ls-preview", 1)[1].split("</section>", 1)[0]
+        self.assertIn("This is a preview", sec)
+        self.assertIn("Alpha", sec)
+        self.assertIn("2 years ago", sec)                          # why: last played 800 days ago
+        for bad in ("<form", "<input", "<button", "deadline", "Keep this copy</button"):
+            self.assertNotIn(bad, sec)
+        self.assertNotIn("<h2>Last run</h2>", h)
+        self.assertNotIn("ls-keep", h)
+        self.cfg["leaving_soon"]["enabled"] = True                 # on: a preview is neither a run nor shown
+        d = self.page()
+        self.assertEqual((d["last_run"], d["preview"]), (None, None))
+        self.assertNotIn("id=ls-preview", S.render_leaving_soon(d))
+
+    def test_page_before_the_first_preview_names_the_command(self):
+        h = S.render_leaving_soon(self.page())
+        self.assertIn("arrtool.py leaving-soon<", h.split("id=ls-preview", 1)[1])
+        for d in (self.page(libraries=[]), self.page(needs_server="Leaving Soon needs a media server.")):
+            self.assertNotIn("id=ls-preview", S.render_leaving_soon(d))        # it would have nothing to show
+
+    def test_says_what_is_missing(self):
+        libs = self.cfg["leaving_soon"]["libraries"]
+        plex = self.cfg.pop("plex")
+        for change, said in ((lambda: None, "no media server is set up"),
+                             (lambda: self.cfg.update(plex=plex, leaving_soon=dict(self.cfg["leaving_soon"], libraries={})),
+                              "no library has Leaving Soon rules"),
+                             (lambda: (self.cfg.update(leaving_soon=dict(self.cfg["leaving_soon"], libraries=libs)),
+                                       self.cfg.pop("seerr", None)), "Seerr isn't set up")):
+            change()
+            self.write_cfg()
+            rc, out = self.run_ls()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(said, out)
+            self.assertIn(said, self.report()["error"])
+            self.assertTrue(self.report()["preview"])
+
+    def test_a_library_that_does_not_answer_stops_it(self):
+        self.clients = lambda: {"sonarr": (self.sonarr, "sonarr", "4.0.0")}
+        rc, out = self.run_ls()
+        self.assertEqual(rc, 1)
+        d = self.page()
+        self.assertIn("The preview stopped", S.render_leaving_soon(d))
+
+
 class UnclearAdds(Base):
     """1.1.8: a write Plex made and a proxy answered with 504"""
     def unclear(self, *methods):

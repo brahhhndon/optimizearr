@@ -8296,6 +8296,8 @@ class Service:
             lsc = {}
         if lsc.get("enabled") and lib in (lsc.get("libraries") or {}) and str(title or "").strip():
             out["ls_why"] = self.cli_line(["leaving-soon", "--title", str(title).strip()[:200], "--only", lib])
+        # a preview's titles never entered: no "in Leaving Soon" on a title's page
+        ls = None if arrtool.ls_report_is_preview(ls) else ls
         for lb in (clean_ls_report(ls) if isinstance(ls, dict) else {}).get("libraries") or []:
             if lb["instance"] == lib:
                 for k in ("in", "added"):
@@ -11555,7 +11557,10 @@ class Service:
                           "rc": j.get("rc"), "summary": SECRET_RX.sub("[redacted]", str(j.get("summary") or "")),
                           "next": iso(self.next.get("leaving-soon"))}
         rep = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
-        out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) else None
+        # a preview (made while it was off) is no run: shown on its own, and not at all once Leaving Soon is on
+        prev = arrtool.ls_report_is_preview(rep)
+        out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) and not prev else None
+        out["preview"] = clean_ls_preview(rep) if prev and not out["enabled"] else None
         # titles staged as Keep this copy and not applied yet: their rows say so instead of offering Keep again
         # R14-F10: a staged edit holds the title's external id (id_key + id, "tmdbId:49047"), not the arr's item id:
         # each is matched as the row's own key ("tmdb:49047"), the item id kept for an edit that has one
