@@ -117,10 +117,11 @@ Right before each search the title's files are read again. When they changed sin
 a release meanwhile, say), it isn't searched until the next list.
 
 With [Tautulli](integrations.md#tautulli), or Jellyfin or Emby watch history, titles watched in the last 90 days go first and never-watched ones
-last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 searches in a row that
-brought nothing in (nothing was grabbed, or the download failed or never came), a title rests for a while and shows as
+last, among titles searched equally long ago. A title grabbed or searched recently waits. After 3 empty searches
+(nothing was grabbed, or the download failed or never came) with no better copy in between, a title rests for a while and shows as
 skipped. A better copy that comes in ends the rest. A search whose result isn't known, or that brought a copy that is no
-better, changes nothing. A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
+better, changes nothing, and nor does one still without a known result after 15 days.
+A title that looped (the upgrade report saw 2 or more imports that scored lower than the file they
 replaced, or brought back a copy it had before) rests 90 days from its last import: To fix → Replaced with worse, or back and forth files it
 as "rested: pick a release yourself if you care", unless its file is
 clearly worse than a copy it had: then it counts there. **Stop skipping** wakes it, and the same loop never puts it back to

@@ -1622,9 +1622,11 @@ def estimate_beside_html(got, lanes):
     if sw:
         n, days, need = _int(sw.get("files")), _int(sw.get("days")), arrtool.SWAP_PAIRS_MIN
         old, new = _num(sw.get("old_bytes")), _num(sw.get("new_bytes"))
-        did = f"x265 replaced {plural(n, 'x264 file')} in the last {days} days"
+        no = max(0, _int(sw.get("unsized")))
+        did = (f"x265 replaced {plural(n + no, 'x264 file')} in the last {days} days"
+               + (f" ({n:,} with both sizes known, {no:,} without)" if no else ""))
         if n < need or old <= 0:
-            out.append(f"Too early to check the sizes: {did}, and it takes {need}.")
+            out.append(f"Too early to check the sizes: {did}, and it takes {need}" + (" with both sizes" if no else "") + ".")
         else:
             x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
             est, size = x.get("est_saved_gb"), x.get("size_gb")

@@ -50,6 +50,7 @@ class Hub(C.ServiceBase):
             by.setdefault(i["area"], []).append(i)
         self.assertEqual(set(by), {"language", "hdr", "group", "size", "queue", "dict", "trash", "search"})
         self.assertEqual(len(by["hdr"]), 2)                              # two episodes, one row
+        self.assertTrue(any("6 searches brought nothing better in: too small" in str(v) for v in by["search"][0].values()))
         self.assertIn("2 files", by["hdr"][1]["what"])
         self.assertIn("HDR10 base layer", by["hdr"][0]["fix"])
         self.assertIn("relabel-groups", by["group"][0]["cmd"])

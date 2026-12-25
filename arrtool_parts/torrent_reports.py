@@ -798,12 +798,13 @@ SWAP_DAYS, SWAP_PAIRS_MIN = 30, 20       # x264 to x265 swaps: the days counted,
 
 def x265_swaps(rows, days, at=None):
     """the x264 files an x265 file really replaced in the last days (SWAP_DAYS at most), whoever grabbed it, both sizes
-    known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. Kept beside
-    the estimate to check it, never to price it"""
+    known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. "unsized": the
+    replacements left out because a size isn't known. Kept beside the estimate to check it, never to price it"""
     days = max(1, int(min(days, SWAP_DAYS)))
-    sw = _swaps([r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and
-                 r.get("old_codec") == "x264" and r.get("old_size") and r.get("size")])
-    return {"days": days, "files": len(sw), "old_bytes": sum(o for o, _n in sw), "new_bytes": sum(n for _o, n in sw)}
+    got = [r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and r.get("old_codec") == "x264"]
+    sw = _swaps([r for r in got if r.get("old_size") and r.get("size")])
+    every = _swaps([dict(r, old_size=r.get("old_size") or 0, size=r.get("size") or 0) for r in got])
+    return {"days": days, "files": len(sw), "unsized": max(0, len(every) - len(sw)), "old_bytes": sum(o for o, _n in sw), "new_bytes": sum(n for _o, n in sw)}
 
 
 # 1.1.8: what stands beside "space saved", on the pages (service.py uses these) and in upgrade-report's output
