@@ -1625,6 +1625,25 @@ def apply_wait_over(ap):
     return ap.get("verify_rc") not in (0, None) and passed is not None and at is not None and passed > at
 
 
+_APPLY_NOTHING_RX = re.compile(r"nothing was applied|made with a different|changed since the plan|BLOCKED before any write|"
+                               r"before anything was written|\A(?:STOP:\s*)?refused\b", re.I)
+
+
+def apply_wrote_nothing(summary):
+    """1.1.9: does a failed Apply's own line say that it was refused, or stopped, before its first write?"""
+    return bool(_APPLY_NOTHING_RX.search(str(summary or "").strip()))
+
+
+def apply_spent(ap, pl):
+    """1.1.9: the last Apply took this very plan and ended part way, or was refused because an app isn't as it was when the
+    plan was made: Apply refuses that plan from now on, so only a new one helps"""
+    ap, pl = ap if isinstance(ap, dict) else {}, pl if isinstance(pl, dict) else {}
+    said = str(ap.get("summary") or "")
+    if not pl.get("at") or str(ap.get("plan") or "") != str(pl["at"]) or ap.get("rc") in (0, None) or not said:
+        return False
+    return "changed since the plan" in said or not (apply_wrote_nothing(said) or "CHECKS FAILED" in said)
+
+
 def apply_part1(ap):
     """this Apply wrote part 1 of 2 only (the file marker): part 2 is a plan and an Apply of its own. Not once
     apply_wait_over"""
@@ -3745,11 +3764,11 @@ def cut_over(cut, kind, instance):
 
 def backup_taken(backups, label, at):
     """the first of backups (Service.backups' rows) of this kind (pre-apply, pre-restore) taken in the two hours after a
-    run started at `at`: its name, or None"""
+    run started at `at`: its name, or None. 1.1.9: never one from before it, which another run took"""
     at = parse_iso(at)
     if at is None:
         return None
-    at = at.replace(tzinfo=None)
+    at = at.replace(tzinfo=None, microsecond=0)
     for x in reversed(backups):                  # oldest first
         if x["label"] != label:
             continue
@@ -3757,7 +3776,7 @@ def backup_taken(backups, label, at):
             t = datetime.datetime.strptime(x["ts"], "%Y%m%d-%H%M%S")
         except ValueError:
             continue
-        if at - datetime.timedelta(minutes=1) <= t <= at + datetime.timedelta(hours=2):
+        if at <= t <= at + datetime.timedelta(hours=2):
             return x["name"]
     return None
 

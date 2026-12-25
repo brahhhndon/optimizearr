@@ -113,6 +113,22 @@ PD = {"libraries": [{"instance": "radarr", "changes": 3, "summary": {"created": 
 
 
 class FailedApply(unittest.TestCase):
+    def test_status_says_some_may_be_done_only_when_something_was_sent(self):
+        """1.1.9: a refused Apply wrote nothing, and Changes already said so"""
+        for ap, want in (("APPLY FAILED: radarr: PUT /customformat/12: HTTP 500", True), (S.CUT_APPLY, True),
+                         ("STOP: radarr changed since the plan was made. Run plan again", False),
+                         ("Nothing was applied: x.", False)):
+            self.assertEqual("Some changes may have gone through" in str(S.status_lists({"apply_failed": ap})), want, ap)
+
+    def test_a_plan_the_apps_moved_on_from_is_spent(self):
+        """1.1.9: only when Apply would refuse that very plan; a refusal for another reason leaves it ready"""
+        pl = {"at": "2026-12-08T02:00:00", "rc": 0}
+        moved = dict(FAILED, plan=pl["at"], summary="STOP: radarr changed since the plan was made. Run plan again")
+        for ap, want in ((moved, True), (dict(FAILED, plan=pl["at"]), True), (dict(moved, plan="another"), False),
+                         (dict(moved, rc=0), False), (dict(moved, summary="refused: the upgrade search is running"), False),
+                         (None, False)):
+            self.assertEqual(S.apply_spent(ap, pl), want, ap)
+
     def test_f3_plain_words_for_a_write_that_failed(self):
         w = S.apply_failed_words(FAILED, "3 h ago")
         # 1.1.2 (R20-07): an HTTP 5xx is Radarr's own error: its log first

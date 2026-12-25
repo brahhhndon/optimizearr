@@ -26,6 +26,8 @@ update, it finds no changes.
 - **Undo after a half-finished run names the right backup.** When the run before didn't finish on a library, its older
   backup is shown too, with its own Restore…
 - **Compare shows delay and release profiles** when both backups hold them.
+- **After an Apply that didn't finish, Changes asks for a new plan.** It still called the old plan ready, and Apply then
+  refused it.
 
 **Alerts**
 
@@ -75,6 +77,10 @@ update, it finds no changes.
   or longer if your rules wait longer, the next is blocklisted but not searched again. A Usenet download is never
   blocklisted.
 - **The Blocklist report also lists good releases blocked for being slow,** not only the stalled ones.
+- **A download that belongs to no movie or series is left alone again.** A stalled or slow one could be removed with its
+  files, if removals were on. Now it waits for you: **Import as…** or your own **Remove…**. Only a dangerous file in it
+  is still removed.
+- **The Blocklist report finds a release under its other name,** when the torrent client names it differently.
 
 **To fix and Activity log**
 

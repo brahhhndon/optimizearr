@@ -298,6 +298,9 @@ def queue_strike_rule(cfg, cat, t, proto, kind):
 # the categories whose strikes stop counting while the torrent client is unreadable, firewalled or disconnected: the
 # client side may be the problem (metadata_stuck and low_availability depend on peers too)
 QUEUE_SPEED_CATEGORIES = ("stalled", "slow", "metadata_stuck", "low_availability")      # about its speed or its peers
+# never for a download linked to no title: every category that can remove, but malware
+QUEUE_NOT_UNMATCHED = QUEUE_SPEED_CATEGORIES + ("fake", "not_upgrade", "failed_import", "policy", "orphan", "unmonitored",
+                                                "missing_files")
 QUEUE_FREEZE_CATEGORIES = ("stalled", "slow", "missing_files", "metadata_stuck", "low_availability")
 
 
@@ -836,6 +839,13 @@ def queue_episode_count(rs):
     return sum(max(1, len(x.get("episodeIds") or [])) if queue_grouped(x) else 1 for x in rs)
 
 
+def queue_unmatched(app, rs):
+    """does the arr link this download to no title at all?"""
+    r = rs[0]
+    a, b = {"radarr": ("movieId", "movie"), "lidarr": ("artistId", "artist")}.get(app, ("seriesId", "series"))
+    return r.get(a) in (None, 0) and not r.get(b)
+
+
 def _unmatched(app, rs):
     """a download the arr matches to no title. The queue can't tell a title deleted from the arr from one it never
     matched (a renamed release, a manual download waiting for Import as): neither is ever removed automatically.
@@ -853,7 +863,7 @@ def _unmatched(app, rs):
 def _orphan_or_unmonitored(app, rs):
     if app == "lidarr":
         r = rs[0]
-        if r.get("artistId") in (None, 0) and not r.get("artist"):
+        if queue_unmatched(app, rs):
             return _unmatched(app, rs)
         if (r.get("album") or {}).get("monitored") is False:
             return "unmonitored", "the album is unmonitored"
@@ -864,12 +874,12 @@ def _orphan_or_unmonitored(app, rs):
 def _orphan_or_unmonitored_video(app, rs):
     r = rs[0]
     if app == "radarr":
-        if r.get("movieId") in (None, 0) and not r.get("movie"):
+        if queue_unmatched(app, rs):
             return _unmatched(app, rs)
         if (r.get("movie") or {}).get("monitored") is False:
             return "unmonitored", "the movie is unmonitored"
         return None, ""
-    if r.get("seriesId") in (None, 0) and not r.get("series"):
+    if queue_unmatched(app, rs):
         return _unmatched(app, rs)
     eps = [x.get("episode") for x in rs]
     if any(queue_grouped(x) for x in rs):
@@ -1106,6 +1116,11 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             counts = False
         if cat is None and low_note:
             cat, detail, low_note = "low_availability", low_note, ""        # reported before anyone turns it on
+        if cat in QUEUE_NOT_UNMATCHED and queue_unmatched(app, rs):
+            # 1.1.9: the client's state, the speed or a rule put it back in a category that removes: never for a download
+            # that is linked to no title (nothing would be blocklisted or searched for it either)
+            cat, detail = _unmatched(app, rs)
+            low_note = ""
         if low_note:
             extra["low_availability"] = low_note
         if cat is None:

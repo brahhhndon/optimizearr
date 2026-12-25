@@ -2195,6 +2195,7 @@ def status_lists(st):
         ew = error_words(re.sub(r"^(?:apply failed|APPLY FAILED):\s*", "", str(ap).strip(), flags=re.I))
         # its button is Run plan again, so the words end there too, not on "check again"
         ew = ew._replace(tail=ew.tail.replace("then check again.", "then run plan again."))
+        nothing = apply_wrote_nothing(ap)          # 1.1.9: refused before a write
         found = apply_check_items(ap)
         # 1.0.9: what a check after Apply found, one thing a line, the exact line under them
         said_ = ((f"<span class=errp>Applied, but a check after it found {plural(len(found), 'thing')}:</span>"
@@ -2202,7 +2203,7 @@ def status_lists(st):
                   + error_detail_html(str(ap).strip())) if found else
                  error_html(ew._replace(head=said_mid(ew.head))))
         broken.append(row("bad", "<b>Apply failed</b>: " + said_ +
-                          "<span class=fixline>Some changes may have gone through and others not.</span>"
+                          ("" if nothing else "<span class=fixline>Some changes may have gone through and others not.</span>") +
                           "<span class=fixline>Run plan again: it lists what is still different.</span>",
                           # review 6 (F2 5): the same pair as To fix's row, a button that acts, then a link that goes
                           post_form("/changes/plan", {}, "Run plan again", "small")

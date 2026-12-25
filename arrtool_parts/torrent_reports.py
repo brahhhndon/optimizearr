@@ -50,6 +50,7 @@ def queue_clean_removals(model, unclear=False):
                             # 1.1.3 (OPS-4): did the removal leave the torrent in the client, and why
                             "left_in_client": "removeFromClient=false" in str(e.get("path") or ""),
                             "kept_why": o.get("keep_in_client"),
+                            "blocklisted": "blocklist=true" in str(e.get("path") or ""),
                             # Radarr/Sonarr search again only for a download the removal blocklisted
                             "searched": "blocklist=true" in str(e.get("path") or "")
                                         and "skipRedownload=false" in str(e.get("path") or "")})
@@ -67,6 +68,29 @@ def read_blocklist(cli, page_size=1000, max_pages=20):
     return out
 
 
+_RELEASE_EXT_RX = re.compile(r"\.(?:mkv|mp4|avi|ts|m2ts|torrent|nzb)\Z", re.I)
+
+
+def release_key(name):
+    """a release name to compare: the client's name for a torrent and the indexer's title differ in case, dots or an
+    extension"""
+    return re.sub(r"[^a-z0-9]+", "", _RELEASE_EXT_RX.sub("", str(name or "").strip()).lower())
+
+
+def blocklist_removal(b, rows, key):
+    """the queue-clean removal (of rows, one library's) that put blocklist entry b there, or None: the same name, else
+    the only one that asked for it, for that title, in the two minutes before the entry"""
+    want = release_key(b.get("sourceTitle"))
+    same = [r for r in rows if want and release_key(r.get("release")) == want]
+    if same:
+        return same[-1]
+    t = _utc(b.get("date"))
+    near = [r for r in rows if r.get("blocklisted") and t and b.get(key) and r.get(key) == b.get(key)
+            and journal_at_utc(r.get("at"))
+            and -5 <= (t - journal_at_utc(r.get("at"))).total_seconds() <= 120]
+    return near[0] if len(near) == 1 else None
+
+
 def cmd_blocklist_report(model, args):
     """the arrs' blocklists joined with queue-clean's own reasons: by reason, by indexer (flagging ones no longer
     configured), and good-tier releases blocked only for being stalled or slow. Unblocking is the owner's call, in the arr."""
@@ -74,7 +98,9 @@ def cmd_blocklist_report(model, args):
     clients = connect(model, args.only)
     need_an_answer(model, clients)
     failed = []
-    mine = {(r["instance"], r.get("release")): r for r in queue_clean_removals(model)}
+    mine = collections.defaultdict(list)
+    for r in queue_clean_removals(model):
+        mine[r["instance"]].append(r)
     ranks = sorted(t["rank"] for t in (model.d.get("x265_tiers") or {}).values()) or [0]
     mid = ranks[len(ranks) // 2]                   # the upper half of the ladder counts as "good"
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}}
@@ -90,7 +116,7 @@ def cmd_blocklist_report(model, args):
         by_reason, by_ix, gone, stalled_good = collections.Counter(), collections.Counter(), collections.Counter(), []
         for b in bl:
             src = b.get("sourceTitle") or ""
-            j = mine.get((n, src))
+            j = blocklist_removal(b, mine[n], "movieId" if app == "radarr" else "seriesId")
             reason = f"queue-clean: {j['category']}" if j else (b.get("message") or "?")[:60]
             by_reason[reason] += 1
             ix = b.get("indexer") or "?"

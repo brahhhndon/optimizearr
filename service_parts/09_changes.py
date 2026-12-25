@@ -585,6 +585,9 @@ def plan_freshness(cs, pl):
         return ("stale", "Plan is out of date:",
                 (", ".join(bits) or "the staged changes differ from this plan") +
                 ". Run plan again. Apply waits for a " + ("plan that holds them." if new else "new plan."))
+    if apply_spent(cs.get("apply"), pl):
+        return ("stale", "Plan is out of date:", "the last Apply took it and didn't finish, or an app has changed since. "
+                "Run plan again before you apply.")
     if str(cs.get("apply_block") or "") and PLAN_FILE_MOVED in str(cs["apply_block"]):
         # 1.1.3: Apply refuses this plan because a settings file isn't what it was: never "current" and "ready" beside it
         return ("stale", "Plan is out of date:", "a settings file changed after this plan was made. Run plan again "

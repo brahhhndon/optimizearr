@@ -2641,8 +2641,9 @@ def cmd_restore(model, args):
         try:
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
         except Exception as e:
+            after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
-                  f"before this run")
+                  f"before this run" + (f"; not touched: {', '.join(after)}" if after else ""))
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)

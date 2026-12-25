@@ -7775,7 +7775,7 @@ class Service:
                              log=tail(os.path.join(self.state_dir, "logs", "plan.log"), 60)) if pr or "plan" in self.queue
                 else {"queued": "plan" in self.queue, "running": self.running == "plan",
                       "started": self.plan_started_at()},
-                "apply_command": self.apply_command(), "sweep_running": self.sweep_alive(),
+                "apply_command": None if apply_spent(self.apply_result, pr) else self.apply_command(), "sweep_running": self.sweep_alive(),
                 "after": self.after_activity(),
                 "apply_block": self.apply_refusal() if pr else None, "auth_on": self.auth_on(),
                 "apply": dict(self.apply_result or {}, queued="apply" in self.queue, running=self.running == "apply",

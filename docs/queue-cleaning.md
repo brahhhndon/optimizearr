@@ -108,7 +108,8 @@ slow rules on, look at **Queue** once after updating: they work now.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
-  **Remove…**: no replacement search is possible, so it is never removed automatically.
+  **Remove…**: no replacement search is possible, so it is never removed automatically, however slow or stalled it is.
+  The one exception is a dangerous file inside it, with **Malware** on.
 - **Your Ignored downloads** (Settings → Rules: a hash, tag, category, tracker or client name).
 
 A torrent it does remove is taken out of its torrent client with its files while **Removing torrents from the client** is on

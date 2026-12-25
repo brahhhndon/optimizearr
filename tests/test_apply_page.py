@@ -735,6 +735,11 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(len(self.sent), 1, self.sent)
         self.assertTrue(svc.apply_result["backup"].startswith("pre-apply-"))
         self.assertEqual(svc.unfinished["radarr"]["backup"], svc.apply_result["backup"])
+        # 1.1.9, from a run on real apps: Changes still said "Apply ready" for the plan that Apply now refuses
+        cs = svc.changes_status()
+        self.assertEqual(S.plan_freshness(cs, cs["plan"])[0], "stale")
+        self.assertEqual(S.changes_plan_state(cs)["step"], "plan")
+        self.assertNotIn("ready: review", S.step_strip_html(cs, cs['plan'], 'stale', 0, True, False))
 
     def test_a_restart_during_the_config_check_only_checks_again(self):
         rec, svc = self.cut_at("verify")

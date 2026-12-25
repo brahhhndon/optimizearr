@@ -512,8 +512,17 @@ class ApplyBackupName(A.PageBase):
         self.assertIsNone(self.svc.apply_backup_name())
         write_backup(self.svc.state_dir, "pre-apply-20261212-070010")
         self.assertIsNone(self.svc.apply_backup_name())                        # stored as none found
-        self.svc.apply_result = {"at": "2026-12-12T15:05:00", "rc": 0}         # a minute's slack only before
+        self.svc.apply_result = {"at": "2026-12-12T15:05:00", "rc": 0}
         self.assertIsNone(self.svc.apply_backup_name())
+
+    def test_a_backup_from_just_before_is_another_runs(self):
+        """1.1.9, from a run on real apps: of two restores in one minute, the second named the first one's backup"""
+        for t in ("235853", "235945"):
+            write_backup(self.svc.state_dir, f"pre-restore-20261224-{t}")
+        bs = self.svc.backups()
+        self.assertEqual(S.backup_taken(bs, "pre-restore", "2026-12-24T23:59:44"), "pre-restore-20261224-235945")
+        self.assertEqual(S.backup_taken(bs, "pre-restore", "2026-12-24T23:59:45.900000"), "pre-restore-20261224-235945")
+        self.assertIsNone(S.backup_taken(bs, "pre-restore", "2026-12-24T23:59:50"))
 
     def test_a_refused_apply_has_no_backup(self):
         self.svc.apply_result = {"at": "2026-12-12T10:00:00", "rc": None}
