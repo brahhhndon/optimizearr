@@ -57,6 +57,7 @@ apply, and is saved as one line in `/config/rank-moves.json` on top of the image
 ([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.
 
 The page starts from what you have staged and says so, so it shows the files as they would score after the next Apply.
+A library that is staged to become Read only is answered as it is today, and the page says so.
 Each file is scored whole, with your own formats, and held against the line where its own profile's upgrades stop: the
 page says how many files better releases can replace from then on, how many no longer, and how many go down but still
 can't be replaced (over their line, or in a profile that never upgrades).
