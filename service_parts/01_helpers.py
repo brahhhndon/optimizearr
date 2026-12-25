@@ -4179,3 +4179,15 @@ def estimate_beside(up):
     insts = up.get("instances") if isinstance(up, dict) else None
     return {str(n): {k: v.get(k) for k in ("results", "x265_swaps")}
             for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict)}
+
+
+def clean_ls_preview(rep):
+    """a preview's leaving-soon.json (made while Leaving Soon was off) as the page reads it: when, why it stopped, and
+    per library who would enter and why. Nothing else is taken over, so nothing on the page can act on it"""
+    c = clean_ls_report(rep)
+    still = {str(x.get("instance") or ""): _int(x.get("still_in")) for x in rep.get("libraries") or []
+             if isinstance(x, dict)} if isinstance(rep.get("libraries"), list) else {}
+    return {"at": c["at"], "error": c["error"], "libraries": [
+        dict({k: lb.get(k) for k in ("instance", "section", "server", "waiting", "notes", "skipped")},
+             added=[{k: x.get(k) for k in ("title", "year", "reason", "rule", "id")} for x in lb["added"]],
+             still_in=still.get(lb["instance"], 0)) for lb in c["libraries"]]}
