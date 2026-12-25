@@ -1,7 +1,7 @@
 """Setup shows the library first (1.2.0, service_parts/08_wizard_library.py): where the wizard opens, and the facts
 about the owner's own library it shows before Save. Offline: a real page server on 127.0.0.1, the arrtool runs faked.
 Run: python3 -m unittest discover -s tests -v"""
-import json, os, sys, threading, time, unittest
+import contextlib, io, json, os, sys, threading, time, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_setup_wizard as W  # noqa: E402
 
@@ -156,6 +157,86 @@ class Suggestions(Base):
         self.press()
         with open(self.svc.config_path) as fh:
             self.assertEqual(fh.read(), before)
+
+
+def movie(i, codec="x265", size=2 * 10 ** 9):
+    mi = {"mediaInfo": {"videoCodec": codec}} if codec else {}
+    return {"id": i, "hasFile": True, "movieFile": dict({"id": i, "size": size}, **mi)}
+
+
+class Facts(unittest.TestCase):
+    """titles, files, size and x265 share, from the list the profiles read asks for anyway"""
+
+    def test_radarr(self):
+        items = [movie(1), movie(2), movie(3, "x264"), movie(4), {"id": 5, "hasFile": False}, "junk"]
+        self.assertEqual(T.library_facts("radarr", items),
+                         {"titles": 5, "files": 4, "size": 8 * 10 ** 9, "x265": 75})
+
+    def test_no_x265_share_when_the_list_seldom_names_the_codec(self):
+        f = T.library_facts("radarr", [movie(1)] + [movie(i, None) for i in range(2, 9)])
+        self.assertEqual((f["files"], "x265" in f), (8, False))
+
+    def test_sonarr_has_no_codec(self):
+        items = [{"statistics": {"episodeFileCount": 10, "sizeOnDisk": 5 * 10 ** 9}}, {"statistics": None}, {},
+                 {"statistics": {"episodeFileCount": "x", "sizeOnDisk": True}}]
+        self.assertEqual(T.library_facts("sonarr", items), {"titles": 4, "files": 10, "size": 5 * 10 ** 9})
+
+    def test_nothing_at_all(self):
+        self.assertEqual(T.library_facts("radarr", None), {"titles": 0, "files": 0, "size": 0})
+
+    def test_the_words(self):
+        w = S.wiz_facts({"libraries": {
+            "radarr": {"app": "radarr", "facts": {"titles": 240, "files": 228, "size": 18 * 10 ** 11, "x265": 43}},
+            "sonarr": {"app": "sonarr", "facts": {"titles": 1, "files": 1, "size": 10 ** 9}},
+            "down": {"app": "radarr", "error": "timed out <b>"}, "old": {"app": "radarr", "error": None}}})
+        self.assertIn("240 movies · 228 files · 1.80\xa0TB · 43% x265", w["radarr"])
+        self.assertIn("1 show · 1 file · 1.0\xa0GB<", w["sonarr"])
+        self.assertIn("couldn't be read just now", w["down"])
+        self.assertNotIn("<b>", w["down"])
+        self.assertNotIn("old", w)
+        for junk in (None, {}, {"libraries": None}, {"libraries": {"a": None}}):
+            self.assertEqual(S.wiz_facts(junk), {})
+
+
+class FactsServed(Base):
+    def test_the_read_makes_no_request_of_its_own(self):
+        asked = []
+
+        class Cli:
+            def __init__(self, *a, **k):
+                pass
+
+            def get(self, path):
+                asked.append(path)
+                return [{"id": 1, "name": "HD"}] if path == "/qualityprofile" else [dict(movie(1), qualityProfileId=1)]
+        out = io.StringIO()
+        with mock.patch.object(T, "discover", return_value={"radarr": ("http://127.0.0.1:1", "k")}), \
+                mock.patch.object(T, "_status_v3_or_v1", return_value=("http://127.0.0.1:1", {"appName": "Radarr"})), \
+                mock.patch.object(T, "Client", Cli), contextlib.redirect_stdout(out):
+            T.cmd_profile_usage(SimpleNamespace(c={}, discover_only=None), SimpleNamespace(names="radarr"))
+        row = json.loads(out.getvalue().splitlines()[-1])["libraries"]["radarr"]
+        self.assertEqual((row["error"], asked), (None, ["/qualityprofile", "/movie"]))
+        self.assertEqual(row["facts"], {"titles": 1, "files": 1, "size": 2 * 10 ** 9, "x265": 100})
+
+    def test_step_3_shows_them(self):
+        self.go(answers={"radarr": None, "sonarr": None})
+        real = self.svc.explain_runner
+
+        def run(cmd):
+            r = real(cmd)
+            d = json.loads(r.stdout)
+            d["libraries"]["radarr"]["facts"] = {"titles": 240, "files": 228, "size": 18 * 10 ** 11, "x265": 43}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(d) + "\n", stderr="")
+        self.svc.explain_runner = run
+        self.assertIn("240 movies · 228 files · 1.80\xa0TB · 43% x265", self.page())
+
+    def test_without_them_step_3_still_shows_and_goes_on(self):
+        self.go(answers=None)
+        self.assertNotIn("wfacts", self.page("/wizard?step=3"))
+        c, _, h = self.post({"step": "3", "go": "next", "files": "small", "originals": "no",
+                             "preset": S.WIZ_PRESET_KEYS[0], "mode~radarr": "protect", "mode~sonarr": "protect"})
+        self.assertIn("step=", h["Location"])
+        self.assertNotIn("error=", h["Location"])
 
 
 for _n in [n for n in dir(W.Page) if n.startswith("test_")]:      # W.Page's own tests run in test_setup_wizard

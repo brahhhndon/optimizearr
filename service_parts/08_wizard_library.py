@@ -44,3 +44,20 @@ def wizard_opening(i, draft, ctx):
         out += (f"<p>{_e(plural(n, 'library', 'libraries'))} found, and {'it answers' if n == 1 else 'all of them answer'}. "
                 "Missing one? <a href='/wizard?step=2'>Add it on step 2</a></p>")
     return (wiz_staged_note(ctx.get("staged_n"), back=f"/wizard?step={i}") if ctx.get("staged") else "") + out
+
+
+def wiz_facts(usage):
+    """step 3's line under each library's name, as HTML: {library: "240 movies · 228 files · 1.8 TB · 43% x265"}, from
+    the last profiles read; a library that couldn't be read says so. {} before any read"""
+    libs = (usage or {}).get("libraries") if isinstance(usage, dict) else None
+    out = {}
+    for n, r in libs.items() if isinstance(libs, dict) else ():
+        r = r if isinstance(r, dict) else {}
+        f = r.get("facts") if isinstance(r.get("facts"), dict) else None
+        if r.get("error"):
+            out[n] = "<div class='mut wfacts'>couldn't be read just now</div>"
+        elif f:
+            bits = [plural(f.get("titles"), "movie" if r.get("app") == "radarr" else "show"), plural(f.get("files"), "file"),
+                    _gb2(_int(f.get("size")))] + ([f"{_int(f['x265'])}% x265"] if "x265" in f else [])
+            out[n] = f"<div class='mut wfacts'>{_e(' · '.join(bits))}</div>"
+    return out

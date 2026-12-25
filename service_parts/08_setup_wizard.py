@@ -1935,7 +1935,8 @@ def _wiz_taste(draft, ctx):
         cur = _wiz_cur(insts, n, here)
         if cfg.get("_seeded_by") and cur == "tiered":
             cur = "protect"          # a first-start config: every library starts Read only, whatever it was seeded as
-        name_cell = f"<td class=wlib><b>{_e(n)}</b><div class=mut>{_e(APP_NAMES.get(app, app))}</div></td>"
+        name_cell = f"<td class=wlib><b>{_e(n)}</b><div class=mut>{_e(APP_NAMES.get(app, app))}</div>" \
+                    f"{(ctx.get('facts') or {}).get(n) or ''}</td>"
         if cur not in WIZ_MODES:
             out.append(f"<tr>{name_cell}<td colspan=4 class=mut>{_e(inst_mode_words(insts.get(n)))} (set in "
                        "the config file)</td></tr>")

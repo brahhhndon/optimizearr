@@ -1197,6 +1197,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             step = wizard_open_step(svc, draft) if opening else \
                 int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state["step"]
             ctx = svc.wizard_context()
+            ctx["facts"] = wiz_facts(ctx.get("usage"))
             if opening:
                 ctx["opening"] = wizard_opening(step, draft, ctx)
             msg_ = svc.flash.get(q.get("msg", ""), "")
