@@ -150,7 +150,8 @@ def own_score_holds(ctx, it, f, under, m=None, now_ts=None):
             out.append(("once", "it isn't known where this file came from, and it was searched once already"))
     elif not _cf_int(fs) or own_score_known(ctx, it["id"], f)[1] > fs:
         p = own_score_known(ctx, it["id"], f)
-        today = ctx["parse"].score(p[4] if len(p) > 4 else None, it, app)
+        # the name it was grabbed by: the download client's can lack the group, and then says nothing of the release
+        today = ctx["parse"].score(p[6] if p[2] != "manual" else p[4], it, app)
         if today is None or not _cf_int(fs) or today > fs:
             out.append(("grabbed", f"its release scored {p[1]:,} when it was grabbed and the file scores "
                         + (f"{fs:,}" if _cf_int(fs) else "nothing readable") + " now: the same release would come in again"

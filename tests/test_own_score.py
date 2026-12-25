@@ -89,13 +89,13 @@ def mfile(i, score, at=NOW - 400 * DAY, **kw):
 
 
 def grab(i, score, at=NOW - 400 * DAY, source="Rss", item="movieId", fid=None, release=None, import_score=None):
-    """the history of one file: the grab's row and the import's"""
+    """the history of one file: the grab's row and the import's, whose name (the download client's) lacks the group"""
     dl, rel = f"DL{i}-{at}", release or f"Plain.Title.{i}-GRP"
     base = {item: i, "downloadId": dl, "sourceTitle": rel}
     n = int(at) % 10 ** 6 * 1000 + i * 2
     return [dict(base, id=n, eventType="grabbed", date=iso(at - 60),
                  data={"customFormatScore": str(score), "releaseSource": source}),
-            dict(base, id=n + 1, eventType="downloadFolderImported", date=iso(at),
+            dict(base, id=n + 1, eventType="downloadFolderImported", date=iso(at), sourceTitle=f"Plain.Title.{i}",
                  data={"customFormatScore": str(score if import_score is None else import_score),
                        "fileId": str(fid or 100 + i)})]
 
@@ -196,6 +196,26 @@ class Counts(OwnBase):
             arr.formats[0]["name"] = f"Changed {low}"         # the owner changed scores: asked again
             want = {"drift": 1} if high - low > 500 else {}   # today's own guard stays as it is
             self.assertEqual(self.one(arr, under)["why"], want, (low, high))
+
+    def test_the_grabbed_name_counts_not_the_download_clients(self):
+        """seen on a real Radarr: the client's name lacks the group, so it scores as low as the file"""
+        arr = OwnArr("radarr", [movie(1)], [mfile(1, 0)], history=grab(1, 20, import_score=0))
+        arr.parse = {"Plain.Title.1": {"movie": {"id": 1}, "customFormatScore": 0},
+                     "Plain.Title.1-GRP": {"movie": {"id": 1}, "customFormatScore": 20}}
+        self.assertEqual(self.one(arr)["why"], {"grabbed": 1})
+        # a history kept by an older version has no grabbed name: it is read again from the start
+        path = T.state_path(self.model, T.PROV_FILE)
+        with open(path) as fh:
+            old = json.load(fh)
+        for c in old["instances"].values():
+            c["read"], c["read_to"] = 2, iso(NOW)
+            c["imports"] = {k: v[:7] for k, v in c["imports"].items()}
+            c["grabs"] = {k: v[:3] for k, v in c["grabs"].items()}
+        T.write_json_atomic(path, old)
+        self.assertEqual(self.one(arr)["why"], {"grabbed": 1})
+        arr.parse["Plain.Title.1-GRP"]["customFormatScore"] = 0
+        arr.formats[0]["name"] = "Changed"
+        self.assertEqual(self.one(arr)["why"], {})
 
     def test_an_answer_that_says_nothing_holds(self):
         arr = OwnArr("radarr", [movie(1)], [mfile(1, 10)], history=grab(1, 20))

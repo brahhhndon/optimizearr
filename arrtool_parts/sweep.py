@@ -676,7 +676,8 @@ COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   #
 PROV_FILE = "sweep-provenance.json"
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
-PROV_READ = 2                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3)
+PROV_READ = 3                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3),
+                                 # 3 the name its release was grabbed by (1.2.0)
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
 # 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
@@ -715,10 +716,11 @@ def _hist_kind(r):
 
 def provenance_update(cache, recs, app, now_ts):
     """fold history records (grabbed, downloadFolderImported) into one library's provenance cache, in place.
-    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source, file
-    id, release, import score]} where score is the higher of the import's and its grab's customFormatScore, source is
+    grabs: {downloadId: [ts, score at grab, releaseSource, release]}; imports: {history id: [item id, ts, score, source,
+    file id, release, import score, grabbed release]} where score is the higher of the import's and its grab's customFormatScore, source is
     the grab's releaseSource, or "manual" for an import with no download id (a manual import), file id is the id the
-    arr gave the imported file (data.fileId) and import score the import's own; each None when the arr gave none"""
+    arr gave the imported file (data.fileId) and import score the import's own. release is what the download client called
+    it, which can lack the group the grabbed release's name has. Each None when the arr gave none"""
     grabs, imps = cache.setdefault("grabs", {}), cache.setdefault("imports", {})
     item_key = "movieId" if app == "radarr" else "seriesId"
     recs = sorted((r for r in recs if isinstance(r, dict)), key=lambda r: (_hist_kind(r) != "grab", r.get("date") or ""))
@@ -726,13 +728,15 @@ def provenance_update(cache, recs, app, now_ts):
         kind, d = _hist_kind(r), r.get("data") if isinstance(r.get("data"), dict) else {}
         ts, dl = _iso_ts(r.get("date")), str(r.get("downloadId") or "").strip().lower()
         if kind == "grab" and dl and ts:
-            grabs[dl] = [ts, _hist_int(d.get("customFormatScore")), str(d.get("releaseSource") or "")[:40] or None]
+            grabs[dl] = [ts, _hist_int(d.get("customFormatScore")), str(d.get("releaseSource") or "")[:40] or None,
+                         str(r.get("sourceTitle") or "")[:300] or None]
         elif kind == "import" and ts and _plain_int(r.get(item_key)) and r.get("id") is not None:
             g = grabs.get(dl) if dl else None
             sc = [x for x in (_hist_int(d.get("customFormatScore")), g[1] if g else None) if x is not None]
             src = (g[2] if g else None) if dl else "manual"
             imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src, _hist_int(d.get("fileId")) or None,
-                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore"))]
+                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore")),
+                                  g[3] if g and len(g) > 3 else None]
     cut = now_ts - PROV_GRAB_KEEP_DAYS * 86400
     for k in [k for k, v in grabs.items() if not isinstance(v, list) or (v[0] or 0) < cut]:
         del grabs[k]
@@ -740,12 +744,12 @@ def provenance_update(cache, recs, app, now_ts):
 
 
 def provenance_index(cache):
-    """{item id (text): [[ts, score, source, file id, release, import score], ...]} from one library's cache (the last
-    three None in a cache from before 1.1.3)"""
+    """{item id (text): [[ts, score, source, file id, release, import score, grabbed release], ...]} from one library's
+    cache (None for what an older one doesn't hold)"""
     out = collections.defaultdict(list)
     for v in ((cache or {}).get("imports") or {}).values():
-        if isinstance(v, list) and len(v) in (4, 7):
-            out[str(v[0])].append((v + [None] * 3)[1:7])
+        if isinstance(v, list) and len(v) in (4, 7, 8):
+            out[str(v[0])].append((v + [None] * 4)[1:8])
     return dict(out)
 
 
