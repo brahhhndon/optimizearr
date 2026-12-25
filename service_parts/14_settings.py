@@ -256,9 +256,9 @@ for _k in arrtool.KEEP_FIXED_SWITCHES:
 RULE_SWITCH_WORDS = {
     "queue_clean.slow_blocklist": (
         "on (the default): when queue cleaning removes a slow torrent, Radarr or Sonarr blocklists that release and "
-        "searches for another at once. It matters only while Remove: slow and queue cleaning's removals are on. After as "
-        f"many as Grabs without an import says, within {arrtool.SLOW_LOOP_DAYS} days or more, a title isn't searched again. A "
-        "Usenet download is never blocklisted.",
+        "searches for another at once. It matters only while Remove: slow and queue cleaning's removals are on. A title "
+        "whose slow downloads never import isn't searched again after a few (the number under Grabs without an import, "
+        f"counted over {arrtool.SLOW_LOOP_DAYS} days or more). A Usenet download is never blocklisted.",
         "off: a slow torrent only leaves the queue. Nothing is blocklisted and no new search starts, so the same release "
         "may come back."),
     "leaving_soon.enabled": (

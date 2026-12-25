@@ -177,7 +177,6 @@ def _forecast_ok(pts):
 DISK_SOON = 14                      # notify.disk_days' own default: the alert's days
 DISK_LOW_BYTES = 50 * 10 ** 9       # under this much free (and DISK_LOW_SHARE of a known total) a disk is nearly full
 DISK_LOW_SHARE = 0.05
-DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_LOW_NO_TOTAL = 10 * 10 ** 9    # the line when the total isn't known (the Apps check's own margin)
 
 
@@ -562,13 +561,6 @@ def _weekly_count_delta(a, b):
     n = int(round(a - b))
     # I22: a true minus sign (U+2212), not a hyphen that reads as a spaced dash
     return f"{n:+,d}".replace("-", "\u2212") if n else "0"
-
-
-def disk_low_shown(v):
-    """1.1.9 (RCC-4): does a page say "nearly full" for this row (a trends() or weekly_numbers() one, or disk_left's)? As
-    the alert does: on its own, and before a forecast of two weeks or more. Under two weeks the days are the news"""
-    d = v.get("days_left") if "days_left" in v else v.get("days")
-    return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
 def _weekly_disk(v):
