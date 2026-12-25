@@ -221,6 +221,10 @@ class RealCounts(AC.Base):
         w = dict(v, files=dict(v["files"], by=by, change=None), shifts={("qxr", False): {"qxr": (3750, 3700)}})
         fold = read(S._ladder_cross_html(dict(row), w)).text
         self.assertIn("Down one puts 3 files of this rank under the line", fold)
+        # and a previewed move says the same
+        pv = {"order": [("qxr", "x265 QxR", 3750, 3700, True)], "drops": []}
+        self.assertIn("Careful: 3 files fall under the line", read(S._ladder_preview_rest(pv, w)).text)
+        self.assertEqual(S._ladder_preview_rest(dict(pv, drops=[x]), w), "")
 
     def test_careful_names_and_counts_a_lossless_copy_that_keeps_the_rank_score(self):
         """1.1.8: a copy's own scores hold only what it changes, so a rank it scores as the library does was left out"""

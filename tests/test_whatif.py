@@ -94,6 +94,14 @@ class WhatIf(RV.Base):
         prof = [snap_file("Film C", "Film.C.2020.1080p.BluRay.x265-ZZNEW", "ZZNEW")]
         self.assertEqual(self.line_counts([("ZZNEW", "qxr")], prof)["files_stop"], 1)
 
+    def test_the_verdict_promises_no_replacement_that_cannot_come(self):
+        """1.1.9: files that score lower and are still over their line are never replaced"""
+        c = {"files_down": 3, "files_down_kept": 3, "files_start": 0}
+        r = {"files_at": "x", "instances": {"radarr": {"counts": c}}}
+        self.assertIn("No better score replaces them", S.whatif_lead(r, "GRP", "t3"))
+        c.update(files_down_kept=1, files_start=2)
+        self.assertIn("may replace 2 of them", S.whatif_lead(r, "GRP", "t3"))
+
     def test_the_owners_own_format_counts_in_the_whole_score(self):
         """1.1.9 (P3-6): points of a format only the arr has can keep a file over its line"""
         f = [snap_file("Film A", "Film.A.2020.1080p.BluRay.x265-Ghost", "Ghost")]
