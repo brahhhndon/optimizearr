@@ -471,7 +471,7 @@ class Search(OwnBase):
             """a plan with rows for a library that lost its number since"""
             out = real(*args, **kw)
             keep["rows"] = [r for r in out["own_score"] if not r["skip"]]
-            self.model.c["sweep"]["own_score_under"] = {}
+            args[2]["own_score_under"] = {}
             return out
         with mock.patch("arrtool.sweep_plan", plan):
             arr, _out = self.run_sweep([40])
