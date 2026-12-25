@@ -876,6 +876,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
+    out.append(change_effect_html(pd))
     if plan_demotions(pd):
         out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
@@ -2779,6 +2780,11 @@ def plan_demotions_of(plan):
                 by = {str(p): _int(k) for p, k in r[key].items() if _int(k) > 0}
                 if by:
                     out.setdefault(key, {})[str(n)] = by
+        if isinstance(r, dict) and isinstance(r.get("effect"), dict):         # 1.1.9: what the plan does to every file
+            e = r["effect"]
+            out.setdefault("effect", {})[str(n)] = dict(
+                {k: _int(e.get(k)) for k in arrtool.CHANGE_ROWS + ("again",)},
+                left=_int(r.get("not_scored")), unread=_strs(e.get("unread")))
         if not isinstance(r, dict) or not _int(r.get("demoted")):
             continue
         causes = {}
@@ -2821,6 +2827,37 @@ def first_line_html(pd):
         f"{'scores' if sum(by.values()) == 1 else 'score'} under the line where upgrades stop, so better releases can "
         f"replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
         for n, by in ((dm or {}).get("opened_moved") or {}).items())
+
+
+def change_effect_html(pd):
+    """1.1.9: what Apply does to the files on disk, one line a library, from the plan's own count (arrtool.change_effect):
+    how many better releases can replace from then on, how many no longer, and the rest that score higher or lower. ""
+    for a plan without the count (an older one, or nothing that scores a file changes)"""
+    dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
+    eff = (dm or {}).get("effect") or {}
+    lines = []
+    for n, e in eff.items():
+        said = []
+        if e["start"]:
+            said.append(f"better releases can replace {plural(e['start'], 'file')} they can't replace today")
+        if e["stop"]:
+            said.append(f"{plural(e['stop'], 'file')} can no longer be replaced by a better score")
+        turn = [f"{fmt_n(e[k])} {'score' if e[k] != 1 else 'scores'} {k}" for k in ("higher", "lower") if e[k]]
+        if turn:
+            said.append(("of the others, " if said else "") + " and ".join(turn))
+        more = e["again"]
+        w = "; ".join(said) + "." if said else "no file's score changes."
+        if more > 0:
+            w += (f" FILES DEMOTED also lists {plural(more, 'file')} not counted here: "
+                  f"{'it' if more == 1 else 'they'} can be replaced today too, after Apply by more releases.")
+        if e["unread"]:
+            w += f" Not counted: the points of {names_words(e['unread'][:3])}" + (
+                f" and {len(e['unread']) - 3} more" if len(e["unread"]) > 3 else "") + ", which the file list can't tell."
+        if e["left"]:
+            w += f" {plural(e['left'], 'file')} not counted: the profile isn't known."
+        lines.append(f"<li{data_counts(**{k: e[k] for k in arrtool.CHANGE_ROWS if k != 'same'})}><b>{_e(n)}</b>: {_e(w)}</li>")
+    return ("<p>After Apply, by each file's own profile and whole score, as the last audit saw the files:</p>"
+            f"<ul class=alist data-effect>{''.join(lines)}</ul>") if lines else ""
 
 
 def demotion_rank_words(name):
@@ -3493,7 +3530,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        "library's changes and what it printed</summary>")
         if pd.get("error"):
             out.append(f"<p class=bad>{_e(pd['error'])}</p>")
-        out.append("" if ref_fold else first_line_html(pd))
+        out.append("" if ref_fold else change_effect_html(pd) + first_line_html(pd))
         # the formats this tool didn't build are chosen at the top: here one line while some are undecided
         # the formats of yours are one line in the summary and a fold after step 3: no second pointer here (S06-03)
         out.append("" if show_sum or fold_fmt else render_plan_summary(pd))
