@@ -33,8 +33,9 @@ class Css(unittest.TestCase):
         self.assertIn("--onfill:#04130b", BASE)
 
     def test_field_and_button_outlines_3_to_1(self):
-        self.assertIn("--inb:#5b6b7c", BASE)
+        self.assertIn("--inb:#66778a", BASE)                  # 1.1.10: lighter, 3 to 1 in an open Ladder row too
         self.assertIn("--btnb:#5b6b7c", BASE)
+        self.assertGreaterEqual(contrast("#66778a", "#151c24"), 3)
         self.assertGreaterEqual(contrast("#5b6b7c", "#151c24"), 3)
         self.assertGreaterEqual(contrast("#7b8794", "#ffffff"), 3)
 

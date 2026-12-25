@@ -8,7 +8,7 @@
 --line:#253040;--line2:#33414f;--text:#c5d0db;--hi:#eef3f8;--mut:#8d9bab;--link:#93b4ff;--focus:#93b4ff;
 --accent:#2ec478;--sky:#38bdf8;--info:var(--sky);--amber:#f59e0b;--x264:#a9b4c3;--violet:#a78bfa;
 --ok:#34d399;--warn:#fbbf24;--bad:#f87171;--other:#64748b;--ink:#04130b;--onfill:#04130b;
---btn:#1c2530;--btnb:#5b6b7c;--btnh:#243041;--btnhb:#7d8d9e;--input:#111820;--inb:#5b6b7c;--pri:var(--accent);
+--btn:#1c2530;--btnb:#5b6b7c;--btnh:#243041;--btnhb:#7d8d9e;--input:#111820;--inb:#66778a;--pri:var(--accent);
 --prih:#45d08a;--code:#0b1016;--wash:rgba(255,255,255,.04);--rowh:rgba(255,255,255,.025);
 --sh1:rgba(0,0,0,.18);--sh2:rgba(0,0,0,.35);--sh3:rgba(0,0,0,.55);
 /* the ink band (sidebar and header) is the same in both themes, so its colors are its own */
