@@ -33,7 +33,7 @@ def searched_titles(clients, keys):
 
 
 def streaks_under_profile(meta, titles, last):
-    """each searched title's empty searches in a row under the profile it has now: a title that changed profile since the
+    """each searched title's empty searches under the profile it has now: a title that changed profile since the
     last report counts from there. last: that report's "profiles", {key: {"id", "from": the count at the change}}.
     -> ({key: count}, the "profiles" for this report). A title that can't be read keeps what was known"""
     out, profs = {}, {}
@@ -128,7 +128,7 @@ def cmd_search_report(model, args):
     write_json_atomic(state_path(model, "search-report.json"), out)
     print("lanes today: " + ", ".join(f"{L} {v['today']}/{'-' if v['per_day'] is None else v['per_day']}"
                                      for L, v in out["lanes"].items()))
-    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times in a row, nothing brought in)")
+    print(f"snoozed: {len(snoozed)}; give-up list: {len(give)} (searched {give_after}+ times, nothing better came in)")
     for r in out["give_up"][:20]:
         print(f"  GIVE UP? {r['key']} [{r['lane']}] {r['streak']} empty searches"
               + (f"; rejected for: {r['near'][0][0][:70]}" if r["near"] else ""))
@@ -588,7 +588,7 @@ def cmd_why_not(model, args):
                 print(f"            skipped now: {x['skip']}")
             if x.get("last_search"):
                 print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
-                      + (f"; {x['streak']} empty search(es) in a row" if x["streak"] else ""))
+                      + (f"; {x['streak']} empty search(es)" if x["streak"] else ""))
             for h in x["history"]:
                 print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
             nm = x.get("near_miss")

@@ -368,6 +368,9 @@ class Reports(RV.Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("GIVE UP? radarr:1: [x264] 6 empty searches; rejected for: Not an upgrade", out)
         self.assertIn("SEARCH REPORT: 1 snoozed, 1 to give up on", out)
+        # a copy that was no better may have come in between: never "in a row", never "brought nothing in"
+        self.assertIn("(searched 5+ times, nothing better came in)", out)
+        self.assertNotIn("in a row", out)
         rep = T.load_json(T.state_path(self.model, "search-report.json"), "x")
         self.assertEqual(rep["lanes"]["x264"]["today"], 1)
         self.assertEqual(rep["lanes"]["cf_score"]["today"], 0)

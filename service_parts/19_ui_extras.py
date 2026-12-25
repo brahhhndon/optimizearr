@@ -221,7 +221,7 @@ JOB_WORDS = {
                   "rank, groups you call low quality that it ranks, and changes to its lists. Nothing changes unless "
                   "you stage a fix from its page.",
     "search-report": "Only reads. Sums up what the upgrade search has been looking at: how big each list is, titles it "
-                     "skipped, and titles it searched again and again without finding a better copy. It asks no "
+                     "skipped, and titles it searched again and again while nothing better came in. It asks no "
                      "indexer anything. Shown under [[fix:search|To fix → Searched again and again]].",
     "hdr-audit": "Only reads. Looks at your 4K files for HDR trouble: a file with no HDR "
                  "(a note: it can't tell whether an HDR release exists), an HDR format many players handle badly, or a file labeled 4K that isn't. Listed "

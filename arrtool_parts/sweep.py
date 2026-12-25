@@ -2312,17 +2312,19 @@ def recent_grabs(clients, days, failed=None):
 
 def settle_snoozes(model, meta, sw, now_ts=None):
     """the rest counter ("streak") follows the result row of each target's newest search (settle_results), never a guess
-    of its own: "nothing" and "lost" add one, once a search, and after `snooze_after` of them in a row the title sleeps
+    of its own: "nothing" and "lost" add one, once a search, and after `snooze_after` of them the title sleeps
     snooze_days, doubling, up to snooze_max_days; "better" clears it and wakes the title, also when it comes after a
     "nothing" or a "lost"; "coming" is waited for; "other" and "unknown" change nothing. A search stays "pending" while
-    its row can still change (SETTLE_DAYS); "counted": the pending search already added one. Reads no app.
+    its row can still change (SETTLE_DAYS), and after a longer pause until its row was read once, however old; with no
+    known result by then it is dropped. "counted": the pending search already added one. Reads no app.
     -> how many entries changed"""
     now_ts = now_ts or time.time()
     pend = {k: v for k, v in meta.items() if isinstance(v, dict) and v.get("pending")}
     if not pend:
         return 0
     rows, n = collections.defaultdict(list), 0
-    for (inst, i, s, at), r in load_results(model, SETTLE_DAYS + 1, utc_from_ts(now_ts))[0].items():
+    back = max(SETTLE_DAYS, (now_ts - min(v["pending"] for v in pend.values())) / 86400) + 1      # the search may have paused
+    for (inst, i, s, at), r in load_results(model, min(back, RESULTS_KEEP_DAYS), utc_from_ts(now_ts))[0].items():
         rows[inst, str(i), str(s)].append((_iso_ts(at), r))
     for k, v in pend.items():
         t = v["pending"]
@@ -2345,7 +2347,8 @@ def settle_snoozes(model, meta, sw, now_ts=None):
             # searched just after its release (not on the indexers yet), or a held season's missing episodes, each
             # searched once so far (note_episodes): no reason to rest it
             if not (v.get("hot_until") or 0) > t and not v.get("first"):
-                bump_streak(v, sw, now_ts)
+                # an old result (the search was off): its rest began back then, not now
+                bump_streak(v, sw, now_ts if now_ts - t <= SETTLE_DAYS * 86400 else t)
         if v["pending"] and now_ts - t > SETTLE_DAYS * 86400:
             v["pending"] = None
         if not v["pending"]:
@@ -2355,7 +2358,7 @@ def settle_snoozes(model, meta, sw, now_ts=None):
 
 
 def bump_streak(m, sw, t):
-    """one more search that brought nothing in for a target: after snooze_after of them it sleeps snooze_days, doubling, up to
+    """one more empty search of a target (nothing better came in between: "better" clears it): after snooze_after of them it sleeps snooze_days, doubling, up to
     snooze_max_days. The bad-file lane is stricter: after BADFILE_EMPTY_MAX it rests FIX_REST_DAYS and the search
     report lists it for Replace file… (fix_rest)"""
     m["streak"] = (m.get("streak") or 0) + 1
@@ -3750,7 +3753,7 @@ def search_result(model, h, win, recs, now_ts, taken, until):
 
 def result_open(p, age, daily):
     """whether a search `age` seconds old is looked at (again), its newest row p. The running search takes only those
-    with no answer yet; the daily report also those that can still change, and the newest: by its next look the arr has
+    with no answer yet; the daily look also those that can still change, and the newest: by its next look the arr has
     forgotten their commands"""
     if age < RESULT_MIN_AGE and not daily:
         return False
@@ -3816,7 +3819,7 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
 
 def settle_results(model, clients, daily=False, absent=False, now_ts=None):
     """writes one row to search-results.jsonl for each search whose result is new or changed -> how many. Called by the
-    running search (also while it waits) and by the daily upgrade report (daily: the search may be off). absent: a search
+    running search (also while it waits; daily: once a day) and by the daily upgrade report (the search may be off). absent: a search
     of a library not in clients is "unknown" too. Only searches from 1.1.8 on: an older row has no command's number"""
     now_ts = now_ts or time.time()
     at = utc_from_ts(now_ts)
@@ -3955,18 +3958,31 @@ def _cmd_sweep(model, args):
     meta = load_meta(model)
     if args.apply or getattr(args, "probe", None):          # the lock is held: what was pressed since the last run
         take_sweep_inbox(model, meta)
-    if settle_snoozes(model, meta, sw) and args.apply:      # before the list is made: it goes by who rests
-        save_meta(model, meta)
-    rested = rest_looping(model, meta, time.time())
-    if rested:
-        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
-              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
     if args.apply and not getattr(args, "probe", None) and not prot_sweep:
         # no library is searched as a protected one, so every target needs the passing check: refuse before the
         # target list is built (minutes of reads for nothing). The same comparison runs again below, unchanged
         ver0 = load_json(state_path(model, "verified.json"), "verified state (run verify after the last apply)")
         if ver0.get("desired_hash") != desired_hash(model):
             die("verify passed for a different tool/data/config. Run plan/apply/verify first.")
+
+    def settle():
+        """what the searches ended with, now and then, also while the search waits (settle_results). Once a day also
+        those that can still change (a download on its way or lost), as the upgrade report does: that job may be off"""
+        t = time.time()
+        daily = t - (state.get("_results_day") or 0) >= 86400
+        if daily or t - (state.get("_results_at") or 0) >= RESULTS_EVERY:
+            state["_results_at"] = t                    # saved with the rest: a kill only looks again sooner
+            if daily:
+                state["_results_day"] = t
+            settle_results_quietly(model, clients, daily=daily)
+    if args.apply and not getattr(args, "probe", None):
+        settle()                                        # also when nothing is left to search, or every lane is spent
+    if settle_snoozes(model, meta, sw) and args.apply:      # before the list is made: it goes by who rests
+        save_meta(model, meta)
+    rested = rest_looping(model, meta, time.time())
+    if rested:
+        print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
+              + ", ".join(rested[:10]) + (" …" if len(rested) > 10 else ""))
     lanes = sweep_lanes(sw)
     hist_failed = set()
     recent = recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)
@@ -4031,7 +4047,7 @@ def _cmd_sweep(model, args):
                 note_episodes(m, r, t)
             if res["beats"] and res["approved"]:
                 m.update(streak=0, next=0)
-            elif not (r.get("by_episode") and m["first"]):       # as settle_snoozes: a first empty look is no reason
+            elif r.get("answered") is not False and not (r.get("by_episode") and m["first"]):       # as settle_snoozes: a first empty look is no reason
                 bump_streak(m, sw, time.time())
             print(f"  PROBE [{r['lane']}] {r['instance']} {r['title']} {r['season']}: {res['found']} found, "
                   f"{res['approved']} approved; best {res.get('score')} {res.get('tier') or ''} "
@@ -4093,12 +4109,6 @@ def _cmd_sweep(model, args):
             note_episodes(meta[key], r, t)
         return t
 
-    def settle():
-        """what the searches ended with, now and then, also while the search waits (settle_results)"""
-        if time.time() - (state.get("_results_at") or 0) >= RESULTS_EVERY:
-            state["_results_at"] = time.time()          # saved with the rest: a kill only looks again sooner
-            settle_results_quietly(model, clients)
-
     def rest(seconds):
         """nap, taking in what the owner pressed meanwhile (the page shows it once it is in sweep-meta.json)"""
         while seconds > 0 and not os.path.exists(stop):
@@ -4106,7 +4116,6 @@ def _cmd_sweep(model, args):
             seconds -= 30
             take_sweep_inbox(model, meta)
     try:
-        settle()                                        # also when nothing is left to search, or every lane is spent
         while todo and (not args.max_batches or batches < args.max_batches):
             if os.path.exists(stop):
                 print("  stop file found; ending cleanly")
@@ -4295,7 +4304,8 @@ def _cmd_sweep(model, args):
                 else:
                     m.pop("bad", None)
                 m.pop("fix_rest", None)
-                if not (pending or grabbed):            # a min-tier search that found nothing knows it right away
+                # a min-tier search that found nothing knows it right away; an answer that made no sense is no "nothing"
+                if not (pending or grabbed) and r.get("answered") is not False:
                     bump_streak(m, sw, t)
                 print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)

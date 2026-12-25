@@ -2205,7 +2205,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
             hist = [h for h in x.get("history") or [] if isinstance(h, dict)] \
                 if isinstance(x.get("history"), list) else []
             srch = (f"last {_when(x.get('last_search'))}" if x.get("last_search") else "<span class=mut>never by "
-                    "the upgrade search</span>") + (f"<div class=mut>{_e(x.get('streak'))} empty in a row</div>"
+                    "the upgrade search</span>") + (f"<div class=mut>{_e(plural(_int(x.get('streak')), 'empty search', 'empty searches'))}</div>"
                                            if x.get("streak") else "")
             if hist:
                 srch += "<details><summary>history</summary><ul>" + "".join(

@@ -189,7 +189,7 @@
   "snooze_after": 3,
   "snooze_days": 7,
   "snooze_max_days": 90,
-  "_snooze_why": "After snooze_after searches in a row that brought nothing in (nothing grabbed, or the download failed or never came), a title rests snooze_days, doubling each time up to snooze_max_days. A better copy that comes in, or a change to the tier data, wakes it. search-report lists titles searched snooze_after+2 times with nothing found.",
+  "_snooze_why": "After snooze_after empty searches (nothing grabbed, or the download failed or never came) with no better copy in between, a title rests snooze_days, doubling each time up to snooze_max_days. A better copy that comes in, or a change to the tier data, wakes it. search-report lists titles with snooze_after+2 such searches.",
   "prowlarr_budget": true,
   "budget_stop_share": 0.8,
   "_prowlarr_budget_why": "The upgrade search waits while any Prowlarr indexer with a query limit has used budget_stop_share of it (per day or per hour, as set in Prowlarr). It fails closed: Prowlarr unreadable means wait. false turns it off.",
