@@ -699,7 +699,7 @@ class SearchResults(RV.Base):
             for f in os.listdir(os.path.join(root, d)):
                 if f.endswith(".py") and (d != "." or f in ("service.py", "statedb.py")):
                     with open(os.path.join(root, d, f), encoding="utf-8") as fh:
-                        self.assertNotIn("search-results", fh.read(), f)      # no page shows it yet
+                        self.assertNotIn("search-results", fh.read(), f)      # pages show the report's counts
 
     def test_what_it_reads(self):
         """one read a search, once, and three a library each time (four once a file came); no write, no indexer"""
@@ -721,7 +721,107 @@ class SearchResults(RV.Base):
             T.settle_results_quietly(self.model, {})
 
 
+    # ---- 1.1.9: the rest counter follows the row (settle_snoozes), and the counts the pages show
+    def counted(self, dt, m=None, streak=2, **sw):
+        """radarr:1's sweep-meta.json entry once the search at t0 is `dt` seconds old"""
+        m = m if m is not None else {"lane": "x264", "pending": self.t0, "streak": streak}
+        self.settle(dt)
+        T.settle_snoozes(self.model, {"radarr:1:": m}, dict({"snooze_after": 9}, **sw), now_ts=self.t0 + dt)
+        return m
+
+    def test_a_download_that_fails_later_is_no_find(self):
+        t = self.search("radarr", 1)
+        self.ra.ev("grabbed", t, 1, "a1", "Example.1080p.x265-Prof", 4700, 5)
+        m = self.counted(2 * H)
+        self.assertEqual((m["streak"], m["pending"]), (2, self.t0))           # downloading: neither yet
+        self.ra.ev("downloadFailed", t + 5 * H, 1, "a1", "Example.1080p.x265-Prof")
+        self.assertEqual(self.counted(86400, m)["streak"], 3)                 # lost: one more
+        self.assertEqual(self.counted(2 * 86400, m)["streak"], 3)             # once a search
+        self.ra.ev("grabbed", t + 9, 1, "a2", "Example.1080p.x265-Prof", 4700, 5)
+        self.ra.ev("downloadFolderImported", t + 3 * 86400, 1, "a2", "Example.1080p.x265-Prof", 4700, 5, importedPath="/m")
+        m["next"] = self.t0 + 60 * 86400
+        self.counted(4 * 86400, m)
+        self.assertEqual((m["streak"], m["next"], m["pending"]), (0, 0, None))    # it came in after all
+
+    def test_what_each_result_does_to_the_counter(self):
+        for i, (result, want, waits) in enumerate((("nothing", 3, True), ("lost", 3, True), ("better", 0, False),
+                                                   ("other", 2, False), ("coming", 2, True), ("unknown", 2, True))):
+            key, t = f"radarr:{50 + i}:", self.t0
+            _testenv.result_row(self.model, key, t, result, lane="x264")
+            meta = {key: {"lane": "x264", "pending": t, "streak": 2}}
+            T.settle_snoozes(self.model, meta, {"snooze_after": 9}, now_ts=t + 2 * H)
+            self.assertEqual((meta[key]["streak"], bool(meta[key]["pending"])), (want, waits), result)
+            T.settle_snoozes(self.model, meta, {"snooze_after": 9}, now_ts=t + 16 * 86400)
+            self.assertEqual((meta[key]["streak"], meta[key]["pending"], "counted" in meta[key]), (want, None, False), result)
+
+    def test_only_its_own_searchs_row_counts(self):
+        t = self.t0
+        _testenv.result_row(self.model, "radarr:1:", t - 5 * H, "nothing", lane="x264")       # the search before
+        _testenv.result_row(self.model, "radarr:1:", t, "nothing", lane="missing")            # another kind's
+        _testenv.result_row(self.model, "radarr:2:", t, "nothing", lane="x264")               # another title's
+        self.assertEqual(self.counted(2 * H)["streak"], 2)
+
+    def test_a_looping_titles_rest_stands_when_its_copy_came_in(self):
+        _testenv.result_row(self.model, "radarr:1:", self.t0, "better", lane="x264")
+        nxt = self.t0 + 60 * 86400
+        m = self.counted(2 * H, {"lane": "x264", "pending": self.t0, "streak": 2, "next": nxt, "loop_rest": "2 swaps"})
+        self.assertEqual((m["streak"], m["next"]), (0, nxt))
+
+    def test_the_counts_the_pages_show(self):
+        ts = self.t0
+        for i, (r, more) in enumerate([("better", {"x265": 1, "files": 1}), ("better", {"x265": 0}), ("other", {}),
+                                       ("lost", {}), ("nothing", {}), ("nothing", {}), ("coming", {}), ("unknown", {})]):
+            _testenv.result_row(self.model, f"radarr:{i}:", ts + i, r, lane="x264" if i else "missing", **more)
+        _testenv.result_row(self.model, "radarr:4:", ts + 4, "better", lane="x264", x265=2)     # its newer row counts
+        _testenv.result_row(self.model, "sonarr:4:1", ts, "nothing", lane="x264")
+        _testenv.result_row(self.model, "radarr:99:", ts - 200 * 86400, "nothing", lane="x264")   # too long ago
+        got = T.search_results_by_library(self.model)
+        self.assertEqual(sorted(got), ["radarr", "sonarr"])
+        self.assertEqual(got["radarr"]["since"], T.utc_from_ts(ts).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.assertEqual(T.found_counts(got["radarr"]), {"nothing": 1, "coming": 1, "better": 3, "other": 1, "lost": 1,
+                                                        "unknown": 1, "x265": 2, "judged": 6})
+        self.assertEqual(T.found_counts(got["radarr"], ("x264",))["judged"], 5)
+        self.assertIsNone(T.found_counts(None))
+
+
 class ResultsOfARun(_Sweep):
+    def test_a_grab_by_the_search_itself_waits_for_its_download(self):
+        """a minimum-rank search's grab: no find until the file is in"""
+        key = "radarr:3:"
+        T.save_meta(self.model, {"_data_sha": self.model.tool_info().get("data_sha"), key: {"streak": 1}})
+        self.sweep(search=lambda *a: ("grabbed x", "Barbershop.x265-GRP", False))
+        m = T.load_meta(self.model)[key]
+        self.assertEqual(m["streak"], 1)
+        self.assertTrue(m["pending"])
+
+    def test_the_counter_is_settled_while_the_search_waits(self):
+        t, key = time.time() - 2 * H, "radarr:3:"
+        T.save_meta(self.model, {"_data_sha": self.model.tool_info().get("data_sha"),
+                                 key: {"lane": "x264", "pending": t, "streak": 1}})
+
+        def stop(*_a, **_k):
+            open(os.path.join(self.model.state_dir, "sweep.stop"), "w").close()
+
+        def rows(*_a, **_k):                            # the results come during the run
+            _testenv.result_row(self.model, key, t, "nothing", lane="x264")
+        with mock.patch.object(T, "sweep_guards", lambda *a: "queue: 99 downloads"), mock.patch.object(T, "nap", stop), \
+                mock.patch.object(T, "settle_results_quietly", rows):
+            self.sweep()
+        self.assertEqual((self.calls, T.load_meta(self.model)[key]["streak"]), ([], 2))
+
+    def test_the_upgrade_report_stores_the_counts_and_reads_the_rows_once(self):
+        _testenv.result_row(self.model, "radarr:3:", time.time() - 9 * 86400, "nothing", lane="x264")
+        with mock.patch.object(T, "load_results", side_effect=T.load_results) as lr:
+            rc, out = self.run_cmd(T.cmd_upgrade_report, days=30, loop_min=2, json=False, only=None)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sum(c.args[1:2] == (T.RESULTS_SHOW_DAYS,) for c in lr.call_args_list), 1)
+        insts = T.load_json(T.state_path(self.model, "upgrades.json"), "x")["instances"]
+        self.assertEqual(T.found_counts(insts["radarr"]["results"])["nothing"], 1)
+        self.assertEqual(T.found_counts(insts["sonarr"]["results"])["judged"], 0)
+        self.assertEqual(insts["radarr"]["x265_swaps"], {"days": 30, "files": 0, "old_bytes": 0, "new_bytes": 0})
+        self.assertIn("1 nothing grabbed", out)
+        self.assertIn("no rate under 50 known results", out)
+
     def history(self):
         with open(os.path.join(self.model.state_dir, "sweep-history.jsonl")) as fh:
             return [json.loads(x) for x in fh]

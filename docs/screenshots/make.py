@@ -742,6 +742,13 @@ def old_release(rel, old_tier):
     return f"{m.group(1) if m else rel.rsplit('.', 1)[0]}.{src}.{codec}-{g}"
 
 
+def found_demo(**kinds):
+    """an upgrade report's stored counts of what the searches brought: {kind: (better, other, lost, nothing, coming, unknown)}"""
+    return {"days": 90, "since": utc(12), "kinds": {
+        k: dict(zip(("better", "other", "lost", "nothing", "coming", "unknown"), v), x265=v[0] if k == "x264" else 0)
+        for k, v in kinds.items()}}
+
+
 def write_upgrades(sd):
     def up(title, rel, days, tier, old_tier, score, old_score, size, old_size, codec="x265", old_codec="x264",
            change="up", lib="radarr"):
@@ -827,13 +834,17 @@ def write_upgrades(sd):
                        "old": "Edge.of.Tomorrow.2014.Live.Die.Repeat.1080p.BluRay.x264-CtrlHD",
                        "release": "Edge.of.Tomorrow.2014.1080p.BluRay.x264-CtrlHD"}]}
     wj(os.path.join(sd, "upgrades.json"), {"at": at(0, 2), "days": 30, "instances": {
-        "radarr": {"app": "radarr", "imports": 41, "counts": {"up": 29, "down": 1, "same": 3, "new": 8},
+        # what the searches brought: radarr's few known results are too early for a rate, sonarr has one
+        "radarr": {"app": "radarr", "results": found_demo(x264=(1, 0, 0, 3, 1, 0), missing=(0, 0, 0, 1, 0, 0)),
+                   "x265_swaps": {"days": 30, "files": 7, "old_bytes": 84 * GB, "new_bytes": 52 * GB}, "imports": 41, "counts": {"up": 29, "down": 1, "same": 3, "new": 8},
                    "score_gain": 61850, "space": space(27.4, 118.6, 6, 29, grew=1),
                    "sweep": {"searches": 412, "upgrades": 22, "new": 3, "saved": int(96.2 * GB)},
                    "moves": [["x264 Tier 1 → x265 Prof", 9], ["x264 Tier 1 → x265 SEV", 7],
                              ["x264 Tier 2 → x265 Prof", 5], ["x265 QxR → x265 SEV", 4], ["x265 QxR → x264 Tier 1", 1]],
                    "recent": radarr_recent, "flagged": [loop], "rows": []},
-        "sonarr": {"app": "sonarr", "imports": 188, "counts": {"up": 131, "down": 0, "same": 12, "new": 45},
+        "sonarr": {"app": "sonarr", "results": found_demo(x264=(14, 3, 5, 181, 2, 4), cf_score=(2, 1, 0, 26, 0, 1)),
+                   "x265_swaps": {"days": 30, "files": 96, "old_bytes": 214 * GB, "new_bytes": 131 * GB},
+                   "imports": 188, "counts": {"up": 131, "down": 0, "same": 12, "new": 45},
                    "score_gain": 402300, "space": space(51.9, 214.3, 31, 131),
                    "sweep": {"searches": 356, "upgrades": 97, "new": 0, "saved": int(171.5 * GB)},
                    "moves": [["x264 Tier 1 → x265 Prof", 58], ["x264 Tier 2 → x265 SEV", 41],
@@ -3959,6 +3970,8 @@ def big_upgrades(svc, sd):
             "score_gain": sum(r["score"] - r["old_score"] for r in rows if "old_score" in r),
             "space": T.space_saved(rows, [7, 30]),
             "sweep": dict({k_: v for k_, v in yld.items() if k_ != "earned"}, yield_days=3),
+            "results": found_demo(x264=(14, 3, 5, 181, 2, 4), missing=(2, 0, 0, 9, 0, 0)) if lib == "radarr" else
+            found_demo(x264=(1, 0, 0, 4, 1, 0)), "x265_swaps": T.x265_swaps(rows, 30),
             "bonus_only": 0, "bonus_examples": [], "repack_other_group": 0, "repack_examples": [],
             "moves": [list(x) for x in moves.most_common(15)], "flagged": flagged.get(lib, []),
             "recent": sorted(rows, key=lambda r: r["date"], reverse=True)[:T.UPGRADE_RECENT_KEEP], "rows": []}

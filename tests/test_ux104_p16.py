@@ -236,7 +236,7 @@ class PageWords(unittest.TestCase):
     def test_give_up_is_named_and_explained_when_empty(self):
         page = S.render_search({"at": "x", "lanes": {}, "give_up": []})
         self.assertIn("<h2>Titles the search gave up on <span class=mut>(0)</span></h2>", page)
-        self.assertIn("Titles searched again and again with nothing better found", page)
+        self.assertIn("Titles searched again and again, and nothing better came in", page)
         self.assertNotIn("Give up?", page)
 
     def test_result_words(self):

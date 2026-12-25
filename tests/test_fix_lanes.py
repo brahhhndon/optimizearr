@@ -323,9 +323,10 @@ class BadFileLane(FixBase):
         T.bump_streak(other, sw, t)
         T.bump_streak(other, sw, t)
         self.assertFalse(other.get("next"))                    # the other lanes keep snooze_after (3)
-        # settle_snoozes: an hour-old search with no grab counts as empty the same way
+        # settle_snoozes: a search whose result is "nothing" counts as empty the same way
         meta = {"radarr:1:": {"lane": "badfile", "streak": 1, "pending": t - 7200}}
-        T.settle_snoozes(meta, {}, sw, now_ts=t, grabbed=set())
+        _testenv.result_row(self.model, "radarr:1:", t - 7200, "nothing", lane="badfile")
+        T.settle_snoozes(self.model, meta, sw, now_ts=t)
         self.assertEqual(meta["radarr:1:"]["fix_rest"], "2 empty searches")
 
     def test_rank_data_change_keeps_the_rest(self):

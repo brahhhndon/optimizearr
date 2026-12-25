@@ -376,6 +376,15 @@ class DamagedReports(R.Demo):
             wj(self.svc.state_dir, "upgrades.json", rep)
             self.answers(["/upgrades", "/upgrades?q=a", "/fix?area=loops"], f"chain {v!r}")
 
+    def test_a_kept_twice_copy_with_a_broken_library_name(self):
+        path = os.path.join(self.svc.state_dir, "storage-audit.json")
+        rep = json.loads(_testenv.read(path, encoding="utf-8"))
+        for d in rep["duplicates"]:
+            d["app"], d["copies"][0]["instance"] = "radarr", [[1]]
+        wj(self.svc.state_dir, "storage-audit.json", rep)
+        with mock.patch.object(self.svc, "deleted_since", lambda *_a: {("radarr", 1)}):
+            self.answers(["/fix?ignored=1"], "a list as the library's name")
+
     def test_random_damage_with_fixed_seeds(self):
         """dozens of broken values at once in every report these pages read (a wrong type, an empty list, a missing key,
         at any depth): no page may fail. A longer run finds more; what it found is fixed"""

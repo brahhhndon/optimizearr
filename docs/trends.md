@@ -20,6 +20,9 @@ snapshot, calls no API and changes nothing. It counts the files the upgrade sear
 profile's line where upgrades stop, and either x264 or far enough under the best rank (`sweep.cf_score_min_gain`). The
 search's guards (a file you picked by hand, for one) aren't asked, so the search can take fewer. With fewer than 5
 files on either side it says "unknown" rather than guess, and the page labels every number an estimate.
+Under each library, **What really happened here** (1.1.9) checks the estimate: how many of its searches for a better copy
+brought one (from 50 known results), and what the x264 files x265 replaced in the last 30 days weighed before and after
+(from 20 files). Until then it says it is too early.
 Points of your own formats that are only in Radarr or Sonarr count too: from the last plan, or from the last audit when the
 config changed since that plan.
 

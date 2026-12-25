@@ -4044,3 +4044,29 @@ def _page_copy(v):
         return copy.deepcopy(v)
 
 
+def found_total(up):
+    """every library's stored counts of what the searches brought, added up (arrtool.found_counts), or None when the
+    upgrade report holds none"""
+    insts = up.get("instances") if isinstance(up, dict) else None
+    got = [c for c in (arrtool.found_counts(r.get("results")) for r in
+                       (insts.values() if isinstance(insts, dict) else ()) if isinstance(r, dict)) if c]
+    return {k: sum(c[k] for c in got) for k in got[0]} if got else None
+
+
+def found_rate_words(c, brought="a better copy or a first one", what="searches"):
+    """how often a search brings something, from found_counts' numbers: a rate only from arrtool.FIND_RATE_MIN searches
+    with a known result, before that that it is too early and how many there are"""
+    n, k = c["judged"], arrtool.FIND_RATE_MIN
+    if n >= k:
+        return (f"{c['better']:,} of {n:,} {what} with a known result brought {brought} "
+                f"({c['better'] * 100 / n:.0f}%)")
+    return (f"Too early to say how often {what} bring {brought}: "
+            + (f"{n:,} {'has' if n == 1 else 'have'} a known result so far" if n else "none has a known result yet")
+            + f". The rate shows from {k}")
+
+
+def estimate_beside(up):
+    """the upgrade report's stored counts estimate_beside_html shows -> {library: {"results", "x265_swaps"}}"""
+    insts = up.get("instances") if isinstance(up, dict) else None
+    return {str(n): {k: v.get(k) for k in ("results", "x265_swaps")}
+            for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict)}

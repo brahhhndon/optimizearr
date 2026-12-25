@@ -34,7 +34,7 @@ line's `WHY NOT` line keeps the tool's own verdict.
 It uses the same rules as the upgrade search and calls no indexer. From a terminal:
 `arrtool.py why-not --title NAME [--season N] [--json]`; dashboards can ask `/api/why-not`.
 
-If the answer is "nothing better exists yet", **Skip in upgrade search** (7, 30, 90 days or for good) rests the
+If its searches bring nothing better in, **Skip in upgrade search** (7, 30, 90 days or for good) rests the
 title, and **Stage: Keep this copy** stops upgrades for it altogether. How the lanes work:
 [upgrade-search.md](upgrade-search.md).
 

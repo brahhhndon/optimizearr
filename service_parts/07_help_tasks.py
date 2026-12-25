@@ -3960,10 +3960,15 @@ def search_summary_html(st, activity):
     bits = []
     # a check that isn't set up holds it until the owner acts: no pace or estimate either
     if not stopped_now(word) and not sweep_wait_unset(sw.get("reason") if state == "waiting" else ""):
-        if s_ and g_:
+        found = (activity or {}).get("found")            # what the searches brought (the upgrade report's counts)
+        if found and found["judged"] >= arrtool.FIND_RATE_MIN:
+            bits.append(found_rate_words(found))
+        elif s_ >= arrtool.FIND_RATE_MIN and g_:
             n = max(1, round(s_ / g_))
-            bits.append(f"about 1 in {n} searches finds a better copy"
+            bits.append(f"about 1 in {n} searches grabs a better copy"
                         + (" (that's normal)" if 3 <= n <= 30 else ""))
+        elif s_ and g_:
+            bits.append(f"{g_:,} of {s_:,} searches grabbed a better copy so far")
         elif s_ and u_:
             # live review (library-2): the search log recorded no grab, but Upgrades traces imports to the searches:
             # say Upgrades' number, never "no better copy found"
@@ -3973,6 +3978,8 @@ def search_summary_html(st, activity):
             bits.append(f"{s_:,} searches in {_int((activity or {}).get('days')) or 30} days"
                         + (", no better copy found yet" if g_ is not None else
                            ", no upgrade imported after them yet" if u_ is not None else ""))
+        if s_ and found and found["judged"] < arrtool.FIND_RATE_MIN:
+            bits.append(_e(found_rate_words(found)))
         left = _int(sw.get("remaining"))
         if sw.get("targets") is not None:
             per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24

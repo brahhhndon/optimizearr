@@ -785,6 +785,19 @@ def space_saved(rows, days, at=None):
     return out
 
 
+SWAP_DAYS, SWAP_PAIRS_MIN = 30, 20       # x264 to x265 swaps: the days counted, and how many before sizes are shown
+
+
+def x265_swaps(rows, days, at=None):
+    """the x264 files an x265 file really replaced in the last days (SWAP_DAYS at most), whoever grabbed it, both sizes
+    known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. Kept beside
+    the estimate to check it, never to price it"""
+    days = max(1, int(min(days, SWAP_DAYS)))
+    sw = _swaps([r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and
+                 r.get("old_codec") == "x264" and r.get("old_size") and r.get("size")])
+    return {"days": days, "files": len(sw), "old_bytes": sum(o for o, _n in sw), "new_bytes": sum(n for _o, n in sw)}
+
+
 # 1.1.8: what stands beside "space saved", on the pages (service.py uses these) and in upgrade-report's output
 SAME_DISK_BYTES = 10 * 10 ** 9      # free-space readings this close (or SAME_DISK_SHARE of them) are one disk
 SAME_DISK_SHARE = 0.002
@@ -1828,6 +1841,7 @@ def cmd_upgrade_report(model, args):
     need_an_answer(model, clients)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "instances": {}}
     problems = 0
+    found = search_results_by_library(model)     # read once, for every library
     snap = False                          # the audit's file snapshot, read once when a library has flagged titles
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
@@ -1857,6 +1871,8 @@ def cmd_upgrade_report(model, args):
         out["instances"][n] = {"app": app, "imports": len(rows), "counts": dict(cnt), "score_gain": gain,
                                "space": space, "sweep": dict({k: v for k, v in yld.items() if k != "earned"},
                                                              yield_days=ydays),
+                               "results": found.get(n) or {"days": RESULTS_SHOW_DAYS, "since": None, "kinds": {}},
+                               "x265_swaps": x265_swaps(rows, args.days),
                                "bonus_only": len(bonus), "bonus_examples": [r["release"] for r in bonus[:10]],
                                "repack_other_group": len(rog), "repack_examples": [r["release"] for r in rog[:10]],
                                "moves": moves.most_common(15), "flagged": items[:200],
@@ -1887,6 +1903,13 @@ def cmd_upgrade_report(model, args):
                 print(f"    lane {ln}: {v['searches']} search(es), {v['earned']} import(s)"
                       + (f" from {v['worked']} of them ({v['rate'] * 100:.1f}%)" if v["rate"] is not None else "")
                       + (f": {v['suggest']}" if v["suggest"] else ""))
+        fc = found_counts(found.get(n))
+        if fc and sum(fc[w] for w in RESULT_WORDS):
+            print(f"  what the searches of the last {RESULTS_SHOW_DAYS} days brought: {fc['better']} better, {fc['other']} no "
+                  f"better, {fc['lost']} grabbed but never came in, {fc['nothing']} nothing grabbed; {fc['coming']} still "
+                  f"downloading, {fc['unknown']} not known"
+                  + (f"; {fc['better'] * 100 / fc['judged']:.0f}% of {fc['judged']} with a known result"
+                     if fc["judged"] >= FIND_RATE_MIN else f"; no rate under {FIND_RATE_MIN} known results"))
         for m, k in moves.most_common(8):
             print(f"  {k:4} x {m}")
         if bonus:

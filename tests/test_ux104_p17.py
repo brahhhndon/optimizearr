@@ -387,7 +387,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("17 titles to look at (1 more was resolved since the scan): 2 going back and forth, 15 replaced "
                       "with a lower-scoring copy", t)
         self.assertIn("All 17 on To fix", t)
-        self.assertIn("17 titles to do under Replaced with worse", t)
+        self.assertIn("17 files to do under Replaced with worse", t)
         self.assertIn("Replaced with worse, or back and forth", t)
         self.assertIn("18 in the report", t)                                # 1.1.2 (F4-05): To fix's number leads
         self.assertIn("other replacements (a lower, the same or an unknown score)", t)   # 1.F38
