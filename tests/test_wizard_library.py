@@ -1,0 +1,165 @@
+"""Setup shows the library first (1.2.0, service_parts/08_wizard_library.py): where the wizard opens, and the facts
+about the owner's own library it shows before Save. Offline: a real page server on 127.0.0.1, the arrtool runs faked.
+Run: python3 -m unittest discover -s tests -v"""
+import json, os, sys, threading, time, unittest
+from types import SimpleNamespace
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_setup_wizard as W  # noqa: E402
+
+
+def first_start(**extra):
+    """what the first start writes on Unraid: a local connection, two libraries it found, both Read only"""
+    return dict({"_seeded_by": "first start", "connection": {"method": "local", "host": "10.0.0.2",
+                                                              "appdata": "/mnt/user/appdata"},
+                 "ladders": W.fixture()["ladders"],
+                 "instances": {"radarr": {"app": "radarr", "mode": "protect", "primary": True},
+                               "sonarr": {"app": "sonarr", "mode": "protect"}}}, **extra)
+
+
+class Base(W.Page):
+    def go(self, cfg=None, answers=None, password=True):
+        """answers: {library: error or None} of the profiles read; None: the read never comes back in time"""
+        self.start(cfg if cfg is not None else first_start(), password)
+        self.reads, self.free = [], threading.Event()
+        self.addCleanup(self.free.set)
+
+        def run(cmd):
+            self.reads.append(cmd)
+            if answers is None:
+                self.free.wait(20)
+            libs = {n: {"app": n, "profiles": [], "error": e} for n, e in (answers or {}).items()}
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"libraries": libs}) + "\n", stderr="")
+        self.svc.explain_runner = run
+
+    def page(self, url="/wizard"):
+        c, body, _ = self.req("GET", url, self.h)
+        self.assertEqual(c, 200)
+        return body.decode()
+
+
+class Opens(Base):
+    def test_without_a_login_at_step_1(self):
+        self.go(answers={"radarr": None, "sonarr": None}, password=False)
+        h = self.page()
+        self.assertIn("Step 1 of 7", h)
+        self.assertIn("name=new", h)
+        self.assertEqual(self.reads, [])
+
+    def test_a_first_start_whose_libraries_all_answer_at_step_3(self):
+        self.go(answers={"radarr": None, "sonarr": None})
+        h = self.page()
+        self.assertIn("Step 3 of 7", h)
+        self.assertIn("2 libraries found, and all of them answer.", h)
+        self.assertIn("href='/wizard?step=2'", h)
+        self.assertIn("only Apply on Changes does", h)
+        self.assertEqual(len(self.reads), 1)
+        self.assertIn("Step 3 of 7", self.page())
+        self.assertEqual(len(self.reads), 1)                       # read once, not on every look
+        c, _, hd = self.post({"step": "3", "go": "back", "files": "small", "originals": "no"})
+        self.assertEqual(hd["Location"], "/wizard?step=2")         # step 2 is still there
+
+    def test_a_library_that_did_not_answer_stops_the_jump(self):
+        self.go(answers={"radarr": None, "sonarr": "timed out"})
+        self.assertIn("Step 2 of 7", self.page())
+
+    def test_a_library_missing_from_the_answer_stops_it_too(self):
+        self.go(answers={"radarr": None})
+        self.assertIn("Step 2 of 7", self.page())
+
+    def test_a_slow_answer_never_holds_the_page(self):
+        self.go(answers=None)
+        with mock.patch.object(S, "WIZ_OPEN_WAIT", 0.2):
+            t = time.monotonic()
+            h = self.page()
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertIn("Step 2 of 7", h)
+
+    def at_step_2(self, cfg):
+        self.go(cfg, answers={"radarr": None, "sonarr": None})
+        h = self.page()
+        self.assertIn("Step 2 of 7", h)
+        self.assertIn("only Apply on Changes does", h)
+        self.assertEqual(self.reads, [])
+
+    def test_typed_addresses_open_at_step_2_and_read_nothing(self):
+        self.at_step_2(first_start(connection={"method": "static"}))
+
+    def test_no_server_address_opens_at_step_2(self):
+        self.at_step_2(first_start(connection={"method": "local", "appdata": "/x"}))
+
+    def test_a_config_already_saved_opens_at_step_2(self):
+        self.at_step_2(W.local())
+
+    def test_a_step_asked_for_and_a_draft_under_way_open_as_before(self):
+        self.go(answers={"radarr": None, "sonarr": None})
+        h = self.page("/wizard?step=1")
+        self.assertIn("Step 1 of 7", h)
+        self.assertIn("This page has a password", h)
+        self.assertNotIn("only Apply on Changes does", self.page("/wizard?step=3"))
+        self.post({"step": "4", "go": "next"})
+        self.assertIn("Step 5 of 7", self.page())
+        self.assertEqual(self.reads, [])
+
+    def test_staged_changes_are_said_where_it_opens(self):
+        self.go(answers={"radarr": None, "sonarr": None})
+        with mock.patch.object(self.svc, "pending_edits", return_value=[{"x": 1}]):
+            h = self.page()
+        self.assertIn("Step 3 of 7", h)
+        self.assertIn("name='back' value='/wizard?step=3'", h.replace('"', "'"))
+
+
+class Suggestions(Base):
+    """one press: the suggested types set, the page's other answers kept, step 4 opened"""
+
+    def setUp(self):
+        super().setUp()
+        self.go(answers={"radarr": None, "sonarr": None})
+        self.page()
+
+    def press(self, **form):
+        c, _, h = self.post(dict({"step": "3", "go": "suggest", "files": "small", "originals": "no", "llshown": "1",
+                                  "lossless": "on", "mode~radarr": "protect", "mode~sonarr": "protect"}, **form))
+        return h["Location"], self.state()["draft"], self.page(h["Location"])
+
+    def test_it_sets_them_and_goes_on(self):
+        self.assertIn("Use the suggestions and go on (2)</button>", self.page())
+        loc, d, h = self.press()
+        self.assertTrue(loc.startswith("/wizard?step=4&msg="), loc)
+        self.assertEqual({n: x["mode"] for n, x in d["libs"].items()}, {"radarr": "tiered", "sonarr": "tiered"})
+        self.assertIn("Set to the suggestion: radarr Managed, sonarr Managed.", h)
+
+    def test_the_other_answers_stay(self):
+        _, d, _ = self.press(originals="yes")
+        self.assertEqual(d["originals"], "yes")
+
+    def test_a_preset_picked_with_it_is_filled_in(self):
+        loc, d, h = self.press(preset="keep")
+        self.assertTrue(loc.startswith("/wizard?step=4&msg="), loc)
+        self.assertEqual((d["preset"], d["files"], d["libs"]["radarr"]["mode"]), ("keep", "keep", "tiered"))
+        self.assertIn("The rest is filled in from", h)
+
+    def test_next_alone_never_picks_managed(self):
+        for _ in range(2):
+            self.post({"step": "3", "go": "next", "files": "small", "originals": "no", "mode~radarr": "protect",
+                       "mode~sonarr": "protect", "preset": S.WIZ_PRESET_KEYS[0]})
+        self.assertEqual({x["mode"] for x in self.state()["draft"]["libs"].values()}, {"protect"})
+
+    def test_nothing_reaches_the_config_before_save(self):
+        with open(self.svc.config_path) as fh:
+            before = fh.read()
+        self.press()
+        with open(self.svc.config_path) as fh:
+            self.assertEqual(fh.read(), before)
+
+
+for _n in [n for n in dir(W.Page) if n.startswith("test_")]:      # W.Page's own tests run in test_setup_wizard
+    setattr(Base, _n, None)
+
+if __name__ == "__main__":
+    unittest.main()

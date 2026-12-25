@@ -172,7 +172,7 @@ class Suggestions(unittest.TestCase):
         d["libs"]["sonarr-anime"] = {"app": "sonarr", "add": True, "profiles": [], "profiles_set": False}
         self.assertEqual(S.wiz_suggest_changes(d, c), [("sonarr-anime", "sonarr", "anime")])
         h = S._wiz_taste(d, W.ctx(c))
-        self.assertIn("<button name=go value=suggest>Use the suggestions (1)</button>", h)
+        self.assertIn("<button name=go value=suggest>Use the suggestions and go on (1)</button>", h)
         self.assertIn("Sets the 1 library marked Suggested; the others keep their pick", h)
         d["libs"]["sonarr-anime"]["mode"] = "anime"                       # already on it: nothing to change
         self.assertEqual(S.wiz_suggest_count(d, c), 0)
@@ -188,12 +188,12 @@ class Suggestions(unittest.TestCase):
         n = S.wiz_suggest_count(d, c)
         self.assertEqual(n, len(changes))
         h = S._wiz_taste(d, W.ctx(c))
-        self.assertIn(f"<button name=go value=suggest>Use the suggestions ({n})</button>", h)
+        self.assertIn(f"<button name=go value=suggest>Use the suggestions and go on ({n})</button>", h)
         self.assertIn("marked Suggested; the others keep their pick", h)
         self.assertNotIn("Read only for the rest", h)
 
-    def test_flash_says_the_others_keep_their_pick(self):
-        self.assertIn('"pick. Check and press Next."', SRC)
+    def test_flash_says_what_was_set(self):          # 1.2.0: the button goes on, so step 4 names each library's type
+        self.assertIn('said3 = "Set to the suggestion: "', SRC)
 
 
 class SuggestServed(W.Page):
@@ -570,7 +570,7 @@ class BigDemo(unittest.TestCase):
             self.assertTrue(row, n)
             self.assertNotIn("Suggested", row.group(0), n)
         # a re-run: every library is saved, so nothing is suggested and step 3 says so
-        self.assertNotIn("Use the suggestions (", page)
+        self.assertNotIn("Use the suggestions and go on (", page)
         self.assertNotIn("<span class='pill p-ok'>Suggested</span>", page)
         self.assertIn(S._e(S.WIZ_TASTE_PLAIN), page)                    # Round 26 J9
         self.assertNotIn("Take the Suggested picks", page)

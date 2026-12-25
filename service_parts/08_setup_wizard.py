@@ -1977,9 +1977,9 @@ def _wiz_taste(draft, ctx):
             out.append(f"<tr class=wwhy><td></td><td colspan=4 class=mut>{_e(n)}: {_e(t)}</td></tr>")
     n_sg = wiz_suggest_count(draft, cfg) if any_sugg else 0
     out[1] = "<p class=help>" + _e(wiz_taste_lead(n_sg, any_sugg)) + "</p>"
-    out.append("</table></div>" + (f"<p><button name=go value=suggest>Use the suggestions ({n_sg})</button> <span class=mut>"
+    out.append("</table></div>" + (f"<p><button name=go value=suggest>Use the suggestions and go on ({n_sg})</button> <span class=mut>"
                              f"Sets the {_e(plural(n_sg, 'library', 'libraries'))} marked Suggested; the others keep "
-                             "their pick. Nothing is saved until the last step.</span></p>" if n_sg else "")
+                             "their pick. Then step 4 opens. Nothing is saved until the last step.</span></p>" if n_sg else "")
                # J9: the types explained once, in the fold (what to pick each for, and what it changes)
                + kinds_help() + "</fieldset>")
     # Files: one way, said in a sentence (a lone radio button read as a choice that isn't there)
@@ -2857,6 +2857,7 @@ def render_wizard(i, draft, ctx, msg="", err=""):
     body = {1: lambda: _wiz_welcome(ctx), 2: lambda: _wiz_libraries(draft, ctx), 3: lambda: _wiz_taste(draft, ctx),
             4: lambda: _wiz_profiles(draft, ctx), 5: lambda: _wiz_apps(draft, ctx), 6: lambda: _wiz_jobs(draft, ctx),
             7: lambda: _wiz_review(draft, ctx)}[i]()
+    body = (ctx.get("opening") or "") + body            # wizard_opening's words, on the page the wizard opens at
     return _wiz_page(i, body, msg, err, warn=wiz_warn_steps(draft, ctx) if i > 2 else frozenset())
 
 

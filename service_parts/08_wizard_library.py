@@ -1,0 +1,46 @@
+# ================================================================= Setup shows the library first (1.2.0)
+# What the setup wizard says about the owner's own library before Save: where it opens (past the steps with nothing to
+# answer) and the facts it already has. It only reads, through the reads the wizard had before, and never waits long: a
+# number that isn't there yet, or couldn't be read, is said so and never holds up Next.
+WIZ_OPEN_WAIT = 8                   # seconds the wizard's first page waits for the libraries to answer
+
+
+def wiz_all_answered(usage, names):
+    """every one of these libraries was read (the profiles read, profile-usage) without an error"""
+    libs = (usage or {}).get("libraries") if isinstance(usage, dict) else None
+    return bool(names) and isinstance(libs, dict) and all(
+        isinstance(libs.get(n), dict) and not libs[n].get("error") for n in names)
+
+
+def wizard_open_step(svc, draft, wait=None):
+    """the step the wizard opens at. 1 without a login (its password form is there). With one, step 1 has nothing to
+    answer: 2. On a first start that found the libraries by itself (a local connection), step 2 has nothing either: 3,
+    once every one of them answered. They are read here, for WIZ_OPEN_WAIT seconds at most; no answer by then: 2"""
+    if not svc.auth_on():
+        return 1
+    cfg = svc.cfg or {}
+    con = cfg.get("connection") if isinstance(cfg.get("connection"), dict) else {}
+    if con.get("method") != "local" or not cfg.get("_seeded_by") or not wizard_host(draft, cfg):
+        return 2
+    names = [n for n, _a, _h in wizard_libraries(draft, cfg)]
+    if not names or len(names) > arrtool.PROFILE_USAGE_MAX:
+        return 2
+    if not wiz_all_answered(svc.profile_usage_cached(), names):
+        t = threading.Thread(target=svc.wizard_read_profiles, args=(draft,), daemon=True, name="wizard-read")
+        t.start()
+        t.join(WIZ_OPEN_WAIT if wait is None else wait)
+    return 3 if wiz_all_answered(svc.profile_usage_cached(), names) else 2
+
+
+def wizard_opening(i, draft, ctx):
+    """what step 1 says, on the step the wizard opened at instead: one sentence, the staged changes that would hold up
+    Save, and, past step 2, the way back to it"""
+    if i not in (2, 3):
+        return ""
+    out = ("<p>Setup reads your Radarr and Sonarr. It changes nothing in them: only Apply on Changes does, after you have "
+           "seen a plan. <a href='/wizard?step=1'>What Optimizearr does</a></p>")
+    if i == 3:
+        n = len(wizard_libraries(draft, ctx.get("cfg") or {}))
+        out += (f"<p>{_e(plural(n, 'library', 'libraries'))} found, and {'it answers' if n == 1 else 'all of them answer'}. "
+                "Missing one? <a href='/wizard?step=2'>Add it on step 2</a></p>")
+    return (wiz_staged_note(ctx.get("staged_n"), back=f"/wizard?step={i}") if ctx.get("staged") else "") + out

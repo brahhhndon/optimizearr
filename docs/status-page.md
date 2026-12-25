@@ -80,8 +80,8 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
    its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
-   sports and the like: none); **Use the suggestions (N)** sets the N libraries marked Suggested and leaves the
-   others on their pick (N counts only libraries it would change). On a re-run only a library the config doesn't hold
+   sports and the like: none); **Use the suggestions and go on (N)** sets the N libraries marked Suggested, leaves
+   the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set. On a re-run only a library the config doesn't hold
    yet is suggested: a saved type, Read only or Managed, is never suggested away (a first-start config still gets its
    suggestions), and step 3 says so when nothing is marked Suggested. Not sure about a library? The step gives one
    answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
