@@ -1280,7 +1280,8 @@ def _storage_copies(d, q):
         choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
                   "libraries, with different episodes in each or file names without a clear episode." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
-            + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
+            + (f".<br>{'The second copies of their files take' if any(g.get('app') == 'sonarr' for g in same) else 'Deleting the smaller copy of each would free'}"
+               f" about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
             f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k or split else "")
     if not groups and not fq and not lib:

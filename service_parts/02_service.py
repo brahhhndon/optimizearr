@@ -16738,9 +16738,10 @@ class Service:
             full = max((c for c in cps if c.get("all")), key=lambda c: _int(c.get("gb")), default=None) if many else None
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
+            keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             for c in cps:
                 ci = str(c.get("instance") or "")
-                if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared"):
+                if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
                     continue
                 base = {"instance": ci, "item": str(_int(c["item"])), "title": f"{_title(d)} in {ci}"[:200]}
                 if d.get("app") == "radarr" and _int(c.get("file")) > 0:

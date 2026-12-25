@@ -2,6 +2,7 @@
 pages, Find). Made-up names only."""
 import datetime
 import os
+import re
 import sys
 import unittest
 
@@ -311,6 +312,15 @@ class TrendsWeekly(unittest.TestCase):
         h = S.render_weekly({"week": "2026-W50", "headline": "", "libraries": {}, "needs_you": ["Thing: 2"],
                              "needs_areas": [area], "robots": []})
         self.assertIn(f"#{area}'>Thing: 2</a>", h)
+
+    def test_the_weekly_foot_is_no_wall_of_text(self):
+        """the layout check allows 220 characters in one block; with both forecasts still to come it was 286"""
+        h = S.render_weekly({"week": "2026-W50", "headline": "", "needs_you": [], "needs_areas": [], "robots": [],
+                             "libraries": {"radarr": {"free": 5e12}}})
+        foot = h[h.index("<section class=mut>"):]
+        blocks = re.findall(r"<p>(.*?)</p>", foot)
+        self.assertEqual(len(blocks), 2)
+        self.assertLessEqual(max(map(len, blocks)), 220)
 
 
 def explain_res(tier="", mismatch=None):

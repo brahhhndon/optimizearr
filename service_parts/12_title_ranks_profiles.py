@@ -759,7 +759,7 @@ def title_state_tail(st, lib="", queue=None):
     n = _int(st.get("eps_missing"))
     return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
                                         "<a href='#seasons'>Seasons</a> below." if n else
-                                        "See why, and what starts it again, on <a href='/search'>Upgrade search</a>."
+                                        "See why on <a href='/search'>Upgrade search</a>."
                                         if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else "Nothing to do.")
 
 

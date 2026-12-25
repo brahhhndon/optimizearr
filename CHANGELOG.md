@@ -35,6 +35,8 @@ from before the update run again by themselves.
 - **Mis-scored files no longer says every file scores right when no library was checked.** With every library Read only nothing is scored, and the page now says so.
 - **A plan's warnings are whole sentences again.** They were cut into bullets at their commas.
 - **Leaving Soon no longer marks its rules as done without a media server.** Remove buttons in Settings also name what they remove, for a screen reader.
+- **To fix has no Unmonitor button for the series copy it says to keep.** And Copies side by side no longer says to delete
+  the smaller copy when a series is in the list: it gives the size of the files held twice.
 
 **Buttons and confirms**
 

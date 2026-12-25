@@ -183,6 +183,8 @@ class TitleVerdict(unittest.TestCase):
             t = S.title_verdict_html(self.RES, {"search_idle": S.search_idle_words(sw)})
             self.assertEqual("Nothing to do." in t, not stuck, (sw, t))
             self.assertEqual("on <a href='/search'>Upgrade search</a>" in t, stuck, sw)
+            if stuck:               # with the sentences before it, it stays under the layout check's 220 characters
+                self.assertLess(len(t.split("The upgrade search is")[1].split("<a ")[0]), 60)
 
     def test_at_the_best_rank_only_bonus_formats_are_left(self):
         """IMP-TITLE-4b: the search itself says there is nothing to upgrade to there"""

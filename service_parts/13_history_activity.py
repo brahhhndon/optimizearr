@@ -703,9 +703,9 @@ def render_weekly(d, ago=0):
     fc = any(v.get("days_left") is not None or v.get("early") or v.get("cutoff_eta_days") for v in lr.values())
     # the backlog's pace is left out of a week that didn't go down: that isn't "too little history"
     wait = forecast_wait_words(lr, "cutoff_7d") if lr else ""
-    out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
+    out.append("<section class=mut><p>Built from the files the jobs already saved (audit history, upgrade, queue and "
                "search reports). No app was called."
-               + (" Forecasts are straight lines." if fc else "") + (f" {wait}" if wait else "")
+               + (" Forecasts are straight lines." if fc else "") + "</p>" + (f"<p>{wait}</p>" if wait else "")
                + "</section>")
     # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week.
     # R19-12: the current week says it is still running and how far in, so an hour-old week isn't read as a week

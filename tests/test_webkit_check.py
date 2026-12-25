@@ -5,7 +5,9 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-sys.path[:0] = [HERE, ROOT, os.path.join(ROOT, "tools")]
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
 import _testenv  # noqa: E402  each test starts clean (tests/_testenv.py)
 import webkit_check as W  # noqa: E402
 

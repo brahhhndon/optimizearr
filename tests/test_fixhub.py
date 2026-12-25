@@ -241,6 +241,7 @@ class SideAudits(Hub):
 class StorageWatch(Hub):
     def test_a_series_copy_with_its_own_seasons_is_not_said_to_be_spare(self):
         svc = self.service(jobs={})
+        svc.cfg["instances"].update({n: {"app": "sonarr"} for n in ("sonarr", "sonarr-b")})
 
         def row(*only):
             wj(self.state, "storage-audit.json", {"duplicates": [
@@ -254,18 +255,24 @@ class StorageWatch(Hub):
         self.assertIn("named here may be in one library only", i["fix"])
         i = row(None, "season 4 (2 files)")
         self.assertIn("Keep sonarr-b: it may have episodes the other doesn't", i["fix"])
+        self.assertEqual([a["instance"] for a in i["acts"]], ["sonarr"])                 # no Unmonitor for the copy to keep
         self.assertIn("Keep one copy", row(None, None)["fix"])
 
     def test_keep_one_copy_of_three_only_when_one_holds_everything(self):
         svc = self.service(jobs={})
+        svc.cfg["instances"].update({f"sonarr-{k}": {"app": "sonarr"} for k in range(3)})
 
         def fix(copies, **kw):
             wj(self.state, "storage-audit.json", {"duplicates": [dict({
                 "app": "sonarr", "id": 7, "title": "Quarry Lane", "year": 2015, "copies": [
                     dict({"instance": f"sonarr-{k}", "gb": gb, "item": 1}, **c) for k, (gb, c) in enumerate(copies)]}, **kw)]})
-            return next(i for i in svc.fix_items() if i["area"] == "storage")["fix"]
+            row = next(i for i in svc.fix_items() if i["area"] == "storage")
+            libs[:] = [a["instance"] for a in row.get("acts") or []]
+            return row["fix"]
+        libs = []
         whole = {"all": True}
         self.assertIn("Keep sonarr-1: it has every episode the others have", fix([(9.0, {}), (4.0, whole), (3.0, {})]))
+        self.assertEqual(libs, ["sonarr-0", "sonarr-2"])                                  # no Unmonitor for the copy to keep
         self.assertIn("Keep sonarr-2: it has every", fix([(3.0, {}), (4.0, whole), (9.0, whole)]))
         only = {"only": "season 4 (2 files)"}
         # none has everything, an older report that doesn't say, two shown of three, and one with episodes of its own
