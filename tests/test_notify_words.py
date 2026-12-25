@@ -3,7 +3,8 @@ has a title in the page's words, push bodies don't lead with arrtool's capitals 
 names each kind once, delivery results say what they mean (never a URL), and the dashboard fields gain their
 word forms while the old ids stay. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, http.server, os, re, sys, threading, unittest, urllib.error, urllib.request
+import datetime, http.server, json, os, re, sys, threading, unittest, urllib.error, urllib.request
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -11,6 +12,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
+import test_page_routes as PR  # noqa: E402
 
 SRC = _testenv.service_source()
 
@@ -104,6 +106,87 @@ class Bodies(unittest.TestCase):
         t = S.resolved_text("verify failed", "2 h", "the config check passed")
         self.assertEqual(t, "The config check passed; it had been open for 2 h. The upgrade search may run.")
         self.assertIn("under a minute", S.resolved_text("disk running out", "0 min"))
+
+
+class Links(unittest.TestCase):
+    """1.2.0: a push opens the page it is about; the link is one of the page's own fixed addresses"""
+    BASE = "http://tower:8484"
+    # no click field of their own get an "Open:" line instead
+    TYPES = ("ntfy", "gotify", "pushover", "webhook", "discord-embed", "telegram", "slack", "apprise", "discord")
+
+    def link(self, kind, key, level="low", base=BASE, **t):
+        """the link a target of this type is sent, or None"""
+        sent = []
+        svc = mock.Mock(cfg={"notify": {"base_url": base}})
+        t = dict({"type": kind.split("-")[0], "embeds": kind == "discord-embed", "details": True}, **t)
+        with mock.patch.object(S, "notify_open", sent.append):
+            S.Service._post_target(svc, t, "http://hook.invalid/x", "T", "Some Film (2001) in my-library /data/x", level, key)
+        r = sent[0]
+        if kind == "ntfy":
+            return r.get_header("Click")
+        d = json.loads(r.data)
+        text = str(d.get("text") or d.get("body") or d.get("content") or "")
+        if kind == "slack":
+            text = text.replace("&amp;", "&")              # Slack's own escape: it shows and opens "&"
+        said = text.split("\nOpen: ", 1)[1] if "\nOpen: " in text else None
+        return {"gotify": lambda: d.get("extras", {}).get("client::notification", {}).get("click", {}).get("url"),
+                "pushover": lambda: d.get("url"), "webhook": lambda: d.get("link"),
+                "discord-embed": lambda: d["embeds"][0].get("url")}.get(kind, lambda: said)()
+
+    def test_each_kind_opens_its_page_on_every_type(self):
+        for key in sorted(alert_keys()):
+            want = self.BASE + S.alert_fix(key)[1]
+            for kind in self.TYPES:
+                for level in ("high", "low", "resolved"):
+                    self.assertEqual(self.link(kind, key, level), want, (kind, key, level))
+
+    def test_no_name_ever_gets_into_a_link(self):
+        for href in ("/title?name=Some Film", "/title/Some%20Film", "//evil.invalid/x", "http://evil.invalid/", "/fix\n",
+                     "/data/Some.Film.2001.mkv", ""):
+            with mock.patch.object(S, "alert_fix", lambda k, h=href: ("w", h, "l")):
+                self.assertEqual(S.alert_page({}, "x"), "/", href)
+        for key in ("sweep waiting: Some Film", "new to fix: my-library", "job failed: ../x", "Some Film (2001)"):
+            self.assertNotRegex(self.link("webhook", key), "Film|library|\\.\\.")
+
+    def test_an_unknown_kind_and_no_address_are_as_before(self):
+        for key in ("digest", "something new", "test", "", None):
+            self.assertEqual(self.link("webhook", key), self.BASE + "/", key)
+        self.assertEqual(self.link("ntfy", "drift found", base=self.BASE + "/"), self.BASE + "/fix?area=drift")   # one slash
+        self.assertEqual(self.link("ntfy", "drift found", base="http://tower/opt"), "http://tower/opt/fix?area=drift")
+        for kind in self.TYPES:
+            self.assertIsNone(self.link(kind, "drift found", base=""), kind)
+
+    def test_discord_escapes_all_but_its_own_link(self):
+        body = f"a_b [x](http://e)\nOpen: {self.BASE}/changes#plan"
+        t = {"type": "discord"}
+        d = json.loads(S.target_request(t, "http://h.invalid/", "T", body, "high", "apply from the page failed",
+                                        self.BASE).data)["content"]
+        self.assertTrue(d.endswith(f"\nOpen: {self.BASE}/changes#plan"), d)
+        self.assertIn(r"a\_b \[x\]\(http://e\)", d)
+        d = json.loads(S.target_request(t, "http://h.invalid/", "T", "Open: http://e.invalid/a_b", "high", "drift found",
+                                        self.BASE).data)["content"]
+        self.assertIn(r"a\_b", d)                                        # an address in a message is still escaped
+
+    def test_household_and_requester_keep_the_home_link(self):
+        """they have no login here"""
+        self.assertEqual(self.link("ntfy", "leaving soon: new"), self.BASE + "/leaving-soon")
+        self.assertEqual(self.link("ntfy", "leaving soon: new", only=["leaving soon"]), self.BASE + "/")
+        self.assertEqual(self.link("telegram", "leaving soon: new", only=["leaving soon"]), self.BASE + "/")
+        self.assertEqual(self.link("ntfy", S.LS_FOR + "abc", requester="alice"), self.BASE + "/")
+
+
+class LinkPages(PR.Base):
+    def test_every_alert_link_opens(self):
+        """over real HTTP, logged in: 200, not the 404 page and not a hop to another page"""
+        for path in sorted({S.alert_page({}, k).split("#")[0] for k in alert_keys()}):
+            self.assertNotEqual(path, "/")
+            code, body, hdr = self.req("GET", path, self.ck)
+            self.assertEqual(code, 200, (path, hdr.get("Location")))
+
+    def test_the_login_goes_back_to_it(self):
+        """not logged in: the login keeps the whole address, filters too"""
+        for path in sorted({S.alert_page({}, k).split("#")[0] for k in alert_keys()}):
+            self.assertEqual(S.login_next(path), path)
 
 
 class Digest(unittest.TestCase):

@@ -2035,6 +2035,15 @@ def discord_escape(text):
     return _DISCORD_MD.sub(r"\\\1", str(text))
 
 
+def discord_body(body, link=None):
+    """a push's body for Discord: escaped, but for its own last line "Open: <link>" (a backslash before the # or _ of
+    an address would break the link). link is the page's own fixed address (alert_page)"""
+    tail = f"\nOpen: {link}" if link else ""
+    if tail and str(body).endswith(tail):
+        return discord_escape(str(body)[:-len(tail)]) + tail
+    return discord_escape(body)
+
+
 DISCORD_COLOR = {"high": 0xD83C3E, "resolved": 0x2E9E5B, "low": 0x3B82C4}     # an embed's side bar, by severity
 
 
@@ -2118,9 +2127,24 @@ def _json_post(url, data, headers=None):
     return urllib.request.Request(url, data=json.dumps(data).encode(), method="POST", headers=h)
 
 
+# what an alert's link may hold: one of the page's own fixed addresses (alert_fix), never a name, a title or a file path
+ALERT_PAGE_RX = re.compile(r"/[a-z0-9/-]{1,40}(?:\?[a-z_]{1,20}=[a-z0-9_-]{1,40}(?:&[a-z_]{1,20}=[a-z0-9_-]{1,40})*)?"
+                           r"(?:#[a-z0-9_-]{1,40})?\Z")
+
+
+def alert_page(t, key):
+    """the page an alert's link opens, after the page's address: the one alert_fix names for its kind; "/" for a kind
+    with none (the digest, the weekly report, a test). A household or requester target keeps "/": those people have no
+    login here"""
+    if target_only(t) is not None or t.get("requester"):
+        return "/"
+    href = alert_fix(key)[1]
+    return href if ALERT_PAGE_RX.match(href) and not href.startswith("//") else "/"
+
+
 def target_request(t, url, title, body, level, key=None, base_url=None):
     kind = (t.get("type") or "ntfy").lower()
-    click = (str(base_url).rstrip("/") + "/") if base_url else None
+    click = (str(base_url).rstrip("/") + alert_page(t, key)) if base_url else None
     link = click if click and click.startswith(("http://", "https://")) else None
     one_line = " ".join(str(title).split())
     if kind == "gotify":
@@ -2163,7 +2187,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         # opt in: one embed colored by severity, linking to the page (notify.base_url) when set. Text only: no
         # thumbnail, image, author icon or footer icon, so Discord fetches nothing from anywhere. The description is
         # escaped as below; an embed's title renders no markdown. Mentions never ping.
-        e = {"title": " ".join(str(title).split())[:256], "description": discord_escape(body)[:4000],
+        e = {"title": " ".join(str(title).split())[:256], "description": discord_body(body, link)[:4000],
              "color": DISCORD_COLOR.get(level, DISCORD_COLOR["low"])}
         if click and click.startswith(("http://", "https://")):
             e["url"] = click
@@ -2172,7 +2196,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
     elif kind == "discord":
         # release names and indexer text arrive here: escaped, so no masked link or other markdown renders, and
         # SUPPRESS_EMBEDS keeps a URL in them from unfurling
-        data = {"content": f"**{discord_escape(title)}**\n{discord_escape(body)}"[:2000],
+        data = {"content": f"**{discord_escape(title)}**\n{discord_body(body, link)}"[:2000],
                 "allowed_mentions": {"parse": []},
                 "flags": DISCORD_NO_EMBEDS | (DISCORD_SILENT if level in SILENT_LEVELS else 0)}
     elif kind == "webhook":

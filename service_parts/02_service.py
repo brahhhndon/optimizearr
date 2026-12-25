@@ -1122,7 +1122,7 @@ class Service:
         kind = str(t.get("type") or "ntfy").lower()
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
                 and level in ("high", "low", "resolved"):
-            body += f"\nOpen: {base}/"
+            body += f"\nOpen: {base}{alert_page(t, key)}"
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
             self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
