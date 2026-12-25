@@ -1927,7 +1927,7 @@ class DemoRunner:
         elif cmd == "verify":
             lines = ["VERIFY PASSED"]
         elif cmd == "restore":
-            lines = ["restored the backup's formats and profiles (demo: nothing was sent)", "RESTORE: done"]
+            lines = ["  radarr: restored and checked (demo: nothing was sent)", "RESTORE: done"]
         elif cmd == "rename-plan":
             write_rename_plan(self.svc.state_dir, self.svc.cfg)
             lines = [f"rename plan: {os.path.join(self.svc.state_dir, 'rename-plan.json')}  (3 titles, monitored "
@@ -2127,7 +2127,13 @@ def demo_act(args, timeout=None, stdin=None):
     if cmd == "restore":
         inst = rest[rest.index("--only") + 1] if "--only" in rest[:-1] else "radarr"
         return _done(args, f"\n===== {inst}: 2 custom-format change(s) to restore; profiles, size floors, naming, "
-                           "settings, delay/release profiles\n  12 titles go back to the profile they had then\n\n"
+                           f"settings, delay/release profiles\n  {T.RESTORE_LIST_HEAD}\n"
+                           "    - custom format 'x265 Tier 2': removes group NEWGRP\n"
+                           "    - custom format 'Large x264': made again\n"
+                           "    - quality profile 'HD-1080p': Minimum custom format score: 100 -> 0\n"
+                           "    - quality profile 'HD-1080p': score of 'x265 Tier 2': 4200 -> 3900\n"
+                           "    - naming: Rename movies: off -> on\n"
+                           "  12 titles go back to the profile they had then\n\n"
                            "dry run (add --apply). Variant profiles created after the backup are left in place, "
                            "unused. (demo: answered from memory)")
     return _json_done(args, {"ok": True, "rows": [], "more": 0, "safety_stop": [], "summary": ["nothing to do (demo)"],

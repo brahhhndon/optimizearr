@@ -902,7 +902,8 @@ backups, where Optimizearr's own settings are kept.
   delay and release profiles (when both backups hold them) and title moves. The terminal command is folded under Command line, and Restore… shows only when something differs.
 
 - **Restore…** (one backup, one library; logged in; never a Read only library, a backup of another app, or while the
-  upgrade search runs) shows the restore's dry run, open, on a red confirm page with a tick box (each value that goes back, now → backup), then queues it. The
+  upgrade search runs) shows the restore's dry run, open, on a red confirm page with a tick box (each value that goes back,
+  now → backup), then queues it. The
   dry run counts the titles that go back to the profile they had then ("12 titles go back to the profile they had
   then"), and the confirm and its tick sentence say it. The confirm also says the config isn't restored (it links
   Config backups; "this Apply's changes" only for a pre-apply backup) and that the upgrade search stays held until

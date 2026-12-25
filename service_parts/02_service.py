@@ -288,7 +288,8 @@ class Service:
         """save where the Apply ("apply") or the restore or rename ("page-write") is, before it goes on. Ids and names
         only: never a key, a plan's changes or an app's record"""
         with self.lock:
-            self.open_writes[which] = dict(self.open_writes.get(which) or {}, phase=phase, **more)
+            old = {} if phase == "waiting" else self.open_writes.get(which) or {}      # a new press starts a new record
+            self.open_writes[which] = dict(old, phase=phase, **more)
             self.save()
 
     def _writes_cut_off(self):
@@ -305,6 +306,7 @@ class Service:
                 said.append(("apply from the page failed", f"Nothing was applied: {CUT_WAITING}"))
             elif phase in ("copying", "checking") and isinstance(ap.get("res"), dict):
                 res = dict(ap["res"])
+                self._note_unfinished("Apply", res, done=_strs(ap.get("libraries")) or list(self.unfinished))
                 if phase == "copying":
                     res["promote_error"] = CUT_COPYING
                     said.append(("apply from the page failed", CUT_COPYING))
@@ -7236,7 +7238,7 @@ class Service:
         finally:
             self.running, self.apply_live = None, False
         if res["rc"] == 0:
-            self._note_unfinished("Apply", res, done=changed or _strs(self.unfinished))
+            self._note_unfinished("Apply", res, done=list(self.unfinished) if changed is None else changed)
         elif res.get("where"):
             self._note_unfinished("Apply", res, bad=[res["where"]["at"]], done=res["where"]["done"])
         elif res.get("backup"):                   # ended with no word of where: any of its libraries may be half done
