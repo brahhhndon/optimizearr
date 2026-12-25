@@ -103,6 +103,23 @@ A file the check can't judge is never called a second copy: a sequel, another cu
 plays that are listed here are not
 listed again under *Played by your media server but in no Radarr or Sonarr*.
 
+### Older file lists
+
+A disk that dies takes its files out of the arrs' lists too, and the next check writes the file list anew. So each weekly
+`storage-audit` also keeps its list as a dated copy in `state/storage-copies/`, to see later what was there: title,
+library, path, size and quality of every file. It is a list only, not a backup of the files.
+
+- One copy a week stays, for the last 8 weeks with a check, and always the newest one. More checks in one week make more
+  copies, but those go first: they never push out another week's. No copy is ever written over.
+- When a library has 20 or more files fewer than in the last copy that read it, that copy is **kept for good** (its name ends
+  in `-kept`), up to 12 of them. The tool never removes one: delete the file yourself when you don't need it.
+- A library that couldn't be read is no loss, and the last copy that read it stays until it is read again.
+- A check of some libraries only (`--only`) makes no copy, and a full disk never stops the check itself.
+- On a large server (56,000 files) a copy is about 2 MB, so 8 are about 16 MB.
+
+A copy opens with any tool that reads `.json.gz`. **Download** needs the owner's login (a viewer login can't), and the
+support bundle never has one.
+
 ## Files stored twice
 
 A torrent and the library file the arr imported from it should be one file with two names (a hardlink), so seeding
