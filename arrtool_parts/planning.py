@@ -2227,6 +2227,14 @@ def plan_instance(model, name, app, live, rollout_check=None):
     ops["owned"] = R["owned"] = owned_scores(R, b.cfg, own, cfs, profiles, scored_profiles, renames,
                                              {c["name"] for c in ops["cf_delete"]}, beside, keep)
     ops["whose"] = whose_formats(model, own, held_4k, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R)
+    # a profile made in the app since the last Apply (a copy of one of ours) isn't in the record, so it is only named
+    taken_back = {n for v in R["owned"]["own"].values() for n in v}
+    for p in profiles:
+        if str(p["id"]) not in own["profiles"] and not is_4k_profile(p) and p["name"] not in R["delete_profiles"]:
+            c = sum(1 for fi in p["formatItems"] if fi["score"] and fi["name"] in taken_back)
+            if c:
+                ops["notes"].append(f"'{p['name']}' keeps {plural_n(c, 'score')} of ours: no Apply wrote that profile, so the "
+                                    f"plan leaves it alone. Set them to 0 in {APP_LABEL.get(app, app)}, or delete the profile")
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:

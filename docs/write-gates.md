@@ -128,7 +128,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stays, and the plan sets it to **0** in the profiles it scores, inside the same `PUT /qualityprofile/<id>`; the
     old score is recorded first. `keep_formats` keeps it scored. A 4K profile that isn't named is never touched.
     With no proof for a name and other conditions, or a record that can't be read, that library plans nothing and says
-    why; the others go on. Undo: when a library leaves Managed, the next plan sets our scores to 0 and gives back
+    why; the others go on. Each Apply and Restore also keeps the record as it left it beside its own backup
+    (`format-owners.after`), so a record that is gone is taken from the newest one. A Restore replaces the record only
+    after its last write, and sets a damaged one aside (`format-owners.json.bad-<time>`). A library that left Managed
+    before its first record is asked the same questions, against what Managed builds. `keep_formats` on a format an
+    Apply already set to 0 gives its recorded score back, once. Undo: when a library leaves Managed, the next plan sets our scores to 0 and gives back
     the recorded ones (a score changed since stays as it is), or Restore.
 
   Each plan row for a format that changes names the release groups added and removed, or the condition that changes
@@ -295,7 +299,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     the library's `keep_formats` / `zero_formats` / `claim_formats` in the pending `instances.json`. Only a Managed library, and only a
     format the last good plan named for it (not built by this tool and still scored, or one of the library's own the
     plan sets to 0, renames or deletes) or one its config already lists; zero is refused for the library's own formats.
-    Claim is refused for any name the plan didn't ask about, and is the only choice for one it did. Nothing
+    Claim is refused for any name the plan didn't ask about, and is the only choice for one it couldn't prove. For the
+    three names earlier versions used too (LQ, LQ (Release Title), Repack/Proper), while ours isn't there yet, the plan
+    also asks: claim or keep, and Run plan works without an answer. Nothing
     reaches an arr until Run plan → Apply: `zero_formats` sets those scores to 0 as planned profile changes, and
     `keep_formats` keeps a format from being adopted, renamed or deleted. Undo: Decide later or Unstage.
   - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
@@ -1335,8 +1341,9 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   `forceSave`) and never `/bulk`; the app is read again inside the gate, and the body must be that record with only this
   value changed. Refused, too, unless it is a Radarr or Sonarr app at Full Sync whose key Prowlarr hides (exactly
   `********`, which Prowlarr reads back as "keep the one you have") and which has the setting.
-  - **Which app:** the one whose address is the library's, as the Apps check matches it, worked out again at the press.
-    Two that fit, or none: no button, and a press is refused.
+  - **Which app:** the one whose address is the library's: the same host, port and path, worked out again at the press.
+    Two that fit, or none: no button, and a press is refused. So is the only app on the same port at another host, which
+    the Apps check does read. The confirm page names the app's address.
   - **While Prowlarr syncs** (its Sync App Indexers queued or started): refused, "Try again in a minute".
   - **What Prowlarr does then** (seen on Prowlarr 3.2.1 with Radarr 6.0.4, 2026-12-25): it tests its connection to the
     library first (one that fails is a 400, and nothing is saved), saves, and passes the value on to that app's enabled

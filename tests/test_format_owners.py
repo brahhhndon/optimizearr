@@ -522,6 +522,18 @@ class Leave(Case):
                 self.assertIn("LEAVING MANAGED", self.settle())
                 self.assertEqual((self.ours_left(), self.scores()["Mine"]), (set(), 40))
 
+    def test_a_profile_copied_by_hand_is_named(self):
+        """1.1.10 review, suspected: the record doesn't list it, so it is left alone, and the plan says so"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        self.radarr.profiles.append(dict(copy.deepcopy(self.radarr.profiles[0]), id=9, name="Copy"))
+        was = self.scores(9)
+        self.leave(mode="addon")
+        self.assertRegex(self.settle(), r"'Copy' keeps \d+ scores of ours: no Apply wrote that profile")
+        guards = set(T.Builder(self.model, self.LIB).build()["cfs"])       # those score every profile, as always
+        self.assertEqual({n: x for n, x in self.scores(9).items() if n not in guards},
+                         {n: x for n, x in was.items() if n not in guards})
+
     def test_no_record_and_a_list_that_changed_since(self):
         self.arr({"Mine": 40})
         self.settle()
