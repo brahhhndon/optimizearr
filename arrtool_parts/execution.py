@@ -653,8 +653,11 @@ def x264_size_invariants(model, name, R, eff, step):
             if ceil >= low:
                 fails.append(f"{name}: an unknown group's x264 Bluray release with every bonus ({ceil}, your own "
                              f"formats included) reaches the lowest listed x264 release (Tier 3 Hulu stereo, {low})")
-        # I5: and over Tier 8 compact x265 Bluray
-        compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S]
+        # I5: and over Tier 8 compact x265 Bluray. 1.1.10: a compact rank this library placed higher itself (rank_places)
+        # is where the owner wants it; the other one, and both where they aren't placed, are still held to it
+        placed = rank_places_of(cfg)
+        compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S
+                   and not (t in placed and S[R["tier_cf"][t]] > d["scores"][t])]
         if compact and not own & {"compact", "compact2"}:
             c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
             if lift + x264br <= c:
