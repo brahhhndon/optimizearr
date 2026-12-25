@@ -3,6 +3,55 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.1.10 (2026-12-25)
+
+Optimizearr now keeps apart which custom formats are yours and which are its own. In a Managed library the next plan has
+something to Apply: three of our formats get a new name, and formats of yours that do the same job as ours go to 0
+instead of being taken over. Read "Whose formats these are" on Changes before the first Apply. In Storage and To fix,
+"kept twice" now counts only episodes that a file's name clearly says, so some duplicates leave the list. The reports
+from before the update run again by themselves.
+
+- **Dark mode's field edges and the Ladder's "your files only" label are easier to see.** With larger browser text on a
+  phone, Ladder names and the bottom menu's words are no longer cut, and Activity log no longer scrolls sideways.
+- **The search box finds what you need, not only page names.** "Stop everything" leads to Report only, "why not" to the upgrade search's answer, and "last night", "free space" or "changelog" to their pages.
+- **On a phone, More starts with "Find a page or title".** Help moved into that menu too, so the box in the header is wider.
+- **The compact x265 ranks can go to the top of a library's Ladder.** Placing one higher was refused with a sentence
+  about an unknown group's x264 release. Nothing changes in a library that didn't place one.
+- **The Ladder keeps your place and your typed scores after a move.** Moving a rank loads the page again: scores you typed
+  in other rows, ticks and open rows now stay, and the button you pressed stays in sight on a phone.
+- **Storage and To fix read every multi-episode file name.** A file named like S01E01-03 counted as episode 1 only, so
+  To fix could advise deleting the one copy that held the other episodes. No button here did that delete.
+- **Only a clear episode counts as kept twice.** Names like 1x05 were compared by season, so 1x05 and 1x01 looked like
+  copies. They are read now. A name with no clear episode is never called a duplicate, so some real ones go unnamed.
+- **A series in three libraries: no wrong "Keep one copy".** To fix said it when no single copy had every episode. It now
+  names the copy that has them all, or says not to delete a whole copy. Storage's Copies page checks the same.
+- **Messages name the right thing.** A stalled torrent names the client it is in, a Sonarr grab loop its episode, Apply's confirm a changed delay profile, and a Restore only the titles that are not back in their profile.
+- **The plan's check of your files counts right with more than 1,000 format ids.** The planned copy could give a new
+  custom format the id of one you already have, so files were judged by the wrong scores. Nothing wrong was written.
+- **A title's page says how a file arrived.** Under Grabbed: from the RSS feed, by a search or picked by hand, and at which indexer.
+- **"Why no upgrade?" answers sooner.** It asks Radarr or Sonarr for the one title, not for the whole library.
+- **A title held back by the upgrade search no longer says "Nothing to do."** It links to the page that says why the search is held and what starts it again.
+- **Before Apply you read that Radarr and Sonarr upgrade files by themselves.** It stands beside the count of files a plan opens to better releases: turning the upgrade search off here doesn't stop them.
+- **Mis-scored files no longer says every file scores right when no library was checked.** With every library Read only nothing is scored, and the page now says so.
+- **A plan's warnings are whole sentences again.** They were cut into bullets at their commas.
+- **Leaving Soon no longer marks its rules as done without a media server.** Remove buttons in Settings also name what they remove, for a screen reader.
+
+**Buttons and confirms**
+
+- **Turn it on in Prowlarr** (Apps). On indexers from Prowlarr, Reject Blocklisted Torrent Hashes went off again at
+  Prowlarr's next sync. The new button turns on Prowlarr's own switch for that library, so it lasts. It asks first and has
+  an Undo.
+
+**Whose formats these are**
+
+- **Changes says whose formats these are.** It counts Optimizearr's and yours, and names each of yours the plan sets to 0. When nothing shows whose a format is, that library waits for your answer: "These are Optimizearr's", or rename yours.
+- **Managed no longer takes over your formats.** It renamed, rewrote or deleted TRaSH's or your own when they did the same job as one of ours. Now yours stay and are set to 0, so points don't count twice. "Keep it scored as it is" keeps one.
+- **Turn off another tool's scores in Managed profiles.** Recyclarr and others put back at each sync what the plan set to 0. Their formats may stay. Turn off Recyclarr's `reset_unmatched_scores` there too.
+- **Three formats have a new name.** Ours are now "LQ groups (block)", "LQ titles (block)" and "Repack or proper", so TRaSH's LQ and Repack/Proper stay yours. Scores are the same.
+- **LQ and Repack/Proper from an earlier version: say whose they are.** When nothing proves it, Changes asks once, with "These are Optimizearr's". Then they are renamed. Without an answer they stay at 0 beside the new ones.
+- **Leaving Managed takes our scores back.** They stayed in your profiles. Now the plan sets ours to 0 and gives back the ones of yours it had set to 0. One you stopped yourself with "Stop scoring it" stays at 0.
+- **The upgrade search no longer holds files because an Apply changed scores.** A file could look worse than when it was grabbed only because your old format went to 0.
+
 ## Version 1.1.9 (2026-12-24)
 
 See what the upgrade search really brought, and one count of what a change does to your files, the same on every page.
