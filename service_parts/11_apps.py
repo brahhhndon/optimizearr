@@ -2385,8 +2385,11 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
         bits.append(f"{where} is downloading now (it's in the queue).")
     else:
         if x.get("last_search"):
-            nothing = " and nothing better turned up" if _int(x.get("streak")) else ""
-            bits.append(f"{where} was last searched {_when(x.get('last_search'))}{nothing}.")
+            bits.append(f"{where} was last searched {_when(x.get('last_search'))}.")
+            k = _int(x.get("streak"))           # settle_snoozes: a search whose result isn't known adds nothing
+            if k:
+                bits.append(f"Nothing better came in from the last {'search' if k == 1 else f'{k:,} searches'} with a "
+                            "known result.")
         else:
             bits.append(f"The upgrade search hasn't searched {'it' if where == 'It' else where} yet.")
         miss = why_not_missing_count(x)
@@ -2796,7 +2799,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out.append(f"<section id=gave-up class=fold><details><summary><h2>Titles the search gave up on <span class=mut>"
                f"({len(give)})</span></h2></summary>")
     # its lead always shows, so an empty list still says what would be here
-    out.append("<p class=mut>Titles searched again and again with nothing better found. For each: <b>keep the copy "
+    out.append("<p class=mut>Titles searched again and again, and nothing better came in. For each: <b>keep the copy "
                "you have</b> (recommended, where its library has a Keep profile), or skip it for 90 days."
                + ("" if give else " None right now.") + "</p>")
     if give:
@@ -2822,7 +2825,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     sz = [r for r in rep.get("snoozed") or [] if isinstance(r, dict)]
     out.append(f"</details></section><section id=skipped class=fold><details><summary><h2>Skipped in upgrade search "
                f"<span class=mut>({len(sz)})</span></h2></summary>"
-               "<ul class=mut><li>Empty searches: a grab or a rank-data change ends the rest.</li>"
+               "<ul class=mut><li>Empty searches (nothing grabbed, or it never came in): a better copy that comes in or a rank-data change ends the rest.</li>"
                "<li>Went back and forth: it rests until the date.</li>"
                "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
                "<p class=mut>As of the last search report.</p>")

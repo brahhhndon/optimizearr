@@ -390,7 +390,7 @@ Dictionarry differences, and titles that never find anything.
   newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
-  from before 2008 with a low bitrate when the upgrade search has seen nothing better, audio in the title's original
+  from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
   language, titles with English in the file but not first (one tip row about your media server's preferred audio
   language), and titles replaced with worse or going back and forth that the upgrade search is resting. Of those titles
   these are filed too (1.1.3), each with its reason: a low import score of a good release that the next audit has yet to
@@ -968,7 +968,9 @@ backups, where Optimizearr's own settings are kept.
   shown, not netted away); the upgrade searches of the report's days and the 3 before (the tile says its window), the
   upgrades imported within a few days (`sweep.yield_days`, 3) of one, the space those imports saved, beside the kind
   of search that earned them and a suggestion (how many searches each kind gets a day is set in the config file,
-  `sweep.lanes`); and the rank moves (old → new). The summary table's library names open that library's fold. With a
+  `sweep.lanes`); what each search itself brought (1.1.9: a better copy, no better, never came in, nothing grabbed), with
+  a rate only from 50 searches with a known result, which then takes the place of the table of imports after a search;
+  and the rank moves (old → new). The summary table's library names open that library's fold. With a
   text search the page shows only what matched ("Showing imports matching …"), never the totals; with a When or Kind
   filter on too, it says how many of those the list below shows. With a library picked, Imports still says how many of
   that library's imports are kept; a library the report doesn't hold says "No upgrade report for it yet". On a phone

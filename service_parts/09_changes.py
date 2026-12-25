@@ -1576,12 +1576,48 @@ def grouped_table(cols, groups, cls=""):
     return "".join(out) + "</table>"
 
 
-def render_simulate(sim, first=False, nothing=False):
+def estimate_beside(up):
+    """the upgrade report's stored counts estimate_beside_html shows -> {library: {"results", "x265_swaps"}}"""
+    insts = up.get("instances") if isinstance(up, dict) else None
+    return {str(n): {k: v.get(k) for k in ("results", "x265_swaps")}
+            for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict)}
+
+
+def estimate_beside_html(got, lanes):
+    """under a library's estimate, what really happened there (from the upgrade report's stored counts): how often its
+    searches for a better copy brought one, and the sizes before and after of the x264 files x265 really replaced
+    (N7-2: it checks the estimate, it never prices it). Each says it is too early until there is enough. lanes: the
+    estimate's own, for its share. "" with no report, or one from before 1.1.9"""
+    if not isinstance(got, dict):
+        return ""
+    out, c = [], arrtool.found_counts(got.get("results"), ("x264", "cf_score"))
+    if c:
+        out.append(f"{_e(found_rate_words(c, 'a better copy', 'searches here'))}.")
+    sw = got.get("x265_swaps") if isinstance(got.get("x265_swaps"), dict) else None
+    if sw:
+        n, days, need = _int(sw.get("files")), _int(sw.get("days")), arrtool.SWAP_PAIRS_MIN
+        old, new = _num(sw.get("old_bytes")), _num(sw.get("new_bytes"))
+        did = f"x265 replaced {plural(n, 'x264 file')} in the last {days} days"
+        if n < need or old <= 0:
+            out.append(f"Too early to check the sizes: {did}, and it takes {need}.")
+        else:
+            x = lanes.get("x264") if isinstance(lanes.get("x264"), dict) else {}
+            est, size = x.get("est_saved_gb"), x.get("size_gb")
+            pct = lambda saved, of: f"{abs(saved) * 100 / of:.0f}% {'smaller' if saved >= 0 else 'larger'}"     # noqa: E731
+            out.append(f"{did}: {_e(size_words(old / 1e9))} before, {_e(size_words(new / 1e9))} after "
+                       f"({pct(old - new, old)})."
+                       + (f" The estimate above goes by {pct(est, size)}." if isinstance(est, (int, float)) and
+                          _num(size) > 0 else ""))
+    return ("<p class=mut><b>What really happened here</b></p><ul class='alist mut'>"
+            + "".join(f"<li>{x}</li>" for x in out) + "</ul>") if out else ""
+
+
+def render_simulate(sim, first=False, nothing=False, beside=None):
     """the plan's day-one estimate (arrtool.day_one_estimate), folded: one fold per library with its ranks in ladder
     order (SIM_MIX_SHOWN, the rest under "N more") and what would upgrade. Every number is labeled an estimate; a lane
     the snapshot can't judge says unknown. first: kept for callers; the fold stays closed (the summary at the top
     says what matters). nothing: the plan changes nothing, so the numbers are what today's live scores do, not
-    something this plan adds"""
+    something this plan adds. beside: {library: what its searches and swaps really brought} (estimate_beside_html)"""
     if not sim:
         return ""
     out = ["<details class=estimate id=estimate><summary><b>Estimate</b>: " +
@@ -1667,6 +1703,7 @@ def render_simulate(sim, first=False, nothing=False):
             # one table per library: the ranks and what would upgrade share its columns, so Files lines up
             out.append(grouped_table((("Name", False), ("Files", True), ("Size", True), ("Est. change", True)), gl,
                                      "simtab"))
+        out.append(estimate_beside_html((beside or {}).get(n), dict(lanes)))
         out.append("</details>")
     if no_rank:
         # one library a line
@@ -3533,7 +3570,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                        f"{plural(len(quiet), 'library', 'libraries')}:</p>"
                        + sc_chips([str(x.get("instance")) for x in quiet]) + "</div></div>")
         out.append(render_simulate(cs.get("simulate"), cs.get("first_apply"),
-                                   plan_has_nothing(cs.get("plan_details"), pl)))
+                                   plan_has_nothing(cs.get("plan_details"), pl), cs.get("estimate_beside")))
         out.append(f"<details class=planlib{' open' if pl.get('rc') != 0 else ''}><summary>What the plan printed, line by line (last 60)</summary>"
                    f"<p class=mut>Lines that say 'apply with: python3 …' are for the command line. Here the Apply… button does that.</p><pre class=plantext>{_e(chr(10).join(pl.get('log') or []))}</pre></details>")
         out.append("</details>" if busy or ref_fold else "")

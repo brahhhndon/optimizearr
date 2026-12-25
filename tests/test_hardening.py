@@ -430,7 +430,7 @@ class AuditRelabelEdges(RV.Base):
 
 
 # ---------------------------------------------------------------- queue / sweep scale
-class QueueScale(unittest.TestCase):
+class QueueScale(RV.Base):
     class Q:
         def __init__(self, total, recs, fail=False):
             self.total, self.recs, self.fail = total, recs, fail
@@ -447,7 +447,8 @@ class QueueScale(unittest.TestCase):
 
     def test_failed_reads_never_snooze(self):
         meta = {"r:1:": {"pending": time.time() - 7200, "streak": 2}}
-        T.settle_snoozes(meta, {"r": (self.Q(0, [], fail=True), "radarr", "6")}, {"snooze_after": 3})
+        _testenv.result_row(self.model, "r:1:", time.time() - 7200, "unknown", again=True)      # settle_results' word for it
+        T.settle_snoozes(self.model, meta, {"snooze_after": 3})
         self.assertEqual(meta["r:1:"]["streak"], 2)
         self.assertTrue(meta["r:1:"]["pending"])                       # settled on the next run instead
 

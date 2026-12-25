@@ -2,6 +2,7 @@
 availability skips, the Prowlarr budget, the /indexerstatus 404 fallback, bonus-only upgrades, the tier-gap invariant,
 and the search/load reports. Offline. Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, sys, time, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -44,26 +45,38 @@ def pix(i, name, limit=None, unit=0):
     return {"id": i, "name": name, "enable": True, "fields": f}
 
 
-class FailedGrab(unittest.TestCase):
+class FailedGrab(RV.Base):
     """a grab whose download failed, with nothing imported from it, is an empty search"""
 
     def streak(self, *history):
-        t = time.time()
-        iso = T.utc_from_ts(t - 1800).strftime("%Y-%m-%dT%H:%M:%SZ")
-        cli = T.MemArr("radarr", history=[{"id": i, "movieId": 5, "eventType": e, "downloadId": d, "date": iso}
-                                          for i, (e, d) in enumerate(history)])
-        meta = {"radarr:5:": {"lane": "missing", "pending": t - 4000, "streak": 1}}
-        T.settle_snoozes(meta, {"radarr": (cli, "radarr", "6")}, {"snooze_after": 9}, t)
+        """a search of a title with one empty search behind it, and what its result row then says"""
+        t = time.time() - 9 * 86400
+        iso = lambda s: T.utc_from_ts(t + s).strftime("%Y-%m-%dT%H:%M:%SZ")     # noqa: E731
+        cli = T.MemArr("radarr", history=[
+            {"id": i, "movieId": 5, "eventType": e, "downloadId": d, "date": iso(60 + i), "sourceTitle": "A.x265-GRP",
+             "data": {"releaseSource": "Search"}} for i, (e, d) in enumerate(history, 1)])
+        real = cli.get
+        cli.get = lambda p: {"id": 7, "name": "MoviesSearch", "status": "completed", "started": iso(1),
+                             "ended": iso(120)} if p == "/command/7" else real(p)
+        meta = {"radarr:5:": {"lane": "missing", "pending": t, "streak": 1}}
+        r = {"instance": "radarr", "id": 5, "season": "", "title": "A", "lane": "missing", "score": None, "cmd": 7}
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        for f in ("sweep-history.jsonl", T.RESULTS_FILE):
+            open(os.path.join(self.model.state_dir, f), "w").close()
+        with mock.patch.object(T, "utcnow", lambda: T.utc_from_ts(t)):
+            T.log_search(self.model, r, "radarr", "searched")
+        T.settle_results(self.model, {"radarr": (cli, "radarr", "6")}, daily=True)
+        T.settle_snoozes(self.model, meta, {"snooze_after": 9})
         return meta["radarr:5:"]["streak"]
 
     def test_failed_and_nothing_came_in(self):
         self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "a")), 2)
-        self.assertEqual(self.streak(("grabbed", "A")), 0)
-        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("grabbed", "B")), 0)
+        self.assertEqual(self.streak(("grabbed", "A")), 2)                      # 1.1.9: never came in these 9 days
+        self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("grabbed", "B"),
+                                     ("downloadFolderImported", "B")), 0)
         self.assertEqual(self.streak(("grabbed", "A"), ("downloadFailed", "A"), ("downloadFolderImported", "A")), 0)
 
 
-# ---------------------------------------------------------------- lanes
 class Lanes(RV.Base):
     def test_defaults_and_overrides(self):
         self.assertEqual(T.sweep_lanes({}), T.SWEEP_LANES_DEFAULT)
@@ -144,17 +157,21 @@ class Snooze(RV.Base):
         sw = {"snooze_after": 3, "snooze_days": 7, "snooze_max_days": 90}
         for i in range(1, 5):
             meta[k] = dict(meta.get(k) or {}, lane="x264", last=t0, pending=t0)
-            T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed=set())
+            _testenv.result_row(self.model, k, t0, "nothing", lane="x264")
+            T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 7200)
+            T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 9000)              # looked at again: counted once
             self.assertEqual(meta[k]["streak"], i)
-            self.assertIsNone(meta[k]["pending"])
-        self.assertEqual(round((meta[k]["next"] - t0 - 7200) / 86400), 14)       # 3rd: 7 d, 4th: 14 d
+            nxt, t0 = (meta[k].get("next") or 0) - t0 - 7200, t0 + 86400
+        self.assertEqual(round(nxt / 86400), 14)                                 # 3rd: 7 d, 4th: 14 d
         meta[k].update(pending=t0)
-        T.settle_snoozes(meta, {}, sw, now_ts=t0 + 7200, grabbed={("radarr", 2, None)})
-        self.assertEqual((meta[k]["streak"], meta[k]["next"]), (0, 0))
+        _testenv.result_row(self.model, k, t0, "better", lane="x264")
+        T.settle_snoozes(self.model, meta, sw, now_ts=t0 + 7200)
+        self.assertEqual((meta[k]["streak"], meta[k]["next"], meta[k]["pending"]), (0, 0, None))
 
     def test_pending_under_an_hour_waits(self):
         meta = {"radarr:2:": {"pending": 1000}}
-        self.assertEqual(T.settle_snoozes(meta, {}, {}, now_ts=2000, grabbed=set()), 0)
+        self.assertEqual(T.settle_snoozes(self.model, meta, {}, now_ts=2000), 0)      # no result row yet
+        self.assertEqual(meta["radarr:2:"], {"pending": 1000})
 
     def test_data_change_wakes_everything(self):
         p = T.state_path(self.model, "sweep-meta.json")

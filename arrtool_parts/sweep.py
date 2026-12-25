@@ -2288,16 +2288,9 @@ def lane_count_today(meta, lane, when=None):
                for v in meta.values() if isinstance(v, dict))
 
 
-def failed_grab_ids(cli, since):
-    """the download ids whose download failed since then with nothing imported from it"""
-    ids = {t: {str(r["downloadId"]).lower() for r in history_since(cli, since, [t]) if r.get("downloadId")}
-           for t in ("downloadFailed", "downloadFolderImported")}
-    return ids["downloadFailed"] - ids["downloadFolderImported"]
-
-
-def recent_grabs(clients, days, failed=None, came_in=False):
+def recent_grabs(clients, days, failed=None):
     """{(instance, id, season)} grabbed in the last `days` (season "" for movies). failed: a set that gets each
-    instance whose history could not be read. came_in: leave out a grab whose download failed (failed_grab_ids)"""
+    instance whose history could not be read"""
     out = set()
     if not days:
         return out
@@ -2305,9 +2298,6 @@ def recent_grabs(clients, days, failed=None, came_in=False):
     for n, (cli, app, ver) in clients.items():
         try:
             recs = history_since(cli, since, ["grabbed"], "&includeEpisode=true" if app == "sonarr" else "")
-            if came_in and recs:
-                lost = failed_grab_ids(cli, since)
-                recs = [r for r in recs if str(r.get("downloadId") or "").lower() not in lost]
         except Exception:
             if failed is not None:
                 failed.add(n)
@@ -2320,46 +2310,52 @@ def recent_grabs(clients, days, failed=None, came_in=False):
     return out
 
 
-def settle_snoozes(meta, clients, sw, now_ts=None, grabbed=None):
-    """a search whose command ran over an hour ago: a grab since (or the title queued) clears the streak; none adds
-    one, and after `snooze_after` empty searches the title sleeps snooze_days, doubling, up to snooze_max_days"""
+def settle_snoozes(model, meta, sw, now_ts=None):
+    """the rest counter ("streak") follows the result row of each target's newest search (settle_results), never a guess
+    of its own: "nothing" and "lost" add one, once a search, and after `snooze_after` of them in a row the title sleeps
+    snooze_days, doubling, up to snooze_max_days; "better" clears it and wakes the title, also when it comes after a
+    "nothing" or a "lost"; "coming" is waited for; "other" and "unknown" change nothing. A search stays "pending" while
+    its row can still change (SETTLE_DAYS); "counted": the pending search already added one. Reads no app.
+    -> how many entries changed"""
     now_ts = now_ts or time.time()
-    pend = {k: v for k, v in meta.items() if isinstance(v, dict) and v.get("pending") and now_ts - v["pending"] > 3600}
+    pend = {k: v for k, v in meta.items() if isinstance(v, dict) and v.get("pending")}
     if not pend:
         return 0
-    failed = set()
-    if grabbed is None:
-        since = min(v["pending"] for v in pend.values())
-        grabbed = set()
-        days = max(1, (now_ts - since) / 86400 + 0.1)
-        grabbed |= recent_grabs(clients, days, failed, came_in=True)   # a failed download is an empty search
-        grabbed |= queued_targets(clients, failed)
-    for k, v in list(pend.items()):
-        inst, i, s = k.split(":")[:3]
-        if inst in failed:          # its history or queue wasn't read: settle next time, never snooze on an error
-            pend.pop(k)
-            continue
-        hit = any(g[0] == inst and str(g[1]) == i and (s == "" or str(g[2]) == s) for g in grabbed)
+    rows, n = collections.defaultdict(list), 0
+    for (inst, i, s, at), r in load_results(model, SETTLE_DAYS + 1, utc_from_ts(now_ts))[0].items():
+        rows[inst, str(i), str(s)].append((_iso_ts(at), r))
+    for k, v in pend.items():
+        t = v["pending"]
+        # its own row: the search is noted in the history right after "pending" is set
+        near = [(abs(at - t), r) for at, r in rows.get(tuple(k.split(":")[:3]), ()) if -2 <= at - t <= 60
+                and v.get("lane") in (None, r.get("lane"))]
+        got = min(near, key=lambda x: x[0])[1]["result"] if near else None
+        was = dict(v)
         if v.get("manual"):          # snoozed on the page: the owner's date stands until they Unsnooze it
             v["pending"] = None
-            continue
-        if not hit and (v.get("hot_until") or 0) > now_ts:
-            v["pending"] = None      # just released: not on the indexers yet is no reason to snooze it
-            continue
-        if not hit and v.get("first"):
-            v["pending"] = None      # a held season's missing episodes, each searched once so far (note_episodes)
-            continue
-        if hit:
-            v.update(streak=0, next=0)
+        elif got == "better":
+            v["streak"], v["pending"] = 0, None
+            if not (v.get("loop_rest") and (v.get("next") or 0) > now_ts):       # a looping title rests until its date
+                v["next"] = 0
             v.pop("fix_rest", None)
-        else:
-            bump_streak(v, sw, now_ts)
-        v["pending"] = None
-    return len(pend)
+        elif got == "other":
+            v["pending"] = None
+        elif got in ("nothing", "lost") and v.get("counted") != t:
+            v["counted"] = t
+            # searched just after its release (not on the indexers yet), or a held season's missing episodes, each
+            # searched once so far (note_episodes): no reason to rest it
+            if not (v.get("hot_until") or 0) > t and not v.get("first"):
+                bump_streak(v, sw, now_ts)
+        if v["pending"] and now_ts - t > SETTLE_DAYS * 86400:
+            v["pending"] = None
+        if not v["pending"]:
+            v.pop("counted", None)
+        n += v != was
+    return n
 
 
 def bump_streak(m, sw, t):
-    """one more empty search for a target: after snooze_after of them it sleeps snooze_days, doubling, up to
+    """one more search that brought nothing in for a target: after snooze_after of them it sleeps snooze_days, doubling, up to
     snooze_max_days. The bad-file lane is stricter: after BADFILE_EMPTY_MAX it rests FIX_REST_DAYS and the search
     report lists it for Replace file… (fix_rest)"""
     m["streak"] = (m.get("streak") or 0) + 1
@@ -3572,7 +3568,7 @@ def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
 # ---------------------------------------------------------------- what each search ended with
 # One row a search in state/search-results.jsonl (its own file: the readers of sweep-history.jsonl take every row there as
 # a search). A search is tied to its downloads by its own command's start and end, as Radarr/Sonarr say them. Reads only
-# on the arrs. No page reads the file yet. docs/commands.md names the fields and the words.
+# on the arrs. No page reads the file: the upgrade report stores its counts (search_results_by_library). docs/commands.md names the fields and the words.
 RESULTS_FILE = "search-results.jsonl"
 RESULTS_KEEP_DAYS = 400
 RESULTS_MAX = 100_000            # rows kept at most (150 searches a day for 400 days are 60,000)
@@ -3580,6 +3576,7 @@ RESULTS_EVERY = 3 * 3600         # the running search looks this often: the arrs
 RESULT_MIN_AGE = 3600            # a search is looked at once this old: its command has ended by then
 RESULT_LOST_DAYS = 4             # grabbed and nothing came in this long: "lost". Also how long a held-back grab counts
 RESULT_LATE_DAYS = 14            # a "lost" download that still comes in by now changes the row
+SETTLE_DAYS = RESULT_LATE_DAYS + 1      # settle_snoozes follows a search this long: its row is final by then
 RESULT_GUESS_SECS = 7200         # with no command to go by: a grab this long after the search was sent is its own
 RESULT_WORDS = ("nothing", "coming", "better", "other", "lost", "unknown")
 RESULT_SOURCES = {"searched": ("Search", "UserInvokedSearch"), "grabbed": ("InteractiveSearch",)}
@@ -3854,6 +3851,36 @@ def settle_results(model, clients, daily=False, absent=False, now_ts=None):
     return n
 
 
+RESULTS_SHOW_DAYS = 90           # the counts the pages show go back this far
+FIND_RATE_MIN = 50               # searches with a known result before any rate is shown: fewer says nothing
+FOUND_JUDGED = ("better", "other", "lost", "nothing")          # a known result; "coming" and "unknown" are not judged
+
+
+def search_results_by_library(model, at=None):
+    """the result rows counted for the pages, read once: {library: {"days", "since": the oldest search counted, "kinds":
+    {lane: {result: searches, "x265": the better ones that brought an x265 file}}}}. A search counts once, however many
+    files it brought"""
+    out = {}
+    for (inst, _i, _s, t), r in load_results(model, RESULTS_SHOW_DAYS, at)[0].items():
+        v = out.setdefault(inst, {"days": RESULTS_SHOW_DAYS, "since": t, "kinds": {}})
+        v["since"] = min(v["since"], t)
+        k = v["kinds"].setdefault(str(r.get("lane") or "?"), dict.fromkeys(RESULT_WORDS + ("x265",), 0))
+        k[r["result"]] += 1
+        k["x265"] += r["result"] == "better" and bool(_cf_int(r.get("x265")) and r["x265"] > 0)
+    return out
+
+
+def found_counts(results, lanes=None):
+    """one library's stored counts added up over its kinds of search (lanes: only these) -> {each result: n, "x265",
+    "judged": those with a known result}, or None when the report holds no counts (made before 1.1.9)"""
+    kinds = results.get("kinds") if isinstance(results, dict) else None
+    if not isinstance(kinds, dict):
+        return None
+    ks = [v for ln, v in kinds.items() if isinstance(v, dict) and (lanes is None or ln in lanes)]
+    out = {w: sum(v[w] for v in ks if _plain_int(v.get(w))) for w in RESULT_WORDS + ("x265",)}
+    return dict(out, judged=sum(out[w] for w in FOUND_JUDGED))
+
+
 def settle_results_quietly(model, clients, **kw):
     """settle_results, for a run whose own work matters more: a fault is said, never the run's end"""
     try:
@@ -3928,6 +3955,8 @@ def _cmd_sweep(model, args):
     meta = load_meta(model)
     if args.apply or getattr(args, "probe", None):          # the lock is held: what was pressed since the last run
         take_sweep_inbox(model, meta)
+    if settle_snoozes(model, meta, sw) and args.apply:      # before the list is made: it goes by who rests
+        save_meta(model, meta)
     rested = rest_looping(model, meta, time.time())
     if rested:
         print(f"  {len(rested)} looping title(s) rest {LOOP_REST_DAYS} days (each looped {LOOP_REST_AFTER}+ times): "
@@ -4105,6 +4134,8 @@ def _cmd_sweep(model, args):
                       "left; stopping")
                 break
             settle()
+            if settle_snoozes(model, meta, sw):         # also while it waits
+                save_meta(model, meta)
             why = sweep_guards(model, clients, sw, state)
             if why:
                 print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
@@ -4114,7 +4145,6 @@ def _cmd_sweep(model, args):
                     last_wait = g
                 rest(min(sw["pause"], 600))
                 continue
-            settle_snoozes(meta, clients, sw)
             if cross_seed_on(model):               # cross_seed.trigger_after_upgrade: the owner turned it on
                 try:
                     cross_seed_after_upgrade(model, clients, state, True, log=lambda s_: print(s_, flush=True))
@@ -4259,17 +4289,14 @@ def _cmd_sweep(model, args):
                 unclear = 0
                 t = count_search(r, key, cost)
                 m = meta[key]
-                m["pending"] = t if pending else None
+                m["pending"] = t if pending or grabbed else None      # a grab's download can still fail
                 if r["lane"] == "badfile":              # the release searched over: is it the one that comes back?
                     m["bad"] = r.get("release") or []
                 else:
                     m.pop("bad", None)
                 m.pop("fix_rest", None)
-                if not pending:                         # a min-tier search knows its result right away
-                    if grabbed:
-                        m.update(streak=0, next=0)
-                    else:
-                        bump_streak(m, sw, t)
+                if not (pending or grabbed):            # a min-tier search that found nothing knows it right away
+                    bump_streak(m, sw, t)
                 print(f"  {now():%m-%d %H:%M} {note} [{r['lane']}]: {r['instance']} {r['title']} {r['season']} "
                       f"({r['reason']})", flush=True)
                 log_search(model, r, app, "grabbed" if grabbed else "searched" if pending else "nothing",

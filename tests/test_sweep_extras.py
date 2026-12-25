@@ -121,11 +121,17 @@ class RecentRetry(unittest.TestCase):
                                              set(), self.SW, now))
 
     def test_an_empty_search_in_the_window_adds_no_snooze(self):
-        now = time.time()
-        meta = {"radarr:5:": {"pending": now - 7200, "hot_until": now + 3600, "streak": 2}}
-        T.settle_snoozes(meta, {}, {"snooze_after": 3}, now, grabbed=set())
-        self.assertEqual(meta["radarr:5:"]["streak"], 2)
-        self.assertIsNone(meta["radarr:5:"]["pending"])
+        now, d = time.time(), tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        model = FakeModel(d)
+        for hot in (3600, -3600):               # also when the window has passed since: the search was in it
+            meta = {"radarr:5:": {"pending": now - 7200, "hot_until": now + hot, "streak": 2}}
+            _testenv.result_row(model, "radarr:5:", now - 7200, "nothing")
+            T.settle_snoozes(model, meta, {"snooze_after": 3}, now)
+            self.assertEqual(meta["radarr:5:"]["streak"], 2)
+        meta = {"radarr:5:": {"pending": now - 7200, "hot_until": now - 7300, "streak": 2}}
+        T.settle_snoozes(model, meta, {"snooze_after": 3}, now)
+        self.assertEqual(meta["radarr:5:"]["streak"], 3)
 
     def test_config_check(self):
         for bad in ({"hours": 0}, {"every_hours": 30, "hours": 24}, {"max_per_day": 500}, {"nope": 1}, [1]):

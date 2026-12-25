@@ -216,14 +216,19 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
   - `sweep.library_priority` (1.1.2): `{"<library>": N}`, N from 0 to 9. In each turn over the lanes, a library with a higher N is searched first (every other library is 0); its own order is kept. It changes the order only: the daily and hourly caps, each lane's share and every guard stay as they are. Settings → Schedule's **searched first** sets one library to 1; several libraries or other numbers are set in the config file.
   - Add-on libraries (`mode: "addon"`, such as 4K or anime) get the missing and cutoff lanes, under every guard, once verify has covered them. They have no x264 or cf_score lane: there are no tier formats to upgrade towards.
   - `upgrade-report` and the Upgrades page give each lane's searches and the imports that followed them, with a hint for `sweep.lanes` once a lane has 50 searches.
-- **What each search ended with** (1.1.8) is written to `state/search-results.jsonl`, one row a search; no page shows it
-  yet. `result` is `nothing`, `coming` (grabbed, not in yet), `better`, `other` (a file came, but no better), `lost`
+- **What each search ended with** (1.1.8) is written to `state/search-results.jsonl`, one row a search.
+  `result` is `nothing`, `coming` (grabbed, not in yet), `better`, `other` (a file came, but no better), `lost`
   (failed, or not in after 4 days) or `unknown` (Radarr/Sonarr didn't answer, or it can't be told; `why` says which).
   - A download belongs to the search whose command was running when it was grabbed (`tie: command`), or whose release was
     held back and grabbed within 4 days (`later`). One download counts for one search: another that ran at the same time and
     could have grabbed it too (two seasons, one pack) says `unknown`, not `nothing`. `dl` holds the last 8 characters of each download id.
   - The upgrade search looks every 3 hours, also while it waits or has nothing left to search, and `upgrade-report` once a
     day, also with the search off. It only reads: one small read a search, and three or four history reads a library each time. No indexer is asked.
+  - **The rest counter goes by it** (1.1.9, `snooze_after`): `nothing` and `lost` add one, once a search; `better` clears it
+    and ends the rest, also when it comes after one of those; `other` and `unknown` change nothing; `coming` is waited for.
+  - **`upgrade-report` counts the rows** of the last 90 days per library and kind (`results` in `upgrades.json`), for
+    Upgrades, Upgrade search and the Estimate. A rate shows only from 50 searches with a known result (`better`, `other`,
+    `lost`, `nothing`). Beside it, `x265_swaps`: the x264 files x265 replaced in 30 days, with their sizes before and after.
   - The newest row of a search counts (`at`, `instance`, `id` and `season` name it). Rows are kept 400 days, at most
     100,000. Searches from before 1.1.8 have none.
 - The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first (after the titles it never searched: every title gets a turn before a second one) at a few a day.

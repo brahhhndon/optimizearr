@@ -7565,6 +7565,8 @@ class Service:
                               log=tail(os.path.join(self.state_dir, "logs", "apply.log"), 60)),
                 "plan_details": self.plan_details() if pr else None,
                 "simulate": self.simulate() if pr else None,
+                # beside the estimate: what the searches and the swaps really brought (estimate_beside_html)
+                "estimate_beside": estimate_beside(self.report("upgrades")) if pr else None,
                 "first_apply": not os.path.exists(os.path.join(self.state_dir, "verified.json")),
                 # nothing left to apply yet no config check passed (an Apply whose check after it tripped): step 3
                 # offers the check's Run now
@@ -12040,6 +12042,7 @@ class Service:
         # live review (library-2): the upgrades Upgrades traces to the searches (an import within a few days of
         # one), per library, so this page never says "no better copy" while Upgrades counts imports from them
         act["imported"] = upgrade_search_imports(up)
+        act["found"] = found_total(up)             # what each search itself brought, counted by the upgrade report
         return act
 
     def realow_rows(self, groups=None):
