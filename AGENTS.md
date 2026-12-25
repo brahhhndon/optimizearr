@@ -47,6 +47,9 @@ versions.
    tier or regex bug, with a fixture in `tests/fixtures.json` that proves it, or to add a new opt-in pack the
    maintainer said yes to: from a named, licensed source (TRaSH...) at a pinned commit, with tests, and no score changes in
    existing libraries.
+   x265 first stays the default and keeps its checks. A library may choose a ladder that isn't x265 first; the check
+   still refuses most of them, so building one is a reviewed change, never a check loosened for one library. A block
+   stays a block, and no such change moves a score in an existing library.
 8. **The owner presses every button.** An agent never presses a page button, submits a page form, ticks a tick box,
    or calls a page POST (`/act`, Apply, Confirm, the config save, Run now) for the owner, never runs script in the page
    (a browser tool's JavaScript, the console) to send a request, tick a box or submit a form, and **never turns a

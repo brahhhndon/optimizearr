@@ -133,7 +133,7 @@ class WhatIf(RV.Base):
         # CasStudio's alias regex covers the truncated "CasSt" tag, so the move reaches that file
         res = T.what_if(self.model, [("CasStudio", "lq")])["instances"]["radarr"]
         self.assertEqual([x["title"] for x in res["files"]], ["Cas Film"])
-        self.assertEqual(res["files"][0]["to"], "LQ")
+        self.assertEqual(res["files"][0]["to"], "LQ groups (block)")
 
     def test_no_snapshot_says_so(self):
         r = T.what_if(self.model, [("NTb", "t3")])

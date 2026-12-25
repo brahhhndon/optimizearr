@@ -177,6 +177,8 @@ class SweepLock(RV.Base):
     def test_restore_says_which_titles_the_arr_refused(self):
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
         put = self.radarr.put
+        moved = next(m for m in self.radarr.items if m["title"] == "Barbershop")
+        moved["qualityProfileId"] = next(p["id"] for p in self.radarr.profiles if p["id"] != moved["qualityProfileId"])
 
         def busy(path, body):
             if path == "/movie/editor":
@@ -186,19 +188,24 @@ class SweepLock(RV.Base):
         self.radarr.put = busy
         rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 1, out)
-        self.assertIn("restored, except the profile of 3 title(s)", out)
+        # 1.1.10: only the title that is elsewhere, not the others of the refused batch, which never moved
+        self.assertIn("restored, except the profile of 1 title(s)", out)
+        for m in self.radarr.items:
+            self.assertEqual(m["title"] in out.split("not back in the profile they had then")[1], m is moved, m["title"])
         self.assertIn("Barbershop", out.split("not back in the profile they had then")[1])
         code = 504                                             # it may have been done: never "not back"
         rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 1, out)
         self.assertIn("Barbershop", out.split("may or may not be back in the profile they had then")[1])
-        self.assertIn("restored, the profile of 3 title(s) is not certain: run the restore again", out)
+        self.assertIn("restored, the profile of 1 title(s) is not certain: run the restore again", out)
         self.assertNotIn("not back in the profile", out)
 
     def test_status_knows_a_restore_that_left_some_titles(self):
         """the real output of a restore whose title batch was refused (400) or unclear (504), as the service reads it"""
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
         put = self.radarr.put
+        moved = self.radarr.items[0]                           # 1.1.10: a title that is elsewhere, or nothing is left to do
+        moved["qualityProfileId"] = next(p["id"] for p in self.radarr.profiles if p["id"] != moved["qualityProfileId"])
         for code in (400, 504):
             def busy(path, body):
                 if path == "/movie/editor":
@@ -394,7 +401,7 @@ class ApplyChecks(RV.Base):
 
         def wrote(*a, **k):
             exe(*a, **k)
-            if not k:                             # not apply's own try-out in memory, before any write
+            if k.get("owners"):                   # not apply's own try-out in memory, before any write
                 self.radarr.get = down
         try:
             with mock.patch.object(T, "execute", wrote):

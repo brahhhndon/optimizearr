@@ -159,7 +159,7 @@ def bonus_stack(R, season_pack=True):
         g("Streaming service: MA (below 2160p)")
     # the owner's custom_formats count as bonuses too: together they must stay under the tier gap like the others
     own = sum(max(S.get(n, 0), 0) for n in R.get("user_cfs") or [])
-    return g("Preferred edition") + g("Repack/Proper", "Repack v2", "Repack v3") + max(bluray, web) + \
+    return g("Preferred edition") + g("Repack or proper", "Repack v2", "Repack v3") + max(bluray, web) + \
         g("Audio surround") + g("Criterion Collection") + (g("Season pack (prefer)") if season_pack else 0) + own
 
 
@@ -539,12 +539,12 @@ def x264_unknown_room(model, name, R, eff=None):
     g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
     bands = [S[n] for n in X264_SIZE_CF.values() if n in S and n in R["cfs"]]
     rest = g("Audio lossless") + g("Audio surround") + g("Preferred edition") + g("Criterion Collection")
-    ceil = S[X264_LIFT_CF] + S.get("x264 Bluray source", 0) + max([g("Repack/Proper", "Repack v2", "Repack v3")] + bands) \
+    ceil = S[X264_LIFT_CF] + S.get("x264 Bluray source", 0) + max([g("Repack or proper", "Repack v2", "Repack v3")] + bands) \
         + rest
     for cf in (X264_WEB_LIFT_CF, X264_WEBRIP_LIFT_CF):          # 1.1.1: the WEBRip lift too
         if cf in R["cfs"] and cf in S:
             web = S[cf] + g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
-                g("Streaming service: MA (below 2160p)") + g("Repack/Proper", "Repack v2", "Repack v3") + rest
+                g("Streaming service: MA (below 2160p)") + g("Repack or proper", "Repack v2", "Repack v3") + rest
             ceil = max(ceil, web)
     low = eff["t3"] + min([S.get("Streaming service: Hulu (penalty)", 0), 0]) + min([S.get("Audio stereo only", 0), 0])
     return ceil, low
@@ -575,7 +575,7 @@ def x264_size_invariants(model, name, R, eff, step):
         fails.append(f"{name}: x264 tier steps {t1 - t2} / {t2 - t3} (Tier 1 over Tier 3 {t1 - t3}) must stay under "
                      f"the upgrade step {step} (Tier 1 over Tier 3 at most {step})")
     g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
-    repack = g("Repack/Proper", "Repack v2", "Repack v3")
+    repack = g("Repack or proper", "Repack v2", "Repack v3")
     lossless, surround = g("Audio lossless"), g("Audio surround")
     x264br = S.get("x264 Bluray source", 0)
     mid = S.get(R["tier_cf"].get("mid") or "", None)
@@ -653,8 +653,11 @@ def x264_size_invariants(model, name, R, eff, step):
             if ceil >= low:
                 fails.append(f"{name}: an unknown group's x264 Bluray release with every bonus ({ceil}, your own "
                              f"formats included) reaches the lowest listed x264 release (Tier 3 Hulu stereo, {low})")
-        # I5: and over Tier 8 compact x265 Bluray
-        compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S]
+        # I5: and over Tier 8 compact x265 Bluray. 1.1.10: a compact rank this library placed higher itself (rank_places)
+        # is where the owner wants it; the other one, and both where they aren't placed, are still held to it
+        placed = rank_places_of(cfg)
+        compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S
+                   and not (t in placed and S[R["tier_cf"][t]] > d["scores"][t])]
         if compact and not own & {"compact", "compact2"}:
             c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
             if lift + x264br <= c:
@@ -810,7 +813,11 @@ class MemArr:
                             it[k] = d.get(k)
 
     def nid(self):
-        self._id += 1
+        """an id nothing here has. 1.1.10: over every live one too: past 1,000 a new format got a live format's id, and the
+        plan's check of the files on disk read one format's score for the other"""
+        have = [x.get("id") for k in ("cfs", "profiles", "delayprofile", "releaseprofile", "tag", "indexers")
+                for x in getattr(self, k, None) or () if isinstance(x, dict)]
+        self._id = max([self._id] + [i for i in have if _plain_int(i)]) + 1
         return self._id
 
     def _pending_v5(self, r):
@@ -951,6 +958,10 @@ class MemArr:
                                            if k not in ("customFormats", "customFormatScore")}
                     mv["hasFile"] = mv["movieFile"] is not None
             return out
+        m = re.match(r"/(movie|series)/(\d+)$", p)
+        if m and m.group(1) == ("movie" if self.app == "radarr" else "series"):
+            rows = self.get("/" + m.group(1))
+            return rows[self._find(rows, int(m.group(2)), "GET", p)]
         if p == "/episode":
             return [copy.deepcopy(e) for e in getattr(self, "episodes", []) if e.get("seriesId") == int(q["seriesId"])]
         if p == "/episodefile":
@@ -1178,10 +1189,12 @@ class MemArr:
 
 
 # ================================================================= execution (same code for MemArr and live)
-def execute(model, cli, ops, R, log, readback=True):
+def execute(model, cli, ops, R, log, readback=True, owners=None):
+    """owners: an OwnerBook (a live Apply only), told of each format and profile once it was read back"""
     name = ops["instance"]
     if model.protected(name):
         die(f"refusing to execute on protected instance {name}")
+    R = dict(R, owned=ops.get("owned"))
     b = Builder(model, name)
     # which profiles carry scores BEFORE the format deletes: a profile whose only scores were on formats this plan
     # deletes has none left afterwards, and was skipped although the plan listed its update
@@ -1199,6 +1212,8 @@ def execute(model, cli, ops, R, log, readback=True):
             check_one = next((c for c in cli.get("/customformat") if c["id"] == made["id"]), None)
             if not check_one or norm(check_one) != norm(body):
                 die(f"read-back mismatch for new custom format '{body['name']}' on {name}")
+            if owners:
+                owners.format(check_one)
     for u in ops["cf_update"]:
         cli.put(f"/customformat/{u['id']}", u["body"])
         log(f"  updated custom format '{u['body']['name']}'")
@@ -1206,9 +1221,13 @@ def execute(model, cli, ops, R, log, readback=True):
             got = next((c for c in cli.get("/customformat") if c["id"] == u["id"]), None)
             if not got or norm(got) != norm(u["body"]):
                 die(f"read-back mismatch for custom format '{u['body']['name']}' on {name}")
+            if owners:
+                owners.format(got, u["old_name"])
     for c in ops["cf_delete"]:
         cli.delete(f"/customformat/{c['id']}")
         log(f"  deleted custom format '{c['name']}' ({c['why']})")
+        if owners:
+            owners.gone(c["name"])
     if ops.get("size_update"):
         # Sonarr 5 size floors, per profile, before variant profiles are copied from their base (they inherit them)
         want = {u["id"] for u in ops["size_update"]}
@@ -1249,6 +1268,7 @@ def execute(model, cli, ops, R, log, readback=True):
     for p in [] if held else profiles:
         if p["name"] in R["delete_profiles"]:
             continue
+        was = {fi["name"]: fi["score"] for fi in p["formatItems"]}
         if not left_out_4k(b.cfg, p) and (any(fi["score"] for fi in p["formatItems"]) or p["id"] in scored_before or
                                           scored_by_name(p["name"], want_scored)):
             sc, th, fl = profile_target(R, p, b)
@@ -1263,6 +1283,8 @@ def execute(model, cli, ops, R, log, readback=True):
                 got = next((x for x in cli.get("/qualityprofile") if x["id"] == p["id"]), None)
                 if not got or prof_sig(got) != prof_sig(p):
                     die(f"read-back mismatch for profile '{p['name']}' on {name}")
+                if owners:
+                    owners.profile(was, got)
             log(f"  profile '{p['name']}': " + "; ".join(ch[:6]) + (f" (+{len(ch) - 6} more)" if len(ch) > 6 else ""))
     for pd in ops["profile_delete"]:
         try:
@@ -1331,6 +1353,8 @@ def execute(model, cli, ops, R, log, readback=True):
             log(f"  moved {len(ids)} titles -> '{to}'")
     if ops.get("unmonitor"):
         execute_unmonitor(cli, ops, log, readback)
+    if owners:
+        owners.finish()
 
 
 def execute_unmonitor(cli, ops, log, readback=True):

@@ -5583,16 +5583,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     svc.stage_all([{"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice} for nm in names])
                     msg = (f"Staged: {plural(len(names), 'format choice')} for {inst}. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
+                elif f.get("all") == "claim":
+                    # 1.1.10: the names come from the plan file, never from the form
+                    dest = "/changes?at=plan"
+                    names = [k for k, v in svc.fmtkeep_choices().get(inst, {}).items() if v in ("unproven", "shared")]
+                    if not names:
+                        raise ValueError(f"nothing to say for {inst}: the last plan asks about no format there")
+                    svc.stage_all([{"kind": "fmtkeep", "instance": inst, "name": nm, "choice": "claim"} for nm in names])
+                    msg = (f"Staged: {plural(len(names), 'format')} in {inst} {'is' if len(names) == 1 else 'are'} "
+                           "Optimizearr's. " + plan_after_stage(svc)[1])
                 else:
                     nm = f.get("name", "")
                     a_ = fmt_anchor(pd, inst, nm)
-                    dest = ladder_dest(f, key="") or f"/changes?at={a_}#{a_}"
+                    dest = ladder_dest(f, key="") or ("/changes?at=plan" if choice == "claim" else f"/changes?at={a_}#{a_}")
                     svc.stage({"kind": "fmtkeep", "instance": inst, "name": nm, "choice": choice})
                     own = a_.startswith("own-")
                     said = ({"keep": "keep yours separate (the tool's format is added beside it)",
                              "later": "let the tool's format take it over"} if own else
                             {"keep": "keep it scored as it is", "zero": "stop scoring it",
-                             "later": "decide later"}).get(choice, choice)
+                             "claim": "it is Optimizearr's", "later": "decide later"}).get(choice, choice)
                     msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until Apply. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
             elif path == "/changes/overlay":

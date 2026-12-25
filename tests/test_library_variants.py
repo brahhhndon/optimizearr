@@ -115,6 +115,7 @@ class DisneyLadder(RV.Base):
     def setUp(self):
         super().setUp()
         self.model.c["instances"][DISNEY] = copy.deepcopy(REAL["instances"][DISNEY])
+        T.setup_done_mark(self.model, [DISNEY])                           # set up by an earlier version
 
     def test_every_decent_x265_beats_every_x264(self):
         S = T.Builder(self.model, DISNEY).scores()

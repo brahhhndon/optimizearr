@@ -143,7 +143,7 @@ class ConfirmBeforeRemove(D.HttpBase):
         before = json_dump(hooks())
         page = self.req("GET", "/settings?tab=integrations", ck)[1].decode()        # Webhooks: on Integrations
         self.assertIn(">Rotate…</button>", page)
-        self.assertIn("<button class='del'>Remove…</button>", page)
+        self.assertIn("<button class='del' aria-label='Remove the Radarr webhook…'>Remove…</button>", page)
         toks = {}
         for action, label, tone, cls in (("remove", "Remove the Radarr webhook", "dlg-bad", "danger"),
                                          ("rotate", "Make a new Radarr URL", "dlg-warn", "amber")):   # 1.0.6 H1

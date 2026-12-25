@@ -498,6 +498,9 @@ def cmd_doctor(model, args):
             live = read_live(cli, app)
             lives[n] = live
             ops, R = plan_instance(model, n, app, live)
+            if ops.get("unproven"):
+                print(f"  plan    {unproven_words(n, ops, False)}")
+                continue
             cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
             f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
             f = held_invariant_filter(model, n, R, live, ops, f)
@@ -566,6 +569,9 @@ def cmd_plan(model, args):
         print(describe(ops))
         if model.protected(n):
             continue
+        if ops.get("unproven"):
+            plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+            continue
         mem = simulate_state(model, n, app, live, ops, R)
         cfs2, prof2, qd2 = mem.cfs, mem.profiles, mem.qdefs
         f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
@@ -610,7 +616,8 @@ def cmd_plan(model, args):
         (" --confirm-demotions" if plan["demotions"]["needed"] else "")
     print(f"\n{total} change(s) planned; invariants ok on the planned state.\nplan file: {path}\n" +
           (f"apply with:  python3 {os.path.basename(TOOL_PATH)} apply {path}{flag}" if total else
-           "nothing to apply" + (": every library already matches" if not down and not any(
+           "nothing to apply" + (": see above why" if any(i["ops"].get("unproven") for i in plan["instances"].values()) else
+                                 ": every library already matches" if not down and not any(
                (((i.get("ops") or {}).get("rollout") or {}).get("held")) for i in plan["instances"].values()) else
                ": every library this plan could change now already matches")))
     return 0
@@ -807,21 +814,22 @@ def demotion_hold(holds, n, f):
 
 def demotion_drift(model):
     """1.1.5, read-only: will the score-drift guard hold a demoted file once the plan is applied? -> a function (library,
-    app, R, a file of the audit's list, its score after the plan, that profile's name) -> bool, by the guard's own rule
+    app, R, a file of the audit's list, its score after the plan, that profile's name, the names of the formats that
+    match it, {format: points} the plan sets to 0 there) -> bool, by the guard's own rule
     (drift_score) and the stored grab history. False, so the file is still warned about, when the guard is off, the
     owner allowed an upgrade over it, or its import isn't known"""
     if not sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})["drift"]:
         return lambda *_: False
     kept, libs = {}, {}
 
-    def held(n, app, R, f, score, pname):
+    def held(n, app, R, f, score, pname, names=(), zeroing=None, pid=None):
         if not f.get("added"):
             return False
         if not kept:
             kept["prov"], kept["meta"] = load_provenance(model), read_json_quiet(state_path(model, "sweep-meta.json"))
         if n not in libs:
-            libs[n] = provenance_index(kept["prov"].get(n)), label_cost_reader(model, n, app, R)
-        index, cost = libs[n]
+            libs[n] = provenance_index(kept["prov"].get(n)), label_cost_reader(model, n, app, R), rescored_reader(model, n)
+        index, cost, rescored = libs[n]
         p = file_provenance(index, f.get("item"), {"id": f.get("fid"), "dateAdded": f["added"]})
         if not p:
             return False
@@ -833,8 +841,9 @@ def demotion_drift(model):
         name = str(f.get("name") or "")
         return drift_score(p, {"id": f.get("fid"), "releaseGroup": f.get("group"), "relativePath": stored_file_name(f),
                                "sceneName": name if f.get("scene") else "", "size": f.get("size"),
-                               "quality": {"quality": {"resolution": f.get("res")}}, "customFormatScore": score},
-                           cost, pname) is not None
+                               "quality": {"quality": {"resolution": f.get("res")}}, "customFormatScore": score,
+                               "customFormats": [{"name": x} for x in names]},
+                           cost, pname, lambda g, q, prof: rescored(g, q, prof, zeroing, pid)) is not None
     return held
 
 
@@ -1043,7 +1052,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         # 1.1.3 (CHG-3): said, never counted out: the red confirm and the digest stay as they were
         held = demotion_hold(holds, n, f)
         if not held and drift and drift(n, app, R, f, s1 + sum(max(0, sc1.get(i, 0)) for i in unjudged - m1),
-                                        str(p1.get("name") or "")):
+                                        str(p1.get("name") or ""), {names1.get(i) for i in m1},
+                                        {names1.get(i): sc0[i] for i in m1 & m0 if sc0.get(i) and not sc1.get(i)}, p1.get("id")):
             held = "moved"
         if held:
             by = out.setdefault("held", {})
@@ -1169,8 +1179,11 @@ def describe_demotions(dem):
 def backup(model, clients, label="backup"):
     d = state_path(model, f"{label}-{now():%Y%m%d-%H%M%S}")
     os.makedirs(d, exist_ok=True)
+    rec, _why = owners_read(model)
     for n, (cli, app, ver) in clients.items():
         snap = {"instance": n, "app": app, "version": ver}
+        if rec and n in rec["libraries"]:
+            snap["format_owners"] = rec["libraries"][n]       # whose formats these are, for a Restore
         for ep in ("customformat", "qualityprofile", "qualitydefinition", "config/naming", "config/mediamanagement",
                    "delayprofile", "tag") + (("releaseprofile",) if app == "sonarr" else ()):
             snap[ep] = cli.get("/" + ep)
@@ -1234,7 +1247,10 @@ def cmd_apply(model, args):
     stale = plan_stale_part(plan, model)
     if stale:
         die(f"this plan was made with a different {stale}. Run plan again.")
-    names = list(plan["instances"])
+    # a library whose formats nobody can prove plans nothing; the others go on
+    names = [n for n, i in plan["instances"].items() if not (i["ops"].get("unproven"))]
+    if not names and plan["instances"]:
+        die("this plan changes nothing: " + " ".join(unproven_words(n, i["ops"], False) for n, i in plan["instances"].items()))
     # before anything is read or written: a protected instance in the plan is refused here, not only by the client
     # after the instances listed before it were already applied
     prot = [n for n in names if model.protected(n)]
@@ -1338,7 +1354,7 @@ def cmd_apply(model, args):
         log(f"--- applying {n} ({count_ops(ops)} changes)")
         wrote, how = False, "failed its check"
         try:
-            execute(model, cli, ops, R, log)
+            execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir))
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
             wrote = True
@@ -1437,7 +1453,7 @@ def verify_cases(model, name, app, base):
         c += [(f"{base} - S01E01 - The Ghost.mkv", set(), allx)]
         c += [(f"{base} - S01E01 - Pilot [WEBDL-1080p][h265]-Ghost.mkv", *only("qxr"))]
         c += [(f"{base} - S01E01 - Pilot [Bluray-1080p][x265]-Prof.mkv", *only("prof"))]
-        c += [(f"{ep}.H264-WhiteHat", {"x264 Tier 2"}, allx | {"LQ"})]
+        c += [(f"{ep}.H264-WhiteHat", {"x264 Tier 2"}, allx | {"LQ groups (block)"})]
         c += [(f"{ep}.h265-MeGusta", *only("megusta"))] if "megusta" in T else []
         if Builder(model, name).cfg.get("features", {}).get("season_pack_bonus"):
             c += [(f"{base}.S01.1080p.WEB.H264-NTb", {"Season pack (prefer)"}, set())]
@@ -1550,17 +1566,17 @@ def regression_cases(model, name, app, base):
         c += [(f"{base}.2018.Extended.Clip.1080p.WEB.x265-QxR", set(), {"Preferred edition"})]
         c += [(f"{base} RM 2019 1080p BluRay x265-QxR", set(), {"Preferred edition"})]
         c += [(f"{base}.2010.Hybrid.1080p.BluRay.x264-DON", {"Preferred edition"}, set())]
-        c += [(f"{base}.1080p.WEBRip.x265-MeGusta", set(), allx | {"LQ"})]
+        c += [(f"{base}.1080p.WEBRip.x265-MeGusta", set(), allx | {"LQ groups (block)"})]
         c += [(f"{base}.1080p.WEB-DL.DDP5.1.H.264-ETHEL", {"x264 Tier 2"}, allx | {"x264 Bluray source"})]
         c += [(f"{base} 2002 1080p HMAX WEB-DL DDP 5 1 H 265-PiRaTeS", *only(T["midweb"]))]
-        c += [(f"{base} 2009 Hybrid 1080p WEBRip x264-ZoroSenpai", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ"})]
-        c += [(f"{base}.2002.1080p.BluRay.x264-PiRaTeS", {"LQ titles (last resort)"}, {"LQ (Release Title)", "LQ"} | allx)]
-        c += [(f"{base}.2018.1080p.BluRay.x264-OFT", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"} | allx)]
-        c += [(f"{base}.2018.1080p.BluRay.x264-Rifftrax", {"LQ"}, {"LQ groups (last resort)"})]
-        c += [(f"{base}.2018.1080p.HDTS.x264-EVO", {"LQ (Release Title)", "LQ groups (last resort)"}, set())]
+        c += [(f"{base} 2009 Hybrid 1080p WEBRip x264-ZoroSenpai", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ groups (block)"})]
+        c += [(f"{base}.2002.1080p.BluRay.x264-PiRaTeS", {"LQ titles (last resort)"}, {"LQ titles (block)", "LQ groups (block)"} | allx)]
+        c += [(f"{base}.2018.1080p.BluRay.x264-OFT", {"LQ groups (last resort)"}, {"LQ groups (block)", "LQ titles (block)"} | allx)]
+        c += [(f"{base}.2018.1080p.BluRay.x264-Rifftrax", {"LQ groups (block)"}, {"LQ groups (last resort)"})]
+        c += [(f"{base}.2018.1080p.HDTS.x264-EVO", {"LQ titles (block)", "LQ groups (last resort)"}, set())]
         c += [(f"{base}.2019.1080p.WEB-DL.DDP5.1.H.264-SiGMA", {"x264 Tier 3"}, allx)]
         c += [(f"{base}.2019.1080p.BluRay.x264-HiSD", {"x264 Tier 2", "x264 Bluray source"}, allx)]
-        c += [(f"{base}.2019.1080p.BluRay.x264-KIRA", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ"})]
+        c += [(f"{base}.2019.1080p.BluRay.x264-KIRA", {"LQ groups (last resort)"}, {"x264 Tier 1", "LQ groups (block)"})]
         c += [(f"{base}.2014.1080p.3D.BluRay.Half-SBS.x264.DTS-HD.MA.5.1-RARBG", {"3D (block)"}, set())]
         c += [("Step.Up.3D.2010.1080p.BluRay.x264-DON", {"x264 Tier 1"}, {"3D (block)"})]
         c += [(f"{base}.2024.1080p.WEB-DL.x264-NTb.exe", {"Suspicious release (block)"}, set())]
@@ -1576,12 +1592,12 @@ def regression_cases(model, name, app, base):
         c += [(f"{base}.1080p.WEBRip.x265-NeoNoir", *only(T["compact2"]))]
         c += [("Avengers.Infinity.War.2018.1080p.BluRay.x265-RARBG", set(), allx)]
         c += [("Bone.Tomahawk.2015.1080p.BluRay.x265-RandomGroup", set(), allx)]
-        c += [(f"{base}.1080p.BluRay.x264-REBORN", {"x264 Tier 1", "x264 Bluray source"}, allx | {"LQ"})]
-        c += [(f"{base}.1080p.WEB.H264-CRYPTIC", {"x264 Tier 2"}, allx | {"LQ"})]
-        c += [(f"{base}.1080p.WEBRip.x264-KyoGo", {"x264 Tier 3"}, allx | {"LQ"})]
+        c += [(f"{base}.1080p.BluRay.x264-REBORN", {"x264 Tier 1", "x264 Bluray source"}, allx | {"LQ groups (block)"})]
+        c += [(f"{base}.1080p.WEB.H264-CRYPTIC", {"x264 Tier 2"}, allx | {"LQ groups (block)"})]
+        c += [(f"{base}.1080p.WEBRip.x264-KyoGo", {"x264 Tier 3"}, allx | {"LQ groups (block)"})]
         c += [(f"{base}.1080p.WEB-DL.H.265-BiOMA", set(), allx | {"x264 Tier 3"})]
-        c += [(f"{base}.1080p.WEB-DL.x265-Telly", {"LQ groups (last resort)"}, allx | {"LQ"})]
-        c += [(f"{base}.1080p.WEB-DL.H.264-CYPHER", {"LQ"}, allx)]
+        c += [(f"{base}.1080p.WEB-DL.x265-Telly", {"LQ groups (last resort)"}, allx | {"LQ groups (block)"})]
+        c += [(f"{base}.1080p.WEB-DL.H.264-CYPHER", {"LQ groups (block)"}, allx)]
         # restored: the rest of the old suite
         c += [(f"{base}.1080p.AMZN.WEB-DL.DDP5.1.H.265-FLUX", {T["trusted265"]}, (allx - {T["trusted265"]}) | {"x264 Tier 1"})]
         c += [(f"{base} 2019 4k to 1080p DSNP WEBrip x265 DDP5.1 D0ct0rLew[SEV]", {"Preferred edition", T["sev"]},
@@ -1591,16 +1607,16 @@ def regression_cases(model, name, app, base):
         c += [(f"{base} (2002) RM (1080p BluRay x265 HEVC 10bit AAC 7 1 Tigole)", {"Preferred edition"}, set())]
         c += [(f"{base} (2001) RM REPACK (1080p BluRay x265 HEVC 10bit AAC 5 1 Tigole)", {"Preferred edition"}, set())]
         c += [(f"{base}.2009.1080p.MAX.WEB-DL.DDP.5.1.H.265-PiRaTeS", {T["midweb"]},
-               {"LQ", "LQ (Release Title)", "LQ titles (last resort)", "x264 Tier 3"})]
-        c += [(f"{base}.2018.1080p.BluRay.x264-YIFY", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"})]
-        c += [(f"{base}.2018.1080p.BluRay.x265-RARBG", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"} | allx)]
-        c += [(f"{base}.2018.1080p.WEB-DL.H264-EVO", {"LQ groups (last resort)"}, {"LQ", "LQ (Release Title)"})]
+               {"LQ groups (block)", "LQ titles (block)", "LQ titles (last resort)", "x264 Tier 3"})]
+        c += [(f"{base}.2018.1080p.BluRay.x264-YIFY", {"LQ groups (last resort)"}, {"LQ groups (block)", "LQ titles (block)"})]
+        c += [(f"{base}.2018.1080p.BluRay.x265-RARBG", {"LQ groups (last resort)"}, {"LQ groups (block)", "LQ titles (block)"} | allx)]
+        c += [(f"{base}.2018.1080p.WEB-DL.H264-EVO", {"LQ groups (last resort)"}, {"LQ groups (block)", "LQ titles (block)"})]
         c += [(f"{base}.2012.1080p.BluRay3D.AVC.DTS-HD.MA.5.1", {"3D (block)"}, set())]
         c += [(f"{base}.2012.1080p.BluRay.x265.10bit.KOR.ENG-Prof", {"Dual audio (extra language)", T["prof"]},
                allx - {T["prof"]})]
         c += [(f"{base}.1080p.BluRay.x265-BONE", *only(T["compact2"]))]
         c += [(f"{base}.1080p.WEB-DL.DDP5.1.H.265-DOLORES", *only(T["trusted265"]))]
-        c += [(f"{base}.1080p.WEB-DL.H.264-HHWEB", {"LQ (Release Title)", "x264 Tier 3"}, allx)]
+        c += [(f"{base}.1080p.WEB-DL.H.264-HHWEB", {"LQ titles (block)", "x264 Tier 3"}, allx)]
         if cfg.get("remux") == "replace":
             c += [(f"{base}.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-FraMeSToR", {"Remux (block new)"}, allx)]
     else:
@@ -1621,11 +1637,11 @@ def regression_cases(model, name, app, base):
         c += [(f"{base}.S01E01.1080p.WEB.H264-ITA", set(), {"Dual audio (extra language)"})]
         c += [(f"{ep}.x265-ELiTE", *only(T["compact2"]))]
         c += [(f"{base}.S07E06.Into.Infinity.1080p.NF.WEB-DL.DDP5.1.H.265-RandomGroup", set(), allx)]
-        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-KOGi", {"x264 Tier 1"}, allx | {"LQ"})]
-        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-AppleTor", {"LQ"}, allx)]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-KOGi", {"x264 Tier 1"}, allx | {"LQ groups (block)"})]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-AppleTor", {"LQ groups (block)"}, allx)]
         c += [(f"{base} - S02E01 - Episode 1 (1080p BluRay x265 Ghost).mkv", *only(T["qxr"]))]
         c += [(f"{base} - S01E01 - Pilot (1080p BluRay x265 Prof).mp4", *only(T["prof"]))]
-        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-SPiRiT", {"LQ"}, allx | {"x264 Tier 2"})]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-SPiRiT", {"LQ groups (block)"}, allx | {"x264 Tier 2"})]
         # restored: the rest of the old suite
         c += [(f"{base} Season 01 S01 2023 1080p AMZN UHD WebRip x265 DDP 5.1 Atmos Kira-SEV", *only(T["sev"]))]
         c += [(f"{pack}.BluRay.x265-edge2020", *only(T["compact"]))]
@@ -1637,14 +1653,14 @@ def regression_cases(model, name, app, base):
                {"Audio description"}, set())]
         c += [(f"{base} S04E06 Episode 6 1080p AMZN WEB-DL DDP5 1 H 264-Kitsune", set(),
                {"Audio description", "Dual audio (extra language)"})]
-        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-HHWEB", {"x264 Tier 3"}, allx | {"LQ", "LQ (Release Title)"})]
+        c += [(f"{base}.S01E01.1080p.WEB-DL.H.264-HHWEB", {"x264 Tier 3"}, allx | {"LQ groups (block)", "LQ titles (block)"})]
         if "fallback" in b.ladder() and cfg.get("fallback_season_pack") and not cfg.get("tier_names", {}).get("fallback"):
             c += [(f"{ep}.x265-UTR", set(), allx)]
             c += [(f"{pack}.x265-UTR", *only(T["fallback"]))]
         if cfg.get("tier_names", {}).get("fallback") == ["MeGusta"]:
-            c += [(f"{ep}.h265-MeGusta", {T["fallback"]}, (allx - {T["fallback"]}) | {"LQ"})]
+            c += [(f"{ep}.h265-MeGusta", {T["fallback"]}, (allx - {T["fallback"]}) | {"LQ groups (block)"})]
         elif "megusta" in b.ladder():
-            c += [(f"{ep}.h265-MeGusta", {T["megusta"]}, (allx - {T["megusta"]}) | {"LQ"})]
+            c += [(f"{ep}.h265-MeGusta", {T["megusta"]}, (allx - {T["megusta"]}) | {"LQ groups (block)"})]
     return c
 
 
@@ -1801,6 +1817,9 @@ def cmd_verify(model, args):
         R = Builder(model, n).build()
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         ops, _ = plan_instance(model, n, app, live)
+        if ops.get("unproven"):
+            fails.append(unproven_words(n, ops, False))
+            continue
         # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
         # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
         wait = setup_waiting(model, n, R, live, ops)
@@ -2160,6 +2179,10 @@ def cmd_drift(model, args):
         before = len(problems)
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
+        if ops.get("unproven"):
+            problems.append(unproven_words(n, ops, False))
+            by_lib[n] = "found edits"
+            continue
         f = invariants(model, n, R, live["cfs"], live["profiles"]) + resource_invariants(n, R, live)
         wait = setup_waiting(model, n, R, live, ops)
         if wait:

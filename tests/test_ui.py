@@ -55,10 +55,11 @@ class Layout(unittest.TestCase):
         nav = S.nav_html("/", 3)
         links = nav.split("<div class=links>", 1)[1]
         main, menu = links.split("<details", 1)
-        self.assertEqual(re.findall(r"href='([^']+)'", main), ["/", "/fix", "/queue", "/changes"])
+        self.assertEqual(re.findall(r"href='([^']+)'", main), ["/find", "/", "/fix", "/queue", "/changes"])
         self.assertNotIn(" open>", menu)                                     # on Status every section starts closed
         # Settings: a folding group at the end, one link a tab (1.0.7; the tabs stay on the page too)
-        self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details></div></nav>"))
+        self.assertTrue(menu.endswith("<a href='/settings?tab=import'>Import settings</a></div></details>"
+                                      "<div class=mtools><a class=mhelp href='/help'>Help</a></div></div></nav>"))
         self.assertIn("<summary class='gp gi-settings'>Settings</summary>", menu)
         self.assertLessEqual(len(S.NAV), 20)                                # the site map: about 20 links
         for g in ("Library", "Ranks and profiles", "Media server", "System"):
@@ -75,7 +76,7 @@ class Layout(unittest.TestCase):
             self.assertNotIn(f"href='{u}'", menu)                           # a hub tab, not a sidebar link
             self.assertIn(u, S.NAV_HUB)
             self.assertIn(u, S.NAV_PAGES)
-        self.assertNotIn("href='/help'", menu)                              # Help: the header's book only
+        self.assertEqual(menu.count("href='/help'"), 1)                     # Help: the phone's More sheet (1.1.10)
         self.assertNotIn("/help", S.NAV_HUB)
         self.assertIn("<a href='/' aria-current=page>Status</a>", nav)
         # 1.1.2 (decision 14): the phone's bar marks it too; the sidebar's links mark it once

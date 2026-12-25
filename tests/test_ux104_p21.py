@@ -271,11 +271,23 @@ class Copies(unittest.TestCase):
 
     def test_only_shared_episodes_count_and_the_rest_is_named(self):
         h = self.split((1, 2, 3), (3, 4))
-        self.assertIn("<b>1 title kept twice at the same resolution</b>.<br>Deleting the smaller copy of each would "
-                      "free about 8\u00a0GB", h)                                    # season 3, not season 4 too
+        self.assertIn("<b>1 title kept twice at the same resolution</b>.<br>The second copies of their files take "
+                      "about 8\u00a0GB", h)                                    # season 3, not season 4 too
         self.assertIn("smaller: 8.0\u00a0GB back", h)
-        self.assertIn("only sonarr-b has season 4 (2 files): don&#x27;t delete the whole copy", h)
+        self.assertNotIn("Deleting the smaller copy", h)                    # not beside "don't delete the whole copy"
+        self.assertIn("sonarr-b may be the only one with season 4 (2 files): don&#x27;t delete the whole copy", h)
         self.assertIn("16.0\u00a0GB back if the sonarr-b copy goes", self.split((1, 2, 3), (2, 3)))      # all of it shared
+
+    def test_an_episode_the_biggest_copy_lacks_stops_the_whole_delete(self):
+        """1.1.10 recheck N8: two smaller copies each hold episode 2, the biggest doesn't: deleting both loses it"""
+        def g(*libs):
+            return {"app": "sonarr", "copies": {f"sonarr-{k}": [
+                {"season": 1, "size": size, "res": "1920x1080", "path": f"/tv/{k}/Quarry Lane - S01E{e:02d}.mkv"} for e in eps]
+                for k, (size, eps) in enumerate(libs)}}
+        h = S.copies_smaller_words(g((9e9, (1,)), (1e9, (1, 2)), (2e9, (1, 2))))
+        self.assertIn("sonarr-1 may have episodes the biggest copy lacks", h)
+        self.assertIn("don't delete the whole copy", h)
+        self.assertIn("copies go", S.copies_smaller_words(g((9e9, (1, 2)), (1e9, (1, 2)), (2e9, (1, 2)))))
 
     def test_sonarr_link_promised_only_when_there(self):
         d = {"files": {"files": self.files(), "at": "x"}, "libs": LIBS, "arrs": {}}

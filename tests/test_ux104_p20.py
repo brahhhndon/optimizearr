@@ -259,6 +259,10 @@ class LeavingSoonOff(unittest.TestCase):
         self.assertNotIn("not run yet", w)
         self.assertNotIn("never never", w)
         self.assertIn("Done: rules are set for 1 library", w)
+        # 1.1.10: without the media server they name, those rules do nothing: step 1 isn't done
+        w = self.off(needs_server="Leaving Soon needs a media server: add Plex.")
+        self.assertNotIn("Done: rules are set", w)
+        self.assertIn("needs a media server first", w)
 
     def test_off_keeps_a_real_undo_and_turn_delete_off(self):
         h = self.off(undo={"journal": "leaving-soon-20261201-100000.jsonl", "command": "x --undo y"},

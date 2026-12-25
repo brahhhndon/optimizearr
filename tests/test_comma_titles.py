@@ -54,6 +54,18 @@ class CommaTitles(unittest.TestCase):
         self.assertEqual(lis(S.plan_note_html(items[0][1])), ["HDR, mine", "Old One", "x, y, z"])
         self.assertEqual(lis(S.plan_note_html(items[1][1])), ["A, b", "C", "D"])
 
+    def test_a_sentence_with_commas_stays_a_sentence(self):
+        """1.1.10: the remux warning and an update's held note were cut into bullets at every comma"""
+        for x in ("!! 'HD' allows Remux-1080p: for a title it still looks for, a remux wins over every x265 and x264 encode, and "
+                  "no encode replaces it later. For small files, open Radarr, then Settings, and turn it off",
+                  "rollout round 1 of 2: held until round 2: 69 format changes, 1 profile change, 2 other changes. Apply, then plan again"):
+            (_, t), = S.plan_note_items([x])
+            h = S.plan_note_html(t)
+            self.assertEqual(lis(h), [], h)
+            self.assertIn(", ", h)
+        # a list of quoted names is still a list, one a line
+        self.assertEqual(lis(S.plan_note_html("3 release profile(s) left as they are: ['A, b', 'C', 'D'].")), ["A, b", "C", "D"])
+
     def test_arrtool_quotes_the_titles_it_could_not_find(self):
         src = _testenv.arrtool_source()
         self.assertIn("', '.join(repr(t) for t in unresolved[:8])", src)

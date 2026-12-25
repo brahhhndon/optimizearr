@@ -248,7 +248,10 @@ class Nits(unittest.TestCase):
                       "change on the next Apply</span>", page("/profiles"))
 
     def test_takeover_second_fact_on_its_own_line(self):
-        h = page("/changes")
+        # 1.1.10: only a format the config adopts is taken over, so the demo's plan has none: the plan's own row, made here
+        h = S.own_replaced_html({"libraries": [{"instance": "radarr", "own": [
+            {"name": "x265 Mine", "to": "x265 SEV", "how": "renamed", "same": "differs",
+             "diff": ["only yours: release group ONE"]}]}]}, {})
         self.assertIn("<span class=fkrec>Recommended: Let the tool take it over, unless you changed yours on purpose."
                       "</span><span class='mut fkcond'>Keep mine separate keeps yours as it is and also adds the "
                       "tool&#x27;s own format beside it, so a release that matches both is scored twice.</span>", h)

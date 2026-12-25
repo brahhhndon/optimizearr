@@ -339,7 +339,7 @@ def tier_ladder_rows(model, lib):
     lists = b.group_lists()
     for t in ("t1", "t2", "t3"):
         add(t, "x264", model.d["x264_tier_cf"][t], lists[t])
-    add("lq", "blocked", "LQ", b.d.get("lq_groups") or [])          # the library's own data: its rank moves
+    add("lq", "blocked", "LQ groups (block)", b.d.get("lq_groups") or [])          # the library's own data: its rank moves
     add("lq_soft", "last resort", "LQ groups (last resort)", b.d.get("lq_soft") or [])
     rows.sort(key=lambda r: -r["scores"]["Standard"])
     return rows

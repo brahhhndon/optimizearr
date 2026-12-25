@@ -1,7 +1,7 @@
 """A format renamed in data/tiers.json (data version 2026.12.10: x265 Sev -> x265 SEV, x265 SARTRE -> x265 Sartre,
 x265 Tier 7 WEB (PiRaTeS, SARTRE) -> ... Sartre)) is planned as a rename of the same format, by id: an update with
 old->new names, never a delete and a create. Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, os, sys, unittest
+import copy, glob, os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -30,6 +30,9 @@ class RenamedFormats(RV.Base):
             for fi in p["formatItems"]:
                 fi["name"] = RENAMES.get(fi["name"], fi["name"])
         self.assertEqual(set(self.ids), set(RENAMES))
+        os.remove(os.path.join(self.model.state_dir, T.OWNERS_FILE))     # an older version kept no such record
+        for f in glob.glob(os.path.join(self.model.state_dir, "pre-*", T.OWNERS_AFTER)):      # nor a copy of it
+            os.remove(f)
 
     def test_data_names_and_adopts_the_old_ones(self):
         d = self.model.d

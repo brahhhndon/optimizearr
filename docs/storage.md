@@ -56,7 +56,9 @@ already makes.
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
   the headline, and only the smaller copy of the same resolution counts. A series is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
-  each) isn't kept twice, and the seasons only the smaller copy has are named. For a movie, **Delete this copy…** removes one copy
+  each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
+  (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed.
+  With three or more libraries, To fix says which copy to keep only when one of them has every episode. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair

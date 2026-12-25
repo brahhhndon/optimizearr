@@ -58,6 +58,31 @@ class JumpIndex(unittest.TestCase):
                      ("explain", "/explain"), ("templates", "/templates"), ("legacy labels", "/ladder?tab=own")):
             self.assertIn(u, [h for _t, h in S.jump_match(q)], q)
 
+    def test_the_box_answers_a_need_not_only_a_name(self):
+        """1.1.10: "stop everything" found nothing, and Find asked why the title Stop Everything wasn't upgraded"""
+        for q, u in (("stop everything", "/settings?tab=general#report-only"), ("pause everything", "/settings?tab=general#report-only"),
+                     ("stop", "/settings?tab=general#report-only"), ("why not", "/search#why-not"),
+                     ("not upgraded", "/search#why-not"), ("last night", "/activity?kind=overnight"),
+                     ("overnight", "/activity?kind=overnight"), ("manual import", "/queue"), ("worse", "/upgrades"),
+                     ("downgraded", "/upgrades"), ("free space", "/storage"), ("recycle bin", "/storage"),
+                     ("space saved", "/storage"), ("duplicates", "/fix"), ("broken files", "/fix"), ("errors", "/fix"),
+                     ("updates", "/system/about"), ("changelog", "/system/about"), ("dark mode", "/settings?tab=general#theme")):
+            got = [h for _t, h in S.jump_match(q)]
+            self.assertIn(u, got, q)
+            if "report-only" in u:
+                self.assertEqual(got[0], u, q)
+        h = S.render_find("stop everything", [], [], titles=([], 0), pages_=S.jump_match("stop everything"))
+        self.assertLess(h.index("Report only"), h.index("Looking for a title?"))
+        self.assertIn("<h2>Why not</h2>", S.render_find("paper lantern", [], [], titles=([], 0), pages_=[]))
+
+    def test_the_phones_sheet_has_find_first(self):
+        """1.1.10: a plain link, so it works with script off; the theme switch stays in the header (decided 2026-12-18)"""
+        links = S.nav_html("/", 3).split("<div class=links>", 1)[1]
+        self.assertTrue(links.startswith("<div class=mtools><a class=mfind href='/find'>Find a page or title</a></div>"))
+        self.assertTrue(css_has_rule("nav .mtools", "display"))
+        self.assertTrue(css_has_rule("header.top .hl a[href='/help']", "display", media="(max-width:767px)"))
+        self.assertIn("<form class=findbig method=get action='/find' role=search><input type=search name=q", S.render_find("", [], []))
+
     def test_index_is_served_once_by_hash_not_inline(self):
         data, h = S.jump_bytes()
         self.assertRegex(h, r"\A[0-9a-f]{12}\Z")

@@ -317,7 +317,7 @@ class Findable(unittest.TestCase):
     def test_find_lists_them_above_the_titles(self):
         page = get(DEMO.port, "/find?q=theme")[1]
         self.assertIn("<h2>Pages and settings</h2>", page)
-        self.assertLess(page.index("<h2>Pages and settings</h2>"), page.index("<h2>Why not</h2>"))
+        self.assertLess(page.index("<h2>Pages and settings</h2>"), page.index("<h2>Looking for a title?</h2>"))
         self.assertIn("href='/settings?tab=general#theme'", page)
         self.assertNotIn("<h2>Pages and settings</h2>", get(DEMO.port, "/find?q=zzzznothing")[1])
 

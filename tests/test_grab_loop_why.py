@@ -40,6 +40,7 @@ class Why(RV.Base):
         L = T.grab_loops(self.sonarr, "sonarr", 7, blocks={"A2": TBA, "A3": TBA})
         (x,) = L.values()
         self.assertEqual(x["failed"], 4)
+        self.assertEqual(x["episodes"], "S01E01")                    # 1.1.10: the show alone didn't say which
         self.assertEqual(x["why"], [["marked failed through Sonarr's API by another tool or by hand (blocklisted, "
                                      "searched again)", 4]])
         self.assertEqual(x["said"], [TBA])

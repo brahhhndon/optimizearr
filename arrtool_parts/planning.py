@@ -1,20 +1,6 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
 # ================================================================= planning (pure; works against any client)
-def norm_spec(s):
-    f = s.get("fields")
-    if isinstance(f, dict):
-        sig = str(f.get("value"))
-    else:
-        dd = {x.get("name"): x.get("value") for x in f or []}
-        sig = str([dd.get(k) for k in ("value", "min", "max", "exceptLanguage")])
-    return (s["implementation"], bool(s["negate"]), bool(s["required"]), sig)
-
-
-def norm(cf):
-    return (cf["name"], sorted(norm_spec(s) for s in cf["specifications"]))
-
-
 def _group_member(it):
     """a single quality item moved into a group: a deep copy that keeps every field the arr sent (Sonarr 5's
     minSize/maxSize/preferredSize live here, and a PUT without them sets them to null = unlimited), allowed, with no
@@ -171,7 +157,51 @@ def profile_target(R, prof, builder):
             n = fi.get("name") if isinstance(fi, dict) else None
             if isinstance(n, str) and n.startswith(CUSTOM_TIER_PREFIX) and n not in R["cfs"] and n not in scores:
                 scores[n] = 0
+    # 1.1.10, whose formats (owned_scores): the owner's format whose job ours does goes to 0 beside it; ours that this
+    # setup no longer builds go to 0, and leaving Managed gives the owner's back, in the recorded profiles only
+    own = R.get("owned") or {}
+    pid = str(prof.get("id"))
+    for n in own.get("zero") or ():
+        scores[n] = 0
+    # a copy made from a recorded profile has no number yet: it starts without our old scores too
+    for n in (own.get("own") or {}).get(pid, ()) if prof.get("id") is not None else \
+            {x for v in (own.get("own") or {}).values() for x in v}:
+        scores.setdefault(n, 0)
+    for n, s in ((own.get("give") or {}).get(pid) or {}).items():
+        scores.setdefault(n, s)
     return scores, th, fields
+
+
+def owned_scores(R, cfg, own, cfs, profiles, scored_profiles, renames, deleting, beside, keep):
+    """the scores a plan changes because of whose the formats are -> {"zero": the owner's formats whose job ours does,
+    "was": {format: {profile id: its score now}} for the record, "own": {profile id: our formats this setup no longer
+    builds}, "give": {profile id: {format: the owner's score from before Managed}}}"""
+    zero = {n for n in cfg.get("zero_formats") or [] if isinstance(n, str)}
+    out = {"zero": sorted(set(beside) - keep), "was": {}, "own": {}, "give": {}}
+    for p in scored_profiles:
+        for fi in p["formatItems"]:
+            if fi["score"] and fi["name"] in beside and fi["name"] not in keep | zero:
+                out["was"].setdefault(fi["name"], {})[str(p["id"])] = fi["score"]
+    block = own["block"] or {}
+    gone = {r["name"] for r in own["rows"].values()} - set(R["cfs"]) - set(R["scores"]) - set(renames) - deleting - keep \
+        - set(block.get("left") or []) - set(R["drop_specs"]) - set(R["drop_release_type_specs"]) - set(R["set_spec_values"])
+    ids = {c["name"]: c["id"] for c in cfs}
+    for p in profiles:
+        pid = str(p["id"])
+        if pid not in own["profiles"] or left_out_4k(cfg, p) or p["name"] in R["delete_profiles"]:
+            continue
+        now = {fi["name"]: fi["score"] for fi in p["formatItems"]}
+        names = sorted(n for n in gone if now.get(n))
+        if names:
+            out["own"][pid] = names
+        # theirs back: when the library left Managed or its pack is off, and one the owner keeps scored after all
+        back = {n: r["scores"][pid] for n, r in (block.get("beside") or {}).items() if pid in r["scores"]
+                and (R["mode"] == "addon" or n in keep) and ids.get(n) == r.get("id")
+                and now.get(n) == (r.get("ours") or {}).get(pid, 0) != r["scores"][pid]
+                and n not in R["scores"] and n not in zero}
+        if back:
+            out["give"][pid] = back
+    return out
 
 
 def plan_turns_upgrades_on(R, pname):
@@ -1553,12 +1583,16 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
     for k in ("size_update", "delay_profiles", "release_profiles", "qsize_update", "qsize_profile_update"):
         if k in ops:
             ops[k] = []
+    if ops.get("owned"):                       # no profile is written this round, so nothing goes to 0 yet
+        ops["owned"] = {"zero": [], "was": {}, "own": {}, "give": {}}
+        ops["whose"]["held"] = True
     ops["own_replaced"] = [r for r in ops.get("own_replaced") or [] if FILE_MARKER_CF in (r.get("name"), r.get("to"))]
     ops["rollout"] = {"stage": stage, "held": True, "held_formats": held_f, "held_profiles": held_p,
                       "held_other": held_o}
     if update:
         ops["rollout"]["update"] = True
-    what = f"{held_f} format, {held_p} profile changes" + (f", {held_o} other change(s)" if held_o else "")
+    what = f"{plural_n(held_f, 'format change')}, {plural_n(held_p, 'profile change')}" + (
+        f", {plural_n(held_o, 'other change')}" if held_o else "")
     if update:
         ops["notes"].append(f"{UPDATE_WORDS}: held until plan checks the marker: {what}. Plan, then Apply")
     elif stage == "P0":
@@ -1598,16 +1632,9 @@ def rollout_words(ops):
     return " (rollout round 1 of 2 pending)" if ro.get("stage") == "P0" else " (rollout round 2 of 2 pending)"
 
 
-# 1.1.3: the libraries that had their first full Apply ({"done": {library: time}}), so a new library's checks can say
+# 1.1.3: the libraries that had their first full Apply (setup_done_libraries), so a new library's checks can say
 # "part 1 of 2 done" or "not applied yet" instead of a failure, and an established one never can
-SETUP_DONE_FILE = "library-setup.json"
 SETUP_WAITING_WORDS = {"first": "not applied yet", "part2": "part 1 of 2 applied"}
-
-
-def setup_done_libraries(model):
-    d = read_json_quiet(state_path(model, SETUP_DONE_FILE))
-    d = d.get("done") if isinstance(d, dict) else None
-    return d if isinstance(d, dict) else {}
 
 
 def setup_done_mark(model, names):
@@ -1928,13 +1955,13 @@ def rollout_gate(model, name, cli, app, live, say=print):
 LADDER_MAP_MAX = 300      # formats a library's ladder map lists at most (the rest are counted)
 
 
-def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed, zero):
+def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed, zero, beside=()):
     """what the plan does with each format the library already has, read-only (the setup wizard's map step): for
     each live format its scores now and after, in the profiles the plan scores, and its fate: "renamed" (into the
     ladder's format "to"), "replaced" (the ladder's format of that name, rewritten), "ladder" (already the ladder's,
     unchanged), "fixed" (yours, a condition fixed: "why"), "deleted" ("why"), "held_delete" (would be deleted, but
     decisions.delete_unmanaged_formats is off), "held_shape" (a cleanup name whose conditions look like yours),
-    "kept_choice" (keep_formats), "zeroed" (zero_formats: stays, scores 0), "kept_scored" (stays and still scores,
+    "kept_choice" (keep_formats), "beside" (yours, left as it is; the ladder's "to" does its job), "zeroed" (zero_formats: stays, scores 0), "kept_scored" (stays and still scores,
     so its points add to the ladder's) or "kept" (stays, scores nothing). Plus the formats the plan adds, the
     file-only ones among them (the 1.0.9 rollout's round 2, after 'File on disk') and the profiles whose Upgrades
     Allowed it turns on. Made before hold_for_rollout, so a round-1 plan still shows round 2's map."""
@@ -1963,6 +1990,8 @@ def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, mana
             row["fate"] = "held_shape"
         elif n in keep or n in held.get("keep", ()):
             row["fate"] = "kept_choice"
+        elif n in beside:
+            row.update(fate="beside", to=beside[n])
         elif n in managed:
             row.update(fate="replaced" if u else "ladder", **({"why": str(u["why"])} if u and u.get("why") else {}))
         elif u:
@@ -1998,27 +2027,50 @@ def plan_instance(model, name, app, live, rollout_check=None):
     if R.get("pack"):
         ops["pack"] = R["pack"]
     if R["mode"] == "protect":
-        ops["notes"].append("Read only: no changes planned")
+        ops["notes"] += ["Read only: no changes planned"] + read_only_stays(model, name, live)
         return ops, R
     cfs, profiles = live["cfs"], live["profiles"]
     by_name = {c["name"]: c for c in cfs}
+    # 1.1.10: only a format the record (or a rule after it) proves ours is renamed, rewritten or deleted
+    own = format_owners(model, name, R, live)
+    if own["broken"] or own["unproven"]:
+        ops["unproven"] = {"names": own["unproven"], "broken": own["broken"]}
+        return ops, R
+    # what the config names itself (adopt) is the owner's own word for it
+    ours = set(own["rows"]) | {c["id"] for c in cfs if c["name"] in (R.get("adopt_config") or ())}
+    guide, held_4k = guide_names(model, app), {fi["name"] for p in profiles if left_out_4k(b.cfg, p)
+                                               for fi in p["formatItems"] if fi["score"]}
+    beside, used_4k = {}, []                  # {a format that isn't ours: the one of ours that does its job}
     managed, touched = set(), set()
     renames = {}
     # the owner's keep_formats: never adopted (renamed into the ladder) nor deleted as superseded; kept as it is
     keep = set(b.cfg.get("keep_formats") or [])
     for target, body in R["cfs"].items():
         existing = by_name.get(target)
-        cands = [by_name[a] for a in R["adopt"].get(target, []) if a in by_name and by_name[a]["id"] not in touched
-                 and a not in keep]
+        cands = [by_name[a] for a in R["adopt"].get(target, []) if a in by_name and by_name[a]["id"] not in touched]
+        # not ours, or a shared name a 4K profile nobody picked scores (a rename would change that profile's format)
+        used_4k += [c["name"] for c in cands if c["id"] in ours and c["name"] in guide & held_4k]
+        for c in cands:
+            if c["id"] not in ours or c["name"] in guide & held_4k:
+                beside[c["name"]] = target
+        cands = [c for c in cands if c["name"] not in beside and c["name"] not in keep]
         if existing is None and cands:
             existing = cands.pop(0)
         for extra in cands:
-            if extra["name"] != target and extra["id"] not in touched:
+            if extra["name"] in guide and extra["name"] not in (R.get("adopt_config") or ()):
+                beside[extra["name"]] = target                 # another tool may still use it: never deleted
+            elif extra["name"] != target and extra["id"] not in touched:
                 ops["cf_delete"].append({"id": extra["id"], "name": extra["name"], "why": f"superseded by '{target}'"})
                 touched.add(extra["id"])
         managed.add(target)
         if existing is None:
             ops["cf_create"].append(body)
+        elif existing["id"] not in ours:
+            # a pack scores TRaSH's formats under TRaSH's names: the same conditions are shared, others stay the owner's
+            touched.add(existing["id"])
+            if norm(dict(existing, **body)) != norm(existing):
+                ops["notes"].append(f"'{target}' isn't Optimizearr's and its conditions differ from this pack's: it is "
+                                    "scored as the pack says and left as it is")
         else:
             touched.add(existing["id"])
             nb = dict(existing, **body)
@@ -2028,6 +2080,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
                                          "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
             if existing["name"] != target:
                 renames[existing["name"]] = target
+    for n in sorted(own["claimed"] & set(beside)):
+        if beside[n] in by_name:
+            ops["notes"].append(f"'{n}' was said to be Optimizearr's, but '{beside[n]}' is there already, so nothing is "
+                                f"renamed: '{n}' stays as it is, at 0. Delete it in {APP_LABEL.get(app, app)} if you like")
     managed |= R["managed_extra"]
     scored = {fi["name"] for p in profiles for fi in p["formatItems"] if fi["score"] != 0}
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
@@ -2042,7 +2098,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     if R["mode"] == "tiered":
         for n in model.d["cleanup_delete"]:
             c = by_name.get(n)
-            if c and c["id"] not in touched and n not in managed:
+            if c and c["id"] not in touched and n not in managed and n not in beside:
                 touched.add(c["id"])
                 if n in keep:
                     held["keep"].append(n)
@@ -2100,16 +2156,22 @@ def plan_instance(model, name, app, live, rollout_check=None):
             else:
                 ops["cf_update"].append({"id": c["id"], "old_name": cfname, "body": nc, "why": why})
                 touched.add(c["id"])
-    for c in cfs:                     # mechanical regex fixes on formats the tool doesn't own
+    for c in cfs:                     # mechanical regex fixes; on a format that isn't ours only said (1.1.10)
         if addon or c["id"] in touched or c["name"] in managed:
             continue
         nc, why = regex_bugfix(c)
-        if why:
+        if why and c["id"] not in ours:
+            ops["notes"].append(f"!! '{c['name']}' has a condition that doesn't work as written ({'; '.join(why)}). It "
+                                f"isn't Optimizearr's, so it is left as it is: fix it in {APP_LABEL.get(app, app)}")
+        elif why:
             ops["cf_update"].append({"id": c["id"], "old_name": c["name"], "body": nc, "why": "; ".join(why)})
             touched.add(c["id"])
+    was_beside = set((own["block"] or {}).get("beside") or ())
     for c in cfs:
         if addon:
             break
+        if c["name"] in beside or c["name"] in was_beside:      # at 0 because of us: never "unused"
+            continue
         if c["id"] not in touched and c["name"] not in managed and c["name"] not in scored and \
                 (c["name"] not in R["scores"] or c["name"] in R.get("retired", ())):
             touched.add(c["id"])
@@ -2162,6 +2224,24 @@ def plan_instance(model, name, app, live, rollout_check=None):
         die(f"{name}: quality_profiles names profile(s) that don't exist: {missing_qp}")
     # a declared profile is managed whether or not it carries scores (its settings only, then)
     scored_ids = {p["id"] for p in scored_profiles}
+    ops["owned"] = R["owned"] = owned_scores(R, b.cfg, own, cfs, profiles, scored_profiles, renames,
+                                             {c["name"] for c in ops["cf_delete"]}, beside, keep)
+    ops["whose"] = whose_formats(model, own, held_4k, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R)
+    # a profile made in the app since the last Apply (a copy of one of ours) isn't in the record, so it is only named
+    taken_back = {n for v in R["owned"]["own"].values() for n in v}
+    for p in profiles:
+        if str(p["id"]) not in own["profiles"] and not is_4k_profile(p) and p["name"] not in R["delete_profiles"]:
+            c = sum(1 for fi in p["formatItems"] if fi["score"] and fi["name"] in taken_back)
+            if c:
+                ops["notes"].append(f"'{p['name']}' keeps {plural_n(c, 'score')} of ours: no Apply wrote that profile, so the "
+                                    f"plan leaves it alone. Set them to 0 in {APP_LABEL.get(app, app)}, or delete the profile")
+    if R["mode"] == "addon" and taken_back and own["block"] is None and taken_back & set(shared_names(model)):
+        # formats only 1.1.10 and later make, and no record nor a copy of it
+        ops["notes"].append("!! the record of your own scores is gone, and so is every copy of it: a score of yours that "
+                            "Managed set to 0 stays at 0. Set it again in the app, or use Undo an apply → Restore")
+    for n in sorted(own["claimed"] & {n for v in R["owned"]["give"].values() for n in v}):
+        ops["notes"].append(f"'{n}' was said to be Optimizearr's, but the record has it as yours: its score comes back. Set "
+                            f"it to 0 in {APP_LABEL.get(app, app)} if you don't want it")
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:
@@ -2195,10 +2275,11 @@ def plan_instance(model, name, app, live, rollout_check=None):
     deleting = {c["name"] for c in ops["cf_delete"]}
     foreign = collections.OrderedDict()
     for p in scored_profiles:
+        done_for = R["owned"]["own"].get(str(p["id"]), ())      # ours, going to 0: not the owner's
         for fi in p["formatItems"]:
             nm = renames.get(fi["name"], fi["name"])
             if fi["score"] and nm not in managed and nm not in R["cfs"] and nm not in R["scores"] \
-                    and nm not in deleting:
+                    and nm not in deleting and nm not in R["owned"]["zero"] and nm not in done_for:
                 foreign.setdefault(nm, []).append([p["name"], fi["score"]])
     zero = set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list) else set()
     ops["foreign_scored"] = []
@@ -2226,7 +2307,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # and says how yours differs from the ladder's ("case": only the name's capital letters, "same", "differs")
     ops["own_replaced"] = []
     for u in ops["cf_update"]:
-        if u["old_name"] == u["body"]["name"]:
+        if u["old_name"] == u["body"]["name"] or u["id"] in own["rows"]:
             continue
         row = {"name": u["old_name"], "to": u["body"]["name"], "how": "renamed"}
         mine = by_name.get(u["old_name"])
@@ -2236,20 +2317,13 @@ def plan_instance(model, name, app, live, rollout_check=None):
             row["diff"] = diff
         ops["own_replaced"].append(row)
     for c in ops["cf_delete"]:
+        if c["id"] in own["rows"]:
+            continue
         row = {"name": c["name"], "to": None, "how": "deleted", "why": c.get("why")}
         m = re.match(r"superseded by '(.+)'\Z", str(c.get("why") or ""))
         if m:
             row["by"] = m.group(1)
         ops["own_replaced"].append(row)
-    # 1.1.3 (U4-03): a format of yours with the ladder's own name (TRaSH's LQ, Repack/Proper) is rewritten in place.
-    # Said the first time, while none of the ladder's x265 ranks is in the library: after that the format is the tool's
-    if R["mode"] == "tiered" and not any(n in by_name for n in R["tier_cf"].values()):
-        for u in ops["cf_update"]:
-            nm = u["old_name"]
-            if nm != u["body"]["name"] or nm not in R["cfs"] or not isinstance(by_name.get(nm), dict):
-                continue
-            same, diff = cf_spec_diff(by_name[nm].get("specifications") or [], u["body"].get("specifications") or [], app)
-            ops["own_replaced"].append({"name": nm, "to": nm, "how": "rewritten", "same": same, "diff": diff})
     for u in ops["cf_update"]:
         if u["old_name"] in keep and u["old_name"] == u["body"]["name"] and u["old_name"] in R["cfs"]:
             ops["notes"].append(f"'{u['old_name']}' is in keep_formats, but it has the name of a format this tool "
@@ -2335,7 +2409,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # holds round 2, so a first plan still says what happens to each of the library's own formats
     ops["ladder_map"] = ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, managed,
                                    set(b.cfg.get("zero_formats") or []) if isinstance(b.cfg.get("zero_formats"), list)
-                                   else set())
+                                   else set(), beside)
     # ---- the file marker's two rounds: round 1 writes only 'File on disk'; round 2 only after it is proven live
     stage = rollout_stage(model, name, R, cfs)
     update = stage == "P1" and marker_update_pending(R, cfs)
@@ -2661,7 +2735,7 @@ def own_replaced_lines(ops):
            and o.get("why") != "retired format"]
     if not own:
         return []
-    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), even with 'delete formats this tool didn't build' off:"]
+    L = [f"  YOUR FORMATS THIS PLAN CHANGES ({len(own)}), because your settings say so:"]
     for how, word in (("renamed", "replaced"), ("rewritten", "rewritten"), ("deleted", "deleted")):
         rows = [o for o in own if o.get("how") == how]
         if rows:
@@ -2721,6 +2795,7 @@ def describe(ops):
                  (f" season(s) {', '.join(str(x) for x in u['seasons'])}" if u.get("seasons") else "") +
                  f": in Leaving Soon since {_day(u.get('entered'))}, grace ended {_day(u.get('deadline'))}"
                  f" ({u.get('reason') or 'rules'}); files and title stay")
+    L += whose_lines(ops)
     L += own_replaced_lines(ops)
     for n in ops["notes"]:
         L.append(f"    note: {n}")

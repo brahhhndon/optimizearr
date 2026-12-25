@@ -100,7 +100,7 @@ import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.1.9"
+VERSION = "1.1.10"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -128,13 +128,13 @@ def now():
 # made: an installed copy refuses to run parts that don't match it (_load_parts). A git checkout, where parts change
 # between releases, works its number out at start instead. Either way PARTS_SHA is the sha of the parts that run, and
 # tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
-PARTS = ("model", "formats", "gates", "connect", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
+PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
          "monitor_review", "config_review", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "db09f61045b8e9753c4db38823cde3d6c2afd42dc57ef31963dcc9884426bf8e"
+PARTS_SHA256 = "2764f78612437deb3214fd68d713fea3e6dc7c1ece70c6cc545d028a233896e5"
 
 
 def parts_sha256():

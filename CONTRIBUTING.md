@@ -262,6 +262,16 @@ python3 tools/layout_check.py --demo broken --width 390 --json report.json
 python3 tools/layout_check.py --only /fix --no-script-off  # quick: script on only
 ```
 
+A second, smaller check opens the main pages in WebKit, the engine Safari uses, at 390 and 1280 px, and makes one move on the
+Ladder. GitHub runs it on every pull request (`.github/workflows/webkit.yml`). Playwright, which brings that WebKit, is pinned
+in `dev/webkit` and never ships. It is not an iPhone: fonts, the moving address bar, real touch, text size and VoiceOver
+still need one.
+
+```bash
+(cd dev/webkit && npm ci --ignore-scripts && npx --no-install playwright-core install webkit)
+python3 tools/webkit_check.py
+```
+
 Since 1.1.0 every page is checked twice more ways:
 
 - **Script on**, at every width. The tool waits until the page script has started (the `js` class on `<html>`, up to

@@ -68,7 +68,7 @@ class Palette(unittest.TestCase):
     def test_the_review_tokens(self):
         d = tokens("dark")
         for k, v in {"bg": "#0e1319", "side": "#0a0e13", "head": "#0a0e13", "surf": "#151c24", "surf2": "#1c2530",
-                     "line": "#253040", "line2": "#33414f", "inb": "#5b6b7c", "text": "#c5d0db", "hi": "#eef3f8",
+                     "line": "#253040", "line2": "#33414f", "inb": "#66778a", "text": "#c5d0db", "hi": "#eef3f8",
                      "mut": "#8d9bab", "link": "#93b4ff", "focus": "#93b4ff", "accent": "#2ec478", "sky": "#38bdf8",
                      "amber": "#f59e0b", "x264": "#a9b4c3", "ok": "#34d399", "warn": "#fbbf24", "bad": "#f87171",
                      "other": "#64748b", "ink": "#04130b", "t1": "#2ec478", "t2": "#2bc59a", "t3": "#2fc2bb",
@@ -94,6 +94,9 @@ class Palette(unittest.TestCase):
             t = tokens(theme)
             for fg in ("inb", "btnb", "accent", "focus", "other"):
                 self.assertGreaterEqual(ratio(t[fg], t["surf"]), 3, (theme, fg))
+            # 1.1.10: a field's edge in an open Ladder row too, where --wash lies over the surface (it was 2.86)
+            wash = mix("#ffffff" if theme == "dark" else "#0d1620", t["surf"], .04)
+            self.assertGreaterEqual(ratio(t["inb"], wash), 3, theme)
             for rung in ("t1", "t2", "t3", "t4", "t5", "t6", "x1", "x2", "x3", "tlq"):
                 self.assertGreaterEqual(ratio(t[rung], t["surf"]), 3, (theme, rung))
 
@@ -114,6 +117,18 @@ class Palette(unittest.TestCase):
         for c in ("ok", "warn", "bad", "sky", "mut", "violet", "x264", "accent"):
             self.assertGreaterEqual(ratio(d[c], mix(d[c], d["surf"], .15)), 4.5, ("dark", c))
             self.assertGreaterEqual(ratio(mix(lt[c], lt["hi"], .85), mix(lt[c], lt["surf"], .10)), 4.5, ("light", c))
+
+    def test_the_your_files_only_pill_reads_on_an_open_row(self):
+        """1.1.10: its dimmed words were 4.37 to 1 on an open Ladder row in dark; they take the page's text color"""
+        self.assertIn("table.lgrid td.lname .pill.lfo{color:var(--text)}", S.CSS)
+        t = tokens("dark")
+        wash = mix("#ffffff", t["surf"], .04)
+        self.assertGreaterEqual(ratio(t["text"], mix(t["mut"], wash, .15)), 4.5)
+
+    def test_large_browser_text_wraps_instead_of_being_cut(self):
+        """1.1.10: at 150% and more the Ladder's names were cut on a phone, and Activity's kinds pushed the page sideways"""
+        self.assertIn("table.lgrid td.lname b{min-width:0;white-space:normal;overflow-wrap:anywhere}", S.CSS)
+        self.assertRegex(S.CSS, r"@media \(max-width:15em\)\{div\.qf\.kinds\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}")
 
     def test_the_ink_band_is_the_same_in_both_themes(self):
         d, lt = tokens("dark"), tokens("light")

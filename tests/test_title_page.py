@@ -62,6 +62,27 @@ class TitleInfo(I.Integration):
         self.assertEqual(rc, 0, out)
         return json.loads(out.strip().splitlines()[-1])
 
+    def test_a_grab_says_how_it_arrived_and_copies_nothing_else(self):
+        """1.1.10: the arr's grab record holds the download address, which can carry a passkey"""
+        key = "made0up0passkey0f00d"
+        self.radarr.history = [{"movieId": 1, "date": "2026-12-01", "eventType": "grabbed", "sourceTitle": "A.2020.1080p-X",
+                                "downloadId": key, "data": {
+                                    "releaseSource": "InteractiveSearch", "indexer": "Indexer A", "guid": f"https://x/{key}",
+                                    "downloadUrl": f"https://x/dl?passkey={key}", "nzbInfoUrl": f"https://x/{key}",
+                                    "publishedDate": key, "downloadClientName": key}},
+                               {"movieId": 1, "date": "2026-11-30", "eventType": "grabbed", "sourceTitle": "B.2020.1080p-X",
+                                "data": {"releaseSource": "SomethingNew", "indexer": f"https://x/{key}"}},
+                               {"movieId": 1, "date": "2026-11-29", "eventType": "downloadFolderImported",
+                                "sourceTitle": "B.2020.1080p-X", "data": {"indexer": "Indexer A"}}]
+        d = self.run_json(instance="radarr", item=1, why_not=False)
+        self.assertNotIn(key, json.dumps(d))
+        self.assertEqual([(h.get("source"), h.get("indexer")) for h in d["history"]],
+                         [("InteractiveSearch", "Indexer A"), ("SomethingNew", None), (None, None)])
+        rows = [S.title_history_row(h, "radarr") for h in d["history"]]
+        self.assertIn("Picked by hand, Indexer A", rows[0])
+        self.assertNotIn("SomethingNew", rows[1])
+        self.assertIn("&lt;b&gt;", S.title_history_row({"event": "grabbed", "indexer": "<b>"}, "radarr"))
+
     def test_movie_profile_files_history_and_no_write(self):
         before = list(self.radarr.writes)
         d = self.run_json(instance="radarr", item=1, why_not=False)

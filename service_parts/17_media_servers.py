@@ -807,8 +807,9 @@ KIND_DOES = {
              "that already has format scores. A dub or a release not in the original language is refused. Dual "
              "audio is ranked lower. Its own formats and scores stay as they are.",
     "tiered": "sets this tool's custom formats and scores (x265 first) in the profiles you name, after you review a "
-              "plan and press Apply on Changes. Formats with the same purpose are renamed, rewritten or deleted, each "
-              "one marked in the plan. Stop Recyclarr or any tool that syncs this library's formats. Naming and the "
+              "plan and press Apply on Changes. Your own formats stay. One that does the same job as "
+              "one of this tool's is set to 0 there, each named in the plan. Turn off the scores Recyclarr or any other "
+              "tool sets in these profiles. Naming and the "
               "upgrade search have their own steps.",
     "uhd": "adds TRaSH's 2160p formats and scores them: Dolby Vision and HDR ranked above SDR, then the remux, UHD "
            "Blu-ray and WEB groups, audio as a tie-breaker. SDR Blu-ray encodes and Dolby Vision without an HDR10 "
@@ -1041,7 +1042,7 @@ def render_instance_forms(v):
                      f"<a href='{_e(h_)}'>{_e(w_)}</a>" if h_ else _e(w_) for w_, h_ in m["refs"][:6])
                     + ". Take it out there first.</div>" if m.get("refs") else "")
                  + (f"<p class=bad>{_e(ferr)}</p>" if ferr and v.get("remove") == n else "") + "</td><td class=act>"
-                 + (post_form(CONFIG_POST, {"section": "instance_remove", "instance": n}, "Remove…", "small del")
+                 + (post_form(CONFIG_POST, {"section": "instance_remove", "instance": n}, "Remove…", "small del", aria=f"Remove {n}…")
                     if not m.get("refs") else "")
                  + "</td></tr>" for n, m in modes.items()) if len(modes) > 1 else ""
     addr = ("Address <input name=new_url size=28 required><span class=fhelp>e.g. http://192.168.1.10:7878</span>"

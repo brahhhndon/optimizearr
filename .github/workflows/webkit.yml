@@ -1,0 +1,32 @@
+# Opens the made-up demo's main pages in WebKit, the engine Safari uses (tools/webkit_check.py says what it looks at and
+# what it can't show). Playwright is pinned by dev/webkit/package-lock.json and is never in the image. Its own file, so the
+# image workflow's jobs and needs stay as they are: nothing waits for this job and nothing is published by it.
+name: webkit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit-pages:
+    runs-on: ubuntu-24.04              # Playwright's list of system packages is made per Ubuntu release
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # nothing later needs git's copy of the token
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"       # the runner's own is older, and the page's code refuses it
+      - name: Playwright and its WebKit
+        working-directory: dev/webkit
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright-core install --with-deps webkit
+      - name: the pages in WebKit
+        run: python3 tools/webkit_check.py

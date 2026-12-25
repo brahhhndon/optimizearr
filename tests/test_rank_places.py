@@ -68,6 +68,34 @@ class Scores(Base):
         self.assertEqual(sc["x265 MeGusta"], 5700)
         self.assertEqual(th["cutoffFormatScore"], 2200)
 
+    def fails(self, lib="sonarr", data=None, **kw):
+        m = self.model(lib, **kw)
+        m.d["scores"].update(data or {})
+        return T.tiered_score_invariants(m, lib, T.Builder(m, lib).build())
+
+    def test_a_compact_rank_placed_higher_is_the_owners_place(self):
+        """1.1.10: refused before ("an unknown group's big x264 release is not over Tier 8 compact"), though MeGusta or
+        Tier 6 at the top passed. Every rank can be placed at the top, in both apps, alone or with the other compact"""
+        for lib in ("sonarr", "radarr"):
+            m = self.model(lib)
+            for k in T.placeable_ranks(m.d, T.Builder(m, lib).build()["tier_cf"]):
+                self.assertEqual(self.fails(lib, rank_places={k: "top"}), [], (lib, k))
+            for places in ({"compact": "top", "compact2": "top"}, {"compact": "with:qxr"}, {"compact2": "with:qxr"},
+                           {"compact": "slot:qxr", "qxr": "slot:compact"}):
+                self.assertEqual(self.fails(lib, rank_places=places), [], (lib, places))
+
+    def test_a_compact_rank_that_is_not_placed_keeps_its_check(self):
+        """the shipped place still holds: for both ranks with no place, and for the one beside a placed one"""
+        for lib in ("sonarr", "radarr"):
+            for places, data in ((None, {"compact": 1300}), ({"compact": "top"}, {"compact2": 1300}),
+                                 ({"tigole": "top"}, {"compact": 1300})):
+                f = self.fails(lib, data, **({"rank_places": places} if places else {}))
+                self.assertTrue(any("not over Tier 8" in x for x in f), (lib, places, f))
+
+    def test_a_block_stays_a_block_beside_a_placed_rank(self):
+        f = self.fails(rank_places={"compact": "top"}, score_overrides={"lq": -500})
+        self.assertTrue(any("no longer blocks" in x for x in f), f)
+
     def test_a_place_that_breaks_the_ladder_is_refused_by_the_invariants(self):
         """Tier 6 level with Tier 8 compact: every x264 rank would outrank Tier 6"""
         m = self.model(rank_places={"tigole": "with:compact"})

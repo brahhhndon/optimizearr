@@ -1119,7 +1119,7 @@ def copies_twice_bytes(g, n):
     return sum(_int(r.get("size")) for r in copies_twice(g).get(n, ((), ()))[0])
 
 
-COPIES_SPLIT_WORDS = "different episodes in each: nothing is kept twice"
+COPIES_SPLIT_WORDS = "different episodes in each, or file names without a clear episode: nothing counts as kept twice"
 
 
 def copies_back(g):
@@ -1139,7 +1139,10 @@ def copies_smaller_words(g):
         return COPIES_SPLIT_WORDS
     if not back or not each:
         return ""
-    own = [f"only {n} has {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    own = [f"{n} may be the only one with {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    # three libraries: an episode the biggest copy lacks can be in another copy that would go too
+    own += [f"{n} may have episodes the biggest copy lacks" for n in each if g.get("app") == "sonarr"
+            and sum(map(len, twice[n])) < sum(not r.get("shared") for r in g["copies"][n])]
     if any(r.get("shared") for n in each for r in g["copies"][n]):
         own.append("some are one file that two libraries list")
     if own:
@@ -1275,9 +1278,10 @@ def _storage_copies(d, q):
               f" <a href='{_e(t4k)}'>Show the {pair_words}</a>: usually kept on purpose." if n4k else "")
     if split:
         choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
-                  "libraries, with different episodes in each." + choice)
+                  "libraries, with different episodes in each or file names without a clear episode." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
-            + (f".<br>Deleting the smaller copy of each would free about {_e(size_text(back_all))}" if back_all else "")
+            + (f".<br>{'The second copies of their files take' if any(g.get('app') == 'sonarr' for g in same) else 'Deleting the smaller copy of each would free'}"
+               f" about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
             f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k or split else "")
     if not groups and not fq and not lib:
@@ -3500,7 +3504,7 @@ def guide_view(src, r, verdicts, moves=None, dict_live=(), now=None, placed=()):
             return out
         if kind == "new_lq" and arrtool.lq_title_blocks(now, g):
             out["note"] = True
-            out["words"].insert(0, "Your LQ (Release Title) format blocks its releases already.")
+            out["words"].insert(0, "The LQ titles (block) format blocks its releases already.")
             return out
     mine = "low" if any(x in ("lq_groups", "lq_soft") for x in ours) else "ranked" if ours else ""
     other = "dict" if src == "trash" else "trash"

@@ -59,11 +59,13 @@ class Changes(unittest.TestCase):
         i_strip, i_box = h.index("<div class=applystrip>"), h.index("<div class='applygo near' id=applygo>")
         self.assertLess(i_strip, i_box)
         self.assertLess(i_box, h.index("What Apply changes"))
-        self.assertLess(i_box, h.index("<h3 id=own-formats>"))
+        self.assertLess(i_box, h.index("id=whose"))                  # 1.1.10: whose formats, in the takeovers' old place
         self.assertEqual(h.count("id=applygo"), 1)
 
     def test_takeover_folds_open(self):
-        h = RENDERED["/changes"]
+        # 1.1.10: only a format the config hands over is taken over, so the demo's plan has none: a row made here
+        h = S.own_replaced_html({"libraries": [{"instance": "radarr", "own": [
+            {"name": "x265 Mine", "to": "x265 SEV", "how": "renamed", "same": "differs", "diff": ["only yours: a"]}]}]}, {})
         own = h[h.index("<h3 id=own-formats>"):]
         self.assertIn("<details class=ownfmt open><summary>", own)
         self.assertNotIn("<details class=ownfmt><summary>", h)

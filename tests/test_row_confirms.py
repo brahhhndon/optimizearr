@@ -56,6 +56,7 @@ def act_cases():
     fix = {"indexer-disable": [{"name": "Slow", "setting": "Enabled", "before": True, "after": False}],
            "indexer-priority": [{"name": "Slow", "setting": "Priority", "before": 25, "after": 50}],
            "indexer-reject-blocklisted": [{"name": "Slow", "setting": "Reject", "before": False, "after": True}],
+           "prowlarr-app-reject": [{"name": "Radarr", "setting": "Sync Reject", "before": False, "after": True}],
            "delay-protocol": [{"name": "delay profile 1", "setting": "Preferred Protocol", "before": "usenet",
                                "after": "torrent"}],
            "mm-propers": [{"name": "Media management", "setting": "Propers", "before": "preferAndUpgrade",

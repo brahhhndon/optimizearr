@@ -822,6 +822,12 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 row["reason"] = str(data["reason"])[:40]
             if app == "sonarr" and _plain_int(r.get("episodeId")):
                 row["ep_id"] = r["episodeId"]
+            # 1.1.10: how a grab was found and at which indexer. These two names only: the same record holds the download
+            # address, which can carry a passkey, so nothing else of it is ever copied
+            if row["event"] == "grabbed":
+                for key, name in (("source", "releaseSource"), ("indexer", "indexer")):
+                    if isinstance(data.get(name), str) and data[name].strip() and "://" not in data[name]:
+                        row[key] = data[name].strip()[:60]
             # 1.1.3 (LIB-8): the score the arr wrote down at the time ("score" is what it gives the row now)
             if _hist_int(data.get("customFormatScore")) is not None:
                 row["then"] = _hist_int(data["customFormatScore"])
@@ -2639,7 +2645,13 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
+            # the record stays as it is until everything is back, so a restore cut off or refused loses no score of the
+            # owner's: what it says of a format counts only while that format still has its number
+            said = owners_set_aside(model)
+            if said:
+                print(said)
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
+            owners_restored(model, n, s, {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile")}, bdir)
         except Exception as e:
             after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
@@ -2865,7 +2877,13 @@ def restore_instance(cli, app, s, acts, ver=None):
                 unclear = write_outcome(e) == "unknown"
                 print(f"  {'no clear answer to a' if unclear else 'could not restore'} profile assignment batch: "
                       f"{str(e)[:120]}")
-                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200])
+                # 1.1.10: only the titles that are elsewhere: the refused batch also held those that never moved
+                try:
+                    at = {it.get("id"): it.get("qualityProfileId")
+                          for it in cli.get("/movie" if app == "radarr" else "/series") or [] if isinstance(it, dict)}
+                except Exception:              # noqa: BLE001  not read: every title of the batch is named, as before
+                    at = {}
+                (unsure if unclear else stuck).extend(str(live_ids[x] or f"#{x}") for x in iids[i:i + 200] if at.get(x) != pid)
     return stuck, unsure
 
 

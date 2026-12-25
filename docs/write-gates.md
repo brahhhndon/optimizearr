@@ -49,7 +49,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   is gone and the journal is over 60 days old (the nightly housekeep drops them then, if the file went earlier). If the database can't be opened, the files alone are used.
 - No job, webhook or schedule sends a page command. Run now takes only `RUN_NOW` (below).
 - **Writes are navigations (1.1.0).** A page write is a form a person submits. Page script may POST only to
-  `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write never joins `JS_POSTS`.
+  `JS_POSTS` (Page security, below), never with `confirmed` or `understood`. A new write joins it only as
+  AGENTS.md, "Page script", allows: a command that is already one click, in a reviewed change, one at a time.
   The one exception, approved by the owner on 2026-12-18: Search now's own route, `/act/search-now` (one title, one
   season or one episode; Safe commands, below).
   Approved by the owner on 2026-12-21 (decision 5), staging only: Unstage of one staged change in place
@@ -119,6 +120,20 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
+
+  - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
+    and scores only) says per library which formats Optimizearr made. Only `apply` and `restore` write it, never the
+    page. A plan renames, rewrites and deletes only a format the record proves, or one the config names (`adopt`,
+    `delete_cfs`, *Delete formats this tool didn't build*). A format of the owner's that does the job of one of ours
+    stays, and the plan sets it to **0** in the profiles it scores, inside the same `PUT /qualityprofile/<id>`; the
+    old score is recorded first. `keep_formats` keeps it scored. A 4K profile that isn't named is never touched.
+    With no proof for a name and other conditions, or a record that can't be read, that library plans nothing and says
+    why; the others go on. Each Apply and Restore also keeps the record as it left it beside its own backup
+    (`format-owners.after`), so a record that is gone is taken from the newest one. A Restore replaces the record only
+    after its last write, and sets a damaged one aside (`format-owners.json.bad-<time>`). A library that left Managed
+    before its first record is asked the same questions, against what Managed builds. `keep_formats` on a format an
+    Apply already set to 0 gives its recorded score back, once. Undo: when a library leaves Managed, the next plan sets our scores to 0 and gives back
+    the recorded ones (a score changed since stays as it is), or Restore.
 
   Each plan row for a format that changes names the release groups added and removed, or the condition that changes
   (`diff`, part of what apply works out again and compares: a plan file with another one is refused).
@@ -277,12 +292,16 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
   - **Format choices on Changes** (`POST /changes/format-choice`, `instance`, `name`, `choice` = keep | zero |
-    later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool; or
+    claim | later; or `all=1` with `choice=keep` for every format the plan lists as not built by this tool; or
     `all=recommended`, with or without `instance`, for the recommended choice of every format that has none yet,
-    worked out again on the server from the last plan file, never from the form, at most 200) stage the
-    library's `keep_formats` / `zero_formats` in the pending `instances.json`. Only a Managed library, and only a
+    worked out again on the server from the last plan file, never from the form, at most 200; or (1.1.10) `all=claim` with
+    `instance`, **These are Optimizearr's**, for the names the last plan couldn't prove, read from the plan file) stage
+    the library's `keep_formats` / `zero_formats` / `claim_formats` in the pending `instances.json`. Only a Managed library, and only a
     format the last good plan named for it (not built by this tool and still scored, or one of the library's own the
-    plan renames or deletes) or one its config already lists; zero is refused for the library's own formats. Nothing
+    plan sets to 0, renames or deletes) or one its config already lists; zero is refused for the library's own formats.
+    Claim is refused for any name the plan didn't ask about, and is the only choice for one it couldn't prove. For the
+    three names earlier versions used too (LQ, LQ (Release Title), Repack/Proper), while ours isn't there yet, the plan
+    also asks: claim or keep, and Run plan works without an answer. Nothing
     reaches an arr until Run plan → Apply: `zero_formats` sets those scores to 0 as planned profile changes, and
     `keep_formats` keeps a format from being adopted, renamed or deleted. Undo: Decide later or Unstage.
   - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
@@ -1314,7 +1333,29 @@ the old value (`--value`), accepted only when it is the before of the newest jou
   indexer-blocklist finding lists (at most 20), the `rejectBlocklistedTorrentHashesWhileGrabbing` entry of `fields`
   on (Undo: off, one indexer). Prowlarr writes its own value of this setting into the indexers it syncs, so on those
   it holds only until the next sync: the row and the confirm say so and name Prowlarr's own switch (Settings → Apps →
-  the app, Show Advanced). This tool never changes that one.
+  the app, Show Advanced). Where that switch is known, the library's Prowlarr indexers get `prowlarr-app-reject`
+  instead, and this button only the ones that aren't from Prowlarr.
+- `prowlarr-app-reject` (1.1.10, **Turn it on in Prowlarr…**, approved by the owner on 2026-12-25): `PUT
+  /api/v1/applications/{id}` in Prowlarr, only the `fields` entry `syncRejectBlocklistedTorrentHashesWhileGrabbing`
+  on, for the one app that is this library's. Its own gate kind (`appfield`): the path takes no query (so never
+  `forceSave`) and never `/bulk`; the app is read again inside the gate, and the body must be that record with only this
+  value changed. Refused, too, unless it is a Radarr or Sonarr app at Full Sync whose key Prowlarr hides (exactly
+  `********`, which Prowlarr reads back as "keep the one you have") and which has the setting.
+  - **Which app:** the one whose address is the library's: the same host, port and path, worked out again at the press.
+    Two that fit, or none: no button, and a press is refused. So is the only app on the same port at another host, which
+    the Apps check does read. The confirm page names the app's address.
+  - **While Prowlarr syncs** (its Sync App Indexers queued or started): refused, "Try again in a minute".
+  - **What Prowlarr does then** (seen on Prowlarr 3.2.1 with Radarr 6.0.4, 2026-12-25): it tests its connection to the
+    library first (one that fails is a 400, and nothing is saved), saves, and passes the value on to that app's enabled
+    torrent indexers a few seconds later. That is its usual sync, so it may send an indexer a test search, puts back its
+    own priorities, seed limits and categories, adds back indexers deleted in the library, and removes ones whose
+    categories no longer match; the confirm page says all of it. An indexer that is off or failing in Prowlarr gets the
+    value at a later sync.
+  - **Journal, read back, Undo:** as every field button, with the library's name, never the record. The result says that
+    Prowlarr is passing it on, not that it is done in the library; the Apps check runs again after two minutes. Undo: off,
+    through the same gate, only as the old value of the newest journaled change.
+  - Only from Apps, one press at a time: never on a schedule, not in Keep it fixed and not on Recommended setup. Report
+    only stops it like every write.
 - `delay-protocol`: `PUT /api/v3/delayprofile/{id}`, `preferredProtocol` to the protocol that has a client.
 - `mm-propers`: `PUT /api/v3/config/mediamanagement/{id}`, `downloadPropersAndRepacks` = `doNotPrefer`.
 - `mm-episode-title` (Sonarr): `PUT /api/v3/config/mediamanagement/{id}`, `episodeTitleRequired` =
@@ -1353,8 +1394,9 @@ The Undo of such a setting can be refused the same way, until the indexer passes
 the same `indexer-reject-blocklisted`, `delay-protocol` (one protocol a kind), `mm-propers`, `mm-episode-title` or
 `arr-retest` act each library's single button sends, called once per library (`apps_bulk_apply`). No new shape and no
 widened gate: each call is `Service.act` with the single button's fields, so `_fix_act_args`, the rate limits,
-arrtool's `act_fix` and `Client._fix_write` check it exactly as they check the single press. Never a Prowlarr button
-and never `indexer-delete`.
+arrtool's `act_fix` and `Client._fix_write` check it exactly as they check the single press. `prowlarr-app-reject` is
+offered here too (one app in Prowlarr for each library, one call at a time); no other Prowlarr button is, and never
+`indexer-delete`.
 
 - **What the request carries:** one kind (`APPS_BULK_KIND_RX`) and library names. The ids and values (indexer ids,
   the delay profile and its protocol) come from the last Apps check's report through `fleet_acts`, never from the
@@ -1451,7 +1493,7 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 
 | Switch | What it does | Gate it reuses | Cap a run | Undo |
 |---|---|---|---|---|
-| `keep_fixed.reject_blocklisted` | Torrent indexers with Reject Blocklisted Torrent Hashes While Grabbing off get it on. Prowlarr's sync sets its own indexers back: each is then left alone, and the switch says to turn it on in Prowlarr | `indexer-reject-blocklisted`'s field shape (`Client._fix_write`, `PUT /api/v3/indexer/{id}`, that one `fields` entry), journaled as that fix with `via: keep-fixed` | 50 | Apps → Changed from this page |
+| `keep_fixed.reject_blocklisted` | Torrent indexers with Reject Blocklisted Torrent Hashes While Grabbing off get it on. Prowlarr's sync sets its own indexers back: each is then left alone, and the switch says to turn it on in Prowlarr; one whose switch in Prowlarr the last Apps check read as off is left alone from the start | `indexer-reject-blocklisted`'s field shape (`Client._fix_write`, `PUT /api/v3/indexer/{id}`, that one `fields` entry), journaled as that fix with `via: keep-fixed` | 50 | Apps → Changed from this page |
 | `keep_fixed.prefer_torrent` | Delay profiles preferring Usenet → torrent, only in a library with no Usenet download client at all and a torrent one on (read again before each write) | `delay-protocol`'s field shape (`PUT /api/v3/delayprofile/{id}`, `preferredProtocol`) | 20 | Apps → Changed from this page |
 | `keep_fixed.date_fix_libraries` | A Plex/Jellyfin/Emby library a Radarr/Sonarr library newly feeds (`media_known_libraries`) is added to that server's `sections` list. Only a list the owner already saved; the ones not ticked when the switch was turned on stay the owner's | the service's own config save (`save_config`: model check, the old file in `state/config-backups/`), journaled in `journals/keep-fixed-*.jsonl` | 10 | untick it on the server card's library list (it then stays off), or Config backups → Roll back |
 | `keep_fixed.indexer_priorities` | Weekly, each Prowlarr indexer's priority moves toward the scorecard's suggestion, at most 5 a week (`KEEP_FIXED_STEP`); one changed in Prowlarr since the scorecard, or since this switch set it, stays | `indexer-priority`'s field shape (`PUT /api/v1/indexer/{id}`, `priority`), journaled as that fix with `via: keep-fixed` | 20 | Apps → Changed from this page |
@@ -2769,8 +2811,9 @@ rule at the top of this file.
     and "Nothing was done", with one link that opens in the whole tab; `/login` itself is never framed. Every other
     reply keeps `frame-ancestors 'none'` and `DENY`. Script never reads, parses or writes the confirm's HTML. Plain
     HTTP and script off: the full confirm page, as before.
-  - Never add a route that writes to an app, a client, a media server, a file or the config to `JS_POSTS` (Search
-    now's own route is the one exception the owner approved); never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
+  - Never add a route with a confirm page, or any other write to an app, a client, a media server, a file or the config,
+    to `JS_POSTS`. Only a command that is already one click may join, one at a time, in a reviewed change (AGENTS.md,
+    "Page script"); today Search now's own route is the only one. Never relax `CSP_SCRIPT`; never give a confirm, login or secret page a script.
 - **Big confirms need their confirm page (1.1.0, the owner's decision 2).** Apply (`POST /changes/apply`), a
   Settings save with a danger tick box (`POST /settings/config` with `understood=1`: it turns a writer or quarantine
   on, turns Report only off, stops waiting for a check, switches to Static, or adds a Read only library to a

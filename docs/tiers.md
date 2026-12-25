@@ -384,8 +384,8 @@ How a pack library behaves:
 
 - **Mode `addon` only** (config load stops otherwise). The library keeps its own quality profiles, qualities and any
   format the tool didn't build; nothing of yours is deleted or rewritten. The tool creates the pack's formats (or
-  takes over a format with the same name, such as one Recyclarr made from TRaSH: the conditions are TRaSH's, so the plan
-  usually shows only score changes), sets their scores and the pack's thresholds in every scored profile (or the ones in
+  uses one you already have under the same name, such as one Recyclarr made from TRaSH: it stays yours, is never
+  rewritten, and only its score is set), sets their scores and the pack's thresholds in every scored profile (or the ones in
   `score_profiles`).
 - **Don't run two writers.** If Recyclarr, Configarr or Notifiarr also syncs this library's formats, turn that off for
   the pack's formats first, or the two will undo each other (`drift` shows it).

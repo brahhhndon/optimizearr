@@ -173,6 +173,11 @@ class Demotions(RV.Base):
         pd = {"demotions": S.plan_demotions_of(plan)}
         self.assertIsNone(S.plan_demotions(pd))                                   # no red confirm on the page
         self.assertIn("radarr: 1 file scores under the line", S.first_line_html(pd))
+        # 1.1.10: with the upgrade search off, the apps still replace such files: said once, on the confirm too
+        self.assertEqual((S.change_effect_html(pd) + S.first_line_html(pd)).count(S.ARR_UPGRADES_TOO), 1)
+        h = S.apply_confirm_text({"plan": ""}, dict(pd, libraries=[{"instance": "radarr", "changes": 1}]), {})
+        self.assertIn("radarr: 1 file scores under the line", h)
+        self.assertEqual(h.count(S.ARR_UPGRADES_TOO), 1)
 
     def test_never_set_up(self):
         live = T.read_live(self.radarr, "radarr")

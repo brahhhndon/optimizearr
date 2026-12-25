@@ -175,7 +175,7 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 100
-  - trash_ids: [ec4cc9bef9f96a583d93be86cd4b417b]  # LQ
+  - trash_ids: [c1925cfd1277ac27d471875cff5e59ba]  # LQ groups (block)
     assign_scores_to:
       - name: 1080p
         score: -10000
@@ -191,7 +191,7 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: -25
-  - trash_ids: [a3436ded65b7b2c6697ebdd5abf20c10]  # LQ (Release Title)
+  - trash_ids: [6ac01ff5c3e094b9d54607c2b110ec93]  # LQ titles (block)
     assign_scores_to:
       - name: 1080p
         score: -10000
@@ -235,7 +235,7 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: -10000
-  - trash_ids: [dd35ebd5bf2fd84ff6f26382f79aab32]  # Repack/Proper
+  - trash_ids: [f6c1ce184af6a29b56b2c8e8eff52145]  # Repack or proper
     assign_scores_to:
       - name: 1080p
         score: 100

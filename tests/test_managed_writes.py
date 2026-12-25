@@ -80,7 +80,7 @@ class Commands(unittest.TestCase):
 
     def rows(self, pattern):
         out = []
-        for f in glob.glob(os.path.join(self.model.state_dir, "**", pattern), recursive=True):
+        for f in sorted(glob.glob(os.path.join(self.model.state_dir, "**", pattern), recursive=True)):   # by the second in its name
             with open(f) as fh:
                 out += [json.loads(x) for x in fh if x.strip()]
         return out

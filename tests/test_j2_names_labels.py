@@ -140,5 +140,21 @@ class Empties(unittest.TestCase):
             self.assertNotIn(old, src)
 
 
+class RemoveSaysWhat(unittest.TestCase):
+    def test_every_remove_button_names_what_it_removes(self):
+        """1.1.10: a screen reader heard "Remove…, Remove…, Remove…" on Settings"""
+        import ast, glob
+        seen = 0
+        for path in glob.glob(os.path.join(os.path.dirname(S.__file__), "service_parts", "*.py")):
+            with open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            for c in ast.walk(tree):
+                if isinstance(c, ast.Call) and getattr(c.func, "id", "") == "post_form" and any(
+                        isinstance(a, ast.Constant) and a.value == "Remove…" for a in c.args):
+                    seen += 1
+                    self.assertIn("aria", [k.arg for k in c.keywords], f"{os.path.basename(path)}:{c.lineno}")
+        self.assertGreater(seen, 5)
+
+
 if __name__ == "__main__":
     unittest.main()

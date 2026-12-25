@@ -23,7 +23,8 @@ SAFE_ACTIONS = ("search", "refresh", "releases", "grab", "subs", "sab-resume", "
 REJECT_BLOCKLISTED_FIELD = "rejectBlocklistedTorrentHashesWhileGrabbing"
 # 1.1.3 (A6): Prowlarr has its own value of this setting for each app and writes it into every indexer it keeps there on
 # every sync (Prowlarr's Sonarr and Radarr applications, SyncRejectBlocklistedTorrentHashesWhileGrabbing, off unless
-# turned on), so on those indexers only Prowlarr's own switch lasts. This tool doesn't change that one: it says where
+# turned on), so on those indexers only Prowlarr's own switch lasts. 1.1.10: prowlarr-app-reject turns that one on, app
+# by app; the words say where it is by hand
 # (the setting's own name ends in "While Grabbing": left off, Apps' narrow column ran to four lines)
 PROWLARR_REJECT_WHERE = "Settings → Apps → the app (Show Advanced) → Sync Reject Blocklisted Torrent Hashes"
 PROWLARR_REJECT_FIX = "Prowlarr sets this on every sync. Turn it on in Prowlarr: " + PROWLARR_REJECT_WHERE
@@ -48,6 +49,8 @@ FIX_FIELD_ACTIONS = {               # do -> (app, field, the button's value, all
     "indexer-priority": ("prowlarr", "priority", INDEXER_LOW_PRIORITY, tuple(range(1, 51)), "Priority"),
     "indexer-reject-blocklisted": ("arr", "fields." + REJECT_BLOCKLISTED_FIELD, True, (True, False),
                                    "Reject Blocklisted Torrent Hashes While Grabbing"),
+    "prowlarr-app-reject": ("prowlarr app", "fields." + PROWLARR_APP_REJECT_FIELD, True, (True, False),
+                            "Sync Reject Blocklisted Torrent Hashes While Grabbing"),
     "delay-protocol": ("arr", "preferredProtocol", "torrent", ("usenet", "torrent"), "Preferred Protocol"),
     "mm-propers": ("arr", "downloadPropersAndRepacks", "doNotPrefer", ("preferAndUpgrade", "doNotUpgrade",
                                                                        "doNotPrefer"), "Propers and Repacks"),
@@ -85,6 +88,8 @@ WRITE_TABLE = {
     "indexer-disable": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
     "indexer-priority": WriteRow("prowlarr", "field", "confirm", 1, True, _SAME, False, False),
     "indexer-reject-blocklisted": WriteRow("arr", "field", "confirm", FIX_TARGETS_MAX, True, _SAME, False, False),
+    # Prowlarr's record, for one library: the press names the library, and arrtool checks that the app is that one's
+    "prowlarr-app-reject": WriteRow("prowlarr app", "field", "confirm", 1, True, _SAME, False, False),
     "delay-protocol": WriteRow("arr", "field", "confirm", 1, True, _SAME, False, False),
     "mm-propers": WriteRow("arr", "field", "confirm", 1, False, _SAME, False, False),
     "mm-episode-title": WriteRow("sonarr", "field", "confirm", 1, False, _SAME, False, False),
@@ -425,14 +430,6 @@ def read_json_aside(path):
     except OSError:
         pass
     return {}
-
-
-def read_json_quiet(path):
-    try:
-        with open(path) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
 
 
 def sweep_snooze(model, n, app, item, season, days, label, jpath):
@@ -1307,10 +1304,76 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
     return out(ok=True, message=f"{where}: {nm}: {words} is now {value} (read back)")
 
 
+def act_prowlarr_app(model, args, jpath, out):
+    """prowlarr-app-reject: Prowlarr's own Sync Reject Blocklisted Torrent Hashes, on the one app that is this library's
+    (matched by address as the Apps check does, never taken from the request alone). Prowlarr tests the app, saves it and
+    then passes the value on to that app's torrent indexers by itself"""
+    do, n, preview = args.do, args.instance, bool(getattr(args, "preview", False))
+    cfg = model.inst(n) if n else None
+    if not cfg or cfg.get("app") not in ("radarr", "sonarr"):
+        die(f"{n}: not a Radarr or Sonarr library in the config")
+    field, words = FIX_FIELD_ACTIONS[do][1], FIX_FIELD_ACTIONS[do][4]
+    value = fix_value(do, getattr(args, "value", None))
+    target = fix_targets(getattr(args, "target", None))[0]
+    cli = prowlarr_act_client(model)
+    path = f"/applications/{target}"
+    rec = next((x for x in cli.get("/applications") or [] if isinstance(x, dict) and x.get("id") == target), None)
+    if rec is None:
+        die("Prowlarr has no such app now")
+    if value is False:
+        # an Undo: only what this button turned on for this library, the newest change of it
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, n, target)
+        if not had or not _same_typed(old, value):
+            die(f"--value {_fix_value_words(value)}: not the old value of {_fix_name(rec, target)}'s {words} in this tool's "
+                "journal (an Undo puts back only what the latest change from the page replaced)")
+    else:
+        arr = connect(model, only=[n])[n][0]
+        base = getattr(arr, "base", "")
+        mine = _prowlarr_app_for(cfg["app"], base, prowlarr_app_rows(cli.get("/applications") or [], {}))
+        if not isinstance(mine, dict) or mine["id"] != target:
+            die(f"Prowlarr's app {_fix_name(rec, target)} isn't the one that points at {n} now: let the Apps check run again")
+        if not prowlarr_app_is(mine, base):
+            die(f"Prowlarr's app {_fix_name(rec, target)} is at {prowlarr_app_at(mine)}, another address than {n} has here, so "
+                "it may be another library's. Turn it on in Prowlarr: Settings → Apps → the app (Show Advanced). Nothing was sent")
+    fix_secrets(rec)
+    why = prowlarr_app_refusal(rec)
+    if why:
+        die(f"{_fix_name(rec, target)}: {why}. Nothing was sent")
+    before, name = fix_get(rec, field)[1], f"{_fix_name(rec, target)} (Settings → Apps)"
+    if any(isinstance(c, dict) and c.get("name") == "ApplicationIndexerSync" and c.get("status") in ("queued", "started")
+           for c in cli.get("/command") or []):
+        die("Prowlarr is syncing now. Try again in a minute. Nothing was sent")
+    if preview:
+        return out(ok=True, preview={"title": f"Change {words} in Prowlarr?", "field": field, "rows": [
+            {"id": target, "name": name, "setting": words, "before": before, "after": value}],
+            "note": f"The app is the one at {prowlarr_app_at(prowlarr_app_rows([rec], {})[0])}. "
+                    "Only this setting of the app changes; its address, key, categories, tags and sync level stay."})
+    if before is value:
+        die(f"{words} is already {_fix_value_words(value)}: nothing to change")
+    cli.fix_writes = [{"kind": "appfield", "method": "PUT", "path": path, "value": value}]
+    cli.journal = _FixJournal(jpath, f"Prowlarr: {_fix_name(rec, target)}: {words} {_fix_value_words(before)} → "
+                                     f"{_fix_value_words(value)}",
+                              {"do": do, "instance": n, "target": target, "name": _fix_name(rec, target), "field": field,
+                               "before": before, "after": value})
+    try:
+        cli.put(path, fix_set(cli.get(path), field, value))
+    except RuntimeError as e:
+        die(save_refused("Prowlarr", e, tested=True) or fix_refused("Prowlarr", e))
+    back = fix_get(cli.get(path), field)
+    if not (back[0] and _same_typed(back[1], value)):
+        cli.journal.write("prowlarr", "GET", path, None, phase="error", error="read back: not changed")
+        die(f"Prowlarr still shows {words} {_fix_value_words(back[1])} for {_fix_name(rec, target)}")
+    return out(ok=True, message=f"Prowlarr: {words} is now {_fix_value_words(value)} for {_fix_name(rec, target)} (read "
+                                f"back). Prowlarr is passing it on to {n}'s torrent indexers now. One that is off or failing "
+                                "in Prowlarr gets it at a later sync")
+
+
 def act_fix(model, args, jpath, out):
     """one Apps fix button (FIX_ACTIONS). --preview reads only and prints the exact before -> after"""
     do = args.do
     preview = bool(getattr(args, "preview", False))
+    if do == "prowlarr-app-reject":
+        return act_prowlarr_app(model, args, jpath, out)
     if do in FIX_PROWLARR_ACTIONS:
         cli = prowlarr_act_client(model)
         where, inst = "Prowlarr", cli.name
@@ -1756,6 +1819,11 @@ def kf_put(cli, jpath, do, inst, where, path, rec, field, value, name, words):
 
 def kf_reject_blocklisted(model, clients, sst, t, jdir):
     rows = []
+    # 1.1.10: the libraries whose own switch in Prowlarr is off, as the last Apps check read it: Prowlarr would set its
+    # indexers there back at the next sync, so they are left to the button that lasts
+    pr = (read_json_quiet(state_path(model, "fleet.json")) or {}).get("prowlarr")
+    off = {r.get("arr") for r in (pr.get("sync") if isinstance(pr, dict) else None) or [] if isinstance(r, dict) and
+           isinstance(r.get("reject"), dict) and r["reject"].get("on") is False}
     for n, (cli, _app, _v) in sorted(clients.items()):
         try:
             ixs = cli.get("/indexer") or []
@@ -1773,7 +1841,9 @@ def kf_reject_blocklisted(model, clients, sst, t, jdir):
                     kf_changed(sst, n, ikey, v, t)      # nothing to do; a revert back to on is not counted
                 continue
             row = _kf_row("reject_blocklisted", n, x["id"], _fix_name(x, x["id"]), v, True)
-            if kf_changed(sst, n, ikey, v, t):
+            if n in off and prowlarr_synced(x.get("name")):
+                row.update(state="left", why="off in Prowlarr, which would set it back: turn it on in Prowlarr, from Apps")
+            elif kf_changed(sst, n, ikey, v, t):
                 row.update(state="left", why="Prowlarr's sync set it back since this switch set it: left alone. Turn it "
                                              "on in Prowlarr" if prowlarr_synced(x.get("name")) else
                            "changed by someone else since this switch set it: left alone")

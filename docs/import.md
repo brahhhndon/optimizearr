@@ -57,7 +57,8 @@ have them yet.
 - **A database (Cleanuparr, Huntarr):** stop that app before you copy its file. While it runs, its newest changes wait in a
   second file (`-wal`) that isn't read; the import warns you.
 - **Recyclarr `reset_unmatched_scores`** and **`delete_old_custom_formats`**: this tool owns scores on the profiles
-  it manages and keeps formats you list in `keep_formats`; run one format syncer per profile, not two.
+  it manages and keeps formats you list in `keep_formats`; turn the other tool's scores off for those
+  profiles (its formats may stay).
 - **Maintainerr rule groups that use OR**: the import maps the rules as if each were its own condition. Read the
   Leaving Soon proposal before you stage it.
 - **Cleanuparr deleting private torrents**: queue cleaning removes a torrent with its files only when nothing else

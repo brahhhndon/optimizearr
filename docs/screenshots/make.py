@@ -1496,7 +1496,7 @@ def _title_info(lib, item):
                           ["2160p", "DV HDR10", "TrueHD Atmos"]})
         hist = [{"date": at(0, 2, 40), "event": "downloadFolderImported", "release": files[0]["scene"] if files else "",
                  "quality": files[0]["quality"] if files else "", "score": files[0]["score"] if files else None},
-                {"date": at(0, 3, 5), "event": "grabbed", "release": files[0]["scene"] if files else "",
+                {"date": at(0, 3, 5), "event": "grabbed", "source": "Rss", "indexer": "Indexer A", "release": files[0]["scene"] if files else "",
                  "quality": files[0]["quality"] if files else "", "score": files[0]["score"] if files else None},
                 {"date": at(13), "event": "downloadFolderImported",
                  "release": f"{dotted(title)}.{year}.1080p.BluRay.x264-CtrlHD", "quality": "Bluray-1080p",
@@ -1553,6 +1553,7 @@ def _title_info(lib, item):
              "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV", "quality": "Bluray-1080p",
              "score": sev},
             {"date": at(0, 5, 20), "event": "grabbed", "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV",
+             "source": "InteractiveSearch", "indexer": "Indexer B",
              "quality": "Bluray-1080p", "score": sev},
             {"date": at(9), "event": "downloadFolderImported", "release": f"{dotted(title)}.S01.1080p.BluRay.x265-Prof",
              "quality": "Bluray-1080p", "score": pack}]
@@ -1752,11 +1753,13 @@ def stage_changes(svc):
         "radarr": {"ops": ops("radarr", "radarr", "tiered", cf_update=upd + [
             {"old_name": "x265 Sev", "body": {"name": "x265 SEV"}},
             {"old_name": "x265 Tier 7 WEB (Driftline)", "body": {"name": "x265 Tier 7 WEB (DriftLine)"}}],
-            own_replaced=[
-                {"name": "x265 Sev", "to": "x265 SEV", "how": "renamed", "same": "case", "diff": []},
-                {"name": "x265 Tier 7 WEB (Driftline)", "to": "x265 Tier 7 WEB (DriftLine)", "how": "renamed",
-                 "same": "differs", "diff": ["only yours: release group Driftline",
-                                             "only the tool's: release group DriftLine"]}],
+            # 1.1.10: whose formats these are: two of the owner's do the job of one of ours, so they go to 0 beside it
+            whose={"ours": 58, "yours": 6, "again": [], "kept": [], "scored_4k": [], "untouched": [], "own": [],
+                   "give": [], "taken": [],
+                   "zero": [{"name": "WEB Tier 01", "ours": "x264 Tier 1", "scores": sc(1700)},
+                            {"name": "LQ", "ours": "LQ groups (block)", "scores": sc(-10000)}],
+                   "renamed": [["x265 Sev", "x265 SEV"],
+                               ["x265 Tier 7 WEB (Driftline)", "x265 Tier 7 WEB (DriftLine)"]]},
             foreign_scored=[
                 fs("MP4", sc(-500, three[:2]), "other", ["container mp4"]),
                 fs("Legacy remux HD-1080p", sc(2150, three[:1]), "other",
@@ -2088,7 +2091,8 @@ def demo_preview(do, rest):
         # the real preview's shape (arrtool's act --preview): the setting in the arr's words, now -> after
         _app, field, value, _ok, words = T.FIX_FIELD_ACTIONS[do]
         before = {"mm-propers": "preferAndUpgrade", "mm-episode-title": "always", "delay-protocol": "usenet",
-                  "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False}.get(do)
+                  "indexer-disable": True, "indexer-priority": 25, "indexer-reject-blocklisted": False,
+                  "prowlarr-app-reject": False}.get(do)
         back = _opt(rest, "value")
         if back:
             # an Undo (or Prefer Usenet): the value the form names, as arrtool reads it, from the fix's own value
@@ -2096,8 +2100,9 @@ def demo_preview(do, rest):
             before, value = ("torrent" if back == "usenet" else "usenet") if do == "delay-protocol" else value, back
         # Reject Blocklisted Torrent Hashes is a torrent indexer's setting: a torrent indexer, never a Usenet one
         name = ("Media management" if do.startswith("mm-") else "delay profile 1" if do == "delay-protocol" else
-                "TorrentHub" if do == "indexer-reject-blocklisted" else "Orbit NZB")
-        where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS else inst
+                "TorrentHub" if do == "indexer-reject-blocklisted" else
+                f"{inst} (Settings → Apps)" if do == "prowlarr-app-reject" else "Orbit NZB")
+        where = "Prowlarr" if do in T.FIX_PROWLARR_ACTIONS + ("prowlarr-app-reject",) else inst
         return {"title": f"Change {words} in {where}?", "field": field,
                 "rows": [{"id": 1, "name": name, "setting": words, "before": before, "after": value}],
                 "note": "Only this setting changes; everything else stays as the app has it."}
@@ -3176,7 +3181,9 @@ def _big_prowlarr_answers(when_ts):
                           "and (or) re-add to Prowlarr", "wikiUrl": "https://wiki.servarr.com/"}]
     apps = [{"id": i + 1, "name": n, "implementation": APP[n].capitalize(), "syncLevel": "fullSync",
              "tags": [1] if n in ("radarr-4k", "sonarr-4k") else [],
-             "fields": [{"name": "baseUrl", "value": UI[n]}]}
+             # one app has Prowlarr's own Reject Blocklisted on already; the others' is off
+             "fields": [{"name": "baseUrl", "value": UI[n]},
+                        {"name": T.PROWLARR_APP_REJECT_FIELD, "value": n == "sonarr-docs"}]}
             for i, n in enumerate(n for n in UI if n not in ("radarr-docs", "sonarr-kids"))]
     return {"/health": health, "/indexer": ixs, "/applications": apps, "/tag": [{"id": 1, "label": "hd"}],
             "/indexerstatus": status, "/indexerstats": stats}
@@ -3202,6 +3209,7 @@ def big_prowlarr(svc, sd):
         [{"arr": n, "app": APP[n], "state": "no app", "missing": [], "extra": [], "local": [], "priority": []}
          for n in BIG_READ_ONLY]
     fl["prowlarr"] = pr
+    T.prowlarr_reject_refs(fl.get("instances") or {}, pr["sync"])
     wj(os.path.join(sd, "fleet.json"), fl)
     big_scorecard(svc, sd)
 
@@ -4240,9 +4248,9 @@ def big_changes(svc, sd):
                         "conds": conds}
             o["foreign_scored"] = [
                 fs("BR-DISK", -10000, "other", ["release title matches BR-DISK"]),
-                fs("LQ (Release Title)", -10000, "other", ["release title matches a low-quality word"]),
+                fs("LQ titles (block)", -10000, "other", ["release title matches a low-quality word"]),
                 fs("x265 (HD)", -10000, "other", ["codec x265 (required)", "resolution 1080p"]),
-                fs("Repack/Proper", 5, "other", ["release title matches REPACK or PROPER"]),
+                fs("Repack or proper", 5, "other", ["release title matches REPACK or PROPER"]),
                 fs("HD Bluray Tier 02", 1650, "groups", ["release group Basalt", "release group Dovetail",
                                                          "release group Gossamer"]),
                 fs("Streaming service (top)", 60, "other", ["release title matches a streaming service"])]

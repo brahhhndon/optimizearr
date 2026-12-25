@@ -248,7 +248,7 @@ class FixAreaPaging(unittest.TestCase):
         self.assertIn("2 matches", html)
         self.assertIn("Bluey &lt;x&gt; (2018)", html)
         self.assertNotIn("<x>", html)
-        self.assertIn("Find a title", S.render_find("", [], []))
+        self.assertIn("Find a page or title", S.render_find("", [], []))
         self.assertIn("action='/find'", S.page("x", ""))
 
 

@@ -210,6 +210,18 @@ class QueueClassify(RV.Base):
         return F.qrec(i, f"M.{i}.1080p.x264-G", status="warning", errorMessage="The download is stalled with no connections",
                       downloadId=f"H{i}", **kw)
 
+    def test_a_stall_names_the_client_it_is_in(self):
+        """1.1.10: "qBittorrent: stalledDL" stood on a Transmission torrent"""
+        for kind, name in ((None, "qBittorrent"), ("transmission", "Transmission"), ("deluge", "Deluge")):
+            t = torrent("h1", state="stalledDL")
+            snap = T.qbit_snapshot(self.model, {"radarr": (self.radarr, "radarr", "6.4.4")}, FakeQb([t]))
+            if kind:
+                for x in snap["torrents"].values():
+                    x["client_kind"] = kind
+            self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1")]
+            (r,) = T.queue_clean(self.model, "radarr", self.radarr, "radarr", self.cfg, {}, time.time(), {"snap": snap})
+            self.assertEqual((r["detail"], r["qb"].get("client", "qBittorrent")), (f"{name}: stalledDL", name))
+
     def test_firewalled_freezes_strikes(self):
         self.radarr.queue = [self.stalled(1)]
         rows, st, _ = self.run_qc(FakeQb([torrent("h1", state="stalledDL")], conn="firewalled"))

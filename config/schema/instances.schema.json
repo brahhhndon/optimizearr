@@ -754,6 +754,7 @@
      "type": "boolean"
     },
     "bonus": {},
+    "claim_formats": {},
     "custom_formats": {
      "type": "array",
      "maxItems": 50,

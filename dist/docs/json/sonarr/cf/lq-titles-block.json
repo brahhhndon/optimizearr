@@ -1,11 +1,11 @@
 {
-  "trash_id": "a3436ded65b7b2c6697ebdd5abf20c10",
+  "trash_id": "6ac01ff5c3e094b9d54607c2b110ec93",
   "trash_scores": {
     "default": -10000,
     "keep": -10000,
     "efficient": -10000
   },
-  "name": "LQ (Release Title)",
+  "name": "LQ titles (block)",
   "includeCustomFormatWhenRenaming": false,
   "specifications": [
     {

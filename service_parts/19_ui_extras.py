@@ -3581,7 +3581,7 @@ RECHECK_ACTS = {
     "add-title": ((), "a new title. To fix's folder row that offers it is checked again (RECHECK_ROW_ACTS)"),
     # the Apps fix buttons: the Apps check (and the indexer scorecard for Prowlarr's indexers)
     "indexer-disable": (_INDEXER_BUTTONS, ""), "indexer-priority": (_INDEXER_BUTTONS, ""),
-    "indexer-reject-blocklisted": (_FIX_BUTTONS, ""), "delay-protocol": (_FIX_BUTTONS, ""),
+    "indexer-reject-blocklisted": (_FIX_BUTTONS, ""), "prowlarr-app-reject": (_FIX_BUTTONS, ""), "delay-protocol": (_FIX_BUTTONS, ""),
     "mm-propers": (_FIX_BUTTONS, ""), "mm-episode-title": (_FIX_BUTTONS, ""),
     "prowlarr-retest": (_INDEXER_BUTTONS, ""), "arr-retest": (_FIX_BUTTONS, ""), "prowlarr-sync": (_FIX_BUTTONS, ""),
     "indexer-delete": (_INDEXER_BUTTONS, ""), "indexer-suggested": (_INDEXER_BUTTONS, ""),

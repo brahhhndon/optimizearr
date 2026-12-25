@@ -572,7 +572,8 @@ def plan_freshness(cs, pl):
                     ". The config check passed." if vrc == 0 else
                     f". The config check couldn't reach {', '.join(down)} (not responding)." if down else
                     ". The config check failed." if vrc is not None else ".") +
-                " Stage a change, then plan it.")
+                (" " + whose_waits_words((cs or {}).get("plan_details")) if whose_unproven((cs or {}).get("plan_details"))
+                 else " Stage a change, then plan it."))
     if pl.get("stale"):
         if pl.get("tool_moved") and (pl.get("edits") or []) == (cs.get("edits") or []) and not pl.get("config_moved"):
             return "stale", "Plan is out of date:", f"{pl['tool_moved']}. Run plan again before you apply."
@@ -663,7 +664,14 @@ def staged_title_words(es):
 def apply_confirm_counts(libs):
     """the Apply confirm's per-library lines: counts in words and the updated formats by name; libraries whose
     changes are the same collapse into one line"""
-    rows = [(str(x.get("instance")), plan_counts_words(x["summary"]),
+    def counts(x):
+        # 1.1.10: "1 delay profile changed", as What Apply changes names it, never "1 other change"
+        said = _strs(x.get("other_words"))
+        if not (_int(x["summary"].get("other")) and said):
+            return plan_counts_words(x["summary"])
+        named = plan_counts_words(dict(x["summary"], other=0))
+        return ("" if named == "no changes" else named + ", ") + "also changed: " + ", ".join(said)
+    rows = [(str(x.get("instance")), counts(x),
              (tuple(_strs(x.get("renamed_names"))), tuple(_strs(x.get("updated_names")))))
             for x in libs if _int(x.get("changes")) or plan_counts_words(x["summary"]) != "no changes"]
     if not rows:
@@ -881,8 +889,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
              # 1.1.2 (59): with nothing staged, say what the plan does instead
-             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan puts the libraries back "
-             "to your saved config.</p>" if not staged and total else
+             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan makes the libraries match "
+             "your saved config.</p>" if not staged and total else
              f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes, and the plan finds nothing to "
              "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
@@ -907,7 +915,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if dels:
         out.append(f"<p class=bad>It deletes {plural(len(dels), 'format')} (custom formats you no longer use).<br>The "
                    "list is on Changes → the plan.</p>")
-    out.append(change_effect_html(pd))
+    out.append(change_effect_html(pd) + first_line_html(pd))
     if plan_demotions(pd):
         out.append(render_demotions(plan_demotions(pd), short=True))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
@@ -1359,14 +1367,16 @@ _HELD_PARTS_RX = re.compile(r"(Moves out of .+? are held back): (.*?)\. (Until t
 def _named_part_html(t, lead="", names=None, more=False):
     """"words: A, B, C" as the words on a line and the names one a line under them (three or more), else one line.
     names: the names exactly as arrtool listed them (NoteText), never split at commas; [] or a NoteText without
-    names: one line (its names can't be told apart). Plain text: split at top-level commas (counts, not titles)"""
+    names: one line (its names can't be told apart). Plain text: only a list of quoted names is one (1.1.10: a
+    sentence was cut into bullets at its commas)"""
     head, sep, tail = str(t).partition(": ")
     if names is None and isinstance(t, NoteText):
         names, more = t.names, t.more
         if names is None:
             names = []
     elif names is None:
-        names = split_top_commas(tail.rstrip(".")) if sep else []
+        got, more = repr_names(tail.strip().removesuffix(".").strip("[]")) if sep else (None, False)
+        names = got or []
     if len(names) >= 3 and sep and len(head) <= 160:
         shown = names[:40]
         rest = len(names) - len(shown)
@@ -2293,12 +2303,132 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
             + ("<p><b>Apply is held:</b> a format below still has a score and would be deleted. Its row has the two ways "
                "on.</p>" if held else "") + "<p class=mut><b>" + OWN_KEEP
             + "</b> leaves yours as it is and adds the tool's own format beside it, so both score.</p>"
-            "<details class=hfold><summary>Why these formats are listed</summary><p class=mut>These are formats "
-            "already in the library that match one of this tool's rank formats.<br>The plan renames each one to the "
-            "tool's name and gives it the tool's conditions and scores, so you end up with one format, not two.<br>If "
-            "the plan deletes one of yours, the tool's format takes its place.<br>This happens with \"Delete formats this tool didn't build\" off "
-            "too: that switch is about formats this tool has no use for.</p></details>"
+            "<details class=hfold><summary>Why these formats are listed</summary><p class=mut>Your settings say so: the "
+            "library's adopt list names the format, or \"Delete formats this tool didn't build\" is on.<br>The plan "
+            "renames an adopted one to the tool's name and gives it the tool's conditions and scores, so you end up with "
+            "one format, not two.<br>If the plan deletes one of yours, the tool's format takes its place.<br>Without either, "
+            "this tool never renames, rewrites or deletes a format of yours."
+            "</p></details>"
             + "".join(out))
+
+
+def whose_unproven(pd):
+    """the libraries the last plan planned nothing for, because nothing shows whose a format is (or the record is broken)"""
+    return [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and x.get("unproven")]
+
+
+def whose_waits_words(pd):
+    """"radarr wasn't applied: it waits for your answer.", or "" when no library waits"""
+    n = [str(x.get("instance")) for x in whose_unproven(pd)]
+    return (f"{', '.join(n[:4])}{' and more' if len(n) > 4 else ''} {'was' if len(n) == 1 else 'were'}n't applied: "
+            f"{'it waits' if len(n) == 1 else 'they wait'} for your answer.") if n else ""
+
+
+def whose_unproven_html(pd, staged=None):
+    """1.1.10: per library the plan stopped for, why, word for word as the plan says it, and the one button that answers"""
+    out = []
+    for lib in whose_unproven(pd):
+        n = str(lib.get("instance"))
+        names = [str(x) for x in lib["unproven"].get("names") or []]
+        said = names and all((staged or {}).get((n, x)) == "claim" for x in names)
+        out.append(f"<section class=warn id='unproven-{_e(fmt_slug(n))}'><h2>{_e(n)} is waiting for your answer</h2>"
+                   f"<p>{_e(arrtool.unproven_words(n, lib, False))}.</p>"
+                   + ("<p><b>Staged: they are Optimizearr's.</b> Run plan again to go on.</p>" if said else
+                      post_form(FMTKEEP_POST, {"instance": n, "all": "claim"}, FMTKEEP_WORDS["claim"][0], "small",
+                                aria=f"{FMTKEEP_WORDS['claim'][0]}: {', '.join(names[:8])} in {n}") if names else "")
+                   + "</section>")
+    return "".join(out)
+
+
+def whose_ask(lib, staged=None):
+    """the names of one library the plan asks about (whose_formats' "ask") that no staged choice answers yet"""
+    n = str(lib.get("instance"))
+    return [str(x) for x in (lib.get("whose") or {}).get("ask") or [] if (n, str(x)) not in (staged or {})]
+
+
+def whose_html(pd, staged=None):
+    """1.1.10: whose formats these are, per library, from the plan's own facts (arrtool.whose_formats): the owner's that
+    go to 0 beside ours, what stays, and what leaving Managed puts back. One closed fold; "" when no plan says any"""
+    staged, out, n_zero, leave, n_ask = staged or {}, [], 0, 0, 0
+    for lib in (pd or {}).get("libraries") or []:
+        w = lib.get("whose") if isinstance(lib, dict) else None
+        if not w or not (w.get("zero") or w.get("kept") or w.get("renamed") or w.get("own") or w.get("give") or
+                         w.get("ask")):
+            continue
+        n, sec = str(lib.get("instance")), []
+        if w.get("zero") or w.get("kept") or w.get("renamed"):
+            sec.append(f"<li>{_int(w.get('ours'))} are Optimizearr's. {_int(w.get('yours'))} are yours and stay as they are.</li>")
+        if w.get("again"):
+            sec.append(f"<li><b>Scored again since the last Apply:</b> {_e(', '.join(w['again'][:12]))}. Another tool or "
+                       "you did that.</li>")
+        if w.get("renamed"):
+            sec.append("<li>Optimizearr's own, under a new name with the same scores: "
+                       + _e(", ".join(f"{a} → {b}" for a, b in w["renamed"][:12])) + ".</li>")
+        if w.get("scored_4k"):
+            sec.append(f"<li>{_e(', '.join(w['scored_4k'][:12]))}: Optimizearr's, but a 4K profile you didn't pick scores "
+                       "it. It stays, and a new one is made beside it.</li>")
+        if (w.get("zero") or w.get("kept")) and w.get("untouched"):
+            sec.append(f"<li>Not touched: {_e(', '.join(w['untouched'][:12]))} keeps every score it has.</li>")
+        ask = [str(x) for x in w.get("ask") or []]
+        open_ = whose_ask(lib, staged)
+        n_ask += len(open_)
+        if open_:
+            sec.append(f"<li><b>Are {_e(', '.join(ask))} Optimizearr's?</b> Earlier versions made formats with these names. "
+                       "If neither you nor another tool made them, say so before you apply: "
+                       + ("then their scores go to 0 with ours. Else they stay as they are." if lib.get("mode") == "addon"
+                          else "then they are renamed. Else each gets a second one beside it. Scores are the same either way.")
+                       + "<div class=acts>" + post_form(FMTKEEP_POST, {"instance": n, "all": "claim"}, FMTKEEP_WORDS["claim"][0], "small",
+                                   aria=f"{FMTKEEP_WORDS['claim'][0]}: {', '.join(ask)} in {n}") + "</div></li>")
+        rows = []
+        for r in (w.get("zero") or []) + (w.get("kept") or []):
+            name, keeps = str(r["name"]), r in (w.get("kept") or [])
+            now = staged.get((n, name))
+            n_zero += not keeps
+            score = fmt_scores_words(r.get("scores"))[0]
+            btn = "" if keeps else fmtkeep_buttons(n, name, now or "later", ("later",) if now else ("keep",),
+                                                   {"later": "Unstage" if now == "claim" else "Set it to 0"})
+            word = "Keeps its score, as you chose: it adds to ours." if keeps else \
+                "Staged: keep it scored as it is" if now == "keep" else \
+                "Staged: it is Optimizearr's. Run plan again to go on." if now == "claim" else ""
+            rows.append(f"<tr><td><b>{_e(name)}</b><span class=fkrec>Same job as Optimizearr's {_e(r['ours'])}.</span>"
+                        + (f"<span class=fkstate>{_e(word)}</span>" if word else "") + f"</td><td>{_e(score)}</td>"
+                        f"<td>{'stays' if keeps or now == 'keep' else 'renamed' if now == 'claim' else '0'}</td>"
+                        f"<td class='act fx'><div class=acts>{btn}</div></td></tr>")
+        table = ("<p>These do the same job as one of Optimizearr's, so their points would count twice:</p><table class=fmttab>"
+                 "<colgroup><col class=c-fn><col class=c-lib><col class=c-sc><col class=c-act></colgroup><tr>"
+                 "<th>Yours</th><th>Score now</th><th>After Apply</th><th class=act><span class=sr>Choice</span></th></tr>" + "".join(rows)
+                 + "</table>") if rows else ""
+        if w.get("zero"):
+            profs = sorted({str(p) for r in w["zero"] for p, _s in r["scores"]})
+            table += (f"<p class=warn>{_e(arrtool.OTHER_TOOL_WORDS.format(profiles=', '.join(profs)))}.</p>"
+                      "<p class=mut>Leaving Managed puts your scores back.</p>")
+        if w.get("own") or w.get("give"):
+            leave += 1
+            left = [f"<li>{plural(len(v), 'score')} of Optimizearr's go to 0 in {_e(p)}. The formats stay: delete them in "
+                    "the app if you like.</li>" for p, v in w.get("own") or []]
+            as_ = "as before the pack" if w.get("pack_off") else "as before Managed" if lib.get("mode") == "addon" else \
+                "as you chose"
+            left += [f"<li>Back in {_e(p)}, {as_}: " + _e(", ".join(f"{a} {fmt_n(b)}" for a, b in v[:12]))
+                     + (f" and {len(v) - 12} more" if len(v) > 12 else "") + ".</li>" for p, v in w.get("give") or []]
+            left += [f"<li>Stay as they are in {_e(p)}: minimum score {_e(int_text(lo))}, until score {_e(int_text(hi))}, the "
+                     "upgrade step and the merged qualities. To go all the way back: <a href='/backups'>Undo an apply</a> → "
+                     "Restore.</li>" for p, lo, hi in w.get("stay") or []]
+            if w.get("taken"):
+                left.append("<li><b>Only a Restore brings these back:</b> " + _e(", ".join(
+                    f"{a} (was {b})" for a, b in w["taken"][:8])) + ". They had another name before Optimizearr rewrote "
+                    "them.</li>")
+            head = "The pack is off" if w.get("pack_off") else "Leaving Managed" if lib.get("mode") == "addon" else \
+                "Switched off" if w.get("own") else "Your scores back"
+            table += (f"<h4>{head}</h4><ul class=wwords>"
+                      + "".join(left) + "</ul>")
+        out.append(f"<h3>{_e(n)}</h3>" + (f"<ul class=wwords>{''.join(sec)}</ul>" if sec else "") + table)
+    if not out:
+        return "<div id=whose></div>"
+    bits = ["Whose formats"] + ([f"{plural(n_ask, 'format')} may be Optimizearr's: your answer"] if n_ask else []) + ([f"{plural(n_zero, 'format')} of yours {'goes' if n_zero == 1 else 'go'} to 0 beside ours"]
+                                if n_zero else []) + (["your scores come back"] if leave else [])
+    return (f"<section class=fmtsec id=whose><details class='hfold fmtall'{' open' if n_ask else ''}><summary>{_e(bits[0])}"
+            + "".join(f"<span class=dsep> · </span><span>{_e(b)}</span>" for b in bits[1:])
+            + f"</summary>{''.join(out)}</details></section>")
 
 
 # ---- the estimate's "no snapshot yet" note (arrtool's words stay): a step to take, with the audit's Run now
@@ -2322,6 +2452,7 @@ def plan_has_nothing(pd, pl):
 
 NOTHING_TO_APPLY = "Everything is applied: Radarr and Sonarr match your settings."
 # the same, while the plan holds some moves back (Held back until you fix it, under it): never "everything"
+UNPROVEN_WAITS = "Nothing to apply yet: a library is waiting for your answer (below)."
 NOTHING_ELSE_TO_APPLY = "Everything else is applied. Some changes are held back until you fix them (below)."
 
 
@@ -2602,6 +2733,8 @@ def top_answer(cs, pl, pd, fresh, card):
         return "warn", "The last plan can't be shown: 2. Plan says why. Run plan again.", failed
     if fresh[0] == "applied" and apply_outcome(ap) == "waiting" or apply_part1(ap) and fresh[0] == "applied":
         return "plain", fresh[2], failed
+    if fresh[0] == "applied" and whose_unproven(pd):
+        return "warn", f"Applied, but {whose_waits_words(pd)}", failed
     if fresh[0] == "applied":
         return "warn", "The last Apply needs a look: 3. Apply says what happened.", failed
     if fresh[0] == "stale":
@@ -2616,6 +2749,8 @@ def top_answer(cs, pl, pd, fresh, card):
         return ("warn", "Plan is out of date: the staged changes differ from this plan. Run plan again before you "
                 "apply.", failed)
     if plan_has_nothing(pd, pl):
+        if whose_unproven(pd):
+            return "warn", UNPROVEN_WAITS, failed
         return ("plain" if failed else "ok"), NOTHING_TO_APPLY, failed
     return ("warn", "The last Apply needs a look first.", failed) if failed else None
 
@@ -2681,6 +2816,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     elif nothing:
         pnote = changes_profiles_note(cs)
         tone, text = ("plain" if held or pnote else "ok"), (NOTHING_ELSE_TO_APPLY if held else NOTHING_TO_APPLY)
+        if whose_unproven(pd):
+            tone, text = "warn", UNPROVEN_WAITS
         flash = pnote + flash
     else:
         n_staged = 0 if plan_out_of_date(cs, pl) else \
@@ -2722,7 +2859,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             out.append("<p class=mut>Apply changes formats, scores and settings only. The upgrades and the space "
                        "in this table are what the <a href='/search#sweep'>upgrade search</a> does later, a few titles a day"
                        + (" (it is on)" if cs.get("sweep_on") else " (it is off now)" if cs.get("sweep_on") is False
-                          else "") + ".</p>")
+                          else "") + ". Radarr and Sonarr also replace files by themselves, with or without it.</p>")
         out.append(unstaged_change_note([str(x.get("instance")) for x in libs if _int(x.get("changes"))],
                                         [e for e in cs.get("edits") or [] if isinstance(e, dict)]
                                         if not plan_out_of_date(cs, pl) else None))
@@ -2756,6 +2893,10 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     elif not nothing:
         look = (f"<p class=golook><b>{_e(plural(n_warn, 'thing'))} above {'is' if n_warn == 1 else 'are'} marked "
                 f"⚠: read {'it' if n_warn == 1 else 'them'} first.</b></p>" if n_warn else "")
+        n_ask = sum(len(whose_ask(x, fmtkeep_state(cs))) for x in (pd or {}).get("libraries") or [] if isinstance(x, dict))
+        if n_ask:                        # the question is under step 3: said here, before the Apply it is about
+            look += (f"<p class=golook><b>{plural(n_ask, 'format')} may be Optimizearr's.</b> "
+                     "<a href='#whose'>Say so before you apply ↓</a></p>")
         form = ("<p>Apply waits for a plan that holds your format choices: decide the rest below, then "
                 + post_form("/changes/plan", {}, "Run plan again", "small") + "</p>") if plan_moved else \
             render_apply_form(cs, pl)
@@ -2877,16 +3018,21 @@ def plan_demotions(pd):
     return dm if isinstance(dm, dict) and dm.get("needed") else None
 
 
+# 1.1.10: said beside the count of files a plan opens to upgrades. "The upgrade search is off" doesn't stop them
+ARR_UPGRADES_TOO = ("Radarr and Sonarr do this by themselves when such a release shows up, also while the upgrade search here "
+                    "is off.")
+
+
 def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
     library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
     2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for, and for those of the titles it
     moves out of a profile with that off"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
-    return "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
-                   "upgrades stop that this first Apply sets, so better releases can replace "
-                   f"{'it' if k == 1 else 'them'}.</p>"
-                   for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
+    out = "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+                  "upgrades stop that this first Apply sets, so better releases can replace "
+                  f"{'it' if k == 1 else 'them'}.</p>"
+                  for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
         f"<p class=warn>{_e(n)}: this Apply turns Upgrades Allowed on in {quoted_names(list(by))}. "
         f"{plural(sum(by.values()), 'file')} there {'scores' if sum(by.values()) == 1 else 'score'} under the line where "
         f"upgrades stop, so better releases can replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
@@ -2896,6 +3042,8 @@ def first_line_html(pd):
         f"{'scores' if sum(by.values()) == 1 else 'score'} under the line where upgrades stop, so better releases can "
         f"replace {'it' if sum(by.values()) == 1 else 'them'}.</p>"
         for n, by in ((dm or {}).get("opened_moved") or {}).items())
+    said = any(_int(e.get("start")) for e in ((dm or {}).get("effect") or {}).values())      # change_effect_html says it
+    return out + (f"<p>{ARR_UPGRADES_TOO}</p>" if out and not said else "")
 
 
 def change_effect_html(pd):
@@ -2926,7 +3074,8 @@ def change_effect_html(pd):
             w += f" {plural(e['left'], 'file')} not counted: the profile isn't known."
         lines.append(f"<li{data_counts(**{k: e[k] for k in arrtool.CHANGE_ROWS if k != 'same'})}><b>{_e(n)}</b>: {_e(w)}</li>")
     return ("<p>After Apply, by each file's own profile and whole score, as the last audit saw the files:</p>"
-            f"<ul class=alist data-effect>{''.join(lines)}</ul>") if lines else ""
+            f"<ul class=alist data-effect>{''.join(lines)}</ul>"
+            + (f"<p>{ARR_UPGRADES_TOO}</p>" if any(e["start"] for e in eff.values()) else "")) if lines else ""
 
 
 def demotion_rank_words(name):
@@ -3273,7 +3422,8 @@ def step_strip_html(cs, pl, fresh, n_staged, show_sum, moved, flash=""):
               "out of date" if moved else STEP_PLAN_WORDS.get(fresh, ""))
     ready = show_sum and not moved and bool(cs.get("apply_command")) and not nothing and not a_busy
     waits = bool(ap.get("waits_search"))
-    apply_w = ("waits for the upgrade search" if waits else "applying…" if a_busy else "applied" if fresh == "applied" else "ready: review, then Apply…" if ready
+    apply_w = ("waits for the upgrade search" if waits else "applying…" if a_busy else ("a library waits for your answer" if whose_unproven(
+        cs.get("plan_details")) else "applied") if fresh == "applied" else "ready: review, then Apply…" if ready
                else "nothing to apply" if fresh == "current" and nothing else "waits for a plan")
     # S06-07: a failed last Apply or a planned library the Apps check couldn't read is said in the strip, never a
     # plain green "ready" over them
@@ -3343,7 +3493,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         not apply_part1(ap0) and \
         not ap0.get("promote_error") and not (ap0.get("running") or ap0.get("queued")) and \
         not isinstance(ap0.get("rolled_back"), dict)
-    st3 = (("st-done" if ap0.get("verify_rc") == 0 and not apply_part1(ap0) else "st-open") if fresh0 == "applied" else
+    st3 = (("st-done" if ap0.get("verify_rc") == 0 and not apply_part1(ap0) and not whose_unproven(
+        cs.get("plan_details")) else "st-open") if fresh0 == "applied" else
            "st-done" if plan_ok and ap_passed and plan_has_nothing(cs.get("plan_details"), pl0) else
            "st-now" if plan_ok and cs.get("apply_command") else
            "st-open" if ap0.get("at") or ap0.get("running") or ap0.get("queued") or
@@ -3379,7 +3530,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # after a good Apply its all-clear card takes that place: the result and Setup's next step come first
     libs0 = [str(x.get("instance")) for x in pd0.get("libraries") or []
              if isinstance(x, dict) and _int(x.get("changes"))]
-    card = apply_card(ap0, nxt, libs0) if fresh0 == "applied" and not busy0 else ""
+    card = apply_card(ap0, nxt, libs0) if fresh0 == "applied" and not busy0 and not whose_unproven(pd0) else ""
     # 1.1.2 (S01-1, S06-03): the formats of yours (the optional choices and the ones this tool takes over) fold to one
     # line after step 3, so step 1 is on the first screen; only format choices staged after the plan (moved) keep
     # them open in the summary, first, since they are what that state is about
@@ -3394,6 +3545,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
     # button (the summary's Apply… sits right under it when a plan can be applied)
     out.append(step_strip_html(cs, pl0, fresh0, n_staged, show_sum, moved,
                                flash_html(note, msg) if at == "plan" and (msg or note) else ""))
+    if show_sum or fmt_alone or fresh0 == "applied" and not busy0:      # one that waits wasn't applied with the others
+        out.append(whose_unproven_html(pd0, fmtkeep_state(cs)))
     if show_sum:
         out.append(render_apply_summary(cs, pd0, pl0, plan_freshness(cs, pl0), here("summary"), fmt_flash, moved))
     elif (fb and f_open) or ans:
@@ -3695,7 +3848,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                     continue                # the line above says it
                 out.append(no_estimate_html() if sim_no_snapshot(note) else
                            f"<p class=warn>Before you apply: {_e(note)}</p>")
-            out.append(f"<p class=ok><b>{_e(NOTHING_TO_APPLY)}</b></p>" if nothing else render_apply_form(cs, pl))
+            out.append(f"<p class=ok><b>{_e(NOTHING_TO_APPLY)}</b></p>" if nothing and not whose_unproven(
+                cs.get("plan_details")) else "" if nothing else render_apply_form(cs, pl))
         # opened only when the page can't apply for a reason of the page's own (login, deletes to read), never for
         # an out-of-date plan: then the command would be the old plan's
         if not nothing and not ap_busy:
@@ -3733,6 +3887,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         out.append("<p class=mut>Run a plan first. The Apply button and the exact command appear here when it "
                    "succeeds.</p>")
     out.append(("</details>" if fold3 else "") + "</section>")
+    out.append(whose_html(pd0, fmtkeep_state(cs)) if show_sum or fmt_alone else "<div id=whose></div>")
     out.append(fmt_fold)                    # the formats of yours: one closed line, under the steps (S01-1, F4-04)
     # which release-group ranks are in use is the Rank ladder's: here only a line when the old copy differs
     if cs.get("tiers_diff"):
@@ -5465,7 +5620,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             notes = [str(r[k]) for k in ("junk_files", "score_gap", "unpack_waited") if r.get(k)]
             qbs = r.get("qb") if isinstance(r.get("qb"), dict) else {}
             if qbs.get("state"):
-                # several qBittorrents: the server the torrent was found in ("qBittorrent (qbit2)")
+                # several qBittorrents, or another client: the server the torrent is in ("qBittorrent (qbit2)", "Deluge")
                 srv = qbs.get("client") if isinstance(qbs.get("client"), str) else "qBittorrent"
                 notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
                              "availability "
@@ -5604,7 +5759,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                  "label": "Interactive Search"}, "/queue#q-grab-loops")
             any_act = any_act or bool(acts)
             # 1.1.2 (R22-05): the Actions cell only when some row has one (filled in below)
-            trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{_e(n)} · "
+            ep = f"{_e(x['episodes'])} · " if x.get("episodes") else ""
+            trs.append((f"<tr><td>{title_link(x.get('title'), n, item, libs)}<div class=mut>{ep}{_e(n)} · "
                         f"{plural(_int(x.get('grabs')), 'grab')}, {_int(x.get('imported'))} imported</div></td>"
                         f"<td>{why or '<span class=mut>unknown</span>'}{said}{hint}</td><td class='mut glrel'>{rels}</td>",
                         "<td class='act fx'><div class=acts>"

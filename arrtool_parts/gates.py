@@ -412,6 +412,29 @@ def _same_typed(a, b):
     return type(a) is type(b) and a == b
 
 
+# 1.1.10: Prowlarr's own switch, one for each app it syncs to: it writes this value into that app's torrent indexers
+PROWLARR_APP_REJECT_FIELD = "syncRejectBlocklistedTorrentHashesWhileGrabbing"
+HIDDEN_SECRET = "********"      # what Prowlarr shows for a saved key, and reads back as "keep the one you have"
+
+
+def prowlarr_app_refusal(rec):
+    """why this Prowlarr app isn't one the switch above may be saved on, or "". Its record is sent back whole, so its
+    key must be the hidden one (exactly), and it must sync fully, or the switch never reaches the library"""
+    if not isinstance(rec, dict) or rec.get("implementation") not in ("Radarr", "Sonarr"):
+        return "that isn't a Radarr or Sonarr app in Prowlarr"
+    if rec.get("syncLevel") != "fullSync":
+        return "this app's Sync Level in Prowlarr isn't Full Sync, so the setting would never reach the library"
+    vals = {}
+    for f in rec.get("fields") or []:
+        if isinstance(f, dict):
+            vals.setdefault(f.get("name"), []).append(f.get("value"))
+    if vals.get("apiKey") != [HIDDEN_SECRET] or any(v not in (None, "", HIDDEN_SECRET) for v in vals.get("authPassword", [])):
+        return "Prowlarr doesn't hide this app's key as expected, so its record isn't sent back"
+    if not isinstance((vals.get(PROWLARR_APP_REJECT_FIELD) or [None])[0], bool):
+        return "this Prowlarr has no Sync Reject Blocklisted Torrent Hashes setting (it came with 1.15)"
+    return ""
+
+
 def fix_only_field(cur, body, field, value):
     """the client's check for a fix button's PUT: body is the record the app has now (cur) with only `field` set to
     `value` (same type); every other key, and every other entry of fields, compared equal"""
@@ -1042,7 +1065,7 @@ class Client:
     def _fix_write(self, method, path, body):
         """the Apps page's fix buttons (protect mode included): one named field of one
         record the app has now (read again here, every other field compared equal), one test or sync with a fixed
-        body, or the one indexer delete act_fix checked (no definition, enabled or not). Nothing else."""
+        body, one switch of one Prowlarr app (appfield), or the one indexer delete act_fix checked (no definition, enabled or not). Nothing else."""
         if not self.safe_actions:
             return False
         for sp in self.fix_writes or ():
@@ -1067,6 +1090,15 @@ class Client:
                     if method == "PUT" and m and isinstance(body, dict) and body.get("id") == int(m.group(1)) and \
                             fix_only_field(self.get(sp["read"]), body, sp["field"], sp["value"]):
                         return True
+                elif kind == "appfield":
+                    # one app in Prowlarr, one switch: the path has no query, so never a forced save, and never /bulk
+                    m = re.match(r"^/applications/(\d+)\Z", path)
+                    if method == "PUT" and m and self.app == "prowlarr" and isinstance(body, dict) and \
+                            body.get("id") == int(m.group(1)) and isinstance(sp["value"], bool):
+                        cur = self.get(path)
+                        if not prowlarr_app_refusal(cur) and \
+                                fix_only_field(cur, body, "fields." + PROWLARR_APP_REJECT_FIELD, sp["value"]):
+                            return True
                 elif kind == "delete":
                     if method == "DELETE" and body is None and self.app == "prowlarr" and \
                             re.match(r"^/indexer/\d+\Z", path) and callable(sp.get("check")) and sp["check"](self):

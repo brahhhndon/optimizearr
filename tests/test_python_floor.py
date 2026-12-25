@@ -55,7 +55,8 @@ class OldPython(unittest.TestCase):
         got = {name: re.findall(rx, _testenv.read(os.path.join(ROOT, *name.split("/")))) for name, rx in (
             ("Dockerfile", r"(?m)^FROM python:(\d+\.\d+)\.\d+-alpine"), ("docs/install.md", r"with Python (\d+\.\d+)"),
             (".github/workflows/image.yml", r'python: \["(\d+\.\d+)"\]'),
-            (".github/workflows/layout.yml", r'python-version: "(\d+\.\d+)"'))}
+            (".github/workflows/layout.yml", r'python-version: "(\d+\.\d+)"'),
+            (".github/workflows/webkit.yml", r'python-version: "(\d+\.\d+)"'))}
         self.assertEqual(got, {name: [want] for name in got})
         self.assertIn('target-version = "py%d%d"' % T.MIN_PYTHON, _testenv.read(os.path.join(ROOT, "ruff.toml")))
         self.assertIn("sys.version_info < (%d, %d)" % T.MIN_PYTHON, _testenv.read(_testenv.SERVICE_PY))

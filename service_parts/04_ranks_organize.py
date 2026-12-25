@@ -1476,14 +1476,16 @@ def materialize_cformat(ic, e):
 FMTKEEP_WORDS = collections.OrderedDict((
     ("keep", ("Keep it scored as it is", "keep {name} scored as it is")),
     ("zero", ("Stop scoring it", "stop scoring {name}: 0 in the profiles it scores")),
-    ("later", ("Decide later", "decide later about {name}: the plan leaves it as it is"))))
+    ("later", ("Decide later", "decide later about {name}: the plan leaves it as it is")),
+    # 1.1.10: the owner's word for a format nothing proves this tool made (the plan stopped for its library)
+    ("claim", ("These are Optimizearr's", "{name} is Optimizearr's: the plan may rewrite it"))))
 
 
 def materialize_fmtkeep(ic, e):
-    """one format choice into a library's config: in keep_formats, in zero_formats, or in neither (later)"""
-    for key in ("keep_formats", "zero_formats"):
+    """one format choice into a library's config: in keep_formats, in zero_formats, in claim_formats, or in none (later)"""
+    for key, choice in FMTKEEP_KEYS.items():
         cur = [x for x in ic.get(key) or [] if x != e["key"]] if isinstance(ic.get(key), list) else []
-        if e["choice"] == {"keep_formats": "keep", "zero_formats": "zero"}[key]:
+        if e["choice"] == choice:
             cur.append(e["key"])
         if cur:
             ic[key] = cur
@@ -1897,8 +1899,8 @@ DECISION_WORDS = {
                                  "In Managed libraries, the plan deletes formats scored 0 everywhere and leftovers of "
                                  "old formats it knows (1080p, NF, IMAX). Off keeps those. Off or on, a format of yours "
                                  "that does the job of one of this tool's (TRaSH's WEB Tier or HD Bluray Tier, LQ, "
-                                 "Repack/Proper) is still replaced, rewritten or deleted. The plan names each one before "
-                                 "Apply, and Keep mine separate on Changes keeps one the tool would rename or delete. A Language "
+                                 "Repack/Proper) stays as it is: it scores 0 where this tool scores, and the plan names "
+                                 "each one before Apply. A Language "
                                  "guards only or Read only library's formats are never touched."),
     "size_floor_exact": ("Set the 1080p size floor exactly", "Lowers a stricter minimum to the floor, so small x265 "
                          "Bluray encodes are allowed."),

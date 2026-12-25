@@ -348,6 +348,13 @@ class ApplyConfirm(unittest.TestCase):
         self.assertIn("<b>sonarr-bravo</b>", h)
         self.assertIn("<li>1080p: x265 MeGusta: 650 → 3400</li>", h)
 
+    def test_a_delay_profile_is_named(self):
+        """1.1.10: the confirm said "1 other change" where the plan's table said "1 delay profile\""""
+        pd = {"libraries": [{"instance": "a", "changes": 3, "summary": {"profiles": 2, "other": 1}, "other_words": ["1 delay profile"]}]}
+        h = S.apply_confirm_text({"plan": ""}, pd, {})
+        self.assertIn("2 profiles changed, also changed: 1 delay profile", h)
+        self.assertNotIn("other change", h)
+
     def test_capped_rest_in_details(self):
         h = S.apply_confirm_profile_lines(self.pd(10)["libraries"])
         self.assertEqual(h.count("<li>"), 20)
@@ -362,7 +369,7 @@ class ApplyConfirm(unittest.TestCase):
 
     def test_nothing_staged(self):
         h = S.apply_confirm_text({"plan": ""}, self.pd(), {})
-        self.assertIn("No staged changes: this plan puts the libraries back to your saved config.", h)
+        self.assertIn("No staged changes: this plan makes the libraries match your saved config.", h)
         self.assertNotIn("holds every staged change", h)
         h = S.apply_confirm_text({"plan": ""}, {"libraries": [{"instance": "a", "changes": 0}]}, {})
         self.assertIn("No staged changes, and the plan finds nothing to change", h)

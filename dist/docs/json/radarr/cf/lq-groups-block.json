@@ -1,11 +1,10 @@
 {
-  "trash_id": "ec4cc9bef9f96a583d93be86cd4b417b",
+  "trash_id": "dee8aa94c097d83a1f9a72beddc4d1d7",
   "trash_scores": {
     "default": -10000,
-    "keep": -10000,
-    "efficient": -10000
+    "lossless": -10000
   },
-  "name": "LQ",
+  "name": "LQ groups (block)",
   "includeCustomFormatWhenRenaming": false,
   "specifications": [
     {

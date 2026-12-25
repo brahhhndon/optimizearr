@@ -2073,14 +2073,14 @@ def render_viewer(v, auth):
         return "".join(out)
     if v.get("token"):
         tok = (f"<span class=ok>set</span> <span class=mut>({_e(str(v.get('token_created') or '')[:10])})</span> " +
-               post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…") +
-               post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…"))
+               post_form(VIEWER_POST, {"action": "token-rotate"}, "Rotate…", aria="Rotate the viewer token…") +
+               post_form(VIEWER_POST, {"action": "token-remove"}, "Remove…", aria="Remove the viewer token…"))
     else:
         tok = "<span class=mut>none</span> " + post_form(VIEWER_POST, {"action": "token-create"}, "Make a token…")
     if v.get("password"):
         pw = (f"<span class=ok>set</span> <span class=mut>({_e(str(v.get('password_created') or '')[:10])})</span> " +
-              post_form(VIEWER_POST, {"action": "password-set"}, "Change…") +
-              post_form(VIEWER_POST, {"action": "password-remove"}, "Remove…"))
+              post_form(VIEWER_POST, {"action": "password-set"}, "Change…", aria="Change the viewer password…") +
+              post_form(VIEWER_POST, {"action": "password-remove"}, "Remove…", aria="Remove the viewer password…"))
     else:
         pw = "<span class=mut>none</span> " + post_form(VIEWER_POST, {"action": "password-set"}, "Set a password…")
     out.append(f"<table><tr><th>Viewer token</th><td>{tok}</td></tr><tr><th>Viewer password</th><td>{pw}</td></tr>"
@@ -2321,8 +2321,10 @@ def render_webhooks(hooks, auth):
             continue
         if h["set"]:
             state = f"<span class=ok>made</span> <span class=mut>({when_text(h.get('created'))})</span>"
-            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…") +
-                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del"))
+            acts = (post_form(WEBHOOK_POST, {"source": h["source"], "action": "rotate"}, "Rotate…",
+                              aria=f"Rotate the {h['label']} webhook…") +
+                    post_form(WEBHOOK_POST, {"source": h["source"], "action": "remove"}, "Remove…", "del",
+                              aria=f"Remove the {h['label']} webhook…"))
         else:
             state = "<span class=mut>not made yet</span>"
             acts = post_form(WEBHOOK_POST, {"source": h["source"], "action": "create"}, "Create")

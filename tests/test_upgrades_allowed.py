@@ -57,6 +57,23 @@ class PlanTurnsUpgradesOn(RV.Base):
         self.assertTrue(any("Upgrades Allowed off" in f for f in
                             T.invariants(self.model, "radarr", R, self.radarr.cfs, self.radarr.profiles)))
 
+    def test_a_simulated_format_never_gets_a_live_formats_id(self):
+        """1.1.10: the simulated copy numbered its new formats from 1001, whatever the app already had. With a live 1001 two
+        formats shared one id, and the files on disk were judged by the wrong scores"""
+        live = T.read_live(self.radarr, "radarr")
+        gone = {live["cfs"].pop()["id"] for _ in range(2)}               # two formats the plan makes again
+        for p in live["profiles"]:
+            p["formatItems"] = [fi for fi in p["formatItems"] if fi["format"] not in gone]
+        live["cfs"].append({"id": 1001, "name": "My own format", "includeCustomFormatWhenRenaming": False, "specifications": []})
+        for p in live["profiles"]:
+            p["formatItems"].append({"format": 1001, "name": "My own format", "score": 7})
+        ops, R = T.plan_instance(self.model, "radarr", "radarr", live)
+        self.assertTrue(ops["cf_create"])
+        cfs, _profiles, _q = T.simulate(self.model, "radarr", "radarr", live, ops, R)
+        ids = [c["id"] for c in cfs]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual([c["name"] for c in cfs if c["id"] == 1001], ["My own format"])
+
     def test_stale_plan_is_refused(self):
         path, plan, out = self.plan()
         self.by(self.radarr)["1080p"]["upgradeAllowed"] = True       # changed in the arr after the plan

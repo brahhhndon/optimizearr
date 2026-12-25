@@ -752,7 +752,7 @@ Settings' Save buttons are off, with links to review or discard them.
    instead, and the green Apply… is the one in the box below; with an out-of-date plan, **Run plan again ↓**; with
    Apply off, nothing). When the strip has the green Apply…, the box below says in words what Apply does instead of
    showing a second button.
-   The Apply confirm and its result say **Renamed** (formats of yours the plan takes over) apart from **Updated**,
+   The Apply confirm and its result say **Renamed** (formats your `adopt` list names, or Optimizearr's own under a new name) apart from **Updated**,
    each on its own line under the library's counts with the format names as chips. The confirm lists the libraries
    with **Nothing to change** and the **Read only, never written** ones the same way, as chips under a line each; a
    failed last Apply reads first, in red, as three lines: what failed, what is still written, what to do.
@@ -771,11 +771,14 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
-   Then **Formats of yours this tool takes over**: formats already in the
-   library that match one of the tool's own, each as "Yours: X → becomes the tool's Y" with how they differ (only
-   the name's capital letters, the same conditions, or which conditions differ) and a recommendation: **Let the tool take it over**
-   is recommended (it is what happens if you press nothing). **Keep mine separate** (`keep_formats`) leaves yours as it is and adds the tool's beside it,
-   so both score. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
+   Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
+   are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
+   sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
+   scores in those profiles. When a library leaves Managed it lists the scores that go to 0, the ones of yours that
+   come back, and what stays. A library the plan stopped for, because nothing shows whose a format is, has its own box
+   above the answer, with the plan's own words and **These are Optimizearr's** (`claim_formats`, staged like any
+   change). **Formats of yours this tool takes over** shows only for formats your `adopt` list names or that *Delete
+   formats this tool didn't build* deletes. Then one box: how many things above are marked ⚠ (when any are), the one **Apply…** button, and
    what Apply does and doesn't do.
 
    **Optional: formats you didn't build** is last, calm (no ⚠): formats from TRaSH, Recyclarr or by hand that still
@@ -1421,8 +1424,10 @@ button at all.
   folded. An indexer an app has lacked for a day or more says since when, and where to look in Prowlarr, in place of
   **Sync now…** (1.1.3). A cutoff score out of reach on a profile no monitored title uses is a note, and a delay profile
   that prefers a kind no client handles says how long releases wait: with no delay set it is a note, in no Same fix
-  group and not on Recommended setup. Once Prowlarr's sync has set Reject Blocklisted Torrent Hashes back, its Same fix
-  row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
+  group and not on Recommended setup. Reject Blocklisted Torrent Hashes off on indexers from Prowlarr has **Turn it on in
+  Prowlarr…** (1.1.10), alone or for several libraries; once it is on there the row says there is nothing to do. Where the
+  Apps check couldn't tell which app in Prowlarr is the library's, the older button stays: once Prowlarr's sync has
+  set it back, its Same fix row leads with the step in Prowlarr, and **Apply to N libraries…** folds under **More**. Download clients show
   what the check found in a client's own settings (1.1.3: a share limit that removes files, a shared category, a low
   upload cap); its problems and warnings count as one thing to look at per client, and a problem is on To fix too. They show
   the connection, what the client is doing, and **stalled** (amber, linking Queue) apart from **unpacking**; under
@@ -1865,7 +1870,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   labels, no audio in your language) fix the files there now too, oldest found first, at most 25 or 50 a run until
   done; their dry run and red confirm say how many ("6 files now, then new ones as they arrive; at most 25 a run").
   Prowlarr sets Reject Blocklisted Torrent Hashes on its own indexers at every sync, so that switch says to turn it
-  on in Prowlarr, and Apps doesn't offer it for those. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
+  on in Prowlarr, and Apps doesn't offer it for those: it has **Turn it on in Prowlarr…** instead. Apps' Turn it on… and Prefer torrent…, Indexers' Set the
   suggested priorities… and To fix's 4K HDR and Audio language bulk buttons have a **Keep it fixed** link to their switch.
 - **General:** host names, theme (dark by default; Light or Auto follows the browser; its confirm names only what
   changed, "dark (default) → light"), **Connection** (static or local: each library's url and key, or your Unraid
@@ -2007,7 +2012,8 @@ library's **Undo…** under Changed from this page, or **Undo all from this pres
 | **Set priority to 50 (lowest)…** (Apps and Indexers) | A slow indexer's priority, to 50 |
 | **Set the suggested priorities (N)…** (Indexers) | Each indexer's priority to the scorecard's suggestion (1..50), at most 20 |
 | **Sync now…** | Prowlarr's Sync App Indexers, for an app that lacks indexers |
-| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync: turn it on in Prowlarr) |
+| **Turn it on…** | Reject Blocklisted Torrent Hashes on the arr's torrent indexers (on Prowlarr's own, until its next sync) |
+| **Turn it on in Prowlarr…** | Prowlarr's own switch for that setting, for this library: it lasts, and Prowlarr passes it on |
 | **Prefer torrent…** (or usenet) | A delay profile whose protocol has no client |
 | **Set Do not Prefer…** | Propers and Repacks |
 | **Set Only for Bulk Season Releases…** | Sonarr's Episode Title Required |

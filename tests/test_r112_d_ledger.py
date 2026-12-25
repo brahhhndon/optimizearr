@@ -83,6 +83,15 @@ class LedgerSaysWhoScored(unittest.TestCase):
         self.assertFalse(T._file_holds_episode("Show.S03E11.mkv", 3, 1))
         self.assertFalse(T._file_holds_episode("Show.S13E11.mkv", 3, 11))
 
+    def test_every_multi_episode_style_holds_its_middle_episode(self):
+        """1.1.10: a range (S03E01-03) was read as its first episode, so a flagged episode 2 counted as gone"""
+        for x in ("S03E01-02-03", "S03E01.S03E02.S03E03", "S03E01E02E03", "S03E01-E02-E03", "S03E01-03", "S03E01-E03"):
+            self.assertTrue(all(T._file_holds_episode(f"Show - {x} - A 1080p.mkv", 3, e) for e in (1, 2, 3)), x)
+            f = {"season": 3, "name": f"Show - {x} - A 1080p.mkv"}
+            inst = {"read_at": "2026-12-01", "files": [f], "unsure": []}
+            gone = [T.file_gone(inst, "sonarr", {"item": 5, "title": f"Show S03E0{e}"}, [f]) for e in (1, 2, 3, 4)]
+            self.assertEqual(gone[:3], [False] * 3, x)
+
 
 def flagged(now=None, old=1875, new=1080, old_now=None):
     it = {"title": "Made Up Moana", "item": 7, "key": 7, "flags": ["score went down"],

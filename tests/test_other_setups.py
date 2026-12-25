@@ -270,38 +270,44 @@ class TakenOver(RV.Base):
         return T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.radarr, "radarr"),
                                rollout_check=lambda R: (True, ""))[0]
 
-    def test_the_plan_names_each_one(self):
+    def round_2(self):
         ops = self.ops()
-        if not ops["cf_delete"]:                      # round 1 of the file marker holds the rest back
+        if (ops.get("rollout") or {}).get("held"):    # round 1 of the file marker holds the rest back
             for b in ops["cf_create"]:
                 self.radarr.cfs.append(dict(b, id=900 + len(self.radarr.cfs)))
                 for p in self.radarr.profiles:
                     p["formatItems"].append({"format": self.radarr.cfs[-1]["id"], "name": b["name"], "score": 0})
             ops = self.ops()
-        how = {o["name"]: o["how"] for o in ops["own_replaced"]}
-        self.assertEqual(how, {"HD Bluray Tier 01": "renamed", "WEB Tier 01": "deleted", "LQ": "rewritten"})
-        self.assertTrue(next(o for o in ops["own_replaced"] if o["name"] == "LQ")["diff"])
+        return ops
+
+    def test_the_plan_leaves_each_one_and_sets_it_to_0(self):
+        """1.1.10: it renamed 'HD Bluray Tier 01', deleted 'WEB Tier 01' and rewrote 'LQ' before"""
+        ops = self.round_2()
+        self.assertEqual((ops["own_replaced"], ops["cf_delete"], ops["cf_update"]), ([], [], []))
+        self.assertEqual({r["name"]: r["ours"] for r in ops["whose"]["zero"]}, {
+            "HD Bluray Tier 01": "x264 Tier 1", "WEB Tier 01": "x264 Tier 1", "LQ": "LQ groups (block)"})
+        self.assertTrue({"x264 Tier 1", "LQ groups (block)"} <= {b["name"] for b in ops["cf_create"]})
         d = T.describe(ops)
-        self.assertIn("YOUR FORMATS THIS PLAN CHANGES (3)", d)
-        self.assertIn("rewritten: 'LQ'", d)
-        self.assertIn("deleted: 'WEB Tier 01'", d)
-        self.assertIn("Keep mine separate", d)
-        # keep_formats: the same-named one is still rewritten, and the plan says so
+        self.assertIn("SET TO 0 in", d)
+        self.assertRegex(d, r"'LQ' +-10,000 -> 0 +ours: 'LQ groups \(block\)'")
+        self.assertIn("Leaving Managed puts your scores back", d)
+        self.assertNotIn("YOUR FORMATS THIS PLAN CHANGES", d)
+        # keep_formats: it keeps its score, and the plan says that it adds to ours
         self.model.c["instances"]["radarr"]["keep_formats"] = ["LQ", "WEB Tier 01", "HD Bluray Tier 01"]
-        ops = self.ops()
-        self.assertEqual([o["name"] for o in ops["own_replaced"]], ["LQ"])
-        self.assertTrue([n for n in ops["notes"] if n.startswith("'LQ' is in keep_formats")], ops["notes"])
+        ops = self.round_2()
+        self.assertEqual((ops["whose"]["zero"], ops["owned"]["was"]), ([], {}))
+        self.assertIn("'LQ' keeps its -10,000 as you chose", T.describe(ops))
 
     def test_an_established_library_lists_nothing(self):
-        path, _p, _o = self.plan()
-        self.run_cmd(T.cmd_apply, planfile=path)
-        path, p, out = self.plan()
-        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
-        self.assertEqual(rc, 0, out)
-        lq = next(c for c in self.radarr.cfs if c["name"] == "LQ")
-        lq["specifications"] = lq["specifications"][:1]           # drift on a format that is the tool's by now
+        for _round in (1, 2):
+            path, _p, _o = self.plan()
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+            self.assertEqual(rc, 0, out)
+        self.assertEqual(next(c for c in self.radarr.cfs if c["name"] == "LQ")["specifications"][0]["name"], "LQ")
+        lq = next(c for c in self.radarr.cfs if c["name"] == "LQ groups (block)")
+        lq["specifications"] = lq["specifications"][:1]           # drift on a format that is the tool's
         ops = self.ops()
-        self.assertIn("LQ", [u["old_name"] for u in ops["cf_update"]])
+        self.assertEqual([u["old_name"] for u in ops["cf_update"]], ["LQ groups (block)"])
         self.assertEqual(ops["own_replaced"], [])
         self.assertNotIn("YOUR FORMATS", T.describe(ops))
 

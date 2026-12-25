@@ -703,9 +703,9 @@ def render_weekly(d, ago=0):
     fc = any(v.get("days_left") is not None or v.get("early") or v.get("cutoff_eta_days") for v in lr.values())
     # the backlog's pace is left out of a week that didn't go down: that isn't "too little history"
     wait = forecast_wait_words(lr, "cutoff_7d") if lr else ""
-    out.append("<section class=mut>Built from the files the jobs already saved (audit history, upgrade, queue and "
+    out.append("<section class=mut><p>Built from the files the jobs already saved (audit history, upgrade, queue and "
                "search reports). No app was called."
-               + (" Forecasts are straight lines." if fc else "") + (f" {wait}" if wait else "")
+               + (" Forecasts are straight lines." if fc else "") + "</p>" + (f"<p>{wait}</p>" if wait else "")
                + "</section>")
     # the title stays "Weekly report" so the Trends tab row shows; the heading and the browser tab name the week.
     # R19-12: the current week says it is still running and how far in, so an hour-old week isn't read as a week
@@ -2065,7 +2065,9 @@ def ls_off_steps(d):
             f"steps turn it on{', once that is done' if block else ''}:</p><ol class=help>"
             f"<li>Fill in the rules on <a href='{_e(rules)}'>Settings → Rules → Leaving Soon</a>: each library's "
             "media server, its library there and the rules that put a title in."
-            + (done(f"rules are set for {plural(len(libs), 'library', 'libraries')}") if libs else "") + "</li>"
+            # 1.1.10: rules without their media server do nothing, so step 1 isn't done
+            + ("" if not libs else done(f"rules are set for {plural(len(libs), 'library', 'libraries')}")
+               if not d.get("needs_server") else " <span class=mut>It needs a media server first: see below.</span>") + "</li>"
             # B31 (1.0.8): a button with the red confirm every Settings switch has, not a config file edit
             "<li>Turn Leaving Soon on. It asks first, on a confirm page that says what it changes. Nothing is "
             "changed until its job runs."

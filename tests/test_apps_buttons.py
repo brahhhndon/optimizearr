@@ -46,6 +46,10 @@ class FakeApp(T.Client):
             if path == "/indexer":
                 return [copy.deepcopy(v) for k, v in sorted(self.records.items()) if k.startswith("/indexer/")
                         and k != "/indexer/schema"]
+            if path == "/applications":
+                return [copy.deepcopy(v) for k, v in sorted(self.records.items()) if k.startswith("/applications/")]
+            if path == "/command":
+                return copy.deepcopy(getattr(self, "commands", []))
             if path == "/health":
                 return copy.deepcopy(self.health)
             if path == "/system/status":
@@ -817,13 +821,128 @@ class IndexersSync(unittest.TestCase):
         self.assertNotIn("value='prowlarr-sync'", h)
 
 
+def parr_app(i=1, name="Radarr", base="http://app", on=False, **kw):
+    """an app as Prowlarr 3.2.1 answers it (seen on a real one, 2026-12-25): the arr's key hidden"""
+    a = {"id": i, "name": name, "implementation": "Radarr", "configContract": "RadarrSettings", "syncLevel": "fullSync",
+         "tags": [2], "fields": [{"name": "prowlarrUrl", "value": "http://p:9696"}, {"name": "baseUrl", "value": base},
+                                 {"name": "apiKey", "value": T.HIDDEN_SECRET, "privacy": "apiKey"},
+                                 {"name": "authPassword", "privacy": "password"},
+                                 {"name": "syncCategories", "value": [2000, 2010]},
+                                 {"name": T.PROWLARR_APP_REJECT_FIELD, "value": on}]}
+    return dict(a, **kw)
+
+
+APPF = "fields." + T.PROWLARR_APP_REJECT_FIELD
+
+
+class ProwlarrAppReject(ActFixBase):
+    """1.1.10: Prowlarr's own Sync Reject Blocklisted Torrent Hashes, one library's app at a time"""
+    DO = "prowlarr-app-reject"
+
+    def setUp(self):
+        super().setUp()
+        self.prowlarr.records.update({"/applications/1": parr_app(),
+                                      "/applications/2": parr_app(2, "Other", "http://other:7979")})
+
+    def press(self, **kw):
+        return self.run_act(**dict({"do": self.DO, "instance": "rad", "target": "1"}, **kw))
+
+    def refused(self, words, **kw):
+        with self.assertRaisesRegex(T.Abort, words):
+            self.press(**kw)
+        self.assertEqual(self.prowlarr.sent, [])
+
+    def test_preview_press_and_undo_change_one_value(self):
+        was = copy.deepcopy(self.prowlarr.records["/applications/1"])
+        p = self.press(preview=True)["preview"]
+        self.assertEqual([(r["before"], r["after"]) for r in p["rows"]], [(False, True)])
+        self.assertEqual((self.prowlarr.sent, self.journal()), ([], []))
+        m = self.press()["message"]
+        self.assertIn("Prowlarr is passing it on to rad", m)
+        self.assertEqual([x[:2] for x in self.prowlarr.sent], [("PUT", "/applications/1")])
+        self.assertEqual(self.prowlarr.records["/applications/1"], T.fix_set(was, APPF, True))
+        self.assertEqual(self.rad.sent, [])                                    # nothing goes to the library from here
+        self.assertEqual(self.journal()[-1]["fix"], {"do": self.DO, "instance": "rad", "target": 1, "name": "Radarr",
+                                                     "field": APPF, "before": False, "after": True})
+        with self.assertRaisesRegex(T.Abort, "already on"):
+            self.press()
+        self.press(value="false")
+        self.assertEqual(self.prowlarr.records["/applications/1"], was)
+
+    def test_an_undo_needs_its_own_change(self):
+        self.prowlarr.records["/applications/1"] = parr_app(on=True)
+        self.refused("not the old value", value="false")
+
+    def test_refuses_before_anything_is_sent(self):
+        self.refused("isn't the one that points at rad", target="2")
+        self.refused("no such app", target="9")
+        self.refused("not a Radarr or Sonarr", instance="nope")
+        self.prowlarr.records["/applications/3"] = parr_app(3, "Copy")
+        self.refused("isn't the one that points at rad")                       # two point there: never a guess
+        del self.prowlarr.records["/applications/3"]
+        f = lambda n, **v: [dict(x, **v) if x["name"] == n else x for x in parr_app()["fields"]]      # noqa: E731
+        for bad, words in (({"syncLevel": "addOnly"}, "Full Sync"),
+                           ({"fields": f("apiKey", value="abc")}, "hide this app's key"),
+                           ({"fields": f("authPassword", value="abc")}, "hide this app's key"),
+                           ({"fields": parr_app()["fields"][:-1]}, "no Sync Reject")):
+            self.prowlarr.records["/applications/1"] = parr_app(**bad)
+            self.refused(words)
+            self.refused(words, preview=True)
+
+    def test_another_librarys_app_on_the_same_port_is_never_changed(self):
+        """1.1.10 review 7: the Apps check takes the only app on a port; a write needs the same address"""
+        self.prowlarr.records = {k: v for k, v in self.prowlarr.records.items() if not k.startswith("/applications")}
+        self.prowlarr.records["/applications/2"] = parr_app(2, "Other", "http://other:80")
+        self.rad.base = "http://app:80"
+        self.assertEqual(T._prowlarr_app_for("radarr", self.rad.base, T.prowlarr_app_rows(
+            [self.prowlarr.records["/applications/2"]], {}))["id"], 2)
+        self.refused("is at other:80, another address than rad has here", target="2")
+        self.refused("another address than rad has here", target="2", preview=True)
+
+    def test_the_confirm_names_the_apps_address(self):
+        self.assertIn("The app is the one at app", str(self.press(preview=True)["preview"]))
+
+    def test_waits_for_a_sync_that_runs(self):
+        for st in ("queued", "started"):
+            self.prowlarr.commands = [{"name": "ApplicationIndexerSync", "status": st}]
+            self.refused("Prowlarr is syncing now. Try again in a minute")
+        self.prowlarr.commands = [{"name": "ApplicationIndexerSync", "status": "completed"},
+                                  {"name": "RssSync", "status": "started"}]
+        self.press()
+
+    def test_the_gate_takes_this_one_shape(self):
+        c = self.prowlarr
+        c.safe_actions = True
+        c.fix_writes = [{"kind": "appfield", "method": "PUT", "path": "/applications/1", "value": True}]
+        good = T.fix_set(parr_app(), APPF, True)
+        for path, body in (("/applications/1?forceSave=true", good), ("/applications/bulk", good),
+                           ("/applications/2", T.fix_set(parr_app(2, "Other", "http://other:7979"), APPF, True)),
+                           ("/applications/1", dict(good, syncLevel="disabled")), ("/applications/1", dict(good, tags=[])),
+                           ("/applications/1", T.fix_set(good, "fields.apiKey", "x")),
+                           ("/applications/1", T.fix_set(good, APPF, 1)), ("/applications/1", parr_app())):
+            with self.assertRaises(T.Abort, msg=(path, body)):
+                c.put(path, body)
+        c.records["/applications/1"] = parr_app(implementation="Lidarr")
+        with self.assertRaises(T.Abort):                                       # the record read inside the gate decides
+            c.put("/applications/1", dict(good, implementation="Lidarr"))
+        self.assertEqual(c.sent, [])
+        c.records["/applications/1"] = parr_app()
+        c.put("/applications/1", good)
+        self.assertEqual(len(c.sent), 1)
+        self.rad.safe_actions = True
+        self.rad.fix_writes = c.fix_writes
+        with self.assertRaises(T.Abort):                                       # Prowlarr only
+            self.rad.put("/applications/1", good)
+
+
 class TheTableOfWrites(unittest.TestCase):
     """AGENTS.md, "One table of writes" (1.1.8): the lists worked out from WRITE_TABLE are the ones written by hand
     before it, in the same order"""
     OLD = {"FIX_RUN_ACTIONS": ("prowlarr-retest", "arr-retest", "prowlarr-sync"),
            "FIX_DANGER_ACTIONS": ("indexer-delete",), "FIX_BATCH_ACTIONS": ("indexer-suggested",),
            "FIX_NO_TARGET_ACTIONS": ("mm-propers", "mm-episode-title"),
-           "FIX_ACTIONS": ("indexer-disable", "indexer-priority", "indexer-reject-blocklisted", "delay-protocol",
+           "FIX_ACTIONS": ("indexer-disable", "indexer-priority", "indexer-reject-blocklisted", "prowlarr-app-reject",
+                           "delay-protocol",
                            "mm-propers", "mm-episode-title", "cutoff-score", "proxy-host", "prowlarr-retest",
                            "arr-retest", "prowlarr-sync", "indexer-delete", "indexer-suggested")}
 
