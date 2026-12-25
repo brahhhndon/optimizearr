@@ -1,0 +1,9 @@
+{
+  "name": "optimizearr-webkit-check",
+  "private": true,
+  "description": "CI only: opens the made-up demo's pages in WebKit, Safari's engine (tools/webkit_check.py). Nothing here ships in the image.",
+  "license": "MIT",
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
