@@ -1,6 +1,7 @@
 """The 2026-12-21 live review, Library pages (findings library-1 … library-25): counts that add up, numbers that say
 where they come from, tables that fit. Offline; made-up titles."""
-import os, re, sys, unittest
+import json, os, re, sys, tempfile, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -115,6 +116,19 @@ class WhatTheSearchesBrought(unittest.TestCase):
         h = S.search_summary_html(st, act)
         self.assertNotIn("1 in", h)
         self.assertIn("1 of 4 searches grabbed a better copy so far", h)
+
+    def test_the_report_beside_the_estimate_is_read_once(self):
+        """1.1.9 (R3-4): Changes and the Ladder worked the whole report out again on every view"""
+        with tempfile.TemporaryDirectory() as td:
+            svc, path = types.SimpleNamespace(state_dir=td), os.path.join(td, S.REPORTS["upgrades"])
+            self.assertEqual(S.Service.estimate_beside(svc), {})
+            for n in (1, 22):
+                with open(path, "w") as fh:
+                    json.dump({"instances": {"radarr": {"x265_swaps": {"files": n}, "rows": []}}}, fh)
+                with mock.patch.object(S.json, "load", side_effect=json.load) as load:
+                    for _ in range(3):
+                        self.assertEqual(S.Service.estimate_beside(svc)["radarr"]["x265_swaps"], {"files": n})
+                self.assertEqual(load.call_count, 1)
 
     def test_the_estimate(self):
         lanes = {"x264": {"files": 40, "size_gb": 400.0, "est_saved_gb": 148.0}}

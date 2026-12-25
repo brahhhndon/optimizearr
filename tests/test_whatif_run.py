@@ -92,9 +92,32 @@ class Staged(Base):
 
     def test_a_staged_move_of_the_same_group_is_the_answer_not_the_start(self):
         self.svc.stage({"kind": "move", "group": "SEV", "tier": "qxr", "instance": "radarr"})
-        model, edits = self.svc.whatif_model("sev", "radarr")
+        model, edits, _ = self.svc.whatif_model("sev", "radarr")
         self.assertEqual((edits, model.d_for("radarr") == self.model.d_for("radarr")), ([], True))
         self.assertEqual(len(self.svc.whatif_model("NTb", "radarr")[1]), 1)
+
+
+    def test_a_library_staged_as_read_only_still_gets_its_answer(self):
+        """1.1.9 (R3-5): it stopped with "not a Managed library"; 1.1.8 answered from the config in use"""
+        want = self.in_process("SEV", "qxr", "radarr")["instances"]
+        self.svc.stage({"kind": "mode", "instance": "radarr", "mode": "protect"})
+        with mock.patch.object(S, "Runner", RealRunner):
+            for runner in (RealRunner(), None):
+                self.svc.runner = runner
+                self.svc._org_cache = {}
+                got = self.svc.what_if("SEV", "qxr", "radarr")
+                self.assertEqual(json.loads(json.dumps(got["instances"])), want)
+                self.assertIn("radarr is staged to become Read only", S.render_whatif(got, [], "SEV", "qxr", lib="radarr"))
+            every = self.svc.what_if("SEV", "qxr")
+        self.assertNotIn("radarr", every["instances"])
+        self.assertIn("Not scored: radarr", " ".join(every["notes"]))
+
+    def test_staged_changes_that_cannot_be_read_are_said(self):
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        with mock.patch.object(self.svc, "_staged_model", side_effect=ValueError("x")):
+            got = self.svc.what_if("SEV", "qxr", "radarr")
+        self.assertIn("Your staged changes are left out", " ".join(got["notes"]))
+        self.assertFalse(got.get("staged"))
 
 
 class Command(Base):

@@ -7788,7 +7788,7 @@ class Service:
                 "plan_details": self.plan_details() if pr else None,
                 "simulate": self.simulate() if pr else None,
                 # beside the estimate: what the searches and the swaps really brought (estimate_beside_html)
-                "estimate_beside": estimate_beside(self.report("upgrades")) if pr else None,
+                "estimate_beside": self.estimate_beside() if pr else None,
                 "first_apply": not os.path.exists(os.path.join(self.state_dir, "verified.json")),
                 # nothing left to apply yet no config check passed (an Apply whose check after it tripped): step 3
                 # offers the check's Run now
@@ -11287,6 +11287,21 @@ class Service:
             rep = scorecard_acted_over(rep, ia)
         return ix_acted_over(rep, ia) if kind == "fleet" and ia else rep
 
+    def estimate_beside(self):
+        """estimate_beside of the last upgrade report, read again only when its file changed: Changes and the Ladder ask on
+        every view. Only stored counts, so none of what report() lays over it. {} without a report"""
+        path = os.path.join(self.state_dir, REPORTS["upgrades"])
+        try:
+            st = os.stat(path)
+            key = (st.st_mtime_ns, st.st_size, st.st_ino)
+            got = getattr(self, "_estimate_beside_cache", None)
+            if not got or got[0] != key:
+                with open(path, encoding="utf-8") as fh:
+                    got = self._estimate_beside_cache = (key, estimate_beside(clean_report("upgrades", json.load(fh))))
+            return got[1]
+        except (OSError, ValueError):
+            return {}
+
     def copies_kept(self, inst, item, file):
         """Delete this copy…'s confirm words from storage-audit's file list (no arr call) -> {"frees": the file's bytes
         or None}, or {} when the list doesn't have it. Which copies stay is arrtool's to say (file_delete_check): the
@@ -13818,7 +13833,7 @@ class Service:
             raise ValueError("What if moves one release group by its name: letters, digits and . _ + - only, up to "
                              "40 characters. A rank entry that is a pattern (like de[42]) can't be moved here")
         library = library or None
-        model, edits = self.whatif_model(group, library)
+        model, edits, note = self.whatif_model(group, library)
         if library is not None and library not in self.whatif_libs():
             raise ValueError("Library: pick one of your Managed libraries from the list")
         tier = (tier or "").lower()
@@ -13842,25 +13857,34 @@ class Service:
                     got = self._what_if_by_arrtool(group, tier, library, edits)
                 else:                    # a test's or demo's fake runner: the same function, in this process
                     got = arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
-                return dict(got, staged=staged_count(edits)) if edits else got
+                return dict(got, staged=staged_count(edits) if edits else 0,
+                            notes=list(got.get("notes") or ()) + [note] * bool(note)) if edits or note else got
             finally:
                 self.whatif_running = False
                 self.whatif_slots.release()
         return self._view_cached("whatif", (group.lower(), tier, library), stamp, run)
 
     def whatif_model(self, group="", library=None):
-        """1.1.9: (the config What if starts from, the staged edits it holds): with every staged change, as the next Apply
-        would leave it, but for a staged move of the very group asked about: that one is what the answer shows. The live config when nothing is staged, the staged changes don't load (Changes says why), or an
-        old full rank copy is in use"""
+        """1.1.9: (the config What if starts from, the staged edits it holds, what the answer has to say about that or
+        ""): with every staged change, as the next Apply would leave it, but for a staged move of the very group asked
+        about: that one is what the answer shows. The live config when nothing is staged, when the staged changes don't
+        load, when an old full rank copy is in use, or for a library that is staged as Read only"""
         edits = [e for e in self.pending_edits() if not (
             isinstance(e, dict) and e.get("kind") == "move" and (e.get("instance") or None) == (library or None)
             and str(e.get("group")).lower() == str(group or "").lower())]
         try:
             if edits and self.materialize_moves(edits) is not None:
-                return self._staged_model(edits), edits
+                m, live = self._staged_model(edits), self.load_model()
+                gone = [n for n, c in live.c["instances"].items() if c.get("mode") == "tiered"
+                        and (m.inst(n) or {}).get("mode") != "tiered"]
+                if library in gone:
+                    return live, [], (f"{library} is staged to become Read only: this is its answer as it is today, without "
+                                      "your staged changes")
+                return m, edits, (f"Not scored: {names_words(gone)}, staged to become Read only" if gone and not library else "")
         except (arrtool.Abort, ValueError, OSError, KeyError, TypeError):
             pass
-        return self.load_model(), []
+        return self.load_model(), [], ("Your staged changes are left out: they can't be read together (Changes says why)"
+                                       if edits else "")
 
     def _what_if_by_arrtool(self, group, tier, library=None, edits=()):
         """1.1.3 (N-01): what_if's answer from one `arrtool what-if --out` run (offline, only reads, a fixed argument
