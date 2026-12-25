@@ -2305,7 +2305,7 @@ def own_replaced_html(pd, staged=None, flash=None, plan_moved=False):
             "<details class=hfold><summary>Why these formats are listed</summary><p class=mut>Your settings say so: the "
             "library's adopt list names the format, or \"Delete formats this tool didn't build\" is on.<br>The plan "
             "renames an adopted one to the tool's name and gives it the tool's conditions and scores, so you end up with "
-            "one format, not two.<br>Without either, this tool never renames, rewrites or deletes a format of yours."
+            "one format, not two.<br>If the plan deletes one of yours, the tool's format takes its place.<br>Without either, this tool never renames, rewrites or deletes a format of yours."
             "</p></details>"
             + "".join(out))
 

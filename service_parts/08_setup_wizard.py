@@ -3329,7 +3329,9 @@ def render_wizard_map(pd, cfg, busy=False, plan_at=None, plan_rc=None, applied=F
     if shown:
         out.append("<section id=map-change><h2>Change it before Apply</h2><ul class=wwords>"
                    "<li>A format of yours the plan sets to 0: Keep it scored as it is, on <a href='/changes#whose'>Changes</a>. "
-                   "Its points then add to the ladder's.</li><li>A format you didn't build: Keep it scored as it is, or Stop scoring it, on "
+                   "Its points then add to the ladder's.</li><li>A format of yours your settings hand over: "
+                   "Let the tool take it over, or Keep mine separate, on <a href='/changes#own-formats'>Changes</a>.</li>"
+                   "<li>A format you didn't build: Keep it scored as it is, or Stop scoring it, on "
                    "<a href='/changes#formats'>Changes</a>.</li>"
                    "<li>Move a release group to another rank: try it on <a href='/what-if'>What if</a>, then Move a "
                    "group on <a href='/changes#add'>Changes</a>.</li>"
