@@ -26,7 +26,7 @@ Soon (only when the config file gives it no other rule). Leaving Soon itself is 
 on…** at the foot of its card (a red confirm; **Turn off…** is a plain save): while it is off, the **Leaving Soon**
 page says so once and lists the three steps (fill in the rules; **Turn Leaving Soon on…**, the same switch; turn on
 the Leaving Soon sync on Settings → Schedule, behind its red confirm). While it is off, the page shows no Turn delete on…, no empty Undo or
-Last run section and no command to paste, and the sync's state is said once ("never run"). The Rules card's pill
+Last run section, and the sync's state is said once ("never run"). It does show a [preview](#preview-while-it-is-off). The Rules card's pill
 reads both switches: **Off** (or **Off: no library set**), **On, deleting off**, **On, deleting on**. The steps
 below are the same settings in the config file.
 
@@ -59,7 +59,7 @@ below are the same settings in the config file.
 }
 ```
 
-5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (only reads) or open the **Leaving Soon**
+5. Leave `enabled` at `false` at first. Run `python3 arrtool.py leaving-soon` (only reads), open the **Leaving Soon**
    page, and check who would enter and why. Then set `enabled` to `true` and turn on the job on Settings → Schedule.
    `enabled` is a writer switch: from then on the job fills the collection, and the next plan offers the titles past
    their grace period for unmonitoring.
@@ -67,6 +67,20 @@ below are the same settings in the config file.
 On the page, each title has **Keep this copy**: it holds the title out of Leaving Soon now and stages it as a Keep
 this copy entry on Changes to apply (plan and Apply make it stay). A library that takes no Keep entry (no Keep
 profile) shows **Hold out (this run only)** instead, which keeps the title off the list only for now.
+
+## Preview while it is off
+
+With a media server and a library's rules set, `leaving-soon` without `--apply` shows who would enter, and why, before
+you turn anything on. The page shows the same list under **Preview: who would enter**.
+
+- It only reads. No title goes into a collection, no days are counted, and no notification is sent.
+- The preview has no button, tick box or date. **Keep this copy** works after Leaving Soon's first sync, not on a preview.
+- `--apply`, the scheduled sync, a plan's unmonitor and **Delete ticked…** all refuse while Leaving Soon is off, also
+  with a preview there.
+- With no library, no media server, or a rule that needs Seerr without Seerr, it says which one is missing.
+- `leaving-soon --title NAME` and **Why is it in, or not?** work while it is off too.
+
+Once you turn Leaving Soon on, the preview leaves the page; its first sync fills in **Last run**.
 
 ## Rules
 

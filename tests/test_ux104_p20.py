@@ -313,7 +313,9 @@ class LeavingSoonOff(unittest.TestCase):
         self.assertEqual(w.count("Leaving Soon is off"), 1)
         self.assertNotIn("Turn delete on", w)
         self.assertNotIn("<h2>Undo</h2>", h)
-        self.assertNotIn("arrtool", w)
+        # 1.2.0: the preview works while it is off, so its command is here, in its own section only
+        before, sec = h.split("<section id=ls-preview", 1)
+        self.assertNotIn("arrtool", text(before) + text(sec.split("</section>", 1)[1]))
         self.assertIn("never run", w)
         self.assertNotIn("UNMONITOR", h)
         # nothing turned Leaving Soon on

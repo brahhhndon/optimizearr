@@ -390,6 +390,9 @@ def ls_keep(model, n, item, key, label, jpath):
         inst = st["instances"].get(n) or {"entries": {}, "held": {}}
         e = (inst.get("entries") or {}).get(key)
         rep = read_json_quiet(state_path(model, LEAVING_SOON_REPORT)) or {}
+        if ls_report_is_preview(rep):
+            die(f"Leaving Soon's last look was a preview, made while it was off: {label} was not put in, so there is "
+                "nothing to hold out. Keep works again after Leaving Soon's next sync")
         listed = any(isinstance(lb, dict) and lb.get("instance") == n and any(
             isinstance(x, dict) and x.get("key") == key and x.get("id") == item
             for x in (lb.get("in") or []) + (lb.get("added") or []))
