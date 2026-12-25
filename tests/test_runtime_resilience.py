@@ -556,7 +556,7 @@ class SweepBatch(RV.Base):
 
             def wj(path, data):
                 orig(path, data)
-                if path == st_path:
+                if path == st_path and calls:                  # the save before any search holds none
                     on_disk.append(dict(data))
             with mock.patch.object(T, "write_json_atomic", wj):
                 rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=None, max_batches=1)
