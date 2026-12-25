@@ -56,6 +56,11 @@ no API and changes nothing. A button stages the move; it goes live only through 
 apply, and is saved as one line in `/config/rank-moves.json` on top of the image's ranks
 ([tiers.md](tiers.md#changing-the-ranks-on-your-server)). From a terminal: `arrtool.py what-if --move GROUP=TIER`.
 
+The page starts from what you have staged and says so, so it shows the files as they would score after the next Apply.
+Each file is scored whole, with your own formats, and held against the line where its own profile's upgrades stop: the
+page says how many files better releases can replace from then on, how many no longer, and how many go down but still
+can't be replaced (over their line, or in a profile that never upgrades).
+
 ## Explain a release
 
 **Ladder → Explain a release** takes a release name (up to 50 at once) and shows what Radarr's or Sonarr's own parser

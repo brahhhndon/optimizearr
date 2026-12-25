@@ -261,6 +261,20 @@ LADDER_NOTE_HERE = ("<p class='mut laddernote'><b>Each rank's release groups:</b
                     "groups, best first. Each rank is a custom format worth more points the better the group.</p>")
 
 
+def whatif_line_html(res):
+    """1.1.9: how many of a library's files cross the line where their own profile's upgrades stop with the move ("" when
+    none does), and the formats of the owner's the scores leave out"""
+    c, out = res.get("counts") or {}, []
+    a, b = _int(c.get("files_start")), _int(c.get("files_stop"))
+    if a:
+        out.append(f"better releases can replace {plural(a, 'more file')}")
+    if b:
+        out.append(f"{plural(b, 'file')} can no longer be replaced by a better score")
+    left = [str(x[0]) for x in res.get("own_missing") or () if isinstance(x, (list, tuple)) and x]
+    return (f"<p{data_counts(start=a, stop=b)}>With the move, {_e(' and '.join(out))}.</p>" if out else "") + (
+        f"<p class=mut>Scored without {_e(own_missing_words(left))}.</p>" if left else "")
+
+
 def whatif_choices_html(group, now, tiers, lib=""):
     """ranks-12 (1.1.2): a group chip's What if shows the likely moves at once, each a GET link that answers it (it
     only reads): the rank just above and just below the group's rank now (best first, LQ and no rank left out) and LQ,
@@ -341,6 +355,11 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    "its ranks.</p>")
     # 1.1.2 (the owner's decision of 2026-12-21): What if only reads; the move is staged on the Ladder, filled in there
     stacked = whatif_stacked(r)
+    if r.get("staged"):
+        # 1.1.9: What if starts from what the next Apply would leave
+        out.append(f"<p class=mut>This is on top of your <a href='/changes?at=staged#staged'>"
+                   f"{_e(plural(_int(r['staged']), 'staged change'))}</a>: files as they score with "
+                   f"{'it' if _int(r['staged']) == 1 else 'them'} applied.</p>")
     if stacked and not same:
         out.append(f"<section class=warn><p><b>{plural(stacked, 'file or grab', 'files and grabs')} would match two "
                    "ranks at once</b>: their score would be both ranks added together, not the one rank you picked "
@@ -376,7 +395,7 @@ def render_whatif(r, tiers, group, tier, now="", by_lib=None, lib="", libs=None)
                    f"{tone_n(c['files_up'], 'up', 'ok')}, "
                    f"{tone_n(c['files_down'], 'down', 'bad')} of {c['files_checked']} involving the group"
                    f"<span class=fixline>Grabs: {tone_n(c['grabs_up'], 'up', 'ok')}, "
-                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>")
+                   f"{tone_n(c['grabs_down'], 'down', 'bad')} of {c['grabs_checked']}</span></p>" + whatif_line_html(res))
         for kind, rows, key in (("Files on disk", res["files"], "files"), ("Recent grabs", res["grabs"], "grabs")):
             if not rows:
                 continue

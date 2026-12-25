@@ -159,7 +159,7 @@ class RealCounts(AC.Base):
         self.assertIn("3 of its 9 files are kept", read(S._ladder_cross_html(dict(row), up)).text)
         x = {"lib": "radarr", "cf": row["cf"], "key": "qxr", "name": "x265 QxR", "was": 3700, "now": 3500, "until": 3700,
              "raised": None, "profiles": [p], "keeps": True, "tie": None}
-        self.assertIn("After Apply 3 of its 9 files are upgrade targets", S._ladder_drop_html(x, v, move=True))
+        self.assertIn("After Apply 3 of its 9 files become upgrade targets", S._ladder_drop_html(x, v, move=True))
         more = dict(v, files=dict(v["files"], by={**v["files"]["by"], (row["cf"], p, 4000): 2}))
         self.assertIn("After Apply 3 of its 11 files", S._ladder_drop_html(x, more, move=True))      # 4,000 - 200 stays
         self.assertIn("None of its 9 files", S._ladder_drop_html(dict(x, profiles=["Other"]), v, move=True))
@@ -170,7 +170,61 @@ class RealCounts(AC.Base):
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": "3500"})
         v, L = self.page()
         self.assertEqual(self.zones(L)["keep"], 6)
-        self.assertIn("After Apply 3 of its 9 files are upgrade targets", L.main.text)
+        self.assertIn("After Apply 3 of its 9 files become upgrade targets", L.main.text)
+
+    @staticmethod
+    def careful(L):
+        return [int(n.get("data-starts")) for n in L.all(data_starts=True) if "ldrop" in (n.get("class") or "")]
+
+    def test_a_staged_group_move_under_the_line_is_said_and_counted(self):
+        """1.1.9 (P3-5): no rank's score changes, so no warning said that a moved group's files can be replaced"""
+        p, keep = "1080p", "1080p" + T.SEP + "Keep"
+        self.files_are([self.film(i, "Ghost", [p, p, keep][i % 3]) for i in range(9)] + [self.film(9, "edge2020", p)])
+        self.fleet([{"name": n, "upgrades": n == p, "until_score": 3700} for n in (p, keep)])
+        self.svc.stage({"kind": "move", "group": "Ghost", "tier": "compact", "instance": "radarr"})
+        bare_ = S.ladder_view(self.svc, "radarr")                      # not counted yet: said without a number
+        self.assertIn("they can be searched for and downloaded again", S._ladder_careful(dict(bare_, files=None)))
+        v, L = self.page()
+        self.assertEqual([(x["groups"], x["cf"], x["profiles"]) for x in v["group_drops"]], [(["Ghost"], "x265 QxR", [p])])
+        self.assertEqual(self.careful(L), [6])                          # the Keep copies never upgrade
+        self.assertEqual(lacks(L.main.text, "Careful: Ghost moves from x265 QxR", "After Apply 6 files", "in radarr"), [])
+
+    def test_the_line_says_who_crosses_it_though_as_many_stand_under_it(self):
+        """1.1.9: three start and three stop: the number under the line stays, and it said nothing"""
+        p = "1080p"
+        self.files_are([self.film(i, "Ghost" if i % 2 else "edge2020", p) for i in range(6)])
+        self.fleet([{"name": p, "upgrades": True, "until_score": 3700}])
+        self.svc.stage({"kind": "move", "group": "Ghost", "tier": "compact", "instance": "radarr"})
+        self.svc.stage({"kind": "move", "group": "edge2020", "tier": "qxr", "instance": "radarr"})
+        v, L = self.page()
+        line = next(n for n in L.all(data_stops=True))
+        self.assertEqual([line.get(f"data-{k}") for k in ("below", "starts", "stops")], ["3", "3", "3"])
+        self.assertIn("3 more can be replaced and 3 no longer", L.main.text)
+        self.assertEqual(self.careful(L), [3])
+
+    def test_a_file_that_falls_by_its_whole_score_is_never_left_unsaid(self):
+        """1.1.9: rank and warnings go by the rank's score; a file with points taken off crosses its line alone"""
+        p = "1080p"
+        self.files_are([self.film(i, "QxR", p) for i in range(4)])
+        self.fleet([{"name": p, "upgrades": True, "until_score": 3700}])
+        v, _ = self.page()
+        ch = {("x265 QxR", 3700, "x265 QxR", 3690, p): 4, ("x265 QxR", 3600, "x265 QxR", 3500, p): 2}
+        v = dict(v, files=dict(v["files"], change=ch), drops=[], group_drops=[], ends_was=v["ends"])
+        said = read(S._ladder_rest_html(v)).text
+        self.assertEqual(lacks(said, "Careful: the staged changes take 4 files in radarr under the line", "4 on x265 QxR"), [])
+        x = {"lib": "radarr", "cf": "x265 QxR", "profiles": [p], "until": 3700}
+        self.assertEqual(S._ladder_rest_html(dict(v, drops=[x])), "")    # another warning counts them already
+        self.assertEqual(S._ladder_rest_html(dict(v, files=dict(v["files"], change=None))), "")
+        # and before the press: a rank that stays over the line while some of its files don't
+        by = {("x265 QxR", p, 3700): 3, ("x265 QxR", p, 3800): 1}
+        row = next(r for r in v["rows"] if r["key"] == "qxr")
+        w = dict(v, files=dict(v["files"], by=by, change=None), shifts={("qxr", False): {"qxr": (3750, 3700)}})
+        fold = read(S._ladder_cross_html(dict(row), w)).text
+        self.assertIn("Down one puts 3 files of this rank under the line", fold)
+        # and a previewed move says the same
+        pv = {"order": [("qxr", "x265 QxR", 3750, 3700, True)], "drops": []}
+        self.assertIn("Careful: 3 files fall under the line", read(S._ladder_preview_rest(pv, w)).text)
+        self.assertEqual(S._ladder_preview_rest(dict(pv, drops=[x]), w), "")
 
     def test_careful_names_and_counts_a_lossless_copy_that_keeps_the_rank_score(self):
         """1.1.8: a copy's own scores hold only what it changes, so a rank it scores as the library does was left out"""

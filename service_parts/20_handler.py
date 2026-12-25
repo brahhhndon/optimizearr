@@ -1894,7 +1894,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, page("What if", f"<p class=warn>Can't show this: {_e(why)}.</p>" + whatif_form(
                     rank_order(self.service.whatif_tiers()), by_lib=self.service.whatif_by_lib())), "text/html; charset=utf-8")
             lib_ = q.get("lib", "") if q.get("lib", "") in self.service.whatif_libs() else ""
-            now = self.service.whatif_now(g_, lib_ or None)
+            now = self.service.whatif_now(g_, lib_ or None, staged=True)
             where = (f"<p>{_e(g_)} is now in: <b>{_e(whatif_now_words(now))}</b>{_e(' in ' + lib_ if lib_ else '')}. Pick another rank to see which "
                      "files would score up or down, before staging anything.</p>" if now else
                      "<p class=mut>Pick a rank for this group to see which files would score up or down, before "
@@ -1949,7 +1949,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path == "/api/what-if":
                 return self._send(200, json.dumps(r, indent=1), "application/json")
             return self._send(200, render_whatif(r, rank_order(self.service.whatif_tiers()), group, tier,
-                                                 now=self.service.whatif_now(group, lib_ or None),
+                                                 now=self.service.whatif_now(group, lib_ or None, staged=True),
                                                  by_lib=self.service.whatif_by_lib(), lib=lib_, libs=libs_),
                               "text/html; charset=utf-8")
         if path == "/api/stop-sweep":

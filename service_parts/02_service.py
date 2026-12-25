@@ -10168,6 +10168,19 @@ class Service:
 
     LADDER_MATCH_LIMIT_S = 600      # seconds one file-count run may take before it is stopped (and said failed)
 
+    def _staged_flags(self, edits, tmp):
+        """the flags of an arrtool run that reads the config with these edits staged, its files written to the private
+        folder tmp. None while an old full rank copy is in use (its Model can't be named by flags)"""
+        moves = self.materialize_moves(edits)
+        if moves is None:
+            return None
+        cpath, opath = os.path.join(tmp, "instances.json"), os.path.join(tmp, "overlay.json")
+        mpath = os.path.join(tmp, arrtool.RANK_MOVES_FILE)
+        self._write_json(cpath, self.materialize(edits)[1])
+        self._write_json(opath, self.materialize_overlay(edits))
+        self._write_json(mpath, arrtool.rank_moves_to_save(moves))
+        return self.flags(cpath, IMAGE_TIERS, opath, mpath)
+
     def _ladder_matches_run(self, lib, fp, prior=None, edits=None):
         """round 3: which formats each of lib's snapshot files matches, from `arrtool ladder-matches --out` (offline,
         only reads), so the matching never holds this process's lock (Python's GIL) and every page stays quick while
@@ -10180,18 +10193,9 @@ class Service:
             raise RuntimeError("the state folder is gone")
         tmp = tempfile.mkdtemp(prefix="optimizearr-counts-")
         try:
-            if edits is None:
-                flags = self.flags()
-            else:
-                moves = self.materialize_moves(edits)
-                if moves is None:            # the old full rank copy: its Model can't be named by flags
-                    raise RuntimeError("the staged file counts can't be worked out with the old rank data in use")
-                cpath, opath = os.path.join(tmp, "instances.json"), os.path.join(tmp, "overlay.json")
-                mpath = os.path.join(tmp, arrtool.RANK_MOVES_FILE)
-                self._write_json(cpath, self.materialize(edits)[1])
-                self._write_json(opath, self.materialize_overlay(edits))
-                self._write_json(mpath, arrtool.rank_moves_to_save(moves))
-                flags = self.flags(cpath, IMAGE_TIERS, opath, mpath)
+            flags = self.flags() if edits is None else self._staged_flags(edits, tmp)
+            if flags is None:                # the old full rank copy: its Model can't be named by flags
+                raise RuntimeError("the staged file counts can't be worked out with the old rank data in use")
             out = os.path.join(tmp, "matches.json")
             args = flags + ["ladder-matches", f"--library={lib}", f"--out={out}", f"--state-dir={self.state_dir}"]
             pr = self.plan_result or {}
@@ -10239,9 +10243,15 @@ class Service:
         conversion, a format choice, an own format): the formats whose definitions changed are matched again in
         the worker, every other format's answer kept"""
         stamp = (now_stamp, sk)
+
+        def counts(m, same=True):
+            """the counts of one answer, and (1.1.9) each file's score before and after together, so the Ladder can say
+            which files cross their line: None when the live answer is of another file list"""
+            was = live["matched"]
+            return dict(self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], m) if m["files"] else []),
+                        change=arrtool.ladder_change((live["b"], live["Rf"], was), (side["b"], side["Rf"], m)) if same else None)
         if side["fp"] == live["fp"]:
-            return self._view_cached("organize-files-after", lib, stamp, lambda: self._organizer_counts(
-                arrtool.ladder_file_sums(side["b"], side["Rf"], live["matched"]) if live["matched"]["files"] else []))
+            return self._view_cached("organize-files-after", lib, stamp, lambda: counts(live["matched"]))
         got = self._view_peek("organize-files-after", lib, stamp)
         if got is not None:
             return got
@@ -10255,7 +10265,7 @@ class Service:
                     snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
                     same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
                     m = self._ladder_matches_run(lib, side["fp"], live["matched"] if same else None, edits=edits)
-                    return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], m) if m["n"] else [])
+                    return counts(m, same)
                 snapf = self._files_snapshot() or {}
                 files = ((snapf.get("instances") or {}).get(lib) or {}).get("files") or []
                 snap = os.path.join(self.state_dir, "snapshot-files.json.gz")
@@ -10263,7 +10273,7 @@ class Service:
                 same = os.path.exists(snap) and os.path.getmtime(snap) == now_stamp[0]
                 m = arrtool.ladder_file_matches(side["model"], lib, files, built=(side["b"], side["Rf"]),
                                                 prior=live["matched"] if same else None)
-                return self._organizer_counts(arrtool.ladder_file_sums(side["b"], side["Rf"], m) if files else [])
+                return counts(m, same)
             self._view_cached("organize-files-after", lib, stamp, count)
         self._ladder_bg(("organize", lib, stamp), work)
         return self._view_peek("organize-files-after", lib, stamp)
@@ -10345,6 +10355,7 @@ class Service:
                 # 1.1.8: every file by (label, profile, score), now and with the staged changes (None while they are
                 # counted), and how many files the audit listed (more than files_total when the count was cut)
                 "files_by": dict(now["by"]), "files_by_after": dict(fa["by"]) if fa is not None else None,
+                "files_change": fa.get("change") if fa is not None else None,
                 "files_of": (live.get("matched") or {}).get("of"),
                 "own": copy.deepcopy(s_["own"])}
 
@@ -13750,15 +13761,15 @@ class Service:
         return {"pending": True}
 
     def what_if(self, group, tier, library=None):
-        """offline tier-move simulation over the last audit / groups-report snapshots (no arr calls). Cached until
-        a snapshot, the tier data or the config changes; WHATIF_AT_ONCE computations at a time. library: the move for
+        """offline tier-move simulation over the last audit / groups-report snapshots (no arr calls), on top of what is
+        staged (1.1.9; "staged": how many changes). Cached until a snapshot, the plan, the config or what is staged changes; WHATIF_AT_ONCE computations at a time. library: the move for
         that Managed library only (scored there only). ValueError: what was asked can't be shown; WhatIfBusy: no turn
         came up; RuntimeError: the run failed"""
         if not re.match(r"^[A-Za-z0-9._+-]{1,40}\Z", group or ""):
             raise ValueError("What if moves one release group by its name: letters, digits and . _ + - only, up to "
                              "40 characters. A rank entry that is a pattern (like de[42]) can't be moved here")
-        model = self.load_model()
         library = library or None
+        model, edits = self.whatif_model(group, library)
         if library is not None and library not in self.whatif_libs():
             raise ValueError("Library: pick one of your Managed libraries from the list")
         tier = (tier or "").lower()
@@ -13770,7 +13781,8 @@ class Service:
         stamp = tuple(os.path.getmtime(p) if os.path.exists(p) else 0 for p in
                       (os.path.join(self.state_dir, "snapshot-files.json.gz"),
                        os.path.join(self.state_dir, "snapshot-grabs.json.gz"), model.data_path, self.config_path,
-                       self.overlay_path, self.moves_path))
+                       self.overlay_path, self.moves_path, os.path.join(self.pending_dir, "pending.json"),
+                       arrtool.latest_plan_file(self.state_dir) or ""))
         def run():
             # 1.1.2: under slots of its own, never whatif_lock (every ladder page's cache lookup takes that one)
             if not self.whatif_slots.acquire(timeout=WHATIF_WAIT_S):
@@ -13778,23 +13790,39 @@ class Service:
             try:
                 self.whatif_running = True
                 if type(self.runner) is Runner:
-                    return self._what_if_by_arrtool(group, tier, library)
-                # a test's or demo's fake runner: the same function, in this process
-                return arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
+                    got = self._what_if_by_arrtool(group, tier, library, edits)
+                else:                    # a test's or demo's fake runner: the same function, in this process
+                    got = arrtool.what_if(model, [(group, tier)], self.state_dir, limit=100, library=library)
+                return dict(got, staged=staged_count(edits)) if edits else got
             finally:
                 self.whatif_running = False
                 self.whatif_slots.release()
         return self._view_cached("whatif", (group.lower(), tier, library), stamp, run)
 
-    def _what_if_by_arrtool(self, group, tier, library=None):
+    def whatif_model(self, group="", library=None):
+        """1.1.9: (the config What if starts from, the staged edits it holds): with every staged change, as the next Apply
+        would leave it, but for a staged move of the very group asked about: that one is what the answer shows. The live config when nothing is staged, the staged changes don't load (Changes says why), or an
+        old full rank copy is in use"""
+        edits = [e for e in self.pending_edits() if not (
+            isinstance(e, dict) and e.get("kind") == "move" and (e.get("instance") or None) == (library or None)
+            and str(e.get("group")).lower() == str(group or "").lower())]
+        try:
+            if edits and self.materialize_moves(edits) is not None:
+                return self._staged_model(edits), edits
+        except (arrtool.Abort, ValueError, OSError, KeyError, TypeError):
+            pass
+        return self.load_model(), []
+
+    def _what_if_by_arrtool(self, group, tier, library=None, edits=()):
         """1.1.3 (N-01): what_if's answer from one `arrtool what-if --out` run (offline, only reads, a fixed argument
         list; what_if has checked the group, the rank and the library), so the scoring never holds this process's lock
         (Python's GIL) and other pages stay quick. Not the lookup worker. RuntimeError with the words the page shows"""
         tmp = tempfile.mkdtemp(prefix="optimizearr-whatif-")
         try:
             out = os.path.join(tmp, "whatif.json")
-            args = self.flags() + ["what-if", f"--move={group}={tier}", f"--out={out}", "--limit=100",
-                                   f"--state-dir={self.state_dir}"] + ([f"--library={library}"] if library else [])
+            args = (self._staged_flags(edits, tmp) if edits else self.flags()) + [
+                "what-if", f"--move={group}={tier}", f"--out={out}", "--limit=100",
+                f"--state-dir={self.state_dir}"] + ([f"--library={library}"] if library else [])
             t0 = self.mono()
             rc, lines = self.runner.run("what-if", args, _NullLog(),
                                         should_abort=lambda: self.shutdown_at is not None or
@@ -14179,13 +14207,14 @@ class Service:
         except Exception:
             return ""
 
-    def whatif_now(self, group, library=None):
+    def whatif_now(self, group, library=None, staged=False):
         """the What if rank that holds the group now ('none' when nothing ranks it), or '' when no single rank does
-        (a WEB or scene list) or the config doesn't load. library: in that library (its own rank moves laid on)"""
+        (a WEB or scene list) or the config doesn't load. library: in that library (its own rank moves laid on).
+        staged: where What if itself starts (whatif_model)"""
         if not WHATIF_GROUP_RX.match(group or ""):
             return ""
         try:
-            m = self.load_model()
+            m = self.whatif_model(group, library)[0] if staged else self.load_model()
             return arrtool.rank_target(m.d_for(library) if library else m.d, group) or ""
         except Exception:
             return ""

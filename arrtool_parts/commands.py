@@ -601,7 +601,7 @@ def cmd_plan(model, args):
     print(describe_deletes(plan, len(all_profiles)))
     # 1.1.1 A1: the files on disk this plan would demote into upgrade targets (or that the check couldn't see)
     snap, snap_err = demotion_snapshot(model) if any(demotion_ops(r[2]) for r in dem_rows.values()) else (None, "")
-    plan["demotions"] = demotions_report(model, dem_rows, snap, snap_err)
+    plan["demotions"] = demotions_report(model, dem_rows, snap, snap_err, effect=True)
     snap = dem_rows = None
     print(describe_demotions(plan["demotions"]))
     path = state_path(model, f"plan-{now():%Y%m%d-%H%M%S}.json")
@@ -838,7 +838,8 @@ def demotion_drift(model):
     return held
 
 
-def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None):
+def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None,
+                   effect=False):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
     they were at or over their profile's until score and fall under it, or they fall under a rank score they were at
     or over, or to one upgrade step (the profile's minUpgradeFormatScore) under it from less than that (a release of
@@ -848,7 +849,10 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     only said ("first_line"). 1.1.8: a profile this plan turns Upgrades Allowed on for: how many of its files stand under
     its until score, so better releases can replace them ("opened"), and the same for the files of a title it moves from
     a profile with that off to one that has it on ("opened_moved", by the profile they go to). Said, never confirmed: not
-    in "demoted" nor in the digest, so Apply never compares it. drift: demotion_drift's answer. -> dict with counts, causes and examples"""
+    in "demoted" nor in the digest, so Apply never compares it. drift: demotion_drift's answer.
+    effect (1.1.9): count what the plan does to every file too, as "effect": change_effect's rows, "again" (the demoted
+    that could be replaced already) and "unread" (the owner's scored formats no file list can judge). For the page and
+    never for Apply: it scores more files, so only plan asks. -> dict with counts, causes and examples"""
     first = never_set_up(model, n, R, live)
     by_id0 = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
     by_name0 = {p.get("name"): p for p in by_id0.values()}
@@ -890,6 +894,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     out = {"files_checked": 0, "demoted": 0, "no_upgrade": 0, "not_scored": 0, "causes": {}}
     keys = []
     seen = {}
+    rows, again = collections.Counter(), 0   # {(was, now): files} for effect, and the demoted that were open already
     for f in files or []:
         if not isinstance(f, dict):
             continue
@@ -916,25 +921,29 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         until0, until1 = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
         # the profile it leaves against the one it goes to: a title this plan moves opens too
         opens = p0.get("upgradeAllowed") is False and p1.get("upgradeAllowed") is True
-        if not opens and until1 <= until0 and sum(d for c, d in delta_cache[pk]
-                                    if d and _prepared_matches(ready[id(c)], ctx, app)) >= 0:
-            continue
+        up0, up1 = p0.get("upgradeAllowed") is not False, p1.get("upgradeAllowed") is not False
+        if not opens and until1 <= until0:
+            delta = sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app))
+            still = not delta and until1 == until0 and up0 == up1
+            if still:
+                rows[(up0, 0, until0), (up1, 0, until1)] += 1          # the same score, whatever it is
+            if delta >= 0 and (still or not effect):
+                continue
         m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
         m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
         s0, s1 = sum(sc0.get(i, 0) for i in m0), sum(sc1.get(i, 0) for i in m1)
+        rows[(up0, s0, until0), (up1, s1, until1)] += 1
         if opens and s1 < until1:
             on = (by_id0.get(p1.get("id")) or {}).get("upgradeAllowed") is False      # this plan turns it on there
             by = out.setdefault("opened" if on else "opened_moved", {})
             by[str(p1.get("name") or "")] = by.get(str(p1.get("name") or ""), 0) + 1
-        raised = s1 >= s0
-        if raised and not s0 >= until0:
-            continue
         # 1.1.1 (scoring 25): a rank's bare release replaces a file only when it is the upgrade step over it, so a
         # drop that brings a rank within one step (a 2125 file to 2085 under Tier 7's 2200, step 100) makes a target
         # too, though it passes no rank score
         step = max(1, p1.get("minUpgradeFormatScore") or 1)
-        if s1 >= until1 or not (s0 >= until0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks1)):
+        if not change_demotes(s0, until0, s1, until1, ranks1, step):
             continue
+        raised = s1 >= s0
         if p1.get("upgradeAllowed") is False:
             out["no_upgrade"] += 1               # never replaced: not a target
             continue
@@ -954,6 +963,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         else:
             cause = "score changed"
         out["demoted"] += 1
+        again += file_open(up0, s0, until0)
         keys.append(f"{item}|{f.get('season')}|{f.get('name')}|{s0}|{s1}|{cause}")
         c = out["causes"].setdefault(cause, {"count": 0, "examples": []})
         c["count"] += 1
@@ -980,13 +990,20 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             c["examples"].append(ex)
             seen[ek] = ex
     out["digest"] = stable_hash(sorted(keys))
+    if effect:
+        out["effect"] = dict(change_effect((a, b, k) for (a, b), k in rows.items()), again=again, unread=sorted(
+            {str(c.get("name")) for c in cfs1 if c.get("name") not in (R.get("cfs") or {})
+             and (regex_unreadable(c.get("specifications") or []) or any(
+                 s.get("implementation") not in OWN_SPEC_KINDS for s in c.get("specifications") or ()))
+             and any(fi.get("format") == c.get("id") and fi.get("score") for p in by_id1.values()
+                     for fi in p.get("formatItems") or [] if isinstance(fi, dict))}))
     return out
 
 
-def demotions_report(model, rows, snap=None, snap_err=""):
+def demotions_report(model, rows, snap=None, snap_err="", effect=False):
     """rows: {library: (app, live, ops, R, cfs after, profiles after)} for the libraries planned (protected ones
     never). -> the plan's "demotions": per library what file_demotions found, the libraries it couldn't check, and
-    whether apply needs --confirm-demotions. digest: what apply compares with its own check"""
+    whether apply needs --confirm-demotions. digest: what apply compares with its own check. effect: file_demotions's"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
     holds, drift = (demotion_holds(model), demotion_drift(model)) if snap is not None else ({}, None)
@@ -1001,7 +1018,8 @@ def demotions_report(model, rows, snap=None, snap_err=""):
             out["unchecked"].append({"instance": n, "why": f"{n} is not in the last audit ({out['snapshot_at']}): "
                                                            "run audit, then plan again"})
             continue
-        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds, drift)
+        out["instances"][n] = file_demotions(model, n, app, live, cfs1, profs1, ops, R, v["files"], holds, drift,
+                                             effect)
     out["total"] = sum(r["demoted"] for r in out["instances"].values())
     out["checked"] = not out["unchecked"]
     out["needed"] = bool(out["total"] or out["unchecked"])
