@@ -76,7 +76,7 @@ def apply_where_words(ap):
         return ""
     done, left, how = _strs(w.get("done")), _strs(w.get("left")), str(w.get("how"))
     said = ("its check failed" if how == "failed its check" else
-            "its changes were sent, but it couldn't be read back" if how == "written, not checked" else
+            "its changes were sent, but it couldn't be read back" if how == "sent, not checked" else
             "it couldn't be read back" if how == "not checked" else "part way")
     return (f"It stopped at {w['at']} ({said}). "
             + (f"Done and checked: {', '.join(done)}. " if done else "")

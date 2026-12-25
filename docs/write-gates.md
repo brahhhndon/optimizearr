@@ -125,7 +125,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Libraries go one at a time, each checked after its writes. The first one that fails, in a write or in its check, ends
   the run: nothing is sent to the libraries after it. The line `WHERE IT STOPPED:` (output and `apply.log`) names those
   done, the one that failed and those not touched, and the Apply card says it. A read-back that
-  gets no answer after a library's writes ends it the same way, as `written, not checked`.
+  gets no answer after a library's writes ends it the same way, as `sent, not checked`.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   

@@ -405,7 +405,7 @@ class ApplyChecks(RV.Base):
             bdir = next(d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-"))
             with open(os.path.join(self.model.state_dir, bdir, "apply.log")) as fh:
                 w = S.apply_where(fh.read().splitlines())
-            self.assertEqual(w, {"done": [], "how": "written, not checked", "at": "radarr", "left": ["sonarr"]})
+            self.assertEqual(w, {"done": [], "how": "sent, not checked", "at": "radarr", "left": ["sonarr"]})
             self.assertIn("couldn't be read back", S.apply_where_words({"where": w}))
 
     def test_a_read_back_with_no_answer_ends_the_apply_at_that_library(self):

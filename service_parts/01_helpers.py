@@ -772,8 +772,8 @@ RESTORE_CUT = "[too long to show here: run the printed command on Undo an apply 
 # an Apply, restore or rename a restart cut off (C1-3): its exit code in the saved result, its alert and its words
 CUT_RC = 137
 PAGE_WRITE_CUT = "restore or rename cut off"
-CUT_WAITING = "Optimizearr restarted before it began, so nothing was written. Press the button again"
-CUT_APPLY = "cut off: Optimizearr stopped while the Apply was writing, so some changes may be made and others not"
+CUT_WAITING = "Optimizearr restarted before it began, so nothing was changed. Press the button again"
+CUT_APPLY = "cut off: Optimizearr stopped during the Apply, so some changes may be made and others not"
 CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. Radarr and Sonarr have the changes; the "
                "settings may still be the old ones. Run plan again")
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
@@ -3696,7 +3696,7 @@ def safe_mode_html():
 # ================================================================= scheduler
 # ---------------------------------------------------------------- Backups page (read-only) and the support bundle
 BACKUP_DIR_RX = re.compile(r"^(?P<label>pre-apply|pre-restore|backup)-(?P<ts>\d{8}-\d{6})\Z")
-APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way|written, not checked|not checked): (\S+); "
+APPLY_WHERE_RX = re.compile(re.escape(arrtool.APPLY_STOPPED_AT) + r" done: (.+?); (failed its check|part way|sent, not checked|not checked): (\S+); "
                             r"not touched: (.+)\Z")
 
 

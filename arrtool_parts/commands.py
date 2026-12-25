@@ -1215,7 +1215,7 @@ APPLY_STOPPED_AT = "WHERE IT STOPPED:"            # an apply's line of which lib
 
 def apply_stopped_at(plan, names, n, how):
     """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
-    way", or "written, not checked" when the read-back after its writes got no answer), and those not touched. A
+    way", or "sent, not checked" when the read-back after its writes got no answer), and those not touched. A
     library the plan changes nothing in is left out"""
     has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
     i = has.index(n)
@@ -1365,7 +1365,7 @@ def cmd_apply(model, args):
                 matched[n] = live
         except Exception as e:
             if wrote:                          # the read-back or a check got no answer: this library ends the run too
-                how = "written, not checked" if count_ops(ops) else "not checked"
+                how = "sent, not checked" if count_ops(ops) else "not checked"
                 f = [f"{n}: {how}: {e}"]
             else:
                 log(f"STOPPED on {n}: {e}\n{apply_stopped_at(plan, names, n, 'part way')}\n{undo}")
@@ -1375,7 +1375,7 @@ def cmd_apply(model, args):
                 return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes: say it, then end as asked
             log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}\n"
-                f"{apply_stopped_at(plan, names, n, 'written, not checked' if wrote else 'part way')}")
+                f"{apply_stopped_at(plan, names, n, 'sent, not checked' if wrote else 'part way')}")
             logf.close()
             raise
         fails += f
