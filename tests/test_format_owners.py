@@ -745,10 +745,12 @@ class Page(Case):
         pd = self.pd()
         h = self.page(pd)
         self.assertIn("LQ, LQ (Release Title), Repack/Proper", h)
+        self.assertLess(h.index("<a href='#whose'>Say so before you apply"), h.index("id=whose>"))
         self.assertEqual(h.count(S._e("These are Optimizearr's") + "</button>"), 1)
         said = [{"kind": "fmtkeep", "instance": self.LIB, "key": n, "choice": "claim"} for n in NEW.values()]
         h = self.page(pd, said)
         self.assertNotIn(S._e("These are Optimizearr's") + "</button>", h)
+        self.assertNotIn("Say so before you apply", h)
         self.assertIn(S._e("Staged: it is Optimizearr's. Run plan again to go on."), h)
 
     def test_still_waiting_after_the_others_were_applied(self):

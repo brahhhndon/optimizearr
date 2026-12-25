@@ -2340,6 +2340,12 @@ def whose_unproven_html(pd, staged=None):
     return "".join(out)
 
 
+def whose_ask(lib, staged=None):
+    """the names of one library the plan asks about (whose_formats' "ask") that no staged choice answers yet"""
+    n = str(lib.get("instance"))
+    return [str(x) for x in (lib.get("whose") or {}).get("ask") or [] if (n, str(x)) not in (staged or {})]
+
+
 def whose_html(pd, staged=None):
     """1.1.10: whose formats these are, per library, from the plan's own facts (arrtool.whose_formats): the owner's that
     go to 0 beside ours, what stays, and what leaving Managed puts back. One closed fold; "" when no plan says any"""
@@ -2364,15 +2370,15 @@ def whose_html(pd, staged=None):
         if (w.get("zero") or w.get("kept")) and w.get("untouched"):
             sec.append(f"<li>Not touched: {_e(', '.join(w['untouched'][:12]))} keeps every score it has.</li>")
         ask = [str(x) for x in w.get("ask") or []]
-        open_ = [x for x in ask if (n, x) not in staged]
+        open_ = whose_ask(lib, staged)
         n_ask += len(open_)
         if open_:
             sec.append(f"<li><b>Are {_e(', '.join(ask))} Optimizearr's?</b> Earlier versions made formats with these names. "
                        "If neither you nor another tool made them, say so before you apply: "
                        + ("then their scores go to 0 with ours. Else they stay as they are." if lib.get("mode") == "addon"
                           else "then they are renamed. Else each gets a second one beside it. Scores are the same either way.")
-                       + post_form(FMTKEEP_POST, {"instance": n, "all": "claim"}, FMTKEEP_WORDS["claim"][0], "small",
-                                   aria=f"{FMTKEEP_WORDS['claim'][0]}: {', '.join(ask)} in {n}") + "</li>")
+                       + "<div class=acts>" + post_form(FMTKEEP_POST, {"instance": n, "all": "claim"}, FMTKEEP_WORDS["claim"][0], "small",
+                                   aria=f"{FMTKEEP_WORDS['claim'][0]}: {', '.join(ask)} in {n}") + "</div></li>")
         rows = []
         for r in (w.get("zero") or []) + (w.get("kept") or []):
             name, keeps = str(r["name"]), r in (w.get("kept") or [])
@@ -2887,6 +2893,10 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     elif not nothing:
         look = (f"<p class=golook><b>{_e(plural(n_warn, 'thing'))} above {'is' if n_warn == 1 else 'are'} marked "
                 f"⚠: read {'it' if n_warn == 1 else 'them'} first.</b></p>" if n_warn else "")
+        n_ask = sum(len(whose_ask(x, fmtkeep_state(cs))) for x in (pd or {}).get("libraries") or [] if isinstance(x, dict))
+        if n_ask:                        # the question is under step 3: said here, before the Apply it is about
+            look += (f"<p class=golook><b>{plural(n_ask, 'format')} may be Optimizearr's.</b> "
+                     "<a href='#whose'>Say so before you apply ↓</a></p>")
         form = ("<p>Apply waits for a plan that holds your format choices: decide the rest below, then "
                 + post_form("/changes/plan", {}, "Run plan again", "small") + "</p>") if plan_moved else \
             render_apply_form(cs, pl)
