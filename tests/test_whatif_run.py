@@ -4,6 +4,7 @@ counts and answers, never wall times.
 Run: python3 -m unittest tests.test_whatif_run -v"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -118,6 +119,14 @@ class Staged(Base):
             got = self.svc.what_if("SEV", "qxr", "radarr")
         self.assertIn("Your staged changes are left out", " ".join(got["notes"]))
         self.assertFalse(got.get("staged"))
+
+    def test_an_old_full_copy_in_use_is_its_own_reason(self):
+        """1.1.9 (RC3-3): it said that the staged changes can't be read together"""
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "sev", "value": "100"})
+        shutil.copy(S.IMAGE_TIERS, self.svc.tiers_copy)
+        said = self.svc.whatif_model("SEV", "radarr")[2]
+        self.assertIn("old full copy", said)
+        self.assertNotIn("read together", said)
 
 
 class Command(Base):

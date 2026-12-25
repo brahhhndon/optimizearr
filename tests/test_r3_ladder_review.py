@@ -244,6 +244,27 @@ class RealCounts(AC.Base):
         self.assertEqual(self.careful(L), [4])
         self.assertNotIn("no rank (0)", " ".join(self.said(L)))
 
+    def test_a_group_whose_x265_files_leave_the_trusted_rank_is_named(self):
+        """1.1.9 (RC3-1): that rank names no group, so a move to LQ had no warning for the files on it"""
+        eff = "1080p" + T.SEP + "Efficient"
+        self.fleet([{"name": eff, "upgrades": True, "until_score": 2200}])
+        self.svc.stage({"kind": "move", "group": "FLUX", "tier": "lq", "instance": "radarr"})
+        v, _ = self.page()
+        x, = [x for x in v["group_drops"] if "trusted" in x["name"]]
+        self.assertEqual((x["was"], x["until"], x["profiles"], x["groups"]), (2200, 2200, [eff], ["FLUX"]))
+        self.assertIn("LQ", x["to_name"])
+
+    def test_a_row_with_no_file_of_its_own_does_not_point_at_another_line(self):
+        """1.1.9 (RC3-2): any falling file made it say that its own are counted elsewhere"""
+        self.ghosts()
+        self.svc.stage({"kind": "move", "group": "Ghost", "tier": "compact", "instance": "radarr"})
+        v, _ = self.page()
+        x = v["group_drops"][0]
+        L = read(S.render_ladder(dict(v, group_drops=[x, dict(x, profiles=["1080p" + T.SEP + "Lossless"])])))
+        self.assertEqual(self.careful(L), [9, 0])
+        self.assertIn("No file on disk falls under it now", self.said(L)[1])
+        self.assertNotIn("another Careful line", " ".join(self.said(L)))
+
     def test_a_count_that_was_cut_says_at_least(self):
         """1.1.9 (R3-7): the first files of a big library were given as all of them"""
         self.ghosts()

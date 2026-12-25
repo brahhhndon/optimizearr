@@ -1199,7 +1199,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     their profile's line by their whole score (with how many, once the files are counted), or leaves two ranks on the
     same score that you didn't put on the same level. A group move names every library it does this in, and counts the
     files of the one shown. Titles staged for another copy are counted on Changes, after Run plan. The message after a
-    stage or an Unstage says it too. A score you type for a moved rank goes
+    stage or an Unstage says it too for a rank. A score you type for a moved rank goes
     over its place: until you apply it, clear the box and the rank is back at that place.
   - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
     new ones, and has **Show each rank's score per profile**.

@@ -797,15 +797,15 @@ def _ladder_group_rows(model, staged, lib, groups, live):
         if k:
             at.setdefault(next((f"x264 list {lst}" for t, lst in arrtool.WHATIF_X264.items() if t == k), k), r)
     kind = (lambda k: "LQ" if k in LADDER_LQ_LISTS.values() else "x264" if k.startswith("x264") else "x265")
-    trusted = {str(x).lower() for x in a.trusted265_groups()} if "trusted265" in at else ()
+    was_t, now_t = ({str(x).lower() for x in y.trusted265_groups()} if "trusted265" in at else () for y in (b, a))
 
     def score(bb, RR, prof, cf):
         v = arrtool.variant_of(prof)
         return dict(RR["scores"], **((bb.variant_scores(RR, v)[0] or {}) if v else {})).get(cf) if cf else 0
     for g in groups:
         p0, p1 = ([k for k in arrtool.group_position(x, g) if k in at] for x in (d, da))
-        if g.lower() in trusted:                  # its x265 files land there, though the move names an x264 rank
-            p1 = p1 + ["trusted265"]
+        # an x264 group's x265 files stand (or land) on that rank, though it names no group
+        p0, p1 = p0 + ["trusted265"] * (g.lower() in was_t), p1 + ["trusted265"] * (g.lower() in now_t)
         for k in p0:
             if k in p1 or kind(k) == "LQ":
                 continue
@@ -2356,15 +2356,17 @@ def _ladder_careful(v):
     got = None if (v.get("files") or {}).get("now_counting") else _ladder_effect(v)
     ways = v.get("group_drops") or ()
     shares = _ladder_shares(v, got)[0] if got is not None else [None] * len(ways)
-    fall = sum(k for (_, _, _, row), k in (got or {}).items() if row == "start")
+    # the files of each group row's own rank and profiles that fall: more than its share are in another line
+    fall = [sum(k for (l0, _, prof, row), k in (got or {}).items()
+                if row == "start" and l0 == x["cf"] and _ladder_in(v, prof, x["profiles"])) for x in ways]
     notes = []
     if got is not None and _ladder_cut_said(v):
         notes.append(f"Only {_ladder_cut_said(v)} are counted here: more can fall under a line. Run plan counts every file.")
     if v.get("retitled"):
         notes.append("Titles staged for another copy are not in these counts: Changes counts their files after Run plan.")
     return "".join(_ladder_drop_html(x, v) for x in v.get("drops") or ()) + "".join(
-        _ladder_group_drop_html(x, v, s if x["lib"] == v.get("library") else None, bool(s) and fall > s["starts"])
-        for x, s in zip(ways, shares)) + _ladder_rest_html(v) + "".join(
+        _ladder_group_drop_html(x, v, s if x["lib"] == v.get("library") else None, bool(s) and n > s["starts"])
+        for x, s, n in zip(ways, shares, fall)) + _ladder_rest_html(v) + "".join(
         f"<p class='mut lnote'>{_e(w)}</p>" for w in notes) + "".join(
         f"<p class='warn ldrop'><b>Careful:</b> {_e(ladder_tie_words(t))}</p>" for t in v.get("ties") or ())
 

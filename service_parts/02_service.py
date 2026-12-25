@@ -13883,8 +13883,9 @@ class Service:
                 return m, edits, (f"Not scored: {names_words(gone)}, staged to become Read only" if gone and not library else "")
         except (arrtool.Abort, ValueError, OSError, KeyError, TypeError):
             pass
-        return self.load_model(), [], ("Your staged changes are left out: they can't be read together (Changes says why)"
-                                       if edits else "")
+        why = ("an old full copy of the tier data is still in use (convert it on the Ladder first)" if self.tiers_legacy() and
+               not self._converting(edits) else "they can't be read together (Changes says why)")
+        return self.load_model(), [], f"Your staged changes are left out: {why}" if edits else ""
 
     def _what_if_by_arrtool(self, group, tier, library=None, edits=()):
         """1.1.3 (N-01): what_if's answer from one `arrtool what-if --out` run (offline, only reads, a fixed argument
