@@ -1146,42 +1146,6 @@ def search_lane(f, score, stop, best, min_gain):
     return "cf_score" if best is not None and best - score >= min_gain else None
 
 
-# 1.1.9 (P3-1): the one count of what a change does to the files on disk. The plan's FILES DEMOTED, Changes, the Ladder,
-# What if and the Estimate all ask these, so they can't disagree: each file by its own profile's line and its whole score
-CHANGE_ROWS = ("start", "stop", "higher", "lower", "same")
-
-
-def file_open(upgrades, score, stop):
-    """can a better release replace this file? Its profile upgrades, and its whole score is under the score where that
-    profile's upgrades stop (None: it never upgrades). The quality its profile asks for isn't known from the audit's list"""
-    return bool(upgrades) and stop is not None and score < stop
-
-
-def change_row(was, now):
-    """what a change does to one file: "start" (better releases can replace it now, and couldn't before), "stop" (the
-    other way round), else its score is "higher", "lower" or the "same". was, now: (its profile upgrades, its whole score,
-    the score where that profile's upgrades stop)"""
-    a, b = file_open(*was), file_open(*now)
-    if a != b:
-        return "start" if b else "stop"
-    return "same" if was[1] == now[1] else "higher" if now[1] > was[1] else "lower"
-
-
-def change_demotes(s0, stop0, s1, stop1, ranks=(), step=1):
-    """FILES DEMOTED's wider rule: more releases count as an upgrade for the file than before. It stands under the line
-    now, and it stood at or over its line before, or it fell under a rank's score (ranks), or to within one upgrade step
-    under one from less than that. So a file that could be replaced already counts here, though it is no "start" row"""
-    return s1 < stop1 and (s0 >= stop0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks))
-
-
-def change_effect(files):
-    """{row of CHANGE_ROWS: files}, every row there. files: [(was, now, how many)], as change_row takes them"""
-    out = dict.fromkeys(CHANGE_ROWS, 0)
-    for was, now_, k in files:
-        out[change_row(was, now_)] += k
-    return out
-
-
 def listed_kw(f):
     """what evaluate takes for one file of the audit's list, scored as the arr scores a file on disk (_demotion_ctx, so
     every page counts the files FILES DEMOTED does): its stored quality's source, not the one its name says"""

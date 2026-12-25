@@ -838,6 +838,75 @@ def demotion_drift(model):
     return held
 
 
+# 1.1.9 (P3-1): the one count of what a change does to the files on disk. The plan's FILES DEMOTED, Changes, the Ladder,
+# What if and the Estimate all ask these, so they can't disagree: each file by its own profile's line and its whole score
+CHANGE_ROWS = ("start", "stop", "higher", "lower", "same")
+
+
+def file_open(upgrades, score, stop):
+    """can a better release replace this file? Its profile upgrades, and its whole score is under the score where that
+    profile's upgrades stop (None: it never upgrades). The quality its profile asks for isn't known from the audit's list"""
+    return bool(upgrades) and stop is not None and score < stop
+
+
+def change_row(was, now):
+    """what a change does to one file: "start" (better releases can replace it now, and couldn't before), "stop" (the
+    other way round), else its score is "higher", "lower" or the "same". was, now: (its profile upgrades, its whole score,
+    the score where that profile's upgrades stop)"""
+    a, b = file_open(*was), file_open(*now)
+    if a != b:
+        return "start" if b else "stop"
+    return "same" if was[1] == now[1] else "higher" if now[1] > was[1] else "lower"
+
+
+def change_demotes(s0, stop0, s1, stop1, ranks=(), step=1):
+    """FILES DEMOTED's wider rule: more releases count as an upgrade for the file than before. It stands under the line
+    now, and it stood at or over its line before, or it fell under a rank's score (ranks), or to within one upgrade step
+    under one from less than that. So a file that could be replaced already counts here, though it is no "start" row"""
+    return s1 < stop1 and (s0 >= stop0 or any(s1 < t <= s0 or s1 + step <= t < s0 + step for t in ranks))
+
+
+def change_effect(files):
+    """{row of CHANGE_ROWS: files}, every row there. files: [(was, now, how many)], as change_row takes them"""
+    out = dict.fromkeys(CHANGE_ROWS, 0)
+    for was, now_, k in files:
+        out[change_row(was, now_)] += k
+    return out
+
+
+def _demotion_points(cfs, sc):
+    """one profile's scored formats as _demotion_between reads them: (the rest, the ones that block, the least a block
+    takes off or None). The rest: [(points, format, the most the ones from here on can add, the most they can take off)],
+    the most points either way first"""
+    got = sorted(((sc[c.get("id")], c) for c in cfs if sc.get(c.get("id"))), key=lambda x: -abs(x[0]))
+    blocks, rest, up, down = [x for x in got if x[0] <= BLOCK_SCORE], [(0, None, 0, 0)], 0, 0
+    for x, c in reversed([x for x in got if x[0] > BLOCK_SCORE]):
+        up, down = up + max(0, x), down + min(0, x)
+        rest.append((x, c, up, down))
+    return rest[::-1], blocks, max((x for x, _ in blocks), default=None)
+
+
+def _demotion_between(points, ready, ctx, app, low, high):
+    """does a file score at or over `low` and under `high`? The same answer as its whole score gives, from as few formats as
+    it takes. points: _demotion_points. The formats that block (BLOCK_SCORE or lower) are the slow ones and come last: one
+    that matches takes the score under `low`, whichever side it was on, so they matter only to a file that is between the
+    two without them"""
+    rest, blocks, block = points
+    s = 0
+    if low >= high:
+        return False
+    for x, c, up, down in rest:
+        # what is still open can take it up to s + up and down to s + down, and a block that matches under all of that
+        if block is None or s + up + block < low:
+            if s + up < low or s + down >= high:
+                return False
+            if s + down >= low and s + up < high:
+                return not any(_prepared_matches(ready[id(b)], ctx, app) for _, b in blocks)
+        if c is not None and _prepared_matches(ready[id(c)], ctx, app):
+            s += x
+    return low <= s + sum(x for x, b in blocks if _prepared_matches(ready[id(b)], ctx, app)) < high
+
+
 def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files, holds=None, drift=None,
                    effect=False):
     """the files of library n (audit snapshot rows) whose score drops so that they become upgrade targets:
@@ -875,7 +944,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     lib_moves = {str(g).lower() for g in (model.library_moves(n) or {})} | \
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
     overrides = _override_formats(model, n, R)
-    sc_cache, delta_cache = {}, {}
+    sc_cache, delta_cache, scored0, group_seen = {}, {}, {}, {}
     # formats no offline score can judge (a language, a regex only .NET reads): one may add its points to a file, so the
     # drift guard is only said to hold a file that is far enough down even with them
     unjudged = {c.get("id") for c in cfs1 if any(s.get("implementation") not in OWN_SPEC_KINDS for s in
@@ -895,6 +964,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     keys = []
     seen = {}
     rows, again = collections.Counter(), 0   # {(was, now): files} for effect, and the demoted that were open already
+    sure = collections.Counter()             # {row of CHANGE_ROWS: files}: those told without their whole score
     for f in files or []:
         if not isinstance(f, dict):
             continue
@@ -908,7 +978,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             out["not_scored"] += 1
             continue
         out["files_checked"] += 1
-        ctx = _demotion_ctx(f)
+        ctx = dict(_demotion_ctx(f), title_seen={}, group_seen=group_seen)
         sc0, _ = scores(p0)
         sc1, ranks1 = scores(p1)
         # first only the formats whose match or score can differ: a file whose score can't drop is done
@@ -924,10 +994,13 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         up0, up1 = p0.get("upgradeAllowed") is not False, p1.get("upgradeAllowed") is not False
         if not opens and until1 <= until0:
             delta = sum(d for c, d in delta_cache[pk] if d and _prepared_matches(ready[id(c)], ctx, app))
-            still = not delta and until1 == until0 and up0 == up1
-            if still:
-                rows[(up0, 0, until0), (up1, 0, until1)] += 1          # the same score, whatever it is
-            if delta >= 0 and (still or not effect):
+            if delta >= 0:                   # never demoted
+                if effect:                   # nor a "start": its score doesn't fall and its line doesn't rise
+                    if id(p0) not in scored0:
+                        scored0[id(p0)] = _demotion_points(cfs0, sc0)
+                    stops = up0 and _demotion_between(scored0[id(p0)], ready, ctx, app,
+                                                      until1 - delta if up1 else float("-inf"), until0)
+                    sure["stop" if stops else "higher" if delta else "same"] += 1
                 continue
         m0 = {c.get("id") for c in cfs0 if _prepared_matches(ready[id(c)], ctx, app)}
         m1 = {i for i in m0 if i in same} | {c.get("id") for c in fresh if _prepared_matches(ready[id(c)], ctx, app)}
@@ -991,7 +1064,8 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             seen[ek] = ex
     out["digest"] = stable_hash(sorted(keys))
     if effect:
-        out["effect"] = dict(change_effect((a, b, k) for (a, b), k in rows.items()), again=again, unread=sorted(
+        eff = change_effect((a, b, k) for (a, b), k in rows.items())
+        out["effect"] = dict({k: v + sure[k] for k, v in eff.items()}, again=again, unread=sorted(
             {str(c.get("name")) for c in cfs1 if c.get("name") not in (R.get("cfs") or {})
              and (regex_unreadable(c.get("specifications") or []) or any(
                  s.get("implementation") not in OWN_SPEC_KINDS for s in c.get("specifications") or ()))
