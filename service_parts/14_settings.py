@@ -173,6 +173,10 @@ PAGE_SWITCHES = {
     "queue_clean.remove_from_client": ("queue_clean", "Removing torrents from the client (with their files)",
                                        "Turn removing from the client on…",
                                        "I understand queue cleaning then deletes the files of the torrents it removes"),
+    "queue_clean.slow_blocklist": ("queue_clean", "Blocklisting slow torrents and searching again",
+                                   "Turn blocklist and search on…",
+                                   "I understand Radarr and Sonarr then blocklist each slow torrent it removes and search "
+                                   "again"),
     # 1.0.5 (D105): two buttons that had only a config file key, on their Settings → Rules cards
     "quarantine.cleanup_enabled": ("quarantine", "Empty expired…", "Turn Empty expired… on…",
                                    "I understand Empty expired… deletes quarantined files for good, each time after "
@@ -250,6 +254,13 @@ for _k in arrtool.KEEP_FIXED_SWITCHES:
         "each with its undo")
 # the Rules card each of these switches' words come from (a switch of a Files and checks card)
 RULE_SWITCH_WORDS = {
+    "queue_clean.slow_blocklist": (
+        "on (the default): when queue cleaning removes a slow torrent, Radarr or Sonarr blocklists that release and "
+        "searches for another at once. It matters only while Remove: slow and queue cleaning's removals are on. After as "
+        f"many as Grabs without an import says, within {arrtool.SLOW_LOOP_DAYS} days or more, a title isn't searched again. A "
+        "Usenet download is never blocklisted.",
+        "off: a slow torrent only leaves the queue. Nothing is blocklisted and no new search starts, so the same release "
+        "may come back."),
     "leaving_soon.enabled": (
         "on: once its job, Leaving Soon sync, is on (Settings → Schedule), each sync adds the titles its rules pick to "
         "the collection in your media server. After the grace period the next plan on Changes lists them to be "
@@ -888,6 +899,28 @@ def rule_switch_confirm_text(sw, want, cfg):
                          "language not first another copy with it second.",
                     undo="turn it off here at any time. Each press has Undo this run… on Activity log → Undo.",
                     detail="<code>sub_audit.low_score_real_groups</code>. " + CONFIG_SAVED_DETAIL))
+    if sw == "queue_clean.slow_blocklist":
+        if want != "on":
+            return ("<h2>Stop blocklisting slow torrents?</h2>" + confirm_lines(
+                does="A slow torrent queue cleaning removes only leaves the queue. Its release isn't blocklisted and no new "
+                     "search starts, so the same release may come back.",
+                keeps="Releases blocklisted earlier stay blocklisted. Every other kind of removal stays as it is.",
+                undo="turn it on again here at any time.", detail=CONFIG_SAVED_DETAIL))
+        cats = ((cfg or {}).get("queue_clean") or {}).get("categories")
+        live = queue_removals_on(cfg) and isinstance(cats, dict) and cats.get("slow") is True
+        return ("<h2>Blocklist slow torrents and search again?</h2><p>When queue cleaning removes a torrent as slow, Radarr "
+                "or Sonarr then <b>blocklists that release and searches for another</b> at once.</p>" + confirm_lines(
+                    does="Each slow torrent it removes starts one search, which may grab another release.",
+                    keeps="A Usenet download is never blocklisted. A torrent that stays in the client (a cross-seed, a "
+                          "private tracker's, one still seeding, or one that can't be checked) is blocklisted only when "
+                          "Remove Failed is known to be off for that download client in Radarr or Sonarr. After as many slow "
+                          "downloads of one title as Grabs without an import says, none imported, it stops searching.",
+                    undo="turn it off here at any time. A blocklisted release can be taken off in Radarr or Sonarr "
+                         "(Activity → Blocklist).",
+                    detail="<code>queue_clean.slow_blocklist</code>. " + CONFIG_SAVED_DETAIL)
+                + ("<p class=bad>Remove: slow and queue cleaning's removals are on, so this starts at its next run.</p>"
+                   if live else "<p>Nothing happens until both Remove: slow (in these rules) and queue cleaning's removals "
+                   "(Settings → Schedule → Queue cleaning) are on.</p>"))
     if sw == "quarantine.cleanup_enabled":
         exp = _int(arrtool.quarantine_conf(cfg or {}).get("expire_days")) or 30
         if want != "on":
@@ -957,6 +990,8 @@ def writer_switch_off_label(sw, server=None):
         return f"Turn qBittorrent {server}'s buttons off"
     if sw == "queue_clean.remove_from_client":
         return "Keep them in the client"
+    if sw == "queue_clean.slow_blocklist":
+        return "Stop blocklisting them"
     if sw.startswith("keep_fixed."):
         return "Turn it off"
     if sw == "qbit_writes.enabled":
@@ -4591,7 +4626,7 @@ def block_url_ok(block, u):
 # One form per integration or policy block. Only the fields listed here are read from a form; every other key in
 # the block (sections, libraries, rules this page doesn't show) is kept as it is. Keys are never fields: a block names
 # the variable that holds its key, and the key itself is saved on Settings → Keys. No field turns a writer on:
-# qbit_writes.*, leaving_soon.enabled / delete / plex_promote, quarantine.*, queue_clean.remove_from_client,
+# qbit_writes.*, leaving_soon.enabled / delete / plex_promote, quarantine.*, queue_clean.remove_from_client / slow_blocklist,
 # service.jobs.*.apply and allow_protected
 # stay with their own confirm flows (a test checks this list against WRITER_SWITCH_KEYS).
 # (key, kind, label, limits). kinds: url, rpc_url (http(s) or scgi://host:port), env, int (lo, hi), num (lo, hi), bool,
@@ -4612,7 +4647,8 @@ QC_CATEGORY_HINT = {
     "stalled": "A torrent that stopped moving (the torrent client must agree when one is set up). After strikes",
     "slow": "Still downloading too slowly or for too long, by its speed over an hour. Set a limit too: Slow: time left "
             "over (days) here, or slow_min_kbps or slow_max_hours in the config. With none, nothing counts as slow. After "
-            "strikes: only a good speed starts them again. Nearly done is left alone. No new search starts",
+            "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
+            "searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
     "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
     "malware": "An executable inside the download. At once",
@@ -4742,11 +4778,12 @@ WRITER_SWITCH_KEYS = {("qbit_writes", "enabled"), ("qbit_writes", "mover_pause.e
                       ("leaving_soon", "delete.allow_protected"), ("leaving_soon", "delete.add_import_exclusion"),
                       ("queue_clean", "change_category"), ("qbit_writes", "remove_files_to_quarantine"),
                       ("cross_seed", "trigger_after_upgrade"), ("integrity_scan", "replace_corrupt"),
-                      ("queue_clean", "remove_from_client"), ("transmission", "writes"), ("deluge", "writes"),
+                      ("queue_clean", "remove_from_client"), ("queue_clean", "slow_blocklist"),
+                      ("transmission", "writes"), ("deluge", "writes"),
                       ("rtorrent", "writes"), arrtool.REALLOW_SWITCH} | \
     {("keep_fixed", k) for k in arrtool.KEEP_FIXED_SWITCHES}
 # the writer switches that are on when the config leaves them out (their default is on): off -> on is false -> unset
-WRITER_SWITCH_DEFAULT_ON = {("queue_clean", "remove_from_client")}
+WRITER_SWITCH_DEFAULT_ON = {("queue_clean", "remove_from_client"), ("queue_clean", "slow_blocklist")}
 # each card's defaults, shown as placeholders and "default (on)" (the values the tool uses when a field is blank)
 INTEGRATION_DEFAULTS = {"queue_clean": arrtool.QUEUE_CLEAN_DEFAULTS,
                         # Efficient first is off unless set (arrtool reads efficient_first.enabled is True)
@@ -4810,7 +4847,8 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
-                                      "imported.",
+                                      f"imported (in {arrtool.QUEUE_CLEAN_DEFAULTS['grab_loop_days']} days unless the "
+                                      f"config says another number; {arrtool.SLOW_LOOP_DAYS} or more for slow ones).",
     ("leaving_soon", "collection"): "The collection's name in your media server.",
     ("leaving_soon", "grace_days"): "How long a title stays in the collection before anything happens to it.",
     ("leaving_soon", "warn_days"): "Notifications name a title this many days before its deadline.",

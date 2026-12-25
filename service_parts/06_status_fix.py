@@ -2222,6 +2222,8 @@ def render_queue_bulk_confirm(p):
             also.append("not blocklisted")
         if x.get("search"):
             also.append("a new search starts")
+        elif x.get("blocklist") and x.get("no_search"):
+            also.append(f"no new search: {x['no_search']}")
         groups[g].append(f"<tr><td><b>{_e(x.get('title'))}</b><div class='mut rel' title='{_e(x.get('release'))}'>"
                          f"{_e(x.get('release'))}</div></td><td>{_e(x.get('instance'))}</td>"
                          f"<td>{_e(str(x.get('category') or '').replace('_', ' '))}<div class=mut>{_e(x.get('detail'))}"

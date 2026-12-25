@@ -203,6 +203,8 @@
   "strikes": 3,
   "min_hours": 6,
   "slow_days": 0,
+  "slow_blocklist": true,
+  "_slow_blocklist_why": "only with categories.slow on: a slow torrent it removes is blocklisted and searched again. false: it only leaves the queue, so the same release may come back",
   "remove_from_client": true,
   "keep_in_client_indexers": [],
   "_keep_in_client_indexers_why": "indexer names (as Radarr/Sonarr show them) whose torrents keep seeding: private trackers with ratio rules",

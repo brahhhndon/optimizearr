@@ -812,7 +812,11 @@ def queue_removal_row(name, r):
             "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
-                                        str(r.get("path") or "") else ""))[:400],
+                                        str(r.get("path") or "") else "")
+                                     # Radarr/Sonarr search again only for a release they blocklist
+                                     + ("; blocklisted" + (" and searched again" if "&skipRedownload=false" in str(r["path"])
+                                                           else "") if "&blocklist=true" in str(r.get("path") or "") else "")
+                                     )[:400],
             "alarm": cat in ("malware", "fake")}
 
 

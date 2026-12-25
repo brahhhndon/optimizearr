@@ -430,6 +430,11 @@ class RemovalsInActivity(unittest.TestCase):
         r = rows["01"]
         self.assertEqual((r["title"], r["item"], r["alarm"]), ("Quiet Pines S04E06", 12, True))
         self.assertEqual(r["change"], "Queue cleaning's removal: malware (blocked file(s): x.exe), from SomeIndexer")
+        for path, words in (("blocklist=true&skipRedownload=false", "; blocklisted and searched again"),
+                            ("blocklist=true&skipRedownload=true", "; blocklisted"), ("blocklist=false&skipRedownload=false", "")):
+            x = S.queue_removal_row("queue-clean-1.jsonl", {"method": "DELETE", "path": "/queue/1?removeFromClient=true&" + path,
+                                                            "old": {"title": "M", "category": "slow", "movieId": 1}})
+            self.assertEqual(x["change"], f"Queue cleaning's removal: {S.QC_WHY_WORDS['slow']}{words}")
         self.assertIn("02", rows)                                                     # an old row still renders
         self.assertFalse(rows["02"].get("alarm") or rows["03"].get("alarm"))
 

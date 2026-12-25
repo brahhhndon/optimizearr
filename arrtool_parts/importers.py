@@ -19,7 +19,7 @@ IMPORT_INSTANCE_KEYS = ("quality_profiles", "quality_sizes", "keep_formats")
 IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "cleanup_enabled",
                 "add_import_exclusion", "repair_quality", "repair_imports", "delete", "plex_promote", "mover_pause",
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
-                "replace_corrupt", "remove_from_client", "low_score_real_groups"}
+                "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups"}
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"
@@ -1555,6 +1555,8 @@ def import_decluttarr(res, obj, opts):
             kb = _imp_kbps(conf["min_speed"])
             if kb:
                 res.put("queue_clean", "slow_min_kbps", kb, "jobs.remove_slow.min_speed", "KB/s")
+        if job == "remove_slow":
+            _imp_slow_blocklist(res, "jobs.remove_slow")
         if job == "remove_bad_files":
             if _imp_num(conf.get("min_days_low_availability"), 0):
                 res.put("queue_clean", "low_availability_hours",
@@ -1754,6 +1756,14 @@ _CL_PRIVACY = {"public": "public", "0": "public", "private": "private", "1": "pr
                "": "any"}
 
 
+def _imp_slow_blocklist(res, frm):
+    """Decluttarr and Cleanuparr blocklist a slow download they remove, and the app searches again: so does this tool
+    unless its own switch is off. Said, never staged (IMPORT_NEVER): a switch the owner turned off stays off"""
+    res.mapped.append({"from": frm, "to": "queue_clean.slow_blocklist", "value": True,
+                       "note": "the default: a slow torrent it removes is blocklisted and searched again, as there. If you "
+                               "turned that off here, it stays off"})
+
+
 def _cleanuparr_strike_rules(res, stall, slow):
     """Cleanuparr's stall and slow rules, when they differ by privacy type or there are several -> queue_clean.
     strike_rules (first match wins: private ones first, then public, then the ones for both)"""
@@ -1847,6 +1857,11 @@ def import_cleanuparr(res, db, opts):
     if db.get("slow_rules") is not None:
         cats["slow"] = bool(sl)
     if sl:
+        _imp_slow_blocklist(res, "slow rules")
+        if (db.get("seeker_configs") or [{}])[0].get("search_enabled") in (0, False):
+            res.miss("seeker: search after a removal", "Cleanuparr's search is off, but a slow torrent queue cleaning "
+                     "removes is searched again. To stop that: Settings → Rules → Queue cleaning rules, Blocklisting slow "
+                     "torrents and searching again", False)
         s = [int(_imp_num(r.get("max_strikes"), 0)) for r in sl if _imp_num(r.get("max_strikes"), 0)]
         if s:
             used_strikes["slow"] = min(s)

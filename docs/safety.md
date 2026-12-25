@@ -45,6 +45,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   cleaning rules, `queue_clean.remove_from_client`). **Keep files in the client…** there is one save and leaves removed torrents in
   the client; turning it back on is a red confirm. It never deletes Usenet data, a private or cross-seeded torrent,
   or one below its seed target.
+- **Slow torrents are blocklisted and searched again** once *Remove: slow* (off by default) and queue cleaning's *remove* are
+  both on. This is on by default (`queue_clean.slow_blocklist`); its **Turn off…** is on the same card.
 - **Bulk deletes are off** until their own switch: quarantine, **Empty expired…**, Leaving Soon's **Delete
   ticked…**, the torrent clients' removals. None of them ever runs on a schedule. The one-item buttons (**Replace file…**
   and **Delete this copy…** for one library file, a queue item's **Remove…**) need only the page login. Each shows a
