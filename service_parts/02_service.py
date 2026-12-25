@@ -16408,8 +16408,8 @@ class Service:
             if not isinstance(d, dict):
                 continue
             cps = [c for c in d.get("copies") or [] if isinstance(c, dict)] if isinstance(d.get("copies"), list) else []
-            if d.get("app") == "radarr" and any((c.get("instance"), _int(c.get("item"))) in gone for c in cps):
-                cps = [c for c in cps if (c.get("instance"), _int(c.get("item"))) not in gone]
+            if d.get("app") == "radarr" and any((str(c.get("instance")), _int(c.get("item"))) in gone for c in cps):
+                cps = [c for c in cps if (str(c.get("instance")), _int(c.get("item"))) not in gone]
                 if len(cps) < 2:
                     continue                 # a copy was deleted here since the report: no second one is left
             if d.get("one_file") is True:
