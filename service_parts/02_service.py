@@ -606,7 +606,8 @@ class Service:
                    "%s (turn them on at %s)." % torrent_off_words(self.cfg)),
                 acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start the torrents paused for low space…"}]
                 if arrtool.qbit_writes_conf(self.cfg or {})["any"] else None,
-                files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200])
+                files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200]
+                )["hide_for"] = hide_set(held)
         sg = load(arrtool.SIGNALS_STATE)
         last = sg.get("last") if isinstance(sg.get("last"), dict) else {}
         rows = [r for r in last.get("rows") or [] if isinstance(r, dict)] if isinstance(last.get("rows"), list) else []
@@ -650,7 +651,8 @@ class Service:
                 why=["A torrent with no library hardlink is either not imported, imported by copy, or left after an "
                      "upgrade: Duplicates, disk used twice and files in no app (Storage ideas) says which."] if k == "nohl" else None,
                 files=[f"{r.get('name')} · {r.get('why')}"[:240] for r in rs][:200],
-                link=schedule_url("qbit-signals"), go="Open Schedule settings")   # V11: nav_words adds the →
+                link=schedule_url("qbit-signals"), go="Open Schedule settings"    # V11: nav_words adds the →
+                )["hide_for"] = hide_set([r.get("hash") or r.get("name") for r in rs])
 
     def job_timeout(self, name):
         """minutes a job may run before it is killed"""
@@ -1684,7 +1686,7 @@ class Service:
     def run_job(self, name, manual=False):
         """manual: queued from the page's Run now. A manual verify unblocks the upgrade search like the nightly one, but only
         the scheduled verify resumes a sweep stopped from the page (no page button restarts a writer)"""
-        start = self.clock()
+        start, wall0 = self.clock(), time.time()
         if name in CONFIG_HELD_WRITERS and getattr(self, "config_error", None):
             # the owner may have been turning it off when the edit went wrong: no write until the config reads
             self.log(name).write(f"{start:%m-%d %H:%M} HELD: {name} not run: {self.config_error}\n")
@@ -1755,6 +1757,7 @@ class Service:
         summ = summary_of(lines)
         passed_before = (self.jobs.get(name) or {}).get("passed")
         fails = (self.jobs.get(name) or {}).get("fails", 0)
+        silent_before = (self.jobs.get(name) or {}).get("no_answer")
         runs_before = [r for r in (self.jobs.get(name) or {}).get("runs") or [] if isinstance(r, dict)]
         night_before = (self.jobs.get(name) or {}).get("night")
         # built whole, then swapped in under the lock: save() and the page read self.jobs from other threads, and
@@ -1775,6 +1778,7 @@ class Service:
             # queue cleaning holds "not an upgrade" only in the libraries this run didn't check clean (None: every
             # library holds)
             job["libraries"] = drift_libraries(rc, lines)
+            job["differs"] = drift_differs_read(self.state_dir, wall0)     # 1.1.9: what To fix's Hide is tied to
             # 1.1.6: an update waits for its Apply until a check passes. A later run that finds an edit, or can't read a
             # library, says nothing about that, so it keeps what this check found before (_update_line)
             waits = {"since": iso(start), "msg": summ} if update_waiting_words(summ) else \
@@ -1901,13 +1905,15 @@ class Service:
         # the last JOB_RUNS_KEPT runs (time, exit code, how it went) for Tasks' dots; each links to its log
         run = {"at": iso(start), "rc": rc, "kind": "failed" if failed else "setup" if needs_setup({"rc": rc, "summary": summ})
                or setup_waiting(summ) else "findings" if rc or report_findings(name, summ) else "ok"}
+        quiet = no_answer_kind(summ) if failed and not timed_out and (job_every_hours(self.job_spec(name)) or 24) <= 1 else ""
         with self.lock:
-            self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0,
+            self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0, no_answer=quiet or None,
                                    runs=(runs_before + [run])[-JOB_RUNS_KEPT:],
                                    night=night_add(night_before, run, runs_before))
-        if failed and not (fails or timed_out) and NO_ANSWER_RX.search(summ) and (job_every_hours(self.job_spec(name)) or 24) <= 1:
+        if quiet and (not fails or fails == 1 and silent_before not in (None, quiet)):
             # an app that didn't answer once is mostly a restart, and the next run is within the hour: said if that one
-            # fails too (as high)
+            # fails too (as high). 1.1.9 (G6-2): one library that couldn't be read, then the media server itself, are two
+            # short ones; a third run in a row that fails is said whatever it is
             self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer: {summ} (said if the next run fails too)\n")
         elif failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
             self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
@@ -11659,7 +11665,7 @@ class Service:
                            "this library is Read only, so this page doesn't change its files. To allow Fix the "
                            f"label… here, let it take renames, then tick Quality label fix for it on "
                            f"{RO_EXCEPTIONS_PLACE} (or make it Managed)")
-            for r in v["remux"][:200]:
+            for r in v["remux"][:arrtool.REMUX_LISTED_MAX]:
                 if not isinstance(r, dict):
                     continue
                 fid, to = r.get("file"), str(r.get("to") or "")
@@ -14630,20 +14636,22 @@ class Service:
         if job_found_something("drift", dj) and not self.drift_stale():
             sp = self.score_profiles_hint()
             summ = str(dj.get("summary") or "")
+            # 1.1.9 (P2-1): three different findings, three ids; each Hide is for what the row lists now (hide_set)
             if sp:
-                add("drift", None, "live", "No quality profile is scored yet", sp,
+                add("drift", None, "unscored", "No quality profile is scored yet", sp,
                     "Name the profile(s) on Settings, Libraries (quality profiles to score), then review the plan on "
-                    "Changes and apply it.", cmd=self.cli_line(["doctor"]), link="/changes")
+                    "Changes and apply it.", cmd=self.cli_line(["doctor"]), link="/changes")["hide_for"] = hide_set([sp])
             elif only_unreachable(summ):
-                add("drift", None, "live", "A library can't be reached", summ,
+                add("drift", None, "unreachable", "A library can't be reached", summ,
                     "Check its address and key (Settings, Libraries and Keys), then run the Apps check.",
-                    link="/apps#unreachable")
+                    link="/apps#unreachable")["hide_for"] = hide_set(summ[len("DRIFT:"):].split("; "))
             else:
                 add("drift", None, "live", "A format or score was changed in Radarr/Sonarr by hand",
                     summary_text(dj.get("summary") or ""),
                     "Decide which to keep: to put the config's version back, Plan it on Changes, then Apply. To keep "
                     "Radarr/Sonarr's edit, put it in config/overlay.json or stage a score override instead. Nothing is "
-                    "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")
+                    "broken.", cmd=self.cli_line(["plan"]), link="/changes#plan")["hide_for"] = hide_set(
+                        _strs(dj.get("differs")) or [summ])
         fl = self.report("fleet") or {}
         for n, v in sorted((fl.get("instances") or {}).items()):
             for h in v.get("health") or []:
@@ -14696,6 +14704,9 @@ class Service:
                     add("misscored", n, cause, f"{plural(c, 'file')}: {MISMATCH_CAUSE_SHORT.get(cause, long_)}", "",
                         fix,
                         link=page_url("/mismatches", lib=n, kind=cause), means=long_)
+                    items[-1]["hide_for"] = hide_set(
+                        [[x.get("item"), x.get("season"), x.get("name")] for x in _lst(v.get("rows"))
+                         if isinstance(x, dict) and x.get("cause") == cause], c)
                     items[-1]["nfiles"] = _int(c)      # the files this row stands for (To fix's "N files in M groups")
                     # the titles Rename… would fix, for Rename selected… (the same gate, at most 10, each
                     # previewed on its confirm page) right on the row
@@ -14720,7 +14731,7 @@ class Service:
                         items[-1]["open_title"] = one[0][:2]     # its advice: open the title, use Replace file…
                     if _int(c) == 1:                            # G1: one file is "this file", not "these files"
                         items[-1]["fix"] = one_file_fix(items[-1]["fix"])
-            for r in _lst(v.get("remux"))[:200]:
+            for r in _lst(v.get("remux"))[:arrtool.REMUX_LISTED_MAX]:
                 if not isinstance(r, dict):
                     continue
                 # the name it was grabbed as is said once, on its own line ("Grabbed as:"), not inside a reason; the
@@ -14740,8 +14751,9 @@ class Service:
                     + ([f"Grabbed as: {grabbed}"] if grabbed else []),
                     cmd=self.cli_line(["repair-quality", "--only", n]),
                     link=title_href(n, r["item"]) if _int(r.get("item")) > 0 else None, means=REMUX_MEANS)
-                if len(_lst(v["remux"])) > 200:
-                    items[-1]["cut_note"] = f"{n}: showing the first 200 of {len(v['remux']):,}."
+                if _int(v.get("remux_mislabeled")) > len(_lst(v["remux"])):
+                    items[-1]["cut_note"] = (f"{n}: showing the first {len(v['remux']):,} of "
+                                             f"{_int(v['remux_mislabeled']):,}.")
         self.file_only_fix_rows(add)
         self.monitor_review_fix_rows(add)
         self.efficient_refuse_fix_rows(add)
@@ -14824,7 +14836,8 @@ class Service:
                     + " Formats score the stored group, so these score as the wrong group.",
                     cmd=self.cli_line([cmd_name, "--only", n]),
                     gate={"action": RELABEL_POST, "fields": {"row": f"group:{n}:{st}>{fd}"}, "label": "Relabel…"}
-                    if f"group:{n}:{st}>{fd}" in relabel else None)
+                    if f"group:{n}:{st}>{fd}" in relabel else None)["hide_for"] = hide_set(
+                        [r.get("file_id") or r.get("file") or _title(r) for r in rs])
             for r in v.get("size_outliers") or [] if isinstance(v.get("size_outliers"), list) else []:
                 if isinstance(r, dict):
                     acts = []
@@ -15298,7 +15311,9 @@ class Service:
     def fix_row_hide_for(self, items):
         """1.1.2 (67): a hidden row tied to one file (hide_for: Replaced with worse's newest import) stays hidden only
         while that file is the one it is about: a new import shows it again (its Hide is taken off). A Hide from
-        before 1.1.2 is tied to the file it is about now. State only; saved when something changed"""
+        before 1.1.2 is tied to the file it is about now. 1.1.9 (P2-1): a row that sums up several things (hide_set)
+        stays hidden while each of them was there when it was hidden; a Hide from before 1.1.9 on such a row doesn't
+        say what it was for, so it ends, once. State only; saved when something changed"""
         changed = False
         ifor = self.__dict__.setdefault("ignored_for", {})
         with self.lock:
@@ -15307,10 +15322,10 @@ class Service:
                 if i not in self.ignored:
                     continue
                 was = ifor.get(i)
-                if was is None:
+                if was is None and not tok.startswith(HIDE_SET):
                     ifor[i] = tok
                     changed = True
-                elif was != tok:
+                elif was is None or not hide_covers(was, tok):
                     self.ignored.pop(i, None)
                     ifor.pop(i, None)
                     changed = True
@@ -16007,7 +16022,8 @@ class Service:
                     ", ".join(str(t.get("label")) for t in tags[:40]) + (" …" if len(tags) > 40 else ""),
                     "Delete the ones you don't need in Radarr/Sonarr (Settings → Tags). No title, delay or release "
                     "profile, indexer, download client, import list, notification or auto-tag uses them. This page "
-                    "never deletes a tag.", arr_path="/settings/tags")
+                    "never deletes a tag.", arr_path="/settings/tags")["hide_for"] = hide_set(
+                        [t.get("id") or t.get("label") for t in tags])
             for x in v.get("seasons") or [] if isinstance(v.get("seasons"), list) else []:
                 if not isinstance(x, dict):
                     continue
@@ -16020,7 +16036,7 @@ class Service:
                        else "It won't grab the rest of that season by itself")
                     + (f". {plural(_int(x.get('plays')), 'play')} so far." if _int(x.get("plays")) else "."),
                     arr_path=f"/series/{x['slug']}" if re.match(r"^[a-z0-9-]{1,200}\Z", str(x.get("slug") or ""))
-                    else None)
+                    else None)["hide_for"] = hide_set(["new seasons off" if x.get("new_off") else _int(x.get("season"))])
             for x in v.get("lists") or [] if isinstance(v.get("lists"), list) else []:
                 if not isinstance(x, dict):
                     continue
@@ -16060,6 +16076,7 @@ class Service:
                                 for x in at][:200])
                 if isinstance(it, dict):
                     it["files_noun"] = "series"           # "5 series", not "5 files"
+                    it["hide_for"] = hide_set([x.get("id") or x.get("title") for x in at])
         for p in rep.get("pairs") or [] if isinstance(rep.get("pairs"), list) else []:
             if not isinstance(p, dict):
                 continue
@@ -16071,7 +16088,8 @@ class Service:
                     "that don't fit the library", f"{_int(c.get('both'))} titles are in both",
                     "Change the profile in Radarr/Sonarr. A title in the 4K library whose profile stops at 1080p, or one "
                     "in the 1080p library whose profile allows 2160p, ends up with the same file twice or the wrong one. "
-                    "Nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200])
+                    "Nothing is changed from here.", files=[f"{_title(x)} · {x.get('why')}" for x in prof][:200]
+                    )["hide_for"] = hide_set([[_title(x), x.get("why")] for x in prof], _int(c.get("profile")))
             for side, other, k in ((un, hn, "uhd_only"), (hn, un, "hd_only")):
                 rows = [x for x in p.get(k) or [] if isinstance(x, dict)] if isinstance(p.get(k), list) else []
                 if rows:
@@ -16772,7 +16790,8 @@ class Service:
             add("torrents", None, "done", f"{plural(len(done), 'torrent')} met their seed goal",
                 f"{gb(done)} GB; {len(fok)} could go with their files (not shared, not in the library)",
                 "Remove them from the torrent client: the torrent only, or with files where no other torrent and no library "
-                "file uses them (asks first)." + off + offc(done), acts=acts, files=names(done))
+                "file uses them (asks first)." + off + offc(done), acts=acts, files=names(done)
+                )["hide_for"] = hide_set([r["hash"] for r in done])
         sv = ta.get("seed_value") if isinstance(ta.get("seed_value"), dict) else {}
         low = [r for r in sv.get("low") or [] if isinstance(r, dict)] if isinstance(sv.get("low"), list) else []
         if low:
@@ -16783,7 +16802,7 @@ class Service:
                 "This is a report: nothing here is changed.",
                 files=[f"{r.get('name')} · {r.get('tracker') or '-'} · {_num(r.get('size')) / 1e9:.1f} GB · "
                        f"{_num(r.get('per_gb_month')):.3f} GB uploaded per GB a month · idle {_num(r.get('idle_days')):.0f} days"
-                       for r in low][:200])
+                       for r in low][:200])["hide_for"] = hide_set([r.get("hash") or r.get("name") for r in low])
         for r in rows("unregistered"):
             acts = None
             if mine([r]):
@@ -16841,10 +16860,12 @@ class Service:
                          f"The files to skip are {small_size_text(sum(skips))} in all"
                          if all(isinstance(x, int) and not isinstance(x, bool) for x in skips) else
                          "Only the small extra files, not the torrents' own size")
-                add("torrents", None, k, f"{plural(len(rs), 'torrent')} {what}", size_, fix + off + offc(rs),
+                it_ = add("torrents", None, k, f"{plural(len(rs), 'torrent')} {what}", size_, fix + off + offc(rs),
                     acts=[bulk(do, rs, label)] if mine(rs) else None,
                     files=[f"{n}" + (f" · {', '.join(str(x) for x in r.get('files')[:3])}" if isinstance(
                         r.get("files"), list) else "") for n, r in zip(names(rs), rs)])
+                if k != "tag_tracker":             # that one only offers a tag, for every torrent there will ever be
+                    it_["hide_for"] = hide_set([r["hash"] for r in rs])
         if on:
             for b, rs in self._undo_batches(jdir, "qbit", 14).items():
                 kinds = {str(q.get("do")) for q in rs}
@@ -17295,6 +17316,11 @@ class Service:
         else:
             ifor.pop(item_id, None)
 
+    def hide_tied(self, ids):
+        """what the rows just hidden are tied to, for the answer's words: "set", "file", "" (several rows: any)"""
+        toks = [t for t in ((getattr(self, "_hide_tokens", None) or {}).get(i) for i in ids) if t]
+        return "set" if any(t.startswith(HIDE_SET) for t in toks) else "file" if toks else ""
+
     def upload_cap_open(self):
         """1.1.3 (APPS-1): the upload cap (KiB/s) Queue mentions beside stalled torrents: the one the last Apps check
         found, unless the owner said that very cap is on purpose. None otherwise"""
@@ -17342,6 +17368,7 @@ class Service:
         # made by an older version (after an update), or Edits in Radarr or Sonarr from before the last Apply: not current
         j["old"] = self.result_is_old(n)
         j["due_again"] = n in (getattr(self, "recheck_due", None) or {})     # it runs again by itself in a moment
+        j.pop("differs", None)                 # only To fix's Hide reads it
         j.pop("night", None)                   # Last night's own record (night_add): read from the jobs, not shown
         if n == "drift":
             j["stale"] = self.drift_stale()
@@ -18309,6 +18336,27 @@ def release_app(text):
 
 
 RECENT_UPGRADES_SHOWN = 5      # Status shows the newest five (B27); Upgrades has them all
+
+
+HIDE_SET = "set:"             # how the Hide of a row that sums up several things starts (hide_set)
+HIDE_UNTIL = {"set": "until something new joins it", "file": "until a new import"}     # what ends a tied row's Hide
+
+
+def hide_set(things, count=0):
+    """1.1.9 (P2-1): what a row that sums up several things (edits, files, tags, torrents) is about now, for its Hide:
+    a short mark for each and how many there are. count: the real number, where the report lists only the first ones"""
+    marks = sorted({hashlib.sha256(json.dumps(x, sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()[:12]
+                    for x in things})
+    return f"{HIDE_SET}{max(_int(count), len(marks))}:{','.join(marks)}"
+
+
+def hide_covers(was, now):
+    """does a Hide made for was still cover the row as it is now? A file: the same one. Several things: each of them was
+    there then, and there are no more of them"""
+    if not (was.startswith(HIDE_SET) and now.startswith(HIDE_SET)):
+        return was == now
+    (n0, m0), (n1, m1) = (x[len(HIDE_SET):].partition(":")[::2] for x in (was, now))
+    return set(m1.split(",")) <= set(m0.split(",")) and _int(n1) <= _int(n0)
 
 
 def loop_hide_token(r):

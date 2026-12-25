@@ -1151,17 +1151,21 @@ def hide_form(back, sel_url, select_all, ov=None, stageable=(), hide=True, fid="
 # R05-17: a section whose rows a new import brings back (Replaced with worse, back and forth: _tie_hide) says so on its
 # bar's "for good" button too, as its rows' own Hide does
 BULK_FOREVER_TIED = ("loops",)
+BULK_FOREVER_SETS = ("drift", "misscored", "group", "tags", "seasons")     # 1.1.9: every row sums up several things
 
 
 def bulk_forever_label(area):
     """the bar's second Hide button's words: "Hide selected for good", or "… until a new import" where it is that"""
-    return "Hide selected until a new import" if area in BULK_FOREVER_TIED else "Hide selected for good"
+    return "Hide selected until a new import" if area in BULK_FOREVER_TIED else \
+        "Hide selected until something new" if area in BULK_FOREVER_SETS else "Hide selected for good"
 
 
 def bulk_forever_tip(area):
     """its tip (the cap is added by the caller)"""
     if area in BULK_FOREVER_TIED:
         return "Hides these downgrades, not the titles: a new import of one brings its row back"
+    if area in BULK_FOREVER_SETS:
+        return "Hides what the ticked rows list now: something new in one brings it back"
     return "Takes the ticked rows off To fix for good (Hidden lists them; Show again brings one back)"
 
 
@@ -4906,14 +4910,30 @@ def loop_row_kind(i):
     return loop_kind(flags, i.get("chain") if isinstance(i.get("chain"), dict) else None)
 
 
+def fix_tied(i):
+    """what a To fix row's Hide is tied to: "set" (each thing it sums up), "file" (one copy) or "" (the row)"""
+    tok = str(i.get("hide_for") or "")
+    return "set" if tok.startswith(HIDE_SET) else "file" if tok else ""
+
+
 def fix_hide_row(item_id, back="", title="", tied=False, loop=False):
     """Hide this row, for inside a To fix row's More menu: a labeled row of small buttons (never a popup in a popup).
     Only this service's own state changes. back: the page it was pressed on (hide_back), so the result shows there.
     title: the row's name, in each button's screen-reader name ("Hide Heat for 30 days"). tied (1.1.2, 67): the row
-    is about one copy (Replaced with worse): its buttons say they hide that copy, until a new import. loop (R04-12): a
+    is about one copy (Replaced with worse): its buttons say they hide that copy, until a new import; "set" (1.1.9): it
+    sums up several things (hide_set). loop (R04-12): a
     title going back and forth is a loop, not a downgrade: the words say so"""
     bk = {"back": back} if back and hide_back(back) == back else {}
     t = str(title or "this row")[:120]
+    if tied == "set":
+        # 1.1.9 (P2-1): a row that sums up several things: the Hide is for the ones it lists now
+        return ("<div class=mrow title='Takes this row off To fix until something new joins it. Nothing else changes.'>"
+                "<span class=mut>Hide what it lists now:</span> "
+                + post_form("/fix/ignore", dict({"id": item_id, "days": "30"}, **bk), "Hide 30 days", "small",
+                            aria=f"Hide {t} for 30 days")
+                + post_form("/fix/ignore", dict({"id": item_id, "days": "forever"}, **bk), "Hide until something new",
+                            "small", aria=f"Hide {t} until something new joins it")
+                + " <span class=mut>Something new in it brings the row back. Nothing else changes.</span></div>")
     if tied:
         what = "loop" if loop else "downgrade"
         return ("<div class=mrow title='Takes this row off To fix until a new import of it. Nothing else changes.'>"
@@ -5872,10 +5892,17 @@ def fix_answer_counts(items, area, broken=None, lib=None, q=""):
     return {"area": area, "head": head_n(rows) if rows else "nothing left here",
             # 1.1.3: a list that isn't counted keeps its chip's words ("483 not counted")
             "chip": None if any(fix_row_fact(i) for i in rows) and not counts.get(area) else _int(counts.get(area)),
+            "chipw": fix_facts_words(rows) if not counts.get(area) else "",      # 1.1.9 (S5-5): its new number too
             "tabs": {t: _int(n) for t, n in shown_n.items()},
             "badge": [_int(x) for x in split] if isinstance(split, (list, tuple)) and len(split) == 2 else None,
             "lead": lead, "all": {t: _int(n) for t, n in all_n.items()} if all_n else None,
             "bsall": sum(1 for i in rows if not i.get("info"))}
+
+
+def fix_facts_words(rows):
+    """a list's chip when it needs nothing from you: "483 not counted", what a cut list left out in it; "" for none"""
+    n = sum(1 for i in rows if fix_row_fact(i) and fix_row_open(i))
+    return f"{n + cut_left(rows):,} not counted" if n else ""
 
 
 def fix_lead_text(h):
@@ -6417,8 +6444,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             if i["ignored"]:
                 until = i.get("ignored_until")
                 new += (" <span class='pill p-off'>hidden" + (f" · until {_e(until)}" if until else
-                                                             " until a new import" if i.get("ignored_forever") and
-                                                             i.get("hide_for") else
+                                                             f" {HIDE_UNTIL[fix_tied(i)]}" if i.get("ignored_forever")
+                                                             and i.get("hide_for") else
                                                              " for good" if i.get("ignored_forever") else "")
                         + "</span>")
             if a != "problem":
@@ -6428,7 +6455,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
                 else:
                     # R18-05: the row rides along (&row=), so the keys go on from the next row after the page loads
                     hide = fix_hide_row(i["id"], f"{hide_url}&row={row_id('fix', i['id'])}", i["what"],
-                                        tied=bool(i.get("hide_for")), loop=lkind == "loop")
+                                        tied=fix_tied(i), loop=lkind == "loop")
             rid = row_id("fix", i["id"])
             files = ""
             if isinstance(i.get("files"), list) and i["files"]:
@@ -6771,7 +6798,8 @@ GLOSSARY = (
      "staged on Changes and stays once you Apply it. Hold out (this run only) is what a library with no Keep profile "
      "shows: the title leaves the list for now and can come back at the next run."),
     ("Hide", "Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. "
-     "Nothing else changes. Hidden above the list brings a row back."),
+     "Nothing else changes. A row that sums up several things (edits, files, tags, torrents) comes back when something "
+     "new joins it. Hidden above the list brings a row back."),
     ("Filed as fine", "Titles To fix looked at and left alone on purpose, each with its reason (a short-runtime "
      "season, an old low-bitrate file, a change Optimizearr made itself). They are not counted as problems."),
     ("Group row (See the N titles)", "One finding that shows up in several places (the episodes of a season, "

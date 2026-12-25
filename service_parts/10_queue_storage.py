@@ -313,12 +313,14 @@ def upgrades_back_base(q):
     return b if b == "/upgrades" or UPGRADES_BACK_RX.match(b) else "/upgrades"
 
 
-def ignore_words(days, undo=True):
-    """the flash after a To fix row's Hide / Show again (undo: the flash carries the Undo button)"""
+def ignore_words(days, undo=True, tied=""):
+    """the flash after a To fix row's Hide / Show again (undo: the flash carries the Undo button; tied: hide_tied)"""
     later = ("Undo below, or later: the Hidden link above the list → Show again." if undo else
              "Show it again from the Hidden link above the To fix list.")
     return {"0": "Shown again: the row is back on its list.",
-            "forever": f"Hidden for good. {later}"}.get(days, f"Hidden for {days} days. It comes back by itself. {later}")
+            "forever": f"Hidden {HIDE_UNTIL.get(tied, 'for good')}. {later}"}.get(
+                days, f"Hidden for {days} days{', or ' + HIDE_UNTIL[tied] if tied in HIDE_UNTIL else ''}. It comes back by "
+                      f"itself. {later}")
 
 
 def run_now_words(job, msg, back=None):

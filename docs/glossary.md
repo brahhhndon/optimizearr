@@ -100,7 +100,7 @@ Waiting on purpose because a rule or check says wait: a job that ran and did not
 
 ## Hide
 
-Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. Nothing else changes. Hidden above the list brings a row back.
+Takes a row off To fix for 30 days or for good, one row at a time or every ticked row of a section. Nothing else changes. A row that sums up several things (edits, files, tags, torrents) comes back when something new joins it. Hidden above the list brings a row back.
 
 ## Indexer
 

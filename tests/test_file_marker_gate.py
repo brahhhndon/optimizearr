@@ -690,6 +690,24 @@ class AnUpdateIsSaid(Base):
             self.check(T.cmd_drift, 0)
         self.assertIn("another tool is probably writing this library", out)
 
+    def test_each_difference_has_its_own_mark(self):
+        """1.1.9 (P2-1): what To fix's Hide is tied to: the same edit, the same mark; another value or thing, a new one"""
+        def marks():
+            self.check(T.cmd_drift)
+            return set(T.read_json_quiet(T.state_path(self.model, "drift-history.json"))["differs"]["radarr"])
+        items = self.mem.profiles[0]["formatItems"]
+        items[0]["score"] += 7
+        one = marks()
+        self.assertEqual((len(one), marks()), (1, one))
+        items[1]["score"] += 7
+        self.assertLess(one, marks())
+        items[1]["score"] -= 7
+        items[0]["score"] += 1
+        self.assertFalse(one & marks())
+        items[0]["score"] -= 8
+        self.check(T.cmd_drift, 0)
+        self.assertEqual(T.read_json_quiet(T.state_path(self.model, "drift-history.json"))["differs"], {})
+
     def test_the_counts_from_before_start_again(self):
         T.write_json_atomic(T.state_path(self.model, "drift-history.json"),
                             {"radarr": {"open": [], "n": {"format 'LQ'": 9}}})
