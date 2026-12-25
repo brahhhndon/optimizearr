@@ -1496,7 +1496,7 @@ def _title_info(lib, item):
                           ["2160p", "DV HDR10", "TrueHD Atmos"]})
         hist = [{"date": at(0, 2, 40), "event": "downloadFolderImported", "release": files[0]["scene"] if files else "",
                  "quality": files[0]["quality"] if files else "", "score": files[0]["score"] if files else None},
-                {"date": at(0, 3, 5), "event": "grabbed", "release": files[0]["scene"] if files else "",
+                {"date": at(0, 3, 5), "event": "grabbed", "source": "Rss", "indexer": "Indexer A", "release": files[0]["scene"] if files else "",
                  "quality": files[0]["quality"] if files else "", "score": files[0]["score"] if files else None},
                 {"date": at(13), "event": "downloadFolderImported",
                  "release": f"{dotted(title)}.{year}.1080p.BluRay.x264-CtrlHD", "quality": "Bluray-1080p",
@@ -1553,6 +1553,7 @@ def _title_info(lib, item):
              "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV", "quality": "Bluray-1080p",
              "score": sev},
             {"date": at(0, 5, 20), "event": "grabbed", "release": f"{dotted(title)}.S02E07.1080p.BluRay.x265-SEV",
+             "source": "InteractiveSearch", "indexer": "Indexer B",
              "quality": "Bluray-1080p", "score": sev},
             {"date": at(9), "event": "downloadFolderImported", "release": f"{dotted(title)}.S01.1080p.BluRay.x265-Prof",
              "quality": "Bluray-1080p", "score": pack}]

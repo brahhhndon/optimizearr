@@ -1672,15 +1672,10 @@ def chain_rising(chain):
         all(isinstance(x, int) and not isinstance(x, bool) for x in sc) and all(b > a for a, b in zip(sc, sc[1:]))
 
 
-_EP_IN_NAME_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,3})((?:[ ._-]?E\d{1,4})+)", re.I)
-
 
 def _file_holds_episode(name, season, episode):
-    """does a file name (S03E11, S03E11E12, S03E11-E12) hold this season's episode?"""
-    for m in _EP_IN_NAME_RX.finditer(str(name or "")):
-        if int(m.group(1)) == season and episode in {int(x) for x in re.findall(r"\d+", m.group(2))}:
-            return True
-    return False
+    """does a file name hold this season's episode, in any of Sonarr's name styles (episodes_in_name)?"""
+    return (season, episode) in episodes_in_name(name)
 
 
 def flagged_now_scores(model, n, app, items, snap):
@@ -1793,8 +1788,8 @@ def file_gone(inst, app, it, fs):
         if f["season"] != sn:
             continue
         name = stored_file_name(f) or f.get("name")
-        if not any(int(x.group(1)) == sn for x in _EP_IN_NAME_RX.finditer(str(name or ""))) or \
-                _EP_RANGE_RX.search(str(name)) or _file_holds_episode(name, sn, ep):
+        held = episodes_in_name(name)
+        if not any(s == sn for s, _e in held) or (sn, ep) in held or _EP_RANGE_RX.search(str(name)):
             return False
     return True
 

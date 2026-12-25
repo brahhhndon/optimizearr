@@ -30,6 +30,8 @@ class FixArr:
         p, q = u.path, urllib.parse.parse_qs(u.query)
         if p in ("/movie", "/series"):
             return copy.deepcopy(self.items)
+        if p.rsplit("/", 1)[0] in ("/movie", "/series"):
+            return next((copy.deepcopy(it) for it in self.items if str(it["id"]) == p.rsplit("/", 1)[1]), None)
         if p == "/qualityprofile":
             return copy.deepcopy(self.profiles)
         if p == "/tag":
@@ -84,6 +86,21 @@ def mfile(fid, mid, cfs=(), score=0, **kw):
 
 
 class FixBase(RV.Base):
+    def test_a_lookup_of_one_title_never_reads_the_whole_library(self):
+        """1.1.10: "Why no upgrade?" waited for every movie of the library to show one"""
+        pid = profile(self.model, "radarr")
+        arr = FixArr("radarr", [movie(1, "Oak Tree"), movie(2, "Elm Tree")],
+                     [mfile(11, 1, ["Not original language"], -10000), mfile(12, 2, ["Not original language"], -10000)], [pid])
+        full, _ = T.fix_lane_targets(self.model, {"radarr": (arr, "radarr", "5")}, self.model.c.get("sweep") or {}, {})
+        self.assertIn("/movie", arr.reads)
+        arr.reads.clear()
+        one, _ = T.fix_lane_targets(self.model, {"radarr": (arr, "radarr", "5")}, self.model.c.get("sweep") or {}, {},
+                                    only=("radarr", 1))
+        self.assertEqual(one, [r for r in full if r["id"] == 1])
+        self.assertTrue(one)
+        self.assertIn("/movie/1", arr.reads)
+        self.assertNotIn("/movie", arr.reads)
+
     def write_reports(self, ic=None, ha=None):
         if ic is not None:
             T.write_json_atomic(T.state_path(self.model, "import-check.json"),

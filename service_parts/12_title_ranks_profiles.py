@@ -342,6 +342,19 @@ def title_history_prev(hist, series=None):
     return out
 
 
+# how a release was found: the arr's own releaseSource, in words (1.1.10). Another value is left unsaid
+GRAB_SOURCES = {"rss": "from the RSS feed", "search": "by an automatic search", "userinvokedsearch": "by a search someone started",
+                "interactivesearch": "picked by hand", "releasepush": "pushed by another app"}
+
+
+def grab_source_words(h):
+    """"Picked by hand, Indexer A" for a grab's row in a title's history, "" when the arr didn't write it down"""
+    how = GRAB_SOURCES.get(str(h.get("source") or "").lower(), "")
+    where = str(h.get("indexer") or "")
+    said = f"{how}, {where}" if how and where else how or where
+    return said[:1].upper() + said[1:] if how else said
+
+
 def title_history_row(h, lib, prev=None):
     """one row of a title page's arr history. A rename or a delete scores nothing and has no Explain (its name is a
     file's, not a release's): the file name shows, its path on hover; the old file an upgrade replaced reads
@@ -375,6 +388,8 @@ def title_history_row(h, lib, prev=None):
                         f" title='Explain this release and the one imported before it, side by side'>"
                         "Compare with the copy before</a>")
     ep = f"<div class=mut>{_e(h['ep'])}</div>" if h.get("ep") else ""
+    came = grab_source_words(h)
+    ep += f"<div class=mut>{_e(came)}</div>" if came else ""
     dash = "<span class=mut>-</span>"          # an empty cell says so, never a blank
     return (f"<tr class='ev-{tone}'><td>{when_text(h.get('date'))}</td><td>{_e(words)}{ep}</td><td>{cell or dash}</td>"
             f"<td>{quality_pill(h.get('quality')) or dash}</td><td class=num>{score or dash}</td>"
@@ -479,6 +494,10 @@ REST_NEXT = "Pick a release yourself, or press Stop skipping."
 # waits (between runs, quiet hours, a safety check that will clear) are the search working
 SEARCH_IDLE_WORDS = {"off": "off", "stopped by you": "stopped", "held": "held", "error": "stopped on an error",
                      "paused": "paused"}
+
+
+# the two of them the owner didn't choose: a title that waits on one never says "Nothing to do." (1.1.10)
+SEARCH_STUCK_RX = re.compile(r"The upgrade search is (?:held|stopped on an error), so")
 
 
 def search_idle_words(sw):
@@ -739,7 +758,9 @@ def title_state_tail(st, lib="", queue=None):
                                             "<a href='#diag'>Diagnostics</a> below.")
     n = _int(st.get("eps_missing"))
     return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
-                                        "<a href='#seasons'>Seasons</a> below." if n else "Nothing to do.")
+                                        "<a href='#seasons'>Seasons</a> below." if n else
+                                        "See why, and what starts it again, on <a href='/search'>Upgrade search</a>."
+                                        if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else "Nothing to do.")
 
 
 def title_event_words(res):

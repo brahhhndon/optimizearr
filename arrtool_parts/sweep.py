@@ -1786,10 +1786,11 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
         ids &= {only[1]}
     if not ids and not scan_all:
         return rows, listed
-    items = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series") or []
-             if isinstance(it, dict) and _plain_int(it.get("id"))}
-    if only:
-        items = {k: v for k, v in items.items() if k == only[1]}
+    base = "/movie" if app == "radarr" else "/series"
+    # 1.1.10: "Why no upgrade?" asks for its one title, not for the whole library
+    got = [cli.get(f"{base}/{only[1]}")] if only else cli.get(base)
+    items = {it["id"]: it for it in got or [] if isinstance(it, dict) and _plain_int(it.get("id")) and
+             (not only or it["id"] == only[1])}
     plist = cli.get("/qualityprofile")
     if not isinstance(plist, list):
         raise RuntimeError("quality profiles not read")

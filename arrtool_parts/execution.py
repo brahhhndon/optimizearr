@@ -958,6 +958,9 @@ class MemArr:
                                            if k not in ("customFormats", "customFormatScore")}
                     mv["hasFile"] = mv["movieFile"] is not None
             return out
+        m = re.match(r"/(movie|series)/(\d+)$", p)
+        if m and m.group(1) == ("movie" if self.app == "radarr" else "series"):
+            return next((it for it in self.get("/" + m.group(1)) if it.get("id") == int(m.group(2))), None)
         if p == "/episode":
             return [copy.deepcopy(e) for e in getattr(self, "episodes", []) if e.get("seriesId") == int(q["seriesId"])]
         if p == "/episodefile":

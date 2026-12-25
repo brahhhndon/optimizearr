@@ -822,6 +822,12 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                 row["reason"] = str(data["reason"])[:40]
             if app == "sonarr" and _plain_int(r.get("episodeId")):
                 row["ep_id"] = r["episodeId"]
+            # 1.1.10: how a grab was found and at which indexer. These two names only: the same record holds the download
+            # address, which can carry a passkey, so nothing else of it is ever copied
+            if row["event"] == "grabbed":
+                for key, name in (("source", "releaseSource"), ("indexer", "indexer")):
+                    if isinstance(data.get(name), str) and data[name].strip() and "://" not in data[name]:
+                        row[key] = data[name].strip()[:60]
             # 1.1.3 (LIB-8): the score the arr wrote down at the time ("score" is what it gives the row now)
             if _hist_int(data.get("customFormatScore")) is not None:
                 row["then"] = _hist_int(data["customFormatScore"])
