@@ -212,7 +212,7 @@ class Demotions(RV.Base):
         self.assertEqual((e["start"], sum(e[k] for k in T.CHANGE_ROWS)), (1, 1))
         said = S.change_effect_html(pd)
         self.assertIn("data-count-start='1'", said)
-        self.assertIn("better releases can replace 1 file", said)
+        self.assertIn("Better releases can replace 1 file", said)
         self.assertIn("turns Upgrades Allowed on in “1080p”. 1 file there scores under the line", h)
         rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
         self.assertEqual(rc, 0, out)
@@ -481,6 +481,37 @@ class DemotionSpeed(unittest.TestCase):
                 if e["start"] and kw.get("up") is None:
                     self.assertGreaterEqual(got["demoted"], e["start"])       # the list is never the shorter one
                 self.assertEqual(got["demoted"] - e["again"], e["start"] if got["demoted"] else 0)
+
+    def test_the_count_reads_no_more_formats_than_it_needs(self):
+        """1.1.9: a file that can't be demoted is read only until it is sure on which side of its line it stands: the same
+        counts as with its whole score, with far fewer formats tried. A lowered line made a plan take ten times as long"""
+        old = T.Builder(self.model, "radarr").build()
+        moved = {k: v + 900 for k, v in old["scores"].items() if k.startswith("x265") and isinstance(v, int)}
+        whole = (lambda pts, ready, ctx, app, low, high: low <= sum(
+            r[0] for r in pts[0] + pts[1] if r[1] and T.cf_matches(r[1], ctx, app)) < high)
+        real, tried = T._prepared_matches, []
+        for kw in ({"until": 2000}, {"until": 3700}, {"d_scores": moved}, {"d_scores": moved, "until": 4000},
+                   {"until": 2000, "up": (True, False)}, {"until": 2000, "up": (False, False)}):
+            with self.subTest(kw if "d_scores" not in kw else "higher"):
+                with mock.patch("arrtool._demotion_between", whole):
+                    want = self.check("radarr", old, old, effect=True, **kw)
+                self.assertEqual(self.check("radarr", old, old, effect=True, **kw), want)
+        with mock.patch("arrtool._prepared_matches", side_effect=lambda *a: (tried.append(1), real(*a))[1]):
+            got = self.check("radarr", old, old, until=2000, effect=True)
+        scored = sum(1 for v in old["scores"].values() if v)
+        self.assertLess(len(tried), got["files_checked"] * scored / 2)
+
+    def test_between_two_lines_is_the_whole_score_s_answer(self):
+        """every mix of matching formats, blocks among them: the quick answer is the one the sum gives"""
+        pts = [-10000, -20000, 5200, 3700, -2000, 9500, 100, -25]
+        cfs = [{"id": i} for i in range(len(pts))]
+        ready = {id(c): i for i, c in enumerate(cfs)}
+        read = T._demotion_points(cfs, dict(enumerate(pts)))
+        with mock.patch("arrtool._prepared_matches", lambda i, ctx, app: bool(ctx >> i & 1)):
+            for mix in range(2 ** len(pts)):
+                s = sum(x for i, x in enumerate(pts) if mix >> i & 1)
+                for low, high in ((3200, 3700), (-5000, 100), (float("-inf"), 3700), (5200, 5200), (0, 9000)):
+                    self.assertEqual(T._demotion_between(read, ready, mix, "radarr", low, high), low <= s < high, (mix, low))
 
     def test_the_formats_are_prepared_once_not_per_file(self):
         old = T.Builder(self.model, "radarr").build()

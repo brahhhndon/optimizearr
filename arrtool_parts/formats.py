@@ -1706,13 +1706,25 @@ def spec_matches(s, ctx, app):
 
 
 def _spec_ok(s, v, ctx, app):
-    """spec_matches with the condition's value already read (prepare_cfs reads it once per run)"""
+    """spec_matches with the condition's value already read (prepare_cfs reads it once per run). 1.1.9: a caller that asks
+    many formats about one file puts two dicts in ctx, so a pattern many ranks share is searched once: "title_seen" for
+    this file, "group_seen" for every file of the run (a group's patterns see nothing but its name)"""
     impl = s["implementation"]
     try:
         if impl == "ReleaseTitleSpecification":
-            ok = bool(_rx(v).search(ctx["title"])) or bool(ctx.get("filename") and _rx(v).search(ctx["filename"]))
+            seen = ctx.get("title_seen")
+            ok = seen.get(v) if seen is not None else None
+            if ok is None:
+                ok = bool(_rx(v).search(ctx["title"])) or bool(ctx.get("filename") and _rx(v).search(ctx["filename"]))
+                if seen is not None:
+                    seen[v] = ok
         elif impl == "ReleaseGroupSpecification":
-            ok = bool(_rx(v).search(ctx.get("group") or ""))
+            seen, key = ctx.get("group_seen"), (v, ctx.get("group") or "")
+            ok = seen.get(key) if seen is not None else None
+            if ok is None:
+                ok = bool(_rx(v).search(key[1]))
+                if seen is not None:
+                    seen[key] = ok
         elif impl == "SourceSpecification":
             remux = app == "sonarr" and ctx.get("source") == "bluray" and ctx.get("modifier") == 5
             # Sonarr gives a remux the source BlurayRaw (7), so its Bluray (6) spec doesn't match one

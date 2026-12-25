@@ -2909,7 +2909,7 @@ def change_effect_html(pd):
         if turn:
             said.append(("of the others, " if said else "") + " and ".join(turn))
         more = e["again"]
-        w = "; ".join(said) + "." if said else "no file's score changes."
+        w = " ".join(x[0].upper() + x[1:] + "." for x in said) or "No file's score changes."
         if more > 0:
             w += (f" FILES DEMOTED also lists {plural(more, 'file')} not counted here: "
                   f"{'it' if more == 1 else 'they'} can be replaced today too, after Apply by more releases.")
