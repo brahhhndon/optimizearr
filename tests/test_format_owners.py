@@ -18,6 +18,7 @@ import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_format_choices_clear as FC  # noqa: E402
 import test_integration as I  # noqa: E402
+from test_ux_changes_settings import changes_cs  # noqa: E402
 
 NEW = {"LQ groups (block)": "LQ", "LQ titles (block)": "LQ (Release Title)", "Repack or proper": "Repack/Proper"}
 THEIRS = {"HD Bluray Tier 01": 1800, "WEB Tier 01": 1700, "LQ": -10000, "Repack/Proper": 5, "Mine": 40}
@@ -94,16 +95,24 @@ class Case(RV.Base):
                 fi["name"] = NEW.get(fi["name"], fi["name"])
         os.remove(self.path())
         for f in glob.glob(os.path.join(self.model.state_dir, "pre-*", "*")):
-            if not backups or (not journals and f.endswith("journal.jsonl")):
+            if not backups or (not journals and f.endswith("journal.jsonl")) or f.endswith(T.OWNERS_AFTER):
                 os.remove(f)
                 continue
             with open(f) as fh:
                 s = fh.read()
+            if f.endswith(self.LIB + ".json"):                     # an older version kept no record in its backups
+                s = json.dumps({k: v for k, v in json.loads(s).items() if k != "format_owners"})
             for a, b in NEW.items():
                 s = s.replace(json.dumps(a), json.dumps(b))
             with open(f, "w") as fh:
                 fh.write(s)
         self.model.__dict__.pop("_owners_history", None)
+
+    def forget(self, kept=True):
+        """the record is gone (removed by hand); kept: the copies beside the backups are still there"""
+        os.remove(self.path())
+        for f in [] if kept else glob.glob(os.path.join(self.model.state_dir, "pre-*", T.OWNERS_AFTER)):
+            os.remove(f)
 
     def leave(self, **how):
         inst = self.model.c["instances"][self.LIB]
@@ -179,7 +188,7 @@ class Record(Case):
         made = set(self.names()) - set(THEIRS)
         self.assertEqual(len(made), 13)
         self.assertEqual({k for k, v in self.record()["formats"].items() if v["origin"] == "made"}, made)
-        os.remove(self.path())                                   # and the journal alone proves the same
+        self.forget(kept=False)                                  # and the journal alone proves the same
         own = T.format_owners(self.model, self.LIB, T.Builder(self.model, self.LIB).build(),
                               T.read_live(self.radarr, "radarr"))
         self.assertEqual({r["name"] for r in own["rows"].values()}, made)
@@ -312,6 +321,117 @@ class Record(Case):
         self.assertEqual((ops.get("unproven"), ops["cf_update"], ops["cf_delete"]), (None, [], []))
 
 
+    def dirs(self):
+        return sorted(glob.glob(os.path.join(self.model.state_dir, "pre-apply-*")), key=os.path.basename)
+
+    def test_a_restore_that_fails_first_keeps_the_record(self):
+        """1.1.10 review 2: nothing was written, so what the owner's scores were is still known"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        was = self.record()
+        with mock.patch.object(T, "restore_instance", side_effect=RuntimeError("HTTP 503")):
+            rc, _out = self.run_cmd(T.cmd_restore, dir=self.dirs()[-1], apply=True, understood=True)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.record(), was)
+        self.leave(mode="addon")
+        self.settle()
+        self.assertEqual({n: self.scores()[n] for n in THEIRS}, THEIRS)
+
+    def test_a_damaged_record_does_not_stop_a_restore(self):
+        """1.1.10 review 4: Restore is the way out"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        was = self.record()
+        self.model.c["instances"][self.LIB]["zero_formats"] = ["Mine"]
+        self.settle()                                            # the last backup is of the library settled
+        with open(self.path(), "w") as fh:
+            fh.write("{")
+        rc, out = self.run_cmd(T.cmd_restore, dir=self.dirs()[-1], apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("the record of whose formats these are can't be used", out)
+        self.assertEqual(len(glob.glob(self.path() + ".bad-*")), 1)
+        self.assertEqual({n: b["scores"] for n, b in self.record()["beside"].items()},
+                         {n: b["scores"] for n, b in was["beside"].items()})
+
+    def test_a_removed_record_comes_back_from_the_backups(self):
+        """1.1.10 review 5: our own words say to remove a damaged one"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        was = self.record()
+        self.forget()
+        own = T.format_owners(self.model, self.LIB, T.Builder(self.model, self.LIB).build(), T.read_live(self.radarr, "radarr"))
+        self.assertEqual(own["block"], was)
+        self.leave(mode="addon")
+        self.settle()
+        self.assertEqual({n: self.scores()[n] for n in THEIRS}, THEIRS)
+        self.assertIn("An old score of yours that no backup holds stays at 0",
+                      T.unproven_words("radarr", {"unproven": {"names": [], "broken": "x"}}))
+
+    def test_a_backup_with_the_record_alone_is_enough(self):
+        self.arr(dict(THEIRS))
+        self.settle()
+        self.model.c["instances"][self.LIB]["zero_formats"] = ["Mine"]
+        self.settle()                                            # its backup holds the record of the Apply before
+        self.forget(kept=False)
+        self.model.c["instances"][self.LIB].pop("zero_formats")
+        self.leave(mode="addon")
+        self.settle()
+        self.assertEqual({n: self.scores()[n] for n in THEIRS if n != "Mine"}, {n: s for n, s in THEIRS.items() if n != "Mine"})
+
+
+class Ask(Case):
+    """1.1.10 review 3: LQ, LQ (Release Title), Repack/Proper with nothing that proves them: the plan asks"""
+    def old(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.older(backups=False)
+
+    def test_asked_while_ours_is_not_there_and_a_claim_renames(self):
+        self.old()
+        ops = self.ops()
+        self.assertEqual(ops["whose"]["ask"], sorted(NEW.values()))
+        self.assertIn("press These are Optimizearr's on Changes before you apply: then they are renamed", T.describe(ops))
+        self.model.c["instances"][self.LIB]["claim_formats"] = sorted(NEW.values())
+        ops = self.ops()
+        self.assertEqual((ops["whose"]["ask"], len(ops["cf_update"]), ops["cf_create"]), ([], 3, []))
+
+    def test_not_asked_once_ours_stands_beside_and_a_late_claim_says_so(self):
+        self.old()
+        self.settle()
+        self.assertEqual(self.ops()["whose"]["ask"], [])
+        self.model.c["instances"][self.LIB]["claim_formats"] = ["LQ"]
+        ops = self.ops()
+        self.assertEqual(ops["cf_update"], [])
+        self.assertTrue([n for n in ops["notes"] if n.startswith("'LQ' was said to be Optimizearr's, but 'LQ groups (block)'")])
+
+    def test_not_asked_in_a_library_no_apply_finished(self):
+        self.arr(dict(THEIRS))
+        self.assertEqual(self.ops()["whose"]["ask"], [])
+
+    def test_a_kept_score_comes_back(self):
+        """1.1.10 review 10: Keep it scored as it is, after an Apply put it to 0; once, then it is the owner's to set"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        self.model.c["instances"][self.LIB]["keep_formats"] = ["WEB Tier 01"]
+        text = self.settle()
+        self.assertIn("YOUR SCORES BACK", text)
+        self.assertNotIn("SWITCHED OFF", text)
+        self.assertEqual((self.scores()["WEB Tier 01"], self.scores()["LQ"]), (1700, 0))
+        next(fi for fi in self.radarr.profiles[0]["formatItems"] if fi["name"] == "WEB Tier 01")["score"] = 0
+        self.assertIn("nothing to apply", self.plan()[2])
+
+    def test_the_audit_says_a_library_waits(self):
+        """1.1.10 review 13"""
+        self.arr({"x265 Prof": 3000})
+        _rc, _out = self.run_cmd(T.cmd_audit)
+        texts = []
+        for f in glob.glob(os.path.join(self.model.state_dir, "**", "*.md"), recursive=True):
+            with open(f) as fh:
+                texts.append(fh.read())
+        self.assertIn("- drift: not known: radarr: nothing planned", "".join(texts) + _out)
+        self.assertNotIn("- drift: 0", "".join(texts) + _out)
+
+
 class Beside(Case):
     def test_theirs_stay_as_they_are_and_score_0(self):
         self.arr(dict(THEIRS), uhd={"WEB Tier 01": 1700, "LQ": -10000})
@@ -384,6 +504,71 @@ class Leave(Case):
         # done once: a score the owner sets on one of ours later is theirs to set
         next(fi for fi in prof["formatItems"] if fi["name"] == "x265 Prof")["score"] = 100
         self.assertIn("nothing to apply", self.plan()[2])
+
+    def ours_left(self):
+        guards = set(T.Builder(self.model, self.LIB).build()["cfs"])
+        return {n for n, s in self.scores().items() if s and n not in guards and n != "Mine"}
+
+    def test_right_after_the_update_with_no_record(self):
+        """1.1.10 review 1: an older version's library that leaves Managed before any 1.1.10 Apply"""
+        for kw in ({}, {"journals": False}, {"backups": False}):
+            with self.subTest(**kw):
+                self.tearDown()
+                self.setUp()
+                self.arr({"Mine": 40})
+                self.settle()
+                self.older(**kw)
+                self.leave(mode="addon")
+                self.assertIn("LEAVING MANAGED", self.settle())
+                self.assertEqual((self.ours_left(), self.scores()["Mine"]), (set(), 40))
+
+    def test_no_record_and_a_list_that_changed_since(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.older(backups=False)
+        lq = next(c for c in self.radarr.cfs if c["name"] == "LQ")
+        lq["specifications"] = cf("LQ")["specifications"]
+        self.leave(mode="addon")
+        ops = self.ops()
+        self.assertEqual(ops["whose"]["ask"], ["LQ"])
+        self.assertIn("then it goes to 0", T.describe(ops))
+        self.assertNotIn("LQ", [n for _p, v in ops["whose"]["own"] for n in v])
+        self.model.c["instances"][self.LIB]["claim_formats"] = ["LQ"]
+        self.settle()
+        self.assertEqual(self.ours_left(), set())
+
+    def test_no_record_and_nothing_like_ours_waits_for_an_answer(self):
+        self.arr({"x265 Prof": 3000, "Mine": 40})
+        self.leave(mode="addon")
+        self.assertNotIn("unproven", self.ops())                 # no Apply on record: it never was ours to ask about
+        T.setup_done_mark(self.model, [self.LIB])
+        self.assertEqual(self.ops()["unproven"]["names"], ["x265 Prof"])
+        self.model.c["instances"][self.LIB]["claim_formats"] = ["x265 Prof"]
+        self.settle()
+        self.assertEqual((self.scores()["x265 Prof"], self.scores()["Mine"]), (0, 40))
+
+    def test_no_record_never_touches_a_4k_profile_nobody_picked(self):
+        self.arr({"Mine": 40}, uhd={"Mine": 40})
+        self.model.c["instances"][self.LIB]["score_profiles"] = ["1080p"]
+        self.settle()
+        next(fi for fi in self.radarr.profiles[1]["formatItems"] if fi["name"] == "x265 Prof")["score"] = 3000
+        self.older(backups=False)
+        self.leave(mode="addon")
+        self.settle()
+        self.assertEqual((self.ours_left(), self.scores(4)["x265 Prof"]), (set(), 3000))
+
+    def test_a_pack_switched_off_gives_a_score_back(self):
+        """1.1.10 review 8"""
+        name = next(f["name"] for f in self.model.d["packs"]["anime"]["formats"] if f["name"].startswith("Anime BD Tier 01"))
+        self.arr({name: 77, "Mine": 40})
+        self.leave(mode="addon", pack="anime", score_profiles=["1080p"])
+        self.settle()
+        self.assertNotEqual(self.scores()[name], 77)
+        self.leave(mode="addon", score_profiles=["1080p"])
+        text = self.settle()
+        self.assertEqual((self.scores()[name], self.scores()["Mine"]), (77, 40))
+        self.assertIn("THE PACK IS OFF", text)
+        self.assertNotIn("LEAVING MANAGED", text)
 
     def test_a_feature_switched_off_stops_scoring(self):
         self.arr({"Mine": 40})
@@ -466,6 +651,17 @@ class DriftGuard(Case):
         self.assertFalse(self.held(was, 0, ["x265 Prof"]))
         self.assertTrue(self.held(was, 0, []))
 
+    def test_a_profile_renamed_since(self):
+        """1.1.10 review 12: matched by its number"""
+        self.arr(dict(THEIRS))
+        self.settle()
+        f = {"id": 5, "dateAdded": self.GRAB, "customFormatScore": 2000, "customFormats": [{"name": "WEB Tier 01"}]}
+        p = [T._iso_ts(self.GRAB), 3700, "rss", None, None, None]
+        for profs, name, kw in (([{"id": 1, "name": "HD"}], "HD", {}), ((), "HD", {"pid": 1})):
+            points = T.rescored_reader(self.model, self.LIB, profs)
+            self.assertEqual(points(f, p, name, **kw), 1700)
+        self.assertEqual(T.rescored_reader(self.model, self.LIB, [{"id": 2, "name": "HD"}])(f, p, "HD"), 0)
+
     def test_a_damaged_record_leaves_the_guard_as_it_was(self):
         self.arr(dict(THEIRS))
         self.settle()
@@ -529,6 +725,33 @@ class Page(Case):
         self.assertIn("can&#x27;t be used" if "can&#x27;t be used" in h else "can't be used", h)
         self.assertNotIn("These are Optimizearr", h)
 
+    def test_the_shared_names_have_their_button(self):
+        """1.1.10 review 3"""
+        self.arr({"Mine": 40})
+        self.settle()
+        self.older(backups=False)
+        pd = self.pd()
+        h = self.page(pd)
+        self.assertIn("LQ, LQ (Release Title), Repack/Proper", h)
+        self.assertEqual(h.count(S._e("These are Optimizearr's") + "</button>"), 1)
+        said = [{"kind": "fmtkeep", "instance": self.LIB, "key": n, "choice": "claim"} for n in NEW.values()]
+        h = self.page(pd, said)
+        self.assertNotIn(S._e("These are Optimizearr's") + "</button>", h)
+        self.assertIn(S._e("Staged: it is Optimizearr's. Run plan again to go on."), h)
+
+    def test_still_waiting_after_the_others_were_applied(self):
+        """1.1.10 review 6"""
+        self.arr({"x265 Prof": 3000})
+        pd, at = self.pd(), "2026-12-10T10:00:00"
+        ap = {"at": "2026-12-10T10:05:00", "rc": 0, "verify_rc": 0, "plan": at, "summary": "apply: OK"}
+        h = FC.page([], pd=pd, apply=ap)
+        self.assertEqual(S.plan_freshness(changes_cs(plan={"at": at, "rc": 0, "edits": []}, apply=ap),
+                                          {"at": at, "rc": 0, "edits": []})[0], "applied")
+        self.assertIn("radarr is waiting for your answer", h)
+        self.assertEqual(h.count(S._e("These are Optimizearr's") + "</button>"), 1)
+        self.assertIn(S._e("radarr wasn't applied: it waits for your answer."), h)
+        self.assertIn("a library waits for your answer", h)
+
     def test_the_map_has_a_word_for_it(self):
         w, t = S.wiz_map_fate({"fate": "beside", "to": "x264 Tier 1"})
         self.assertEqual(w, "Set to 0")
@@ -571,6 +794,18 @@ class Claim(FC.PR.Base):
         self.assertEqual(self.edits(), [])
         self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "keep"})
         self.assertEqual([(e["key"], e["choice"]) for e in self.edits()], [("LQ", "keep")])
+
+    def test_a_shared_name_the_plan_asks_about(self):
+        """1.1.10 review 3: all of them with one press, or keep one; the page writes nothing but the staged change"""
+        self.pd["libraries"][0].update(unproven={}, whose={"ask": ["LQ", "Repack/Proper"], "zero": [
+            {"name": n, "ours": "x", "scores": [["HD", -10000]]} for n in ("LQ", "Repack/Proper", "WEB Tier 01")]})
+        self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "zero"})
+        self.assertEqual(self.edits(), [])
+        self.assertEqual(self.post(S.FMTKEEP_POST, {"all": "claim", "instance": self.inst})[0], 303)
+        self.assertEqual([(e["key"], e["choice"]) for e in self.edits()], [("LQ", "claim"), ("Repack/Proper", "claim")])
+        self.assertNotIn("claim_formats", json.dumps(self.file()))
+        self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "keep"})
+        self.assertEqual({e["key"]: e["choice"] for e in self.edits()}, {"LQ": "keep", "Repack/Proper": "claim"})
 
 
 if __name__ == "__main__":

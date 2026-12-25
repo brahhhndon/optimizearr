@@ -889,6 +889,19 @@ class ProwlarrAppReject(ActFixBase):
             self.refused(words)
             self.refused(words, preview=True)
 
+    def test_another_librarys_app_on_the_same_port_is_never_changed(self):
+        """1.1.10 review 7: the Apps check takes the only app on a port; a write needs the same address"""
+        self.prowlarr.records = {k: v for k, v in self.prowlarr.records.items() if not k.startswith("/applications")}
+        self.prowlarr.records["/applications/2"] = parr_app(2, "Other", "http://other:80")
+        self.rad.base = "http://app:80"
+        self.assertEqual(T._prowlarr_app_for("radarr", self.rad.base, T.prowlarr_app_rows(
+            [self.prowlarr.records["/applications/2"]], {}))["id"], 2)
+        self.refused("is at other:80, another address than rad has here", target="2")
+        self.refused("another address than rad has here", target="2", preview=True)
+
+    def test_the_confirm_names_the_apps_address(self):
+        self.assertIn("The app is the one at app", str(self.press(preview=True)["preview"]))
+
     def test_waits_for_a_sync_that_runs(self):
         for st in ("queued", "started"):
             self.prowlarr.commands = [{"name": "ApplicationIndexerSync", "status": st}]

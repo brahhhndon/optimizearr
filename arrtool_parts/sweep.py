@@ -625,7 +625,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
            "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n)}
+           "rescored": rescored_reader(model, n, plist)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -1569,7 +1569,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
     ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n), "orig": movies}
+           "rescored": rescored_reader(model, n, plist), "orig": movies}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1610,7 +1610,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
     index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
     R = Builder(model, n).build()
     ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)},
-           "rescored": rescored_reader(model, n)}
+           "rescored": rescored_reader(model, n, list(profs.values()))}
     cost = label_cost_reader(model, n, app, R)
     meta = read_json_quiet(state_path(model, "sweep-meta.json"))
     series = {}

@@ -1671,6 +1671,19 @@ def _prowlarr_app_for(app, base, app_rows):
     return None
 
 
+def prowlarr_app_is(app_row, base):
+    """is this Prowlarr app, by its own address, the arr at base: the same host, port and path? What a write needs;
+    _prowlarr_app_for also takes the only app on the same port, which can be another machine's"""
+    return isinstance(app_row, dict) and bool(_host_of(base)) and app_row.get("host") == _host_of(base) and \
+        app_row.get("port") == _port_of(base)
+
+
+def prowlarr_app_at(app_row):
+    """where Prowlarr says that app is: host, port and path, as words"""
+    port, path = app_row.get("port") or (None, "")
+    return (app_row.get("host") or "no address") + (f":{port}" if port else "") + (f"/{path}" if path else "")
+
+
 def prowlarr_app_rows(apps, tags):
     """Prowlarr's apps as this tool may keep them: never an application's other fields (they carry the arr's API key).
     reject: its own Sync Reject Blocklisted Torrent Hashes, None on a Prowlarr without it"""
@@ -1801,7 +1814,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         row = {"arr": n, "app": app, "prowlarr_app": None, "state": "ok", "missing": [], "extra": [], "local": [],
                "priority": []}
         sync.append(row)
-        if isinstance(a, dict) and a["reject"] is not None and _plain_int(a["id"]) and a["syncLevel"] == "fullSync" and \
+        if prowlarr_app_is(a, base) and a["reject"] is not None and _plain_int(a["id"]) and a["syncLevel"] == "fullSync" and \
                 a["impl"] in ("Radarr", "Sonarr"):
             row["reject"] = {"id": a["id"], "on": a["reject"]}
         try:

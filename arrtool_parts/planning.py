@@ -194,11 +194,13 @@ def owned_scores(R, cfg, own, cfs, profiles, scored_profiles, renames, deleting,
         names = sorted(n for n in gone if now.get(n))
         if names:
             out["own"][pid] = names
-        if R["mode"] == "addon":
-            back = {n: r["scores"][pid] for n, r in (block.get("beside") or {}).items() if pid in r["scores"]
-                    and ids.get(n) == r.get("id") and now.get(n) == (r.get("ours") or {}).get(pid, 0) != r["scores"][pid] and n not in R["scores"] and n not in zero}
-            if back:
-                out["give"][pid] = back
+        # theirs back: when the library left Managed or its pack is off, and one the owner keeps scored after all
+        back = {n: r["scores"][pid] for n, r in (block.get("beside") or {}).items() if pid in r["scores"]
+                and (R["mode"] == "addon" or n in keep) and ids.get(n) == r.get("id")
+                and now.get(n) == (r.get("ours") or {}).get(pid, 0) != r["scores"][pid]
+                and n not in R["scores"] and n not in zero}
+        if back:
+            out["give"][pid] = back
     return out
 
 
@@ -2078,6 +2080,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
                                          "diff": cf_change_lines(existing, nb, b.d.get("group_aliases"))})
             if existing["name"] != target:
                 renames[existing["name"]] = target
+    for n in sorted(own["claimed"] & set(beside)):
+        if beside[n] in by_name:
+            ops["notes"].append(f"'{n}' was said to be Optimizearr's, but '{beside[n]}' is there already, so nothing is "
+                                f"renamed: '{n}' stays as it is, at 0. Delete it in {APP_LABEL.get(app, app)} if you like")
     managed |= R["managed_extra"]
     scored = {fi["name"] for p in profiles for fi in p["formatItems"] if fi["score"] != 0}
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
@@ -2220,7 +2226,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     scored_ids = {p["id"] for p in scored_profiles}
     ops["owned"] = R["owned"] = owned_scores(R, b.cfg, own, cfs, profiles, scored_profiles, renames,
                                              {c["name"] for c in ops["cf_delete"]}, beside, keep)
-    ops["whose"] = whose_formats(own, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R)
+    ops["whose"] = whose_formats(model, own, held_4k, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R)
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:

@@ -822,7 +822,7 @@ def demotion_drift(model):
         return lambda *_: False
     kept, libs = {}, {}
 
-    def held(n, app, R, f, score, pname, names=(), zeroing=None):
+    def held(n, app, R, f, score, pname, names=(), zeroing=None, pid=None):
         if not f.get("added"):
             return False
         if not kept:
@@ -843,7 +843,7 @@ def demotion_drift(model):
                                "sceneName": name if f.get("scene") else "", "size": f.get("size"),
                                "quality": {"quality": {"resolution": f.get("res")}}, "customFormatScore": score,
                                "customFormats": [{"name": x} for x in names]},
-                           cost, pname, lambda g, q, prof: rescored(g, q, prof, zeroing)) is not None
+                           cost, pname, lambda g, q, prof: rescored(g, q, prof, zeroing, pid)) is not None
     return held
 
 
@@ -1053,7 +1053,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
         held = demotion_hold(holds, n, f)
         if not held and drift and drift(n, app, R, f, s1 + sum(max(0, sc1.get(i, 0)) for i in unjudged - m1),
                                         str(p1.get("name") or ""), {names1.get(i) for i in m1},
-                                        {names1.get(i): sc0[i] for i in m1 & m0 if sc0.get(i) and not sc1.get(i)}):
+                                        {names1.get(i): sc0[i] for i in m1 & m0 if sc0.get(i) and not sc1.get(i)}, p1.get("id")):
             held = "moved"
         if held:
             by = out.setdefault("held", {})

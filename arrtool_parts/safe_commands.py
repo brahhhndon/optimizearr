@@ -1328,9 +1328,13 @@ def act_prowlarr_app(model, args, jpath, out):
                 "journal (an Undo puts back only what the latest change from the page replaced)")
     else:
         arr = connect(model, only=[n])[n][0]
-        mine = _prowlarr_app_for(cfg["app"], getattr(arr, "base", ""), prowlarr_app_rows(cli.get("/applications") or [], {}))
+        base = getattr(arr, "base", "")
+        mine = _prowlarr_app_for(cfg["app"], base, prowlarr_app_rows(cli.get("/applications") or [], {}))
         if not isinstance(mine, dict) or mine["id"] != target:
             die(f"Prowlarr's app {_fix_name(rec, target)} isn't the one that points at {n} now: let the Apps check run again")
+        if not prowlarr_app_is(mine, base):
+            die(f"Prowlarr's app {_fix_name(rec, target)} is at {prowlarr_app_at(mine)}, another address than {n} has here, so "
+                "it may be another library's. Turn it on in Prowlarr: Settings → Apps → the app (Show Advanced). Nothing was sent")
     fix_secrets(rec)
     why = prowlarr_app_refusal(rec)
     if why:
@@ -1342,7 +1346,8 @@ def act_prowlarr_app(model, args, jpath, out):
     if preview:
         return out(ok=True, preview={"title": f"Change {words} in Prowlarr?", "field": field, "rows": [
             {"id": target, "name": name, "setting": words, "before": before, "after": value}],
-            "note": "Only this setting of the app changes; its address, key, categories, tags and sync level stay."})
+            "note": f"The app is the one at {prowlarr_app_at(prowlarr_app_rows([rec], {})[0])}. "
+                    "Only this setting of the app changes; its address, key, categories, tags and sync level stay."})
     if before is value:
         die(f"{words} is already {_fix_value_words(value)}: nothing to change")
     cli.fix_writes = [{"kind": "appfield", "method": "PUT", "path": path, "value": value}]

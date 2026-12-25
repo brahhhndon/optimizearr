@@ -4,6 +4,7 @@ of the owner's it set to 0. A plan renames, rewrites and deletes only what that 
 Names, ids, hashes and scores only: never a key, never a title. The page never writes it."""
 
 OWNERS_FILE = "format-owners.json"
+OWNERS_AFTER = "format-owners.after"        # beside each Apply's and Restore's backup: the record as that run left it
 OWNER_ROWS_MAX = 600             # "rescored" rows kept per library: one a format and profile, the newest
 _PRE_DIR_RX = re.compile(r"pre-(apply|restore)-(\d{8}-\d{6})\Z")
 APP_LABEL = {"radarr": "Radarr", "sonarr": "Sonarr"}
@@ -86,6 +87,25 @@ def owners_write(model, name, block):
     write_json_atomic(state_path(model, OWNERS_FILE), d, indent=1)
 
 
+def owners_keep(bdir, name, block):
+    """the library's block as this run leaves it, beside the run's own backup, so a lost or damaged record can be worked
+    out again with the owner's scores in it. None: a Restore to before the record"""
+    path = os.path.join(bdir, OWNERS_AFTER)
+    d = read_json_quiet(path)
+    write_json_atomic(path, dict(d if isinstance(d, dict) else {}, **{name: block}), indent=1)
+
+
+def owners_set_aside(model):
+    """a record that can't be used, renamed and kept, so a Restore (the way out) can write a new one -> what to say"""
+    d, why = owners_read(model)
+    if d is not None:
+        return ""
+    new = f"{OWNERS_FILE}.bad-{now():%Y%m%d-%H%M%S}"
+    os.replace(state_path(model, OWNERS_FILE), state_path(model, new))
+    return (f"  the record of whose formats these are can't be used ({why}): kept as {new} in the state folder; the next "
+            "one comes from the backups")
+
+
 def shared_names(model):
     """{our name: the name we used before 1.1.10, which TRaSH's guide uses too}"""
     return model.d.get("shared_names") or {}
@@ -120,11 +140,25 @@ def tool_names(model, app):
     return memo[app]
 
 
+def managed_builds(model, app):
+    """{format name: [its conditions as norm gives them]} for what a Managed library of this app gets, by any ladder of
+    the config: what a library that left Managed is compared with, since its own build has only the language guards"""
+    memo = model.__dict__.setdefault("_managed_builds", {})
+    if app not in memo:
+        out = memo[app] = {}
+        for lad in real_ladders(model.c):
+            for n, c in Builder(model, f"_{app}", cfg={"app": app, "mode": "tiered", "ladder": lad, "features": {
+                    k: True for k in KNOWN_FEATURES if k != "variants"}}).build()["cfs"].items():
+                out.setdefault(n, []).append(norm(dict(c, name=n)))
+    return memo[app]
+
+
 def owners_history(model, name):
     """what the backups an Apply and a Restore took, and the journals beside them, prove about one library:
     {"rows": {format name: {"origin": "made" | "taken" | "unknown", "id", "was", "at", "proof", "n": how many
     conditions we last wrote}}, "first": the formats in the oldest backup taken before an Apply (None: no backup),
-    "profiles": the ids of the profiles an Apply wrote}.
+    "profiles": the ids of the profiles an Apply wrote, "block": the newest copy of the record they hold (None: none,
+    or a Restore went back to before it)}.
     What a Restore wrote proves nothing: it put back what was there"""
     dirs = []
     for d in glob.glob(os.path.join(model.state_dir, "pre-*")):
@@ -134,7 +168,7 @@ def owners_history(model, name):
     dirs.sort()
     sig = []
     for _at, d, _k in dirs:
-        for f in (name + ".json", "journal.jsonl"):
+        for f in (name + ".json", "journal.jsonl", OWNERS_AFTER):
             try:
                 st = os.stat(os.path.join(d, f))
                 sig.append((d, f, st.st_size, st.st_mtime_ns))
@@ -143,10 +177,14 @@ def owners_history(model, name):
     memo = model.__dict__.setdefault("_owners_history", {})
     if name in memo and memo[name][0] == sig:
         return copy.deepcopy(memo[name][1])
-    out = {"rows": {}, "first": None, "profiles": set()}
+    out = {"rows": {}, "first": None, "profiles": set(), "block": None}
     rows = out["rows"]
     for at, d, kind in dirs:
-        snap = read_json_quiet(os.path.join(d, name + ".json"))
+        snap, after = read_json_quiet(os.path.join(d, name + ".json")), read_json_quiet(os.path.join(d, OWNERS_AFTER))
+        for b in ([snap["format_owners"]] if isinstance(snap, dict) and "format_owners" in snap else []) + (
+                [after[name]] if isinstance(after, dict) and name in after else []):
+            if b is None or _owner_block_ok(b):
+                out["block"] = b
         if not isinstance(snap, dict):
             continue
         ids = {c.get("id"): c.get("name") for c in snap.get("customformat") or [] if isinstance(c, dict)}
@@ -210,11 +248,13 @@ def _owners_journal(path, name, restore, ids, out, proof):
 def format_owners(model, name, R, live):
     """whose each live format is -> {"rows": {id: row} (ours; row["name"] its live name), "unproven": names of ours that
     nothing proves (the plan stops), "block": the library's record or None, "history": owners_history's profiles,
-    "broken": why the record can't be used, "claimed": names the owner says are Optimizearr's}.
-    The rules, in order (docs/write-gates.md): the record; the journals; the oldest backup; the same conditions as
-    this version builds; a full Apply on record; else the name is unproven"""
+    "broken": why the record can't be used, "claimed": names the owner says are Optimizearr's, "ask": shared
+    names a library that left Managed still scores}.
+    The rules, in order (docs/write-gates.md): the record, or its newest copy beside a backup; the journals; the oldest
+    backup; the same conditions as this version builds; a full Apply on record; else the name is unproven. A library that
+    left Managed before its first record is asked the same way, against what Managed builds"""
     app = R.get("app") or (model.inst(name) or {}).get("app")
-    out = {"rows": {}, "unproven": [], "block": None, "profiles": {}, "broken": "", "claimed": set()}
+    out = {"rows": {}, "unproven": [], "block": None, "profiles": {}, "broken": "", "claimed": set(), "ask": []}
     d, out["broken"] = owners_read(model)
     if d is None:
         return out
@@ -224,12 +264,18 @@ def format_owners(model, name, R, live):
     guide, old = guide_names(model, app), {v: k for k, v in shared_names(model).items()}
     declared = set(R.get("user_cfs") or ()) | set(R.get("custom_cf") or ())
     by = {c["name"]: c for c in live["cfs"]}
-    block = out["block"] = d["libraries"].get(name)
-    rows = {}
+    block, h = d["libraries"].get(name), None
+    if block is None:
+        h = owners_history(model, name)
+        block = h["block"]
+    out["block"] = block
+    rows, managed = {}, {}
 
     def same_as_built(n):
         want = R["cfs"].get(n) or R["cfs"].get(old.get(n))
-        return bool(want) and norm(dict(by[n], specifications=want["specifications"])) == norm(by[n])
+        if want:
+            return norm(dict(by[n], specifications=want["specifications"])) == norm(by[n])
+        return norm(dict(by[n], name=old.get(n, n))) in managed.get(old.get(n, n), ())
     if block is not None:
         out["profiles"] = dict(block.get("profiles") or {})
         for n, r in (block.get("formats") or {}).items():
@@ -238,7 +284,6 @@ def format_owners(model, name, R, live):
                 rows[n] = dict(r)
         done = False
     else:
-        h = owners_history(model, name)
         # an unpicked 4K profile an older version scored: left alone, whatever the journals say
         out["profiles"] = {str(p["id"]): p["name"] for p in live["profiles"] if p["id"] in h["profiles"] and (
             not is_4k_profile(p) or scored_by_name(p["name"], cfg.get("score_profiles")))}
@@ -263,9 +308,19 @@ def format_owners(model, name, R, live):
                 if n not in rows and n not in first and (n in R["cfs"] or n in old) and (n not in guide or same_as_built(n)):
                     rows[n] = {"origin": "made", "was": None, "at": None, "proof": "oldest backup"}
     tool = tool_names(model, app)
-    known = set(R["cfs"]) | {a for v in R["adopt"].values() for a in v}
+    known, left = set(R["cfs"]) | {a for v in R["adopt"].values() for a in v}, set()
     if done and R.get("mode") != "addon":
         known |= tool                              # a feature switched off long ago still has its formats there
+    elif block is None and R.get("mode") == "addon":
+        # it left Managed before its first record: ours are still scored, and only here can that be seen. A rank with
+        # exactly our conditions, or a proof above, shows it was Managed; then a name only we use is ours. With neither,
+        # one that scores waits for an answer (a library with a full Apply on record; else nothing says we were here)
+        managed = managed_builds(model, app)
+        left = {n for n in (tool | set(old)) & set(by) if n not in R["cfs"]}
+        was = any(n in rows or same_as_built(n) for n in left)
+        scored = {fi["name"] for p in live["profiles"] for fi in p["formatItems"] if fi["score"]}
+        known |= left if was else left & scored - guide if done else set()
+        done = done or was
     for n in sorted(known):
         c = by.get(n)
         if not c or n in rows:
@@ -274,15 +329,26 @@ def format_owners(model, name, R, live):
         if n in claim and (n in R["cfs"] or not any(n in v and t in by for t, v in R["adopt"].items())):
             rows[n] = {"origin": "unknown", "was": None, "at": None, "proof": "claimed"}
         elif n in guide:
-            pass
-        elif n in R["cfs"] and same_as_built(n):
+            # LQ and its two like: ours by the conditions, else the owner is asked (left Managed, and it still scores)
+            if n in left and n in old and was:
+                if same_as_built(n):
+                    rows[n] = {"origin": "unknown", "was": None, "at": None, "proof": "same conditions"}
+                elif n in scored:
+                    out["ask"].append(n)
+        elif (n in R["cfs"] or n in left) and same_as_built(n):
             rows[n] = {"origin": "unknown", "was": None, "at": None, "proof": "same conditions"}
         elif n in declared:
             rows[n] = {"origin": "unknown", "was": None, "at": None, "proof": "your config"}
-        elif done and n in tool:
+        elif done and n in tool and (n not in left or was):
             rows[n] = {"origin": "unknown", "was": None, "at": None, "proof": "our name"}
-        elif n in R["cfs"]:
+        elif n in R["cfs"] or n in left:
             out["unproven"].append(n)
+    if left:
+        # the journals that named its profiles may be gone: the ones our formats still score, never a 4K one nobody picked
+        mine = {n for n in rows if n not in R["cfs"]}
+        out["profiles"].update({str(p["id"]): p["name"] for p in live["profiles"] if any(
+            fi["score"] and fi["name"] in mine for fi in p["formatItems"]) and (
+                not is_4k_profile(p) or scored_by_name(p["name"], cfg.get("score_profiles")))})
     out["rows"] = {by[n]["id"]: dict({k: v for k, v in r.items() if k != "n"}, name=n, id=by[n]["id"]) for n, r in rows.items()}
     out["unproven"].sort()
     return out
@@ -295,6 +361,7 @@ class OwnerBook:
 
     def __init__(self, model, name, R, live, ops, bdir):
         self.model, self.name, self.ops, self.R, self.proof = model, name, ops, R, os.path.basename(bdir)
+        self.bdir = bdir
         own = format_owners(model, name, R, live)
         was = own["block"] or {}
         by = {c["id"]: c for c in live["cfs"]}
@@ -320,6 +387,7 @@ class OwnerBook:
 
     def save(self):
         owners_write(self.model, self.name, self.b)
+        owners_keep(self.bdir, self.name, self.b)
 
     def format(self, cf, was=None):
         """a format written and read back: cf as the arr has it now; was: its name before (None: it is new)"""
@@ -361,39 +429,49 @@ class OwnerBook:
         if not (self.ops.get("rollout") or {}).get("held"):
             left = {n for v in (self.ops.get("owned") or {}).get("own", {}).values() for n in v}
             self.b["left"] = sorted((set(self.b["left"]) | left) - set(self.R["cfs"]))
-            if self.R.get("mode") == "addon":
-                self.b["beside"] = {}
+            # a score given back is the owner's to change again. After leaving Managed only a pack's own are kept
+            for pid, v in (self.ops.get("owned") or {}).get("give", {}).items():
+                for r in (self.b["beside"].get(n) for n in v):
+                    for k in ("scores", "ours") if r else ():
+                        r.get(k, {}).pop(pid, None)
+            on = set(self.R["cfs"]) | set(self.R["scores"]) | set(self.R["managed_extra"])
+            self.b["beside"] = {n: r for n, r in self.b["beside"].items() if r["scores"] and (
+                self.R.get("mode") != "addon" or n in on)}
         self.save()
 
 
-def rescored_reader(model, n):
+def rescored_reader(model, n, profs=()):
     """1.1.10: what the score-drift guard leaves out besides the replace label: a function (file, its import row, its
-    profile's name, zeroing) -> the points its grab score had from formats an Apply set to 0 since, by the record.
+    profile's name, zeroing, pid) -> the points its grab score had from formats an Apply set to 0 since, by the record.
+    profs: the library's profiles as they are now, so one renamed since is still the same one (or pid, its number);
+    without either, the name it had at the Apply.
     Only formats that still match the file count, so a file that lost its group is held as before. zeroing: {format:
     points} the plan that is asked about sets to 0 itself"""
-    kept = {}
+    kept, live = {}, {str(p["id"]): p.get("name") for p in profs if isinstance(p, dict) and "id" in p}
 
-    def points(f, p, pname, zeroing=None):
+    def points(f, p, pname, zeroing=None, pid=None):
         if "rows" not in kept:
             d, _why = owners_read(model)
             b = (d or {"libraries": {}})["libraries"].get(n) or {}
-            names = {i: x for i, x in (b.get("profiles") or {}).items()}
-            kept["rows"] = [(names.get(r.get("profile")), r["name"], r["from"], _iso_ts(r.get("at"))) for r in
+            names = live or dict(b.get("profiles") or {})
+            kept["rows"] = [(r.get("profile"), names.get(r.get("profile")), r["name"], r["from"], _iso_ts(r.get("at"))) for r in
                             b.get("rescored") or [] if isinstance(r, dict) and isinstance(r.get("name"), str)
                             and _cf_int(r.get("from"))]
         on = {c.get("name") for c in f.get("customFormats") or [] if isinstance(c, dict)}
-        got = {name: s for prof, name, s, at in kept["rows"] if prof == pname and name in on and at and at > (p[0] or 0)}
+        got = {name: s for i, prof, name, s, at in kept["rows"] if (i == str(pid) if pid is not None else prof == pname)
+               and name in on and at and at > (p[0] or 0)}
         return max(0, sum(dict(got, **(zeroing or {})).values()))
     return points
 
 
-def owners_restored(model, name, snap, live):
+def owners_restored(model, name, snap, live, bdir):
     """after a Restore wrote every format and profile of a backup back: the record as that backup had it, by name onto
     the numbers the arr gave now. A backup from before the record: none, so the next plan works it out again from the
     backups, where what a Restore wrote proves nothing"""
     b = snap.get("format_owners")
     if not isinstance(b, dict) or not _owner_block_ok(b):
         owners_write(model, name, None)
+        owners_keep(bdir, name, None)
         return
     was_cf = {c["name"]: c for c in snap.get("customformat") or []}
     was_p = {str(p.get("id")): p.get("name") for p in snap.get("qualityprofile") or []}
@@ -412,10 +490,11 @@ def owners_restored(model, name, snap, live):
             if r.get("ours"):
                 new["beside"][n]["ours"] = {pid[i]: s for i, s in r["ours"].items() if i in pid}
     owners_write(model, name, new)
+    owners_keep(bdir, name, new)
 
 
 # ----------------------------------------------------------------- what the owner reads (the plan's text, Changes)
-def whose_formats(own, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R):
+def whose_formats(model, own, held_4k, cfs, profiles, scored_profiles, renames, beside, used_4k, keep, ops, R):
     """ops["whose"]: the facts under WHOSE FORMATS and LEAVING MANAGED. Read only by people: nothing is written from it"""
     name_of = {str(p["id"]): p["name"] for p in profiles}
     scores = {n: [[p["name"], fi["score"]] for p in scored_profiles for fi in p["formatItems"]
@@ -434,6 +513,14 @@ def whose_formats(own, cfs, profiles, scored_profiles, renames, beside, used_4k,
            "own": [[name_of[i], v] for i, v in sorted(owned["own"].items())],
            "give": [[name_of[i], sorted([n, s] for n, s in v.items())] for i, v in sorted(owned["give"].items())]}
     left = {n for v in owned["own"].values() for n in v}
+    # LQ, LQ (Release Title), Repack/Proper in a library an earlier version finished: that version made them, or another
+    # tool did. While ours isn't there yet the owner may say they are Optimizearr's: then they are renamed instead
+    live, shared = {c["name"] for c in cfs}, shared_names(model)
+    out["ask"] = sorted(n for n, t in beside.items() if shared.get(t) == n and t not in live and n not in keep | held_4k) \
+        if R["mode"] != "addon" and ops["instance"] in setup_done_libraries(model) else sorted(set(own["ask"]) - keep)
+    names = left | {n for v in owned["give"].values() for n in v}
+    out["pack_off"] = R["mode"] == "addon" and bool(names) and names <= {
+        f["name"] for k in model.d["packs"].values() if isinstance(k, dict) for f in k["formats"]}
     out["taken"] = sorted([r["name"], r["was"]] for r in own["rows"].values()
                           if r["name"] in left and r.get("origin") == "taken" and r.get("was"))
     if out["own"] and R["mode"] == "addon":
@@ -482,14 +569,25 @@ def whose_lines(ops):
                      "and a new one is made beside it")
         if w["untouched"]:
             L.append(f"      Not touched: {_few(w['untouched'])} keeps every score it has")
+    if w.get("ask"):
+        one = len(w["ask"]) == 1
+        does = ("goes to 0" if one else "go to 0") if ops.get("mode") == "addon" else \
+            f"{'is' if one else 'are'} renamed and no second one is made"
+        L.append(f"      {_few(w['ask'])}: earlier versions of Optimizearr made formats of "
+                 f"{'this name' if one else 'these names'}. If {'it is' if one else 'they are'} "
+                 "not yours or another tool's, press These are Optimizearr's on Changes before you apply: then "
+                 f"{'it' if one else 'they'} {does}")
     if w.get("own") or w.get("give"):
         leaving = ops.get("mode") == "addon"
-        L.append("  LEAVING MANAGED" if leaving else "  SWITCHED OFF")
+        L.append("  THE PACK IS OFF" if w.get("pack_off") else "  LEAVING MANAGED" if leaving else
+                 "  SWITCHED OFF" if w["own"] else "  YOUR SCORES BACK")
         for p, names in w["own"]:
             L.append(f"      {plural_n(len(names), 'score')} of ours -> 0 in '{p}': {_few(names)}. The formats stay; delete "
                      "them in the app if you like")
         for p, rows in w["give"]:
-            L.append(f"      back in '{p}', as before Managed: " + ", ".join(f"'{n}' {s:+,d}" for n, s in rows[:12])
+            why = "as before the pack" if w.get("pack_off") else "as before Managed" if leaving else \
+                "as you chose (Keep it scored as it is)"
+            L.append(f"      back in '{p}', {why}: " + ", ".join(f"'{n}' {s:+,d}" for n, s in rows[:12])
                      + (f" and {len(rows) - 12} more" if len(rows) > 12 else ""))
         for p, lo, until in w.get("stay") or []:
             L.append(f"      STAY AS THEY ARE in '{p}': minimum score {lo}, until score {until}, the upgrade step and the "
@@ -523,8 +621,8 @@ def unproven_words(name, ops, mark=True):
     head = ("!! " if mark else "") + f"{name}: nothing planned. "
     if u.get("broken"):
         return head + (f"The record of whose formats these are ({OWNERS_FILE} in the state folder) can't be used "
-                       f"({u['broken']}). Put it back from a backup of that folder, or remove it: the next plan then works "
-                       "it out from the saved backups")
+                       f"({u['broken']}). Put it back from a backup of that folder, or remove it: the next plan then takes "
+                       "the copy kept with the newest backup. An old score of yours that no backup holds stays at 0")
     names, one = u["names"], len(u["names"]) == 1
     return head + (f"{_few(names, 4)} {'has the name of one' if one else 'have the names'} of our formats, but nothing shows "
                    f"we made {'it and its' if one else 'them and their'} conditions differ. If "

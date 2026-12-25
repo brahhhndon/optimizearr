@@ -150,7 +150,7 @@ class Duplicates(StorageBase):
         self.assertEqual([c.get("only") for c in d["copies"]], [None, None])
 
     STYLES = ("S01E01-02-03", "S01E01.S01E02.S01E03", "S01E01E02E03", "S01E01-E02-E03", "S01E01-03", "S01E01-E03",
-              "S01E01 - E03", "s01e01-e02-e03")
+              "S01E01 - E03", "s01e01-e02-e03", "S01E01-S01E03", "S01E01 - S01E03", "S01E01+E02+E03", "S01E01 & E02 & E03")
 
     def test_every_multi_episode_name_style_of_sonarr_is_read_whole(self):
         """1.1.10: three of the six styles were read as episode 1 only, so To fix could advise deleting the one file that
@@ -168,6 +168,7 @@ class Duplicates(StorageBase):
         for x, want in (("S01E05-720p.mkv", (1, [5])), ("S01E05-10bit.mkv", (1, [5])), ("S01E05-480.mkv", (1, [5])),
                         ("S01E05 - 24 Hours 1080p.mkv", (1, [5])), ("S01E05-1080p-x265.mkv", (1, [5])),
                         ("S2012E05-E06.mkv", (2012, [5, 6])), ("S01E03E01.mkv", (1, [1, 3])),
+                        ("S01E01-10.Things.I.Hate.1080p.mkv", (1, [1])), ("S01E01-10.1080p.WEB.mkv", (1, list(range(1, 11)))),
                         ("Movie.2019.1080p.mkv", None), ("", None), (None, None)):
             self.assertEqual(T.name_episodes(x), want, x)
         self.assertEqual(T.files_kept_twice([(1, "S01E10.S02E01.mkv")], [(1, "S01E10.mkv")]), [False])

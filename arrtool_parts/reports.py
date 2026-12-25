@@ -362,7 +362,8 @@ def cmd_audit(model, args):
         live = read_live(cli, app)
         ops, R = plan_instance(model, n, app, live)
         f = invariants(model, n, R, live["cfs"], live["profiles"])
-        rep.append(f"- drift: {count_ops(ops)} difference(s) from desired{rollout_words(ops)}; {len(f)} invariant "
+        rep.append(f"- drift: not known: {unproven_words(n, ops, False)}" if ops.get("unproven") else
+                   f"- drift: {count_ops(ops)} difference(s) from desired{rollout_words(ops)}; {len(f)} invariant "
                    "failure(s)")
         rep += [f"  - {x}" for x in f[:20]]
         files, ep_files, remux, all_eps = [], {}, [], {}   # remux: files held as Remux that are encodes (repair-quality)

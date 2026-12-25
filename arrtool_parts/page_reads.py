@@ -2645,10 +2645,13 @@ def cmd_restore(model, args):
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
-            # what this library's record says stops being true with the first write; the backup's own comes back last
-            owners_write(model, n, None)
+            # the record stays as it is until everything is back, so a restore cut off or refused loses no score of the
+            # owner's: what it says of a format counts only while that format still has its number
+            said = owners_set_aside(model)
+            if said:
+                print(said)
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
-            owners_restored(model, n, s, {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile")})
+            owners_restored(model, n, s, {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile")}, bdir)
         except Exception as e:
             after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "

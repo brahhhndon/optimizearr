@@ -469,26 +469,37 @@ def storage_shared(per, sc):
     return {k: sorted(v) for k, v in out.items()}
 
 
-# SxxEyy with every episode written after it: E02, -E02, " - E02" and -02 (two or three digits, nothing glued on: not 720p
-# or 10bit)
-_EP_SPAN_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,4})[ ._-]{0,3}(E\d{1,4}(?:[ ._-]{0,3}E\d{1,4}|-\d{2,3}(?![A-Za-z0-9]))*)", re.I)
+# SxxEyy with every episode written after it: E02, -E02, " - E02", "+E02", " & E02" and -02 (two or three digits, nothing
+# glued on: not 720p or 10bit)
+_EP_SPAN_RX = re.compile(r"(?<![A-Za-z0-9])S(\d{1,4})[ ._-]{0,3}(E\d{1,4}(?:[ ._+&,-]{0,3}E\d{1,4}|[-+&]\d{2,3}(?![A-Za-z0-9]))*)",
+                         re.I)
+# S01E01-10.Things.I.Hate: a number after the dash that begins the title, not a range of ten. Only for a long range with
+# words after it that no release name has there
+_EP_TITLE_RX = re.compile(r"[ ._]+(?!(?:web|blu|bd|br|hd|uhd|dvd|sd|remux|proper|repack|complete|multi|dual|dubbed|subbed|"
+                          r"amzn|nf|dsnp|hmax|atvp|hulu|x26|h26|hevc|av1|german|french|italian|spanish)[a-z0-9]*\b)[a-z]", re.I)
 
 
 def episodes_in_name(name):
     """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
     S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03. 1.1.10: one reader for
     every check, so a file is never taken for its first episode only"""
-    out = []
-    for m in _EP_SPAN_RX.finditer(str(name or "")):
-        eps, end = [], 0
+    out, name, last = [], str(name or ""), 0
+    for m in _EP_SPAN_RX.finditer(name):
+        eps, end, season = [], 0, int(m.group(1))
         for x in re.finditer(r"(E?)(\d+)", m.group(2), re.I):
-            n, dash = int(x.group(2)), "-" in m.group(2)[end:x.start()]
+            n, sep = int(x.group(2)), m.group(2)[end:x.start()]
             end = x.end()
-            if eps and dash and 0 < n - eps[-1] < 50:
+            if eps and "-" in sep and 0 < n - eps[-1] < 50:
+                if not x.group(1) and n - eps[-1] > 5 and _EP_TITLE_RX.match(name, m.start(2) + end):
+                    break
                 eps += range(eps[-1] + 1, n + 1)        # a range: the ones between are in the file too
-            elif not eps or x.group(1):                 # a number with no E that ends no range is something else
+            elif not eps or x.group(1) or sep in ("+", "&"):      # any other number with no E is something else
                 eps.append(n)
-        out += [(int(m.group(1)), e) for e in eps]
+        if out and out[-1][0] == season and 1 < eps[0] - out[-1][1] < 50 and \
+                re.fullmatch(r"[ ._]*-[ ._]*", name[last:m.start()]):
+            eps = [*range(out[-1][1] + 1, eps[0]), *eps]              # S01E01-S01E03: a range too
+        out += [(season, e) for e in eps]
+        last = m.end()
     return list(dict.fromkeys(out))
 
 

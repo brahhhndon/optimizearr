@@ -3133,9 +3133,9 @@ class Service:
         return ({k for k in now if TRASH_ACK_RX.match(k)}, {k for k in acked if TRASH_ACK_RX.match(k)})
 
     def fmtkeep_choices(self):
-        """{library: {format name: "foreign" | "own" | "beside" | "unproven"}}: the formats the last good plan reports
+        """{library: {format name: "foreign" | "own" | "beside" | "shared" | "unproven"}}: the formats the last good plan reports
         for a Managed library, that the owner may keep scored, stop scoring (foreign only) or leave for later, the ones
-        nothing proves this tool made (claim only), plus the ones the config already keeps, zeroes or claims (so a
+        nothing proves this tool made (claim only), the three names earlier versions used too (shared: claim or keep), plus the ones the config already keeps, zeroes or claims (so a
         choice can be taken back)"""
         out = collections.defaultdict(dict)
         pd = self.plan_details() or {}
@@ -3149,6 +3149,8 @@ class Service:
             if isinstance(lib, dict):
                 for r in (lib.get("whose") or {}).get("zero") or []:
                     out[str(lib.get("instance"))].setdefault(str(r["name"]), "beside")
+                for x in (lib.get("whose") or {}).get("ask") or []:
+                    out[str(lib.get("instance"))][str(x)] = "shared"
                 for x in (lib.get("unproven") or {}).get("names") or []:
                     out[str(lib.get("instance"))][str(x)] = "unproven"
         for n, ic in ((self.cfg or {}).get("instances") or {}).items():
@@ -3177,7 +3179,7 @@ class Service:
 
     def _fmtkeep_edit(self, edit):
         """keep a format scored as it is (keep_formats), stop scoring it (zero_formats: a format this tool didn't
-        build, 0 in the profiles it scores), say it is this tool's (claim_formats: only one the plan couldn't prove) or
+        build, 0 in the profiles it scores), say it is this tool's (claim_formats: only one the plan asks about) or
         decide later (out of all three): only a Managed library's format the last plan named, or one its config lists
         already"""
         n, name, choice = edit.get("instance"), str(edit.get("name") or ""), edit.get("choice")
@@ -3195,9 +3197,10 @@ class Service:
             raise ValueError(f"{name} is not a format the last plan named for {n}: run plan again")
         if choice == "zero" and kind == "own":
             raise ValueError(f"{name} is one of the formats the plan takes over: keep it, or let the plan replace it")
-        if (choice == "claim") != (kind == "unproven") and choice != "later":
+        if choice != "later" and ((choice == "claim") != (kind == "unproven") if kind != "shared" else choice == "zero"):
             raise ValueError(f"{name}: the last plan " + ("couldn't prove whose it is: say it is Optimizearr's, or rename it"
-                                                          if kind == "unproven" else "doesn't ask whose it is"))
+                                                          if kind == "unproven" else "sets it to 0 already" if kind == "shared" else
+                                                          "doesn't ask whose it is"))
         return {"kind": "fmtkeep", "instance": n, "key": name, "choice": choice}
 
     def _ack_edit(self, edit):
