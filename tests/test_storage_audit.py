@@ -219,6 +219,19 @@ class Duplicates(StorageBase):
             **{f"S01E01{x}": (frozenset(range(1, 6)), ONE) for x in (
                 ",05", "_05", " & 05", " - 05", "-05v2", "~E05", " to E05", " to 05", "\u2013E05", "\u201305", " \u2014 05", "-5")},
             "S01E01-60": (frozenset(range(1, 61)), ONE), "S01E01-60-E02": (frozenset(range(1, 61)), ONE), "1x01,05": (RANGE, ONE), "1x01 - 05": (RANGE, ONE),
+            # four-digit episodes, and a second mark that isn't joined in a known way (recheck N6, N7)
+            **{x: (frozenset(range(998, 1011)),) * 2 for x in ("S01E0998-1010", "S01E998-1010", "S01E998-E1010", "1x998-1010")},
+            **{x: (frozenset({1000, 1001}),) * 2 for x in ("S01E1000-1001", "1x1000-1001", "S01E1000-1001 [1080p]")},
+            "S01E1000-1001.Things": (frozenset({1000, 1001}), frozenset({1000})),
+            **{x: (frozenset({e}),) * 2 for e in (998, 1000) for x in (f"S01E{e:04d}", f"S01E{e}-1080p", f"1x{e}")},
+            **{x: (FIVE, FIVE) for x in ("S01E05.2019", "S01E05-2019", "S01E05 1280x720", "S01E05v2.1080p", "S01E05 - Episode 5")},
+            **{f"S01E01{x}": (frozenset(range(1, 6)), ONE) for x in (
+                "v2-E05", "v2-05", "-ep05", " ep05", "x05", " bis E05", "-1080p-E05", "a-05", ".2019.E05", " Dawn 1x05", "-2019-E05")},
+            **{x: (frozenset(range(1, 6)), frozenset({1, 5})) for x in (
+                "S01E01\u2013S01E05", "S01E01 to S01E05", "S01E01~S01E05", "1x01 to 1x05", "S01E01 Dawn S01E05", "S01E01E05",
+                "S01E01v2-S01E05")},
+            **{x: (frozenset(range(1, 61)), frozenset({1, 60})) for x in ("S01E01-S01E60", "S01E01-E60")},
+            **{x: (frozenset({1, 5}),) * 2 for x in ("S01E01.S01E05", "S01E01+E05", "S01E01 & E05", "S01E01,E05")},
             **{x: (None, frozenset()) for x in ("101", "105", "001", "Dawn", "2019-05-06", "S01", "Season 1", "", "1920x1080",
                                                 "x264", "DD5.1x264")}}
 
@@ -241,6 +254,23 @@ class Duplicates(StorageBase):
                         ("Show.S01E05.4x10.mkv", (1, [5]))):
             self.assertEqual(T.name_episodes(x), want, x)
         self.assertEqual(T.episodes_in_name("Show.S01E05.4x10.mkv"), [(1, 5)])         # a title's 4x10 beside a real one
+
+    def test_a_range_over_two_seasons_is_not_known(self):
+        for e in ("02", "03"):
+            self.assertEqual(T.files_kept_twice([(1, f"S01E01-S02E{e}.mkv")], [(1, "S01E01.mkv"), (2, f"S02E{e}.mkv")]), [False])
+
+    def test_three_libraries_say_which_one_holds_everything(self):
+        """1.1.10 recheck N8: every file of each is in one of the others, and still a whole copy can't always go"""
+        def dup(*libs):
+            return T.storage_duplicates({f"sonarr-{k}": {
+                "app": "sonarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tvdbId": 777}],
+                "files": [({"id": 1}, {"id": e, "size": 1e9, "seasonNumber": 1, "relativePath": f"Quarry Lane - S01E{e:02d}.mkv"})
+                          for e in eps]} for k, eps in enumerate(libs)})[0][0]
+        for libs, full, split in ((((1, 2), (1,), (2,)), [True, None, None], None),
+                                  (((1, 2), (1, 3), (2, 3)), [None] * 3, True), (((1, 2), (1, 2)), [True, True], None),
+                                  (((1, 2), (2, 3)), [None, None], None), (((1,), (1, 2), (3,)), [None, None], True)):
+            d = dup(*libs)
+            self.assertEqual(([c.get("all") for c in d["copies"]], d.get("split")), (full, split), libs)
 
     def test_a_file_whose_episodes_are_not_known_is_never_kept_twice(self):
         self.assertEqual(T.files_kept_twice([(1, "Quarry Lane - 001.mkv"), (4, "x.mkv")], [(1, "S01E09.mkv")]),

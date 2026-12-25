@@ -1140,6 +1140,9 @@ def copies_smaller_words(g):
     if not back or not each:
         return ""
     own = [f"{n} may be the only one with {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
+    # three libraries: an episode the biggest copy lacks can be in another copy that would go too
+    own += [f"{n} may have episodes the biggest copy lacks" for n in each if g.get("app") == "sonarr"
+            and sum(map(len, twice[n])) < sum(not r.get("shared") for r in g["copies"][n])]
     if any(r.get("shared") for n in each for r in g["copies"][n]):
         own.append("some are one file that two libraries list")
     if own:

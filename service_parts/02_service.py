@@ -16733,6 +16733,9 @@ class Service:
                 continue
             acts = []
             own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
+            # three libraries or more: only one that holds every episode of the others can be the one to keep
+            many = d.get("app") == "sonarr" and (len(cps) > 2 or bool(d.get("split")))
+            full = max((c for c in cps if c.get("all")), key=lambda c: _int(c.get("gb")), default=None) if many else None
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             for c in cps:
@@ -16751,10 +16754,14 @@ class Service:
                 + (f"; {only}" if only else ""),
                 ("Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
                  "one deletes the other's too." if shared else
+                 f"Keep {full.get('instance')}: it has every episode the others have. Delete the others in their app (the "
+                 "title → Delete, with its files)." if full else
+                 "Don't delete a whole copy: no library is known to have every episode the others have. An episode that two "
+                 "of them have can go from one, in Sonarr (the season → the file → Delete)." if many else
                  "Don't delete a whole copy: each episode both libraries have can go from one of them, in Sonarr (the "
-                 "season → the file → Delete). The seasons named here are in one library only." if only and
+                 "season → the file → Delete). The seasons named here may be in one library only." if only and
                  len(own) == len(cps) else
-                 f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it has episodes the other doesn't. "
+                 f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it may have episodes the other doesn't. "
                  "Delete the other in its app (the title → Delete, with its files)." if only else
                  "Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)

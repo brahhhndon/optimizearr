@@ -277,6 +277,17 @@ class Copies(unittest.TestCase):
         self.assertIn("sonarr-b may be the only one with season 4 (2 files): don&#x27;t delete the whole copy", h)
         self.assertIn("16.0\u00a0GB back if the sonarr-b copy goes", self.split((1, 2, 3), (2, 3)))      # all of it shared
 
+    def test_an_episode_the_biggest_copy_lacks_stops_the_whole_delete(self):
+        """1.1.10 recheck N8: two smaller copies each hold episode 2, the biggest doesn't: deleting both loses it"""
+        def g(*libs):
+            return {"app": "sonarr", "copies": {f"sonarr-{k}": [
+                {"season": 1, "size": size, "res": "1920x1080", "path": f"/tv/{k}/Quarry Lane - S01E{e:02d}.mkv"} for e in eps]
+                for k, (size, eps) in enumerate(libs)}}
+        h = S.copies_smaller_words(g((9e9, (1,)), (1e9, (1, 2)), (2e9, (1, 2))))
+        self.assertIn("sonarr-1 may have episodes the biggest copy lacks", h)
+        self.assertIn("don't delete the whole copy", h)
+        self.assertIn("copies go", S.copies_smaller_words(g((9e9, (1, 2)), (1e9, (1, 2)), (2e9, (1, 2)))))
+
     def test_sonarr_link_promised_only_when_there(self):
         d = {"files": {"files": self.files(), "at": "x"}, "libs": LIBS, "arrs": {}}
         h = S._storage_copies(d, {})

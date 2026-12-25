@@ -251,8 +251,28 @@ class StorageWatch(Hub):
         i = row("season 1 (8 files)", "season 4 (2 files)")
         self.assertIn("sonarr-b may be the only one with season 4 (2 files)", i["detail"])
         self.assertIn("Don't delete a whole copy", i["fix"])
-        self.assertIn("Keep sonarr-b:", row(None, "season 4 (2 files)")["fix"])
+        self.assertIn("named here may be in one library only", i["fix"])
+        i = row(None, "season 4 (2 files)")
+        self.assertIn("Keep sonarr-b: it may have episodes the other doesn't", i["fix"])
         self.assertIn("Keep one copy", row(None, None)["fix"])
+
+    def test_keep_one_copy_of_three_only_when_one_holds_everything(self):
+        svc = self.service(jobs={})
+
+        def fix(copies, **kw):
+            wj(self.state, "storage-audit.json", {"duplicates": [dict({
+                "app": "sonarr", "id": 7, "title": "Quarry Lane", "year": 2015, "copies": [
+                    dict({"instance": f"sonarr-{k}", "gb": gb, "item": 1}, **c) for k, (gb, c) in enumerate(copies)]}, **kw)]})
+            return next(i for i in svc.fix_items() if i["area"] == "storage")["fix"]
+        whole = {"all": True}
+        self.assertIn("Keep sonarr-1: it has every episode the others have", fix([(9.0, {}), (4.0, whole), (3.0, {})]))
+        self.assertIn("Keep sonarr-2: it has every", fix([(3.0, {}), (4.0, whole), (9.0, whole)]))
+        only = {"only": "season 4 (2 files)"}
+        # none has everything, an older report that doesn't say, two shown of three, and one with episodes of its own
+        for f in (fix([(9.0, {})] * 3, split=True), fix([(9.0, {})] * 3), fix([(9.0, {})] * 2, split=True),
+                  fix([(9.0, only), (9.0, {}), (9.0, {})])):
+            self.assertIn("Don't delete a whole copy: no library is known to have every episode", f)
+            self.assertNotIn("Keep ", f)
 
     def test_storage_and_watch_rows(self):
         svc = self.service(jobs={})
