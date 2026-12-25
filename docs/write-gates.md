@@ -120,12 +120,23 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
+  Each plan row for a format that changes names the release groups added and removed, or the condition that changes
+  (`diff`, part of what apply works out again and compares: a plan file with another one is refused).
+  Libraries go one at a time, each checked after its writes. The first one that fails, in a write or in its check, ends
+  the run: nothing is sent to the libraries after it. The line `WHERE IT STOPPED:` (output and `apply.log`) names those
+  done, the one that failed and those not touched, and the Apply card says it.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
   Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
   plain values, list lengths), never a full record. Undo is `restore <backup> --apply --understood` from the pre-apply backup,
   which holds the full records.
+- **A restart in between** (1.1.9). The service saves a record before it queues an Apply, a restore or a rename, and at
+  each phase (waiting, writing, copying, checking): the plan's id, who pressed it, the backup and library. Never a key,
+  a title, an argument or an app's record. At the next start an open one becomes its plain result with the next step, a
+  To fix row and a push. It is never run again by itself; only the config check after a finished Apply is (it reads).
+  When the last Apply or restore on a library didn't finish, the next one's result names the older backup too, with its
+  own **Restore…**: the newer one holds the library half written.
 - **Apply from the page** applies exactly the plan file whose summary the page rendered, by the id the page gave it,
   never a path from the request. It must:
   - need the login (a session, as the arr apps: no second password prompt; Log out everywhere…, after its amber
@@ -1525,7 +1536,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   and the same app as the backup's snapshot. The confirm page shows `restore <dir> --only <library>` (the dry run,
   only reads) with a red banner and a required tick box; the service checks `understood=1` and arrtool checks
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
-  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run's report also counts
+  journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
+  scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
+  reads. After its last write the restore reads the library again and compares (restore, below). The report also counts
   the titles that go back to their old profile (only reads: `/qualityprofile` and the title list), which the confirm
   and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
   its confirm (and the Status card after the restore) says the config still asks for that Apply's changes
@@ -2601,7 +2614,10 @@ rule at the top of this file.
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
   /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
   definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
-  only). A backup file with an id that is not a whole number is refused. On Sonarr 5 a release profile for any indexer
+  only). A backup file with an id that is not a whole number is refused. After the last write it reads
+  the library back (reads only, waiting up to 15 s for a slow app) and says `restored and checked`, or lists what is
+  not as in the backup and exits 1. It doesn't count what a restore leaves alone: profiles made since, settings the
+  app's other version lacks, and sizes where Sonarr 4 and 5 keep them apart. On Sonarr 5 a release profile for any indexer
   is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with

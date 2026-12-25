@@ -87,7 +87,7 @@ ALLOWED = {
     "new_group_detail": (1, FIX_DETAIL),
     "nothing_to_undo_words": (1, FLASH),
     "plan_note_counts": (1, WORDS),
-    "plan_rows": (3, CELL),
+    "plan_rows": (4, CELL),
     "qp_want_text": (1, CELL),
     "queue_row_html": (1, CELL),
     "queue_season_rows": (1, CELL),

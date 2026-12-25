@@ -2186,9 +2186,29 @@ def restore_understood(text):
     return RESTORE_UNDERSTOOD + (f", and {restore_titles_words(n)}" if n else "")
 
 
+def restore_values(text):
+    """each value a Restore…'s dry run says goes back, now -> backup (arrtool's RESTORE_LIST_HEAD list): [] when all are
+    as in the backup already, None when it doesn't say (cut short, or another version's words)"""
+    lines = str(text or "").splitlines()
+    if RESTORE_CUT in lines:
+        return None
+    if any(x.strip() == arrtool.RESTORE_SAME for x in lines):
+        return []
+    i = next((k for k, x in enumerate(lines) if x.strip() == arrtool.RESTORE_LIST_HEAD), None)
+    if i is None:
+        return None
+    out = []
+    for x in lines[i + 1:]:
+        if not x.startswith("    - "):
+            break
+        out.append(x[6:])
+    return out
+
+
 def restore_dry_run_html(text, inst):
-    """a Restore…'s dry run in words: how many custom formats change, how many titles go back to their old profile,
-    each WARNING line, and the dry run's own output, open (it is what the tick refers to; nothing is dropped)"""
+    """a Restore…'s dry run in words: how many custom formats change, each value that goes back (now -> backup), how
+    many titles go back to their old profile, each WARNING line, and the dry run's own output, open (it is what the tick
+    refers to; nothing is dropped)"""
     heads = RESTORE_HEAD_RX.findall(str(text or ""))
     n = next((int(c) for i, c in heads if i == inst), None)
     if n is None and heads:
@@ -2198,15 +2218,26 @@ def restore_dry_run_html(text, inst):
             "limits, naming and media-management settings back to the backup's." if n is not None else
             f"Restoring would put {_e(inst)}'s custom formats, quality profiles, size limits, naming and "
             "media-management settings back to the backup's.")
+    vals = restore_values(text)
+    if vals is not None:
+        said = (f"Restoring would put {plural(len(vals), 'value')} in {_e(inst)} back to the backup's:" if vals else
+                f"{_e(inst)}'s custom formats, quality profiles, size limits, naming and media-management settings are "
+                "as in the backup already.")
+    listed = ("<ul class=rvals>" + "".join(f"<li>{_e(x.replace(' -> ', ' → '))}</li>" for x in vals) + "</ul>"
+              if vals else "")
+    kept = "".join(f"<li>{_e(x.strip()[:600])}</li>" for x in str(text or "").splitlines()
+                   if x.startswith(("  left in place, made since the backup:", "  not restored: ")))
     titles = (f"<p><b>Titles:</b> {_e(restore_titles_words(t))} (each one is moved back to the quality profile the "
               "backup has it in).</p>" if t else
               "<p><b>Titles:</b> none change profile.</p>" if t == 0 else
               "<p><b>Titles:</b> each title also goes back to the quality profile the backup has it in.</p>")
     warns = "".join(f"<li>{_e(w.strip())}</li>" for w in RESTORE_WARN_RX.findall(str(text or ""))[:10])
-    return (f"<p>{said} Nothing has been restored yet.</p>" + titles
+    return ((f"<p>{said}</p>{listed}<p>Nothing has been restored yet.</p>" if listed else
+             f"<p>{said} Nothing has been restored yet.</p>") + titles
+            + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
             + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
-            f"<pre>{_e(text)}</pre></details>")
+            + f"<pre>{_e(text)}</pre></details>")
 
 
 def restore_refused_html(text, inst):
@@ -2229,8 +2260,6 @@ NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "r
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",
                "pilot": "The pilot rename is queued", "batch": "The batch rename is queued",
                "checked": "Pilot marked as checked: batches may run in that library"}
-PAGE_WRITE_WHAT = {"restore": "Restore", "rename-plan": "Preview the renames", "rename-format": "Set the naming format",
-                   "rename-pilot": "Pilot rename", "rename-batch": "Batch rename"}
 LS_DELETE_TIMEOUT = 900
 
 

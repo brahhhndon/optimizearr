@@ -538,7 +538,10 @@ class RestoreDryRunCommand(RV.Base):
         self.assertEqual(len(self.radarr.writes), before)
 
     def test_not_with_apply_nor_for_a_read_only_library(self):
-        with mock.patch.object(T, "restore_instance", lambda *a: None), \
+        def put_back(cli, app, s, acts, ver=None):          # the read-back after it finds every title in its place
+            for it in self.radarr.items:
+                it["qualityProfileId"] = s["profile_map"][str(it["id"])]
+        with mock.patch.object(T, "restore_instance", put_back), \
                 mock.patch.object(T, "sweep_lock_holder", lambda model: None):
             rc, out = self.run_cmd(T.cmd_restore, dir=self.bdir, apply=True, understood=True)
         self.assertEqual(rc, 0, out)
