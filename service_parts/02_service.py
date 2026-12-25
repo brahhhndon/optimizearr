@@ -238,6 +238,9 @@ class Service:
         self.open_writes = {k: v for k, v in ow.items() if k in ("apply", "page-write") and isinstance(v, dict)} \
             if isinstance(ow, dict) else {}
         self.unfinished = {str(k): v for k, v in unf.items() if isinstance(v, dict)} if isinstance(unf, dict) else {}
+        # the restores and renames behind the "cut off" row: {"kind", "instance"} each, until a run or a check settles it
+        self.page_cut = [x for x in st.get("page_cut") or [] if isinstance(x, dict)] \
+            if isinstance(st.get("page_cut"), list) else []
         self.cut_off = [] if self.safe_mode else self._writes_cut_off()        # said by the first tick
         if updated:
             self.settle_after_update(prev_ver)
@@ -321,7 +324,7 @@ class Service:
             self.apply_result = res
             if phase == "writing":
                 self.apply_backup_name()              # the backup it took first, from the state folder
-                self._note_unfinished("Apply", self.apply_result, bad=_strs(ap.get("libraries")) or None)
+                self._note_apply_ended(self.apply_result, None, _strs(ap.get("libraries")) or None)
             if phase != "waiting" and isinstance(self.plan_result, dict):
                 self.plan_result["others_clean"] = []       # the next plan reads every library
         if pw:
@@ -330,7 +333,7 @@ class Service:
             res = {"at": pw.get("at"), "kind": kind, "meta": meta, "by": pw.get("by"), "rc": None}
             if pw.get("phase") == "waiting":
                 res["summary"] = "refused: " + CUT_WAITING
-                words = f"{what} didn't run: {CUT_WAITING}"
+                words = None if kind == "rename-plan" else f"{what} didn't run: {CUT_WAITING}"     # it only reads
             elif kind == "rename-plan":
                 res.update(rc=CUT_RC, summary="Optimizearr stopped while it ran. It only reads: press it again")
                 words = None
@@ -347,6 +350,7 @@ class Service:
             self.page_write = res
             if words:
                 said.append((PAGE_WRITE_CUT, words))
+                self.page_cut.append({"kind": kind, "instance": meta.get("instance")})
         return said
 
     def _cut_off_said(self):
@@ -378,6 +382,27 @@ class Service:
         for n in bad:
             if name and n not in older:                      # the oldest of several in a row stays named
                 self.unfinished[n] = {"backup": name, "at": res.get("at"), "what": what}
+
+    def _note_apply_ended(self, res, lines, changed):
+        """an Apply that didn't finish and gave no WHERE IT STOPPED line: only the library it was on is unfinished, never
+        one it hadn't come to. lines: what it printed (None: a restart cut it off, so its own apply.log is read)"""
+        name = res.get("backup")
+        if lines is None and name:
+            lines = read_lines(os.path.join(self.state_dir, str(name), "apply.log"))
+        done, bad = ([], changed) if lines is None else apply_reached(lines)
+        self._note_unfinished("Apply", res, bad=bad, done=done)
+
+    def _check_covered(self):
+        """a config check passed: each library it read (its own list in verified.json) is as the config asks, so nothing
+        there is unfinished any more. One it didn't check keeps its older backup and its To fix row"""
+        d = arrtool.read_json_quiet(os.path.join(self.state_dir, "verified.json"))
+        d = d if isinstance(d, dict) else {}
+        libs = _strs(d.get("instances")) + _strs(d.get("empty"))    # an empty one's formats and settings are checked too
+        with self.lock:
+            self.unfinished = {n: u for n, u in self.unfinished.items() if n not in libs}
+            self.page_cut = [x for x in self.page_cut if not (x.get("kind") == "restore" and x.get("instance") in libs)]
+        if not self.page_cut:
+            self.resolve(PAGE_WRITE_CUT, "the config check passed")
 
     def _state_damage_over(self, why):
         """a config check ran: the damaged-state problem closes, unless the search is still held for it (a check run by
@@ -1632,6 +1657,7 @@ class Service:
                     "apply": self.apply_result, "page_write": self.page_write,
                     "open_writes": getattr(self, "open_writes", None) or {},
                     "unfinished": getattr(self, "unfinished", None) or {},
+                    "page_cut": getattr(self, "page_cut", None) or [],
                     "plan_again": bool(getattr(self, "plan_again", False)),
                     "key_ok_at": iso(getattr(self, "key_ok_at", None)),
                     "proxy_seen": self.proxy_warning(), "proxy_last": self.proxy_last, "token_set": self.auth_on(),
@@ -1962,7 +1988,7 @@ class Service:
                 self.resolve("verify failed", "the config check passed")
                 self._state_damage_over("the config check passed")
                 self.resolve("apply from the page failed", "the config check passed")
-                self.resolve(PAGE_WRITE_CUT, "the config check passed")
+                self._check_covered()
             else:
                 self._block(f"verify failed ({summ or 'exit ' + str(rc)})")
                 if update_waiting_words(summ):
@@ -7123,6 +7149,7 @@ class Service:
         if rc == 0:
             self.sweep["blocked"] = None
             self.resolve("verify failed", "the config check after Apply passed")
+            self._check_covered()
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
             down = verify_unreachable_only(rc, lines)
@@ -7185,6 +7212,11 @@ class Service:
             if where:
                 res["where"] = where              # N14-4: which libraries it did, which failed, which it didn't touch
             if rc == 0:
+                # before the config check, which ends "unfinished": this run's backup was taken while it still was
+                self._note_unfinished("Apply", res, done=list(self.unfinished) if changed is None else changed)
+                for x in (self.plan_details() or {}).get("libraries") or [] if changed is not None else []:
+                    if x["instance"] not in changed:          # read, and nothing was left to change in it
+                        self.unfinished.pop(x["instance"], None)
                 self._open_write("apply", "copying", res=dict(res))
                 try:
                     # pending_lock, then config_write_lock (save_config's order): a Settings save can't write
@@ -7259,12 +7291,12 @@ class Service:
                         self.plan_result["live_sig"] = self._live_sig()   # the files this plan was made from
         finally:
             self.running, self.apply_live = None, False
-        if res["rc"] == 0:
-            self._note_unfinished("Apply", res, done=list(self.unfinished) if changed is None else changed)
-        elif res.get("where"):
-            self._note_unfinished("Apply", res, bad=[res["where"]["at"]], done=res["where"]["done"])
-        elif res.get("backup"):                   # ended with no word of where: any of its libraries may be half done
-            self._note_unfinished("Apply", res, bad=changed)
+        if res["rc"] != 0 and res.get("where"):
+            at = res["where"]["at"]               # one with nothing to change that couldn't be read back is not half done
+            self._note_unfinished("Apply", res, bad=[at] if changed is None or at in changed else [],
+                                  done=res["where"]["done"])
+        elif res["rc"] != 0 and res.get("backup"):
+            self._note_apply_ended(res, lines, changed)
         self.apply_result = res
         self.open_writes.pop("apply", None)
         self.log("service").write(
@@ -7358,7 +7390,12 @@ class Service:
                     if made:
                         res["undo"] = {"backup": made[0]["name"], "instance": meta.get("instance")}
                         lib = [meta.get("instance")]
-                        self._note_unfinished("Restore", res, **({"done": lib} if rc == 0 else {"bad": lib}))
+                        u = self.unfinished.get(lib[0]) or {}
+                        # a backup taken after a run that didn't finish holds the library part way: putting it back
+                        # doesn't end that (names end in their time)
+                        half = str(u.get("backup") or "")[-15:] and \
+                            str(meta.get("backup"))[-15:] > str(u["backup"])[-15:]
+                        self._note_unfinished("Restore", res, **({"bad": lib} if rc != 0 or half else {"done": lib}))
         finally:
             self.running = None
         self.page_write = res
@@ -7371,7 +7408,9 @@ class Service:
         elif res["rc"] == 0 and kind:
             self.recheck_after("page-write", kind, scope=meta.get("instance"))
         if res["rc"] == 0 and kind:
-            self.resolve(PAGE_WRITE_CUT, "the next one ran to its end")
+            self.page_cut = [x for x in self.page_cut if not cut_over(x, kind, meta.get("instance"))]
+            if not self.page_cut:
+                self.resolve(PAGE_WRITE_CUT, "the next one ran to its end")
         self.save()
         return res["rc"]
 

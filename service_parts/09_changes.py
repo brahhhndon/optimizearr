@@ -74,8 +74,11 @@ def apply_where_words(ap):
     w = (ap or {}).get("where")
     if not isinstance(w, dict) or not w.get("at"):
         return ""
-    done, left = _strs(w.get("done")), _strs(w.get("left"))
-    return (f"It stopped at {w['at']} ({'its check failed' if 'check' in str(w.get('how')) else 'part way'}). "
+    done, left, how = _strs(w.get("done")), _strs(w.get("left")), str(w.get("how"))
+    said = ("its check failed" if how == "failed its check" else
+            "its changes were sent, but it couldn't be read back" if how == "written, not checked" else
+            "it couldn't be read back" if how == "not checked" else "part way")
+    return (f"It stopped at {w['at']} ({said}). "
             + (f"Done and checked: {', '.join(done)}. " if done else "")
             + (f"Not touched: {', '.join(left)}." if left else "No other library was left to do.")).strip()
 

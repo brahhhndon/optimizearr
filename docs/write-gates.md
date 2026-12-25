@@ -124,7 +124,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   (`diff`, part of what apply works out again and compares: a plan file with another one is refused).
   Libraries go one at a time, each checked after its writes. The first one that fails, in a write or in its check, ends
   the run: nothing is sent to the libraries after it. The line `WHERE IT STOPPED:` (output and `apply.log`) names those
-  done, the one that failed and those not touched, and the Apply card says it.
+  done, the one that failed and those not touched, and the Apply card says it. A read-back that
+  gets no answer after a library's writes ends it the same way, as `written, not checked`.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
@@ -137,6 +138,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   To fix row and a push. It is never run again by itself; only the config check after a finished Apply is (it reads).
   When the last Apply or restore on a library didn't finish, the next one's result names the older backup too, with its
   own **Restore…**: the newer one holds the library half written.
+  That ends when a config check that read the library passes, or a later Apply or restore leaves it right. A rename
+  preview that a restart cut off sends no push: it only reads.
 - **Apply from the page** applies exactly the plan file whose summary the page rendered, by the id the page gave it,
   never a path from the request. It must:
   - need the login (a session, as the arr apps: no second password prompt; Log out everywhere…, after its amber

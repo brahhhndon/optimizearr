@@ -1140,8 +1140,9 @@ APPLY_STOPPED_AT = "WHERE IT STOPPED:"            # an apply's line of which lib
 
 
 def apply_stopped_at(plan, names, n, how):
-    """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check" or "part
-    way"), and those not touched. A library the plan changes nothing in is left out"""
+    """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
+    way", or "written, not checked" when the read-back after its writes got no answer), and those not touched. A
+    library the plan changes nothing in is left out"""
     has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
     i = has.index(n)
     return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
@@ -1261,46 +1262,52 @@ def cmd_apply(model, args):
         ops = plan["instances"][n]["ops"]
         R = Builder(model, n).build()
         log(f"--- applying {n} ({count_ops(ops)} changes)")
+        wrote, how = False, "failed its check"
         try:
             execute(model, cli, ops, R, log)
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
+            wrote = True
+            live = read_live(cli, app)
+            f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
+            f += resource_invariants(n, R, live)
+            f = held_invariant_filter(model, n, R, live_before[n], ops, f)
+            ops2, _ = plan_instance(model, n, app, live)
+            if only_size_ops(ops2):
+                # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
+                def replan():
+                    return plan_instance(model, n, app, read_live(cli, app))[0]
+                ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
+                if waited:
+                    log(f"  {n}: re-read the quality sizes after {waited} s: "
+                        + ("they match the plan now" if _ok else "still the old sizes"))
+            if count_ops(ops2):
+                f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+            if (ops2.get("rollout") or {}).get("held"):
+                rollout_held[n] = fingerprint(live)
+                part1.append(n)
+            else:
+                full.append(n)
+                matched[n] = live
         except Exception as e:
-            log(f"STOPPED on {n}: {e}\n{apply_stopped_at(plan, names, n, 'part way')}\n{undo}")
-            logf.close()
-            # the last line is what the page shows of this run: the error, not the way back
-            print(f"APPLY FAILED: {n}: {e}")
-            return 1
+            if wrote:                          # the read-back or a check got no answer: this library ends the run too
+                how = "written, not checked" if count_ops(ops) else "not checked"
+                f = [f"{n}: {how}: {e}"]
+            else:
+                log(f"STOPPED on {n}: {e}\n{apply_stopped_at(plan, names, n, 'part way')}\n{undo}")
+                logf.close()
+                # the last line is what the page shows of this run: the error, not the way back
+                print(f"APPLY FAILED: {n}: {e}")
+                return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes: say it, then end as asked
             log(f"STOPPED part-way on {n} ({type(e).__name__}): plan and apply again, or {undo}\n"
-                f"{apply_stopped_at(plan, names, n, 'part way')}")
+                f"{apply_stopped_at(plan, names, n, 'written, not checked' if wrote else 'part way')}")
             logf.close()
             raise
-        live = read_live(cli, app)
-        f = invariants(model, n, R, live["cfs"], live["profiles"], profiles_before=live_profiles[n])
-        f += resource_invariants(n, R, live)
-        f = held_invariant_filter(model, n, R, live_before[n], ops, f)
-        ops2, _ = plan_instance(model, n, app, live)
-        if only_size_ops(ops2):
-            # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
-            def replan():
-                return plan_instance(model, n, app, read_live(cli, app))[0]
-            ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
-            if waited:
-                log(f"  {n}: re-read the quality sizes after {waited} s: "
-                    + ("they match the plan now" if _ok else "still the old sizes"))
-        if count_ops(ops2):
-            f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
-        if (ops2.get("rollout") or {}).get("held"):
-            rollout_held[n] = fingerprint(live)
-            part1.append(n)
-        else:
-            full.append(n)
-            matched[n] = live
         fails += f
         if f:
             # N14-4: what went wrong here may go wrong in the next library too, so nothing more is written
-            log(apply_stopped_at(plan, names, n, "failed its check"))
+            log(apply_stopped_at(plan, names, n, how))
             break
     logf.close()
     if fails:

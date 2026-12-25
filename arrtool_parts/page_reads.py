@@ -2645,7 +2645,7 @@ def cmd_restore(model, args):
         # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
         try:
             off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure)), ""
-        except (RuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        except Exception as e:             # noqa: BLE001  any of them: written, and not known to be right
             off, unread = [], redact(str(e))[:160] or type(e).__name__
         left += len(stuck) + len(unsure) + len(off) + bool(unread)
         if stuck:

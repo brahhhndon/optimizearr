@@ -384,6 +384,40 @@ class ApplyChecks(RV.Base):
         self.assertEqual(S.apply_where_words({"where": w}), "It stopped at sonarr (part way). Done and checked: radarr. "
                          "No other library was left to do.")
 
+    def read_back_dies(self, err):
+        """an Apply whose writes to the first library all land, then nothing answers -> run_cmd's answer"""
+        path, _, _ = self.plan()
+        exe = T.execute
+
+        def down(p, *a, **k):
+            raise err
+
+        def wrote(*a, **k):
+            exe(*a, **k)
+            if not k:                             # not apply's own try-out in memory, before any write
+                self.radarr.get = down
+        try:
+            with mock.patch.object(T, "execute", wrote):
+                return self.run_cmd(T.cmd_apply, planfile=path)
+        finally:
+            self.assertTrue(self.radarr.writes)
+            self.assertEqual(self.sonarr.writes, [])
+            bdir = next(d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-"))
+            with open(os.path.join(self.model.state_dir, bdir, "apply.log")) as fh:
+                w = S.apply_where(fh.read().splitlines())
+            self.assertEqual(w, {"done": [], "how": "written, not checked", "at": "radarr", "left": ["sonarr"]})
+            self.assertIn("couldn't be read back", S.apply_where_words({"where": w}))
+
+    def test_a_read_back_with_no_answer_ends_the_apply_at_that_library(self):
+        rc, out = self.read_back_dies(RuntimeError("GET /customformat: HTTP 503"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("POST-APPLY CHECKS FAILED:", out)
+        self.assertIn("HTTP 503", S.summary_of(out.splitlines()))
+
+    def test_a_stop_during_the_read_back_says_the_same(self):
+        with self.assertRaises(T.Terminated):
+            self.read_back_dies(T.Terminated("SIGTERM"))
+
     def test_the_plan_names_the_groups_a_format_gains_and_loses(self):
         path, plan, _ = self.plan()
         ups = plan["instances"]["radarr"]["ops"]["cf_update"]
@@ -476,11 +510,12 @@ class RestoreSaysWhatItDoes(RV.Base):
         self.assertIn("radarr: restored, but 1 thing is not as in the backup", out)
 
     def test_a_read_back_that_fails_is_not_restored_and_checked(self):
-        with mock.patch.object(T, "restore_left", side_effect=RuntimeError("GET /tag: HTTP 503")):
-            rc, out = self.restore(apply=True, understood=True)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("couldn't be read back to check", out)
-        self.assertNotIn("restored and checked", out)
+        for err in (RuntimeError("GET /tag: HTTP 503"), T.Abort("a login page"), IndexError("x")):
+            with mock.patch.object(T, "restore_left", side_effect=err):
+                rc, out = self.restore(apply=True, understood=True)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("couldn't be read back to check", out)
+            self.assertNotIn("restored and checked", out)
 
     def test_what_a_restore_leaves_alone_is_no_failure(self):
         extra = dict(copy.deepcopy(self.radarr.profiles[0]), id=77, name="Made since")
