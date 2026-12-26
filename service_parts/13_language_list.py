@@ -8,8 +8,8 @@ LANGUAGE_ID_PREFIX = "mylang:"
 LANGUAGE_PAGE = 50
 LANGUAGE_LIMIT_WORDS = (
     "A search won't fetch your language by itself. Radarr and Sonarr ask for a language only when the title's quality "
-    "profile or its custom formats prefer it, and the ones Optimizearr makes don't. To get a copy by hand, open the "
-    "title and use Interactive Search.")
+    "profile or its custom formats prefer it, and the ones Optimizearr makes don't.",
+    "To get a copy by hand, open the title and use Interactive Search.")
 
 
 def language_names(codes):
@@ -76,7 +76,8 @@ def render_language(rep, cfg, ignored, libs, q=None):
     q = q or {}
     have, rows = language_view(cfg, rep)
     intro = "<p class=mut>Titles with no audio in the language you chose for their library. A list only.</p>"
-    limit = f"<section class=note id=language-limit><p>{_e(LANGUAGE_LIMIT_WORDS)}</p></section>"
+    limit = "<section class=note id=language-limit>" + "".join(
+        f"<p>{_e(x)}</p>" for x in LANGUAGE_LIMIT_WORDS) + "</section>"
     if not have:
         return page("Not in your language", intro + (
             f"<section class=empty><span class=eic style='--ic:url(/ui/{_e(empty_icon(LANGUAGE_PATH))}.svg)' "

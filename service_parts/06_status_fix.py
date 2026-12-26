@@ -4548,7 +4548,7 @@ def stage_refusal(i, v, ov, libs=None):
     o = i.get("overlay")
     words = variant_words(v)
     if not isinstance(o, dict) or not o.get("instance") or not re.match(r"^[1-9]\d{0,8}\Z", str(o.get("item"))):
-        return (f"no {words} suggestion (a guard holds it for another reason): use Allow upgrades…, or open the title"
+        return (f"no {words} suggestion (held for another reason): use Allow upgrades…, or open the title"
                 if i.get("area") == "held" else f"{NO_BUTTON}Stage button")
     n = str(o["instance"])
     if v not in ((ov or {}).get(n) or ()):
