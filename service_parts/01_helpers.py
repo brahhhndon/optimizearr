@@ -1394,6 +1394,32 @@ def update_html(enabled, info):
     return f"<span class=ok>Up to date</span> (latest v{_e(info.get('latest'))}, checked {when})."
 
 
+def _retest_rows(rep):
+    """the indexer-retest report's libraries, only the shapes the page reads: [(name, row)]"""
+    libs = rep.get("libraries") if isinstance(rep, dict) else None
+    return sorted((str(n), r) for n, r in libs.items() if isinstance(r, dict)) if isinstance(libs, dict) else []
+
+
+def indexer_retest_result_words(last, now=None):
+    """a library's last automatic indexer test: "tested again at 14:05: 3 passed, 1 still failing" ("" without one)"""
+    at = local_dt(last.get("at")) if isinstance(last, dict) else None
+    if not at or not last.get("words"):
+        return ""
+    day = "" if at.date() == (local_dt(iso(now)) if now else datetime.datetime.now()).date() else f"{at:%b} {at.day}, "
+    return f"tested again at {day}{at:%H:%M}: {str(last['words'])[:200]}"
+
+
+def indexer_retest_lines(rep, now=None):
+    """Status' lines on the automatic indexer test: each library tested in the last 24 hours, with its result"""
+    out = []
+    for n, r in _retest_rows(rep):
+        last = r.get("last") if isinstance(r.get("last"), dict) else {}
+        at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
+        if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:
+            out.append(f"{n}: {w}")
+    return out
+
+
 def parse_iso(s):
     """a stored time as a local naive datetime, or None. Takes what a hand edit or another tool may leave: a trailing
     Z, an offset (turned into local time, so it compares with this clock), or a number (Unix seconds)."""
