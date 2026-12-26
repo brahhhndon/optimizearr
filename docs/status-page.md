@@ -86,8 +86,9 @@ Welcome's sentence and links back to the steps before it.
    its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
    sports and the like: none); **Use the suggestions and go on (N)** sets the N libraries marked Suggested, leaves
    the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set. On a
-   re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never suggested away (a first-start config still gets its
-   suggestions), and step 3 says so when nothing is marked Suggested. Not sure about a library? The step gives one
+   re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
+   suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
+   Suggested. Not sure about a library? The step gives one
    answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
    later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
    once the libraries were read.
@@ -159,7 +160,8 @@ config save as Settings: the model check, the old file kept in `state/config-bac
 writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit, Upgrades
 and the storage check and makes a plan (all only read), then shows how many files would score wrong and why (Read only
 libraries aren't scored: it says "not checked" for them), every library's files, size and x265 share (Read only ones
-too; with a `storage` block, which makes that check walk the disks, it waits for its weekly run), **Next: review the plan on Changes**, and the Setup steps still to do.
+too; with a `storage` block, which makes that check walk the disks, it waits for its weekly run), **Next: review the
+plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. Two kinds of
 step are listed but never counted in "N of M steps done", each with its own pill and its own fold:
