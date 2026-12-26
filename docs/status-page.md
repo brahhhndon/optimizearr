@@ -792,6 +792,9 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
+   Before a library's first full Apply (1.2.3) its new formats are one closed line in the plan, *Adds 69 formats*, under
+   the rows that change what is there. Upgrades Allowed, sizes, renamed and deleted formats never fold. The three score
+   settings have their names from the glossary with the app's own beside them, and the confirm says *sets up*.
    Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
    are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
    sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's

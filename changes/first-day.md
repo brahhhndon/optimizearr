@@ -2,3 +2,6 @@
 
 - **Before your first Apply, To fix no longer asks you to rank groups that are ranked already.** Files that only wait for
   that Apply are a note, "These wait for your first Apply", and aren't counted. Every real problem shows as before.
+- **The first plan is shorter.** New formats are one closed line, "Adds 69 formats", so what changes in your own profiles
+  stands on top. Score settings have plain names, and the confirm says the plan sets up a library, not that it matches your
+  saved config.

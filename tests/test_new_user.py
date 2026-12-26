@@ -340,6 +340,22 @@ class FirstDay(NewUser):
         self.waits()
         self.plan()
         self.assertEqual(self.svc.first_day(), {"radarr": "part2"})
+        lib = self.svc.plan_details()["libraries"][0]
+        new = [a for a, b in lib["rows"] if b == S.PLAN_NEW_FORMAT]
+        h = S.render_plan_rows(lib)
+        self.assertGreater(len(new), 40)
+        self.assertIn(f"<details class=plannew><summary>Adds {len(new)} formats</summary>", h)
+        # every other row stays in the table, above the closed line
+        table = h[:h.index("<details class=plannew>")]
+        self.assertEqual(table.count("<tr><td>"), len(lib["rows"]) - len(new))
+        self.assertIn("Quality profile HD-1080p", table)
+        self.assertIn("Min score (Minimum Custom Format Score): 0", table)
+        self.assertNotIn("minFormatScore", table)
+        pd = self.svc.plan_details()
+        h = S.apply_confirm_text({"plan": ""}, pd, self.svc.cfg)
+        self.assertIn("this plan sets up radarr for the first time.", h)
+        self.assertIn("Upgrade until score (Upgrade Until Custom Format Score)", h)
+        self.assertNotIn("your saved config", h)
         ap = self.apply()
         self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-3000:])
         self.assertEqual(self.svc.first_day(), {})
@@ -403,6 +419,48 @@ class FirstDay(NewUser):
         self.assertEqual(bad, status())
         self.assertIn("3 files are gone", str(first))
         self.assertTrue(bad[0])
+
+
+class FirstDayPages(unittest.TestCase):
+    """1.2.3 (FIRST-3, FIRST-5): the first plan's rows, and Status' quiet line"""
+    OPS = {"cf_create": [{"name": "New A"}, {"name": "New B"}],
+           "cf_update": [{"old_name": "Mine", "body": {"name": "Theirs"}}], "cf_delete": [{"id": 1, "name": "Old", "why": "gone"}],
+           "profile_update": [{"name": "HD", "changes": ["Upgrades Allowed: off -> on", "minFormatScore: 0 -> -1000",
+                                                          "minUpgradeFormatScore: 1 -> 100"]}],
+           "size_update": [{"name": "HD", "sizes": [{"quality": "WEBDL-1080p", "old": 1, "new": 4}]}],
+           "mm_update": {"downloadPropersAndRepacks": "doNotPrefer"}, "qdef_update": [{"quality": "Bluray-1080p", "old": 1, "new": 4}]}
+
+    def test_only_new_formats_fold(self):
+        lib = {"instance": "a", "rows": S.plan_rows(self.OPS), "text": ""}
+        h = S.render_plan_rows(dict(lib, setup="first"))
+        table, fold = h.split("<details class=plannew>")
+        self.assertIn("<summary>Adds 2 formats</summary>", fold)
+        self.assertIn("<li>New A</li><li>New B</li>", fold)
+        for x in ("Mine", "delete it (gone)", "Upgrades Allowed: off", "Size limits in HD", "Size limit Bluray-1080p",
+                  "Media management", "Min score (Minimum Custom Format Score): 0", "Min upgrade step (Minimum Custom"):
+            self.assertIn(x, table)
+        self.assertNotIn("New A", table)
+        after = S.render_plan_rows(lib)                  # a library that was set up: as it was
+        self.assertNotIn("plannew", after)
+        self.assertIn("<td>Format New A</td><td>add it (new)</td>", after)
+        self.assertIn("minFormatScore: 0", after)
+        one = S.render_plan_rows(dict(lib, setup="first", rows=S.plan_rows({"cf_create": [{"name": "File on disk"}]})))
+        self.assertIn("Format File on disk", one)        # part 1's single format is no list
+        self.assertNotIn("plannew", one)
+        self.assertNotIn("No changes for this library", S.render_plan_rows(
+            dict(lib, setup="first", rows=S.plan_rows({"cf_create": [{"name": "A"}, {"name": "B"}]}))))
+
+    def test_the_confirm_sets_up_the_new_and_matches_the_rest(self):
+        libs = [{"instance": "a", "changes": 2, "setup": "first"}, {"instance": "b", "changes": 1}]
+        h = S.apply_confirm_text({"plan": ""}, {"libraries": libs}, {})
+        self.assertIn("this plan sets up a for the first time and makes b match your saved config.", h)
+        self.assertIn("this plan makes the libraries match your saved config.",
+                      S.apply_confirm_text({"plan": ""}, {"libraries": libs[1:]}, {}))
+        staged = [{"kind": "score", "instance": "c", "key": "av1", "value": "-1"}]
+        note = S.unstaged_change_note(["a", "b"], staged, ["a"])
+        self.assertIn("The other changes set up a for the first time.", note)
+        self.assertIn("The changes in b don't come from what you staged", note)
+        self.assertNotIn("back to your saved config", S.unstaged_change_note(["a"], staged, ["a"]))
 
 
 class AfterAnApplyThatWorked(unittest.TestCase):

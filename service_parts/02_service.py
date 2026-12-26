@@ -7716,10 +7716,12 @@ class Service:
             deletes = [{"instance": n, "name": c.get("name"), "why": c.get("why"),
                         "scored": scored.get((n, c.get("id")), [])}
                        for n, inst in insts.items() for c in inst["ops"]["cf_delete"]]
+            first = self.first_day()
             libs = [{"instance": n, "changes": arrtool.count_ops(inst["ops"]), "text": arrtool.describe(inst["ops"]),
                      "summary": plan_summary(inst["ops"]), "rows": plan_rows(inst["ops"]),
                      # 1.1.2 (58): each profile line, for the Apply confirm
                      "profile_lines": plan_profile_lines(inst["ops"]),
+                     "setup": first.get(n),            # 1.2.3: before its first full Apply: "first" or "part2"
                      "mode": inst["ops"].get("mode"), "upgrades_on": plan_upgrades_on(inst["ops"]),
                      "other_words": plan_other_words(inst["ops"]),
                      # 1.0.6 M16: a format of the owner's renamed in (adopted) is said apart from one updated
