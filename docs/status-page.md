@@ -279,7 +279,12 @@ A few things work the same on every page:
   that worked fold to one line under them, the off ones to another; **All** shows every job. A link to a folded
   job's row opens its fold. **Logs** lists each log's last result, failed ones first; a log has **Newest line ↓**.
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
-  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). When the last plan is applied and
+  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). After an update the service makes
+  that plan by itself, once, when the update's own checks are done (1.2.3). It only reads and is never applied. With
+  nothing to change and a config check that passed since, the step goes away; else it says *12 changes in the plan made
+  since the update to 1.2.3: read the plan, then Apply*. It never runs in safe mode, with only Read only libraries, or
+  beside a job, an Apply, a restore or the upgrade search, which starts after it (or an hour after the update). When the
+  last plan is applied and
   only Optimizearr changed since, it says that often there is nothing to apply.
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
   jobs on (*6 reports on: Library audit, Config check, …*, whole on hover; Tasks says "jobs on" too).
@@ -351,7 +356,8 @@ A few things work the same on every page:
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
-  formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
+  formats reach your arrs*, with a link to Changes to apply. Once the update's own plan has found changes, it
+  gives their number and says *Read the plan, then Apply* instead. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
   row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
   what is held, and **Run plan** (or read the plan, then Apply). It stays until the next Apply passes (only while a library is Managed).

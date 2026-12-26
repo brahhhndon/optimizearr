@@ -128,8 +128,11 @@ class Service:
         # code that makes the reports)
         updated = (prev_ver != arrtool.VERSION or st.get("results_rev") != RESULTS_REV) and \
             any(isinstance(j, dict) and j.get("rc") is not None for j in self.jobs.values())
+        # 1.2.3: the one plan the service makes by itself after an update: {"tries"} until a plan was made since, else None
+        up = st.get("update_plan")
+        self.update_plan = {"tries": _int(up.get("tries"))} if isinstance(up, dict) else None
         if updated:
-            self.ver_changed_at = iso(clock())
+            self.ver_changed_at, self.update_plan = iso(clock()), {"tries": 0}
         # 1.1.3 (STATUS-1): the old reports queued to run again, and the RESULTS_REV they were queued for: each
         # is queued once for it, whether the version string changed or only the build did
         ru = st.get("rerun_for") if isinstance(st.get("rerun_for"), dict) else {}
@@ -1673,6 +1676,7 @@ class Service:
                     "results_rev": RESULTS_REV,
                     "ver_changed_at": getattr(self, "ver_changed_at", None),
                     "rerun_for": getattr(self, "rerun_for", None),
+                    "update_plan": getattr(self, "update_plan", None),
                     "fix_seen": self.fix_seen, "sweep_searches": list(self.sweep["searches"]),
                     "next": {n: iso(t) for n, t in self.next.items()}, "plan": self.plan_result,
                     "apply": self.apply_result, "page_write": self.page_write,
@@ -1834,6 +1838,9 @@ class Service:
             # with the same words, and no process starts until a config check passes again
             self._block(CHECK_STALE_BLOCK)
             sw["state"], sw["reason"] = "error", sw["blocked"]
+            return
+        if self._update_plan_owed() and (now - parse_iso(self.ver_changed_at)).total_seconds() < UPDATE_PLAN_HOLD:
+            sw["state"], sw["reason"] = "waiting", "the plan after the update runs first (it only reads)"
             return
         if os.path.exists(self.stop_file):
             os.remove(self.stop_file)
@@ -2312,6 +2319,7 @@ class Service:
                 return
             self._webhook_tick(now)
             self._recheck_tick(now)
+            self._side("update plan", self._update_plan_tick, now)
             wait_setup = self.jobs_wait_setup()
             for n in JOB_ORDER:
                 t = self.next.get(n)
@@ -6640,17 +6648,52 @@ class Service:
             self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
         return olds
 
+    def _managed_library(self):
+        insts = (self.cfg or {}).get("instances")
+        return isinstance(insts, dict) and any(isinstance(i, dict) and i.get("mode") != "protect" for i in insts.values())
+
+    def _update_plan_owed(self):
+        """the update's one plan is still to be made: none ended since the update (yours counts, a failed one too), and
+        a library is Managed"""
+        vc, at = parse_iso(self.ver_changed_at), parse_iso((self.plan_result or {}).get("at"))
+        return bool(getattr(self, "update_plan", None) and vc and self._managed_library() and (at is None or at < vc))
+
+    def _update_plan_tick(self, now):
+        """(under the tick's lock) after an update the service makes one plan by itself, so an update that changes
+        nothing asks for nothing. It only reads, and nothing is ever applied. It comes after the update's own checks and
+        runs beside nothing: not while a job, an Apply or a restore waits or runs, nor the upgrade search"""
+        if not getattr(self, "update_plan", None) or self.safe_mode or self.config_error or self.queue or \
+                self.running or self.recheck_due or self.verify_wanted or self.sweep_alive() or self.jobs_wait_setup():
+            return
+        if not self._update_plan_owed() or self.update_plan["tries"] >= UPDATE_PLAN_TRIES:
+            self.update_plan = None
+        elif (now - parse_iso(self.ver_changed_at)).total_seconds() < UPDATE_STAGGER:
+            return
+        else:
+            self.update_plan["tries"] += 1
+            self.queue_plan()
+            self.log("service").write(f"{now:%m-%d %H:%M} updated: one plan runs by itself (it only reads)\n")
+        self.save()
+
+    def _planned_since(self, vc):
+        """the changes in the last plan, when it was made since the update at vc and Apply would take it; else 0"""
+        pr, ap = self.plan_result or {}, parse_iso((self.apply_result or {}).get("at"))
+        at = parse_iso(pr.get("at")) if pr.get("rc") == 0 else None
+        if vc is None or at is None or at < vc or ap is not None and ap >= at or pr.get("config_moved") or \
+                (pr.get("edits") or []) != (self.pending_edits() or []) or self.plan_tool_moved():
+            return 0
+        m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
+        return _int(m.group(1)) if m else 0
+
     def after_update(self):
         """Status' notice after an update: {"version", "plan": True while no Apply passed since the update (and a
-        library is Managed), "old": out-of-date reports, "due": those of them the service runs again by itself in the
+        library is Managed), "planned": the changes in a plan made since then, "staged": yours are among them, "old": out-of-date reports, "due": those of them the service runs again by itself in the
         next minutes} or None"""
         vc = parse_iso(getattr(self, "ver_changed_at", None))
         ap = self.apply_result or {}
         passed = parse_iso(ap.get("at")) if ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and \
             not ap.get("promote_error") else None
-        managed = any(isinstance(i, dict) and i.get("mode") != "protect"
-                      for i in ((self.cfg or {}).get("instances") or {}).values())
-        plan = bool(vc and managed and (passed is None or passed < vc))
+        plan = bool(vc and self._managed_library() and (passed is None or passed < vc))
         if plan and self._plan_and_check_since(vc):
             plan = False
         reasons = self.out_of_date_reasons()
@@ -6660,7 +6703,8 @@ class Service:
             return None
         with self.lock:
             due = [n for n in list(reasons) + new if n in self.recheck_due]
-        return {"version": arrtool.VERSION, "plan": plan, "old": old, "new": new, "old_jobs": list(reasons.items()),
+        return {"version": arrtool.VERSION, "plan": plan, "planned": self._planned_since(vc) if plan else 0,
+                "staged": bool((self.plan_result or {}).get("edits")), "old": old, "new": new, "old_jobs": list(reasons.items()),
                 "due": due,
                 "writers": self.writers_left() if (old or new) else []}
 
@@ -6708,6 +6752,9 @@ class Service:
                 return 1, "warn", "1 step to do: the plan is out of date, so run plan and Apply", "/changes"
             m = re.search(r"\b([1-9]\d*) change\(s\) planned", str(pr.get("changes") or ""))
             if m and not applied and not plan_of_discarded(edits, pr, tool_moved=False):
+                if (self.after_update() or {}).get("planned"):
+                    return (_int(m.group(1)), "warn", f"{plural(_int(m.group(1)), 'change')} in the plan made since the "
+                            f"update to {arrtool.VERSION}: read the plan, then Apply", "/changes")
                 return (_int(m.group(1)), "warn", plural(_int(m.group(1)), "change") + " planned, not applied yet: "
                         "the plan's summary on Changes lists them", "/changes")
         au = self.after_update()

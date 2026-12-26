@@ -4052,7 +4052,11 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
-    if plan:
+    if plan and _int(au.get("planned")):
+        out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"
+                   + (", with the ones you staged" if au.get("staged") else "") + ". Read the plan, then Apply. "
+                   f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
+    elif plan:
         out.append("<p>Run plan and Apply so the updated formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
