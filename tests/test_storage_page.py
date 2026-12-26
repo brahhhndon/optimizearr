@@ -380,6 +380,26 @@ class Page(SC.Page):
         self.assertIn("deletes the other's too", items[0][0][5])
         self.assertEqual(items[0][1]["acts"], [])
 
+    def test_a_movie_with_a_separate_copy_beside_one_shared_file(self):
+        """1.2.1: the row said "Don't delete a whole copy" above a button that deletes the separate one"""
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "radarr", "mode": "tiered"} for x in "abcdef"}
+        for groups, want, buttons in ((("ab", "c"), "Two of these list one file. Only the separate copy can be deleted.", "c"),
+                                      (("abc", "d"), "Three of these list one file. Only the separate copy can be deleted.", "d"),
+                                      (("ab", "c", "d"), "Two of these list one file. Only the separate copies can be deleted.", "cd"),
+                                      (("ab", "cd", "e"), "Some of these list one file. Only the separate copy can be deleted.", "e"),
+                                      (("abc",), "Nothing to delete: ", "")):
+            dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": len(groups) == 1, "copies": [
+                dict({"instance": x, "item": i, "file": i + 10, "gb": 9, "path": "/m/Film"},
+                     **({"shared": [y for y in g if y != x]} if len(g) > 1 else {})) for i, (g, x) in
+                enumerate(((g, x) for g in groups for x in g), 1)]}
+            with mock.patch.object(self.svc, "report", lambda k, d=dup: {"at": "2026-01-01T00:00:00", "duplicates": [d]}
+                                   if k == "storage" else None):
+                items = []
+                self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+            self.assertTrue(items[0][0][5].startswith(want), (groups, items[0][0][5]))
+            self.assertEqual([(a["do"], a["instance"]) for a in items[0][1]["acts"]], [("delete-file", x) for x in buttons], groups)
+
     def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
         """1.2.1: the smaller copy may be the only one with episode 2"""
         def g(name):

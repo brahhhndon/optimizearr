@@ -1125,7 +1125,9 @@ These may act on any library in the config, protect mode included, unless noted.
   - **The other libraries are read right before the delete** (1.1.4, `file_delete_check`, at the confirm page too): it
     is refused when another library of that app lists this same file (compared through `storage.path_map` with links
     followed; a hardlink is a file of its own) or can't be read. **Delete this copy…** is also refused when no other
-    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's.
+    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's. When no
+    storage folder covers a kept copy's path, nobody looked whether it is on the disk: the confirm names that library
+    and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and

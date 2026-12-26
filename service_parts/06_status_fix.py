@@ -2983,10 +2983,11 @@ def import_confirm_text(f, preview):
         detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
 
 
-def copies_kept_html(f, freed_said=False, live=None):
+def copies_kept_html(f, freed_said=False, live=None, unchecked=""):
     """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay. live: the
     preview's own list, read from the other libraries just now; without it (the preview couldn't be had) no copy is
-    called kept: the storage report can be a week old"""
+    called kept: the storage report can be a week old. unchecked: arrtool's sentence on a copy nobody looked for on the
+    disk (copies_unchecked_words)"""
     try:
         k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
     except Exception:
@@ -3003,7 +3004,9 @@ def copies_kept_html(f, freed_said=False, live=None):
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
                                           + f", <span class=nw>{_e(size_text(b))}</span>"
                                           for n, q, b in keeps) + ".")
-    return f"<p>{' '.join(bits)}</p>" if bits else ""
+    warn = _e(unchecked).replace("set the storage folders", "<a href='/settings?tab=general#folders'>set the storage folders</a>") \
+        if keeps and isinstance(unchecked, str) else ""
+    return (f"<p>{' '.join(bits)}</p>" if bits else "") + (f"<p class=warn>{warn}</p>" if warn else "")
 
 
 RENAME_GROUP_RX = re.compile(r"-([A-Za-z0-9][A-Za-z0-9_]{1,30})(?:\.[A-Za-z0-9]{2,4})?\Z")
@@ -3282,7 +3285,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
-                                preview.get("kept") if isinstance(preview, dict) else None)
+                                preview.get("kept") if isinstance(preview, dict) else None,
+                                preview.get("unchecked_words") if isinstance(preview, dict) else "")
                if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
     if do == "force-import":

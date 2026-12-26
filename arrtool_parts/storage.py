@@ -327,14 +327,15 @@ def same_file(sc, a, b):
 
 def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
-    may), "kept": [[library, quality, bytes]]}. Refused when another library lists this same file or can't be read; for
+    may), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
+    nobody looked whether it is on the disk]}. Refused when another library lists this same file or can't be read; for
     Delete this copy… (copy) also when no other library has a copy of all of it now"""
     others, unread = others_now(model, n, app)
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
     mine = _both_paths(sc, ap) if ap else set()
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    shared, unsure, missing, kept = [], [], [], []
+    shared, unsure, missing, kept, unchecked = [], [], [], [], []
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
@@ -345,16 +346,21 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
                 (shared if "yes" in said else unsure if "unsure" in said else missing if "missing" in said else []).append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
+                blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
                     continue
                 if app == "sonarr":
-                    have = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in c.get(f"/episode?seriesId={int(o['id'])}")
-                            or [] if isinstance(e, dict) and e.get("episodeFileId") in own}
-                    if not eps or not eps <= have:
+                    have = {(e.get("seasonNumber"), e.get("episodeNumber")): e["episodeFileId"]
+                            for e in c.get(f"/episode?seriesId={int(o['id'])}") or []
+                            if isinstance(e, dict) and e.get("episodeFileId") in own}
+                    if not eps or not eps <= set(have):
                         continue
+                    blind &= {have[e] for e in eps}
                 big = max(own.values(), key=lambda g: g.get("size") or 0)
                 q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
+                if blind:
+                    unchecked.append(x)
         except Exception:                        # noqa: BLE001  half read: not read
             unread.append(x)
     why = ""
@@ -371,7 +377,18 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                "Press Refresh & Scan on the title there first.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept}
+    return {"refused": why, "kept": kept, "unchecked": unchecked}
+
+
+def copies_unchecked_words(kept, unchecked):
+    """Delete this copy…: which of the copies that stay (file_delete_check) nobody looked for on the disk, or "" """
+    if not unchecked:
+        return ""
+    seen, one = [k[0] for k in kept if k[0] not in unchecked], len(unchecked) == 1
+    return (f"Optimizearr can't check that the {'other copy' if one else 'other copies'} ({', '.join(unchecked)}) "
+            f"{'is' if one else 'are'} really on the disk, because {'its storage folder isn' if one else 'their storage folders aren'}'t set. "
+            + (f"The copy in {', '.join(seen)} was checked on the disk." if seen else
+               "Open the title there first, or set the storage folders."))
 
 
 def folder_delete_refusal(model, path, others, unread):

@@ -522,6 +522,79 @@ class ActConfirmed(Act):
         self.run_act(self.two(a, b), do="delete-file", file=7, after="unmonitor")
         self.assertIsNone(a.file)
 
+    def folders(self, *names):
+        """real files under a folder the arrs call /m, one a library: <name>/p-<name>.mkv"""
+        d = os.path.join(self.tmp, "media")
+        for x in names:
+            os.makedirs(os.path.join(d, x), exist_ok=True)
+            with open(os.path.join(d, x, f"p-{x}.mkv"), "w") as fh:
+                fh.write("x" * 9)
+        return d
+
+    def test_the_confirm_says_when_the_other_copy_was_not_looked_for_on_the_disk(self):
+        """1.2.1: without a storage folder a file both apps still list may be long gone. Words only: what is sent stays"""
+        d = self.folders("kr", "b", "c")
+        lib = lambda x, size, fid: self.lib(f"/m/{x}/p-{x}.mkv", size, fid=fid, item=12 if fid == 7 else fid)   # noqa: E731
+        for path_map, unsure, seen in ((None, "b", ""), ({"/elsewhere": d}, "b", ""), ({"/m/kr": d + "/kr"}, "b", ""),
+                                       ({"/m": d}, "", ""), ({"/m/c": d + "/c"}, "b", "c"), ({"/x": d}, "b, c", "")):
+            for rb in ("/bin", ""):
+                self.model.c["storage"] = {"path_map": path_map} if path_map else None
+                third = seen or "," in unsure
+                libs = self.two(lib("kr", 9, 7), lib("b", 8, 70))
+                if third:
+                    self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+                    libs["c"] = (lib("c", 7, 80), "radarr", "5.0")
+                else:
+                    self.model.c["instances"].pop("c", None)
+                a = libs["kr"][0]
+                a._send = lambda m, p, d_, s=a._send: {"recycleBin": rb} if (m, p) == (
+                    "GET", "/config/mediamanagement") else s(m, p, d_)
+                pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
+                self.assertIsNone(pv["refused"])
+                w, case = pv["unchecked_words"], (path_map, rb)
+                self.assertEqual(f"({unsure})" in w if unsure else not w, True, case)
+                self.assertEqual("checked on the disk" in w, bool(seen), case)
+                h = S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite",
+                                        "after": "unmonitor"}, pv)
+                self.assertEqual("check that the other cop" in S.confirm_flat(h), bool(unsure), case)
+                self.assertEqual("href='/settings?tab=general#folders'>set the storage folders" in h, bool(unsure and not seen), case)
+                self.assertEqual("gone for good" in h, not rb, case)
+                res = self.run_act(libs, do="delete-file", file=7, after="unmonitor", **({} if rb else {"understood": True}))
+                self.assertEqual("Not checked on the disk" in res["message"], bool(unsure), case)
+                self.assertEqual([x[:2] for x in a.sent if x[0] != "GET"], [("DELETE", "/moviefile/7"), ("PUT", "/movie/12")])
+        # the preview couldn't be had: the page says what it said before
+        h = S.confirm_flat(S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7",
+                                               "title": "Parasite", "after": "unmonitor"}, None))
+        self.assertIn("couldn't be read just now", h)
+        self.assertNotIn("on the disk", h)
+
+    def test_the_seven_presses_on_a_third_copy_end_as_before(self):
+        """two libraries list one file (/m/s/p-s.mkv), kr has its own; the review of 1.2.0's table"""
+        d = self.folders("kr", "s")
+        for case, conf, shared, third, want in (
+                ("a separate file", d, "/m/s/p-s.mkv", {}, None),
+                ("gone from both apps", d, None, {}, "may be your only copy"),
+                ("listed, not on the disk", d, "/m/s/gone.mkv", {}, "isn't on the disk"),
+                ("one of the two lists kr's file now", d, "/m/s/p-s.mkv", {"path": "/m/kr/p-kr.mkv", "size": 9}, "lists this same file"),
+                ("a library can't be read", d, "/m/s/p-s.mkv", {"fails": True}, "couldn't be read"),
+                ("same name and size, no folders", None, "/z/p-kr.mkv", {"path": "/z/p-kr.mkv", "size": 9}, "can't be told from here"),
+                ("listed, gone from the disk, no folders", None, "/m/s/gone.mkv", {}, None)):
+            self.model.c["storage"] = {"path_map": {"/m": conf}} if conf else None
+            a = self.lib("/m/kr/p-kr.mkv", 9)
+            libs = self.two(a, self.lib(shared, 9 if "same name" in case else 8, fid=70, item=30))
+            self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+            libs["c"] = (self.lib(**dict({"path": shared, "size": 8, "fid": 80, "item": 40}, **third)), "radarr", "5.0")
+            pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
+            if want:
+                with self.assertRaises(T.Abort) as cm:
+                    self.run_act(libs, do="delete-file", file=7, after="unmonitor")
+                self.assertIn(want, str(cm.exception), case)
+                self.assertTrue(a.file, case)
+            else:
+                self.run_act(libs, do="delete-file", file=7, after="unmonitor")
+                self.assertIsNone(a.file, case)
+                self.assertEqual("(b, c) are really on the disk" in pv["unchecked_words"], not conf, case)
+
     def test_one_file_is_deleted_at_a_time(self):
         """two presses at once, one a library, would each still see the other's copy"""
         a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)

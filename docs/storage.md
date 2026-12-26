@@ -83,7 +83,8 @@ already makes.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
-  reading that another library still has its own copy. One file that two libraries list is no second copy: the page
+  reading that another library still has its own copy. Without a storage folder for that copy it can't look whether the
+  file is really on the disk, and the confirm page says so. One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a

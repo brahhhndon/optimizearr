@@ -16769,6 +16769,9 @@ class Service:
             many = d.get("app") == "sonarr" and (len(cps) > 2 or bool(d.get("split")))
             full = max((c for c in cps if c.get("all")), key=lambda c: _int(c.get("gb")), default=None) if many else None
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
+            one = [c for c in cps if c.get("shared")] if d.get("app") == "radarr" else []     # a movie's shared file...
+            apart = len(cps) - len(one) if one else 0                                          # ...and its separate copies
+            same = all(len(_strs(c["shared"])) == len(one) - 1 for c in one)                  # one file, not two pairs
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
@@ -16787,7 +16790,9 @@ class Service:
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
                 + (f"; {only}" if only else ""),
-                ("Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
+                (f"{({2: 'Two', 3: 'Three', 4: 'Four'}.get(len(one)) or len(one)) if same else 'Some'} of these list one file. "
+                 f"Only the separate {'copy' if apart == 1 else 'copies'} can be deleted." if apart else
+                 "Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
                  "one deletes the other's too." if shared else
                  f"Keep {full.get('instance')}: it has every episode the others have. Delete the others in their app (the "
                  "title → Delete, with its files)." if full else
