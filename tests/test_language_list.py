@@ -41,6 +41,17 @@ class Counts(RV.Base):
         self.assertEqual([(r["title"], r["audio"]) for r in e["rows"]], [("Hacksaw Ridge", ["eng/jpn"])])
         self.assertEqual(self.radarr.writes, [])
 
+    def test_a_cut_list_keeps_the_newest(self):
+        titles = sorted((it["title"].lower(), it["id"]) for it in self.radarr.items)
+        for f in self.radarr.files:                       # the last title by name is the newest
+            audio(f, "eng")
+            f["dateAdded"] = f"2026-12-{[i for _t, i in titles].index(f['movieId']) + 1:02d}T00:00:00Z"
+        real, T.LANGUAGE_LIST_ROWS = T.LANGUAGE_LIST_ROWS, 1
+        self.addCleanup(setattr, T, "LANGUAGE_LIST_ROWS", real)
+        self.check()
+        e = self.rep()["instances"]["radarr"]
+        self.assertEqual((e["titles"], [r["title"].lower() for r in e["rows"]]), (len(titles), [titles[-1][0]]))
+
     def test_no_media_info_is_unknown(self):
         self.radarr.files[1]["mediaInfo"] = None
         self.check()
@@ -242,12 +253,9 @@ class NoProblem(unittest.TestCase):
         self.assertFalse(any("language-list" in str(v) for v in S.FIX_SOURCES))
         self.assertFalse(S.LANGUAGE_ID_PREFIX.rstrip(":") in S.FIX_AREAS)
 
-    def test_the_menu_says_not_set_up_until_a_language_is_chosen(self):
-        svc = S.Service.__new__(S.Service)
-        svc.cfg = {"instances": LIBS}
-        self.assertIn("/language", svc.off_pages())
-        svc.cfg = CFG
-        self.assertNotIn("/language", svc.off_pages())
+    def test_it_is_a_tab_and_lights_mis_scored_files(self):
+        self.assertIn("<a href='/mismatches' aria-current=page>", S.nav_html("/language"))
+        self.assertNotIn("/language", [u for u, _ in S.NAV])
 
 
 class Setting(unittest.TestCase):
@@ -278,7 +286,7 @@ class Setting(unittest.TestCase):
         self.assertEqual(set(S.library_language_now(self.c).values()), {""})
 
     def test_save_change_and_take_out(self):
-        self.assertEqual(self.save(radarr="German", sonarr=""), "Your language: radarr: German")
+        self.assertEqual(self.save(radarr="German", sonarr=""), "Your language: radarr German")
         self.c["import_check"]["library_language"]["gone"] = "French"       # another name in the file stays
         self.save(radarr="")
         self.assertEqual(self.c["import_check"]["library_language"], {"gone": "French"})

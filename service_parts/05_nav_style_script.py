@@ -12,7 +12,7 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 # Changes to apply sits with To fix and Queue: every staged change from any page waits there for plan and Apply
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
-                         ("/language", "Not in your language"), ("/storage", "Storage"), ("/trends", "Trends"))),
+                         ("/storage", "Storage"), ("/trends", "Trends"))),
             # 1.1.2: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py), the rank
             # editor. 1.1.5: it took in Ranks (/tiers), and Preferences became Styles (/preferences): PAGE_ALIASES
             ("Ranks and profiles", (("/ladder", "Ladder"), ("/styles/about", "Styles"), ("/profiles", "Profiles"))),
@@ -26,7 +26,8 @@ NAV_END = (("/settings", "Settings"),)
 HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
                                                   ("/undo", "All undos"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
-            ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
+            ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"),
+                                                  ("/language", "Not in your language"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
             # 1.1.5: the Ladder's own tabs (LADDER_TABS, 24_ladder_editor.py) and the pages beside it, one row
             ("/ladder", "Ladder", (("/ladder", "Ladder"), ("/ladder?tab=groups", "Groups"),
@@ -56,7 +57,8 @@ def hub_pages(hub=None):
 
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/undo", "Upgrades": "/upgrades", "Search": "/search",
-                  "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
+                  "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming",
+                  "Not in your language": "/language", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Ladder": "/ladder",
                   "Styles": "/styles/about", "Titles by style": "/styles",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
@@ -153,7 +155,6 @@ UI_ICONS = {
     "warning": "<path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17h.01'/>",
     "trash": "<path d='M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z'/><path d='M5 17a3 3 0 0 1 3-3h9'/>",
     "templates": "<rect x='4' y='4' width='16' height='16' rx='2'/><path d='M4 9h16M9 9v11'/>",
-    "language": "<circle cx='12' cy='12' r='8'/><path d='M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16'/>",
     "mismatches": "<path d='M5 9h14M5 15h14M16 5 8 19'/>",
     "what-if": "<circle cx='6' cy='6' r='2'/><circle cx='6' cy='18' r='2'/><circle cx='18' cy='8' r='2'/>"
                "<path d='M6 8v8M18 10c0 4-6 3-10 7'/>",
@@ -2267,6 +2268,7 @@ JUMP_SETTINGS = (
     ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
     ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
+    ("Your language", "/settings?tab=libraries#library-language", "audio language per library german french spanish dub"),
     ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server add one by hand"),
     # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
     # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here

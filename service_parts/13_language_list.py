@@ -219,6 +219,5 @@ def library_language_mutation(f, cfg):
             new["library_language"] = langs
         else:
             new.pop("library_language", None)
-        if new or ic is not None:
-            c["import_check"] = new
-    return mutate, "Your language: " + "; ".join(f"{n}: {v or 'none'}" for n, v in changes.items())
+        c["import_check"] = new
+    return mutate, "Your language: " + ", ".join(f"{n} {v or 'none'}" for n, v in changes.items())
