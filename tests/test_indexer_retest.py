@@ -21,7 +21,7 @@ def ix(i, name, **kw):
 
 class Guard(unittest.TestCase):
     """indexer_guard's answers, word for word, as they were before indexers_off was taken out of it"""
-    NOW = datetime.datetime(2026, 12, 26, 12, 0, tzinfo=datetime.timezone.utc)
+    NOW = datetime.datetime(2026, 12, 26, 12, 0)                  # as T.utcnow: UTC with no zone
 
     def guard(self, idx, status, health=(), share=0.5):
         class C:
