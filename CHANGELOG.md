@@ -3,6 +3,34 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.1 (2026-12-26)
+
+This release makes the advice about copies kept twice safer. A file that may hold one more episode, or a copy that is gone
+from the disk, no longer counts as the second one. Where Optimizearr can't look on the disk, the page now says so. Storage may
+list fewer copies than before. There is nothing to do after the update: the reports run again by themselves, and only read.
+
+**Storage**
+
+- **A file that is gone from the disk no longer counts as the other copy.** An app can still list it, so the advice could
+  be to delete the only one left. This also holds for 4K copies nobody played. Where no storage folder is set, the page
+  says it couldn't look.
+- **Copies of a series are compared within the season each app gives them**, so two different episodes with the same
+  number in their names are no longer a pair.
+- **Two files that four libraries share in pairs** are no longer called one file.
+- **A file that may hold one more episode is no longer called kept twice.** "S01E01 und 02" or "S01E01 Pilot + 02 Two" was
+  read as episode 1 alone, so the advice could be to delete the only copy of episode 2. Such a file now counts only
+  beside a copy with the same title.
+
+**Upgrades and the upgrade search**
+
+- **A warning about an episode stays when a file may still hold it** ("S01E01 und 02" may hold episode 2).
+
+**Buttons and confirms**
+
+- **Delete this copy… says when it can't look for the other copy on the disk**, because no storage folder is set for it.
+  Open the title there first, or set the folders. On To fix, a movie with one shared file and a separate copy now says
+  that only the separate one can be deleted.
+
 ## Version 1.2.0 (2026-12-25)
 
 This release answers three questions: where did the space go, what isn't in my language, and what happened last night. Free
