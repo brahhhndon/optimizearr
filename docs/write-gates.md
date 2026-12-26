@@ -150,7 +150,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **A restart in between** (1.1.9). The service saves a record before it queues an Apply, a restore or a rename, and at
   each phase (waiting, writing, copying, checking): the plan's id, who pressed it, the backup and library. Never a key,
   a title, an argument or an app's record. At the next start an open one becomes its plain result with the next step, a
-  To fix row and a push. It is never run again by itself; only the config check after a finished Apply is (it reads).
+  To fix row and a push. A cut-off Apply says how far it got, from its own `apply.log` (1.2.3): *Done: a. Part way: b. Not
+  touched: c.* With no log, or one whose last line was cut, it says that it can't be told. It is never run again by itself; only the config check after a finished Apply is (it reads).
   When the last Apply or restore on a library didn't finish, the next one's result names the older backup too, with its
   own **Restore…**: the newer one holds the library half written.
   That ends when a config check that read the library passes, or a later Apply or restore leaves it right. A rename

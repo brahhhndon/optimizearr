@@ -3767,6 +3767,46 @@ def apply_reached(lines):
     return [n for n, _ in got[:-1]], [n for n, k in got[-1:] if k != "0"]
 
 
+def cut_apply_where(text, changed):
+    """how far an Apply that was cut off got, from its apply.log (text; None: there is none, or it can't be read) and the
+    libraries its plan changes (None: not known) -> apply_where's fields. "at" is the last library it began, so it is said
+    as part way; None when it began none, or the plan changes nothing in that one. {"unknown": True} when the log doesn't
+    tell: never a guess"""
+    if text is None or changed is None or "\0" in text:
+        return {"unknown": True}
+    lines = text.splitlines()
+    said = apply_where(lines)
+    if said:
+        return said
+    if lines and not text.endswith("\n"):             # its last line was cut: it may be the one that names a library
+        head, tail = "--- applying ", lines[-1]
+        if head.startswith(tail[:len(head)]) and not APPLYING_RX.match(tail):
+            return {"unknown": True}
+    got = [m.groups() for m in (APPLYING_RX.match(ln.strip()) for ln in lines) if m]
+    began, on = {n for n, _ in got}, apply_reached(lines)[1]
+    return {"done": [n for n, k in got[:-1] if k != "0"], "how": "part way", "at": on[0] if on else None,
+            "left": [n for n in changed if n not in began]}
+
+
+def log_text(path):
+    """a small log's text; None when there is none, or it can't be read whole"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read(BACKUP_MAX_BYTES + 1)
+    except OSError:
+        return None
+    return text if len(text) <= BACKUP_MAX_BYTES else None
+
+
+def cut_apply_words(w):
+    """cut_apply_where in a sentence each: "Done: a. Part way: b. Not touched: c." """
+    if not isinstance(w, dict) or w.get("unknown"):
+        return "It can't be told which libraries it did"
+    done, left, at = _strs(w.get("done")), _strs(w.get("left")), w.get("at")
+    return ". ".join(([f"Done: {', '.join(done)}"] if done else []) + ([f"{str(w.get('how')).capitalize()}: {at}"] if at else [])
+                     + ([f"Not touched: {', '.join(left)}"] if left else [])) or "It changed nothing"
+
+
 def read_lines(path):
     """a small log's lines: [] when there is no file, None when it can't be read"""
     try:

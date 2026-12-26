@@ -735,11 +735,64 @@ class ApplyPage(D.HttpBase):
         self.assertEqual(len(self.sent), 1, self.sent)
         self.assertTrue(svc.apply_result["backup"].startswith("pre-apply-"))
         self.assertEqual(svc.unfinished["radarr"]["backup"], svc.apply_result["backup"])
+        # 1.2.3: the push, and the card, say how far it got
+        self.assertEqual(svc.apply_result["summary"], S.CUT_APPLY)
+        self.assertIn(f"{S.CUT_APPLY}. {S.cut_apply_words(svc.apply_result['where'])}.", self.sent[0])
+        self.assertNotIn("..", self.sent[0])
         # 1.1.9, from a run on real apps: Changes still said "Apply ready" for the plan that Apply now refuses
         cs = svc.changes_status()
         self.assertEqual(S.plan_freshness(cs, cs["plan"])[0], "stale")
         self.assertEqual(S.changes_plan_state(cs)["step"], "plan")
         self.assertNotIn("ready: review", S.step_strip_html(cs, cs['plan'], 'stale', 0, True, False))
+
+    def where_cut(self, log, changed=("a", "b", "c", "d")):
+        """_writes_cut_off's own way: the backup's apply.log as the stop left it (None: none) -> its result's "where",
+        in words"""
+        self.start()
+        name = "pre-apply-20260101-000000"
+        d = os.path.join(self.svc.state_dir, name)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, "apply.log")
+        if log is None:
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            with open(path, "w") as fh:
+                fh.write(log)
+        res = {"backup": name, "at": "2026-01-01T00:00:00", "rc": S.CUT_RC, "summary": S.CUT_APPLY}
+        self.svc._note_apply_ended(res, None, None if changed is None else list(changed))
+        return res["where"], S.cut_apply_words(res["where"])
+
+    def test_an_apply_that_was_cut_off_says_which_libraries_it_did(self):
+        def on(*libs):
+            return "".join(f"--- applying {n} ({k} changes)\n  wrote something\n" for n, k in libs)
+        nothing = "It can't be told which libraries it did"
+        for case, log, words in (
+                ("before the first", "", "Not touched: a, b, c, d"),
+                ("in the first", on(("a", 2)), "Part way: a. Not touched: b, c, d"),
+                ("in the second", on(("a", 2), ("b", 1)), "Done: a. Part way: b. Not touched: c, d"),
+                ("in the last", on(("a", 2), ("b", 1), ("c", 3), ("d", 1)), "Done: a, b, c. Part way: d"),
+                ("in one the plan doesn't change", on(("a", 2), ("x", 0)), "Done: a. Not touched: b, c, d"),
+                ("after one the plan doesn't change", on(("x", 0), ("a", 2)), "Part way: a. Not touched: b, c, d"),
+                ("a last line cut in its start", on(("a", 2)) + "--- appl", nothing),
+                ("a last line cut in the name", on(("a", 2)) + "--- applying b", nothing),
+                ("a last line cut elsewhere", on(("a", 2)) + "  wro", "Part way: a. Not touched: b, c, d"),
+                ("zeros after a power cut", on(("a", 2)) + "\0" * 40, nothing),
+                ("no log", None, nothing),
+                ("a stop it could still say", on(("a", 2), ("b", 1)) + f"{S.arrtool.APPLY_STOPPED_AT} done: a; sent, not "
+                 "checked: b; not touched: c, d\n", "Done: a. Sent, not checked: b. Not touched: c, d")):
+            with self.subTest(case):
+                self.assertEqual(self.where_cut(log)[1], words)
+        self.assertEqual(self.where_cut(on(("a", 2)), None)[1], nothing)       # the plan's libraries aren't known
+        w = self.where_cut(on(("a", 2), ("b", 1)))[0]
+        self.assertEqual(S.apply_where_words({"where": w}), "It stopped at b (part way). Done and checked: a. "
+                         "Not touched: c, d.")                                  # the Apply card's sentence of it
+
+    def test_an_apply_ended_by_the_time_limit_says_it_from_what_it_printed(self):
+        self.start()
+        res = {"backup": "pre-apply-20260101-000000", "at": "2026-01-01T00:00:00", "rc": 143}      # its folder has no log
+        self.svc._note_apply_ended(res, ["--- applying a (2 changes)", "--- applying b (1 changes)"], ["a", "b", "c"])
+        self.assertEqual(S.cut_apply_words(res["where"]), "Done: a. Part way: b. Not touched: c")
 
     def test_a_restart_during_the_config_check_only_checks_again(self):
         rec, svc = self.cut_at("verify")

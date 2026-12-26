@@ -332,6 +332,7 @@ class Service:
             if phase == "writing":
                 self.apply_backup_name()              # the backup it took first, from the state folder
                 self._note_apply_ended(self.apply_result, None, _strs(ap.get("libraries")) or None)
+                said[-1] = (said[-1][0], f"{CUT_APPLY}. {cut_apply_words(self.apply_result['where'])}")
             if phase != "waiting" and isinstance(self.plan_result, dict):
                 self.plan_result["others_clean"] = []       # the next plan reads every library
         if pw:
@@ -392,8 +393,11 @@ class Service:
 
     def _note_apply_ended(self, res, lines, changed):
         """an Apply that didn't finish and gave no WHERE IT STOPPED line: only the library it was on is unfinished, never
-        one it hadn't come to. lines: what it printed (None: a restart cut it off, so its own apply.log is read)"""
+        one it hadn't come to. lines: what it printed (None: a restart cut it off, so its own apply.log is read).
+        res["where"]: how far it got, for the result (cut_apply_where)"""
         name = res.get("backup")
+        text = log_text(os.path.join(self.state_dir, str(name), "apply.log")) if name else None
+        res["where"] = cut_apply_where("".join(f"{x}\n" for x in lines) if text is None and lines else text, changed)
         if lines is None and name:
             lines = read_lines(os.path.join(self.state_dir, str(name), "apply.log"))
         done, bad = ([], changed) if lines is None else apply_reached(lines)
