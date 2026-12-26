@@ -3327,6 +3327,11 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
+        m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)", raw)
+        if m:
+            per = "a day" if m.group(3) == "24 h" else "an hour"
+            return ("making room", f"Making room for one title that costs {_int(m.group(1))} searches: {_int(m.group(2)):,} of "
+                    f"{_int(m.group(4)):,} searches {per} are used. It goes on by itself as older searches age out.", "")
         if not raw:
             return "waiting on a safety check", "Waiting on a safety check.", ""
         g = guard_of(raw)

@@ -120,8 +120,8 @@ def searches_today(state, when=None):
 
 def cap_room(state, sw, cost):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
-    words) when not even one search fits, or ("aside", words) when only this one doesn't: another goes first. A target
-    that costs more than a whole cap goes when nothing else counts against that cap (it would never fit)"""
+    words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
+    more than a whole cap: that one goes only when nothing else counts against the cap (it would never fit)"""
     out = ("ok", "")
     for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state), "24 h"),
                             (sw.get("max_searches_per_hour") or 0, searches_last_hour(state), "hour")):
@@ -130,8 +130,21 @@ def cap_room(state, sw, cost):
         words = f"{used} searches in the last {span} (limit {cap})"
         if used >= cap:
             return "full", words
-        out = ("aside", words)
+        if cost > cap:
+            out = ("over", f"more than your limit of {cap} {'a day' if span == '24 h' else 'an hour'}")
+        elif out[0] != "over":
+            out = ("aside", words)
     return out
+
+
+SWEEP_HOLD_SECS = 3600          # a search that costs several waits this long at the front, then the others wait for it
+SWEEP_HOLD_GUARD = "room for one big search"         # what the search history says held it then
+
+
+def over_cap_words(cost, words):
+    """why a target that costs more searches than a whole cap isn't searched (cap_room's "over")"""
+    return (f"costs {cost} searches at once, {words}: it is only searched when no other search counts against that limit. "
+            "Raise the limit, or search it yourself")
 
 
 # the static connection's caveat, one sentence for the command line and the page (sweep_guards: only the cache, mover
@@ -3441,7 +3454,7 @@ def search_target(model, cli, app, r, near, recheck=None):
 SKIP_CLASSES = (("naming fix", "naming"), ("skipped by you", "skipped by you"), ("whole series skipped", "skipped by you"),
                 ("rested", "looped"), ("resting", "resting"), ("searched in the last", "searched recently"),
                 ("released lately", "retries spent"), ("grabbed in the last", "grabbed recently"),
-                ("off until", "lane off"))
+                ("off until", "lane off"), ("costs ", "over your limit"))
 SWEEP_PREVIEW_FILE = "sweep-preview.json"
 SWEEP_PREVIEW_ROWS = 2000            # held rows kept in the JSON (the counts cover them all)
 SWEEP_PREVIEW_FIRST = 50
@@ -3509,6 +3522,7 @@ def write_sweep_preview(model, plan, preview=False, now_ts=None):
            "held": pv["held"], "skipped": pv["skipped"],
            "guards": {g: SWEEP_GUARD_WORDS[g] for g in SWEEP_GUARD_ORDER},
            "first": [_preview_row(r) for r in pv["first"][:SWEEP_PREVIEW_FIRST]],
+           "over": [_preview_row(r) for rs in plan.values() for r in rs if r.get("over")][:SWEEP_PREVIEW_FIRST],
            "rows": [_preview_row(r) for r in pv["rows"][:SWEEP_PREVIEW_ROWS]],
            "rows_cut": max(0, len(pv["rows"]) - SWEEP_PREVIEW_ROWS)}
     path = state_path(model, SWEEP_PREVIEW_FILE)
@@ -4073,9 +4087,9 @@ def _cmd_sweep(model, args):
                       listed=fix_listed, file_only=fo)
     if args.apply and own_score_rounds(meta) != rounds:     # a round judged now rests from today, also when nothing is searched
         save_meta(model, meta)
-    path = write_sweep_targets(model, plan)
+    path, plan_ts = write_sweep_targets(model, plan), time.time()
     if not getattr(args, "probe", None):
-        write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None)
+        write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None, now_ts=plan_ts)
     print("  targets per lane: " + ", ".join(f"{k} {sum(1 for r in v if not r['skip'])}/{len(v)}"
                                              for k, v in plan.items()) + f"; list: {path}")
     fo_skipped = [r for rs in plan.values() for r in rs if r.get("file_only_skip")]
@@ -4179,6 +4193,7 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
+    waiting = {}                                # {target key: since when it waits for room for all its searches}
 
     def count_search(r, key, cost):
         """a search that went out: counted against the caps and its title stamped (the caller saves) -> its time.
@@ -4284,7 +4299,7 @@ def _cmd_sweep(model, args):
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
             batch, todo = ready[:sw["batch"]], ready[sw["batch"]:] + parked
-            q_failed = set()
+            q_failed, front = set(), []
             inq = queued_targets(clients, q_failed)
             for r in batch:
                 if os.path.exists(stop):        # a batch of /release searches can outlast docker's 60 s
@@ -4297,17 +4312,36 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     continue
+                if (r["instance"], r["id"], r["season"] if app == "sonarr" else "") in inq:     # before room is made for it
+                    print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
+                          flush=True)
+                    continue
                 cost = search_cost(model, cli, app, r)
                 room, words = cap_room(state, sw, cost)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
                     todo = [x for x in batch[batch.index(r):]] + todo
                     break
-                if room == "aside":
-                    print(f"  {now():%m-%d %H:%M} costs {cost} searches, {words}: waits, others go first: "
-                          f"{r['instance']} {r['title']} {r['season']}", flush=True)
-                    todo.append(r)
+                if room == "over":                      # left out of this run, and the page says so: it holds up nobody
+                    r["skip"], r["over"] = over_cap_words(cost, words), True
+                    print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
+                          flush=True)
+                    write_sweep_preview(model, plan, now_ts=plan_ts)
                     continue
+                if room == "aside":                     # first in the next batch; after an hour the others wait for it
+                    if time.time() - waiting.setdefault(key, time.time()) < SWEEP_HOLD_SECS:
+                        print(f"  {now():%m-%d %H:%M} costs {cost} searches, {words}: goes first in the next batch: "
+                              f"{r['instance']} {r['title']} {r['season']}", flush=True)
+                        front.append(r)
+                        continue
+                    print(f"  {now():%m-%d %H:%M} the others wait for {r['instance']} {r['title']} {r['season']}", flush=True)
+                    why = f"room for {cost} searches at once, {words}"
+                    print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
+                    if last_wait != SWEEP_HOLD_GUARD:   # one line per spell, as for a guard
+                        log_sweep(model, {"wait": why[:200], "guard": SWEEP_HOLD_GUARD})
+                        last_wait = SWEEP_HOLD_GUARD
+                    todo = [x for x in batch[batch.index(r):]] + todo
+                    break
                 if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
                     continue                            # the retry window's own cap for today is spent
                 if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
@@ -4322,10 +4356,6 @@ def _cmd_sweep(model, args):
                 cap = lanes.get(r["lane"])
                 if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
                     todo.append(r)                      # this lane's share for today is spent: parked, not dropped
-                    continue
-                if (r["instance"], r["id"], r["season"] if app == "sonarr" else "") in inq:
-                    print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
-                          flush=True)
                     continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
@@ -4403,6 +4433,8 @@ def _cmd_sweep(model, args):
                 write_json_atomic(st_path, state)
                 save_meta(model, meta)
                 last_wait = None
+                waiting.pop(key, None)
+            todo = front + todo
             write_json_atomic(st_path, state)
             save_meta(model, meta)
             write_json_atomic(near_p, near)

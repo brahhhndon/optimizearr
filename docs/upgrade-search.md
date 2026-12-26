@@ -81,8 +81,8 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   The names `mid`, `midweb` and `trusted265` ask for the rank above them: a release of that very rank isn't taken. A
   season's search then grabs one release, and the season waits its usual 30 days.
   - A pack-first season can cost several searches (the interactive search, then one for each episode it searches), so it
-    lets others go until `max_searches_per_hour` and `max_searches_per_day` have room for them all. Every guard runs first, and right before
-    each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
+    waits until `max_searches_per_hour` and `max_searches_per_day` have room for them all (see **Pace** below). Every
+    guard runs first, and right before each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
     the season's files haven't changed; if anything changed, it sends nothing and tries next run.
   - `sweep --preview` lists these seasons under "pack first" with the episodes it would search, and says it "checks
     for a season pack when it runs": a preview asks no indexer. `why-not` says the same.
@@ -131,10 +131,15 @@ counts toward the same caps.
 
 **Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
 from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has
-no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back. They count searches: a retry counts again,
-a search of two episodes counts two (Sonarr searches each on its own), and on Sonarr 4 a season search for a series of type Anime counts one for the season and one for each aired episode,
-because Sonarr sends that many. A target that doesn't fit what is left lets others go first. When nothing is left to
-search, the next run starts after an hour.
+no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back. They count searches: a retry counts
+again, a search of two episodes counts two (Sonarr searches each on its own), and on Sonarr 4 a season search for a
+series of type Anime counts one for the season and one for each aired episode, because Sonarr sends that many. When
+nothing is left to search, the next run starts after an hour.
+
+- **A target that costs more than what is left** goes first in the next batch. After an hour the others wait until the
+  limits have room for all of it. No limit is passed for it.
+- **A target that costs more than a whole limit** (a season of 25 episodes with 20 searches an hour) holds up nobody. It
+  is only searched when no other search counts against that limit. Until then Upgrade search names it, with the reason.
 
 Right before each search the title's files are read again. When they changed since the run's list was made (you picked
 a release meanwhile, say), it isn't searched until the next list.

@@ -2782,7 +2782,20 @@ def sweep_plan_view(d):
     return {"at": d.get("at"), "waiting": d["eligible"],
             "lanes": {k: (_int(v.get("waiting")), _int(v.get("total"))) for k, v in ln.items() if isinstance(v, dict)},
             "first": [r for r in d.get("first") or [] if isinstance(r, dict)][:10]
-            if isinstance(d.get("first"), list) else []}
+            if isinstance(d.get("first"), list) else [],
+            "over": [r for r in d.get("over") or [] if isinstance(r, dict)] if isinstance(d.get("over"), list) else []}
+
+
+def sweep_over_titles(plan, libs):
+    """the titles the last run left out because one search of them costs more than a whole limit, each with why"""
+    rows = []
+    for r in (plan or {}).get("over") or []:
+        sn = r.get("season")
+        sn = sn if isinstance(sn, int) and not isinstance(sn, bool) else None
+        name = title_words(r.get("title"), None if sn is not None else r.get("year"), sn)
+        rows.append(f"<li>{title_link(name, r.get('instance'), r.get('id'), libs)}: {_e(str(r.get('skip') or '')[:300])}.</li>")
+    return (f"<details class=hfold open id=over><summary>Not searched: over your limit ({len(rows)})</summary><ul>"
+            + "".join(rows) + "</ul></details>") if rows else ""
 
 
 def sweep_next_titles(plan, libs):
@@ -2866,7 +2879,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                    f"<td>{limit}</td></tr>")
     out.append("</table>" + ("" if day else lanes_count_note(rep, lanes_, st))
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
-               + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
+               + sweep_over_titles(plan, libs) + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
                "one a few searches a day to turn it on. Your own scores is set there too: a number and a daily limit.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence

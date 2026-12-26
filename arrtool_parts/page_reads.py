@@ -501,6 +501,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                     t["skip"] = file_only_apply(fo, r, cli, ep_cache)
                     if r.get("pack_first") and not t["skip"]:
                         t["pack_first"] = pack_first_words(r)
+                if not t["skip"]:                    # it costs more than a whole limit: the search leaves it out
+                    cost = search_cost(model, cli, app, r)
+                    room, words = cap_room(state, sw, cost)
+                    t["skip"] = over_cap_words(cost, words) if room == "over" else ""
                 if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
                         (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
                     t["queued"] = True

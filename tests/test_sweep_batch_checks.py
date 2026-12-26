@@ -11,6 +11,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_runtime_resilience as R3  # noqa: E402
 import test_sweep_extras as B5  # noqa: E402
@@ -328,6 +329,144 @@ class CountsSearches(_Sweep):
         self.assertEqual((len(tries), self.counted()), (3, 3), out)
         self.assertIn("3 searches in a row got no clear answer; ending this run", out)
         self.assertNotIn(T.SWEEP_NOTHING_LEFT, out)
+
+
+class CostlySearches(_Sweep):
+    """a season that costs several searches gets its turn in a long list, over simulated hours, within every limit"""
+
+    def run_hours(self, hours, heavy, **sw):
+        """heavy: {id: episodes} of pack-first seasons, at place 41 on -> (what was sent: [(seconds in, id, cost)], output)"""
+        clock, sent, start = [time.time()], [], time.time()
+        real_cost = T.search_cost
+
+        def search(model, cli, app, r, near, recheck=None):
+            r["pack_first_episodes_sent"] = bool(r.get("pack_first"))
+            sent.append((clock[0] - start, r["id"], real_cost(model, cli, app, r)))
+            return "searched", False, True
+
+        def plan_hook(p):
+            base = next(r for rs in p.values() for r in rs)
+            for lane in p:
+                p[lane] = []
+            row = lambda i: dict(base, id=i, lane="x264", skip="", guard=None, hot=False, path=None, title=f"Made Up {i}")
+            rows = [row(1000 + i) for i in range(400)]
+            rows[40:40] = [dict(row(i), instance="sonarr", app="sonarr", season=1,
+                                pack_first={"files": [1], "flagged": [2], "episodes": list(range(n)), "numbers": []})
+                           for i, n in heavy.items()]
+            p["x264"] = rows
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **dict(
+            {"max_searches_per_hour": 20, "max_searches_per_day": 0, "lanes": {}, "repair_imports": False}, **sw))
+        self.ready()
+        real_plan = T.sweep_plan
+
+        def plan(*a, **kw):
+            p = real_plan(*a, **kw)
+            plan_hook(p)
+            return p
+        with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
+                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "queued_targets", lambda *a: set()), \
+                mock.patch.object(T, "sweep_guards", self.only_caps), \
+                mock.patch.object(T, "nap", lambda s, _stop: clock.__setitem__(0, clock[0] + s + 0.1)), \
+                mock.patch.object(time, "time", lambda: clock[0]):
+            rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
+        self.assertEqual(rc, 0, out[-2000:])
+        return sent, out
+
+    @staticmethod
+    def only_caps(model, clients, sw, state=None):
+        room, words = T.cap_room(state, sw, 1)
+        return words if room == "full" else None
+
+    def assert_within(self, sent, cap, span):
+        for t, _i, _c in sent:
+            self.assertLessEqual(sum(c for t2, _i2, c in sent if t - span < t2 <= t), cap, t)
+
+    def test_every_season_that_fits_the_hour_gets_its_turn(self):
+        for episodes in (1, 2, 4, 5, 8, 19):
+            with self.subTest(episodes):
+                if os.path.exists(self.st_path):
+                    os.remove(self.st_path)
+                sent, out = self.run_hours(8, {7: episodes})
+                at = [t for t, i, _c in sent if i == 7]
+                self.assertEqual(len(at), 1, out[-3000:])                          # searched, and once
+                self.assertLess(at[0], 2 * 3600 + 3 * 3600)                        # its place comes after two hours
+                self.assert_within(sent, 20, 3600)
+                self.assertGreater(len([1 for t, _i, _c in sent if t > at[0]]), 20)          # and the others go on
+
+    def test_several_of_them_take_turns(self):
+        sent, _out = self.run_hours(12, {7: 9, 8: 9, 9: 9, 10: 1})
+        self.assertEqual({i for _t, i, _c in sent if i < 100}, {7, 8, 9, 10})
+        self.assert_within(sent, 20, 3600)
+
+    def test_a_daily_limit_holds_too(self):
+        sent, _out = self.run_hours(60, {7: 11}, max_searches_per_hour=0, max_searches_per_day=50)
+        self.assertIn(7, {i for _t, i, _c in sent})
+        self.assert_within(sent, 50, 86400)
+
+    def test_while_it_waits_the_reason_is_said(self):
+        _sent, out = self.run_hours(8, {7: 17})
+        self.assertIn("costs 18 searches", out)
+        self.assertGreater(out.count("the others wait for sonarr Made Up 7"), 1)          # several batches, one spell
+        self.assertIn("goes first in the next batch", out)
+        self.assertRegex(out, r"waiting: room for 18 searches at once, \d+ searches in the last hour \(limit 20\)")
+        with open(os.path.join(self.model.state_dir, "sweep-history.jsonl")) as fh:
+            held = [r for r in map(json.loads, fh) if r.get("guard") == T.SWEEP_HOLD_GUARD]
+        self.assertEqual([S.sweep_hold_words(r) for r in held], ["room for one big search"])
+
+    def test_one_over_a_whole_limit_is_left_out_and_said_and_holds_up_nobody(self):
+        sent, out = self.run_hours(8, {7: 30})
+        plain, _out = self.run_hours(8, {})
+        self.assertNotIn(7, {i for _t, i, _c in sent})
+        self.assertGreaterEqual(len(sent), 100)
+        self.assert_within(sent, 20, 3600)
+        self.assertEqual(out.count("costs 31 searches at once, more than your limit of 20 an hour"), 1)
+        self.assertNotIn("waiting: room", out)
+        self.assertTrue(plain)
+
+    def test_the_report_names_what_was_left_out(self):
+        self.run_hours(8, {7: 30})
+        with open(os.path.join(self.model.state_dir, T.SWEEP_PREVIEW_FILE)) as fh:
+            d = json.load(fh)
+        self.assertEqual([(r["id"], r["cls"]) for r in d["over"]], [(7, "over your limit")])
+        self.assertEqual((d["skipped"], d["lanes"]["x264"]["waiting"]), ({"over your limit": 1}, 400))
+        h = S.sweep_over_titles(S.sweep_plan_view(d), {})
+        self.assertIn("Not searched: over your limit (1)", h)
+        self.assertIn("Raise the limit, or search it yourself.", h)
+        for v in (None, "x", 5, {"a": 1}, [None, "x", 1], [{}], [{"title": [1], "skip": [2], "season": "x", "id": {}}]):
+            S.sweep_over_titles(S.sweep_plan_view(dict(d, over=v)), {})
+        self.assertEqual(S.sweep_over_titles(None, {}), "")
+
+    def test_a_title_already_downloading_makes_nobody_wait(self):
+        self.seed_state(1)
+        self.radarr.queue = [{"id": 501, "movieId": 3, "title": "Barbershop.2002.1080p", "status": "downloading",
+                              "downloadId": "ABC", "protocol": "torrent"}]
+        with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2 if r["id"] == 3 else 1):
+            out = self.sweep(max_searches_per_hour=2)
+        self.assertIn("already downloading: radarr Barbershop", out)
+        self.assertNotIn("costs 2 searches", out)
+
+    def test_cap_room(self):
+        t = time.time()
+        st = lambda n: {f"radarr:{i}:": t - 5 for i in range(n)}
+        sw = {"max_searches_per_hour": 20, "max_searches_per_day": 30}
+        for used, cost, want in ((0, 20, "ok"), (14, 6, "ok"), (15, 6, "aside"), (20, 6, "full"), (0, 25, "ok"), (1, 21, "over"),
+                                 (1, 31, "over"), (20, 31, "full")):
+            self.assertEqual(T.cap_room(st(used), sw, cost)[0], want, (used, cost))
+        sw = {"max_searches_per_hour": 30, "max_searches_per_day": 20}            # over the day, only short in the hour
+        self.assertEqual(T.cap_room(st(15), sw, 25), ("over", "more than your limit of 20 a day"))
+
+    def test_why_not_says_it_too(self):
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, max_searches_per_hour=20)
+        self.seed_state(1)
+        with mock.patch.object(T, "search_cost", lambda *a: 26):
+            res = T.why_not(self.model, {"radarr": self.clients["radarr"]}, "Barbershop")
+        self.assertTrue(res["titles"][0]["verdict"].startswith("waiting: costs 26 searches at once, more than your limit of 20"),
+                        res["titles"][0]["verdict"])
+
+    def test_the_page_says_what_it_waits_for(self):
+        word, plain, _d = S.sweep_reason_words("waiting", "room for 9 searches at once, 15 searches in the last hour (limit 20)")
+        self.assertEqual(word, "making room")
+        self.assertIn("one title that costs 9 searches: 15 of 20 searches an hour are used", plain)
 
 
 class CleanEnds(_Sweep):

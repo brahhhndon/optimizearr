@@ -1041,7 +1041,8 @@ backups, where Optimizearr's own settings are kept.
     after a confirm, and the Stage buttons wait on Changes to apply). The guide: [why-not.md](why-not.md).
   - **What it searches today**: per kind, how many titles wait of all it found (the last plan,
     `state/sweep-preview.json`), its searches in the last 24 h (the search history, the same count as Now and Caps) and
-    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3).
+    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3). A title whose one search costs more
+    than a whole limit is listed above it under **Not searched: over your limit**, with the reason.
   - **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
     days**), the titles skipped
     in upgrade search (with **Stop skipping**), and the last 30 days per library.

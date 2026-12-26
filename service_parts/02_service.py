@@ -16916,6 +16916,8 @@ class Service:
             lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
             seen = (f"last watched {lw or r['last_watched']}" if r.get("last_watched") else
                     "not watched in the window")
+            if r.get("by_name"):                     # Tautulli without Plex: a play under another name isn't seen
+                seen += " (matched by name only: connect Plex to be sure)"
             if r["kind"] == "rule":
                 v = r.get("variant") if r.get("variant") in OVERLAY_VARIANTS else None
                 name = str(r.get("rule") or "a rule")[:60]
