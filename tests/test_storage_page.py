@@ -380,6 +380,16 @@ class Page(SC.Page):
         self.assertIn("deletes the other's too", items[0][0][5])
         self.assertEqual(items[0][1]["acts"], [])
 
+    def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
+        """1.2.1: the smaller copy may be the only one with episode 2"""
+        def g(name):
+            return {"app": "sonarr", "id": 5, "title": "Show", "year": 2020, "copies": {
+                lib: [dict(row(lib, "sonarr", 1, 11, "Show", size), season=1, tvdb=5, path=f"/data/{lib}/Show/{x}.mkv")]
+                for lib, size, x in (("a", 9e9, "Show.S01E01"), ("b", 3e9, name))}}
+        self.assertEqual(S.copies_back(g("Show.S01E01.1080p")), 3e9)
+        for name in ("Show S01E01 und 02", "Show S01E01 Pilot + 02 Two"):
+            self.assertEqual((S.copies_back(g(name)), S.copies_same_kind(g(name))), (0, []), name)
+
     def test_a_deleted_copy_takes_its_pair_off_the_page_at_once(self):
         self.start()
         self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}

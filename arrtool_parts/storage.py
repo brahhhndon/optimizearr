@@ -486,11 +486,28 @@ _EP_MORE_RX = re.compile(r"(?:v\d(?!\d)|[a-z](?!\d))?[\W_]{0,5}(?:(?:to|and|thru
 _EP_MARK_RX = re.compile(r"(?<![A-Za-z0-9])(?:E|(?:ep|eps|episodes?)[ ._-]{0,3})(\d{1,4})(?!\d)"
                          r"|(?<![A-Za-z])x(?!26[456](?!\d))(\d{2,4})(?!\d)", re.I)
 
+# where a name stops being words: a resolution, a bit depth, a source, codec or audio word, or a channel count (5.1)
+_EP_WORDS_END_RX = re.compile(
+    r"(?<![^\W_])(?:\d{3,4}[pi]|\dk|\d\d?[ ._-]?bits?|[xh][ ._]?26[456]|web[ ._-]?(?:dl|rip)|blu[ ._-]?ray|(?:bd|br|dvd|hd)[ ._-]?rip"
+    r"|[hps]dtv|dvd|remux|hevc|avc|av1|vp9|xvid|divx|(?:dts|aac|flac|truehd|e?ac[ ._-]?3|ddp?)(?:[ ._-]?\d\.\d)?|[1-9]\.[01])(?![^\W_])", re.I)
+# a part of a title in brackets, "(2)" or "(Part 2)", and whole square brackets: no episode number
+_EP_ASIDE_RX = re.compile(r"\[[^\]]*\]|\{[^}]*\}|\((?:(?:part|pt)[ ._]?)?\d{1,4}\)", re.I)
+_EP_FILE_EXT_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|m?2?ts|mov|wmv|webm|mpe?g|flv|iso)\Z", re.I)
+# a number on its own among the words: "und 02", "Pilot + 02 Two", "02v2"
+_EP_LONE_RX = re.compile(r"(?<![^\W_])(\d{1,4})(?:v\d)?(?![^\W_])", re.I)
+
+
+def _title_words(rest):
+    """the words after an episode, up to the first resolution, source or audio word, without what is in brackets"""
+    end = _EP_WORDS_END_RX.search(rest)
+    return _EP_ASIDE_RX.sub(" ", rest[:end.start()] if end else rest)
+
 
 def _episodes_read(name, sure=False):
-    """(episodes_in_name's list, whether the name may hold one more episode that wasn't read: a number right after the
-    last one, an episode mark later on, or two marks with a gap between them that nothing explains)"""
-    out, name, last, more, rest = [], _EP_SIZE_RX.sub("1080p", str(name or "")), 0, False, []
+    """(episodes_in_name's list, whether the name may hold one more episode that wasn't read, the title's words when a number
+    in them is the only reason). One more: a number right after the last one or on its own in the title ("S01E01 und 02"), an
+    episode mark later on, or two marks with a gap between them that nothing explains"""
+    out, name, last, more, rest, words = [], _EP_SIZE_RX.sub("1080p", str(name or "")), 0, False, [], ""
     if not _EP_SPAN_RX.search(name):
         name = _EP_X_RX.sub(lambda m: f"S{m.group(1)}" + re.sub("x", "E", m.group(2), flags=re.I), name)
     for m in _EP_SPAN_RX.finditer(name):
@@ -524,7 +541,11 @@ def _episodes_read(name, sure=False):
     if out:
         read = {e for _s, e in out}
         more = more or any(int(x.group(1) or x.group(2)) not in read for r in (*rest, name[last:]) for x in _EP_MARK_RX.finditer(r))
-    return list(dict.fromkeys(out)), more
+        big = max(read) >= 900                         # four digits are a year, unless the episodes are that high themselves
+        said = " ".join(_title_words(r) for r in (*rest, _EP_FILE_EXT_RX.sub("", name[last:])))
+        if not more and any(int(x) not in read and (big or len(x) < 4) for x in _EP_LONE_RX.findall(said)):
+            more, words = True, " ".join(re.findall(r"[^\W_]+|[+&]", said.casefold()))
+    return list(dict.fromkeys(out)), more, words
 
 
 def episodes_in_name(name, sure=False):
@@ -545,12 +566,15 @@ def files_kept_twice(files, others):
     """which of one library's files of a series the other copy holds too: files and others are [(season or None, file
     name)] -> [True or False, one per file]. Delete advice comes from this, so only a proof counts: a name with no episode
     we can read is never held and holds nothing. A name that can be read two ways counts as the most for the file itself
-    (and as not held when it may name an episode that wasn't read) and as the least for the other copy"""
-    have = {x for _s, n in others for x in episodes_in_name(n, True)}
+    (and as not held when it may name an episode that wasn't read) and as the least for the other copy. 1.2.1: a number in
+    the title ("Chapter 9", "und 02") may be one more episode, so that file is held only by one with the same episodes and the
+    same title, word for word"""
+    read = [_episodes_read(n, True) for _s, n in others]
+    have, same = {x for eps, _m, _w in read for x in eps}, {(frozenset(eps), w) for eps, _m, w in read if w}
 
     def twice(name):
-        eps, more = _episodes_read(name)
-        return bool(eps) and not more and have.issuperset(eps)
+        eps, more, words = _episodes_read(name)
+        return bool(eps) and (have.issuperset(eps) if not more else (frozenset(eps), words) in same)
     return [twice(n) for _s, n in files]
 
 

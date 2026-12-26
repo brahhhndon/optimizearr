@@ -1,7 +1,7 @@
 """storage-audit: duplicates across instances, space by codec and variant, and the read-only file-system checks
 (untracked files, missing hardlinks, recycle bins). Offline: MemArr fakes and real small files in a temp folder.
 Run: python3 -m unittest discover -s tests -v"""
-import copy, io, json, os, sys, time, unittest
+import copy, io, json, os, re, sys, time, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -200,6 +200,53 @@ class Duplicates(StorageBase):
             self.assertEqual(T.storage_duplicates(per(x))[0], [], x)
         self.assertEqual(len(T.storage_duplicates(per("S01E01"))[0]), 1)       # a real duplicate is still named
 
+    TITLED = ("S01E05 - Dawn 24",)
+    ONE_MORE = ("S01E01 und 02", "S01E01 et 02", "S01E01 y 02", "S01E01 Pilot + 02 Two", "S01E01 Pilot 02", "S01E01.und.02",
+                "S01E01_und_02", "S01E01 (Pilot + 02 Two)", "S01E01 und 02v2", "1x01 und 02", "S01E01 Pilot, 02 1080p",
+                "S01E01 2019 und 02")
+
+    def test_a_number_in_the_title_may_be_one_more_episode(self):
+        """1.2.1: "S01E01 und 02" was read as episode 1 alone, so it looked kept twice beside a lone S01E01. Names with and
+        without an extension (a release's ends in ".02")"""
+        lone = [(1, "Quarry Lane - S01E01.mkv")]
+        for ext in (".mkv", ""):
+            for x in self.ONE_MORE + ("S01E01-E02 und 03",):
+                self.assertEqual(T.files_kept_twice([(1, f"Quarry Lane - {x}{ext}")], lone + [(1, "S01E02.mkv")][:x.count("-E02")]),
+                                 [False], x)
+            for x in ("S01E01 1080p", "S01E01 2019", "S01E01 DD5.1", "S01E01 DDP 5.1 H 264", "S01E01 10bit", "S01E01 10 bit",
+                      "S01E01 1080p-GRP2", "S01E01 Pilot (1)", "S01E01 Pilot (Part 2)", "S01E01 Pilot Part 1",
+                      "S01E01 WEB-DL 5.1", "S01E01 Pilot (2019) [Bluray-1080p][DTS 5.1][x265]-G4"):
+                self.assertEqual(T.files_kept_twice([(1, f"Quarry Lane - {x}{ext}")], lone), [True], x)
+        self.assertEqual(T.files_kept_twice([(1, "S01E1000 und 1001.mkv")], [(1, "S01E1000.mkv")]), [False])
+
+    def test_the_same_title_with_a_number_is_still_a_second_copy(self):
+        mine = [(2, "Quarry Lane - S02E01 - Chapter 9 [WEBDL-1080p]-ONE.mkv")]
+        for other, want in (("Quarry.Lane.S02E01.Chapter.9.720p.WEB.x264-TWO.mp4", True), ("Quarry Lane - S02E01.mkv", False),
+                            ("Quarry Lane - S02E01 - Chapter 10.mkv", False), ("Quarry Lane - S02E02 - Chapter 9.mkv", False),
+                            ("Quarry Lane - S02E01 - Chapter.mkv", False), ("Quarry Lane - S02E01 - Chapter + 9.mkv", False)):
+            self.assertEqual(T.files_kept_twice(mine, [(2, other)]), [want], other)
+
+    def test_no_reader_offers_more_for_a_name_that_may_hold_one_more(self):
+        """1.2.1: each reader whose answer can lead to a delete, a move or a removal"""
+        def lib(n, names):
+            return {"app": "sonarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tvdbId": 777, "path": f"/{n}/Quarry Lane"}],
+                    "files": [({"id": 1}, {"id": i, "size": 9 * MB, "seasonNumber": 1, "relativePath": f"Season 1/{x}"})
+                              for i, x in enumerate(names, 1)]}
+        old = {"instance": "tv", "item": 1, "season": 1, "title": "Quarry Lane", "old_path": "/x/S01E02.mkv"}
+        for x in self.ONE_MORE:
+            n, one = f"Quarry Lane (2015) - {x}.mkv", "Quarry Lane (2015) - S01E01.mkv"
+            # To fix and Storage: the library with the longer file is never the one that can go
+            for d in T.storage_duplicates({"tv": lib("tv", [n]), "kids": lib("kids", [one])})[0]:
+                self.assertEqual([c.get("only") for c in d["copies"] if c["instance"] == "tv"], ["season 1 (1 file)"], x)
+            # Quarantine: no second copy
+            self.assertIsNone(T.second_copy_of(f"/tv/Quarry Lane/{n}", [f"/tv/Quarry Lane/{one}"], False, "Quarry Lane", 2015), x)
+            # the episodes it surely holds stay as they were: the queue, import and integrity readers
+            self.assertEqual(T.name_episodes(n), (1, [1]), x)
+            self.assertEqual(T._episodes_named(n), {(1, 1)}, x)
+            self.assertFalse(T._file_holds_episode(n, 1, 2), x)
+            self.assertEqual(T.integrity_followups({}, {f"/x/{n}": {"ok": True, "at": 9}}, {f"/x/{n}": ("tv|1|1", 9)}, {"tv"},
+                                                   {"tv|1|1": dict(old, since=1, failed_at=1)}, 10)[1], [], x)
+
     def forms(self):
         # a name's form -> (every episode of season 1 the file may hold, or None: not known; the ones it surely holds)
         ONE, FIVE, RANGE = frozenset({1}), frozenset({5}), frozenset(range(1, 11))
@@ -208,7 +255,7 @@ class Duplicates(StorageBase):
                                                                  "1x01.1x02.1x03")},
             **{x: (frozenset({e}),) * 2 for e in (1, 5) for x in (f"S01E0{e}", f"s01e0{e}", f"S01.E0{e}", f"1x0{e}", f"1X0{e}")},
             **{x: (FIVE, FIVE) for x in ("S01E05.1080p.WEB.x264-GRP", "S01E05-720p", "S01E05 [2160p][10bit]", "S01E05.4K",
-                                         "S01E05-10bit", "S01E05 (2019)", "S01E05 - Dawn 24", "S01E05v2", "1x05.x264-GRP",
+                                         "S01E05-10bit", "S01E05 (2019)", "S01E05v2", "1x05.x264-GRP",
                                          "1x05 [1920x1080]", "1x05.720p.DD5.1x265")},
             **{x: (RANGE, RANGE) for x in ("S01E01-10", "S01E01-E10", "S01E01-10.1080p.WEB", "S01E01-10 [1080p]",
                                            "S01E01-10 - Dawn", "S01E01-S01E10", "1x01-10", "1x01-1x10")},
@@ -218,6 +265,8 @@ class Duplicates(StorageBase):
             "1x01-10.Things": (RANGE, ONE), "S01E01-02-10.Things": (RANGE, ONE), "S01E01+10.Things": (RANGE, ONE),
             **{f"S01E01{x}": (frozenset(range(1, 6)), ONE) for x in (
                 ",05", "_05", " & 05", " - 05", "-05v2", "~E05", " to E05", " to 05", "\u2013E05", "\u201305", " \u2014 05", "-5")},
+            # 1.2.1: a number on its own in the title may be one more episode
+            **{x: (frozenset({5, 24}), FIVE) for x in self.TITLED}, **{x: (frozenset({1, 2}), ONE) for x in self.ONE_MORE},
             "S01E01-60": (frozenset(range(1, 61)), ONE), "S01E01-60-E02": (frozenset(range(1, 61)), ONE), "1x01,05": (RANGE, ONE), "1x01 - 05": (RANGE, ONE),
             # four-digit episodes, and a second mark that isn't joined in a known way (recheck N6, N7)
             **{x: (frozenset(range(998, 1011)),) * 2 for x in ("S01E0998-1010", "S01E998-1010", "S01E998-E1010", "1x998-1010")},
@@ -240,10 +289,16 @@ class Duplicates(StorageBase):
         copy of an episode; a duplicate that goes unnamed costs disk space alone"""
         def name(x):
             return f"Quarry Lane - {x}.mkv"
+
+        def title(x):                                   # what follows the episode, however it is spaced
+            return re.findall(r"[^\W_]+|[+&]", re.sub(r"^(?:S01E|1x)\d\d|1080p", "", x))
+        numbered = self.ONE_MORE + self.TITLED
         for a, (may, _s) in self.forms().items():
             for b, (_m, sure) in self.forms().items():
                 got = T.files_kept_twice([(1, name(a))], [(1, name(b))])
-                if may is None or not may <= sure:
+                if a in numbered and b in numbered and title(a) == title(b):    # the same title: the same episodes
+                    self.assertEqual(got, [True], a)
+                elif may is None or not may <= sure:
                     self.assertEqual(got, [False], (a, b))
                 elif may == _s:                                 # a clear name against one that surely has it all
                     self.assertEqual(got, [True], (a, b))

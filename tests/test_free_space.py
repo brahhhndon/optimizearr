@@ -137,6 +137,10 @@ class Unplayed(unittest.TestCase):
         self.uhd_eps[-1] = self.ep(209, 9, 20, res="3840x2160", name="Season 1/Harbor the lost one.mkv")
         self.assertEqual(self.run_()["kept"], {"episodes": 1})
         self.uhd_eps.pop()
+        for name in ("Harbor - S01E01 und 02.mkv", "Harbor - S01E01 Pilot + 02 Two.mkv"):     # 1.2.1: may hold one more
+            self.uhd_eps[0], was = dict(self.uhd_eps[0], relativePath=f"Season 1/{name}"), self.uhd_eps[0]
+            self.assertEqual(self.run_()["kept"], {"episodes": 1}, name)
+            self.uhd_eps[0] = was
         self.hd_eps[0]["relativePath"] = "Season 1/Harbor 101.mkv"
         self.assertEqual(self.run_()["kept"], {"episodes": 1})
 
