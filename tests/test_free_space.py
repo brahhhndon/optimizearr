@@ -179,6 +179,23 @@ class Unplayed(unittest.TestCase):
         del self.hd["movieFile"]["quality"]
         self.assertEqual(self.run_()["kept"], {"poor": 1})
 
+    def test_an_hd_copy_that_is_gone_from_the_disk_keeps_the_4k_copy_off_the_list(self):
+        """review of 1.2.1: both apps list a file, and only the 4K one is on the disk"""
+        top = os.path.join(self.model.state_dir, "media")
+        paths = [os.path.join(top, "m11/Quarry Lane/q11.mkv"), os.path.join(top, "m21/Quarry Lane/q21.mkv")] + [
+            os.path.join(top, d, "Harbor", e["relativePath"]) for d, eps in (("tv", self.hd_eps), ("tv4", self.uhd_eps)) for e in eps]
+        for p in paths:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w").close()
+        self.assertEqual([t.get("unchecked") for t in self.run_()["titles"]], [True, True])      # no storage folders set
+        self.model.c["storage"] = {"path_map": {"/": top}}
+        r = self.run_()
+        self.assertEqual(([t.get("unchecked") for t in r["titles"]], r["kept"]), ([None, None], {}))
+        os.remove(paths[0])
+        self.assertEqual(self.run_()["kept"], {"poor": 1})
+        os.remove(paths[3])                                                          # one episode of three
+        self.assertEqual((self.libs(), self.run_()["kept"]), ([], {"poor": 2}))
+
     def test_one_poor_episode_is_enough(self):
         self.hd_eps[2]["mediaInfo"]["resolution"] = "640x360"
         self.assertEqual(self.run_()["kept"], {"poor": 1})
@@ -570,6 +587,13 @@ class Page(unittest.TestCase):
         self.assertIn("left out: 2 where the other copy isn't sure to be a good HD copy, 3 whose plays couldn't be checked", w)
         t = dict(lib="films-4k", item=11, hd="films", hd_item=511, title="T", files=[[11, GB]], hd_res=720)
         self.assertIn("films, 720p", cell(why="", since="2024-01-01", titles=[t]))
+
+    def test_an_hd_copy_nobody_could_look_for_is_said(self):
+        t = dict(app="radarr", lib="films-4k", item=11, hd="films", hd_item=511, title="T", files=[[11, GB]], hd_res=1080)
+        said = "Optimizearr can't check that the HD copies in films are on the disk"
+        for v, want in ((True, True), (None, False), ("x", False)):
+            w = words(self.page(watch={"at": iso(1), "uhd_unplayed": {"why": "", "since": "2024-01-01", "titles": [dict(t, unchecked=v)]}}, files=None))
+            self.assertEqual(said in w, want, v)
 
     def test_a_damaged_list_never_stops_the_page(self):
         t = dict(app="radarr", lib="films-4k", item=11, hd="films", hd_item=511, title="T", year=2001, last="2020-01-01", hd_res=1080,

@@ -236,6 +236,11 @@ def _space_uhd_list(s, d, q, need, unit):
     ts = s["titles"]
     if not ts:
         return notes
+    blind = sorted({str(t.get("hd")) for t in ts if t.get("unchecked")})
+    if blind:
+        notes = (f"<p class=warn>Optimizearr can't check that the HD copies in {_e(' and '.join(blind))} are on the disk, because no storage "
+                 "folder is set for them. Open the title there first, or <a href='/settings?tab=general#folders'>set the storage folders</a>."
+                 "</p>") + notes
     pages = max(1, -(-len(ts) // SPACE_UHD_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     libs = d.get("libs") or {}

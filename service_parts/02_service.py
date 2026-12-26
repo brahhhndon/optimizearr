@@ -16764,6 +16764,7 @@ class Service:
                     "only, remove the title from the other in Radarr/Sonarr, without its files.", acts=[])
                 continue
             acts = []
+            blind = [str(c.get("instance")) for c in cps if c.get("unchecked")]     # nobody could look for these on the disk
             own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
             # three libraries or more: only one that holds every episode of the others can be the one to keep
             many = d.get("app") == "sonarr" and (len(cps) > 2 or bool(d.get("split")))
@@ -16807,7 +16808,11 @@ class Service:
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else
-                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
+                 "Keep one copy: delete the other in its app (the title → Delete, with its files).")
+                # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it
+                + (f" Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder "
+                   "is set for them: open the title there first." if blind and not any(a["do"] == "delete-file" for a in acts)
+                   else ""), acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "", ""),                 # UNTRACKED_WHY: by what the check found of each file

@@ -92,14 +92,14 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
                 files[(n, k)] = [f for f in fs or [] if isinstance(f, dict)]
                 per[n]["files"] += [(its[n], f) for f in files[(n, k)]]
         rows = [dict(storage_file_row(n, app, it, f), lib_4k=is_4k(n, model)) for n, d in per.items() for it, f in d["files"]]
-        shared = storage_shared(per, _storage_conf(model))
+        shared, disk = storage_shared(per, _storage_conf(model)), storage_disk(per, _storage_conf(model))
         for p in storage_4k_pairs(rows):
             uhd, hd = p["uhd"], next(n for n in p["copies"] if n != p["uhd"])
             its, mine, other = by[p["id"]], files[(uhd, p["id"])], files[(hd, p["id"])]
             seen = plays["titles"].get((app, p["id"])) or []
             last = _uhd_last_play(stats, app, its.values(), seen)
             why = "played" if last >= cut else "unmatched" if _uhd_unmatched(plays, seen, cut) else \
-                _uhd_doubt(app, uhd, hd, mine, other, shared, cut)
+                _uhd_doubt(app, uhd, hd, mine, other, shared, cut, [disk.get((n, f.get("id")), True) for n, fs in ((uhd, mine), (hd, other)) for f in fs])
             if why:
                 kept[why] += 1
                 continue
@@ -107,7 +107,8 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
                                   "title": str(p["title"] or "?")[:200], "year": p["year"],
                                   "hd_res": min(_uhd_hd_res(f) for f in other),
                                   "last": utc_from_ts(last).strftime("%Y-%m-%d") if last else None,
-                                  "files": [[f["id"], f["size"]] for f in mine]})
+                                  "files": [[f["id"], f["size"]] for f in mine],
+                                  **({"unchecked": True} if any((hd, f.get("id")) in disk for f in other) else {})})
     out["titles"].sort(key=lambda t: (-sum(b for _i, b in t["files"]), t["title"]))
     out["kept"] = dict(kept)
     return out
@@ -126,13 +127,13 @@ def _uhd_hd_res(f):
         (_num(f.get("size")) or 0) > 0 else 0
 
 
-def _uhd_doubt(app, uhd, hd, mine, other, shared, cut):
+def _uhd_doubt(app, uhd, hd, mine, other, shared, cut, there=()):
     """why this 4K copy stays off the list ("" when nothing speaks against it): a file without an id or a size, an HD copy
     that isn't proven to be one (_uhd_hd_res), a file newer than the window or without a date, one both libraries list,
-    or an episode the HD copy may lack"""
+    an episode the HD copy may lack, or a file that isn't on the disk (there: storage_disk's word on each)"""
     if not other or any(not _plain_int(f.get("id")) or not (_num(f.get("size")) or 0) > 0 for f in mine):
         return "unread"
-    if not all(_uhd_hd_res(f) for f in other):
+    if False in there or not all(_uhd_hd_res(f) for f in other):
         return "poor"
     if any((_iso_ts(f.get("dateAdded")) or cut) >= cut for f in mine):
         return "new"
@@ -182,7 +183,8 @@ def _uhd_clean(t):
     return {"app": t.get("app"), "lib": t["lib"], "item": t["item"], "hd": t["hd"], "hd_item": t["hd_item"],
             "title": str(t.get("title") or "?")[:200], "year": t.get("year") if _plain_int(t.get("year")) else None,
             "hd_res": t.get("hd_res") if _plain_int(t.get("hd_res")) else None,
-            "last": t["last"][:10] if isinstance(t.get("last"), str) else None, "files": fl} if fl else None
+            "last": t["last"][:10] if isinstance(t.get("last"), str) else None, "files": fl,
+            "unchecked": t.get("unchecked") is True} if fl else None
 
 
 def space_steps(reps, conf, now_ts=None):

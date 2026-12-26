@@ -461,6 +461,30 @@ def storage_read(cli, app, chunk=200):
     return items, files, profs, roots, rb
 
 
+def on_disk(sc, path):
+    """is this file of an app here on the disk? True, False, or None when no storage folder covers its path"""
+    lp = _map_path(str(path), sc["path_map"]) if sc and path else None
+    return os.path.exists(lp) if lp else None
+
+
+def storage_disk(per, sc):
+    """1.2.1: of the titles two libraries have, the files that aren't sure to be on the disk -> {(library, file id): False
+    (gone: it is no copy of anything) or None (no storage folder covers it, so nobody looked)}"""
+    libs = collections.defaultdict(set)
+    key = lambda d, it: (d["app"], (it or {}).get(WATCH_ID.get(d["app"])))       # noqa: E731
+    for n, d in per.items():
+        for it, _f in d["files"]:
+            libs[key(d, it)].add(n)
+    out = {}
+    for n, d in per.items():
+        for it, f in d["files"]:
+            if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1:
+                there = on_disk(sc, _arr_file_path(it, f))
+                if not there:
+                    out[(n, f.get("id"))] = there
+    return out
+
+
 def storage_shared(per, sc):
     """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
     libraries]}. Compared within one title id, or on one path"""
@@ -512,19 +536,25 @@ _EP_ASIDE_RX = re.compile(r"\[[^\]]*\]|\{[^}]*\}|\((?:(?:part|pt)[ ._]?)?\d{1,4}
 _EP_FILE_EXT_RX = re.compile(r"\.(?:mkv|mp4|m4v|avi|m?2?ts|mov|wmv|webm|mpe?g|flv|iso)\Z", re.I)
 # a number on its own among the words: "und 02", "Pilot + 02 Two", "02v2"
 _EP_LONE_RX = re.compile(r"(?<![^\W_])(\d{1,4})(?:v\d)?(?![^\W_])", re.I)
+# a number joined on by a sign or a short word, anywhere after the episode: "1080p + 02", "[und 02]", "und02", "und 02a"
+# (not DD+ 5.1 or HDR10+ 10bit)
+_EP_JOINED_RX = re.compile(r"(?:[+&][\W_]{0,3}|(?<![^\W_])(?:(?:und|and|et|en|och|og|plus|to|bis|til|till)[\W_]{0,3}|[eiy][\W_]{1,3}))"
+                           r"(\d{1,3})(?:v\d|[a-z])?(?![^\W_]|\.\d(?!\d))", re.I)
+_EP_SAID_RX = re.compile(r"[^\W_]+|[+&]|(?<=\d)[ ._]*[-/~\u2013\u2014][ ._]*(?=\d)")
 
 
-def _title_words(rest):
-    """the words after an episode, up to the first resolution, source or audio word, without what is in brackets"""
+def _title_words(rest, asides=False):
+    """the words after an episode, up to the first resolution, source or audio word, without what is in brackets; asides:
+    with a bracket that has a number of its own in it"""
     end = _EP_WORDS_END_RX.search(rest)
-    return _EP_ASIDE_RX.sub(" ", rest[:end.start()] if end else rest)
+    return _EP_ASIDE_RX.sub(lambda m: m.group(0) if asides and _EP_LONE_RX.search(m.group(0)) else " ", rest[:end.start()] if end else rest)
 
 
 def _episodes_read(name, sure=False):
     """(episodes_in_name's list, whether the name may hold one more episode that wasn't read, the title's words when a number
-    in them is the only reason). One more: a number right after the last one or on its own in the title ("S01E01 und 02"), an
-    episode mark later on, or two marks with a gap between them that nothing explains"""
-    out, name, last, more, rest, words = [], _EP_SIZE_RX.sub("1080p", str(name or "")), 0, False, [], ""
+    in them is the only reason, the numbers that may be it). One more: a number right after the last one, on its own in the title ("S01E01 und 02") or
+    joined on anywhere, an episode mark later on, or two marks with a gap between them that nothing explains"""
+    out, name, last, more, rest, words, nums = [], _EP_SIZE_RX.sub("1080p", str(name or "")), 0, False, [], "", set()
     if not _EP_SPAN_RX.search(name):
         name = _EP_X_RX.sub(lambda m: f"S{m.group(1)}" + re.sub("x", "E", m.group(2), flags=re.I), name)
     for m in _EP_SPAN_RX.finditer(name):
@@ -559,18 +589,24 @@ def _episodes_read(name, sure=False):
         read = {e for _s, e in out}
         more = more or any(int(x.group(1) or x.group(2)) not in read for r in (*rest, name[last:]) for x in _EP_MARK_RX.finditer(r))
         big = max(read) >= 900                         # four digits are a year, unless the episodes are that high themselves
-        said = " ".join(_title_words(r) for r in (*rest, _EP_FILE_EXT_RX.sub("", name[last:])))
-        if not more and any(int(x) not in read and (big or len(x) < 4) for x in _EP_LONE_RX.findall(said)):
-            more, words = True, " ".join(re.findall(r"[^\W_]+|[+&]", said.casefold()))
-    return list(dict.fromkeys(out)), more, words
+        parts = (*rest, _EP_FILE_EXT_RX.sub("", name[last:]))
+        nums = {int(x) for r in parts for x in _EP_LONE_RX.findall(_title_words(r)) if big or len(x) < 4} - read
+        joined = {int(x) for r in parts for x in _EP_JOINED_RX.findall(r)} - read
+        if nums and not more and joined <= nums:
+            words = " ".join("".join(x.split()) for x in _EP_SAID_RX.findall(" ".join(_title_words(r, True) for r in parts).casefold()))
+        nums |= joined
+        more = more or bool(nums)
+    return list(dict.fromkeys(out)), more, words, nums
 
 
-def episodes_in_name(name, sure=False):
+def episodes_in_name(name, sure=False, may=False):
     """[(season, episode)] a file's name says it holds, in the order written, in each of Sonarr's six multi-episode styles:
     S01E01-02-03, S01E01.S01E02.S01E03, S01E01E02E03, S01E01-E02-E03, S01E01-03 and S01E01-E03; and as 1x05. 1.1.10: one
     reader for every check, so a file is never taken for its first episode only. sure: only what the name surely holds,
-    so a number that may begin the title (S01E01-10.Things) ends no range"""
-    return _episodes_read(name, sure)[0]
+    so a number that may begin the title (S01E01-10.Things) ends no range. may: also each number in the title that may be
+    one more episode ("S01E01 und 02")"""
+    eps, _more, _words, nums = _episodes_read(name, sure)
+    return eps + [(s, e) for s in dict.fromkeys(s for s, _e in eps) for e in sorted(nums)] if may else eps
 
 
 def name_episodes(name):
@@ -585,14 +621,18 @@ def files_kept_twice(files, others):
     we can read is never held and holds nothing. A name that can be read two ways counts as the most for the file itself
     (and as not held when it may name an episode that wasn't read) and as the least for the other copy. 1.2.1: a number in
     the title ("Chapter 9", "und 02") may be one more episode, so that file is held only by one with the same episodes and the
-    same title, word for word"""
-    read = [_episodes_read(n, True) for _s, n in others]
-    have, same = {x for eps, _m, _w in read for x in eps}, {(frozenset(eps), w) for eps, _m, w in read if w}
+    same title, word for word. And only a file of the same season in the app counts: a name can keep another numbering"""
+    have, same = collections.defaultdict(set), set()
+    for s, n in others:
+        eps, _more, words, _nums = _episodes_read(n, True)
+        have[s].update(eps)
+        if words:
+            same.add((s, frozenset(eps), words))
 
-    def twice(name):
-        eps, more, words = _episodes_read(name)
-        return bool(eps) and (have.issuperset(eps) if not more else (frozenset(eps), words) in same)
-    return [twice(n) for _s, n in files]
+    def twice(s, name):
+        eps, more, words, _nums = _episodes_read(name)
+        return bool(eps) and (have[s].issuperset(eps) if not more else (s, frozenset(eps), words) in same)
+    return [twice(s, n) for s, n in files]
 
 
 def season_files_words(files):
@@ -603,20 +643,22 @@ def season_files_words(files):
                      for s, n in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
 
 
-def storage_duplicates(per, model=None, shared=None):
+def storage_duplicates(per, model=None, shared=None, disk=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
     libraries hold different episodes; "only" on a copy names the seasons no other copy has, "all" says it holds every
     file of the others, and "split" that there are three or more and none does. A 4K instance (is_4k) next
     to a non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says
-    so ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all"""
-    shared = shared or {}
+    so ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all.
+    disk (storage_disk): a file that is gone from the disk counts for nothing; a copy with one nobody could look for says
+    "unchecked\""""
+    shared, disk = shared or {}, disk or {}
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
         size, fids, names = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
         for it, f in d["files"]:
-            if it:
+            if it and disk.get((n, f.get("id")), True) is not False:
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
                 names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
@@ -631,7 +673,9 @@ def storage_duplicates(per, model=None, shared=None):
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
             both = sorted({x for i in fids[it["id"]] for x in shared.get((n, i)) or ()})
             if both:
-                groups[(d["app"], k)][-1].update(shared=both, whole=all(shared.get((n, i)) for i in fids[it["id"]]))
+                groups[(d["app"], k)][-1].update(shared=both, whole=set.intersection(*(set(shared.get((n, i)) or ()) for i in fids[it["id"]])))
+            if any((n, i) in disk for i in fids[it["id"]]):
+                groups[(d["app"], k)][-1]["unchecked"] = True
     dups, copies = [], []
     for (app, k), rows in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]))):
         if len(rows) < 2:
@@ -653,7 +697,9 @@ def storage_duplicates(per, model=None, shared=None):
                     split = {"split": True}
                 side = [r for r in side if any(r["twice"])]
             if len(side) >= 2:
-                one = all(r.get("whole") for r in side)
+                # one file only when each copy is the same file as every other: four libraries can share two files in pairs
+                libs = {r["instance"] for r in side}
+                one = all(libs - {r["instance"]} <= r.get("whole", set()) for r in side)
                 dups.append(dict(base, copies=side, gb=round(max(r["gb"] for r in side) if one else
                                                              sum(r["gb"] for r in side), 2), **split,
                                  **({"one_file": True} if one else {})))
@@ -662,6 +708,7 @@ def storage_duplicates(per, model=None, shared=None):
         for r in rows:
             r.pop("names")
             r.pop("twice", None)
+            r.pop("whole", None)
     return dups, copies
 
 
@@ -1298,7 +1345,7 @@ def storage_4k_pairs(rows):
     bytes}, "uhd": library}]"""
     groups = collections.OrderedDict()
     for r in rows or ():
-        if not isinstance(r, dict):
+        if not isinstance(r, dict) or r.get("gone"):
             continue
         app = r.get("app")
         k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
@@ -1534,7 +1581,12 @@ def cmd_storage_audit(model, args):
             per[n] = {"app": model.inst(n)["app"], "items": [], "files": [], "profiles": {}, "roots": [],
                       "recycle_bin": None, "error": "not reachable"}
     shared = storage_shared(per, conf)
-    dups, copies = storage_duplicates(per, model, shared)
+    disk = storage_disk(per, conf)
+    dups, copies = storage_duplicates(per, model, shared, disk)
+    lost = collections.Counter(n for (n, _i), there in disk.items() if there is False)
+    if lost:
+        print("  note: listed, but not found in the storage folders, so not counted as a copy: "
+              + ", ".join(f"{n} {c} file(s)" for n, c in sorted(lost.items())))
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
@@ -1573,6 +1625,8 @@ def cmd_storage_audit(model, args):
                 r["lib_4k"] = True
             if shared.get((r.get("lib"), r.get("file"))):
                 r["shared"] = shared[(r["lib"], r["file"])]
+            if (r.get("lib"), r.get("file")) in disk:
+                r["gone" if disk[(r["lib"], r["file"])] is False else "unchecked"] = True
         libs = {n: sum(isinstance(f, dict) for _, f in d["files"]) for n, d in sorted(per.items()) if not d["error"]}
         write_storage_files(model, frows, libs)
         if libs and not args.only:       # a check of some libraries only is not the whole list: no dated copy

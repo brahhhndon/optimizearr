@@ -79,7 +79,9 @@ already makes.
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
   its own in the title ("S01E01 und 02", "S02E01 - Chapter 9") may be one more episode: such a file counts only when the
-  other copy's name has the same episode and the same title.
+  other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
+  A file that an app lists but that isn't in the storage folders is no copy, and `storage-audit` says how many there are.
+  Without a storage folder for a library nobody can look, and the page and To fix say so.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after

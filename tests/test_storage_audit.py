@@ -70,6 +70,7 @@ class StorageBase(RV.Base):
                                     "path": "/data/media/movies-4k/Fast Five (2011)"}],
                             files=[{"id": 1, "movieId": 1, "size": 40e9, "mediaInfo": I.mi("x265", "TrueHD"),
                                     "path": "/data/media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"}])
+        mk(os.path.join(self.md, "media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"), 2 * MB)
         self.clients["radarr-4k"] = (self.r4k, "radarr", "6.4.4")
         self.model.c["storage"] = {"path_map": {"/data": self.md}}
         self._host_guards = T.host_guards
@@ -100,6 +101,7 @@ class Duplicates(StorageBase):
                               "path": "/data/media/archive/Hacksaw Ridge (2016)"}]
         self.disney.files = [{"id": 90, "movieId": 9, "size": 5e9, "mediaInfo": I.mi("x264", "AC3"),
                               "path": "/data/media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"}]
+        mk(os.path.join(self.md, "media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"), 2 * MB)
         # a movie with no file in the second library uses no disk: not a duplicate
         self.disney.items.append({"id": 10, "title": "Barbershop", "year": 2002, "tmdbId": 20283, "qualityProfileId": 1})
         rc, out, rep = self.audit()
@@ -124,11 +126,57 @@ class Duplicates(StorageBase):
         self.assertEqual(sorted((r["lib"], r["shared"]) for r in rows),
                          [("radarr", ["radarr-archive"]), ("radarr-archive", ["radarr"])])
 
+    def test_a_file_that_is_gone_from_the_disk_is_no_copy(self):
+        """review of 1.2.1: both Sonarrs list the episode, one of them long after its file went"""
+        sep = {"id": 5, "title": "Example Keep Show", "year": 2002, "tvdbId": 1001, "qualityProfileId": 1, "path": "/data/media/b/Keep"}
+        name = os.path.basename(next(f["relativePath"] for f in self.sonarr.files if f["seriesId"] == 1))
+        self.clients["sonarr-kids"] = (T.MemArr("sonarr", [], [], [], version="4.0.20", items=[sep], files=[
+            {"id": 50, "seriesId": 5, "seasonNumber": 1, "size": 2e9, "relativePath": name}]), "sonarr", "4.0.20")
+        self.disney.items = [{"id": 9, "title": "Hacksaw Ridge", "year": 2016, "tmdbId": 324786, "qualityProfileId": 1,
+                              "path": "/data/media/archive/Hacksaw"}]
+        self.disney.files = [{"id": 90, "movieId": 9, "size": 5e9, "path": "/data/media/archive/Hacksaw/Hacksaw.mkv"}]
+
+        def rows(k):
+            return sorted(r["lib"] for r in T.read_storage_files(self.model.state_dir)["files"] if r.get(k))
+        rc, out, rep = self.audit()
+        self.assertEqual((rep["duplicates"], rc), ([], 0))
+        self.assertIn("not found in the storage folders, so not counted as a copy: radarr-archive 1 file(s), sonarr-kids 1 file(s)", out)
+        self.assertEqual((rows("gone"), rows("unchecked")), (["radarr-archive", "sonarr-kids"], []))
+        # the files are there: two real second copies, checked
+        mk(os.path.join(self.md, "media/b/Keep", name), MB)
+        mk(os.path.join(self.md, "media/archive/Hacksaw/Hacksaw.mkv"), MB)
+        _, out, rep = self.audit()
+        self.assertEqual([(d["id"], [c.get("unchecked") for c in d["copies"]]) for d in rep["duplicates"]],
+                         [(324786, [None, None]), (1001, [None, None])])
+        self.assertNotIn("not found in the storage folders", out)
+        # no folder covers this one: still named, and it says nobody looked
+        self.clients["sonarr-kids"][0].items[0]["path"] = "/elsewhere/Keep"
+        _, _, rep = self.audit()
+        self.assertEqual([[c["instance"] for c in d["copies"] if c.get("unchecked")] for d in rep["duplicates"]], [[], ["sonarr-kids"]])
+        self.assertEqual((rows("gone"), rows("unchecked")), ([], ["sonarr-kids"]))
+        self.model.c.pop("storage")
+        _, _, rep = self.audit()
+        self.assertEqual([[c.get("unchecked") for c in d["copies"]] for d in rep["duplicates"]], [[True, True]] * 2)
+
+    def test_two_files_shared_in_pairs_are_not_one_file(self):
+        def per(*libs):
+            return {n: {"app": "radarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tmdbId": 77}],
+                        "files": [({"id": 1}, {"id": 1, "size": 9e9, "relativePath": "q.mkv"})]} for n in libs}
+        pairs = {(a, 1): [b] for a, b in ("ab", "ba", "cd", "dc")}
+        (d,), _ = T.storage_duplicates(per(*"abcd"), None, pairs)
+        self.assertNotIn("one_file", d)
+        self.assertEqual(d["gb"], 36.0)
+        self.assertFalse(any("whole" in c for c in d["copies"]))
+        (d,), _ = T.storage_duplicates(per(*"ab"), None, pairs)
+        self.assertEqual((d["one_file"], d["gb"]), (True, 9.0))
+        (d,), _ = T.storage_duplicates(per(*"abc"), None, {(x, 1): sorted(set("abc") - {x}) for x in "abc"})
+        self.assertTrue(d["one_file"])
+
     def test_same_series_by_tvdb(self):
         self.sonarr4 = T.MemArr("sonarr", [], [], [], version="4.0.20",
                                 items=[{"id": 5, "title": "Example Keep Show", "year": 2002, "tvdbId": 1001,
                                         "qualityProfileId": 1, "path": "/x/Example Keep Show"}],
-                                files=[{"id": 50, "seriesId": 5, "size": 2e9, "relativePath": os.path.basename(next(
+                                files=[{"id": 50, "seriesId": 5, "seasonNumber": 1, "size": 2e9, "relativePath": os.path.basename(next(
                                     f["relativePath"] for f in self.sonarr.files if f["seriesId"] == 1))}])
         self.clients["sonarr-kids"] = (self.sonarr4, "sonarr", "4.0.20")
         rc, out, rep = self.audit()
@@ -205,6 +253,38 @@ class Duplicates(StorageBase):
                 "S01E01_und_02", "S01E01 (Pilot + 02 Two)", "S01E01 und 02v2", "1x01 und 02", "S01E01 Pilot, 02 1080p",
                 "S01E01 2019 und 02")
 
+    # joined on where the title isn't read: after a technical word, in a bracket, or without a space
+    JOINED = ("S01E01 1080p und 02", "S01E01 DVD + 02", "S01E01 [und 02]", "S01E01 {+02}", "S01E01 und02", "S01E01 und 02a",
+              "S01E01 Pilot WEB-DL & 02", "S01E01 [1080p] et 02", "S01E01 720p +02v2")
+
+    def test_a_number_joined_on_anywhere_may_be_one_more_episode(self):
+        lone = [(1, "Quarry Lane - S01E01.mkv")]
+        for ext in (".mkv", ""):
+            for x in self.JOINED:
+                n = f"Quarry Lane - {x}{ext}"
+                self.assertEqual(T.files_kept_twice([(1, n)], lone), [False], x)
+                self.assertEqual(T.files_kept_twice([(1, n)], [(1, "S01E01E02.mkv")]), [False], x)
+            for x in ("DD+ 5.1", "DDP+5.1", "HDR10+ 10bit", "DDP5.1 Atmos DV HDR10+ H 265", "1080p+DV", "WEB-DL DD+ 7.1 x265",
+                      "[HDR10+][EAC3 5.1]"):
+                self.assertEqual(T.files_kept_twice([(1, f"Quarry Lane - S01E01 {x}{ext}")], lone), [True], x)
+
+    def test_the_signs_in_a_title_count(self):
+        """review of 1.2.1: "Chapter 9 (2)" was the same title as "Chapter 9 (1)\""""
+        n = "Quarry Lane - S02E01 - {} [WEBDL-1080p].mkv".format
+        for a, b in (("Chapter 9 (2)", "Chapter 9 (1)"), ("Pilot 02-04", "Pilot 02 04"), ("Chapter 9 [+02]", "Chapter 9"),
+                     ("Pilot 02/04", "Pilot 02-04")):
+            for x, y in ((a, b), (b, a)):
+                self.assertEqual(T.files_kept_twice([(2, n(x))], [(2, n(y))]), [False], (x, y))
+        for a in ("Chapter 9", "Pilot 02-04", "Chapter 9 (2)"):
+            self.assertEqual(T.files_kept_twice([(2, n(a))], [(2, n(a).replace("1080p", "720p"))]), [True], a)
+
+    def test_only_a_file_of_the_apps_own_season_is_the_same_episode(self):
+        """review of 1.2.1: one app has "S01E13" in season 2, the other in season 1: two different episodes"""
+        one = "Quarry Lane - S01E13{}.mkv".format
+        for x in ("", " - Chapter 9"):
+            self.assertEqual(T.files_kept_twice([(2, one(x))], [(1, one(x))]), [False])
+            self.assertEqual(T.files_kept_twice([(2, one(x))], [(2, one(x)), (1, one(x))]), [True])
+
     def test_a_number_in_the_title_may_be_one_more_episode(self):
         """1.2.1: "S01E01 und 02" was read as episode 1 alone, so it looked kept twice beside a lone S01E01. Names with and
         without an extension (a release's ends in ".02")"""
@@ -233,7 +313,7 @@ class Duplicates(StorageBase):
                     "files": [({"id": 1}, {"id": i, "size": 9 * MB, "seasonNumber": 1, "relativePath": f"Season 1/{x}"})
                               for i, x in enumerate(names, 1)]}
         old = {"instance": "tv", "item": 1, "season": 1, "title": "Quarry Lane", "old_path": "/x/S01E02.mkv"}
-        for x in self.ONE_MORE:
+        for x in self.ONE_MORE + self.JOINED:
             n, one = f"Quarry Lane (2015) - {x}.mkv", "Quarry Lane (2015) - S01E01.mkv"
             # To fix and Storage: the library with the longer file is never the one that can go
             for d in T.storage_duplicates({"tv": lib("tv", [n]), "kids": lib("kids", [one])})[0]:
@@ -266,7 +346,7 @@ class Duplicates(StorageBase):
             **{f"S01E01{x}": (frozenset(range(1, 6)), ONE) for x in (
                 ",05", "_05", " & 05", " - 05", "-05v2", "~E05", " to E05", " to 05", "\u2013E05", "\u201305", " \u2014 05", "-5")},
             # 1.2.1: a number on its own in the title may be one more episode
-            **{x: (frozenset({5, 24}), FIVE) for x in self.TITLED}, **{x: (frozenset({1, 2}), ONE) for x in self.ONE_MORE},
+            **{x: (frozenset({5, 24}), FIVE) for x in self.TITLED}, **{x: (frozenset({1, 2}), ONE) for x in self.ONE_MORE + self.JOINED},
             "S01E01-60": (frozenset(range(1, 61)), ONE), "S01E01-60-E02": (frozenset(range(1, 61)), ONE), "1x01,05": (RANGE, ONE), "1x01 - 05": (RANGE, ONE),
             # four-digit episodes, and a second mark that isn't joined in a known way (recheck N6, N7)
             **{x: (frozenset(range(998, 1011)),) * 2 for x in ("S01E0998-1010", "S01E998-1010", "S01E998-E1010", "1x998-1010")},

@@ -1020,6 +1020,8 @@ def storage_copies(files, lib=""):
     "year", "bytes", "copies": {library: [rows]}}]"""
     groups = collections.OrderedDict()
     for r in files or []:
+        if r.get("gone"):
+            continue                             # listed, but not on the disk when the check looked: no copy of anything
         app = r.get("app")
         k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
         if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
@@ -1217,7 +1219,8 @@ def _storage_copies(d, q):
     fq = filter_q(q.get("q"))
     groups = storage_copies(sf["files"], lib)
     # one file that two libraries list is no second copy: said in one line, never counted, no button
-    one = [g for g in groups if all(r.get("shared") for rs in g["copies"].values() for r in rs)]
+    # (four libraries can share two files in pairs: then there is one)
+    one = [g for g in groups if all(set(_strs(r.get("shared"))) >= set(g["copies"]) - {n} for n, rs in g["copies"].items() for r in rs)]
     groups = [g for g in groups if g not in one] if one else groups
     one_words = (f"{plural(len(one), 'title')} {'is' if len(one) == 1 else 'are'} one file listed by two libraries, not a "
                  f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
@@ -1304,6 +1307,11 @@ def _storage_copies(d, q):
         out.append("<p class=mut>A series' copy goes in Sonarr: unmonitor the series in that library, then delete its "
                    "files there" + (" (the Sonarr link on its row)" if linked else "") + ". Open the title shows each "
                    "file.</p>")
+        blind = sorted({n for g in shown if g["app"] == "sonarr" for n, rs in g["copies"].items() if any(r.get("unchecked") for r in rs)})
+        if blind:
+            out.append(f"<p class=warn>Optimizearr can't check that the files of {_e(' and '.join(blind))} are on the disk, because no "
+                       "storage folder is set for them. Open the title there first, or <a href='/settings?tab=general#folders'>"
+                       "set the storage folders</a>.</p>")
     # review 4 (B10): the summary is a card, as every other list is; with only HD + 4K pairs on the page the "smaller
     # copy" column would say the same words on every row (the headline says it once), so it is left out
     pairs_only = all(copies_is_4k_pair(g) for g in shown)

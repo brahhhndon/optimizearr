@@ -400,6 +400,42 @@ class Page(SC.Page):
             self.assertTrue(items[0][0][5].startswith(want), (groups, items[0][0][5]))
             self.assertEqual([(a["do"], a["instance"]) for a in items[0][1]["acts"]], [("delete-file", x) for x in buttons], groups)
 
+    def fix_rows(self, dup):
+        items = []
+        with mock.patch.object(self.svc, "report", lambda k: {"at": "2026-01-01T00:00:00", "duplicates": [dup]} if k == "storage" else None):
+            self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+        return items
+
+    def test_two_files_in_four_libraries_are_not_called_one_file(self):
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "radarr", "mode": "tiered"} for x in "abcd"}
+        rows = [row(x, "radarr", i, i + 10, "Film", 9e9, tmdb=77, shared=[y]) for i, (x, y) in enumerate(("ab", "ba", "cd", "dc"), 1)]
+        self.files(rows)
+        self.assertNotIn("one file listed by two libraries", self.get("/storage?view=copies"))
+        self.files(rows[:2])
+        self.assertIn("one file listed by two libraries", self.get("/storage?view=copies"))
+
+    def test_a_copy_nobody_could_look_for_is_named_and_a_gone_one_is_none(self):
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "sonarr", "mode": "tiered"} for x in "ab"}
+        said = "Optimizearr can't check that the files of b are on the disk"
+
+        def pair(**kw):
+            return [dict(row(x, "sonarr", i, i + 10, "Show", 9e9, **k), season=1, tvdb=5, path=f"/data/{x}/Show/Show.S01E01.mkv")
+                    for i, (x, k) in enumerate((("a", {}), ("b", kw)), 1)]
+        for kw, there, warned in (({}, True, False), ({"unchecked": True}, True, True), ({"gone": True}, False, False)):
+            self.files(pair(**kw))
+            page = self.get("/storage?view=copies")
+            self.assertEqual(("title?lib=b" in page, said in page), (there, warned), kw)
+        for app, file, unchecked, want in (("sonarr", None, True, True), ("sonarr", None, False, False), ("radarr", 11, True, False)):
+            self.svc.cfg["instances"] = {x: {"app": app, "mode": "tiered"} for x in "ab"}
+            dup = {"app": app, "id": 5, "title": "Show", "year": 2020, "gb": 18, "copies": [
+                {"instance": "a", "item": 1, "file": file, "gb": 9, "path": "/m/a"},
+                dict({"instance": "b", "item": 2, "file": file, "gb": 9, "path": "/m/b"}, **({"unchecked": True} if unchecked else {}))]}
+            (a, k), = self.fix_rows(dup)
+            self.assertEqual(said in a[5], want, (app, unchecked))       # a movie's own Delete says it on its confirm page
+            self.assertEqual(any(x["do"] == "delete-file" for x in k["acts"]), app == "radarr")
+
     def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
         """1.2.1: the smaller copy may be the only one with episode 2"""
         def g(name):
