@@ -328,7 +328,7 @@ def same_file(sc, a, b):
 def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
     may), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
-    nobody looked whether it is on the disk]}. Refused when another library lists this same file or can't be read; for
+    nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
     Delete this copy… (copy) also when no other library has a copy of all of it now"""
     others, unread = others_now(model, n, app)
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
@@ -377,7 +377,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                "Press Refresh & Scan on the title there first.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked}
+    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": copies_unchecked_words(kept, unchecked)}
 
 
 def copies_unchecked_words(kept, unchecked):

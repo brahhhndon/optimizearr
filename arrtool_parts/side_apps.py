@@ -607,7 +607,7 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
             pv["recycle_days"] = mm0.get("recycleBinCleanupDays") if _plain_int(
                 mm0.get("recycleBinCleanupDays")) else None
         pv["kept"] = check["kept"]
-        pv["unchecked_words"] = copies_unchecked_words(check["kept"], check["unchecked"])
+        pv["unchecked_words"] = check["unchecked_words"]
         ap = _arr_file_path(it, f)              # the space it really frees (hardlinks, other copies)
         if args.after == "search":
             # 1.1.3: nothing looks for an unmonitored title after the one search, and Wanted doesn't list it;
