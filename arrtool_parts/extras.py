@@ -50,6 +50,7 @@ def sweep_extras_check(c):
                 die(f"config: sweep.recent_release_retry.{k} is a whole number from {lo} to {hi}")
         if _plain_int(rr.get("every_hours")) and rr["every_hours"] > (rr.get("hours") or RECENT_RETRY_DEFAULTS["hours"]):
             die("config: sweep.recent_release_retry.every_hours can't be longer than its hours")
+    own_score_check(sw)
     lx = sw.get("lane_exclude_tags")
     if lx is not None:
         if not isinstance(lx, dict) or any(not k.startswith("_") and (k not in LANE_ORDER or not isinstance(v, list) or

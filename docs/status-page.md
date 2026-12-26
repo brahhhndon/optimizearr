@@ -1774,7 +1774,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   when a Radarr or Sonarr library is Read only) has a row per Read only library with four tick boxes: **Renames**
   (`"rename": true`: the naming fix and Rename… may rename its files), **Quality label fix**
   (`quality_repair.rename_only_libraries`: To fix's Set to 1080p… and repair-quality; needs Renames), **Upgrade
-  search** (`sweep.protected_libraries`: its missing and cutoff searches only) and **Queue cleaning**
+  search** (`sweep.protected_libraries`: its missing and cutoff searches, and Your own scores where you set a number)
+  and **Queue cleaning**
   (`queue_clean.protected_libraries`). Nothing is ticked unless you tick it. A save that ticks a new box is a red
   confirm naming each library and what it lets through, with a tick box; unticking is a plain save. A library made
   Managed since that a list still names gets a row with only its ticked boxes, to take it out. On a config the first
@@ -1810,6 +1811,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
+  - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such
+    library with what the last search report counted, and searches a day. A new or raised number, and searches a day
+    from off, go through the red confirm.
   - Three weekly reports that only read, off until ticked, Sundays, with Run now: **RSS load report** (results on
     Indexers → RSS load per library), **Blocklist report** (Queue → Blocklist, by reason) and **Removal regret
     report** (Queue → Removals you might regret). Before a first run, or with nothing to compare, each page says so.

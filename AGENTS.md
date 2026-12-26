@@ -61,7 +61,8 @@ versions.
      qBittorrent's own `writes`;
    - a job's `enabled` or `apply`: `SCHEDULE_WRITERS` (service_parts/17_media_servers.py; the upgrade search,
      `service.jobs.sweep.enabled`, is one) and `APPLY_JOBS` (service_parts/01_helpers.py);
-   - `SWEEP_FIX_LANES` (service_parts/10_queue_storage.py): the upgrade search's fix lanes, from 0 to above 0;
+   - `SWEEP_SET_LANES` (service_parts/10_queue_storage.py): the upgrade search's fix lanes and `own_score`, from 0 to
+    above 0; and the numbers in `sweep.own_score_under`, new or raised;
    - `SWEEP_GUARD_KEYS` (arrtool_parts/sweep.py): the upgrade search's `sweep.respect_...` guards, on unless set to
      false; never set one false.
 
@@ -79,7 +80,7 @@ versions.
   no profile, format, naming or settings change. The only exceptions are listed in one place: the page's safe and
   confirmed commands and the Apps fix buttons (docs/write-gates.md), `"rename": true` for renames,
   `queue_clean.protected_libraries` for queue removals, `sweep.protected_libraries` for the sweep's own searches
-  (missing and cutoff lanes only), and `quality_repair.rename_only_libraries` for repair-quality's quality fix on a
+  (missing and cutoff lanes, and own_score where the owner set a number), and `quality_repair.rename_only_libraries` for repair-quality's quality fix on a
   rename-only library. The tool blocks the rest; don't remove the block. Never add a library to any of these lists
   for the owner.
 - **Deleting media.** Never delete media files, empty a recycle bin, or run `rm` on a library path. The deletes that

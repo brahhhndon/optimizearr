@@ -121,8 +121,9 @@ reach them** (a red confirm page asks first). That writes `sweep.protected_libra
 The upgrade search then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
 already have, under the same safety checks (queue, disk, mover, parity, indexer limits, daily caps). It sends only search
 commands there: no refresh, no grab, no change of any kind. The x264 and cf_score lanes stay off, because they rank
-files by this tool's ranks. Which titles it searches comes from their quality alone, never from their score: a file at its
-cutoff quality with a low score is on neither list, so it isn't searched. The config check has nothing to check on a Read only library, so with every library Read only
+files by this tool's ranks. Those two lists go by quality, never by score: a file at its
+cutoff quality with a low score is on neither. To search those too, set a number for the library under **Your own
+scores** on Settings → Schedule ([how it works](upgrade-search.md)); it is off until you do. The config check has nothing to check on a Read only library, so with every library Read only
 it passes at once and the upgrade search can be turned on from Settings → Schedule.
 
 ### How does it compare with the tools it replaces?

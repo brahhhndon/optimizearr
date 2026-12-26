@@ -2316,7 +2316,7 @@ def why_notes_grouped(notes):
 
 _WHY_KEY_PAREN_RX = re.compile(r"\s*\(([^()]*\b(?:sweep|decisions)\.[\w.]+[^()]*)\)")
 _WHY_KEY_RX = re.compile(r"\b(?:sweep|decisions)\.[A-Za-z_][\w.]*(?: / [A-Za-z_]\w*)?")
-_WHY_LANE_RX = re.compile(r"\b(?:the|a|an) (x264|cf_score|cutoff|missing|language|hdr|badfile) lane\b")
+_WHY_LANE_RX = re.compile(r"\b(?:the|a|an) (x264|cf_score|cutoff|missing|own_score|language|hdr|badfile) lane\b")
 _WHY_KEY_WORDS = {"sweep.skip_keep": "the upgrade search's Keep setting",
                   "sweep.include_tags / exclude_tags": "tag rules for the upgrade search",
                   "sweep.protected_libraries": "the Read only libraries the upgrade search may search",
@@ -2358,8 +2358,10 @@ def why_off_list_words(t):
     mode the search skips, or the first note)"""
     v = str(t.get("verdict") or "")
     if v.startswith("a protected library in sweep.protected_libraries"):
-        return ("its library is Read only, so the upgrade search looks there only for missing titles and ones below "
-                "the cutoff, with Radarr/Sonarr's own search and scores")
+        m = re.search(r"under your number \((-?[\d,]{1,12})\)", v)
+        return ("its library is Read only, so the upgrade search looks there only for missing titles, ones below the "
+                "cutoff" + (f" and files that score under your number ({m.group(1)})" if m else "")
+                + ", with Radarr/Sonarr's own search and scores")
     if v.startswith("a protected library"):
         return ("its library is Read only, so the upgrade search never searches it (a library's kind is set on "
                 "<a href='/settings?tab=libraries'>Settings → Libraries</a>)")
@@ -2679,6 +2681,66 @@ def render_fix_lanes(fx, libs=None):
     return "".join(out)
 
 
+def own_score_rows(rep):
+    """the search report's own_score, each library's counts checked: [(library, its row, [counts])] ([] without any)"""
+    libs = rep.get("own_score") if isinstance(rep, dict) else None
+    out = []
+    for n, v in sorted(libs.items()) if isinstance(libs, dict) else ():
+        if isinstance(v, dict):
+            cs = [c for c in (v["steps"] if isinstance(v.get("steps"), list) else []) + [v.get("mine")]
+                  if isinstance(c, dict) and _is_int(c.get("under"))]
+            out.append((str(n), v, cs))
+    return out
+
+
+def own_score_why(c):
+    """a count's held files, each reason a line of its own"""
+    why = c.get("why") if isinstance(c.get("why"), dict) else {}
+    return "".join(f"<li>{_int(x):,}: {_e(arrtool.own_score_class_words(str(k)))}</li>" for k, x in list(why.items())[:12])
+
+
+def render_own_scores(rep, libs=None):
+    """Upgrade search: how many files score under each of a few round numbers, in the libraries that keep their own
+    formats (the search report's own_score): how many the rules hold and why, how long one round takes, and a few
+    titles of that very count. Read-only: no button here"""
+    rows = own_score_rows(rep)
+    if not rows:
+        return ""
+    day = ((rep.get("lanes") or {}).get(arrtool.OWN_SCORE) or {}).get("per_day", 0) \
+        if isinstance(rep.get("lanes"), dict) else 0
+    out = ["<section id=own-scores><h2>Files by your own scores</h2><p class=mut>For libraries that keep their own "
+           "custom formats: how many monitored files score under a number, by the scores Radarr/Sonarr gives them now. "
+           "Counting searches nothing. Your number and the searches a day are set on "
+           "<a href='/settings?tab=schedule&amp;open=sweep#own-score-fields'>Settings → Schedule</a>.</p>"]
+    for n, v, cs in rows:
+        out.append(f"<h3>{_e(n)}</h3>")
+        if v.get("error"):
+            out.append(f"<p class=mut>Not read this time: {_e(str(v['error'])[:200])}</p>")
+            continue
+        if not cs:
+            out.append("<p class=mut>No monitored file has a score.</p>")
+            continue
+        out.append("<table><tr><th>score under</th><th class=num>files</th><th class=num>held</th><th>one round</th></tr>")
+        by = {c["under"]: c for c in cs}                # the owner's own number is the last: it stands for its twin
+        for c in sorted(by.values(), key=lambda c: c["under"]):
+            mine = c is v.get("mine")
+            names = [t for t in c.get("titles") or [] if isinstance(t, dict)] if isinstance(c.get("titles"), list) else []
+            eg = "".join("<li>" + title_link(title_words(t.get("title"), None if _is_int(t.get("season")) else t.get("year"),
+                                                         t["season"] if _is_int(t.get("season")) else None),
+                                             n, t.get("id"), libs) + "</li>" for t in names)
+            why = own_score_why(c)
+            out.append(f"<tr><td>{c['under']:,}{' <b>(your number)</b>' if mine else ''}</td>"
+                       f"<td class=num>{_int(c.get('files')):,}</td><td class=num>{_int(c.get('held')):,}</td>"
+                       f"<td>{_e(arrtool.own_score_round_words(_int(c.get('searches')), day))}"
+                       + (f"<details class=hfold><summary>Why some are held</summary><ul class=alist>{why}</ul></details>"
+                          if why else "")
+                       + (f"<details class=hfold><summary>Some of the titles a round would search</summary>"
+                          f"<ul class=alist>{eg}</ul></details>" if eg else "") + "</td></tr>")
+        out.append("</table>")
+    out.append("</section>")
+    return "".join(out)
+
+
 def lanes_count_note(rep, lanes_, st):
     """what the lanes table counts, said under it (review A4): titles in the 24 h before the search report, so its
     sum is not the "N searches in 24 h" Status and Tasks give (every search in the 24 h before now, from the search
@@ -2794,7 +2856,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
         v = lanes_[k]
         cap = v.get("per_day")
         fix = k in SWEEP_FIX_LANES
-        limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if fix else "off") if cap == 0 else _e(cap))
+        limit = ("no daily limit" if cap is None else (SWEEP_LANE_OFF if k in SWEEP_SET_LANES else "off") if cap == 0 else _e(cap))
         out.append(f"<tr><td><span title='Config file: sweep.lanes.{_e(k)}'>{_e(sweep_lane_words(k))}</span>"
                    f"<br><span class=mut>{'Fix' if fix else 'Upgrade'}</span></td>"
                    f"<td class=mut>{_e(SWEEP_LANE_WHAT.get(k, ''))}</td>"
@@ -2806,7 +2868,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                + (f"<p class=mut>Waiting is as of the last plan ({when_text(plan['at'])}).</p>" if plan else "")
                + sweep_next_titles(plan, libs) + "<p class=mut>The fix kinds' daily limits are set on <a href='/settings?tab=schedule&amp;"
                "open=sweep#job-sweep'>Settings → Schedule</a>, on the upgrade search's row. Each starts off. Give "
-               "one a few searches a day to turn it on.</p><p class=mut>The upgrade kinds' limits are set in "
+               "one a few searches a day to turn it on. Your own scores is set there too: a number and a daily limit.</p><p class=mut>The upgrade kinds' limits are set in "
                # V7: the key on hover, not in the sentence
                "<span title='Config file: sweep.lanes'>the config file</span> (0 turns that kind off).</p>"
                "</section>")
@@ -2827,6 +2889,8 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                                     "report")]
     fxl = rep.get("fix_lanes")
     out.append(search_fold(render_fix_lanes(fxl, libs), "per fix kind" if isinstance(fxl, dict) and fxl else ""))
+    own_ = render_own_scores(rep, libs)
+    out.append(search_fold(own_, plural(len(own_score_rows(rep)), "library", "libraries")))
     cp_ = rep.get("caps") if isinstance(rep.get("caps"), dict) else {}
     out.append(search_fold(render_search_caps(rep.get("caps"), day),
                            # the cap, not the report's own count: Now above says the searches of the last 24 h
@@ -2864,6 +2928,8 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
                f"<span class=mut>({max(len(sz), _int(rep.get('snoozed_count'))):,})</span></h2></summary>"
                "<ul class=mut><li>Empty searches (nothing grabbed, or it never came in): a better copy that comes in or a rank-data change ends the rest.</li>"
                "<li>Went back and forth: it rests until the date.</li>"
+               "<li>Nothing it found scored higher (Your own scores): it rests 90 days. The second time only Stop "
+               "skipping ends it.</li>"
                "<li>Skipped by you: only Stop skipping ends it.</li></ul>"
                "<p class=mut>As of the last search report.</p>")
     if sz:
@@ -2874,7 +2940,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
             rid = row_id("s", r.get("key"))
             out.append(f"<tr id='{rid}'><td>{title_link(search_key_label(r.get('key')), *key_item(r.get('key')), libs)}"
                        f"{search_key_note(r.get('key'))}</td><td>{_e(sweep_lane_words(r.get('lane')))}</td><td>{_e(until)}</td>"
-                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
+                       f"<td>{'you' if r.get('manual') else 'it went back and forth' if r.get('loop_rest') else 'nothing it found scored higher' if r.get('own_rounds') else 'the search' if not _int(r.get('streak')) else (_e(str(r.get('streak')) + ' empty searches') if isinstance(r.get('streak'), int) else 'the search')}</td>"
                        f"<td class=act>{snooze_menu(key_snooze(r.get('key'), libs, True), row_back('/search', rid))}"
                        "</td></tr>")
         out.append("</table>" + search_cut_note(300, len(sz), rep.get("snoozed_count")))
@@ -2893,6 +2959,7 @@ def render_search(rep, ov=None, libs=None, note="", err="", st=None, activity=No
     out[2] = search_index([("sweep" if not summ else "sweep-now", "Now", None), ("safety", "Safety checks", None),
                            ("lanes", "What it searches", None),
                            ("fix-lanes" if fxl else "", "Fix searches", None),
+                           ("own-scores" if own_ else "", "Your own scores", None),
                            ("caps" if cp_ else "", "Caps", None), ("gave-up", "Gave up", len(give)),
                            ("skipped", "Skipped", len(sz)), ("rejected" if nr else "", "Rejected", None),
                            ("budget" if b else "", "Prowlarr budget", None),

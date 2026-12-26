@@ -2561,7 +2561,12 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
-    for L in SWEEP_FIX_LANES:
+    na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
+    for n in sorted({*na, *nb}):
+        if na.get(n) != nb.get(n):
+            out.append(f"{n}: " + (f"search files that score under {nb[n]:,}" if n in nb else
+                                   "no number for your own scores"))
+    for L in SWEEP_SET_LANES:
         x, y = sweep_lane_now(sa, L), sweep_lane_now(sb, L)
         if x != y:
             out.append(f"{sweep_lane_words(L)} searches: " + ("off" if y == 0 else "no daily limit" if y is None
@@ -2580,7 +2585,8 @@ def schedule_changed_job(before, after):
         return None
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
-    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES) or \
+    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
+            arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
             (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)

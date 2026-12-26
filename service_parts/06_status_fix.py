@@ -6761,9 +6761,10 @@ GLOSSARY = (
      "no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds "
      "look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, "
-     "Radarr/Sonarr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report "
+     "Radarr/Sonarr's cutoff-unmet list and its missing list. Your own scores looks for files that score under a number "
+     "you set, in libraries that keep their own custom formats. Three fix kinds look for a copy without a problem a report "
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
-     "are off (0) until you set a daily limit for them. All of them only search."),
+     "and Your own scores are off (0) until you set a daily limit for them. All of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
      "cache pool filling up or the mover or a parity check running, or a disabled array disk (with fixed addresses, the static connection, "
      "those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait "

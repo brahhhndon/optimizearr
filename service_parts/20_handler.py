@@ -1413,7 +1413,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["log_anchors"] = log_shown_anchors(svc.state_dir, [k for k in view["job_runs"] if k != "sweep"])
                 # 1.0.7: the fix searches' recommended searches a day (Use recommended fills the form, never saves)
                 view["lanes"] = {"rec": lanes_recommended(svc.report("search"), svc.cfg),
-                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg)}
+                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg),
+                                 "own_libs": own_score_libraries(svc.cfg), "counts": svc.report("search")}
             if qtab == "import":
                 view["import"], view["import_libs"] = svc.import_last(), svc.import_options()
                 view["import_error"] = bool(err)

@@ -469,10 +469,11 @@ everywhere.
   confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
-  It saves the three fix lanes too, `sweep.lanes.language`, `sweep.lanes.hdr` and `sweep.lanes.badfile`
+  It saves the three fix lanes and own_score too, `sweep.lanes.language`, `hdr`, `badfile` and `own_score`
   (`sweep_lanes_form`: a whole number 0 to 5,000, only the lanes that changed; blank or 0 takes the key out, which is
-  off; every other lane is kept as written). A fix lane going from off to a number of searches a day is a writer
-  turned on (below). They only search. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
+  off; every other lane is kept as written). One of them going from off to a number of searches a day is a writer
+  turned on (below). They only search. And `sweep.own_score_under` (1.2.0, `_own_score_form`): a whole number for each
+  library own_score may search, blank takes it out; a new or raised number is a writer turned on too. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
   the file holds stays while unticked. It only makes the search skip titles, so it is a plain save.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
@@ -621,7 +622,8 @@ everywhere.
   in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
   naming each one and what it does, with a tick box (`understood`); the service refuses the save without it
   (`schedule_turning_on`). Turning one off is an ordinary save. A fix lane of the upgrade search turned on from off
-  (`sweep.lanes.language` / `hdr` / `badfile`, `sweep_lanes_turning_on`) is listed on the same confirm, and Roll back…
+  (`sweep.lanes.language` / `hdr` / `badfile`, `sweep_lanes_turning_on`), own_score's searches a day, or a new or raised
+  number for it (`own_score_turning_on`) is listed on the same confirm, and Roll back…
   counts it too (`writers_turned_on`); raising, lowering or turning one off is an ordinary save. The upgrade search turns on (Schedule, or Setup's
   **Turn on**, `sweep_on`) only once the config check has passed (`Service.verify_ok`); arrtool's `sweep` refuses
   without `verified.json` as well. Undo: untick and save.
@@ -1534,8 +1536,9 @@ only with the `slow` category on, which is off by default). A test compares this
   `service.jobs.space-pause.enabled`.
 - **A job allowed to write** (`APPLY_JOBS`, service_parts/01_helpers.py): `service.jobs.queue-clean.apply`,
   `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`.
-- **The upgrade search's fix lanes**, from 0 to above 0 (`SWEEP_FIX_LANES`, service_parts/10_queue_storage.py):
-  `sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`.
+- **The upgrade search's fix lanes and own_score**, from 0 to above 0 (`SWEEP_SET_LANES`,
+  service_parts/10_queue_storage.py): `sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`,
+  `sweep.lanes.own_score`; and a new or raised number in `sweep.own_score_under`.
 - **The upgrade search's guards**, from on to false (`SWEEP_GUARD_KEYS`, arrtool_parts/sweep.py):
   `sweep.respect_blocked`, `sweep.respect_handpicked`, `sweep.respect_score_drift`,
   `sweep.respect_compact_collections`.
@@ -2695,6 +2698,21 @@ rule at the top of this file.
     sets a share, Managed and add-on libraries only (`fix_lane_targets` leaves a protected one out), and
     `sweep --preview` / `search-report` list what each would search first. A file a search can't fix is only listed,
     for the owner's own **Replace file…**. The bad-file lane's 90-day rest is `sweep-meta.json` only.
+  - **Your own scores** (`own_score`, 1.2.0; arrtool_parts/own_score.py): files that score under the owner's number, in
+    add-on libraries and Read only ones listed in `sweep.protected_libraries`, never a Managed one.
+    - Risk: safe command, but the arr may download a release and replace the file. Confirm: red, on Schedule
+      (`own_score_turning_on`, `sweep_lanes_turning_on`) and on Roll back…; never set by an import, Setup or Use recommended.
+    - Endpoint: the same `POST /command` bodies through `search_target`; on a Read only library
+      `Client._sweep_search_write`, unchanged. Its reads: `/config/naming`, `/customformat`, `/parse`, files and history.
+    - Cap: its own searches a day (`sweep.lanes.own_score`, 0 by default) inside every other cap, rest, tag rule, quiet
+      hour and guard. Without both the number and the searches a day nothing is read or sent.
+    - It never searches for the same release again (`own_score_holds`): file names must keep the release group; a file
+      whose release scored higher at its grab is held unless `/parse` says that release scores no more today; a file with
+      no known history gets one search; a round that gained nothing rests 90 days, the second stays off until Stop
+      skipping; the number must be at or under the profile's until score. A season with a held file is searched two
+      episodes at a time, never whole. **Allow an upgrade…** lifts only the guards it always could.
+    - Journal: the sweep's. Undo: **Undo this search run…** while a download is queued; after that only the arr's own
+      Recycle Bin. Schedule: with the upgrade search, off until set.
   - **Pack first** (1.0.10, only with `sweep.skip_file_only` on; Sonarr, the `x264` and `cf_score` lanes): a season
     whose files the last audit flagged (`file-only-penalty.json`, matched by file id) are some but not all of the
     files that make it a target. The sweep reads the season's releases (`GET /release?seriesId=&seasonNumber=`, the
@@ -2716,8 +2734,8 @@ rule at the top of this file.
     which seasons go pack first and which episodes would be searched, and never call `/release`. Undo: none, like any
     grab; the arr's own History and Blocklist. It never deletes or blocklists anything.
   - **On a protected library** (only one the owner lists in `sweep.protected_libraries`; the config check refuses a
-    managed one): the missing and cutoff lanes only, never x264, cf_score or a fix lane. `Client._sweep_search_write` lets that
-    library's client send exactly `MoviesSearch {movieIds: [one]}`, `EpisodeSearch {episodeIds: [one or two]}` or
+    managed one): the missing and cutoff lanes, and own_score where the owner set a number; never x264, cf_score or a
+    fix lane. `Client._sweep_search_write` lets that library's client send exactly `MoviesSearch {movieIds: [one]}`, `EpisodeSearch {episodeIds: [one or two]}` or
     `SeasonSearch {seriesId, seasonNumber}`, nothing else: no Refresh (a title whose file is gone is skipped), no
     grab, no format, profile or queue change. Its gate is the listing, a reachable arr and the version gate; `verify`
     can't vouch for formats there, so it isn't required for those libraries (a managed library in the same run still

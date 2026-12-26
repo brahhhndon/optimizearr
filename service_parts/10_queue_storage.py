@@ -1689,22 +1689,27 @@ def storage_disk_strip(disk, libs=None):
 
 
 LANE_WORDS = {"cutoff": "Cutoff unmet", "missing": "Missing", "upgrade": "Upgrades", "recent": "Recently added"}
-# the upgrade search's lanes as the page names them, never the config key: four upgrade kinds, then three fix kinds
+# the upgrade search's lanes as the page names them, never the config key: four upgrade kinds, the one by the owner's
+# own scores (1.2.0), then three fix kinds
 SWEEP_LANE_WORDS = {"x264": "x264 files", "cf_score": "x265 below its best rank", "cutoff": "Cutoff unmet",
-                    "missing": "Missing", "language": "Wrong audio language", "hdr": "4K HDR fix",
-                    "badfile": "Broken files"}
+                    "missing": "Missing", "own_score": "Your own scores", "language": "Wrong audio language",
+                    "hdr": "4K HDR fix", "badfile": "Broken files"}
 # each kind in one plain line (the Upgrade search page's table)
 SWEEP_LANE_WHAT = {
     "x264": "x264 files an x265 rank would replace",
     "cf_score": "x265 files scoring well below the best rank their profile reaches",
     "cutoff": "Radarr/Sonarr's own Cutoff unmet list",
     "missing": "Radarr/Sonarr's own Missing list (released, no file)",
+    "own_score": "files that score under the number you set for their library, in libraries that keep their own "
+                 "custom formats",
     "language": "files whose name marks the wrong audio language, so a right-language copy scores higher",
     "hdr": "4K files with Dolby Vision and no HDR10 fallback, SDR or generated HDR, where the profile scores a "
            "clean HDR copy higher",
     "badfile": "files the import check found broken. One that comes back the same, or after 2 empty searches, "
                "rests 90 days and is listed for Replace file…"}
 SWEEP_FIX_LANES = ("language", "hdr", "badfile")
+# the kinds that are off until the owner gives them searches a day on Schedule: each is a writer switch from 0 up
+SWEEP_SET_LANES = ("own_score",) + SWEEP_FIX_LANES
 SWEEP_LANE_OFF = "off until you set a daily limit"
 
 

@@ -508,14 +508,19 @@ def parity_state(mdcmd_out):
 # the upgrade lanes look for a better copy of a file that is fine; the fix lanes (language, hdr, badfile) look for a
 # copy without a problem a report found. The fix lanes come last (a title is in the first lane that has it) and are
 # off (0) until the owner gives each searches a day in sweep.lanes. Every lane only searches: never a delete.
-SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "language": 0, "hdr": 0, "badfile": 0}
+OWN_SCORE = "own_score"
+LANE_TARGETS = {}                        # {lane: the function that lists its rows}, for a lane a later part brings
+# own_score (own_score.py) is for libraries with their own formats: after today's four, off (0) as the fix lanes are
+SWEEP_LANES_DEFAULT = {"x264": None, "cf_score": 5, "cutoff": 2, "missing": 2, "own_score": 0, "language": 0, "hdr": 0,
+                       "badfile": 0}
 UPGRADE_LANES = ("x264", "cf_score", "cutoff", "missing")
 FIX_LANES = ("language", "hdr", "badfile")
-LANE_ORDER = UPGRADE_LANES + FIX_LANES
+LANE_ORDER = UPGRADE_LANES + ("own_score",) + FIX_LANES
 LANE_WHY = {"x264": "x264 file: an x265 tier would replace it",
             "cf_score": "x265 file scoring below the best tier its profile can reach",
             "cutoff": "quality below the profile's cutoff (e.g. 720p in a 1080p profile)",
             "missing": "monitored, released, no file",
+            "own_score": "scores under the number you set for its library (sweep.own_score_under)",
             "language": "the file's name marks a wrong audio language (a language guard lowers its score): a "
                         "right-language release scores higher",
             "hdr": "4K file with Dolby Vision and no HDR10 fallback, SDR, or generated HDR: its profile scores a "
@@ -646,7 +651,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
 SWEEP_GUARD_KEYS = {"blocked": "respect_blocked", "handpicked": "respect_handpicked", "drift": "respect_score_drift",
                     "compact": "respect_compact_collections"}
 # the order a held row names its guard in (the first that holds), and the preview's words for each class
-SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread")
+SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained")
 SWEEP_GUARD_WORDS = {
     "until": "at its profile's until score",
     "blocked": "scored as blocked",
@@ -654,6 +659,10 @@ SWEEP_GUARD_WORDS = {
     "drift": "scored lower than when it was grabbed",
     "compact": "a compact collection",
     "unread": "grab history not read",
+    # 1.2.0: only the search by the owner's own scores has these three (own_score_holds)
+    "grabbed": "its release scored higher than the file does",
+    "once": "searched once, and where it came from isn't known",
+    "gained": "the last round gained nothing",
 }
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
 DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
@@ -667,7 +676,8 @@ COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   #
 PROV_FILE = "sweep-provenance.json"
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
-PROV_READ = 2                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3)
+PROV_READ = 3                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3),
+                                 # 3 the name its release was grabbed by (1.2.0)
 PROV_OVERLAP = 86400             # each read starts a day before the last one ended (a record dated late is not lost)
 HANDPICKED_SOURCES = ("InteractiveSearch", "manual")
 # 1.1.1: the owner's per-title release (Allow an upgrade…, act --do=sweep-allow): an allow in
@@ -706,10 +716,11 @@ def _hist_kind(r):
 
 def provenance_update(cache, recs, app, now_ts):
     """fold history records (grabbed, downloadFolderImported) into one library's provenance cache, in place.
-    grabs: {downloadId: [ts, score at grab, releaseSource]}; imports: {history id: [item id, ts, score, source, file
-    id, release, import score]} where score is the higher of the import's and its grab's customFormatScore, source is
+    grabs: {downloadId: [ts, score at grab, releaseSource, release]}; imports: {history id: [item id, ts, score, source,
+    file id, release, import score, grabbed release]} where score is the higher of the import's and its grab's customFormatScore, source is
     the grab's releaseSource, or "manual" for an import with no download id (a manual import), file id is the id the
-    arr gave the imported file (data.fileId) and import score the import's own; each None when the arr gave none"""
+    arr gave the imported file (data.fileId) and import score the import's own. release is what the download client called
+    it, which can lack the group the grabbed release's name has. Each None when the arr gave none"""
     grabs, imps = cache.setdefault("grabs", {}), cache.setdefault("imports", {})
     item_key = "movieId" if app == "radarr" else "seriesId"
     recs = sorted((r for r in recs if isinstance(r, dict)), key=lambda r: (_hist_kind(r) != "grab", r.get("date") or ""))
@@ -717,13 +728,15 @@ def provenance_update(cache, recs, app, now_ts):
         kind, d = _hist_kind(r), r.get("data") if isinstance(r.get("data"), dict) else {}
         ts, dl = _iso_ts(r.get("date")), str(r.get("downloadId") or "").strip().lower()
         if kind == "grab" and dl and ts:
-            grabs[dl] = [ts, _hist_int(d.get("customFormatScore")), str(d.get("releaseSource") or "")[:40] or None]
+            grabs[dl] = [ts, _hist_int(d.get("customFormatScore")), str(d.get("releaseSource") or "")[:40] or None,
+                         str(r.get("sourceTitle") or "")[:300] or None]
         elif kind == "import" and ts and _plain_int(r.get(item_key)) and r.get("id") is not None:
             g = grabs.get(dl) if dl else None
             sc = [x for x in (_hist_int(d.get("customFormatScore")), g[1] if g else None) if x is not None]
             src = (g[2] if g else None) if dl else "manual"
             imps[str(r["id"])] = [r[item_key], ts, max(sc) if sc else None, src, _hist_int(d.get("fileId")) or None,
-                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore"))]
+                                  str(r.get("sourceTitle") or "")[:200] or None, _hist_int(d.get("customFormatScore")),
+                                  g[3] if g and len(g) > 3 else None]
     cut = now_ts - PROV_GRAB_KEEP_DAYS * 86400
     for k in [k for k, v in grabs.items() if not isinstance(v, list) or (v[0] or 0) < cut]:
         del grabs[k]
@@ -731,12 +744,12 @@ def provenance_update(cache, recs, app, now_ts):
 
 
 def provenance_index(cache):
-    """{item id (text): [[ts, score, source, file id, release, import score], ...]} from one library's cache (the last
-    three None in a cache from before 1.1.3)"""
+    """{item id (text): [[ts, score, source, file id, release, import score, grabbed release], ...]} from one library's
+    cache (None for what an older one doesn't hold)"""
     out = collections.defaultdict(list)
     for v in ((cache or {}).get("imports") or {}).values():
-        if isinstance(v, list) and len(v) in (4, 7):
-            out[str(v[0])].append((v + [None] * 3)[1:7])
+        if isinstance(v, list) and len(v) in (4, 7, 8):
+            out[str(v[0])].append((v + [None] * 4)[1:8])
     return dict(out)
 
 
@@ -750,13 +763,13 @@ def load_provenance(model):
     return d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
 
 
-def read_provenance(model, clients, sw, now_ts=None):
+def read_provenance(model, clients, sw, now_ts=None, always=False):
     """where each library's files came from: {instance: index (provenance_index) or None when its history couldn't
     be read and nothing was cached}. Read-only on the arrs: the grab and import history since the last read
     (/history/since, the first read takes it all), kept in state/sweep-provenance.json. {} when the hand-picked and
-    score-drift guards are both off (nothing is read)"""
+    score-drift guards are both off (nothing is read), unless always (own_score has rules of its own that need it)"""
     on = sweep_guards_on(sw)
-    if not (on["handpicked"] or on["drift"]):
+    if not (always or on["handpicked"] or on["drift"]):
         return {}
     now_ts = now_ts or time.time()
     caches, out, changed = load_provenance(model), {}, False
@@ -1352,11 +1365,50 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
 
 
 def sweep_protected(model, sw=None):
-    """sweep.protected_libraries: protect-mode (or unlisted) libraries whose missing and cutoff lanes the sweep
-    searches with the arr's own search commands. Never a managed library (the config check refuses one)."""
+    """sweep.protected_libraries: protect-mode (or unlisted) libraries whose missing and cutoff lanes (and own_score,
+    where the owner set a number) the sweep searches with the arr's own search commands. Never a managed library (the
+    config check refuses one)."""
     sw = sw if sw is not None else (model.c.get("sweep") or {})
     names = sw.get("protected_libraries") if isinstance(sw, dict) else None
     return {n for n in (names or []) if isinstance(n, str) and model.protected(n)}
+
+
+def own_score_numbers(sw):
+    """{library: number} from sweep.own_score_under ({} when not set)"""
+    v = sw.get("own_score_under") if isinstance(sw, dict) else None
+    return {k: x for k, x in v.items() if isinstance(k, str) and not k.startswith("_") and _cf_int(x)} \
+        if isinstance(v, dict) else {}
+
+
+def own_score_ok(model, n, sw=None):
+    """whether this kind may look at library n: an add-on library (Language guards only, 4K, anime), or a Read only one
+    the owner listed in sweep.protected_libraries. Never a Managed one"""
+    if model.protected(n):
+        return n in sweep_protected(model, sw)
+    return (model.inst(n) or {}).get("mode") == "addon"
+
+
+def own_score_note(m, r, t):
+    """a search of target r went out: its files and their scores (own_score_judge), and those whose past isn't known,
+    which are never searched for again (rule 3)"""
+    own = m["own"] = dict(m["own"]) if isinstance(m.get("own"), dict) else {}
+    own.update(files=r["own_files"], next=0, once=sorted({*(own.get("once") or []), *r["own_once"]})[-5000:])
+
+
+def own_score_rounds(meta):
+    """what sweep-meta.json holds of own_score's rounds, as text: to see that the plan judged one"""
+    return json.dumps({k: v["own"] for k, v in meta.items() if isinstance(v, dict) and v.get("own")}, sort_keys=True)
+
+
+def own_score_gained(cli, app, h):
+    """whether the files a search's title (season) has now score above the lowest it had (h["was"]): the score at import
+    is the release's, and the file's may be lower. False when it can't be read"""
+    try:
+        fs = cli.get(f"/moviefile?movieId={h['id']}" if app == "radarr" else f"/episodefile?seriesId={h['id']}")
+        got = [f["customFormatScore"] for f in fs if app == "radarr" or f.get("seasonNumber") == h.get("season")]
+        return bool(got) and _cf_int(h.get("was")) and min(got) > h["was"]
+    except Exception:                                   # noqa: BLE001
+        return False
 
 
 def sweep_targets(model, clients, sw, prov=None):
@@ -1646,7 +1698,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
 # Search only, like every lane: search_target's MoviesSearch / EpisodeSearch / SeasonSearch. Never a delete, a
 # blocklist or a queue change (a file a search can't replace is listed for the owner's own Replace file…). Managed
 # and add-on libraries only: a protected library never gets them (Client._sweep_search_write allows only the
-# missing and cutoff lanes' searches there, and fix_lane_targets leaves it out before that).
+# missing, cutoff and own_score lanes' searches there, and fix_lane_targets leaves it out before that).
 LANGUAGE_GUARD_FORMATS = frozenset(ADDON_LANGUAGE + ADDON_LANGUAGE_BLOCKS)
 HDR_LANE_GOOD = ("DV Boost", "HDR", "HDR10+ Boost")            # the 4K pack's HDR formats a clean release can have
 HDR_LANE_FORMATS = frozenset(HDR_LANE_GOOD + ("DV (w/o HDR fallback)", "HLG", "SDR (no WEBDL)", "Generated Dynamic HDR"))
@@ -1742,7 +1794,7 @@ def fix_lane_targets(model, clients, sw, meta=None, lanes_on=FIX_LANES, now_ts=N
             continue
         cfg = model.inst(n)
         # never a protected library (read only, or listed in sweep.protected_libraries): its searches are the
-        # missing and cutoff lanes' only
+        # missing and cutoff lanes', and own_score's where the owner set a number
         if model.protected(n) or n in prot or not cfg or cfg.get("mode") not in ("tiered", "addon") or \
                 app not in ("radarr", "sonarr"):
             continue
@@ -1997,6 +2049,8 @@ def rank_lane(rows, lane):
         return sorted(rows, key=lambda r: r["gbh"])
     if lane == "cf_score":
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), -(r.get("gbh") or 0), r.get("last_search") or ""))
+    if lane == OWN_SCORE:              # the lowest score first, then the one searched longest ago
+        return sorted(rows, key=lambda r: (r["score"], r.get("last_search") or "", r["title"]))
     if lane in FIX_LANES:              # the biggest score gain first, then the one searched longest ago
         return sorted(rows, key=lambda r: (-(r.get("gain") or 0), r.get("last_search") or "", r["title"]))
     return sorted(rows, key=lambda r: (r.get("last_search") or "", r["title"]))
@@ -2844,7 +2898,7 @@ class SweepBusy(Exception):
 
 def sweep_change_apply(meta, ch):
     """one change of sweep-meta.json: {"key", "set": {...}, "drop": [...]} or {"key", "remove": true}. "wake": true
-    also ends the rest of the season's missing episodes (Stop skipping)"""
+    also ends the rest of the season's missing episodes (Stop skipping), "wake_own" one of own_score's rounds"""
     own = meta.get(ch["key"] + SWEEP_MISSING_KEY)
     if ch.get("wake") and isinstance(own, dict):
         own.update(next=0, streak=0, pending=None)
@@ -2855,6 +2909,8 @@ def sweep_change_apply(meta, ch):
     m.update(ch.get("set") or {})
     for k in ch.get("drop") or []:
         m.pop(k, None)
+    if ch.get("wake_own") and isinstance(m.get("own"), dict):
+        m["own"].update(next=0, rounds=0)
     meta[ch["key"]] = m
 
 
@@ -3187,9 +3243,11 @@ def requested_first(rows, req):
 def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
-    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, then the fix lanes language, hdr, badfile). But a
+    lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, own_score, then the fix lanes language, hdr,
+    badfile); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
     season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
-    include_off (the preview): a fix lane that is off (0) is still listed, every row skipped with LANE_OFF_WORDS, so
+    include_off (the preview): a fix lane (or own_score with a number set) that is off (0) is still listed, every row
+    skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
     can't fix (fix_lane_targets). file_only: file_only_skip_list (sweep.skip_file_only), its titles skipped in the
     x264 and cf_score lanes (each such row gets file_only_skip: True), or on Sonarr, a season with only some of its
@@ -3201,6 +3259,9 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     rows = sweep_targets(model, clients, sw, prov)
     for lane in ("cutoff", "missing"):
         rows += wanted_targets(model, clients, sw, lane, prov)
+    own_on = bool(own_score_numbers(sw)) and (include_off or lanes.get(OWN_SCORE) != 0)
+    if own_on:                         # no number or 0 a day: nothing is read for it
+        rows += LANE_TARGETS[OWN_SCORE](model, clients, sw, meta, prov, now_ts)
     fix_on = [L for L in FIX_LANES if include_off or lanes.get(L) != 0]
     if fix_on:                         # off by default: nothing is read for a lane that is off
         fr, fl = fix_lane_targets(model, clients, sw, meta, fix_on, now_ts)
@@ -3217,7 +3278,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
         else None
     for lane in LANE_ORDER:
         off = lanes.get(lane) == 0
-        if off and not (include_off and lane in FIX_LANES):
+        if off and not (include_off and lane in FIX_LANES + (OWN_SCORE,)) or lane == OWN_SCORE and not own_on:
             continue
         out = []
         if lane == "missing":
@@ -3232,10 +3293,10 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             k = season_key(r)
             if k in seen and not (k in held and r.get("by_episode")):
                 continue
-            if not off:                # an off lane's rows (the preview's) never hide a later lane's
-                seen.add(k)
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
+            if not off and not (lane == OWN_SCORE and r.get("guard")):
+                seen.add(k)            # an off lane's rows (the preview's) never hide a later lane's
             if r.get("guard") and not off:
                 held.add(k)
             if not r["skip"] and file_only:
@@ -3817,6 +3878,8 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
                "title": str(h.get("title") or "")[:200], "lane": h.get("lane"), "was": h.get("was"), "win": wins[k]}
         row.update({"result": "unknown", "why": why, "again": True} if why else
                    search_result(model, h, wins[k], by[h["id"]], now_ts, taken, until[k]))
+        if h.get("lane") == OWN_SCORE and row["result"] == "better" and not own_score_gained(cli, app, h):
+            row["result"] = "other"                     # the score at import isn't the file's
         row = {f: v for f, v in row.items() if v is not None}
         if row != p:
             out.append(row)
@@ -3999,8 +4062,11 @@ def _cmd_sweep(model, args):
             "grabbed recently, so it searches nothing. Try again when Radarr/Sonarr answers.")
     fix_listed = []
     fo = file_only_skip_list(model, sw)
+    rounds = own_score_rounds(meta)
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
                       listed=fix_listed, file_only=fo)
+    if args.apply and own_score_rounds(meta) != rounds:     # a round judged now rests from today, also when nothing is searched
+        save_meta(model, meta)
     path = write_sweep_targets(model, plan)
     if not getattr(args, "probe", None):
         write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None)
@@ -4091,7 +4157,8 @@ def _cmd_sweep(model, args):
         if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
             die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
     if prot_sweep & {r["instance"] for rs in plan.values() for r in rs}:
-        print(f"  protected libraries searched (missing and cutoff lanes only, Radarr/Sonarr's own search): "
+        print("  protected libraries searched (missing and cutoff lanes, and own_score where you set a number, with "
+              "Radarr/Sonarr's own search): "
               f"{', '.join(sorted(prot_sweep & {r['instance'] for rs in plan.values() for r in rs}))}")
     stop = state_path(model, "sweep.stop")
     prune_sweep_history(model)
@@ -4115,6 +4182,8 @@ def _cmd_sweep(model, args):
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
+        if r["lane"] == OWN_SCORE:
+            own_score_note(meta[key], r, t)
         return t
 
     def rest(seconds):
@@ -4239,7 +4308,10 @@ def _cmd_sweep(model, args):
                           f"{r['season']}", flush=True)
                     continue
                 if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
-                    continue                            # never: a protected library gets missing and cutoff only
+                    continue                            # never: a protected library gets no fix lane
+                if r["lane"] == OWN_SCORE and not (r["instance"] in own_score_numbers(sw) and
+                                                   own_score_ok(model, r["instance"], sw)):
+                    continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
                 if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
                     todo.append(r)                      # this lane's share for today is spent: parked, not dropped

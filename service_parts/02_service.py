@@ -3606,10 +3606,10 @@ class Service:
         never(blocks, [])
         never(insts, ["instances"])
         lanes_ = (blocks.get("sweep") or {}).get("lanes") if isinstance(blocks.get("sweep"), dict) else None
-        if isinstance(lanes_, dict) and set(map(str, lanes_)) & set(SWEEP_FIX_LANES):
-            # a fix lane turns a writer on (AGENTS.md rule 8): set on Schedule, behind its danger confirm
+        if isinstance(lanes_, dict) and set(map(str, lanes_)) & set(SWEEP_SET_LANES):
+            # a fix lane (or own_score) turns a writer on (AGENTS.md rule 8): set on Schedule, behind its danger confirm
             raise ValueError("import: sweep.lanes."
-                             f"{sorted(set(map(str, lanes_)) & set(SWEEP_FIX_LANES))[0]} turns a writer on: set it "
+                             f"{sorted(set(map(str, lanes_)) & set(SWEEP_SET_LANES))[0]} turns a writer on: set it "
                              "yourself on Settings → Schedule")
         if len(json.dumps([blocks, insts])) > IMPORT_EDIT_MAX:
             raise ValueError("import: too large to stage at once")
