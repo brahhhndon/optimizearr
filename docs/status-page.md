@@ -608,7 +608,8 @@ Dictionarry differences, and titles that never find anything.
   fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps, Command line fold
   and folded list). **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to
   do" for, and *Review on TRaSH* opens its section. Each TRaSH and Dictionarry row also says what the other guide thinks
-  (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A staged group says **Staged**
+  (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A rank you never moved is called
+  Optimizearr's, not yours (1.2.3). A staged group says **Staged**
   and isn't counted. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the
   file, and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page
   and *Open in Sonarr ↗*. A title never shows its year twice.
@@ -668,7 +669,7 @@ Dictionarry differences, and titles that never find anything.
   together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
   a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
   you change it: the Settings field (the row's **Settings** button goes there), or *in the config file only* with its
-  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, a
+  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, never the ones Setup wrote, a
   Read only library's variants) is shown but not counted. The rows are
   worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
   profiles and the apps its connections name) come from the last **Config check** or `doctor`

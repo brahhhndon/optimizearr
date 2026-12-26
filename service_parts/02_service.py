@@ -11293,7 +11293,8 @@ class Service:
         ov = read_json_or_none(self.overlay_path)
         try:
             found = arrtool.config_review(self.cfg, ov if isinstance(ov, dict) else None, live,
-                                          extra_known={"service": SERVICE_KEYS})
+                                          extra_known={"service": SERVICE_KEYS},
+                                          example=arrtool.setup_example(self.cfg, self.state_dir))
         except Exception:                     # noqa: BLE001  a hand edit it can't read: the config check says why
             return
         for f in found:
@@ -14438,7 +14439,13 @@ class Service:
         verdicts, placed = guide_verdicts(tr, dw), self.placed_groups()
         live = {str(r.get("group") or "").lower() for r in (dw.get("rows") if isinstance(dw.get("rows"), list) else [])
                 if isinstance(r, dict) and not guide_view("dict", r, verdicts, moves, now=now_, placed=placed)["note"]}
-        return lambda src, r: guide_view(src, r, verdicts, moves, live, now_, placed)
+        legacy = bool(self.tiers_legacy())       # the owner's own full copy of the ranks: every rank there is theirs
+
+        def view(src, r):
+            """guide_view, and whether the owner placed the group: a move, their own rank, or one staged now"""
+            g = str(r.get("group") or "").lower()
+            return dict(guide_view(src, r, verdicts, moves, live, now_, placed), own=legacy or g in placed or g in moves)
+        return view
 
     def rank_suggestions(self):
         """arrtool.unplaced_suggestions over the last groups-report, trash-watch and dict-watch (known-groups.json)

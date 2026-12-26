@@ -3553,6 +3553,10 @@ GUIDE_STAGED_FIX = "Staged: it waits on Changes until you Apply."
 GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
 
 
+# 1.2.3 (FIRST-4): a rank the owner never moved is Optimizearr's own, never put down to them
+GUIDE_OURS_WORDS = ((", but your tiers rank it", ", but Optimizearr ranks it"), (", but yours: ", ", but Optimizearr lists it as "),
+                    ("both guides differ from you", "both guides differ from Optimizearr"),
+                    ("as you do", "as Optimizearr does"))
 GUIDE_YOU_WORDS = ((", but your tiers rank it", ", but you rank it"), (", but yours: ", ", but you list it as "))
 
 
@@ -3560,9 +3564,9 @@ def guide_mark(it, view):
     """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note). LOOK-3: one
     fact a line ("; ": semi_lines): what the guide and you say, the other guide, then your files"""
     fact = ", but ".join(split_top_semis(str(it.get("detail") or "").rstrip(".")))
-    for a, b in GUIDE_YOU_WORDS:
-        fact = fact.replace(a, b)
     words = sorted(view["words"], key=lambda w: w.startswith("You have "))
+    for a, b in GUIDE_YOU_WORDS if view.get("own", True) else GUIDE_OURS_WORDS:
+        fact, words = fact.replace(a, b), [w.replace(a, b) for w in words]
     it["detail"] = "; ".join([fact] + [w.rstrip(".") for w in words])
     if view["staged"]:
         it["staged"] = staged_rank_words(view["staged"])
