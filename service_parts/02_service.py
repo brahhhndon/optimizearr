@@ -11393,6 +11393,18 @@ class Service:
         return {(e.get("scope"), _int(e.get("item"))) for e in fixes
                 if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
 
+    def space_steps(self):
+        """Free up space's numbers (arrtool.space_steps) from the saved reports. No arr call"""
+        libs, files = self.libs(), self.storage_files()
+        gone = self.deleted_since((files or {}).get("at")) | self.deleted_since((self.report("watch") or {}).get("at"))
+        reps = {k: self.report(k) for k in ("storage", "torrents", "watch", "upgrades")}
+        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)))
+        conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
+        return arrtool.space_steps(reps, {
+            "leaving": bool(conf.get("enabled")), "covers": {n for n in libs if storage_search_covers(libs, n)},
+            # a series' delete is one episode file: only a movie is gone with its file
+            "gone": {(n, i) for n, i in gone if (libs.get(n) or {}).get("app") == "radarr"}}, self.clock().timestamp())
+
     def storage_page(self, view):
         """the Storage page's data (read-only: report files and, for the quarantine view, a listing of the quarantine
         folders). No arr call."""
@@ -11416,9 +11428,9 @@ class Service:
             apps = {n: v.get("app") for n, v in out["libs"].items()}
             out["replaced"] = {f"{lib}|{item}": iso(t) for (lib, item), t in self.import_times().items()
                                if at and t > at and apps.get(lib) == "radarr"}
-            out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
-            out["all_saved"] = upgrades_all_saved(self.report("upgrades"))
-            out["space_beside"] = self.safe_space_beside((30,)) if view == "hogs" else None
+        if view == "space":
+            out["space"] = self.space_steps()
+            out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()

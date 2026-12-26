@@ -3703,7 +3703,18 @@ def big_watch(sd):
                      "transcodes": 0, "profile": "1080p"})
     wj(os.path.join(sd, "watch-audit.json"), {
         "at": at(0, 13), "window_days": 365, "settings": {}, "totals": {"efficient": 0, "keep": len(rows), "transcoded_4k": 0, "rules": 0,
-                                     "gb_reclaimable": 0.0}, "skipped": [], "rows": rows})
+                                     "gb_reclaimable": 0.0}, "skipped": [], "rows": rows,
+        "uhd_unplayed": big_uhd_unplayed()})
+
+
+def big_uhd_unplayed():
+    """Free up space's 4K copies: every ninth movie kept in radarr and in radarr-4k"""
+    hd = {f["tmdb"]: f for f in ALL_FILES if f["lib"] == "radarr"}
+    both = [f for f in ALL_FILES if f["lib"] == "radarr-4k" and f["tmdb"] in hd]
+    return {"window_days": 730, "since": at(700)[:10], "why": "", "kept": {"played": len(both) - len(both[::9])}, "not_read": [],
+            "titles": sorted(({"app": "radarr", "lib": f["lib"], "item": f["item"], "hd": "radarr", "title": f["title"],
+                               "hd_item": hd[f["tmdb"]]["item"], "year": f["year"], "last": None,
+                               "files": [[f["file"], f["size"]]]} for f in both[::9]), key=lambda t: -t["files"][0][1])}
 
 
 def big_wanted(svc, sd):

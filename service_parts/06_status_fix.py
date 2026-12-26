@@ -1567,7 +1567,7 @@ MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
 REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
 # the Storage page's views: a button there comes back to the same view and library
-STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
+STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
 # Mis-scored files with its filter, order and open library, back to that library's section; the order
 # page_url writes them in, percent-encoded values only
@@ -6152,7 +6152,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         none_ = not any(i["area"] == "storage" and fix_row_live(i) for i in items)
         out.append(folders_note(page_url("/fix", area=area) if area else page_url("/fix", tab=tab), empty=none_))
         out.append("<p class=mut>Browse the whole library on <a href='/storage'>Storage</a>: the biggest files, GB per "
-                   "hour, files not in x265 yet, <a href='/storage?view=copies'>copies side by side</a> and the "
+                   "hour, files not in x265 yet, <a href='/storage?view=space'>what could free up space</a>, "
+                   "<a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
     in_tab = [i for i in items if i["area"] in areas and (show_ignored or not i["ignored"]) and
               (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved") and not fix_row_fact(i))) and i["area"] not in bk_drop]

@@ -1085,7 +1085,9 @@ backups, where Optimizearr's own settings are kept.
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
   Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; Read only
   libraries are hidden unless asked, and the count line says so: "Showing 641 of 651 files (961 GB of 1.37 TB)";
-  an episode file names its episode; 25/50/100/all rows a page). **Copies side by side** puts a title kept in more
+  an episode file names its episode; 25/50/100/all rows a page), under one bar per library (x265, x264, other), whose
+  numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and
+  links each way to its page ([how](storage.md#the-storage-page)). **Copies side by side** puts a title kept in more
   than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
   where a series is deleted); the smaller copy is marked with a blue *smaller: N GB back* and only its button has the red
   outline. On a wide screen the summary table is the list and a title's link opens its comparison under it; on a

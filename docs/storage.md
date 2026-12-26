@@ -38,8 +38,9 @@ already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
   yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
-  (Managed ones), how much is in libraries it doesn't search, and what all upgrades saved in 30 days and how much
-  of it came from its own searches, once they saved something. **Rows: Each season** adds up a
+  (Managed ones) and how much is in libraries it doesn't search. What upgrades saved is on **Upgrades**.
+  **Space per library** has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
+  codecs. Each number opens exactly those files (**Show:** x265 only, x264 only, Other or unknown codec). **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
@@ -48,6 +49,19 @@ already makes.
   in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
+- **Free up space:** type how much you need. The page adds up what could come back, surest first: what is in the
+  Recycle Bins, proven second copies, torrents done seeding, Leaving Soon titles past their date, 4K copies nobody
+  played, and x264 files the upgrade search could replace. A file counts once, in the first way that has it.
+  - It only adds up. Each way links to the page that has its button.
+  - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
+    is deleted. Torrents are the exception, because their links are checked.
+  - The numbers come from the last reports. A report that is missing, damaged or older than 8 days adds nothing, and
+    the page says which job to run.
+  - **4K copies nobody played** come from `watch-audit`: the title is in one HD and one 4K library, the HD copy has every
+    episode, the 4K file is older than **Unwatched after (days)**, and neither copy was played in that time. The history
+    knows titles, not files, so a play of the HD copy counts too. A watch history younger than that gives no list.
+  - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
+    those lost in size, so it is a guess.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
