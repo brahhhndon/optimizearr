@@ -18505,6 +18505,7 @@ class Service:
             # the last Apply was written, whatever the check after it said (apply_outcome)
             "apply_checked": apply_outcome(self.apply_result) not in (None, "write"),
             "apply_waiting": self.apply_waiting(),
+            "first_day": self.first_day(), "never_applied": self.never_applied(),
             "restored_after_apply": self.restored_after_apply(),
             "plan_waiting": self.plan_waiting(),
             "plan_ready": self.plan_ready(),

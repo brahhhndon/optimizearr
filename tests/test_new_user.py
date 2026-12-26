@@ -462,6 +462,30 @@ class FirstDayPages(unittest.TestCase):
         self.assertIn("The changes in b don't come from what you staged", note)
         self.assertNotIn("back to your saved config", S.unstaged_change_note(["a"], staged, ["a"]))
 
+    def test_checks_that_never_ran_are_one_closed_line(self):
+        new = list(S.RUN_NOW)[:6]
+        au = {"version": "9.9.9", "plan": False, "old": 0, "new": new, "old_jobs": [], "due": [], "writers": []}
+        h = S.after_update_html(au, quiet=True)
+        self.assertTrue(h.startswith("<details "))
+        self.assertNotIn(" open", h[:h.index(">")])
+        self.assertNotIn("warn", h)
+        self.assertIn("<b>6 checks</b>", h)
+        self.assertIn(S.UPDATE_RUN_LABEL, h)             # the button is inside
+        self.assertNotIn("small pri", h)
+        for x in (dict(au, plan=True), dict(au, old=1, old_jobs=[[new[0], "update"]])):
+            self.assertIn("class='warn afterup'", S.after_update_html(x, quiet=True))
+        self.assertIn("class='warn afterup'", S.after_update_html(au))
+
+    def test_the_plan_is_named_once(self):
+        cl = [["VERIFY PASSED", False, ""], ["sweep enabled", False, ""]]
+        st = {"checklist": cl, "plan_waiting": 5, "jobs": {}, "to_fix": {}, "first_day": {"a": "first"}}
+        self.assertIn("Review the plan", S.needs_you_html(st))
+        self.assertNotIn("Read the plan →", S.needs_you_html(st))
+        self.assertIn("Read the plan →", S.needs_you_html(dict(st, first_day={})))
+        self.assertIn("Read the plan →", S.needs_you_html(dict(st, setup_hidden=True)))
+        cl[0][1] = True                                  # the line above is about another step
+        self.assertIn("Read the plan →", S.needs_you_html(st))
+
 
 class AfterAnApplyThatWorked(unittest.TestCase):
     """H-03: written, then only the config check after it failed: one row, one wording, one push"""

@@ -2697,7 +2697,8 @@ def needs_you_html(st, hide=False):
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
     if len(counts.get("old") or []) <= OLD_ROWS_SHOWN:
         items += old_lists_html(counts.get("old"), counts.get("old_soon"))
-    if waiting and not staged:
+    # 1.2.3 (FIRST-5): before the first full Apply the line above is that very step: said once
+    if waiting and not staged and not (lead and st.get("first_day") and "/changes'>" in lead):
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
@@ -4351,7 +4352,7 @@ def render(st, libs=None):
     # 1.1.6: the amber "has changes to apply" row says the update's plan and Apply: once
     said_ = any(p.get("key") == UPDATE_ALERT for p in st.get("problems") or [] if isinstance(p, dict))
     out = [hero, after_update_html(st.get("after_update"), planned=in_step or said_, main=not (hero_next or in_step),
-                                   jobs=st.get("jobs") or {}, now=st.get("now")),
+                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time

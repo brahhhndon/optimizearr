@@ -7,3 +7,5 @@
   saved config.
 - **To fix no longer puts Optimizearr's own choices down to you.** The example blocks that Setup wrote are no row, and a guide
   that differs says "Optimizearr ranks it" until you move that group yourself.
+- **Status is quieter on the first day.** The checks that run by themselves are one closed line, and reading the plan is named
+  once.
