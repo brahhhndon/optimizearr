@@ -385,7 +385,7 @@ def copies_unchecked_words(kept, unchecked):
     if not unchecked:
         return ""
     seen, one = [k[0] for k in kept if k[0] not in unchecked], len(unchecked) == 1
-    return (f"Optimizearr can't check that the {'other copy' if one else 'other copies'} ({', '.join(unchecked)}) "
+    return (f"Optimizearr can't check that the {'other copy' if one else 'other copies'} in {', '.join(unchecked)} "
             f"{'is' if one else 'are'} really on the disk, because {'its storage folder isn' if one else 'their storage folders aren'}'t set. "
             + (f"The copy in {', '.join(seen)} was checked on the disk." if seen else
                "Open the title there first, or set the storage folders."))

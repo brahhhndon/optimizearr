@@ -552,7 +552,7 @@ class ActConfirmed(Act):
                 pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
                 self.assertIsNone(pv["refused"])
                 w, case = pv["unchecked_words"], (path_map, rb)
-                self.assertEqual(f"({unsure})" in w if unsure else not w, True, case)
+                self.assertEqual(f" in {unsure} {'are' if ',' in unsure else 'is'} really" in w if unsure else not w, True, case)
                 self.assertEqual("checked on the disk" in w, bool(seen), case)
                 h = S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite",
                                         "after": "unmonitor"}, pv)
@@ -593,7 +593,7 @@ class ActConfirmed(Act):
             else:
                 self.run_act(libs, do="delete-file", file=7, after="unmonitor")
                 self.assertIsNone(a.file, case)
-                self.assertEqual("(b, c) are really on the disk" in pv["unchecked_words"], not conf, case)
+                self.assertEqual("in b, c are really on the disk" in pv["unchecked_words"], not conf, case)
 
     def test_one_file_is_deleted_at_a_time(self):
         """two presses at once, one a library, would each still see the other's copy"""
