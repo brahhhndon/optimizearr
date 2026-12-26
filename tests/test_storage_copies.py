@@ -281,6 +281,14 @@ class Page(VR.Base):
                     "?name=.%2F" + old["name"]):
             self.assertEqual(self.req("GET", S.STORAGE_COPY_PATH + bad, ck)[0], 404, bad)
 
+    def test_space_hogs_lists_them(self):
+        self.go()
+        self.assertNotIn("file-list-copies", self.req("GET", "/storage?view=hogs")[1].decode())
+        new, _old = self.fill()
+        page = self.req("GET", "/storage?view=hogs")[1].decode()
+        self.assertIn(f"/storage/copy?name={new['name']}", page)
+        self.assertNotIn("file-list-copies", self.req("GET", "/storage?view=copies")[1].decode())
+
     def test_the_list(self):
         self.go()
         self.assertEqual(S.storage_copies_html([]), "")

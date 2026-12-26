@@ -11401,6 +11401,7 @@ class Service:
                "setup": "" if arrtool.storage_set((self.cfg or {}).get("storage")) else setup_snippet("storage")}
         if view in ("hogs", "copies"):
             out["files"] = self.storage_files()
+            out["file_copies"] = arrtool.storage_copies(self.state_dir)
             gone = self.deleted_since((out["files"] or {}).get("at"))
             if gone:                                 # a movie whose file was deleted here since: off the page at once
                 out["files"] = dict(out["files"], files=[

@@ -1668,7 +1668,8 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar
                 + (folders_note("/storage?view=" + view) if view in ("hogs", "copies") else "")
-                + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body,
+                + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body
+                + (storage_copies_html(d.get("file_copies")) if view == "hogs" else ""),
                 current="/storage", doc_title=f"{STORAGE_VIEWS[view]} · Storage")
 
 
