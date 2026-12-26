@@ -36,6 +36,7 @@ SECTION_CASES = {
     "report_only": {"enabled": "on"},
     "ignored_downloads": {"ignored": "tag: keep\ntracker: tracker.example.org\nclient: qbit\nhash: abc123\n"
                                      "category: seed-only"},
+    "library_language": {"mylang~radarr": "German"},
     "ro_exceptions": "skip",           # read-only libraries only: tests/test_d105_config_fields.py
     "storage_folders": {"storage_path_map": "/data = /host/media"},
     "cloudflare": {"cf_action": "on", "cf_solver_url": "http://byparr:8191"},

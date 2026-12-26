@@ -12,7 +12,7 @@ SETTINGS_TAB_MOVED = {"backups": ("general", "config-backups")}
 # Changes to apply sits with To fix and Queue: every staged change from any page waits there for plan and Apply
 NAV_MAIN = (("/", "Status"), ("/fix", "To fix"), ("/queue", "Queue"), ("/changes", "Changes to apply"))
 NAV_MORE = (("Library", (("/wanted", "Wanted"), ("/upgrades", "Upgrades"), ("/mismatches", "Mis-scored files"),
-                         ("/storage", "Storage"), ("/trends", "Trends"))),
+                         ("/language", "Not in your language"), ("/storage", "Storage"), ("/trends", "Trends"))),
             # 1.1.2: the Ladder, one library's ranks, scores and profiles on one page (24_ladder_editor.py), the rank
             # editor. 1.1.5: it took in Ranks (/tiers), and Preferences became Styles (/preferences): PAGE_ALIASES
             ("Ranks and profiles", (("/ladder", "Ladder"), ("/styles/about", "Styles"), ("/profiles", "Profiles"))),
@@ -153,6 +153,7 @@ UI_ICONS = {
     "warning": "<path d='M12 3 2 20h20z'/><path d='M12 10v4M12 17h.01'/>",
     "trash": "<path d='M5 4h9a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z'/><path d='M5 17a3 3 0 0 1 3-3h9'/>",
     "templates": "<rect x='4' y='4' width='16' height='16' rx='2'/><path d='M4 9h16M9 9v11'/>",
+    "language": "<circle cx='12' cy='12' r='8'/><path d='M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16'/>",
     "mismatches": "<path d='M5 9h14M5 15h14M16 5 8 19'/>",
     "what-if": "<circle cx='6' cy='6' r='2'/><circle cx='6' cy='18' r='2'/><circle cx='18' cy='8' r='2'/>"
                "<path d='M6 8v8M18 10c0 4-6 3-10 7'/>",
@@ -2224,6 +2225,7 @@ JUMP_WORDS = {
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
     "/undo": "undo revert put back every undo run torrent quarantine",
     "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
+    "/language": "audio dub dubbed german french spanish missing my language",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
     "/storage": "free space saved hogs disk full quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
     "/report/weekly": "week summary",

@@ -11,6 +11,7 @@ HELP_PAGE_WORDS = {
                "time.",
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
     "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
+    "/language": "Titles with no audio in the one language you chose for their library. A list only: nothing searches for it.",
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     # review 8 (11): what Trends shows, by its own names
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",

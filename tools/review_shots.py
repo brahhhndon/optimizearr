@@ -56,7 +56,7 @@ OPENS = {"episodes-open": _OPEN.format("details.wgm"), "cross-open": _OPEN.forma
          "line-open": _OPEN.format("details.lfold:has(> summary[aria-label^='Move line'])")}
 FIRST_RUN = ("first-run", "locked")
 
-_DESK_PAGES = ["/", "/fix", "/fix?tab=suggestions", "/queue", "/changes", "/wanted", "/upgrades", "/mismatches",
+_DESK_PAGES = ["/", "/fix", "/fix?tab=suggestions", "/queue", "/changes", "/wanted", "/upgrades", "/mismatches", "/language",
                "/storage", "/trends", "/ladder?lib=radarr", "/what-if", "/profiles", "/media",
                "/leaving-soon", "/setup", "/wizard?map=1", "/apps", "/indexers", "/system/tasks", "/activity",
                "/settings?tab=general", "/settings?tab=schedule", "/settings?tab=rules", "/system/about", "/search",

@@ -18278,6 +18278,8 @@ class Service:
                 ls = {}
             if not ls.get("enabled"):
                 off["/leaving-soon"] = "Leaving Soon is off"
+        if not arrtool.library_languages(cfg):
+            off["/language"] = "no library has a language yet"
         return off
 
     def cli_line(self, args):

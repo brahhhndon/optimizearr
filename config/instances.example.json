@@ -267,6 +267,8 @@
  },
  "import_check": {
   "languages": ["English"],
+  "_library_language_example": {"radarr": "German"},
+  "_library_language_why": "Rename _library_language_example to library_language for the page Not in your language: one language per library, and the titles with no audio in it. A list only. Without it nothing is counted.",
   "_languages_why": "import-check flags a file with no audio track in the title's original language or one of these, and one whose first track is in neither (players start with it). Unknown codes (und) are never flagged."
  },
  "trash_watch": {

@@ -795,6 +795,7 @@ def side_conf_errors(c):
         if pm is not None and (not isinstance(pm, dict) or not all(
                 isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
             errs.append(f'{blk}.path_map maps its paths to the same folders here, e.g. {{"/downloads": "/data/usenet"}}')
+    errs += language_list_errors(c)
     sa = c.get("sub_audit")
     if sa is not None:
         if not isinstance(sa, dict):

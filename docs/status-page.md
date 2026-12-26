@@ -192,7 +192,7 @@ The page has a sidebar like Radarr's. From the top:
 - **Queue**: what queue cleaning found in your downloads.
 - **Changes to apply**: every change you staged on any page. Nothing reaches Radarr or Sonarr until you press
   **Run plan** and then **Apply…** here.
-- **Library**: Wanted, Upgrades, Mis-scored files, Storage, Trends.
+- **Library**: Wanted, Upgrades, Mis-scored files, Not in your language, Storage, Trends.
 - **Ranks and profiles**: Ladder (your ranks and scores, with What if, Explain and the other guides), Styles (what
   each list does with a title) and Profiles.
 - **Media server**: Media servers (Plex, Jellyfin, Emby) and Leaving Soon, dimmed until you set one up.
@@ -1033,6 +1033,12 @@ backups, where Optimizearr's own settings are kept.
   - **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
     days**), the titles skipped
     in upgrade search (with **Stop skipping**), and the last 30 days per library.
+- **Not in your language** (`/language`): titles with no audio in the one language you chose for their library
+  (Settings → Libraries → **Your language**; none at first, and then nothing is counted). The daily Broken file check
+  counts each library's files: have it, lack it, or unknown (no media info yet, or a track that names no language).
+  Below are the titles that lack it, newest first, a series by season, with a filter and **Hide**. It is a list only:
+  nothing on To fix, no alert and no search button, because a search won't fetch a language by itself. A library that
+  didn't answer keeps its last numbers and says so.
 - **Mis-scored files** (`/mismatches`): files from the last audit that score wrong, grouped by cause and folded by
   library, with what each scores as now and should (the rank's name, or *no rank format matched (score N from other
   formats)*), **Rename…** per title and **Rename selected…** (up to 10 titles, one confirm with each title's old →

@@ -34,11 +34,11 @@ def _path(u):
 
 class Sidebar(unittest.TestCase):
     def test_about_twenty_links_in_the_site_maps_groups(self):
-        self.assertEqual(len(S.NAV), 20)       # 1.1.5: Ranks went into the Ladder, Preferences became Styles
+        self.assertEqual(len(S.NAV), 21)       # 1.2.0: Not in your language
         self.assertEqual([u for u, _ in S.NAV_MAIN], ["/", "/fix", "/queue", "/changes"])
         groups = {g: [u for u, _ in links] for g, links in S.NAV_MORE}
         self.assertEqual(groups, {
-            "Library": ["/wanted", "/upgrades", "/mismatches", "/storage", "/trends"],
+            "Library": ["/wanted", "/upgrades", "/mismatches", "/language", "/storage", "/trends"],
             "Ranks and profiles": ["/ladder", "/styles/about", "/profiles"],
             "Media server": ["/media", "/leaving-soon"],
             "System": ["/setup", "/apps", "/indexers", "/system/tasks", "/activity"]})

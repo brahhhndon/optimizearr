@@ -248,6 +248,7 @@ def demo_config(tmp):
     cfg["state_dir"] = os.path.join(tmp, "state")
     cfg["connection"] = {"method": "static", "host": "192.168.1.10"}
     cfg["notify"] = {"ntfy_url": None}
+    cfg.setdefault("import_check", {})["library_language"] = {"radarr": "German", "sonarr": "French"}
     # the demo owner followed Setup's order: the x264 step is done before the upgrade search is on, so the Status
     # hero shows no "search is on before the x264 step" warning
     cfg["decisions"]["require_x264_text"]["enabled"] = True
@@ -563,6 +564,18 @@ def write_import_check(sd):
             {"title": "Better Call Saul", "season": 3, "item_id": 105, "file_id": 105304,
              "file": "Better.Call.Saul.S03E04.1080p.WEB-DL.DDP5.1.H.264-NTb.mkv",
              "problems": ["first audio track is Spanish; the original language is English"]}]}}})
+
+
+def write_language_list(sd):
+    """Not in your language: German for the movies, French for the series"""
+    def row(item, title, year, days, audio, season=None, files=1, lacks=1, unknown=0):
+        return {"title": title, "year": year, "season": season, "item_id": item, "files": files, "lacks": lacks,
+                "unknown": unknown, "added": at(days, 4), "audio": audio}
+    wj(os.path.join(sd, "language-list.json"), {"at": at(0, 3), "instances": {
+        "radarr": {"app": "radarr", "language": "German", "has": 21, "lacks": 2, "unknown": 1, "files": 24, "titles": 2,
+                   "rows": [row(17, "Drive", 2011, 1, ["eng"]), row(11, MOVIE[11][1], MOVIE[11][2], 6, ["eng/spa"])]},
+        "sonarr": {"app": "sonarr", "language": "French", "has": 30, "lacks": 7, "unknown": 0, "files": 37, "titles": 1,
+                   "rows": [row(107, "Dark", 2017, 3, ["ger/eng"], 2, 8, 7)]}}})
 
 
 # the 4K HDR check: files labeled 2160p whose video is smaller (To fix → 4K HDR: Set to 1080p…), one in the
@@ -4513,6 +4526,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     write_config_review(sd)
     write_sweep_preview(sd)
     write_import_check(sd)
+    write_language_list(sd)
     write_hdr(sd)
     write_groups(sd)
     write_upgrades(sd)
