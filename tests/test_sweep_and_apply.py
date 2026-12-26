@@ -377,6 +377,43 @@ class ApplyChecks(RV.Base):
                          {"done": [], "how": "failed its check", "at": "radarr", "left": ["sonarr"]})
         self.assertTrue(S.summary_of(out.splitlines()).startswith("POST-APPLY CHECKS FAILED: - radarr"))
 
+    def test_the_log_names_a_library_on_disk_before_its_first_write(self):
+        """1.2.3: after a power cut a library that was begun never reads as not touched"""
+        path, _, _ = self.plan()
+        synced, before, sync = [], {}, os.fsync
+
+        def fsync(fd):
+            sync(fd)
+            bdir = next((d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-")), None)
+            log = os.path.join(self.model.state_dir, bdir, "apply.log") if bdir else ""
+            if os.path.exists(log) and os.path.samestat(os.fstat(fd), os.stat(log)):
+                with open(log) as fh:
+                    synced[:] = [ln.split()[2] for ln in fh if ln.startswith("--- applying ")]
+        for n, m in (("radarr", self.radarr), ("sonarr", self.sonarr)):
+            for verb in ("put", "post", "delete"):
+                def call(*a, _f=getattr(m, verb), _n=n, **k):
+                    before.setdefault(_n, list(synced))
+                    return _f(*a, **k)
+                setattr(m, verb, call)
+        with mock.patch.object(os, "fsync", fsync):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(before, {"radarr": ["radarr"], "sonarr": ["radarr", "sonarr"]})
+
+    def test_a_folder_that_cannot_sync_never_stops_the_apply(self):
+        path, _, _ = self.plan()
+        sync = os.fsync
+
+        def no(fd):
+            bdir = next((d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-")), None)
+            log = os.path.join(self.model.state_dir, bdir, "apply.log") if bdir else ""
+            if os.path.exists(log) and os.path.samestat(os.fstat(fd), os.stat(log)):
+                raise OSError(22, "Invalid argument")
+            sync(fd)
+        with mock.patch.object(os, "fsync", no):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+
     def test_apply_that_an_app_ends_says_which_libraries_it_did(self):
         path, _, _ = self.plan()
 

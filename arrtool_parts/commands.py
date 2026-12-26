@@ -1356,6 +1356,10 @@ def cmd_apply(model, args):
         ops = plan["instances"][n]["ops"]
         R = Builder(model, n).build()
         log(f"--- applying {n} ({count_ops(ops)} changes)")
+        try:
+            os.fsync(logf.fileno())            # on the disk before its first write: after a power cut the log still names it
+        except OSError:
+            pass                               # a folder that can't: the Apply goes on, as it did
         wrote, how = False, "failed its check"
         try:
             execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir))
