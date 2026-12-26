@@ -825,7 +825,8 @@ SWAP_DAYS, SWAP_PAIRS_MIN = 30, 20       # x264 to x265 swaps: the days counted,
 def x265_swaps(rows, days, at=None):
     """the x264 files an x265 file really replaced in the last days (SWAP_DAYS at most), whoever grabbed it, both sizes
     known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. "unsized": the
-    replacements left out because a size isn't known. Kept beside the estimate to check it, never to price it"""
+    replacements left out because a size isn't known. Kept beside the estimate to check it;
+    only Free up space turns it into an amount, called a guess, from SWAP_PAIRS_MIN on (space_steps)"""
     days = max(1, int(min(days, SWAP_DAYS)))
     got = [r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and r.get("old_codec") == "x264"]
     sw = _swaps([r for r in got if r.get("old_size") and r.get("size")])

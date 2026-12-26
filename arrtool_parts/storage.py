@@ -1433,7 +1433,7 @@ def keep_storage_copy(model, libs):
 
 
 def read_storage_files(state_dir):
-    """-> {"at", "files": [rows]} or None"""
+    """-> {"at", "files": [rows], "libs": {library that was read: its files}, or None from an older check} or None"""
     d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
         else None
     try:
@@ -1444,7 +1444,8 @@ def read_storage_files(state_dir):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
         return None
-    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)]}
+    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)],
+            "libs": d["libs"] if isinstance(d.get("libs"), dict) else None}
 
 
 def integrity_durations(model):
@@ -3588,6 +3589,10 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
     return {"rows": rows, "skipped": skipped}
 
 
+# {key in watch-audit.json: (the function that makes the list, the one that prints it)}, from a later part (space.py)
+WATCH_LISTS = {}
+
+
 def cmd_watch_audit(model, args):
     banner(model, "watch-audit")
     conf = model.c.get("tautulli")
@@ -3625,7 +3630,8 @@ def cmd_watch_audit(model, args):
     out = {"at": now().isoformat(timespec="seconds"), "window_days": days, "settings": wa,
            "totals": {"efficient": len(eff), "keep": len(keep), "transcoded_4k": len(k4), "rules": len(ruled),
                       "gb_reclaimable": round(gb, 1)},
-           "skipped": rep["skipped"], "rows": rows}
+           "skipped": rep["skipped"], "rows": rows,
+           **{k: f(model, clients, stats, days, now_ts, since, who) for k, (f, _lines) in WATCH_LISTS.items()}}
     write_json_atomic(state_path(model, "watch-audit.json"), out)
     for s in rep["skipped"]:
         print(f"  skipped {s}")
@@ -3668,6 +3674,9 @@ def cmd_watch_audit(model, args):
         sum(min(len(rs), show) for rs in by_rule.values())
     if more > 0:
         print(f"\n  ... {more} more in watch-audit.json")
+    for k, (_f, lines) in WATCH_LISTS.items():
+        for line in lines(out[k], show):
+            print(line)
     print(f"\nWATCH AUDIT: {len(eff)} Efficient ({gb:.0f} GB reclaimable), {len(keep)} Keep, {len(k4)} transcoded 4K "
           "suggestion(s). Suggestions only: no file, profile or list was changed."
           + (f" {len(unread)} play source(s) could not be read." if unread else ""))

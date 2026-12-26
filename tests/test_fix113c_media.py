@@ -408,15 +408,13 @@ class Words(Page):
         self.assertEqual((d["skip_files"], d["tag_tracker"], d["obsolete"]), ("The files to skip are 3.4 MB in all", "", "50.0 GB"))
         self.assertNotRegex(rows()["skip_files"], r"\d+(\.\d+)? (GB|MB)")
 
-    def test_two_savings_in_one_sentence(self):
-        rep = {"days": 30, "instances": {"a": {"sweep": {"saved": 6 * 10 ** 9}, "space": {"30": {"saved": 3 * 10 ** 12}}}}}
-        self.assertEqual(S.upgrades_all_saved(rep), 3 * 10 ** 12)
+    def test_the_savings_stand_on_upgrades_and_storage_links_there(self):
         fs = [{"lib": "a", "app": "radarr", "size": int(30e9), "codec": "x264"}]
         libs = {"a": {"mode": "tiered"}}
-        w = text(S.storage_hogs_summary(fs, libs, S.upgrade_search_saved(rep), S.upgrades_all_saved(rep)))
-        self.assertIn("Replacements saved 3 TB in 30 days, net. Of that, 6 GB came from this app's own searches.", w)
-        w = text(S.storage_hogs_summary(fs, libs, (6 * 10 ** 9, 7), 3 * 10 ** 12))      # another window: never one sentence
-        self.assertNotIn("Replacements saved", w)
+        h = S.storage_hogs_summary(fs, libs)                                            # 1.2.0: said in one place only
+        self.assertNotIn("Replacements saved", text(h))
+        self.assertIn("What upgrades saved so far is on Upgrades", text(h))
+        self.assertIn("href='/upgrades'", h)
 
     def test_a_media_page_counts_what_its_link_lists(self):
         pc = {"at": "2026-12-20T10:00:00", "counts": {"missing": 1, "duplicates": 2, "unmanaged": 40}, "instances": {}}

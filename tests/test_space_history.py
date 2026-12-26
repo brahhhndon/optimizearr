@@ -243,9 +243,9 @@ class Pages(C.ServiceBase):
         self.assertIn("Free space: 1.20 TB less. Recycle Bins: 546.0 GB", S.status_tiles(svc.status()))
         good = S.needs_you_html({"jobs": {}, "strip": {"saved_gb_30d": 2924.0}, "space_beside": sb})
         self.assertIn("2.92 TB saved in 30 days (free space: 1.20 TB less, Recycle Bins: 546.0 GB)", good)
-        hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}},
-                                      (7e9, 30), 2.9e12, svc.space_beside((30,)))
-        self.assertIn("Free space over the same 30 days: 1.20 TB less.", hogs)
+        hogs = S.storage_hogs_summary([{"size": 9e12, "codec": "x264", "lib": "radarr"}], {"radarr": {"mode": "tiered"}})
+        self.assertNotIn("Free space over", hogs)                                       # 1.2.0: Storage links to Upgrades
+        self.assertIn("href='/upgrades'", hogs)
 
     def test_not_known_is_said(self):
         svc, now = self.beside([9000 - 40 * i for i in range(12)])

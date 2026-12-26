@@ -2121,8 +2121,8 @@ PAGE_INTRO = {
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
                         "added (asks first, with its dry run)."),
-    "Storage": ("Where the disk goes: the biggest files, GB per hour, files not in x265 yet, titles kept in more than "
-                "one library side by side, the quarantine, and how much of the library the integrity scan has "
+    "Storage": ("Where the disk goes: the space of each library, the biggest files, GB per hour, files not in x265 yet, what "
+                "could free up space, titles kept in more than one library side by side, the quarantine, and how much of the library the integrity scan has "
                 "checked. Use it when the disk is filling up.",
                 "Read first. Stage a big title with Stage: Efficient (Changes → plan → Apply), delete one copy of a title kept "
                 "twice (Delete this copy… asks first), and empty quarantine folders past their expiry (asks first, "
@@ -2228,7 +2228,7 @@ JUMP_WORDS = {
     "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
     "/language": "audio dub dubbed german french spanish missing my language",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
-    "/storage": "free space saved hogs disk full quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
+    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
     "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",

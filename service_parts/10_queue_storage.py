@@ -497,10 +497,12 @@ def page_flash_html(body):
 # ================================================================= the Storage page
 # Read-only views of what storage-audit, integrity-scan and the quarantine folders already hold. Its buttons are the
 # existing ones (Stage: Efficient, Delete this copy…) and Empty expired… (a danger confirm, can't be undone).
-STORAGE_VIEWS = collections.OrderedDict([("hogs", "Space hogs"), ("copies", "Copies side by side"),
+STORAGE_VIEWS = collections.OrderedDict([("hogs", "Space hogs"), ("space", "Free up space"),
+                                         ("copies", "Copies side by side"),
                                          ("quarantine", "Quarantine"), ("integrity", "Integrity scan")])
 STORAGE_SHOWS = collections.OrderedDict([("largest", "Largest files"), ("gbh", "Most GB per hour"),
-                                         ("holdouts", "Not x265 yet")])
+                                         ("holdouts", "Not x265 yet"), ("x265", "x265 only"), ("x264", "x264 only"),
+                                         ("other", "Other or unknown codec")])
 STORAGE_SORTS = {"size": lambda r: r["size"], "gbh": lambda r: r["gbh"], "hours": lambda r: r["hours"],
                  "title": lambda r: (str(r.get("title") or "").lower(), _int(r.get("season"))),
                  # a row without a score (a season or title added up) sorts below every score
@@ -575,7 +577,7 @@ def storage_hog_rows(files, q, libs=None):
             hidden += 1
             continue
         size, hours = _int(r.get("size")), r.get("hours") if isinstance(r.get("hours"), (int, float)) else 0
-        if show == "holdouts" and r.get("codec") == "x265":
+        if show == "holdouts" and r.get("codec") == "x265" or show in SPACE_PARTS and codec_part(r) != show:
             continue
         if show == "gbh" and not hours > 0:
             continue
@@ -657,8 +659,8 @@ def _storage_hogs(d, q):
     elif ro and storage_read_only(libs):
         ro_note = f" · <a href='{_e(page_url('/storage', **dict(keep, ro=None)))}'>hide Read only libraries</a>"
     replaced = d.get("replaced") or {}
-    out = [storage_hogs_summary(sf["files"], libs, d.get("search_saved"), d.get("all_saved"),
-                                d.get("space_beside")),
+    out = [storage_hogs_summary(sf["files"], libs),
+           space_bars_html(sf, libs, opened=not (fq or lib or show != "largest"), ro=storage_read_only(libs)),
            "<form method=get action='/storage' class='filters hogf'><input type=hidden name=view value=hogs>"
            + ("<input type=hidden name=ro value=1>" if ro else "")
            + q_input(fq, "filter by title, path or codec") + " "
@@ -820,30 +822,13 @@ def storage_count_words(rows, files, by, count_words_, show="largest"):
     """Space hogs' count line: "Showing 641 of 651 files (961 GB of 1.37 TB)" when rows are hidden or filtered out,
     else "651 files, 1.37 TB"; one size unit (size_text) as the summary above it says it"""
     size = size_text(sum(r["size"] for r in rows if isinstance(r.get("size"), (int, float))))
-    tail = " not in x265" if show == "holdouts" else ""
+    tail = {"holdouts": " not in x265", "x265": " in x265", "x264": " in x264", "other": " in another or an unknown codec"}.get(show, "")
     allf = [r for r in files or [] if isinstance(r, dict)]
     if by == "file" and len(rows) < len(allf):
         tot = size_text(sum(r["size"] for r in allf if isinstance(r.get("size"), (int, float))
                             and not isinstance(r.get("size"), bool)))
         return f"Showing {len(rows):,} of {plural(len(allf), 'file')}{tail} ({size} of {tot})"
     return f"{count_words_}{tail}, {size}"
-
-
-def upgrade_search_saved(rep):
-    """the bytes the imports after the upgrade search's searches saved, over the libraries of the upgrade report, and
-    its days: (bytes, days), or None with no report or nothing saved (A10)"""
-    insts = rep.get("instances") if isinstance(rep, dict) else None
-    got = sum(_int((v.get("sweep") or {}).get("saved")) for v in insts.values()
-              if isinstance(v, dict) and isinstance(v.get("sweep"), dict)) if isinstance(insts, dict) else 0
-    return (got, _int(rep.get("days")) or 30) if got > 0 else None
-
-
-def upgrades_all_saved(rep):
-    """1.1.3 (MEDIA-13): the bytes every upgrade of the last 30 days saved (Status' Space saved: the same field), or None"""
-    insts = rep.get("instances") if isinstance(rep, dict) else None
-    got = [_int(v["space"]["30"].get("saved")) for v in (insts.values() if isinstance(insts, dict) else ())
-           if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("30"), dict)]
-    return sum(got) if got else None
 
 
 def week_space_split(rep):
@@ -868,10 +853,10 @@ def week_space_split(rep):
                             for k, name in (("up", "upgrades"), ("other", "other replacements")) if k in seen) + ")"
 
 
-def storage_hogs_summary(files, libs=None, saved=None, all_saved=None, beside=None):
+def storage_hogs_summary(files, libs=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
-    search covers (their size, never a promise of what comes back: A10), what its searches saved so far (saved:
-    upgrade_search_saved), and where to free space now"""
+    search covers (their size, never a promise of what comes back: A10), and where to free space now. 1.2.0: what the
+    replacements saved stands on Upgrades only"""
     rs = [r for r in files or [] if isinstance(r, dict) and isinstance(r.get("size"), (int, float))
           and not isinstance(r.get("size"), bool)]
     if not rs:
@@ -899,16 +884,9 @@ def storage_hogs_summary(files, libs=None, saved=None, all_saved=None, beside=No
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
-    if saved and mine and saved[1] == 30 and all_saved and all_saved >= saved[0]:
-        # 1.1.3 (MEDIA-13): Status' number and this one, in one sentence
-        shrink += (f"Replacements saved {_e(size_text(all_saved))} in 30 days, net. Of that, {_e(size_text(saved[0]))} came from "
-                   "this app's own searches.<br>")
-        ws = space_beside_words(beside, (30,))
-        shrink += "".join(f"{_e(w)}<br>" for w in ws) + (f"<span class=mut>{_e(SPACE_WHY)}</span><br>" if ws else "")
-    elif saved and mine:
-        shrink += f"The upgrades after its searches saved {_e(size_text(saved[0]))} in {plural(saved[1], 'day')}.<br>"
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
-            "now, see <a href='/fix?tab=storage'>Storage ideas →</a></p>")
+            "now, see <a href='/storage?view=space'>Free up space →</a> What upgrades saved so far is on "
+            "<a href='/upgrades'>Upgrades →</a></p>")
 
 
 # what Efficient can't do, said wherever a page offers it for space: it stops at Tier 7's score (tiers.json variants)
@@ -1662,13 +1640,13 @@ def render_storage(d, q, note="", err="", disk=None, remembered=""):
     bar = "<div class=hub role=navigation aria-label='Storage views'>" + "".join(
         f"<a href='/storage?view={v}'{' aria-current=page' if v == view else ''}>{_e(lbl)}</a>"
         for v, lbl in STORAGE_VIEWS.items()) + "</div>"
-    body = {"hogs": _storage_hogs, "copies": _storage_copies, "quarantine": _storage_quarantine,
+    body = {"hogs": _storage_hogs, "space": _storage_space, "copies": _storage_copies, "quarantine": _storage_quarantine,
             "integrity": _storage_integrity}[view](d, q)
     # the page starts with its tabs like every other hub, Disk space sits in Space hogs (the view
     # it is about), and the browser tab names the view
     return page("Storage", flash_html(note, err) + remembered_lib_html("/storage", remembered) + bar
-                + (folders_note("/storage?view=" + view) if view in ("hogs", "copies") else "")
-                + (storage_disk_strip(disk, d.get("libs")) if disk and view == "hogs" else "") + body
+                + (folders_note("/storage?view=" + view) if view in ("hogs", "space", "copies") else "")
+                + (storage_disk_strip(disk, d.get("libs")) if disk and view in ("hogs", "space") else "") + body
                 + (storage_copies_html(d.get("file_copies")) if view == "hogs" else ""),
                 current="/storage", doc_title=f"{STORAGE_VIEWS[view]} · Storage")
 
