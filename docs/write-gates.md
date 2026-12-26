@@ -609,6 +609,9 @@ everywhere.
   through, with a tick box (`understood`, `RO_EXCEPTIONS_UNDERSTOOD`) the service checks; taking one out is a plain
   confirm. Nothing is ticked by default and no code path adds a library: only this form. Undo: untick and save, or
   Config backups → Roll back.
+- **Settings → Libraries → Your language** (1.2.0, `library_language`, `library_language_mutation`) is a config save like
+  the others and writes only `import_check.library_language`, one language per library, for the page Not in your
+  language. That page only lists. Its Hide is `/fix/ignore` with `mylang:` ids: this tool's own state, never an arr.
 - **Settings → Schedule → a job's time limit** (1.0.5, `to_<job>` in the `schedule` save, `job_limit_form`) sets only
   `service.jobs.<job>.timeout_min`, a whole number of minutes 1 to 1440; blank takes it out (the built-in limit), and
   a value the file set (2000, 0.5) sent back unchanged stays. Not a writer: it only stops a run sooner or later.

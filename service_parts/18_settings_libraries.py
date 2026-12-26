@@ -569,6 +569,8 @@ def config_mutation(f, cfg):
         return writer_switch_mutation(f, cfg)
     if sec == "ro_exceptions":
         return ro_exceptions_mutation(f, cfg)
+    if sec == "library_language":
+        return library_language_mutation(f, cfg)
     if sec == "schedule":
         if "sched_seen" in f and str(f.get("sched_seen")) != schedule_seen(cfg):
             raise ValueError(SCHEDULE_STALE)

@@ -1603,13 +1603,15 @@ HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
 
+LANGUAGE_BACK_RX = re.compile(r"^/language(?:\?(?=[a-z])(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100})?(?:&?q=[A-Za-z0-9%._~-]{1,1200})?"
+                              r"(?:&?hidden=1)?(?:&?page=[1-9]\d{0,3})?)?\Z")
 HIDE_BACK_CAP = ("/queue", "/apps#clients")       # 1.1.3 (APPS-1)
 
 
 def hide_back(b):
     """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), or one of the two places
-    the upload cap's "It's on purpose" is on, else /fix"""
-    if b in HIDE_BACK_CAP:
+    the upload cap's "It's on purpose" is on, or the list Not in your language, else /fix"""
+    if b in HIDE_BACK_CAP or LANGUAGE_BACK_RX.match(str(b or "")):
         return b
     m = HIDE_BACK_RX.match(str(b or ""))
     if m and ((m.group(1) and m.group(1) in FIX_AREAS) or (m.group(2) and (m.group(2) in FIX_TABS or
@@ -1628,7 +1630,7 @@ def back_with(back, key, value):
 TITLE_FROM = {"status": ("/", "Status"), "fix": ("/fix", "To fix"), "queue": ("/queue", "Queue"),
               "changes": ("/changes", "Changes to apply"), "wanted": ("/wanted", "Wanted"),
               "upgrades": ("/upgrades", "Upgrades"), "search": ("/search", "Upgrade search"), "why-not": ("/search", "Upgrade search"),
-              "mismatches": ("/mismatches", "Mis-scored files"), "naming": ("/naming", "Naming fix"),
+              "mismatches": ("/mismatches", "Mis-scored files"), "language": ("/language", "Not in your language"), "naming": ("/naming", "Naming fix"),
               "storage": ("/storage", "Storage"), "find": ("/find", "Find a title"),
               "leaving-soon": ("/leaving-soon", "Leaving Soon"), "plex": ("/media?server=plex", "Plex"),
               "media": ("/media", "Media servers"), "activity": ("/activity", "Activity log"),

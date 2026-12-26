@@ -3636,6 +3636,7 @@ RECHECK_SECTIONS = {
     "rules": (_BLOCK, ""), "ls_libraries": (("plex-check", "media-check"), ""),
     "ls_delete": ((), "a writer switch: Leaving Soon re-checks each title before it deletes"),
     "quarantine_on": ((), _SAVE_ONLY), "writer_switch": ((), _SAVE_ONLY), "ro_exceptions": ((), _SAVE_ONLY),
+    "library_language": ((), "the next Broken file check counts it"),
     "stop_checking": (("fleet",), ""), "stop_checking_undo": (("fleet",), ""),
 }
 _STAGES_ONLY = "it stages, plans or takes out a change on Changes: no app changes until Apply"

@@ -370,6 +370,12 @@ for its Managed libraries. That allows dubs, it doesn't prefer them: they get no
 one with a better-scored English copy. Use *Keep this copy* on a title whose dub you want to keep. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
 `Language code tag (not original)` and `AI dub (block)` while `language_blocks` is on.
 
+### Can it show what I don't have in my language, and find it?
+
+It can show it. Choose a language per library on Settings → Libraries → **Your language**. After the next daily file
+check, **Mis-scored files → Not in your language** lists the titles with no audio in it. It can't find it for you: a
+search won't fetch a language by itself. Open the title and use Interactive Search to pick a copy by hand.
+
 ### Sonarr v5?
 
 Set `decisions.season_pack_release_types` to `[3, 4]` so multi-season packs get the season-pack bonus. `doctor` warns when it sees v5 with `[3]`. A Sonarr 4 library in the same config is built without the 4 (Sonarr 4 has no multi-season release type and would refuse the format). Reads and writes work on v5 (tested live). Quality sizes live in each profile there, and the tool writes them per profile. See [sonarr-v5.md](sonarr-v5.md).

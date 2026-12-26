@@ -1642,6 +1642,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs(),
                 noted=self.service.ignored),
                 "text/html; charset=utf-8")
+        if path == LANGUAGE_PATH:
+            svc = self.service
+            return self._send(200, render_language(svc.report("language"), svc.cfg, svc.ignored, svc.libs(), q),
+                              "text/html; charset=utf-8")
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
