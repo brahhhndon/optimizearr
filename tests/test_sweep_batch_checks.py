@@ -335,9 +335,16 @@ class CountsSearches(_Sweep):
 class CostlySearches(_Sweep):
     """a season that costs several searches gets its turn in a long list, over simulated hours, within every limit"""
 
-    def run_hours(self, hours, heavy, **sw):
-        """heavy: {id: episodes} of pack-first seasons, at place 41 on -> (what was sent: [(seconds in, id, cost)], output)"""
+    def run_hours(self, hours, heavy, at=40, change=None, unread=(), nap=None, **sw):
+        """heavy: {id: episodes} of pack-first seasons, at place 41 on -> (what was sent: [(seconds in, id, cost)], output).
+        at: another place; change(rows): edits the list; unread: libraries whose queue can't be read; nap(clock): called
+        at each pause"""
         clock, sent, start = [time.time()], [], time.time()
+
+        def pause(s, _stop):
+            clock[0] += s + 0.1
+            if nap:
+                nap(clock[0] - start)
         real_cost = T.search_cost
 
         def search(model, cli, app, r, near, recheck=None):
@@ -351,10 +358,13 @@ class CostlySearches(_Sweep):
                 p[lane] = []
             row = lambda i: dict(base, id=i, lane="x264", skip="", guard=None, hot=False, path=None, title=f"Made Up {i}")
             rows = [row(1000 + i) for i in range(400)]
-            rows[40:40] = [dict(row(i), instance="sonarr", app="sonarr", season=1,
+            rows[at:at] = [dict(row(i), instance="sonarr", app="sonarr", season=1,
                                 pack_first={"files": [1], "flagged": [2], "episodes": list(range(n)), "numbers": []})
                            for i, n in heavy.items()]
-            p["x264"] = rows
+            if change:
+                change(rows)
+            for r in rows:
+                p[r["lane"]].append(r)
         self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **dict(
             {"max_searches_per_hour": 20, "max_searches_per_day": 0, "lanes": {}, "repair_imports": False}, **sw))
         self.ready()
@@ -365,9 +375,9 @@ class CostlySearches(_Sweep):
             plan_hook(p)
             return p
         with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
-                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "queued_targets", lambda *a: set()), \
-                mock.patch.object(T, "sweep_guards", self.only_caps), \
-                mock.patch.object(T, "nap", lambda s, _stop: clock.__setitem__(0, clock[0] + s + 0.1)), \
+                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
+                    T, "queued_targets", lambda clients, failed: failed.update(unread) or set()), \
+                mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(time, "time", lambda: clock[0]):
             rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
         self.assertEqual(rc, 0, out[-2000:])
@@ -403,6 +413,33 @@ class CostlySearches(_Sweep):
         sent, _out = self.run_hours(60, {7: 11}, max_searches_per_hour=0, max_searches_per_day=50)
         self.assertIn(7, {i for _t, i, _c in sent})
         self.assert_within(sent, 50, 86400)
+
+    def first(self, **change):
+        """change for run_hours: the first row (title 7) gets these fields"""
+        return lambda rows: rows[0].update(change)
+
+    def held_nobody(self, sent, out):
+        self.assertNotIn(7, [i for _t, i, _c in sent], out[-2000:])
+        self.assertNotIn("Made Up 7 1: goes", out)
+        self.assertNotIn("costs ", out)
+        self.assertNotIn("waiting: room", out)
+        self.assertGreaterEqual(sum(c for t, _i, c in sent if t < 3600), 10)         # every place the hour had left
+
+    def test_one_that_may_not_be_searched_today_makes_nobody_wait(self):
+        """98: a spent daily share, a spent retry limit and an unreadable queue are asked before its cost"""
+        t = time.time()
+        T.save_meta(self.model, {"radarr:900:": {"last": t - 7200, "lane": "cutoff", "hot_last": t - 7200}})
+        def share(rows):                                  # the last search of its kind today goes right before it, in one batch
+            rows[0]["lane"] = "cutoff"
+            rows.insert(0, dict(rows[1], id=999, lane="cutoff"))
+        for name, kw in (("share", {"change": share, "lanes": {"cutoff": 2}}),
+                         ("retry", {"change": self.first(hot=t + 9e6), "recent_release_retry": {"days": 3, "max_per_day": 1}}),
+                         ("queue", {"unread": ("sonarr",)})):
+            with self.subTest(name):
+                if os.path.exists(self.st_path):
+                    os.remove(self.st_path)
+                self.seed_state(10)
+                self.held_nobody(*self.run_hours(3, {7: 12}, at=0, **kw))
 
     def test_while_it_waits_the_reason_is_said(self):
         _sent, out = self.run_hours(8, {7: 17})

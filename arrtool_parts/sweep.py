@@ -4316,12 +4316,29 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     continue
-                cost = search_cost(model, cli, app, r)
-                room, words = cap_room(state, sw, cost)
+                room, words = cap_room(state, sw, 1)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
                     todo = [x for x in batch[batch.index(r):]] + todo
                     break
+                # whether it may be searched at all comes before its cost: one that may not never makes others wait
+                if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
+                    continue                            # the retry window's own cap for today is spent
+                if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
+                    print(f"  {now():%m-%d %H:%M} queue not readable, skipped for now: {r['instance']} {r['title']} "
+                          f"{r['season']}", flush=True)
+                    continue
+                if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
+                    continue                            # never: a protected library gets no fix lane
+                if r["lane"] == OWN_SCORE and not (r["instance"] in own_score_numbers(sw) and
+                                                   own_score_ok(model, r["instance"], sw)):
+                    continue                            # never without the owner's number, nor in a Managed library
+                cap = lanes.get(r["lane"])
+                if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
+                    todo.append(r)                      # this lane's share for today is spent: parked, not dropped
+                    continue
+                cost = search_cost(model, cli, app, r)
+                room, words = cap_room(state, sw, cost)
                 if room == "over":                      # left out of this run, and the page says so: it holds up nobody
                     r["skip"], r["over"] = over_cap_words(cost, words), True
                     print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
@@ -4342,21 +4359,6 @@ def _cmd_sweep(model, args):
                         last_wait = SWEEP_HOLD_GUARD
                     todo = [x for x in batch[batch.index(r):]] + todo
                     break
-                if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
-                    continue                            # the retry window's own cap for today is spent
-                if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
-                    print(f"  {now():%m-%d %H:%M} queue not readable, skipped for now: {r['instance']} {r['title']} "
-                          f"{r['season']}", flush=True)
-                    continue
-                if r["lane"] in FIX_LANES and r["instance"] in prot_sweep:
-                    continue                            # never: a protected library gets no fix lane
-                if r["lane"] == OWN_SCORE and not (r["instance"] in own_score_numbers(sw) and
-                                                   own_score_ok(model, r["instance"], sw)):
-                    continue                            # never without the owner's number, nor in a Managed library
-                cap = lanes.get(r["lane"])
-                if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
-                    todo.append(r)                      # this lane's share for today is spent: parked, not dropped
-                    continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
                     if lp and not os.path.exists(lp) and r["instance"] in prot_sweep:
