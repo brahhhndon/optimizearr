@@ -16771,6 +16771,8 @@ class Service:
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
+            # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
+            no_whole = shared or (many and not full) or bool(own and len(own) == len(cps))
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
@@ -16780,7 +16782,7 @@ class Service:
                     acts.append(dict(base, do="delete-file", file=str(_int(c["file"])), after="unmonitor",
                                      path=short_path(str(c.get("path") or ""))[:400],
                                      label=f"Delete {ci}'s copy…"))
-                else:
+                elif not no_whole:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)

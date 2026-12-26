@@ -31,6 +31,8 @@ you turn it on. A search of two episodes now counts as two, so your hourly and d
   title's own item, and leave out a title whose plays aren't known. With Tautulli alone they still go by name, and each
   idea now says so.
 - An own rule with `plays_max` no longer takes plays that couldn't be read for no plays.
+- **No Unmonitor where To fix says "Don't delete a whole copy".** The button stood on every copy of such a series, though
+  each library may have episodes the others lack. Rows that name a copy to keep are as before.
 
 **Library**
 

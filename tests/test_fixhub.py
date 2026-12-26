@@ -253,6 +253,7 @@ class StorageWatch(Hub):
         self.assertIn("sonarr-b may be the only one with season 4 (2 files)", i["detail"])
         self.assertIn("Don't delete a whole copy", i["fix"])
         self.assertIn("named here may be in one library only", i["fix"])
+        self.assertEqual(i.get("acts") or [], [])                                         # nor Unmonitor for one of them
         i = row(None, "season 4 (2 files)")
         self.assertIn("Keep sonarr-b: it may have episodes the other doesn't", i["fix"])
         self.assertEqual([a["instance"] for a in i["acts"]], ["sonarr"])                 # no Unmonitor for the copy to keep
@@ -280,6 +281,14 @@ class StorageWatch(Hub):
                   fix([(9.0, only), (9.0, {}), (9.0, {})])):
             self.assertIn("Don't delete a whole copy: no library is known to have every episode", f)
             self.assertNotIn("Keep ", f)
+        for c, kw in (([(9.0, {})] * 3, {"split": True}), ([(9.0, {})] * 3, {}), ([(9.0, only), (9.0, {}), (9.0, {})], {}),
+                      # one file that two libraries list, beside a third copy: also when one has every episode
+                      ([(9.0, {"shared": ["sonarr-1"]}), (9.0, {"shared": ["sonarr-0"]}), (9.0, {})], {}),
+                      ([(9.0, {"shared": ["sonarr-1"], **whole}), (9.0, {"shared": ["sonarr-0"]}), (4.0, {})], {})):
+            self.assertIn("Don't delete a whole copy", fix(c, **kw))
+            self.assertEqual(libs, [], c)                                                 # no Unmonitor for any copy
+        self.assertIn("Keep one copy", fix([(9.0, whole), (9.0, whole)]))
+        self.assertEqual(libs, ["sonarr-0", "sonarr-1"])                                  # either may go: both keep it
 
     def test_storage_and_watch_rows(self):
         svc = self.service(jobs={})
