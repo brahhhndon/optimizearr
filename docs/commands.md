@@ -73,7 +73,7 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `why-not --title NAME` | Why one title hasn't upgraded | Reads | Upgrades → Upgrade search → Why hasn't this title upgraded? |
 | `upgrade-report` | What upgraded, what went down, titles replaced with worse or going back and forth | Reads | Tasks and logs: Upgrade report |
 | `load-report` | Each library's RSS load on the indexers | Reads | Indexers → RSS load per library |
-| `indexer-retest` | Tests a library's indexers again when their failures hold up the upgrade search | Sends a test (with `--apply`) | Indexers → Automatic indexer test |
+| `indexer-retest` | Tests a library's indexers again when their failures hold up the upgrade search | Sends a test (with `--apply`, only while both its switches are on) | Indexers → Automatic indexer test |
 | `scorecard` | Indexer and release-group scorecard | Reads | Tasks and logs: Indexer scorecard |
 | `cross-seed-trigger` | What cross-seed would be asked after an upgrade | Reads | Command line only |
 | **Queue and download clients** | | |

@@ -83,7 +83,8 @@ def cli_parser():
                                 "qbit_writes.signals; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
     sp = p("indexer-retest", help="ask a library whose indexers hold up the upgrade search to test them again, when Prowlarr "
-                                  "and the Cloudflare cache are ready (prints what it would do without --apply)")
+                                  "and the Cloudflare cache are ready (prints what it would do without --apply, "
+                                  "which is refused while its switches are off)")
     sp.add_argument("--apply", action="store_true")
     sp = p("space-pause", help="stop downloading torrents while free space is below a floor and start them again "
                                "above it (qbit_writes.space_pause; prints what it would do without --apply)")

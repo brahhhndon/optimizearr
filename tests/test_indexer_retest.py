@@ -184,6 +184,7 @@ class Base(unittest.TestCase):
             prowlarr={"url": self.net.url + "/prowlarr", "api_key_env": "RT_KEY"}, sweep={})
         for k in ("service", "cloudflare", "report_only", "queue_clean", "leaving_soon", "plex"):
             self.cfg.pop(k, None)
+        self.cfg["service"] = {"jobs": {"sweep": {"enabled": True}, "indexer-retest": {"enabled": True, "apply": True}}}
 
     def add(self, name, app="radarr", mode="protect"):
         self.cfg["instances"][name] = {"app": app, "mode": mode, "url": f"{self.net.url}/{name}", "api_key_env": "RT_KEY"}
@@ -312,6 +313,42 @@ class Sends(Base):
         self.assertEqual(self.state()["radarr"]["fails"], 0)
         self.assertFalse(self.state()["radarr"].get("rest"))
 
+    def test_a_failed_test_counts_when_the_wait_ends_before_the_next_look(self):
+        bad = self.net.bad["radarr"]
+        self.net.after["radarr"] = bad
+        for i in range(5):
+            self.net.bad["radarr"] = bad
+            self.apply()                                                        # the first look
+            self.assertEqual(self.apply(after=15 * MIN)["state"], "tested" if i < 3 else "wait")
+            self.net.bad["radarr"] = []                                         # its wait is over: a calm look
+            self.assertEqual(self.apply(after=15 * MIN)["state"], "calm")
+            self.t += HOUR
+        self.assertEqual(len(self.posts()), 3)
+
+    def test_a_stopped_or_unclear_test_counts_too(self):
+        bad, self.net.answer = self.net.bad["radarr"], "cut"
+        self.seen()
+        self.apply()
+        self.net.bad["radarr"] = []
+        self.apply(after=15 * MIN)
+        self.assertEqual(self.state()["radarr"]["fails"], 1)
+        self.net.bad["radarr"] = bad
+        self.apply(after=HOUR)
+        self.t += 15 * MIN
+        with mock.patch.object(T.Client, "_send", autospec=True, side_effect=Journaled.stop_on_post(T.Client._send)):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_job("--apply")
+        self.assertEqual(self.state()["radarr"]["fails"], 2)
+
+    def test_passed_but_still_held_up_did_not_help(self):
+        self.net.on_test = lambda who: setattr(self.net, "answer", (200, [{"id": 1, "isValid": True},
+                                                                          {"id": 2, "isValid": True}]))
+        self.seen()
+        self.assertEqual(self.apply()["words"], "2 passed")
+        self.assertEqual(self.state()["radarr"]["fails"], 0)
+        self.apply(after=15 * MIN)
+        self.assertEqual(self.state()["radarr"]["fails"], 1)
+
     def test_a_calm_hour_does_not_end_the_rest(self):
         self.net.after["radarr"] = ["A (Prowlarr)", "B (Prowlarr)"]
         self.seen()
@@ -351,7 +388,7 @@ class Journaled(Base):
                          [("attempt", "radarr", "POST", "/indexer/testall", None)])
         self.assertEqual(rows[0]["retest"]["off"], ["A (Prowlarr)", "B (Prowlarr)"])
         self.assertIn("A (Prowlarr), B (Prowlarr)", rows[0]["what"])
-        self.assertEqual((saved["sent"], saved["judge"], saved["result"]["outcome"]), (self.t, True, "unknown"))
+        self.assertEqual((saved["sent"], saved["fails"], saved["result"]["outcome"]), (self.t, 1, "unknown"))
         rows = self.journal()
         self.assertEqual([r["phase"] for r in rows], ["attempt", "ok"])
         self.assertEqual((rows[1]["retest"]["passed"], rows[1]["retest"]["failing"]), (1, ["B (Prowlarr)"]))
@@ -416,7 +453,7 @@ class Journaled(Base):
         real = T.write_json_atomic
 
         def full(path, obj, **kw):
-            if path.endswith(T.INDEXER_RETEST_STATE) and obj["libraries"].get("radarr", {}).get("judge"):
+            if path.endswith(T.INDEXER_RETEST_STATE) and obj["libraries"].get("radarr", {}).get("sent"):
                 raise OSError(28, "No space left on device")
             real(path, obj, **kw)
         with mock.patch.object(T, "write_json_atomic", full):
@@ -511,6 +548,64 @@ class Held(Base):
                 self.net.extra = {}
                 self.assertIn("first time", self.apply()["words"])               # a look it couldn't take is none
 
+    def test_one_odd_row_stops_only_its_library(self):
+        self.add("sonarr", "sonarr", "tiered")
+        self.cfg["instances"]["sonarr"].update({k: v for k, v in self.cfg["instances"]["radarr"].items()
+                                                if k not in ("app", "url")})
+        self.net.extra["/radarr/api/v3/indexer"] = (200, [{"name": "no id", "enableAutomaticSearch": True}])
+        self.net.extra["/radarr/api/v3/indexerstatus"] = (200, [])
+        self.seen()
+        libs = self.run_job("--apply")["libraries"]
+        self.assertIn("couldn't be read", libs["radarr"]["words"])
+        self.assertEqual(libs["sonarr"]["state"], "tested")
+        self.assertEqual([c[0] for c in self.posts()], ["sonarr"])
+
+    def test_the_searchs_quiet_hours(self):
+        self.cfg["sweep"]["quiet_hours"] = "23:00-07:00"
+        with mock.patch.object(T, "in_quiet_hours", lambda spec, when=None: spec == "23:00-07:00"):
+            self.held("quiet hours (23:00-07:00)")
+        with mock.patch.object(T, "in_quiet_hours", lambda spec, when=None: False):
+            self.assertEqual(self.apply()["state"], "tested")
+
+    def test_the_searchs_day_used_up(self):
+        self.cfg["sweep"]["max_searches_per_day"] = 2
+        os.makedirs(self.cfg["state_dir"])
+        with open(os.path.join(self.cfg["state_dir"], "sweep-state.json"), "w") as fh:
+            json.dump({"a": START, "b": START}, fh)
+        self.held("used its 2 searches")
+        self.assertEqual(self.apply(after=DAY)["state"], "tested")
+
+    def test_an_indexer_of_another_prowlarr(self):
+        self.net.pro[1]["name"] = "Someone else's"                              # the same number, not the same indexer
+        self.held("another Prowlarr")
+
+    def test_a_gate_that_stops_it_is_no_test(self):
+        """Report only turned on during the run: held, not shown as a test, and nothing is counted"""
+        self.seen()
+        with mock.patch.object(T, "report_only_gate", side_effect=T.Abort("BLOCKED: report only")):
+            got = self.apply()
+        self.assertEqual((got["state"], got["last"]), ("held", None))
+        self.assertIn("not sent: BLOCKED", got["words"])
+        self.assertEqual((self.posts(), self.journal(), self.rc), ([], [], 0))
+        self.assertNotIn("tested again", self.out)
+        self.assertEqual({k: v for k, v in self.state()["radarr"].items() if v and k not in ("first", "seen")}, {})
+
+    def test_apply_by_hand_with_a_switch_off(self):
+        self.seen()
+        for spec in ({}, {"enabled": True}, {"apply": True}, {"enabled": False, "apply": True},
+                     {"enabled": True, "apply": False}, {"enabled": True, "apply": "yes"}, None):
+            with self.subTest(spec=spec):
+                self.cfg["service"] = {"jobs": {"sweep": {"enabled": True}, "indexer-retest": spec}} \
+                    if spec is not None else {}
+                self.run_job("--apply")
+                self.assertNotEqual(self.rc, 0)
+                self.assertEqual(self.posts(), [])
+        self.assertIn("REFUSED", self.out)
+        self.cfg.pop("service")
+        self.run_job("--apply")
+        self.assertIn("REFUSED", self.out)
+        self.assertEqual(self.run_job()["libraries"]["radarr"]["state"], "would")            # a report still works
+
     def test_the_searchs_own_guard_off(self):
         self.cfg["sweep"]["indexer_guard"] = False
         self.seen()
@@ -519,7 +614,7 @@ class Held(Base):
         self.assertIn("sweep.indexer_guard is off", rep["off"])
 
     def test_the_upgrade_search_off(self):
-        self.cfg["service"] = {"jobs": {"sweep": {"enabled": False}}}
+        self.cfg["service"]["jobs"]["sweep"]["enabled"] = False
         self.seen()
         rep = self.run_job("--apply")
         self.assertEqual((rep["libraries"], self.posts()), ({}, []))
@@ -594,6 +689,72 @@ class Limits(Base):
                 self.assertEqual(self.posts(), [])
                 self.assertEqual(self.apply(after=HOUR)["state"], "tested")
         self.assertEqual(T.indexer_retest_state(self.missing(good), START), (good["libraries"], ""))
+
+    def test_a_lost_record_is_a_day_of_rest(self):
+        self.net.after["radarr"] = ["A (Prowlarr)"]
+        for left in ("journal", "report"):
+            with self.subTest(left=left):
+                shutil.rmtree(self.cfg["state_dir"], True)
+                self.net.calls.clear()
+                self.net.bad["radarr"] = ["A (Prowlarr)"]
+                self.seen()
+                self.assertEqual(self.apply()["state"], "tested")
+                os.remove(self.spath())
+                if left == "journal":
+                    os.remove(os.path.join(self.cfg["state_dir"], T.INDEXER_RETEST_REPORT))
+                else:
+                    shutil.rmtree(os.path.join(self.cfg["state_dir"], "journals"))
+                self.apply(after=HOUR)
+                self.assertIn("is gone", self.out)
+                self.assertIn("lost", self.apply(after=22 * HOUR)["words"])
+                self.assertEqual(len(self.posts()), 1)
+                self.assertEqual(self.apply(after=2 * HOUR)["state"], "tested")
+
+    def test_only_its_own_tests_of_the_last_day_mean_a_lost_record(self):
+        d = os.path.join(self.tmp, "s", "journals")
+        os.makedirs(d)
+
+        def traces(**row):
+            at = datetime.datetime.fromtimestamp(START) - datetime.timedelta(hours=row.pop("ago"))
+            path = os.path.join(d, f"actions-{at:%Y%m%d}.jsonl")
+            with open(path, "w") as fh:
+                fh.write(json.dumps(dict({"at": at.isoformat(), "path": "/indexer/testall", "retest": {}}, **row)) + "\n")
+            got = T.indexer_retest_traces(os.path.dirname(d), START)
+            os.remove(path)
+            return got
+        self.assertTrue(traces(ago=1))
+        self.assertTrue(traces(ago=23))
+        self.assertFalse(traces(ago=25))
+        self.assertFalse(traces(ago=1, path="/command"))
+        with open(os.path.join(d, "actions-20991231.jsonl"), "w") as fh:        # the page's own Retest button: no "retest"
+            fh.write('{"at": "2099-12-31T00:00:00", "path": "/indexer/testall"}\n')
+        self.assertFalse(T.indexer_retest_traces(os.path.dirname(d), START))
+        with mock.patch.object(T, "read_journal_rows", lambda p: None):
+            self.assertTrue(T.indexer_retest_traces(os.path.dirname(d), START))              # can't tell: rest
+
+    def test_the_rest_is_saved_before_anything_else(self):
+        for bad in ("{", None):
+            with self.subTest(bad=bad):
+                shutil.rmtree(self.cfg["state_dir"], True)
+                self.net.calls.clear()
+                self.net.bad["radarr"], self.net.after["radarr"] = [["A (Prowlarr)"]] * 2
+                self.seen()
+                self.apply()
+                if bad:
+                    with open(self.spath(), "w") as fh:
+                        fh.write(bad)
+                else:
+                    os.remove(self.spath())
+                self.t += HOUR
+                with mock.patch.object(T, "connect", side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.run_job("--apply")
+                self.assertGreater(self.state()["*"]["rest"], self.t + 23 * HOUR)
+                shutil.rmtree(os.path.join(self.cfg["state_dir"], "journals"))
+                os.remove(os.path.join(self.cfg["state_dir"], T.INDEXER_RETEST_REPORT))
+                for _ in range(3):
+                    self.apply(after=11 * MIN)
+                self.assertEqual(len(self.posts()), 1)
 
     def missing(self, obj):
         p = os.path.join(self.tmp, "ok.json")
@@ -748,13 +909,27 @@ class Service(CH.Base):
         self.assertEqual(keys(f, {}), [JOB])
         self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), {}), [JOB, "indexer_retest_apply"])
         self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), self.cfg_(enabled=True)), ["indexer_retest_apply"])
-        self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), self.cfg_(enabled=False, apply=True)), [JOB])
+        # its tick was on already: one line, with the key whose words say that it sends
+        self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), self.cfg_(enabled=False, apply=True)), ["indexer_retest_apply"])
+        self.assertEqual(keys({f"en_{JOB}": "on"}, self.cfg_(enabled=False, apply=True)), ["indexer_retest_apply"])
+        self.assertEqual(keys(f, self.cfg_(enabled=False, apply=True)), [JOB])                 # unticked in this save
         self.assertEqual(keys({f"apshown_{JOB}": "1"}, self.cfg_(enabled=True, apply=True)), [])         # off: no confirm
         off, on = self.cfg_(enabled=False), self.cfg_(enabled=True, apply=True)
         self.assertEqual([k for k, _, _ in S.writers_turned_on(off, on)], [JOB, "indexer_retest_apply"])
-        self.assertEqual([k for k, _, _ in S.writers_turned_on(self.cfg_(enabled=False, apply=True), on)], [JOB])
+        self.assertEqual([k for k, _, _ in S.writers_turned_on(self.cfg_(enabled=False, apply=True), on)],
+                         ["indexer_retest_apply"])
         self.assertEqual(S.writers_turned_on(on, off), [])
         self.assertTrue(all(does for _, _, does in S.writers_turned_on(off, on)))
+
+    def test_the_confirm_says_that_it_sends(self):
+        was, on = self.cfg_(enabled=False, apply=True), self.cfg_(enabled=True, apply=True)
+        f = {f"en_{JOB}": "on", f"apshown_{JOB}": "1", f"ap_{JOB}": "on"}
+        for words in (S.schedule_danger_text(S.schedule_turning_on(f, was)),
+                      S.rollback_danger_text("x", 1, S.writers_turned_on(was, on), [], [])):
+            for part in ("Test failing indexers again", "by itself, to test all indexers", "one request at each",
+                         "once an hour", "stops for 24 hours", "3 hours instead of 1"):
+                self.assertIn(part, words)
+            self.assertNotIn("sends nothing", words)
 
     def test_its_badge(self):
         self.assertEqual(S.job_write_state(JOB, self.cfg_(enabled=True))[0], False)
