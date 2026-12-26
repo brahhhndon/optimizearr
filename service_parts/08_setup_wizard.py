@@ -2942,8 +2942,9 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
         # the audit skips Read only libraries, so a count over none of them is "not checked", never a 0
         ro_p = ("<p class=mut>" + (f"Not checked: {_e(', '.join(ro[:10]))} (Read only). " if scored else "")
                 + RO_NOT_SCORED_HTML + "</p>") if ro else ""
-        if scored and all(n in unscored for n in scored) and not mis:
-            # a 0 over profiles that carry no scores at all is no all-clear: nothing can score wrong yet
+        if scored and all(n in unscored for n in scored):
+            # profiles that carry no scores at all: a 0 is no all-clear, and a count (1.2.0) is only every ranked file,
+            # since the formats aren't there yet. Review's count by name is the one that says something
             out.append("<section><h2>What it found</h2><p>Nothing is scored yet: " + _e("; ".join(
                 f"{n}: {', '.join(unscored[n]) or 'its profiles'}" for n in scored[:6])) + " carry no format scores, "
                 "so no file can score wrong today. The plan sets up the formats and scores.</p>" + ro_p

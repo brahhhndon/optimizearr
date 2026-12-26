@@ -90,7 +90,7 @@ class Opens(Base):
         self.assertEqual(self.reads, [])
 
     def test_typed_addresses_open_at_step_2_and_read_nothing(self):
-        self.at_step_2(first_start(connection={"method": "static"}))
+        self.at_step_2(first_start(connection={"method": "static", "host": "10.0.0.2"}))
 
     def test_no_server_address_opens_at_step_2(self):
         self.at_step_2(first_start(connection={"method": "local", "appdata": "/x"}))
@@ -260,6 +260,14 @@ class LibrarySection(Base):
         self.assertIn("What it found", h)
         self.assertNotIn("Reading your libraries", h)
         self.assertNotIn("228 files", h)
+
+    def test_no_count_of_wrong_scores_before_the_formats_exist(self):
+        st = {"jobs": {}, "audit": {"libraries": {"radarr": {"misscored": 270, "protected": False}}}}
+        h = S.render_wizard_done(st, {}, None, [], ["radarr"], {"rc": 0}, {"radarr": ["HD-1080p"]})
+        self.assertIn("Nothing is scored yet: radarr: HD-1080p", h)
+        self.assertNotIn("270", h)
+        h = S.render_wizard_done(st, {}, None, [], ["radarr"], {"rc": 0}, {})      # its profiles do carry scores
+        self.assertIn("270 files would score wrong today", h)
 
     def test_no_report_no_section(self):
         for rep in (None, {}, {"space": None}, {"space": {"a": 1}}):
