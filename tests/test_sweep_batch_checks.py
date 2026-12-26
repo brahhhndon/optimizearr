@@ -2,8 +2,9 @@
 downloading, a protected library's missing file, a failed search, the snooze streak) and the sweep's cross-seed
 trigger call, plus the read-only cross-seed-trigger command.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import io, json, os, sys, time, unittest
+import datetime, io, json, os, sys, threading, time, unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -467,6 +468,41 @@ class CostlySearches(_Sweep):
         word, plain, _d = S.sweep_reason_words("waiting", "room for 9 searches at once, 15 searches in the last hour (limit 20)")
         self.assertEqual(word, "making room")
         self.assertIn("one title that costs 9 searches: 15 of 20 searches an hour are used", plain)
+
+
+class PageFollowsTheSearch(_Sweep):
+    """the service reads the sweep's own lines: a search ends what the page says it waits for"""
+
+    def told(self, note):
+        """the page's state after each line a real run prints when the search answers `note`, from "limit reached" on"""
+        out = self.sweep(search=lambda model, cli, app, r, near: (note, "grabbed" in note, True))
+        svc = SimpleNamespace(clock=datetime.datetime.now, lock=threading.Lock(), sweep={
+            "wait_guard": "20 searches in the last hour", "wait_since": datetime.datetime.now(), "state": "waiting",
+            "reason": "20 searches in the last hour (limit 20)", "searches": []})
+        states = []
+        for line in out.splitlines():
+            S.Service.on_sweep_line(svc, line)
+            states.append((svc.sweep["state"], svc.sweep["wait_guard"]))
+        return svc.sweep, states, out
+
+    def test_every_answer_ends_the_wait(self):
+        for note in ("searched", "nothing at the minimum rank", "grabbed Made.Up.2002.1080p.BluRay.x265-Group",
+                     "pack-first: no season pack; searched 2 unflagged episode(s)", "grabbed season pack Made.Up.S01.1080p"):
+            with self.subTest(note):
+                for f in (self.st_path, T.state_path(self.model, "sweep-meta.json")):
+                    if os.path.exists(f):
+                        os.remove(f)
+                sw, states, out = self.told(note)
+                self.assertEqual((sw["state"], sw["reason"], sw["wait_guard"], sw["wait_since"]), ("running", "", None, None), out)
+                self.assertEqual(len(sw["searches"]), 2, out)
+                self.assertEqual(states[0][0], "waiting")                       # not before the first search
+
+    def test_other_lines_leave_it_waiting(self):
+        self.radarr.queue = [{"id": 500 + i, "movieId": i, "title": "x", "status": "downloading", "downloadId": f"A{i}",
+                              "protocol": "torrent"} for i in (1, 3)]
+        sw, _states, out = self.told("searched")
+        self.assertIn("already downloading", out)
+        self.assertEqual((sw["state"], sw["searches"]), ("waiting", []), out)
 
 
 class CleanEnds(_Sweep):

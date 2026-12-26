@@ -1715,7 +1715,8 @@ class Service:
                     self.sweep["wait_guard"], self.sweep["wait_since"] = g, now
                 self.sweep["state"], self.sweep["reason"] = "waiting", m.group(1).strip()
                 return
-            if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)): ", line):     # tier: older logs
+            # the sweep's own line: "searched [x264]: radarr Title". No [kind], or "tier": older logs
+            if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)|pack-first: .+)(?: \[\w+\])?: ", line):
                 self.sweep["searches"].append(line.strip())
                 self.sweep["wait_guard"] = self.sweep["wait_since"] = None
                 self.sweep["state"], self.sweep["reason"] = "running", ""
