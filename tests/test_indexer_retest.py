@@ -719,9 +719,9 @@ class Service(CH.Base):
         self.assertIsNone(self.svc.indexer_retest_apply_hold())
         self.assertTrue(self.sends())
         self.assertEqual(self.svc.jobs[JOB]["summary"], "INDEXER TEST: no library's search is held up by indexers.")
-        self.svc.cfg["report_only"] = {"enabled": True}
-        self.assertFalse(self.sends())
-        self.svc.cfg.pop("report_only")
+        with mock.patch.object(self.svc, "report_only_on", lambda: True):
+            self.assertEqual(self.svc.indexer_retest_apply_hold(), S.REPORT_ONLY_HOLD)
+            self.assertFalse(self.sends())
         self.svc.config_error = "instances.json: Expecting value"
         self.assertIn("tests paused", self.svc.indexer_retest_apply_hold())
         self.assertFalse(self.sends())
