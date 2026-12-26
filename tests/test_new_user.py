@@ -272,6 +272,139 @@ class TwoParts(NewUser):
         self.assertEqual(S.held_cause(self.svc.sweep["blocked"]), "setup")
 
 
+def x265(name, group="QxR", cause="no_tier_match", item=1):
+    return {"cause": cause, "title": f"Made Up {item}", "item": item, "name": name, "group": group, "tier": "sev"}
+
+
+# two names Apply settles, one without the codec, one without the group, one with no release name
+MISSCORED = [x265("Made.Up.1.2011.1080p.BluRay.x265-QxR", item=1), x265("Made.Up.2.2011.1080p.BluRay.x265-QxR", item=2),
+             x265("Made.Up.3.2011.1080p.BluRay-QxR", item=3), x265("Made.Up.4", cause="name_lacks_group", item=4),
+             x265("", cause="no_release_name", item=5)]
+
+
+class FirstDay(NewUser):
+    """1.2.3 (FIRST): what a page says before a library's first full Apply, between its two parts, and after it"""
+
+    def report(self, *libs):
+        counts = {"no_tier_match": 3, "name_lacks_group": 1, "no_release_name": 1}
+        I.wjson(os.path.join(self.tmp, "state", S.REPORTS["mismatches"]), {"at": S.iso(self.svc.clock()), "instances": {
+            n: {"app": "radarr", "counts": dict(counts), "rows": [dict(r) for r in MISSCORED]} for n in libs}})
+
+    def misscored(self, lib="radarr"):
+        """(the rows that count, the ones that wait) of one library"""
+        rows = [i for i in self.svc.fix_items() if i["area"] == "misscored" and i["library"] == lib]
+        return {i["id"].rsplit(":", 1)[1]: i for i in rows if S.fix_row_live(i)}, [i for i in rows if not S.fix_row_live(i)]
+
+    def set_up(self, *names):
+        I.wjson(os.path.join(self.tmp, "state", T.SETUP_DONE_FILE), {"done": {n: "2026-01-01T00:00:00" for n in names}})
+
+    def waits(self, lib="radarr"):
+        todo, wait = self.misscored(lib)
+        self.assertEqual([(i["what"], i["fix"], i["link"]) for i in wait],
+                         [("2 files: x265 file matches no rank", S.FIRST_APPLY_WAITS, "/changes")])
+        # the name without the codec, and every other cause, stay as they are
+        self.assertEqual(sorted(todo), ["name_lacks_group", "no_release_name", "no_tier_match"])
+        self.assertEqual(todo["no_tier_match"]["what"], "1 file: x265 file matches no rank")
+        self.assertIn("lacks the codec: press Rename…", todo["no_tier_match"]["fix"])
+        self.assertNotIn("Ladder", todo["no_tier_match"]["fix"])
+
+    def as_before(self, lib="radarr"):
+        todo, wait = self.misscored(lib)
+        self.assertEqual(wait, [])
+        self.assertEqual(todo["no_tier_match"]["what"], "3 files: x265 file matches no rank")
+        self.assertIn("Ladder → Groups", todo["no_tier_match"]["fix"])
+
+    def test_from_before_the_first_apply_to_after_it(self):
+        self.report("radarr")
+        self.as_before()                                 # nothing has said yet that it was never set up: as always
+        self.svc.run_job("verify")
+        self.assertEqual(self.svc.first_day(), {"radarr": "first"}, self.log("verify")[-2000:])
+        self.waits()
+        # the number to do is the rows shown as to do, and Status counts the files of those only
+        self.assertEqual(self.svc.fix_counts()["misscored"], 3)
+        mc = self.svc._safe_mismatch_counts()
+        self.assertEqual((mc["files"], mc["groups"]), (3, 3))
+        h = S.render_fix(self.svc.fix_items(), area="misscored")
+        self.assertIn("3 to do, 1 note", h)
+        self.assertIn("These wait for your first Apply", h)
+        self.assertIn("href='/changes'", h)
+        h = S.render_mismatches(self.svc.mismatches(), lambda *a: [], first=self.svc.first_day())
+        self.assertIn("2 files wait for your first Apply", h)
+        self.assertNotIn("place it on the", h)
+        self.assertIn("place it on the", S.render_mismatches(self.svc.mismatches(), lambda *a: []))
+        self.svc.jobs["verify"] = {}                     # the plan alone says it too
+        self.plan()
+        self.assertEqual(self.svc.first_day(), {"radarr": "first"})
+        self.assertEqual(self.apply()["rc"], 0, self.log("apply")[-3000:])
+        self.assertEqual(self.svc.first_day(), {"radarr": "part2"})
+        self.waits()
+        self.plan()
+        self.assertEqual(self.svc.first_day(), {"radarr": "part2"})
+        ap = self.apply()
+        self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-3000:])
+        self.assertEqual(self.svc.first_day(), {})
+        self.as_before()
+        # a failed check takes verified.json away: a library that was set up stays set up
+        os.remove(os.path.join(self.tmp, "state", "verified.json"))
+        self.svc.jobs["verify"] = {"rc": 1, "summary": "VERIFY WAITING - x: radarr (not applied yet). Next: plan"}
+        self.assertEqual(self.svc.first_day(), {})
+        self.assertFalse(self.svc.never_applied())
+
+    def test_one_library_set_up_and_one_not(self):
+        self.svc.cfg["instances"]["radarr2"] = dict(self.svc.cfg["instances"]["radarr"])
+        self.set_up("radarr2")
+        self.svc.jobs["verify"] = {"rc": 1, "summary": "VERIFY WAITING - the sweep is locked until setup is applied: radarr "
+                                                       "(not applied yet), radarr2 (not applied yet). Next: plan, then apply"}
+        self.report("radarr", "radarr2")
+        self.assertEqual(self.svc.first_day(), {"radarr": "first"})
+        self.waits("radarr")
+        self.as_before("radarr2")
+        self.assertFalse(self.svc.never_applied())
+        self.svc.cfg["instances"]["radarr"]["mode"] = "protect"      # Read only: no Apply is to come
+        self.assertEqual(self.svc.first_day(), {})
+
+    def test_only_what_arrtool_found_never_set_up(self):
+        for line in ("VERIFY FAILED - the sweep is locked. Why: radarr (not applied yet)", "DRIFT:\n  radarr: x", "",
+                     "VERIFY WAITING - the sweep is locked until you apply: Optimizearr 9.9.9 has 3 changes to apply in 1 "
+                     "library. Next: plan, then apply"):
+            self.svc.jobs["verify"] = {"rc": 1, "summary": line}
+            self.assertEqual(self.svc.first_day(), {}, line)
+
+    def test_a_cut_list_counts_no_file_it_cannot_prove(self):
+        v = {"counts": {"no_tier_match": 900}, "rows": [dict(r) for r in MISSCORED[:3]], "marks": {"no_tier_match": ["a"]}}
+        wait, rest = S.first_apply_split(v)
+        self.assertEqual((wait, rest["counts"], len(rest["rows"]), rest["marks"]), (2, {"no_tier_match": 898}, 1, {}))
+        v["rows"] = v["rows"][:2]                        # every name listed carries both
+        self.assertEqual(S.first_apply_split(v)[0], 900)
+        self.assertEqual(S.first_apply_split({"counts": {"scores_as_x264": 4}, "rows": []})[0], 0)
+
+    def test_real_problems_stay(self):
+        """a refused key, an app that is down, a file that is gone and a held search are said as after setup"""
+        self.report("radarr")
+        self.svc.jobs["verify"] = {"rc": 1, "summary": "VERIFY WAITING - x: radarr (not applied yet). Next: plan"}
+        I.wjson(os.path.join(self.tmp, "state", S.REPORTS["fleet"]), {"at": S.iso(self.svc.clock()), "instances": {
+            "radarr": {"app": "radarr", "health": [], "findings": [
+                {"check": "file-loss", "sev": "danger", "msg": "3 files are gone", "fix": "Look at the disk"}]}},
+            "unreachable": ["sonarr"], "connect_errors": {"sonarr": "401 Unauthorized"}})
+        self.svc.problems = {"fleet problems": {"since": S.iso(self.svc.clock()), "msg": "sonarr: not reachable"}}
+
+        def others():
+            return [(i["id"], i["what"], i["detail"], i["fix"], bool(i.get("info"))) for i in self.svc.fix_items()
+                    if i["area"] != "misscored"]
+
+        def status():
+            st = self.svc.status()
+            return S.status_lists(st)[0], [g for g in st["guards"]]
+        first, bad = others(), status()
+        self.assertEqual(self.svc.first_day(), {"radarr": "first"})
+        self.set_up("radarr")
+        self.assertEqual(self.svc.first_day(), {})
+        self.assertEqual(first, others())
+        self.assertEqual(bad, status())
+        self.assertIn("3 files are gone", str(first))
+        self.assertTrue(bad[0])
+
+
 class AfterAnApplyThatWorked(unittest.TestCase):
     """H-03: written, then only the config check after it failed: one row, one wording, one push"""
 

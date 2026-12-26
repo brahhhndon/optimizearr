@@ -4542,8 +4542,8 @@ MM_SHOWN = 25       # rows a library's card lists until Show all (S01-6: 250 KB 
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
-                      tally=None, holds=None):
-    """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
+                      tally=None, holds=None, first=None):
+    """first: the libraries before their first full Apply (Service.first_day). q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
     clicked in, the only one it opens). applied_at: the last Apply from the page that went through (an audit
     from before it scored the files against the old formats, so its all-clear says so). full: the report before the
     page's filters (the lead's totals and "Not checked" come from it)"""
@@ -4670,13 +4670,20 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                              "They carry the release group but not the codec: Rename… on the row adds it."]
                 # G1: always one next step. An audit from before the last Apply: Check again first (the banner's
                 # button); a row still here after that has a group ranked only for another source or resolution
-                heads += (["Press Check again above.",
-                           "A row still here after that has a group ranked only for another source or resolution: "
-                           "Explain on the row shows which."]
-                          if before else
-                          ["A group ranked only for another source or resolution matches no rank here: Explain on the "
-                           "row shows which.",
-                           "If the group should have a rank, place it on the <a href='/ladder?tab=groups'>Ladder</a>."])
+                if n in (first or ()):           # 1.2.3: before its first full Apply the ranks aren't there to match
+                    heads = [f"{plural(gc, 'file')} {'waits' if gc == 1 else 'wait'} for your first Apply: it adds the ranks "
+                             "these names match. Read the plan on <a href='/changes'>Changes</a>."] if gc else []
+                    if gc < nr:
+                        heads.append(("The others" if gc else "They") + " lack the codec in the name: Rename… on the row "
+                                     "adds it.")
+                elif before:
+                    heads += ["Press Check again above.",
+                              "A row still here after that has a group ranked only for another source or resolution: "
+                              "Explain on the row shows which."]
+                else:
+                    heads += ["A group ranked only for another source or resolution matches no rank here: Explain on the "
+                              "row shows which.",
+                              "If the group should have a rank, place it on the <a href='/ladder?tab=groups'>Ladder</a>."]
                 out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
             cap = ROW_CAP if left is None else min(ROW_CAP, left)

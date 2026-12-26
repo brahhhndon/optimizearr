@@ -579,6 +579,9 @@ def cmd_plan(model, args):
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
+            plan["instances"][n]["setup"] = wait
         dem_rows[n] = (app, live, ops, R, cfs2, prof2)
     if fails:
         print("\nINVARIANTS FAIL on the planned state (nothing written; fix data/config first):")

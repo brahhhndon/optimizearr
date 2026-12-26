@@ -15066,10 +15066,17 @@ class Service:
                         str(f.get("fix") or ""), link="/apps#clients",
                         means=CHECK_MEANS.get(ck))
         mm = self.mismatches() or {}
-        remuxl = self.remuxlabel_rows()
+        remuxl, first_ = self.remuxlabel_rows(), self.first_day()
         for n, v in sorted((mm.get("instances") or {}).items() if isinstance(mm.get("instances"), dict) else []):
             if not isinstance(v, dict) or not isinstance(v.get("counts") or {}, dict):
                 continue                  # a library's block from another version or a hand edit: skipped, not a 500
+            if n in first_:
+                wait_, v = first_apply_split(v)
+                if wait_:                 # shown, not counted: Apply itself settles these
+                    it_ = add("misscored", n, "first-apply", f"{plural(wait_, 'file')}: "
+                              f"{MISMATCH_CAUSE_SHORT['no_tier_match']}", "", FIRST_APPLY_WAITS, link="/changes",
+                              go="Open Changes", means=arrtool.MISMATCH_CAUSES["no_tier_match"])
+                    it_["info"] = it_["link_first"] = True
             for cause, c in sorted((v.get("counts") or {}).items(), key=lambda kv: -_int(kv[1])):
                 if _int(c):
                     long_ = arrtool.MISMATCH_CAUSES.get(cause, cause)
@@ -15077,6 +15084,9 @@ class Service:
                     if cause == "no_tier_match" and isinstance(v.get("rows"), list):
                         gc, nr = no_rank_split(x for x in v["rows"] if isinstance(x, dict) and x.get("cause") == cause)
                         fix = fix if gc >= nr else MISMATCH_NO_RANK_MIXED_FIX
+                        if n in first_ and not gc and nr == _int(c):       # before the first Apply: only what helps now
+                            fix = ("The name lacks" if nr == 1 else "The names lack") + (
+                                " the codec: press Rename… on the row in Mis-scored files.")
                     add("misscored", n, cause, f"{plural(c, 'file')}: {MISMATCH_CAUSE_SHORT.get(cause, long_)}", "",
                         fix,
                         link=page_url("/mismatches", lib=n, kind=cause), means=long_)
@@ -16179,6 +16189,36 @@ class Service:
         except (OSError, ValueError, AttributeError):
             return []
         return sorted(str(n) for n in d) if isinstance(d, dict) else []
+
+    def first_day(self):
+        """1.2.3 (FIRST): {library: "first" or "part2"}: the Managed libraries whose first full Apply is still to come, or
+        waits for its second part. Fail closed: never one with a full Apply or a passed config check on record, and only
+        one that arrtool itself found never set up (the plan's "setup", or the waiting line of a config check or a check
+        for edits). Reads this service's own files only"""
+        ver = self.read_verified()
+        done = set(self.setup_done()) | (set(_strs(ver.get("instances"))) - set(_strs(ver.get("rollout_pending"))))
+        insts = (self.cfg or {}).get("instances")
+        left = {n for n, i in (insts.items() if isinstance(insts, dict) else ())
+                if isinstance(i, dict) and i.get("mode") in ("tiered", "addon") and n not in done}
+        if not left:
+            return {}
+        pr, out = self.plan_result or {}, {}
+        key = (pr.get("file"), pr.get("at"))
+        c = getattr(self, "_first_day_plan", None)
+        if not c or c[0] != key:
+            plan = arrtool.read_json_quiet(pr["file"]) if pr.get("file") and pr.get("rc") == 0 else None
+            libs = plan.get("instances") if isinstance(plan, dict) else None
+            c = self._first_day_plan = (key, {n: i["setup"] for n, i in (libs.items() if isinstance(libs, dict) else ())
+                                              if isinstance(i, dict) and i.get("setup") in ("first", "part2")})
+        for got in [c[1]] + [setup_waiting_libs((self.jobs.get(j) or {}).get("summary")) for j in ("verify", "drift")]:
+            for n, w in got.items():
+                if n in left and out.get(n) != "part2":
+                    out[n] = w
+        return out
+
+    def never_applied(self):
+        """no Apply and no passed config check on record, in any library: a page may then keep the checks quiet"""
+        return not (self.setup_done() or self.read_verified().get("at") or (self.apply_result or {}).get("at"))
 
     def import_languages(self):
         """the languages the import check wants (import_check.languages), English when none is set"""
@@ -17458,9 +17498,13 @@ class Service:
         return {a: dict(c) for a, c in out.items()}
 
     def _safe_mismatch_counts(self):
-        """mismatch_counts of the last audit (Status says "N files in M groups" beside To fix's row count)"""
+        """mismatch_counts of the last audit, as To fix counts them (Status says "N files in M groups" beside To fix's row count)"""
         try:
-            return mismatch_counts(self.mismatches() or {}, self.libs())
+            mm, first = self.mismatches() or {}, self.first_day()
+            if first and isinstance(mm.get("instances"), dict):      # what waits for the first Apply isn't counted
+                mm = dict(mm, instances={n: first_apply_split(v)[1] if n in first and isinstance(v, dict) else v
+                                         for n, v in mm["instances"].items()})
+            return mismatch_counts(mm, self.libs())
         except Exception:                    # a hand-edited report never takes Status down
             return {}
 
@@ -18745,6 +18789,25 @@ RECENT_UPGRADES_SHOWN = 5      # Status shows the newest five (B27); Upgrades ha
 
 HIDE_SET = "set:"             # how the Hide of a row that sums up several things starts (hide_set)
 HIDE_UNTIL = {"set": "until something new joins it", "file": "until a new import"}     # what ends a tied row's Hide
+
+
+def first_apply_split(v):
+    """1.2.3 (FIRST-2): one library's block of the mis-scored report before its first full Apply -> (files that wait for
+    it, the block without them). Only x265 files whose name carries the codec and the group and that matched no rank:
+    the ranks aren't in Radarr/Sonarr yet. Every other cause stays, as do the names that lack the codec"""
+    cause = "no_tier_match"
+    c = _int((v.get("counts") or {}).get(cause))
+    rows = [x for x in _lst(v.get("rows")) if isinstance(x, dict) and x.get("cause") == cause]
+    gc, nr = no_rank_split(rows)
+    wait = c if nr and gc >= nr else min(gc, c)
+    if not wait:
+        return 0, v
+    gone = {id(x) for x in rows if no_rank_split([x])[0]}
+    counts = {k: n for k, n in dict(v["counts"], **{cause: c - wait}).items() if _int(n)}
+    marks = v.get("marks")
+    return wait, dict(v, counts=counts, rows=[x for x in v["rows"] if id(x) not in gone],
+                      # the cut list's marks name the waiting files too: a Hide on the rest is never for those
+                      marks={k: m for k, m in marks.items() if k != cause} if isinstance(marks, dict) else marks)
 
 
 def hide_set(things, count=0, marks=None):

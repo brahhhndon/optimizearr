@@ -1608,6 +1608,17 @@ def setup_waiting_said(summary):
         NOT_APPLIED_YET if w else ""
 
 
+SETUP_LIB_RX = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*) \((not applied yet|part 1 of 2 applied)\)")
+FIRST_APPLY_WAITS = ("These wait for your first Apply: it adds the ranks these files match. Nothing to do here. The audit "
+                     "checks them again after it.")
+
+
+def setup_waiting_libs(summary):
+    """{library: "first" or "part2"} of a waiting config check or check for edits (arrtool's setup_waiting_line)"""
+    return {n: "part2" if w.startswith("part 1") else "first" for n, w in SETUP_LIB_RX.findall(str(summary or ""))} \
+        if setup_waiting(summary) in ("first", "part2") else {}
+
+
 def subs_unchecked(v, r):
     """how many files of one Subtitles row weren't checked for a subtitle file beside the video, for To fix and the
     weekly report. v: its library's block. A report from before 1.1.3 with no Bazarr hadn't looked at any"""

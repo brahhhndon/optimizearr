@@ -1808,7 +1808,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      self.service.flash.get(q.get("msg", ""), ""),
                                                      self.service.flash.get(q.get("error", ""), ""),
                                                      applied_at=ap.get("at") if ap.get("rc") == 0 else None,
-                                                     full=full,
+                                                     full=full, first=self.service.first_day(),
                                                      tally=self.service.fix_area_tally(("import", "language"), lib_),
                                                      holds=self.service.search_holds()),
                               "text/html; charset=utf-8")

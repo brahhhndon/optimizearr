@@ -406,6 +406,9 @@ Dictionarry differences, and titles that never find anything.
   it. Hide keeps your place: with script the counts are rewritten in place and the focus goes to the next row;
   without it the result shows first with *Back to the row ↓*. Keys: `j`/`k` move, `x` ticks the row, `u` goes to the
   newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
+- **Before a library's first full Apply (1.2.3):** mis-scored files that match no rank only because the ranks aren't in
+  Radarr or Sonarr yet are a note, *These wait for your first Apply*, with a link to Changes. They aren't counted here or
+  on Status. Files whose name lacks the codec, and every other problem, show and count as always.
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
@@ -1069,7 +1072,8 @@ backups, where Optimizearr's own settings are kept.
   library says it is not checked. A name that already carries the codec and the group gets no **Rename…** (renaming
   wouldn't change its score); under *x265 file matches no rank* the page counts the names that lack the codec (the
   cause only says the group is there) and says Rename… adds it to those; each of its rows has **Explain** (how the
-  name scores: a group ranked only for another source or resolution matches no rank). *No stored release name* says the next step
+  name scores: a group ranked only for another source or resolution matches no rank). Before a library's first full
+  Apply it says those files wait for it (1.2.3), and Status and To fix leave them out of their count. *No stored release name* says the next step
   in plain words (Rename… where the name lacks the codec or group; otherwise replace the file from its title page, a
   row's **Open the title**, or leave it: it still plays fine), the scene-name repair in the Command line fold. Every
   cause's table in a library has the same column widths, with the tick-box column in every table of a library when
