@@ -1826,7 +1826,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     library's indexers failed. Turned on, it looks every 15 minutes and only reports. With its own box ticked too, it
     asks Radarr or Sonarr to test that library's indexers again, once Prowlarr is ready: at most once an hour, and
     after 3 tests in a row that didn't help it rests for 24 hours. Each test costs one request at each indexer, and
-    one that fails again may be left alone for longer. It needs Prowlarr. The result is on Status (Safety checks), Activity and Indexers.
+    one that fails again may be left alone for longer. It needs Prowlarr. The result is on Status and Upgrade search for a day, and on
+    Activity and Indexers.
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).

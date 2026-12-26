@@ -4054,6 +4054,14 @@ def guard_brief(g):
     return f"{m.group(1)} of {m.group(2)}" if m else d[:36]
 
 
+def retest_lines_html(sw):
+    """what the automatic indexer test (indexer-retest, 1.2.2) last did, a line a library (indexer_retest_lines: the
+    last 24 hours): on Status and under Upgrade search's Safety checks"""
+    lines = (sw or {}).get("retest")
+    return "".join(f"<p class='mut retest'>Indexers of {_e(x)}. <a class=nw href='/indexers#indexer-retest'>Indexers →</a>"
+                   "</p>" for x in (lines if isinstance(lines, list) else [])[:20])
+
+
 def render_safety(guards, sw):
     """Status' safety checks: when every one in use says OK, one line ("Queue OK (9 of 25) · 3 not running (cache, mover, parity): a static connection can't
     run them") with the
@@ -4121,9 +4129,7 @@ def render_safety(guards, sw):
         on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
         rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
-    # 1.2.2: what the automatic indexer test last did (indexer_retest_lines: the last 24 hours)
-    retest = "".join(f"<p class='mut retest'>Indexers of {_e(x)}</p>"
-                     for x in (sw.get("retest") if isinstance(sw.get("retest"), list) else [])[:20])
+    retest = retest_lines_html(sw)
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
     table = ("<table><tr><th>check</th><th>state</th><th>waits when</th><th>detail</th><th></th></tr>" + rows + "</table>" +
@@ -4444,6 +4450,9 @@ def render(st, libs=None):
         out.append(guard_gaps_card(gaps, report_only=sweep_report_only_now(sw), first=m_.group(1) if m_ else ""))
     else:
         out.append(line_)
+    retest = retest_lines_html(sw)
+    if retest:
+        out.append(f"<section id=retest>{retest}</section>")
     out.append(zone_card())               # a setup problem: every time on the site can be hours off
     out.append(render_recent_upgrades(st.get("recent_upgrades"), st.get("now"), libs, limit=RECENT_UPGRADES_SHOWN,
                                       total=st.get("recent_upgrades_total")))

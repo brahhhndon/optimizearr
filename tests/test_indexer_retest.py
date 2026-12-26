@@ -777,6 +777,13 @@ class Service(CH.Base):
         self.assertIn("Still failing: A &lt;b&gt;", h)
         self.assertNotIn("A <b>", h)
 
+    def test_the_result_on_status(self):
+        with mock.patch.object(self.svc, "report", side_effect=lambda kind, *a, **k: REP if kind == JOB else None), \
+                mock.patch.object(self.svc, "clock", lambda: datetime.datetime(2026, 12, 26, 14, 30)):
+            st = self.svc.status()
+        self.assertIn("Indexers of radarr: tested again at 14:05: 3 passed, 1 still failing", S.render(st))
+        self.assertNotIn("id=retest", S.render(dict(st, sweep=dict(st["sweep"], retest=[]))))
+
     def test_odd_reports_break_no_page(self):
         for rep in (None, [], {}, {"libraries": []}, {"libraries": {"r": 1}}, {"libraries": {"r": {"last": 1}}},
                     {"libraries": {"r": {"off": 1, "all": "x", "words": 5, "last": {"at": 5, "words": [1], "failing": 1}}}}):
