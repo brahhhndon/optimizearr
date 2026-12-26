@@ -3,6 +3,78 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.0 (2026-12-25)
+
+This release answers three questions: where did the space go, what isn't in my language, and what happened last night. Free
+up space is new on Storage, and the Not in your language page is new. Setup now shows your library as you go. Search by
+your own scores is there for libraries that keep their own formats. No new feature searches, or writes to your apps, until
+you turn it on. A search of two episodes now counts as two, so your hourly and daily limits are used up sooner.
+
+**Notifications**
+
+- **An alert's link opens the page it is about.** It used to open the start page. A failed job opens its log, a queue
+  alert opens Queue. This needs the page's address on Settings → Notifications. Links never hold a title or a library's
+  name, and household messages keep their link.
+
+**Storage and quarantine**
+
+- **Older file lists, for when a disk dies.** The weekly storage check keeps its file lists of the last 8 weeks as dated
+  copies. When a library has lost 20 files or more, the copy from before is kept for good. Storage lists them with a
+  download for the owner's login.
+- **Free up space.** A new tab on Storage. Type how much space you need, and it adds up what could come back, surest
+  first. Each file counts once. The page deletes nothing: it links to where each button is.
+- It counts Recycle Bins, second copies, finished torrents, Leaving Soon titles past their date, 4K copies nobody played
+  whose HD copy stays, and x264 files the upgrade search could replace.
+- **One bar per library.** Space hogs starts with the space each library takes, split into x265, x264 and other codecs.
+  Each number opens exactly those files. What upgrades saved is on Upgrades only.
+- **Fewer watched titles are called unwatched.** With Plex, Jellyfin or Emby connected, Storage ideas match plays by the
+  title's own item, and leave out a title whose plays aren't known. With Tautulli alone they still go by name, and each
+  idea now says so.
+- An own rule with `plays_max` no longer takes plays that couldn't be read for no plays.
+
+**Library**
+
+- **Not in your language.** Choose one language for a library on Settings → Libraries, and this new page lists the titles
+  with no audio in it, newest first, with how many files have it, lack it or can't be told. A list only: it searches for
+  nothing.
+
+**Activity**
+
+- **Last night in four lines.** Above the list, Activity → Last night says how many files came in, what the search looked
+  for and grabbed, which jobs failed or need a setting, and what was pressed or applied. Each blue number shows just its
+  lines.
+
+**Leaving Soon**
+
+- **See who would enter before you turn Leaving Soon on.** While it is off, `leaving-soon` lists the titles your rules
+  would pick, and why, and the page shows that list as a preview. It only reads: nothing goes into a collection.
+
+**Upgrades and the upgrade search**
+
+- **Search by your own scores.** For libraries that keep their own custom formats, Upgrade search now counts the files
+  that score under a few numbers. Set a number and searches a day on Settings → Schedule to have them searched. Off
+  until you do.
+- **Two episodes count as two searches.** Sonarr searches each episode on its own, so the hourly and daily limits now
+  count them that way. A search that goes by episode uses up the limit sooner than before.
+- **A season that costs several searches gets its turn.** It goes first in the next batch, and after an hour the others
+  wait until the limits have room for it. One that costs more than a whole limit is named on Upgrade search with why.
+- The page no longer keeps saying "limit reached" while the search is searching again, and the false "sweep waiting" alert
+  after 12 hours is gone.
+
+**Queue**
+
+- A damaged library name or reason in the saved queue report no longer keeps the Queue page from opening.
+
+**Setup**
+
+- **Setup starts with your library.** With a login, the setup wizard skips the empty first step; on Unraid it opens on
+  "What you want" when every library it found answers. Each library shows its titles, files and size, and Radarr its
+  x265 share.
+- **See what Managed means before you save.** Review counts your files by rank, and the ones that would score too low
+  because of their name. It only reads, and you can save without waiting for it.
+- **"Use the suggestions and go on" is one press.** It sets the suggested types and opens the next step.
+- **A Read only setup ends with facts.** After Save the wizard shows each library's files, size and x265 share.
+
 ## Version 1.1.10 (2026-12-25)
 
 Optimizearr now keeps apart which custom formats are yours and which are its own. In a Managed library the next plan has
