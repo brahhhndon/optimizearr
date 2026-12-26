@@ -5960,7 +5960,8 @@ def clean_report(kind, rep):
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
         for k in ("rows", "delayed", "normal"):
-            rep[k] = [plain_protocol(r) for r in rep[k]]
+            # the rows are grouped by library and reason: a damaged one of these is none, and the page still opens
+            rep[k] = [plain_protocol(dict(r, **{x: _key(r[x]) for x in ("instance", "category") if x in r})) for r in rep[k]]
     else:
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {str(k): v for k, v in inst.items() if isinstance(v, dict)}

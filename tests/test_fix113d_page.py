@@ -330,7 +330,7 @@ class Counts(C.ServiceBase):
 
 # ---------------------------------------------------------------------------------------------------- PAGE-8
 BROKEN = (None, [], {}, "x", -1, 1.5, True, [None], ["x"], [[1]], [[]], {"a": None}, "GONE", 10 ** 15)
-FUZZ_PAGES = ["/fix?ignored=1", "/upgrades", "/queue", "/storage", "/apps"]
+FUZZ_PAGES = ["/fix?ignored=1", "/upgrades", "/queue", "/storage", "/apps", "/language"]
 
 
 def shapes(o, p=(), out=None):
@@ -384,6 +384,16 @@ class DamagedReports(R.Demo):
         wj(self.svc.state_dir, "storage-audit.json", rep)
         with mock.patch.object(self.svc, "deleted_since", lambda *_a: {("radarr", 1)}):
             self.answers(["/fix?ignored=1"], "a list as the library's name")
+
+    def test_queue_with_a_broken_library_or_reason_in_every_row(self):
+        path = os.path.join(self.svc.state_dir, "queue-clean.json")
+        rep = json.loads(_testenv.read(path, encoding="utf-8"))
+        self.assertGreater(len(rep["rows"]), 1)
+        for key in ("instance", "category"):
+            for v in ([[1]], [], {"a": None}):
+                bad = dict(rep, rows=[dict(r, **{key: v}) for r in rep["rows"]])
+                wj(self.svc.state_dir, "queue-clean.json", bad)
+                self.answers(["/queue", "/queue/strikes"], f"{key} {v!r}")
 
     def test_random_damage_with_fixed_seeds(self):
         """dozens of broken values at once in every report these pages read (a wrong type, an empty list, a missing key,
