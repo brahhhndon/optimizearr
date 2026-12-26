@@ -136,8 +136,12 @@ again, a search of two episodes counts two (Sonarr searches each on its own), an
 series of type Anime counts one for the season and one for each aired episode, because Sonarr sends that many. When
 nothing is left to search, the next run starts after an hour.
 
-- **A target that costs more than what is left** goes first in the next batch. After an hour the others wait until the
-  limits have room for all of it. No limit is passed for it.
+- **A target that costs more than what is left** goes first as soon as older searches have aged out, within an hour for
+  the hourly limit and a day for the daily one. In the first hour of its wait smaller ones use the room it can't. After
+  that they go only when they don't delay it. When nothing fits beside it, Upgrade search says which title it makes room
+  for. No limit is passed for it.
+- **A target that can't be searched today** (its lane's daily share or the retry limit is used up, or its download queue
+  can't be read) never makes others wait.
 - **A target that costs more than a whole limit** (a season of 25 episodes with 20 searches an hour) holds up nobody. It
   is only searched when no other search counts against that limit. Until then Upgrade search names it, with the reason.
 

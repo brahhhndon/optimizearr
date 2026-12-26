@@ -118,13 +118,13 @@ def searches_today(state, when=None):
     return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
 
 
-def cap_room(state, sw, cost):
+def cap_room(state, sw, cost, when=None):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
     words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
     more than a whole cap: that one goes only when nothing else counts against the cap (it would never fit)"""
     out = ("ok", "")
-    for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state), "24 h"),
-                            (sw.get("max_searches_per_hour") or 0, searches_last_hour(state), "hour")):
+    for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state, when), "24 h"),
+                            (sw.get("max_searches_per_hour") or 0, searches_last_hour(state, when), "hour")):
         if not cap or used + cost <= cap or (cost > cap and not used):
             continue
         words = f"{used} searches in the last {span} (limit {cap})"
@@ -137,7 +137,39 @@ def cap_room(state, sw, cost):
     return out
 
 
-SWEEP_HOLD_SECS = 3600          # a search that costs several waits this long at the front, then the others wait for it
+SWEEP_HOLD_SECS = 3600          # so long others may take room that frees up before the costly one that waits for it
+
+
+def may_go(state, sw, cost, held=0, since=0, when=None):
+    """whether a target that costs `cost` searches may go now -> cap_room's answer, or ("wait", "") when the costly one
+    that waits for room comes first (held: what that one costs, 0 when none waits; since: when its wait began).
+    Two ways to go before it, and the caps hold as always:
+    - it leaves room for the held one at the moment that one would fit if nothing more were sent;
+    - in the first hour of the wait: what was sent since it began, this one too, and the held one fit a cap together. So
+      the held one goes once the searches from before its wait have aged out. A cap that has room for it now keeps it"""
+    when = when or time.time()
+    room = cap_room(state, sw, cost, when)
+    if room[0] != "ok" or not held:
+        return room
+    caps = [(cap, span) for cap, span in ((sw.get("max_searches_per_day") or 0, 86400),
+                                          (sw.get("max_searches_per_hour") or 0, 3600)) if cap]
+    sent = sorted(v for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= when - 86400)
+    fits = when                                 # when the held one fits, as things stand
+    for cap, span in caps:
+        inside = [v for v in sent if v >= when - span]
+        over = min(len(inside), len(inside) + held - cap)
+        if over > 0:
+            fits = max(fits, inside[over - 1] + span)
+    if all(sum(v + span > fits for v in sent) + (cost if when + span > fits else 0) + held <= cap for cap, span in caps):
+        return room
+    if when - since < SWEEP_HOLD_SECS:
+        used = [(cap, sum(v >= when - span for v in sent), sum(v >= max(since, when - span) for v in sent)) for cap, span in caps]
+        if all((n if n + held <= cap else new) + cost + held <= cap for cap, n, new in used):
+            return room
+    return "wait", ""
+
+
+SWEEP_LOOK_PAST = 100           # targets that wait for room a batch looks past, for ones that may go meanwhile
 SWEEP_HOLD_GUARD = "room for one big search"         # what the search history says held it then
 
 
@@ -4193,12 +4225,14 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
-    waiting = {}                                # {target key: since when it waits for room for all its searches}
+    waiting = {}                                # {target key: since when it is the first that waits for room}
+    told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
         """a search that went out: counted against the caps and its title stamped (the caller saves) -> its time.
         cost is less for a pack-first season that never sent its episode search"""
         t = time.time()
+        out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
@@ -4298,10 +4332,14 @@ def _cmd_sweep(model, args):
                 raise
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
-            batch, todo = ready[:sw["batch"]], ready[sw["batch"]:] + parked
-            q_failed, front = set(), []
+            q_failed = set()
             inq = queued_targets(clients, q_failed)
-            for r in batch:
+            left, taken = ready, 0                     # what this batch hasn't looked at; the targets it has dealt with
+            front, held, held_cost, held_at = [], None, 0, 0    # those that wait for room; the first of them, and since when
+            out_now.clear()
+            while left and taken < sw["batch"] and len(front) < SWEEP_LOOK_PAST:
+                r, left = left[0], left[1:]
+                taken += 1
                 if os.path.exists(stop):        # a batch of /release searches can outlast docker's 60 s
                     raise StopRequested("before the next search of the batch")
                 cli, app, _ = clients[r["instance"]]
@@ -4319,7 +4357,7 @@ def _cmd_sweep(model, args):
                 room, words = cap_room(state, sw, 1)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
-                    todo = [x for x in batch[batch.index(r):]] + todo
+                    left = [r] + left
                     break
                 # whether it may be searched at all comes before its cost: one that may not never makes others wait
                 if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
@@ -4334,31 +4372,36 @@ def _cmd_sweep(model, args):
                                                    own_score_ok(model, r["instance"], sw)):
                     continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
-                if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
-                    todo.append(r)                      # this lane's share for today is spent: parked, not dropped
+                spent_n = lane_count_today(meta, r["lane"]) if cap is not None else 0
+                if cap is not None and spent_n >= cap:
+                    parked.append(r)                    # this lane's share for today is spent: parked, not dropped
                     continue
                 cost = search_cost(model, cli, app, r)
-                room, words = cap_room(state, sw, cost)
+                room, words = may_go(state, sw, cost, held_cost, held_at)
                 if room == "over":                      # left out of this run, and the page says so: it holds up nobody
                     r["skip"], r["over"] = over_cap_words(cost, words), True
                     print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     write_sweep_preview(model, plan, now_ts=plan_ts)
                     continue
-                if room == "aside":                     # first in the next batch; after an hour the others wait for it
-                    if time.time() - waiting.setdefault(key, time.time()) < SWEEP_HOLD_SECS:
+                # the last search its kind (or the retry limit) has today is the held one's too
+                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap) or (
+                    held.get("hot") and r.get("hot") and
+                    hot_retries_today(meta) + 1 >= recent_retry_conf(sw)["max_per_day"]))
+                if room != "ok" or last_one:            # it keeps its place, and the batch looks further
+                    taken -= 1
+                    front.append(r)
+                    if room == "aside" and not held and key not in told:
+                        told.add(key)
                         print(f"  {now():%m-%d %H:%M} costs {cost} searches, {words}: goes first in the next batch: "
                               f"{r['instance']} {r['title']} {r['season']}", flush=True)
-                        front.append(r)
-                        continue
-                    print(f"  {now():%m-%d %H:%M} the others wait for {r['instance']} {r['title']} {r['season']}", flush=True)
-                    why = f"room for {cost} searches at once, {words}"
-                    print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
-                    if last_wait != SWEEP_HOLD_GUARD:   # one line per spell, as for a guard
-                        log_sweep(model, {"wait": why[:200], "guard": SWEEP_HOLD_GUARD})
-                        last_wait = SWEEP_HOLD_GUARD
-                    todo = [x for x in batch[batch.index(r):]] + todo
-                    break
+                    # one that costs more than a whole limit has its room kept by nobody (cap_room: "over")
+                    if room == "aside" and not held and all(
+                            not c or cost <= c for c in (sw.get("max_searches_per_day"), sw.get("max_searches_per_hour"))):
+                        held, held_cost, held_at = r, cost, waiting.setdefault(key, time.time())
+                    if held and may_go(state, sw, 1, held_cost, held_at)[0] != "ok":
+                        break                           # not even one search fits beside it
+                    continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
                     if lp and not os.path.exists(lp) and r["instance"] in prot_sweep:
@@ -4436,7 +4479,16 @@ def _cmd_sweep(model, args):
                 save_meta(model, meta)
                 last_wait = None
                 waiting.pop(key, None)
-            todo = front + todo
+            todo = front + left + parked
+            room, words = cap_room(state, sw, held_cost) if held else ("ok", "")
+            if room == "aside" and not out_now:         # nothing went out for it: said, on the page too
+                name = f"{held['instance']} {held['title']} {held['season']}".strip()
+                why = f"room for {held_cost} searches at once, {words}, for {name}"
+                print(f"  {now():%m-%d %H:%M} the others wait for {name}", flush=True)
+                print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
+                if last_held != target_key(held):       # one line for each such target, not one per batch
+                    log_sweep(model, {"wait": why[:200], "guard": SWEEP_HOLD_GUARD})
+                    last_held, last_wait = target_key(held), SWEEP_HOLD_GUARD
             write_json_atomic(st_path, state)
             save_meta(model, meta)
             write_json_atomic(near_p, near)
