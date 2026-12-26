@@ -525,6 +525,220 @@ def tiered_score_invariants(model, name, R):
     return fails
 
 
+RANK_NOTES_MAX = 6              # notes a library's check prints; more are counted
+RANK_NOTE_TOKENS = ("DV.HDR", "3D", "GERMAN")        # words a block stops, put into the best release to see that it does
+
+# a ranked group the shipped data blocks on purpose: (app, rank, group). verify_cases holds it to both formats
+RANK_BLOCKED_ON_PURPOSE = {("radarr", "x264 Tier 3", "hhweb")}
+
+
+def rank_samples(b, R):
+    """[{cf, name, plain: [title], piles: {bonus: [title]}, sizes}] for each rank library b's ladder builds: made-up release
+    names of its own groups that its format matches when nothing else is known (measured below, never added up by hand)"""
+    app, d = b.app, b.d
+    base = "Made.Up.Movie.2020" if app == "radarr" else "Made.Up.Show.S01E01"
+    rows = [(R["tier_cf"].get(t), b.trusted265_groups() if t == "trusted265" else b.tier_names_of(t),
+             {"bluray": ("BluRay",), "web": ("WEB-DL",)}.get(b.tier_def(t).get("source"), ("BluRay", "WEB-DL")), "x265")
+            for t in b.ladder()]
+    lists = b.group_lists()
+    rows += [(d["x264_tier_cf"][t], lists[t], ("BluRay", "WEB-DL"), "x264") for t in ("t1", "t2", "t3")]
+    rows += [(custom_tier_cf(ct["name"]), ct["groups"], ("BluRay", "WEB-DL"), "x264" if ct.get("codec") == "x264" else "x265")
+             for ct in b.custom_tiers()]
+    bands = d["x264_size"][app]
+    sizes = (None,) + tuple(round(sum(bands[k]) / 2, 1) for k in ("small", "sweet", "big") if k in bands)
+    out = []
+    for cf, names, sources, codec in rows:
+        if cf not in R["cfs"] or not isinstance(R["scores"].get(cf), int):
+            continue
+        piles = collections.OrderedDict()
+        for src in sources:
+            web = src != "BluRay"
+            svc, audio = ("AMZN.", "DDP5.1.") if web else ("", "DTS-HD.MA.5.1.")
+            for pile, cut, rep, sv, au in (("plain", "", "", "", ""), ("edition", "Remastered.", "", "", ""),
+                                           ("service", "", "", svc, ""), ("audio", "", "", "", audio),
+                                           ("all", "Remastered.", "REPACK3.", svc, audio)):
+                if pile == "service" and not web:
+                    continue
+                piles.setdefault(pile, []).extend(
+                    (src, f"{base}.{cut}{rep}1080p.{sv}{src}.{au}{codec}-{n}") for n in names)
+        out.append({"cf": cf, "piles": piles, "sizes": sizes if codec == "x264" else (None,)})
+    return out
+
+
+def rank_notes(model, name, R, hits=None):
+    """1.2.5, read-only: what makes no sense in a Managed library's ranking, one plain sentence each. Never a failure: verify
+    prints them and nothing else reads them (tiered_score_invariants holds what must hold). Measured on made-up releases
+    of every rank, scored with evaluate as the plan scores files:
+    - a better rank stays above the next one whatever small bonuses that one has, and a release of it really replaces
+      a file of the next one with the same bonuses (at least the minimum upgrade step);
+    - two releases of one rank don't replace each other, and one small bonus doesn't make them;
+    - a release gets one rank, no group of a rank is blocked, and a block stops the best release too;
+    - upgrades stop at a score a release reaches, and a rank is not half under it (reached with bonuses only).
+    hits: what earlier libraries of the same check already matched, by their formats. The library's styles come after its
+    own"""
+    model = library_model(model, name)
+    if (model.inst(name) or {}).get("mode") != "tiered":
+        return []
+    b = Builder(model, name)
+    ranks = rank_samples(b, R)
+    # formats that read the size are matched for each size, all others once a title
+    sized = [c for c in R["cfs"].values() if any(x["implementation"] == "SizeSpecification" for x in c["specifications"])]
+    names = {c["name"] for c in sized}
+    preps = prepare_cfs(c for c in R["cfs"].values() if c["name"] not in names), prepare_cfs(sized)
+    key = b.app, json.dumps([[c["name"], c["specifications"]] for c in R["cfs"].values()], sort_keys=True)
+    hits = ({} if hits is None else hits).setdefault(key, {})
+    group_seen = {}
+
+    def match(title, size=None, file=False):
+        k = (title, size, file)
+        if k not in hits:
+            fn = title + ".mkv" if file else None
+            if (title, file) not in hits:
+                hits[(title, file)] = evaluate(preps[0], title, b.app, filename=fn, group_seen=group_seen, title_seen={})
+            hits[k] = hits[(title, file)] | evaluate(preps[1], title, b.app, filename=fn, size_gib=size)
+        return hits[k]
+    # a rank's first group that no other rank takes stands for it with every bonus; plain, each of its groups counts
+    all_ranks = {r["cf"] for r in ranks}
+    for r in ranks:
+        good = {}
+        r["odd"] = []
+        for src, t in r["piles"]["plain"]:
+            if src in good and src != r["piles"]["plain"][0][0]:
+                continue                            # a group is looked at in one source, and one group in the other too
+            got = match(t)
+            if got & all_ranks != {r["cf"]}:
+                if r["cf"] in got:
+                    r["odd"].append((t, got))
+                continue
+            good.setdefault(src, t.rsplit("-", 1)[1])
+            r.setdefault("all_plain", []).append((src, t))
+        r["piles"] = {p: [(src, t) for src, t in ts if good.get(src) == t.rsplit("-", 1)[1]]
+                      for p, ts in r["piles"].items()}
+    out = _rank_notes(name, R["scores"], R.get("thresholds") or {}, ranks, match, x265_levels(model, name, R), b)
+    for st in b.styles():
+        try:
+            sc, th, _ = b.variant_scores(R, st)
+            sb, Rs = b.style_build(st)
+        except Abort:                               # tiered_score_invariants says so
+            continue
+        mine = _rank_notes(name, dict(R["scores"], **sc), dict(R.get("thresholds") or {}, **th), ranks, match,
+                           x265_levels(sb.m, name, dict(Rs, scores=dict(R["scores"], **sc))), sb)
+        out += [f"{name}: style {st}: {x[len(name) + 2:]}" for x in mine if x not in out]
+    return out
+
+
+def rank_note_lines(model, name, R, hits=None):
+    """rank_notes as verify prints them: the first RANK_NOTES_MAX, then how many more. An error is a line too: a note can't
+    stop the check it stands in"""
+    try:
+        notes = rank_notes(model, name, R, hits)
+    except Exception as e:                          # noqa: BLE001
+        return [f"{name}: the order of the ranks could not be looked at ({type(e).__name__})"]
+    more = len(notes) - RANK_NOTES_MAX
+    return notes[:RANK_NOTES_MAX] + ([f"{name}: {more} more note{'s' if more != 1 else ''} about the order of the ranks"] if more > 0 else [])
+
+
+def _rank_notes(name, S, th, ranks, match, x265, b):
+    """rank_notes for one set of scores"""
+    step, floor, until = th.get("minUpgradeFormatScore", 1), th.get("minFormatScore", 0), th.get("cutoffFormatScore")
+    total = lambda t, size=None, file=False: sum(S.get(c) or 0 for c in match(t, size, file))
+    pts = lambda n: f"{n:,}"
+    pt = lambda x: x[0]
+    rel = lambda x: f"'{x[1]}'" + (f" at {x[4]} GiB" if x[4] else "")
+    out, seen = [], set()
+
+    def add(key, words):
+        if key not in seen:
+            seen.add(key)
+            out.append(f"{name}: {words}")
+    for r in ranks:
+        for t, got in r["odd"]:
+            two = sorted(c for c in got & {x["cf"] for x in ranks} if S.get(c))
+            if len(two) > 1:
+                add(("two", *two), f"'{t}' ({pts(total(t))} points) counts as {' and as '.join(two)}: a release should have one rank")
+        for _src, t in r.get("all_plain") or ():
+            n = total(t)
+            if n < floor <= S[r["cf"]] and (b.app, r["cf"], t.rsplit("-", 1)[1].lower()) not in RANK_BLOCKED_ON_PURPOSE:
+                why = min(match(t), key=lambda c: S.get(c) or 0)
+                add(("blocked", r["cf"], why), f"'{t}' has the rank {r['cf']} ({pts(S[r['cf']])}) but '{why}' ({pts(S[why])}) "
+                    f"blocks it: {pts(n)} points, under the minimum of {pts(floor)}")
+    # the levels, best first: ranks meant as equals (x265_levels; x264 ranks within one upgrade step of the best of them,
+    # I1's rule) are one. The fallback is no level at its shipped score (x265_levels)
+    group = {}
+    tier_cf = {t: (b.tier_def(t) or {}).get("cf") for t in b.ladder()}
+    for i, lv in enumerate(x265):
+        for k in lv["keys"]:
+            group[tier_cf.get(k)] = i
+    x264 = sorted((c for c in b.d["x264_tier_cf"].values() if isinstance(S.get(c), int)), key=lambda c: -S[c])
+    for i, c in enumerate(x264):
+        first = x264[i - 1] if i and S[group[x264[i - 1]]] - S[c] <= step else None
+        group[c] = group[first] if first else c
+    levels = collections.OrderedDict()
+    for r in sorted(ranks, key=lambda r: -S[r["cf"]]):
+        g = group.get(r["cf"])
+        if g is None:
+            g = next((group[x["cf"]] for x in ranks if x["cf"] in group and S[x["cf"]] == S[r["cf"]]), r["cf"])
+        levels.setdefault(g, []).append(r)
+    if S.get(tier_cf.get("fallback")) == b.d["scores"].get("fallback"):
+        levels = {g: [r for r in lv if r["cf"] != tier_cf["fallback"]] for g, lv in levels.items()}
+    levels = [lv for lv in levels.values() if any(r["piles"]["plain"] for r in lv)]
+
+    def rows(lv, pile, file=False):
+        """[(points, title, rank, source, size)]; a group that is blocked is said above and no example of its rank"""
+        got = [(r, src, t, z) for r in lv for src, t in r["piles"].get(pile) or () for z in r["sizes"]]
+        if pile == "plain" and not file:
+            got += [(r, src, t, None) for r in lv for src, t in r.get("all_plain") or ()]
+        got = [(total(t, z, file), t, r["cf"], src, z) for r, src, t, z in got]
+        return [x for x in got if x[0] >= floor] or got
+    for up, lo in zip(levels, levels[1:]):
+        a, c = min(rows(up, "plain"), key=pt), max((x for p in ("plain", "edition", "service", "audio", "all") for x in rows(lo, p)), key=pt)
+        if a[0] <= c[0]:
+            add(("cross", a[2], c[2]), f"{rel(c)} ({c[2]}, {pts(c[0])} points) ranks {'above' if c[0] > a[0] else 'level with'} {rel(a)} ({a[2]}, "
+                f"{pts(a[0])}): small bonuses lift the lower rank over the higher one")
+            continue
+        for pile in ("plain", "all"):
+            a, c = min(rows(up, pile), key=pt), max(rows(lo, pile, True), key=pt)
+            if a[0] - c[0] < step:
+                add(("step", a[2], c[2]), f"{rel(a)} ({a[2]}, {pts(a[0])} points) doesn't replace the file {rel(c)} ({c[2]}, {pts(c[0])}): it "
+                    f"has to score {pts(step)} points more, the minimum upgrade step")
+                break
+    for r in ranks:
+        plain = rows([r], "plain") if r["piles"]["plain"] else []
+        for src in {x[3]: 0 for x in plain}:
+            one = [x for x in plain if x[3] == src and x[4] is None]
+            hi, lo = max(one, key=pt), min(one, key=pt)
+            n = total(lo[1], None, True)
+            if hi[0] - n >= step:
+                add(("same", r["cf"]), f"'{hi[1]}' ({pts(hi[0])} points) replaces the file '{lo[1]}' ({pts(n)}), and both have "
+                    f"one rank: {r['cf']}. The minimum upgrade step is {pts(step)}")
+        files = {(src, z): (n, t) for n, t, _cf, src, z in rows([r], "plain", True)}
+        for pile, words in (("edition", "for the edition alone"),
+                            ("service", "for the streaming service alone"), ("audio", "for the sound alone")):
+            for n, t, _cf, src, z in rows([r], pile):
+                f = files.get((src, z))
+                if f and n - f[0] >= step:
+                    add(("same", r["cf"], pile), f"'{t}' ({pts(n)} points) replaces the file '{f[1]}' ({pts(f[0])}) {words}: "
+                        f"{r['cf']}, and the minimum upgrade step is {pts(step)}")
+    best = max((x for lv in levels for p in ("plain", "all") for x in rows(lv, p)), key=pt, default=None)
+    if best is None:
+        return out
+    for tok in RANK_NOTE_TOKENS:
+        t = best[1].replace(".1080p.", f".1080p.{tok}.", 1)
+        why = min(match(t, best[4]), key=lambda c: S.get(c) or 0, default=None)
+        if why and (S.get(why) or 0) <= -10000 and total(t, best[4]) >= floor:
+            add(("block", why), f"'{why}' ({pts(S[why])}) doesn't stop '{t}': {pts(total(t, best[4]))} points, over the minimum of {pts(floor)}")
+    if isinstance(until, int):
+        if best[0] < until:
+            add("until", f"upgrades stop at {pts(until)} points, and no release reaches it: the best one, {rel(best)}, has "
+                f"{pts(best[0])}, so upgrades never stop")
+        for lv in levels:
+            a, c = min(rows(lv, "plain"), key=pt), max(rows(lv, "all"), key=pt, default=None)
+            if c and a[0] < until <= c[0]:
+                add(("half", a[2]), f"upgrades stop at {pts(until)} points, and {rel(a)} ({a[2]}) has {pts(a[0])} while {rel(c)} has {pts(c[0])}: "
+                    "whether upgrades stop at this rank depends on small bonuses")
+    return out
+
+
 def x264_unknown_room(model, name, R, eff=None):
     """(ceiling, low) for I4, or None where I4 does not apply (no lift built, or a library that sets t1/t2/t3 itself):
     ceiling = an unknown group's x264 Bluray release with every bonus but the owner's own formats (the larger of a

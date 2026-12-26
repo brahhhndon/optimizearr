@@ -3,6 +3,7 @@ shipped ranks; MeGusta and the compact ranks are in them; and Efficient follows 
 a fixed 2200, never pulling a rank the library scores higher back down.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
 import copy, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -10,6 +11,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import test_adversarial as RV  # noqa: E402
 
 CONFIG = os.path.join(ROOT, "tests", "fixtures", "instances.test.json")
 OVERLAY = os.path.join(ROOT, "config", "overlay.example.json")
@@ -107,6 +109,160 @@ class EfficientFollowsTheLibrary(Base):
         m = self.inst("sonarr", score_overrides={"mid": 2400})
         _, sc, _ = self.efficient(m, "sonarr")
         self.assertEqual(sc.get("AI upscale"), -10000)
+
+
+SMALLEST = {"compact": 5200, "compact2": 5200, "megusta": 4700, "mid": 4200, "midweb": 4200, "trusted265": 4200,
+            "tigole": 3700, "qxr": 3200, "taoe": 2700, "sartre": 2700, "sev": 2700, "prof": 2700, "t1": 700, "t2": 650,
+            "t3": 600}                                      # small files first: another order that does make sense
+
+
+class RankNotes(Base):
+    """1.2.5: rank_notes, what makes no sense in a ranking, measured on made-up releases. Notes, never failures"""
+    def notes(self, m, lib):
+        return T.rank_notes(m, lib, T.Builder(T.library_model(m, lib), lib).build())
+
+    def fails(self, m, lib):
+        return T.tiered_score_invariants(m, lib, T.Builder(T.library_model(m, lib), lib).build())
+
+    def one(self, lib, *words, **kw):
+        """the notes with these settings, of which exactly one says all the words; none of them is a failure"""
+        m = self.inst(lib, **kw)
+        n = self.notes(m, lib)
+        self.assertEqual(len([x for x in n if all(w in x for w in words)]), 1, n)
+        self.assertEqual(self.fails(m, lib), [])
+        return n
+
+    def test_the_shipped_ranking_has_none(self):
+        m = self.model()
+        for lib in ("radarr", "sonarr", "sonarr-kids"):
+            self.assertEqual(self.notes(m, lib), [], lib)
+        for lib in ("sonarr-4k", "sonarr-cartoons", "radarr-4k"):            # their own checks, or none
+            self.assertEqual(T.rank_notes(m, lib, T.Builder(m, lib).build()), [], lib)
+
+    def test_the_examples(self):
+        """each example gives none, or one that is true of it: its compact ranks sit 200 under Tier 7 on purpose, and
+        Best Only's until score is over every release"""
+        want = {"rank-places": {"sonarr-reality": 0}, "styles": {"sonarr": 1}, "extra-libraries": {"radarr-family": 2}}
+        for f, libs in want.items():
+            with open(os.path.join(ROOT, "config", "examples", f + ".json")) as fh:
+                ex = {k: {a: b for a, b in v.items() if not a.startswith("_")} for k, v in json.load(fh)["instances"].items()}
+            m = self.model(lambda c: [c["instances"].setdefault(k, {}).update(v) for k, v in ex.items()])
+            for lib, k in libs.items():
+                n = self.notes(m, lib)
+                self.assertEqual(len(n), k, n)
+                if lib == "sonarr":
+                    self.assertTrue(n[0].startswith("sonarr: style Best Only: upgrades stop at 5,600 points, and no release"), n)
+                if lib == "radarr-family":
+                    self.assertTrue(all("ranks above" in x for x in n), n)
+
+    def test_a_ranking_the_other_way_round_has_none(self):
+        for lib in ("radarr", "sonarr"):
+            ov = {k: v for k, v in SMALLEST.items() if lib == "sonarr" or k != "megusta"}
+            until = {"cutoffFormatScore": 4700 if lib == "sonarr" else 4200}
+            self.assertEqual(self.notes(self.inst(lib, score_overrides=ov, large264=False, thresholds=until), lib), [])
+            n = self.notes(self.inst(lib, score_overrides=dict(ov, t1=3650), large264=False, thresholds=until), lib)
+            self.assertTrue(any("(x264 Tier 1, " in x and "ranks above" in x for x in n), n)
+
+    def test_bonuses_that_lift_a_lower_rank_over_a_higher_one(self):
+        for lib in ("radarr", "sonarr"):
+            n = self.one(lib, "x264-", "(x264 Tier 1, 2,979 points) ranks above", "x265-Tigole'", "2,700)",
+                         score_overrides={"t1": 2650})
+            self.assertEqual(len(n), 1, n)
+
+    def test_a_rank_half_under_the_until_score(self):
+        for lib in ("radarr", "sonarr"):
+            n = self.one(lib, "upgrades stop at 3,700 points", "(x265 QxR) has 3,550", score_overrides={"qxr": 3550})
+            self.assertEqual(len(n), 1, n)
+
+    def test_an_until_score_no_release_reaches(self):
+        self.one("sonarr", "upgrades stop at 9,000 points, and no release reaches it", thresholds={"cutoffFormatScore": 9000})
+
+    def test_a_step_too_small_to_replace(self):
+        """the minimum upgrade step at 400: x264 Tier 1 is over the compact ranks by more, Tier 7 over x264 by less"""
+        n = self.notes(self.inst("sonarr", thresholds={"minUpgradeFormatScore": 450}), "sonarr")
+        self.assertTrue(any("doesn't replace the file" in x and "450 points more" in x for x in n), n)
+
+    def test_a_small_bonus_that_replaces_a_file_by_itself(self):
+        """a step of 20: under each bonus. The check on the shipped step doesn't look at these"""
+        n = self.notes(self.inst("sonarr", thresholds={"minUpgradeFormatScore": 20}), "sonarr")
+        self.assertTrue(any("for the edition alone: x265 QxR" in x for x in n), n)
+        self.assertTrue(any("for the streaming service alone: x265 QxR" in x for x in n), n)
+
+    def test_two_releases_of_one_rank(self):
+        own = [{"name": "Mine", "score": 150, "specifications": [
+            T.spec("g", "ReleaseGroupSpecification", "^(DarQ)$", required=True)]}]
+        m = self.inst("sonarr")
+        R = T.Builder(m, "sonarr").build()
+        R["cfs"]["Mine"], R["scores"]["Mine"] = {"name": "Mine", "specifications": own[0]["specifications"]}, 150
+        n = T.rank_notes(m, "sonarr", R)
+        self.assertEqual([x for x in n if "Tier 6" not in x], [], n)
+        self.assertTrue(any("x265-DarQ' (2,950 points) replaces the file" in x and "both have one rank: x265 Tier 6" in x for x in n), n)
+
+    def test_a_group_in_two_ranks_and_a_blocked_one(self):
+        m = self.model()
+        R = T.Builder(m, "sonarr").build()
+        block = {"name": "Mine (block)", "specifications": [T.spec("g", "ReleaseGroupSpecification", "^(SEV)$", required=True)]}
+        both = {"name": "x265 Prof", "specifications": [T.spec("g", "ReleaseGroupSpecification", "^(Prof|dkore)$", required=True)]}
+        R["cfs"].update({"Mine (block)": block, "x265 Prof": both})
+        R["scores"]["Mine (block)"] = -10000
+        n = T.rank_notes(m, "sonarr", R)
+        self.assertEqual(len([x for x in n if "x265-SEV' has the rank x265 SEV (4,700) but 'Mine (block)' (-10,000) blocks it" in x]), 1, n)
+        self.assertEqual(len([x for x in n if "x265-dkore'" in x and "a release should have one rank" in x]), 1, n)
+
+    def test_a_block_the_best_release_gets_past(self):
+        m = self.model()
+        R = T.Builder(m, "sonarr").build()
+        R["thresholds"] = dict(R["thresholds"], minFormatScore=-20000)
+        n = T.rank_notes(m, "sonarr", R)
+        self.assertTrue(any("doesn't stop 'Made.Up.Show" in x and "over the minimum of -20,000" in x for x in n), n)
+
+    def test_the_failures_of_before_still_fail(self):
+        self.assertTrue(any("is not below" in f for f in self.fails(self.inst("sonarr", score_overrides={"t1": 3650}), "sonarr")))
+        self.assertTrue(any("no longer blocks" in f for f in self.fails(self.inst("sonarr", score_overrides={"lq": -10}), "sonarr")))
+
+    def test_what_one_library_matched_serves_only_the_same_formats(self):
+        """the check hands one store to every library: a library with a moved group must not read another one's answers"""
+        m, hits = self.model(), {}
+        own = {"name": "x265 Prof", "specifications": [T.spec("g", "ReleaseGroupSpecification", "^(Prof|dkore)$", required=True)]}
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(T.rank_notes(m, "sonarr", R, hits), [])
+        with mock.patch.object(T, "evaluate", side_effect=AssertionError("matched again")):
+            self.assertEqual(T.rank_notes(m, "sonarr", R, hits), [])
+        R2 = dict(R, cfs=dict(R["cfs"], **{"x265 Prof": own}))
+        alone = T.rank_notes(m, "sonarr", R2)
+        self.assertTrue(alone)
+        self.assertEqual(T.rank_notes(m, "sonarr", R2, hits), alone)
+
+    def test_no_more_lines_than_the_limit_and_never_an_error(self):
+        m = self.model()
+        with mock.patch.object(T, "rank_notes", lambda *a: [f"sonarr: {i}" for i in range(9)]):
+            n = T.rank_note_lines(m, "sonarr", {})
+        self.assertEqual((len(n), n[-1]), (7, "sonarr: 3 more notes about the order of the ranks"))
+        with mock.patch.object(T, "rank_notes", side_effect=KeyError("x")):
+            self.assertEqual(T.rank_note_lines(m, "sonarr", {}),
+                             ["sonarr: the order of the ranks could not be looked at (KeyError)"])
+
+
+class RankNotesInVerify(RV.Base):
+    def test_a_note_changes_nothing_else(self):
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        vp = os.path.join(self.model.state_dir, "verified.json")
+
+        def check(notes):
+            if os.path.exists(vp):
+                os.remove(vp)
+            with mock.patch.object(T, "rank_notes", lambda *a: notes):
+                rc, out = self.run_cmd(T.cmd_verify)
+            with open(vp) as fh:
+                v = json.load(fh)
+            return rc, out, {k: x for k, x in v.items() if k not in ("at", "ts", "time", "when")}
+        rc, plain, v = check([])
+        rc2, out, v2 = check(["radarr: a made-up note"])
+        self.assertEqual((rc, rc2), (0, 0), out)
+        self.assertEqual(v, v2)
+        self.assertIn("  note  radarr: a made-up note\n", out)
+        self.assertEqual([x for x in out.splitlines() if "made-up note" not in x], plain.splitlines())
 
 
 if __name__ == "__main__":

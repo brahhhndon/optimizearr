@@ -1803,6 +1803,7 @@ def cmd_verify(model, args):
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
     rollout_pending, lives, waiting, updating = [], {}, {}, {}
+    rank_hits = {}                  # what rank_notes matched, for the next library with the same formats
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1861,6 +1862,8 @@ def cmd_verify(model, args):
         own_room_count(model, n, R, ops)
         warns += own_room_warnings(n, ops.get("own_room"))
         for w in own_room_notes(n, ops.get("own_room")):
+            print(f"  note  {w}")
+        for w in rank_note_lines(model, n, R, rank_hits):  # 1.2.5: said here only, they never change what the check finds
             print(f"  note  {w}")
         # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
         warns += [f"{n}: {w}" for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []) if w]

@@ -571,6 +571,18 @@ and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the 
 stops the config from loading and lists the valid ones, and `verify` fails if a change lets a blocked release through
 or lets a bonus alone trigger a re-download.
 
+**Notes about the order (1.2.5).** `verify` also looks at whether the order of a Managed library's ranks makes sense, with
+your scores, places, own ranks and styles in it. It scores made-up releases of every rank and says, in a `note` line:
+
+- small bonuses lift a release over one of a better rank, or a better rank's release scores too little to replace a file
+  of the next rank
+- two releases of one rank would replace each other, or one small bonus alone would do it
+- a release has two ranks, a group of a rank is blocked, or a block doesn't stop the best release
+- no release reaches the until score, or a rank reaches it only with bonuses
+
+Each note names the releases and their scores. A note never fails `verify`, never stops the upgrade search and sends no
+alert: your order may be on purpose. At most six are shown for a library. What `verify` failed on before still fails.
+
 After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this
 version's rank** to take a move out through Changes to apply. Each Apply that changes `rank-moves.json` keeps the
