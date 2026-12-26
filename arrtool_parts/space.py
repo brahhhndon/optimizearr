@@ -6,7 +6,11 @@
 # Both only read and only list: nothing here deletes, moves, searches or stages anything.
 SPACE_STEPS = ("bins", "copies", "torrents", "leaving", "uhd", "x264")
 SPACE_OLD_DAYS = 8                       # a weekly report and a day: an older one is said and adds nothing
-UHD_KEPT = ("played", "new", "one_file", "episodes", "unread")      # why a 4K copy with an HD copy isn't on the list
+# why a 4K copy with an HD copy isn't on the list
+UHD_KEPT = ("played", "new", "one_file", "episodes", "unread", "poor", "unmatched")
+# a release name that says its picture is no HD copy, whatever quality the app gave it
+UHD_POOR_RX = re.compile(r"(?<![a-z0-9])(?:(?:hd|web|dvd|hq)?cam(?:[ ._-]?rip)?|(?:hd|hq)?ts(?:rip)?|telesync|(?:hd)?tc|telecine|"
+                         r"(?:dvd|bd|web|hd)?scr|(?:dvd|bd|web)?[ ._-]?screener|workprint|r5)(?![a-z0-9])", re.I)
 
 
 def _uhd_names(it):
@@ -17,22 +21,35 @@ def _uhd_names(it):
         if isinstance(x, str) and x.strip()]
 
 
-def _uhd_last_play(stats, app, its):
-    """the last play of any of these records of one title, under any of its names; 0: none known. The history knows
-    titles, not files, so a play of the HD copy counts for the 4K copy too"""
-    return max([_num((_watch_by_title(stats, app, x, it.get("year")) or {}).get("last")) or 0
+def _uhd_last_play(stats, app, its, rows=()):
+    """the last play of any of these records of one title, under any of its names or by its items in the media servers
+    (rows: server_plays'); 0: none known. The history knows titles, not files, so a play of the HD copy counts for the
+    4K copy too"""
+    return max([_num((_watch_seen(stats, app, x, it.get("year"), rows) or {}).get("last")) or 0
                 for it in its for x in _uhd_names(it)] or [0])
 
 
-def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Tautulli's watch history starts"):
+def _uhd_unmatched(plays, rows, cut):
+    """aren't a title's plays known for the whole window? rows: its items in the media servers; every server that was read
+    (plays: server_plays') must have it, or its plays there may be under another name. An item a server has had for a
+    shorter time only (a rebuilt library) may have its older plays under another id"""
+    return _plays_unknown(rows) or not set(plays["servers"]) <= {r["srv"] for r in rows} or not any((r.get("added") or cut) < cut for r in rows)
+
+
+def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
     """the 4K copies with no play of either copy in watch_audit.unwatched_days, where the HD copy holds everything the
     4K copy does -> {"window_days", "since": the day the known history starts, "why": why there is no list ("" when
-    there is one), "titles": [...], "kept": {UHD_KEPT: how many}, "not_read": [libraries]}. days: how far back stats go.
-    since, who: as watch_audit's. Reads titles and files only (GET); any doubt leaves a title out."""
+    there is one), "young": is it only that the history is too short, "titles": [...], "kept": {UHD_KEPT: how many},
+    "not_read": [libraries]}. days: how far back stats go. since, who, plays: as watch_audit's. Reads titles and files
+    only (GET); any doubt leaves a title out."""
     now_ts = now_ts or time.time()
     window, insts = float(watch_audit_conf(model)["unwatched_days"]), model.c.get("instances") or {}
-    out = {"window_days": window, "since": None, "why": "", "titles": [], "kept": {}, "not_read": []}
-    out["why"] = "no watch history" if since is None else history_too_young(since, window, now_ts, who)
+    out = {"window_days": window, "since": None, "why": "", "young": False, "titles": [], "kept": {}, "not_read": []}
+    plays = plays or {"titles": {}, "servers": [], "why": "", "names": "no media server was asked for its titles"}
+    out["why"] = "no watch history" if since is None else plays["why"] or plays["names"]
+    if not out["why"]:
+        out["why"] = history_too_young(since, window, now_ts, who)
+        out["young"] = bool(out["why"])
     if out["why"]:
         return out
     out["not_read"] = sorted(n for n, i in insts.items() if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr")
@@ -57,10 +74,13 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
         for k, its in by.items():
             if len(its) != 2:                    # exactly two libraries, as storage_4k_pairs
                 continue
-            if app == "sonarr" and _uhd_last_play(stats, app, its.values()) >= cut:
-                # both libraries' files aren't read for a series somebody watches; only a name match says it is a 4K pair
+            seen = plays["titles"].get((app, k)) or []
+            no = "played" if _uhd_last_play(stats, app, its.values(), seen) >= cut else \
+                "unmatched" if _uhd_unmatched(plays, seen, cut) else ""
+            if app == "sonarr" and no:
+                # both libraries' files aren't read for a series that stays off; only a name match says it is a 4K pair
                 if any(is_4k(n, model) for n in its):
-                    kept["played"] += 1
+                    kept[no] += 1
                 continue
             try:
                 got = {n: [it["movieFile"]] if app == "radarr" else clients[n][0].get(f"/episodefile?seriesId={it['id']}")
@@ -76,13 +96,16 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
         for p in storage_4k_pairs(rows):
             uhd, hd = p["uhd"], next(n for n in p["copies"] if n != p["uhd"])
             its, mine, other = by[p["id"]], files[(uhd, p["id"])], files[(hd, p["id"])]
-            last = _uhd_last_play(stats, app, its.values())
-            why = "played" if last >= cut else _uhd_doubt(app, uhd, hd, mine, other, shared, cut)
+            seen = plays["titles"].get((app, p["id"])) or []
+            last = _uhd_last_play(stats, app, its.values(), seen)
+            why = "played" if last >= cut else "unmatched" if _uhd_unmatched(plays, seen, cut) else \
+                _uhd_doubt(app, uhd, hd, mine, other, shared, cut)
             if why:
                 kept[why] += 1
                 continue
             out["titles"].append({"app": app, "lib": uhd, "item": its[uhd].get("id"), "hd": hd, "hd_item": its[hd].get("id"),
                                   "title": str(p["title"] or "?")[:200], "year": p["year"],
+                                  "hd_res": min(_uhd_hd_res(f) for f in other),
                                   "last": utc_from_ts(last).strftime("%Y-%m-%d") if last else None,
                                   "files": [[f["id"], f["size"]] for f in mine]})
     out["titles"].sort(key=lambda t: (-sum(b for _i, b in t["files"]), t["title"]))
@@ -90,11 +113,27 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
     return out
 
 
+def _uhd_hd_res(f):
+    """the resolution of a file that is a proven HD copy (720 or more), else 0: measured by the app, under a quality name
+    of 720p or better (a CAM, a telesync, a screener, SD and Unknown have none), and no release name that says otherwise"""
+    q = f.get("quality") if isinstance(f.get("quality"), dict) else {}
+    q = q.get("quality") if isinstance(q.get("quality"), dict) else {}
+    mi = f.get("mediaInfo") if isinstance(f.get("mediaInfo"), dict) else {}
+    named = " ".join([str(f.get("sceneName") or "")] + [os.path.splitext(os.path.basename(str(f.get(k) or "")))[0]
+                                                         for k in ("originalFilePath", "relativePath", "path")])
+    res = measured_res(mi)
+    return res if res >= 720 and quality_res(q.get("name")) >= 720 and not UHD_POOR_RX.search(named) and \
+        (_num(f.get("size")) or 0) > 0 else 0
+
+
 def _uhd_doubt(app, uhd, hd, mine, other, shared, cut):
-    """why this 4K copy stays off the list ("" when nothing speaks against it): a file without an id or a size, one newer
-    than the window or without a date, a file both libraries list, or an episode the HD copy may lack"""
+    """why this 4K copy stays off the list ("" when nothing speaks against it): a file without an id or a size, an HD copy
+    that isn't proven to be one (_uhd_hd_res), a file newer than the window or without a date, one both libraries list,
+    or an episode the HD copy may lack"""
     if not other or any(not _plain_int(f.get("id")) or not (_num(f.get("size")) or 0) > 0 for f in mine):
         return "unread"
+    if not all(_uhd_hd_res(f) for f in other):
+        return "poor"
     if any((_iso_ts(f.get("dateAdded")) or cut) >= cut for f in mine):
         return "new"
     if any(shared.get((uhd, f.get("id"))) for f in mine):
@@ -113,7 +152,7 @@ def uhd_unplayed_lines(u, show=25):
     out = [f"\n## 4K COPIES NOBODY PLAYED: {len(u['titles'])} title(s) with an HD copy and no play since {u['since']}, "
            f"{size / 1e9:.1f} GB"]
     out += [f"  {sum(b for _i, b in t['files']) / 1e9:7.1f} GB  {t['lib']:14} {t['title']} ({t['year'] or '?'}): the HD copy in "
-            f"{t['hd']} stays" for t in u["titles"][:show]]
+            f"{t['hd']} ({t['hd_res']}p) stays" for t in u["titles"][:show]]
     if len(u["titles"]) > show:
         out.append(f"  ... {len(u['titles']) - show} more in watch-audit.json")
     return out
@@ -131,6 +170,19 @@ def _space_age(rep, at, now_ts):
         return "old" if now_ts - d.timestamp() > SPACE_OLD_DAYS * 86400 else ""      # no zone: this machine's own time
     except (ValueError, OverflowError, OSError):
         return "damaged"
+
+
+def _uhd_clean(t):
+    """one title of a saved uhd_unplayed list as the page needs it, or None when its libraries, ids or files aren't there"""
+    if not (all(isinstance(t.get(k), str) and t[k] for k in ("lib", "hd")) and _plain_int(t.get("item")) and
+            _plain_int(t.get("hd_item"))):
+        return None
+    fl = [[f[0], f[1]] for f in t.get("files") if isinstance(f, (list, tuple)) and len(f) == 2 and _plain_int(f[0])
+          and (_num(f[1]) or 0) > 0] if isinstance(t.get("files"), list) else []
+    return {"app": t.get("app"), "lib": t["lib"], "item": t["item"], "hd": t["hd"], "hd_item": t["hd_item"],
+            "title": str(t.get("title") or "?")[:200], "year": t.get("year") if _plain_int(t.get("year")) else None,
+            "hd_res": t.get("hd_res") if _plain_int(t.get("hd_res")) else None,
+            "last": t["last"][:10] if isinstance(t.get("last"), str) else None, "files": fl} if fl else None
 
 
 def space_steps(reps, conf, now_ts=None):
@@ -225,16 +277,17 @@ def space_steps(reps, conf, now_ts=None):
     wa = reps.get("watch")
     u = dct(wa).get("uhd_unplayed")
     s = step("uhd", wa, dct(wa).get("at"), titles=[], since=dct(u).get("since"), why=str(dct(u).get("why") or ""),
-             kept=dct(dct(u).get("kept")), not_read=[str(x) for x in dct(u).get("not_read") or []], window=dct(u).get("window_days"))
+             kept=dct(dct(u).get("kept")), young=dct(u).get("young") is True,
+             not_read=[x for x in dct(u).get("not_read") if isinstance(x, str)] if isinstance(dct(u).get("not_read"), list) else [], window=dct(u).get("window_days"))
     if not s["state"] and not isinstance(u, dict):
         s["state"] = "earlier"                   # a report from before 1.2.0
     if not s["state"]:
         going = {k for k in whole} | {(f.get("lib"), f.get("item")) for f in rows if (f.get("lib"), f.get("file")) in taken}
-        for t in lst(u.get("titles")):
-            k, hd = (t.get("lib"), t.get("item")), (t.get("hd"), t.get("hd_item"))
+        for t in filter(None, map(_uhd_clean, lst(u.get("titles")))):
+            k, hd = (t["lib"], t["item"]), (t["hd"], t["hd_item"])
             if k in gone or k in whole or hd in gone or hd in going:
                 continue                         # no HD copy would stay
-            fl = [(k[0], f[0], size(f[1])) for f in t.get("files") or [] if isinstance(f, (list, tuple)) and len(f) == 2]
+            fl = [(k[0], f[0], size(f[1])) for f in t["files"]]
             # the file list no longer has it: replaced or deleted since
             if k[0] in read and _space_newer(dct(sf).get("at"), dct(wa).get("at")):
                 fl = [f for f in fl if f[:2] in now_ids] if hd in of or hd[0] not in read else []
@@ -281,16 +334,17 @@ def _space_newer(a, b):
 
 
 def space_target(text, unit="TB"):
-    """what the owner typed as the space needed -> (bytes or None, "" or why not). "2", "1.5", "2 TB", "500GB"; unit
-    counts when the text names none"""
+    """what the owner typed as the space needed -> (bytes or None, "" or why not). "2", "1.5", "2 TB", "500GB", "1,000 GB"; unit
+    counts when the text names none. A comma before exactly three digits separates thousands, else it is a decimal point"""
     t = str(text or "").strip()
     if not t:
         return None, ""
-    m = re.match(r"^(\d{1,6}(?:[.,]\d{1,3})?)\s*(tb|gb|t|g)?\Z", t, re.I)
+    m = re.match(r"^([1-9]\d{0,2}(?:,\d{3})+(?:\.\d{1,3})?|\d{1,6}(?:[.,]\d{1,3})?)\s*(tb|gb|t|g)?\Z", t, re.I)
     if not m:
         return None, "Type a number, such as 2 or 1.5."
     u = (m.group(2) or (unit if unit in ("TB", "GB") else "TB")).upper()[0]
-    n = float(m.group(1).replace(",", ".")) * (1e12 if u == "T" else 1e9)
+    many = re.match(r"[1-9]\d{0,2}(?:,\d{3})+(?:\.|\Z)", m.group(1))
+    n = float(m.group(1).replace(",", "" if many else ".")) * (1e12 if u == "T" else 1e9)
     if not 1e9 <= n <= 1e15:
         return None, "Type something between 1 GB and 1,000 TB."
     return int(n), ""

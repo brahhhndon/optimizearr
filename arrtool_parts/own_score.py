@@ -404,10 +404,8 @@ def own_score_round_words(searches, per_day):
     if not searches:
         return "Nothing to search."
     what = f"{searches:,} search{'' if searches == 1 else 'es'}"
-    if per_day == 0:
+    if not per_day:
         return f"One round is {what}. It is off: at 5 a day it would take about {plural_days(searches, 5)}."
-    if per_day is None:
-        return f"One round is {what}, with no daily limit of its own."
     return f"One round is {what}: about {plural_days(searches, per_day)} at {per_day:,} a day."
 
 

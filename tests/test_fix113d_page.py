@@ -330,7 +330,7 @@ class Counts(C.ServiceBase):
 
 # ---------------------------------------------------------------------------------------------------- PAGE-8
 BROKEN = (None, [], {}, "x", -1, 1.5, True, [None], ["x"], [[1]], [[]], {"a": None}, "GONE", 10 ** 15)
-FUZZ_PAGES = ["/fix?ignored=1", "/upgrades", "/queue", "/storage", "/apps", "/language"]
+FUZZ_PAGES = ["/fix?ignored=1", "/upgrades", "/queue", "/storage", "/storage?view=space", "/apps", "/language"]
 
 
 def shapes(o, p=(), out=None):
@@ -399,6 +399,10 @@ class DamagedReports(R.Demo):
         """dozens of broken values at once in every report these pages read (a wrong type, an empty list, a missing key,
         at any depth): no page may fail. A longer run finds more; what it found is fixed"""
         sd, rnd = self.svc.state_dir, random.Random(1131)
+        wj(sd, "watch-audit.json", dict(at=S.datetime.datetime.now().isoformat(timespec="seconds"), rows=[], uhd_unplayed={
+            "window_days": 730, "since": "2020-01-01", "why": "", "young": False, "kept": {"played": 2, "poor": 1}, "not_read": ["radarr"],
+            "titles": [{"app": "radarr", "lib": "radarr-4k", "item": i, "hd": "radarr", "hd_item": i, "title": f"Made Up {i}", "year": 2001,
+                        "hd_res": 1080, "last": "2020-02-02", "files": [[i, 10 ** 10]]} for i in (1, 2)]}))
         base = {}
         for f in sorted(glob.glob(os.path.join(sd, "*.json"))):
             if os.path.basename(f) not in ("service.json", "secrets.json"):

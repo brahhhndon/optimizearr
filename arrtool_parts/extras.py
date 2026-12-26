@@ -61,10 +61,11 @@ def sweep_extras_check(c):
     lv = sw.get("lanes")
     if lv is not None:
         bad = [k for k, v in lv.items() if not k.startswith("_") and (k not in LANE_ORDER or not (
-            v is None or (_plain_int(v) and v <= SWEEP_LANE_MAX)))] if isinstance(lv, dict) else ["(not an object)"]
+            (v is None and k != OWN_SCORE) or (_plain_int(v) and v <= SWEEP_LANE_MAX)))] if isinstance(lv, dict) else ["(not an object)"]
         if bad:
             die(f"config: sweep.lanes gives each lane ({', '.join(LANE_ORDER)}) its searches a day: a whole number "
-                f"from 0 (off) to {SWEEP_LANE_MAX}, or null (no lane cap); wrong: {bad[:5]}")
+                f"from 0 (off) to {SWEEP_LANE_MAX}, or null (no lane cap; not for {OWN_SCORE}, which always needs a "
+                f"number); wrong: {bad[:5]}")
     uc = c.get("unpackerr")
     if uc is not None:
         if not isinstance(uc, dict) or [k for k in uc if not k.startswith("_") and k not in UNPACKERR_KEYS]:

@@ -66,6 +66,12 @@ class Opens(Base):
         c, _, hd = self.post({"step": "3", "go": "back", "files": "small", "originals": "no"})
         self.assertEqual(hd["Location"], "/wizard?step=2")         # step 2 is still there
 
+    def test_a_viewer_login_reads_nothing(self):
+        self.go(answers={"radarr": None, "sonarr": None})
+        with mock.patch.object(S.Handler, "_role", lambda h: "viewer"):
+            self.assertIn("Step 2 of 7", self.page())
+        self.assertEqual(self.reads, [])
+
     def test_a_library_that_did_not_answer_stops_the_jump(self):
         self.go(answers={"radarr": None, "sonarr": "timed out"})
         self.assertIn("Step 2 of 7", self.page())
@@ -145,6 +151,20 @@ class Suggestions(Base):
         self.assertTrue(loc.startswith("/wizard?step=4&msg="), loc)
         self.assertEqual((d["preset"], d["files"], d["libs"]["radarr"]["mode"]), ("keep", "keep", "tiered"))
         self.assertIn("The rest is filled in from", h)
+
+    def test_a_preset_that_undoes_an_answer_shows_step_3_again(self):
+        loc, d, h = self.press(preset="keep", originals="yes", lossless="")
+        self.assertTrue(loc.startswith("/wizard?step=3&msg="), loc)
+        self.assertEqual((d["preset"], d["originals"], d["lossless"], d["libs"]["radarr"]["mode"]), ("keep", "no", True, "tiered"))
+        self.assertIn("non-English originals (now no)", h)
+        self.assertIn("keep lossless audio (now on)", h)
+        self.assertIn("radarr Managed, sonarr Managed.", h)
+        loc, d, h = self.press(preset="keep", originals="yes", files="keep")          # the second time it stays as answered
+        self.assertTrue(loc.startswith("/wizard?step=4&msg="), loc)
+        self.assertEqual((d["originals"], d["files"]), ("yes", "keep"))
+
+    def test_the_answers_a_preset_filled_in_are_named(self):
+        self.assertIn("what kind of files (now big files kept)", self.press(preset="keep")[2])
 
     def test_next_alone_never_picks_managed(self):
         for _ in range(2):
@@ -260,6 +280,12 @@ class LibrarySection(Base):
         self.assertIn("What it found", h)
         self.assertNotIn("Reading your libraries", h)
         self.assertNotIn("228 files", h)
+
+    def test_waiting_for_its_turn_never_hides_it_either(self):
+        for job in ({"queued": True}, {"running": True, "queued": True}):
+            self.assertNotIn("Reading your libraries", self.done(job, self.REP), job)
+        st = {"jobs": {"audit": {"queued": True}}}
+        self.assertIn("Reading your libraries", S.render_wizard_done(st, {}, None, [], [], {"rc": 0}))
 
     def test_no_count_of_wrong_scores_before_the_formats_exist(self):
         st = {"jobs": {}, "audit": {"libraries": {"radarr": {"misscored": 270, "protected": False}}}}
@@ -486,6 +512,18 @@ class Look(Base):
         if h:
             self.assertIn("no quality profile is picked", h)
         self.assertNotIn("_wizard_look", self.svc.__dict__)
+
+    def test_a_viewer_login_starts_nothing_and_sees_what_was_read(self):
+        self.look()
+        ran = []
+        self.svc.runner = SimpleNamespace(run=lambda *a, **k: ran.append(a) or (0, []))
+        with mock.patch.object(S.Handler, "_role", lambda h: "viewer"):
+            c, _, _ = self.req("GET", "/wizard?step=7", self.h)
+        self.assertEqual((c, ran, self.svc._wizard_look.running), (200, [], None))
+        self.assertEqual(S.wiz_look_section(self.svc, self.draft, read=False), ("", False))
+        self.assertEqual(self.req("GET", "/wizard?step=7", self.h)[0], 200)            # the owner's visit does
+        self.settle()
+        self.assertEqual(len(ran), 1)
 
     def test_a_folder_left_by_a_killed_service_goes_at_the_next_start(self):
         self.look()

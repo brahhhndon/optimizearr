@@ -12,10 +12,11 @@ def wiz_all_answered(usage, names):
         isinstance(libs.get(n), dict) and not libs[n].get("error") for n in names)
 
 
-def wizard_open_step(svc, draft, wait=None):
+def wizard_open_step(svc, draft, wait=None, read=True):
     """the step the wizard opens at. 1 without a login (its password form is there). With one, step 1 has nothing to
     answer: 2. On a first start that found the libraries by itself (a local connection), step 2 has nothing either: 3,
-    once every one of them answered. They are read here, for WIZ_OPEN_WAIT seconds at most; no answer by then: 2"""
+    once every one of them answered. They are read here, for WIZ_OPEN_WAIT seconds at most; no answer by then: 2.
+    read: False starts no read (a viewer's login)"""
     if not svc.auth_on():
         return 1
     cfg = svc.cfg or {}
@@ -25,7 +26,7 @@ def wizard_open_step(svc, draft, wait=None):
     names = [n for n, _a, _h in wizard_libraries(draft, cfg)]
     if not names or len(names) > arrtool.PROFILE_USAGE_MAX:
         return 2
-    if not wiz_all_answered(svc.profile_usage_cached(), names):
+    if read and not wiz_all_answered(svc.profile_usage_cached(), names):
         t = threading.Thread(target=svc.wizard_read_profiles, args=(draft,), daemon=True, name="wizard-read")
         t.start()
         t.join(WIZ_OPEN_WAIT if wait is None else wait)
@@ -112,14 +113,16 @@ class WizLook:
         self.want = self.running = None              # fp asked for last; fp of the run under way
         self.done = None                             # (fp, when, {library: row}, why it stopped or None)
 
-    def get(self, fp, cfg):
+    def get(self, fp, cfg, read=True):
         """-> ({library: row}, why or None, busy). Starts the run when there is no fresh answer for these choices; a run
-        for other choices is stopped first (its loop sees self.want change)"""
+        for other choices is stopped first (its loop sees self.want change). read: False starts and stops nothing"""
         with self.lock:
             d, now = self.done, time.monotonic()
             if d and d[0] == fp and now - d[1] < (WIZ_LOOK_RETRY_S if d[3] or any(
                     r.get("error") for r in d[2].values()) else WIZ_LOOK_KEEP_S):
                 return d[2], d[3], False
+            if not read:
+                return {}, None, self.running == fp
             self.want = fp
             self.cfg = cfg
             if self.running is None:
@@ -169,9 +172,10 @@ class WizLook:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
-def wiz_look_section(svc, draft):
+def wiz_look_section(svc, draft, read=True):
     """Review's "What this means for your files" for the libraries Save would make Managed. -> (html, still being read);
-    ("", False) with none, or when these choices can't be saved yet (Review says why)"""
+    ("", False) with none, or when these choices can't be saved yet (Review says why). read: False (a viewer's login)
+    shows only what the owner's visit has read, and starts nothing"""
     try:
         new, _forms, err = wizard_preview(draft, svc.cfg or {})
     except Exception:                                # noqa: BLE001  Review itself says what is wrong
@@ -183,7 +187,9 @@ def wiz_look_section(svc, draft):
     if want:
         cfg = wiz_look_config(new, "")
         fp = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode("utf-8")).hexdigest()
-        libs, why, busy = svc.__dict__.setdefault("_wizard_look", WizLook(svc)).get(fp, cfg)
+        libs, why, busy = svc.__dict__.setdefault("_wizard_look", WizLook(svc)).get(fp, cfg, read)
+        if not read and not libs and not busy:
+            return "", False
     else:
         libs, why, busy = {}, None, False
     return wiz_look_html(sorted(insts), set(want), libs, why, busy), busy

@@ -531,9 +531,10 @@ LANE_OFF_WORDS = "off until you set a daily limit (sweep.lanes.{lane} is 0)"
 
 
 def sweep_lanes(sw):
-    """{lane: searches per day (None = no lane cap, 0 = off)}"""
+    """{lane: searches per day (None = no lane cap, 0 = off)}. own_score always has a limit of its own: none is off"""
     out = dict(SWEEP_LANES_DEFAULT)
     out.update({k: v for k, v in (sw.get("lanes") or {}).items() if not k.startswith("_")})
+    out[OWN_SCORE] = out[OWN_SCORE] or 0
     return out
 
 
@@ -2138,15 +2139,19 @@ WATCH_TTL = 6 * 3600
 
 
 # bumped when the cached plays change (3: a Plex item's own key too; 4: archived users' plays, and where a Jellyfin or
-# Emby history starts): older caches are read again
-WATCH_KEY_VERSION = 4
+# Emby history starts; 5: accents and "&" folded): older caches are read again
+WATCH_KEY_VERSION = 5
+_WATCH_LETTERS = str.maketrans({"&": " and ", "ø": "o", "æ": "ae", "œ": "oe", "ß": "ss", "đ": "d", "ł": "l"})
 _SHOW_YEAR = re.compile(r"\s*\(\d{4}\)\s*$")     # the year Sonarr adds to a series title that Plex may not have
 
 
 def _watch_key(kind, title, year=None):
     """hashed, so the cache file holds no titles: watch history is the household's and never leaves this machine"""
-    # letters and digits of any script: a Korean or Japanese title is its own key, not one shared empty key
-    t = "".join(ch for ch in re.sub(r"^the\s+", "", str(title or "").lower()) if ch.isalnum())
+    # letters and digits of any script: a Korean or Japanese title is its own key, not one shared empty key. "Amélie" and
+    # "Amelie", "&" and "and" are one title: only a Latin letter loses its mark, elsewhere a mark makes another letter
+    t = unicodedata.normalize("NFC", str(title or "").lower()).translate(_WATCH_LETTERS)
+    t = "".join(d if d[0] < "\u0250" else ch for ch in t for d in [unicodedata.normalize("NFKD", ch)])
+    t = "".join(ch for ch in re.sub(r"^the\s+", "", t.strip()) if ch.isalnum())
     if not t:
         return None
     return hashlib.sha1(f"{kind}|{t}|{year or ''}".encode()).hexdigest()[:16]
@@ -3344,13 +3349,14 @@ def season_search(r):
 
 
 def search_cost(model, cli, app, r):
-    """the searches one target costs against the caps: 1, 2 for a pack-first season, and for an Anime series on Sonarr
-    4 one more for each aired monitored episode of a season search (Sonarr 4 searches the season, then each episode)"""
+    """the searches one target costs against the caps: 1, pack_first_searches for a pack-first season, one for each
+    episode of a search by episode (Sonarr runs them one by one), and for an Anime series on Sonarr 4 one more for each aired monitored episode
+    of a season search (Sonarr 4 searches the season, then each episode)"""
     n = pack_first_searches(model, r)
-    if app != "sonarr" or not r.get("anime") or sonarr_5(getattr(cli, "version", None)):
-        return n
     by_rank = r["lane"] in ("x264", "cf_score") and library_model(model, r.get("instance")).dec.get("sweep_min_tier")
-    if not (r.get("pack_first") or by_rank or season_search(r)):
+    if app == "sonarr" and not (r.get("pack_first") or by_rank or season_search(r)):
+        return max(n, len(r.get("episodes") or []))
+    if app != "sonarr" or not r.get("anime") or sonarr_5(getattr(cli, "version", None)):
         return n
     if r.get("aired") is None:
         try:
@@ -4176,9 +4182,10 @@ def _cmd_sweep(model, args):
 
     def count_search(r, key, cost):
         """a search that went out: counted against the caps and its title stamped (the caller saves) -> its time.
-        cost is less for a pack-first season that never sent its second search"""
+        cost is less for a pack-first season that never sent its episode search"""
         t = time.time()
-        note_searches(state, key, t, cost - (1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0))
+        unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
+        note_searches(state, key, t, cost - unsent)
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)

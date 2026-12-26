@@ -85,7 +85,8 @@ Welcome's sentence and links back to the steps before it.
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
    its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
    sports and the like: none); **Use the suggestions and go on (N)** sets the N libraries marked Suggested, leaves
-   the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set. On a
+   the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set (step 3 again when a preset picked
+   with it changes another answer: it names which). On a
    re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
    suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
    Suggested. Not sure about a library? The step gives one

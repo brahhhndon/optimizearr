@@ -1839,6 +1839,18 @@ def wizard_apply_preset(draft, cfg, key):
     return d
 
 
+def wiz_preset_undid(before, typed, after):
+    """what a preset changed of the answers sent with it, in words, and whether step 3 has to be shown again for it: with
+    an answer about originals or lossless, or one the owner had just changed. before, typed, after: the draft as it was,
+    with the form's answers, and with the preset filled in"""
+    now_ = {"files": {"small": "small files", "keep": "big files kept"}, "originals": {"yes": "yes", "no": "no", "mixed": "mixed"},
+            "lossless": {True: "on", False: "off"}}
+    names = {"files": "what kind of files", "originals": "non-English originals", "lossless": "keep lossless audio"}
+    ks = [k for k in names if after.get(k) != typed.get(k)]
+    return (", ".join(f"{names[k]} (now {now_[k].get(after.get(k), 'not set')})" for k in ks),
+            any(k != "files" or typed.get(k) != (before or {}).get(k) for k in ks))
+
+
 def wiz_anime_libs(draft, cfg):
     """the libraries step 3 suggests Managed (anime) for (by their name): [(name, app)]. The anime preset sets them;
     with none, that preset is the same as Smallest good files and step 3 says so (1.1.1)"""
@@ -2919,7 +2931,8 @@ def render_wizard_done(st, state, mm, keys=None, managed=None, plan=None, unscor
     wizard_unscored(); library: wiz_library_section()"""
     jobs = st.get("jobs") or {}
     # the storage check has its own section below, so the audit's result never waits for it
-    busy = [n for n in WIZARD_FIRST_LOOK if n != "storage-audit" and (jobs.get(n) or {}).get("running") or (jobs.get(n) or {}).get("queued")]
+    busy = [n for n in WIZARD_FIRST_LOOK if n != "storage-audit" and ((jobs.get(n) or {}).get("running") or
+                                                                  (jobs.get(n) or {}).get("queued"))]
     plan = plan or {}
     unscored = dict(unscored or ())
     out = ["<section class=ok id=msg role=status><h2>Saved</h2><p>The config is saved. Nothing was sent to an app. "

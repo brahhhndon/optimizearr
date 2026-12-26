@@ -137,10 +137,13 @@ def _space_step_words(s, d):
             out.append(f"{plural(len(s['titles']), 'title')} with no play of either copy since {_e(s['since'])}. "
                        "<a href='#uhd'>The list</a> is below.")
         elif st == "empty":
-            out.append("No 4K copy with an HD copy went unplayed that long.")
+            out.append("No 4K copy is sure to have gone unplayed that long. The pairs left out, and why, are below."
+                       if _int(s["kept"].get("unmatched")) or _int(s["kept"].get("poor")) else
+                       "No 4K copy with an HD copy went unplayed that long.")
         elif st == "unknown":
-            out.append(f"Can't say yet: {_e(s['why'])}. A shorter time: <a href='/settings?tab=rules'>Settings → Rules</a>, "
-                       "Unwatched after (days).")
+            out.append(f"Can't say yet: {_e(s['why'])}. " + (
+                "A shorter time: <a href='/settings?tab=rules'>Settings → Rules</a>, Unwatched after (days)." if s["young"] else
+                "<a href='/settings?tab=integrations'>Integrations →</a>"))
     elif i == "x264":
         lis, few = [], []
         for v in s["libs"]:
@@ -207,8 +210,10 @@ def _storage_space(d, q):
     out.append("<details class=hfold><summary>About these numbers</summary>" + help_list([
         "Up to: a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it is deleted.",
         "The space comes back on the disk the file is on.",
-        "A play counts for both copies of a title: the watch history knows the title, not which file was played. It finds a "
-        "title by its name, so check a title with an unusual name yourself.",
+        "A play counts for both copies of a title: the watch history knows the title, not which file was played. A title is "
+        "listed only when each media server connected here has it under its TMDB or TVDB id, so its plays there could be checked.",
+        "An HD copy counts only when Radarr or Sonarr measured 720p or more and its quality isn't a cinema recording, a "
+        "screener, SD or unknown.",
         f"A report older than {arrtool.SPACE_OLD_DAYS} days adds nothing.",
         "x264 files: the size your own x264 files lost when x265 replaced them, over the last 30 days, in the same library."])
         + "</details>")
@@ -223,6 +228,8 @@ def _space_uhd_list(s, d, q, need, unit):
     left = [f"{n:,} {w}" for n, w in ((_int(k.get("played")), "played"), (_int(k.get("new")), "with a newer 4K file"),
                                        (_int(k.get("episodes")), "where the HD copy may lack an episode"),
                                        (_int(k.get("one_file")), "that is one file in both libraries"),
+                                       (_int(k.get("poor")), "where the other copy isn't sure to be a good HD copy"),
+                                       (_int(k.get("unmatched")), "whose plays couldn't be checked"),
                                        (_int(k.get("unread")), "that couldn't be read")) if n]
     notes = ((f"<p class=mut>Pairs of a 4K and an HD copy left out: {_e(', '.join(left))}.</p>" if left else "")
              + (f"<p class=mut>Not read: {_e(', '.join(s['not_read']))}.</p>" if s["not_read"] else ""))
@@ -233,7 +240,7 @@ def _space_uhd_list(s, d, q, need, unit):
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
     libs = d.get("libs") or {}
     trs = "".join(f"<tr><td>{title_link(title_words(t.get('title'), t.get('year')), t.get('lib'), t.get('item'), libs)}</td>"
-                  f"<td>{_e(t.get('lib'))}</td><td class=num>{_e(size_text(t['bytes']))}</td><td>{_e(t.get('hd'))}</td>"
+                  f"<td>{_e(t.get('lib'))}</td><td class=num>{_e(size_text(t['bytes']))}</td><td>{_e(t.get('hd'))}{f", {t['hd_res']}p" if t.get('hd_res') else ''}</td>"
                   f"<td>{_e('last play ' + t['last'] if t.get('last') else 'no play since ' + str(s['since']))}</td></tr>"
                   for t in ts[(p - 1) * SPACE_UHD_PAGE:p * SPACE_UHD_PAGE])
     pg = pager(lambda n: page_url("/storage", view="space", need=need, unit=unit if need else None, page=n) + "#uhd", p, pages)

@@ -54,14 +54,18 @@ class Unplayed(unittest.TestCase):
         self.hd_eps = [self.ep(100 + n, n, 2) for n in (1, 2, 3)]
         self.uhd_eps = [self.ep(200 + n, n, 20, res="3840x2160") for n in (1, 2)]
         self.stats, self.since = {}, NOW - 1000 * DAY
+        item = lambda rk: [{"srv": "plex", "rk": rk, "last": None, "played": False, "added": NOW - 900 * DAY}]     # noqa: E731
+        self.plays = {"titles": {("radarr", 77): item("501"), ("sonarr", 88): item("502")}, "servers": ["plex"], "why": "", "names": ""}
 
     def movie(self, fid, gb, res, age, title="Quarry Lane", **kw):
         return dict({"id": fid, "title": title, "year": 2015, "tmdbId": 77, "hasFile": True, "path": f"/m{fid}/Quarry Lane",
                      "movieFile": {"id": fid, "size": gb * GB, "dateAdded": utc(age), "relativePath": f"q{fid}.mkv",
+                                   "quality": {"quality": {"name": "Bluray-2160p" if res[0] == "3" else "Bluray-1080p"}},
                                    "mediaInfo": {"resolution": res, "videoCodec": "x265"}}}, **kw)
 
     def ep(self, fid, n, gb, res="1920x1080", age=900, name=None):
         return {"id": fid, "size": gb * GB, "dateAdded": utc(age), "seasonNumber": 1,
+                "quality": {"quality": {"name": "WEBDL-1080p"}},
                 "relativePath": name or f"Season 1/Harbor S01E{n:02d} WEBDL-1080p.mkv", "mediaInfo": {"resolution": res}}
 
     def run_(self, days=1000, **over):
@@ -72,7 +76,7 @@ class Unplayed(unittest.TestCase):
         ans.update(over)
         self.arrs = {n: Arr(a) for n, a in ans.items()}
         clients = {n: (a, self.model.inst(n)["app"], "5") for n, a in self.arrs.items()}
-        return T.uhd_unplayed(self.model, clients, self.stats, days, NOW, self.since)
+        return T.uhd_unplayed(self.model, clients, self.stats, days, NOW, self.since, plays=self.plays)
 
     def libs(self, **kw):
         return [t["lib"] for t in self.run_(**kw)["titles"]]
@@ -153,6 +157,118 @@ class Unplayed(unittest.TestCase):
         r = self.run_(shows={"/series": [{"id": 1, "title": "Harbor", "tvdbId": 88, "path": "/tv/Harbor"}],
                              "/episodefile?seriesId=1": RuntimeError("down")})
         self.assertEqual(([t["lib"] for t in r["titles"]], r["kept"]), (["films-4k"], {"unread": 1}))
+
+    # ---- the HD copy that stays has to be a good one (review of 1.2.0, 1)
+    def hd_is(self, quality="Bluray-1080p", res="1920x1080", **kw):
+        self.hd["movieFile"].update({"quality": {"quality": {"name": quality}}, "mediaInfo": {"resolution": res}}, **kw)
+        return self.run_()
+
+    def test_a_poor_or_unknown_hd_copy_keeps_the_4k_copy_off_the_list(self):
+        for q in ("CAM", "TELESYNC", "TELECINE", "WORKPRINT", "DVDSCR", "REGIONAL", "Unknown", "SDTV", "DVD", "WEBDL-480p", None):
+            r = self.hd_is(q)                                                        # whatever its picture measures
+            self.assertEqual(([t["lib"] for t in r["titles"]], r["kept"]), (["shows-4k"], {"poor": 1}), q)
+        for res in ("720x304", "1024x576", "", None, "x"):                           # whatever its quality is called
+            self.assertEqual(self.hd_is(res=res)["kept"], {"poor": 1}, res)
+        for name in ("Quarry.Lane.2015.1080p.HDCAM.x264", "Quarry Lane 2015 HDTS 1080p", "Quarry.Lane.2015.DVDScr.1080p"):
+            self.assertEqual(self.hd_is(sceneName=name)["kept"], {"poor": 1}, name)
+        self.hd["movieFile"].pop("sceneName")
+        del self.hd["movieFile"]["quality"]
+        self.assertEqual(self.run_()["kept"], {"poor": 1})
+
+    def test_one_poor_episode_is_enough(self):
+        self.hd_eps[2]["mediaInfo"]["resolution"] = "640x360"
+        self.assertEqual(self.run_()["kept"], {"poor": 1})
+
+    def test_a_good_hd_copy_is_named_with_its_resolution(self):
+        r = self.hd_is("WEBDL-720p", "1280x536")
+        self.assertEqual([(t["lib"], t["hd_res"]) for t in r["titles"]], [("films-4k", 720), ("shows-4k", 1080)])
+        self.assertIn("the HD copy in films (720p) stays", "".join(T.uhd_unplayed_lines(r)))
+        self.assertEqual(len(self.hd_is(sceneName="Scream.Camp.Its.Scrap.2015.1080p.BluRay.x264")["titles"]), 2)
+
+    # ---- only plays that were read and matched count as none (3 and 4)
+    def test_a_play_by_the_plex_item_counts_whatever_its_name(self):
+        self.stats[T._plex_key("501")] = {"last": int(NOW - 5 * DAY), "plays": 1, "transcodes": 0}
+        self.assertEqual(self.run_()["kept"], {"played": 1})
+        self.stats[T._plex_key("502")] = {"last": int(NOW - 5 * DAY), "plays": 1, "transcodes": 0}
+        self.assertEqual(self.run_()["kept"], {"played": 2})
+
+    def test_the_media_servers_own_last_play_counts(self):
+        self.plays["titles"][("radarr", 77)][0].update(last=NOW - 5 * DAY, played=True)
+        self.assertEqual(self.run_()["kept"], {"played": 1})
+
+    def test_a_title_whose_plays_are_not_known_is_left_out(self):
+        good, key = self.plays["titles"][("radarr", 77)][0], ("radarr", 77)
+        for rows in ([], [dict(good, unread=True)], [dict(good, played=True)], [dict(good, last=NOW - 800 * DAY, undated=True)],
+                     [dict(good, added=None)], [dict(good, added=NOW - 3 * DAY)], [dict(good, srv="jellyfin")]):
+            self.plays["titles"][key] = rows
+            r = self.run_()
+            self.assertEqual(([t["lib"] for t in r["titles"]], r["kept"]), (["shows-4k"], {"unmatched": 1}), rows)
+        self.plays["titles"] = {}
+        self.assertEqual(self.run_()["kept"], {"unmatched": 2})
+
+    def test_plays_that_are_not_read_or_only_known_by_name_give_no_list(self):
+        for k in ("why", "names"):
+            self.plays.update({"why": "", "names": "", k: "some words"})
+            r = self.run_()
+            self.assertEqual((r["titles"], r["why"], r["young"]), ([], "some words", False))
+            self.assertEqual([a.asked for a in self.arrs.values()], [[]] * 4)
+        self.plays = None
+        self.assertTrue(self.run_()["why"])
+
+    def test_accents_and_the_ampersand_are_the_same_name(self):
+        same = lambda a, b: self.assertEqual(T._watch_key("movie", a, 1), T._watch_key("movie", b, 1), (a, b))     # noqa: E731
+        same("Quarry & Lane", "Quarry and Lane")
+        same("Amélie Road", "Amelie Road")
+        same("Ame\u0301lie Road", "Amélie Road")
+        same("The Søren", "Soren")
+        self.assertNotEqual(T._watch_key("movie", "ガラ", 1), T._watch_key("movie", "カラ", 1))      # another letter, not a mark
+        self.assertNotEqual(T._watch_key("movie", "Quarry", 1), T._watch_key("movie", "Quarry Lane", 1))
+
+
+class Plex:
+    """a Plex server that answers the two lists server_plays asks for"""
+    whole, down = False, None
+
+    def __init__(self, conf=None):
+        pass
+
+    def get(self, path, **kw):
+        if self.down:
+            raise RuntimeError(self.down)
+        return {"Directory": [{"key": "1", "type": "movie", "title": "M"}, {"key": "2", "type": "show", "title": "S"},
+                              {"key": "3", "type": "artist"}]}
+
+    MOVIES = [(501, 77), (503, 77), (504, None)]
+
+    def paged(self, path, **kw):
+        guid = lambda kind, i: [{"id": f"{kind}://{i}"}] if i else []                # noqa: E731
+        if kw["type"] == 1:
+            return [{"ratingKey": str(rk), "title": "x", "addedAt": 5, "lastViewedAt": 9, "Guid": guid("tmdb", i)} for rk, i in self.MOVIES]
+        return [{"ratingKey": "502", "title": "y", "addedAt": 6, "Guid": guid("tvdb", 88)}]
+
+
+class ServerPlays(unittest.TestCase):
+    """what is known of the plays in each media server that is connected"""
+    TAU, PLEX = {"url": "http://tau:1", "api_key_env": "X"}, {"url": "http://plex:1"}
+
+    def ask(self, **c):
+        with mock.patch.object(T, "PlexClient", Plex):
+            return T.server_plays(types.SimpleNamespace(c=c))
+
+    def test_titles_by_their_ids_and_two_items_of_one_title(self):
+        r = self.ask(tautulli=self.TAU, plex=self.PLEX)
+        self.assertEqual((r["why"], r["names"], r["servers"], set(r["titles"])), ("", "", ["plex"], {("radarr", 77), ("sonarr", 88)}))
+        self.assertEqual([(x["srv"], x["rk"], x["last"]) for x in r["titles"][("radarr", 77)]], [("plex", "501", 9), ("plex", "503", 9)])
+
+    def test_a_server_whose_plays_are_not_read(self):
+        jf = {"url": "http://jf:1", "api_key_env": "Y"}
+        with mock.patch.object(T.MediaServerClient, "__init__", side_effect=AssertionError("asked")), \
+                mock.patch.object(Plex, "get", side_effect=AssertionError("asked")):
+            self.assertIn("Plex's plays aren't read", self.ask(plex=self.PLEX, jellyfin=jf)["why"])
+            self.assertIn("Emby's plays aren't read", self.ask(plex=self.PLEX, tautulli=self.TAU, emby=dict(jf, watch_history=False))["why"])
+        self.assertIn("connect Plex too", self.ask(tautulli=self.TAU)["names"])
+        with mock.patch.object(Plex, "down", "HTTP 500"):
+            self.assertIn("couldn't be read (HTTP 500)", self.ask(tautulli=self.TAU, plex=self.PLEX)["why"])
 
 
 def row(lib, item, fid, gb, codec="x265", app="radarr", season=None):
@@ -308,6 +424,41 @@ class Steps(unittest.TestCase):
 
 class TheJob(WA.Base):
     """watch-audit itself writes the list, and prints it"""
+    IDS = ((1, 438631), (2, 51497), (3, 777))
+
+    def extra_conf(self):
+        return {"plex": {"url": "http://plex:1"}}
+
+    def setUp(self):
+        super().setUp()
+        next(f for f in self.radarr.files if f["movieId"] == 1).update(quality={"quality": {"name": "Bluray-1080p"}},
+                                                                           mediaInfo={"resolution": "1920x1080", "runTime": "1:40:00"})
+        p = mock.patch.multiple(T, PlexClient=Plex)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch.object(Plex, "MOVIES", list(self.IDS))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_an_efficient_idea_needs_plays_that_are_known(self):
+        ideas = lambda rep: [r["title"] for r in rep["rows"] if r["kind"] == "efficient"]     # noqa: E731
+        _, _, rep = self.audit()
+        self.assertEqual(ideas(rep), ["Fast Five"])                                  # Plex has no Big Show under its id
+        self.assertIn("sonarr: 1 title(s) left out of the Efficient ideas", " ".join(rep["skipped"]))
+        self.pages[0]["response"]["data"]["data"].append(dict(WA.movie("Rapido Cinco", 2014, 5), rating_key=2))
+        for f in os.listdir(self.model.state_dir):
+            if f.startswith("tautulli"):
+                os.remove(os.path.join(self.model.state_dir, f))
+        _, _, rep = self.audit()                                                      # played under another name
+        self.assertEqual(ideas(rep), [])
+        self.assertEqual(rep["uhd_unplayed"]["titles"], [])
+
+    def test_no_idea_when_a_servers_plays_are_not_read(self):
+        with mock.patch.object(Plex, "down", "HTTP 500"):
+            _, _, rep = self.audit()
+        self.assertEqual([r for r in rep["rows"] if r["kind"] == "efficient"], [])
+        self.assertIn("Efficient ideas: Plex's libraries couldn't be read", " ".join(rep["skipped"]))
+        self.assertIn("couldn't be read", rep["uhd_unplayed"]["why"])
 
     def test_the_report_has_it_and_the_exit_code_is_as_before(self):
         rc, out, rep = self.audit()
@@ -342,10 +493,11 @@ class TheService(unittest.TestCase):
 class Target(unittest.TestCase):
     def test_what_may_be_typed(self):
         for t, u, n in (("2", "TB", 2e12), ("1.5", "TB", 1.5e12), ("1,5", "GB", 1.5e9), ("500 GB", "TB", 5e11), ("2tb", "GB", 2e12),
-                        ("3", "evil", 3e12)):
+                        ("3", "evil", 3e12), ("1,000 GB", "TB", 1e12), ("12,000", "GB", 12e12), ("1,250.5 GB", "TB", 1250.5e9),
+                        ("0,500", "TB", 5e11), ("1.000", "TB", 1e12), ("1,000 TB", "GB", 1e15)):
             self.assertEqual(T.space_target(t, u), (int(n), ""))
         self.assertEqual(T.space_target(" "), (None, ""))
-        for t in ("-2", "two", "2\n3", "1e9", "0", "0.1 GB", "1001 TB", "<b>", "9999999", "²"):
+        for t in ("-2", "two", "2\n3", "1e9", "0", "0.1 GB", "1001 TB", "1,001 TB", "1,00,000", "<b>", "9999999", "²"):
             n, why = T.space_target(t)
             self.assertIsNone(n, t)
             self.assertTrue(why)
@@ -403,6 +555,31 @@ class Page(unittest.TestCase):
                 self.assertGreater(len(words(cell).strip()), 20, name)
             self.assertNotIn("<b>odd", h)
         self.assertIn("can't say yet", words(self.page(watch={"at": iso(1), "uhd_unplayed": {"why": "w", "titles": []}})).lower())
+
+    def test_what_could_not_be_checked_is_said(self):
+        u = {"why": "Plex's plays aren't read", "titles": []}
+        cell = lambda **o: words(self.page(watch={"at": iso(1), "uhd_unplayed": dict(u, **o)}))       # noqa: E731
+        self.assertIn("Can't say yet: Plex's plays aren't read. Integrations →", cell())
+        self.assertIn("A shorter time", cell(young=True))
+        w = cell(why="", kept={"unmatched": 3, "poor": 2})
+        self.assertIn("No 4K copy is sure to have gone unplayed that long", w)
+        self.assertIn("left out: 2 where the other copy isn't sure to be a good HD copy, 3 whose plays couldn't be checked", w)
+        t = dict(lib="films-4k", item=11, hd="films", hd_item=511, title="T", files=[[11, GB]], hd_res=720)
+        self.assertIn("films, 720p", cell(why="", since="2024-01-01", titles=[t]))
+
+    def test_a_damaged_list_never_stops_the_page(self):
+        t = dict(app="radarr", lib="films-4k", item=11, hd="films", hd_item=511, title="T", year=2001, last="2020-01-01", hd_res=1080,
+                 files=[[11, GB]])
+        good = {"why": "", "since": "2024-01-01", "young": False, "window_days": 730, "titles": [t], "kept": {"played": 1},
+                "not_read": ["shows"]}
+        odd = (None, [], {}, "x", -1, 1.5, True, [None], ["x"], [[1]], [[]], {"a": None}, 10 ** 15)
+        for v in odd:
+            for k in good:
+                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, **{k: v})}, files=None)
+            for k in t:
+                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, **{k: v})])}, files=None)
+            for f in ([v, GB], [11, v], v):
+                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, files=[f])])}, files=None)
 
     def test_the_list_pages_and_keeps_the_target(self):
         ts = [{"lib": "films-4k", "item": n, "hd": "films", "hd_item": 500 + n, "title": f"<b>T{n}", "files": [[n, GB]]} for n in range(10, 40)]

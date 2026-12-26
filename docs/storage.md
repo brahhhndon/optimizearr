@@ -60,6 +60,12 @@ already makes.
   - **4K copies nobody played** come from `watch-audit`: the title is in one HD and one 4K library, the HD copy has every
     episode, the 4K file is older than **Unwatched after (days)**, and neither copy was played in that time. The history
     knows titles, not files, so a play of the HD copy counts too. A watch history younger than that gives no list.
+    - The HD copy has to be a good one: Radarr or Sonarr measured 720p or more in every file, and none is a cinema
+      recording, a screener, SD or of an unknown quality. The list shows its resolution.
+    - The plays have to be known. Every media server you connected must have the title under its TMDB or TVDB id, and the
+      server's own last play counts too. Plex needs Tautulli beside it, and Tautulli needs Plex. Without one of the two,
+      or with **Read watch history** off for Jellyfin or Emby, there is no list and the page says why.
+    - Pairs that are left out are counted under the list, with the reason.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,

@@ -323,11 +323,30 @@ class Search(OwnBase):
         arr = self.movies([0])
         n = self.LIB
         for sw in ({}, {"own_score_under": {n: 1600}}, {"own_score_under": {n: 1600}, "lanes": {"own_score": 0}},
-                   {"lanes": {"own_score": 5}}):
+                   {"own_score_under": {n: 1600}, "lanes": {"own_score": None}}, {"lanes": {"own_score": 5}}):
             self.assertEqual(self.own(arr, sw), [], sw)
         off = self.own(arr, {"own_score_under": {n: 1600}}, include_off=True)         # the preview lists it as off
         self.assertTrue(off[0]["skip"].startswith("off until"))
         self.assertNotIn("own_score", self.plan_(arr, {"lanes": {"own_score": 5}}, include_off=True))
+
+    def test_no_daily_limit_is_refused_and_means_off(self):
+        with self.assertRaisesRegex(T.Abort, "always needs a number"):
+            T.sweep_extras_check({"sweep": {"lanes": {"own_score": None}}})
+        T.sweep_extras_check({"sweep": {"lanes": {"own_score": 5, "x264": None}}})
+        self.assertEqual(T.sweep_lanes({"lanes": {"own_score": None}})["own_score"], 0)
+        self.assertIsNone(T.sweep_lanes({"lanes": {"x264": None}})["x264"])
+        self.assertIn("It is off", T.own_score_round_words(41, None))
+        sw = {"lanes": {"own_score": None, "language": None}}
+        self.assertEqual((S.sweep_lane_now(sw, "own_score"), S.sweep_lane_now(sw, "language")), (0, None))
+        h = S.own_score_cell(sw, libs=[self.LIB])
+        self.assertIn("Blank or 0: off.", h)
+        self.assertNotIn("no daily limit", h)
+
+    def test_a_search_by_episode_costs_one_for_each(self):
+        arr = self.season([0, 0])
+        r = self.own(arr)[0]
+        self.assertEqual((len(r["episodes"]), T.search_cost(self.model, arr, "sonarr", r)), (2, 2))
+        self.assertEqual(T.search_cost(self.model, arr, "sonarr", dict(r, episodes=r["episodes"][:1])), 1)
 
     def test_never_a_managed_or_an_unlisted_read_only_library(self):
         arr = self.movies([0])

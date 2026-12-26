@@ -3094,12 +3094,12 @@ def _lane_bad(L):
 
 def sweep_lane_now(sw, L):
     """a fix lane's searches a day as the config has it: an int (0 = off, also when not set) or None (null: no daily
-    limit, only the config file sets that)"""
+    limit, only the config file sets that; own_score has none: there it is off)"""
     lv = (sw or {}).get("lanes") if isinstance((sw or {}).get("lanes"), dict) else {}
     if L not in lv:
         return 0
     v = lv[L]
-    return v if v is None or arrtool._plain_int(v) else 0
+    return v if (v is None and L != arrtool.OWN_SCORE) or arrtool._plain_int(v) else 0
 
 
 def sweep_lanes_form(f, cfg):
@@ -3217,9 +3217,7 @@ def own_score_cell(sw, typed=None, libs=None, counts=None):
     out.append(f"<label><input type=number name=ln_own_score min=0 max={arrtool.SWEEP_LANE_MAX} class=pace "
                f"value='{_e(dval)}'{default_placeholder(0)} aria-label='Your own scores: searches a day'> "
                "searches a day</label><div class='mut fhelp'>Blank or 0: off."
-               + (" Now: no daily limit (<code>null</code> in the config file). Blank keeps it."
-                  if now_ is None and not typed else "")
-               + " <a href='/search#own-scores'>See the files and why some are held</a></div></div>")
+               " <a href='/search#own-scores'>See the files and why some are held</a></div></div>")
     return "".join(out)
 
 

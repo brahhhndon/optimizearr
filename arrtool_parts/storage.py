@@ -3343,6 +3343,58 @@ def _watch_lookup(stats, app, title, year, rk=None):
     return dict(best, named=(w or {}).get("last") or None) if best else None
 
 
+def server_plays(model):
+    """what the configured media servers say of their own titles, for watch-audit -> {"titles": {("radarr", TMDB id) or
+    ("sonarr", TVDB id): [{"srv": "plex", "jellyfin" or "emby", "rk", "last", "played", "added", "unread", "undated"}]},
+    "servers": those that were read, "why": why some plays aren't known ("" when all are), "names": why only names can
+    match them ("" when the ids can)}. Every movie and TV library is read (GET), as plex-check, media-check and Leaving Soon read them; a list cut short is a failed read"""
+    kinds = (["plex"] if isinstance(model.c.get("plex"), dict) else []) + ms_configured(model)
+    out = {"titles": collections.defaultdict(list), "servers": [], "why": "", "names": ""}
+    if "plex" in kinds and not model.c.get("tautulli"):
+        out["why"] = "Plex's plays aren't read: Tautulli has them, and it isn't connected"
+    elif "plex" not in kinds and model.c.get("tautulli"):
+        out["names"] = "Tautulli's plays can't be matched to your titles for certain: connect Plex too"
+    off = [k for k in kinds if k != "plex" and model.c[k].get("watch_history") is False]
+    if off and not out["why"]:
+        out["why"] = f"{MS_LABEL[off[0]]}'s plays aren't read: Read watch history is off for it"
+    for k in kinds:
+        label = "Plex" if k == "plex" else MS_LABEL[k]
+        if out["why"]:
+            break                                # nothing is said of a title when some plays aren't known: no read
+        try:
+            srv = PlexClient(model.c[k]) if k == "plex" else MediaServerClient(k, model.c[k])
+            srv.whole = True
+            if k == "plex":
+                secs = [{"key": str(d.get("key")), "title": d.get("title"), "type": d["type"]}
+                        for d in srv.get("/library/sections").get("Directory") or [] if d.get("type") in ("movie", "show")]
+            else:
+                secs = ms_libraries(srv)
+            for sec in secs:
+                app = "radarr" if sec["type"] == "movie" else "sonarr"
+                for key, r in ls_plex_section(srv, sec).items():
+                    if key.split(":")[1].isdecimal():
+                        out["titles"][(app, int(key.split(":")[1]))] += [dict(x, srv=k) for x in r.get("rows") or [r]]
+            out["servers"].append(k)
+        except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
+            out["why"] = f"{label}'s libraries couldn't be read ({redact(str(e))[:120]})"
+    return out
+
+
+def _plays_unknown(rows):
+    """can't the plays of a title be told? rows: its items in the media servers (server_plays). True with none, with one
+    whose plays nobody's list holds, and with one that was played on a day nobody knows"""
+    return not rows or any(r.get("unread") or r.get("undated") or (r.get("played") and not r.get("last")) for r in rows)
+
+
+def _watch_seen(stats, app, title, year, rows=()):
+    """a title's watch stats by its name and by each of its items in the media servers (server_plays' rows): the latest
+    play of them all, since the arr's title and the server's can differ"""
+    ws = [_watch_lookup(stats, app, title, year, r.get("rk") if r.get("srv") == "plex" else None) for r in rows or ({},)]
+    w = max((x for x in ws if x), key=lambda x: x.get("last") or 0, default=None)
+    last = max([r.get("last") or 0 for r in rows] or [0])
+    return dict(w or {"plays": 0, "transcodes": 0}, last=int(last)) if last > ((w or {}).get("last") or 0) else w
+
+
 def _watch_by_title(stats, app, title, year):
     kind = "movie" if app == "radarr" else "show"
     w = stats.get(_watch_key(kind, title, year if kind == "movie" else None))
@@ -3430,21 +3482,25 @@ def efficient_settled(cli, app, it, prof, eff, effs, files=None):
     return out
 
 
-def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's watch history starts"):
+def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library.
     since: when the watch history starts (all_history_since); nothing is called unwatched for longer than that. who:
-    history_too_young's first words."""
+    history_too_young's first words. plays: server_plays' answer; a title whose plays aren't known is never called
+    unwatched (without the servers' ids, titles go by their names only)."""
     now_ts = now_ts or time.time()
     wa = watch_audit_conf(model)
-    young = history_too_young(since, wa["unwatched_days"], now_ts, who)
+    plays = plays or {"titles": {}, "why": "", "names": "not read"}
+    young = plays["why"] or history_too_young(since, wa["unwatched_days"], now_ts, who)
+    items_of = lambda app, it: plays["titles"].get((app, it.get(WATCH_ID[app]))) or []      # noqa: E731
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
     lists, skipped, profs = {}, [], {}
     if young:
         skipped.append(f"Efficient ideas: {young}")
     for i, r in enumerate(rules):
-        why = history_too_young(since, (r.get("when") or {}).get("unwatched_days") or 0, now_ts, who)
+        idle = (r.get("when") or {}).get("unwatched_days") or 0
+        why = (plays["why"] if idle else "") or history_too_young(since, idle, now_ts, who)
         if why:
             skipped.append(f"{r.get('name') or f'rule {i + 1}'}: {why}")
     for n, (cli, app, ver) in sorted(clients.items()):
@@ -3478,7 +3534,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             continue
         cli = clients[n][0]
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
-        unread = 0
+        unread = unsure = 0
         small = small_file_profiles(model, n, profs[n].values())
         effs = [p for p in profs[n].values() if variant_of(p.get("name")) == "Efficient"]
         b = Builder(model, n)
@@ -3508,7 +3564,8 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             profile = profiles.get(it.get("qualityProfileId"), "")
             variant = variant_of(profile)
             listed = _overlay_variant(model, n, app, it)
-            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
+            unknown = bool(plays["why"]) or not plays["names"] and _plays_unknown(items_of(app, it))
             gbh = gb / hrs if hrs else 0
 
             def replaceable():
@@ -3528,7 +3585,9 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
                 reclaim = back(replaceable())
-                if reclaim > 0:
+                if reclaim > 0 and unknown:
+                    unsure += 1
+                elif reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
                         stageable="Efficient" in vars_on)
             # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
@@ -3545,7 +3604,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 # already there, or (for Efficient) kept by the owner: a Keep title is never suggested as Efficient
                 if variant == target or listed == target or (target == "Efficient" and "Keep" in (variant, listed)):
                     continue
-                if not variant_rule_match(rule, w, gb, gbh, added, now_ts) or \
+                if not variant_rule_match(rule, w, gb, gbh, None if unknown else added, now_ts) or \
                         history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts):
                     continue
                 left = replaceable() if target == "Efficient" else []
@@ -3555,6 +3614,9 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                         stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
         if unread:
             skipped.append(f"{n}: {unread} series whose files could not be read (left out)")
+        if unsure:
+            skipped.append(f"{n}: {unsure} title(s) left out of the Efficient ideas: your media server doesn't have them "
+                           "under their TMDB or TVDB id, or not when they were played, so their plays aren't known")
     # 4K titles Plex had to transcode that have no 1080p copy: suggest one in the tiered 1080p library of that app
     for n, (app, items, profiles, cfg, is4k, tiered) in lists.items():
         if not is4k:
@@ -3576,7 +3638,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 continue
             if elsewhere.find(it)[0] is not None:
                 continue
-            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
             if not w or (w.get("transcodes") or 0) < 1:
                 continue
             size = (it.get("movieFile") or {}).get("size") if app == "radarr" else \
@@ -3619,8 +3681,9 @@ def cmd_watch_audit(model, args):
             unread.append(("Tautulli's oldest play", str(e)))
     for src, why in unread:
         print(f"  NOT READ: {src}: {redact(why)} (its plays are left out of this audit)")
+    plays = server_plays(model)
     clients = connect(model, args.only)
-    rep = watch_audit(model, clients, stats, now_ts, since, who)
+    rep = watch_audit(model, clients, stats, now_ts, since, who, plays)
     rows = rep["rows"]
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]
@@ -3631,7 +3694,7 @@ def cmd_watch_audit(model, args):
            "totals": {"efficient": len(eff), "keep": len(keep), "transcoded_4k": len(k4), "rules": len(ruled),
                       "gb_reclaimable": round(gb, 1)},
            "skipped": rep["skipped"], "rows": rows,
-           **{k: f(model, clients, stats, days, now_ts, since, who) for k, (f, _lines) in WATCH_LISTS.items()}}
+           **{k: f(model, clients, stats, days, now_ts, since, who, plays) for k, (f, _lines) in WATCH_LISTS.items()}}
     write_json_atomic(state_path(model, "watch-audit.json"), out)
     for s in rep["skipped"]:
         print(f"  skipped {s}")

@@ -221,7 +221,7 @@ class CountsSearches(_Sweep):
                                                    (4, 1, True, later), (5, 2, True, aired))]
         cost = lambda row: T.search_cost(self.model, self.sonarr, "sonarr", dict(row))
         self.assertEqual(cost(r), 3)                                  # the season, and its two aired monitored ones
-        self.assertEqual(cost(dict(r, episodes=[1, 2])), 1)           # by episode: no season search
+        self.assertEqual(cost(dict(r, episodes=[1, 2])), 2)           # by episode: no season search, one for each
         self.assertEqual(cost(dict(r, anime=False)), 1)
         self.sonarr.version = "5.0.0.1"
         self.assertEqual(cost(r), 1)

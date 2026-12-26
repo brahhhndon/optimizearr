@@ -1196,14 +1196,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           wizard_unscored(svc, managed), library),
                                   "text/html; charset=utf-8")
             opening = not _WIZ_STEP_RX.match(q.get("step", "")) and (state.get("step") or 1) == 1
-            step = wizard_open_step(svc, draft) if opening else \
+            # a viewer login starts no read: it sees what the owner's visits have read
+            step = wizard_open_step(svc, draft, read=not self._viewer) if opening else \
                 int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state["step"]
             ctx = svc.wizard_context()
             ctx["facts"] = wiz_facts(ctx.get("usage"))
             if opening:
                 ctx["opening"] = wizard_opening(step, draft, ctx)
             if step == 7 and ctx.get("auth"):
-                ctx["look"], ctx["look_busy"] = wiz_look_section(svc, draft)
+                ctx["look"], ctx["look_busy"] = wiz_look_section(svc, draft, read=not self._viewer)
             msg_ = svc.flash.get(q.get("msg", ""), "")
             restarted = state.pop("restarted", False)
             if restarted:
@@ -4179,7 +4180,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if go == "update":
                     return to(5, said + ("Picks kept: each one's key field is in its row." if not saved else ""))
                 return to(nxt, said or None)
-            said3 = None
+            said3, before = None, draft
             if go == "suggest" and i == 3:
                 # 1.2.0 (N13-4): one press. The suggested types are filled in on the form, then it goes on as Next does,
                 # with the preset and the other answers picked on it; step 4 says what was set
@@ -4216,15 +4217,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("press Save… to save")
                 draft = wizard_update(i, f, draft, ctx) if i != 1 else dict(draft, started=True)
                 pk = wiz_preset_picked(i, f, draft, svc.cfg or {})
-                if pk and said3:
-                    draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
-                    said3 += f" The rest is filled in from {dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]}."
+                filled = wizard_apply_preset(draft, svc.cfg or {}, pk) if pk else draft
+                undid, again = wiz_preset_undid(before, draft, filled)
+                if pk and said3 and not again:
+                    draft = filled
+                    said3 += f" The rest is filled in from {dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]}" + \
+                        (f": {undid}." if undid else ".")
                 elif pk:
                     # 1.1.1: a preset picked on step 3 and Next pressed (not Fill in this preset): filled in here,
                     # and step 3 shown again so the owner sees what it set, never dropped without a word
-                    draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
+                    draft = filled
                     svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
                     name = dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]
+                    if said3:                 # the owner's own answers on this step: what became of them comes first
+                        return to(3, f"{name}, the preset you picked, changed: {undid}. Check each choice and press Next "
+                                     f"again; nothing is saved until the last step. {said3}")
                     ro_ = "" if wiz_libs_picked(draft, svc.cfg or {}) else " " + WIZ_STILL_READ_ONLY
                     return to(3, f"Filled in from {name}, the preset you picked.{ro_} Check each choice and press Next "
                                  "again; nothing is saved until the last step.")

@@ -457,7 +457,7 @@ def plex_was_played(m):
 
 def _ls_put(out, k, row):
     """one media-server item under its provider key. Two items under one key (two series sharing a tvdb id) make the
-    key ambiguous: {"ambiguous": N, "rks": [...]}, never one of them picked"""
+    key ambiguous: {"ambiguous": N, "rks": [...], "rows": [each item's own row]}, never one of them picked"""
     prev = out.get(k)
     if prev is None:
         out[k] = row
@@ -465,7 +465,7 @@ def _ls_put(out, k, row):
     rks = list(prev.get("rks") or [prev.get("rk")])
     if row["rk"] not in rks:
         rks.append(row["rk"])
-    out[k] = {"ambiguous": len(rks), "rks": rks} if len(rks) > 1 else prev
+    out[k] = {"ambiguous": len(rks), "rks": rks, "rows": (prev.get("rows") or [prev]) + [row]} if len(rks) > 1 else prev
 
 
 def ls_find_collection(pc, sec, title):

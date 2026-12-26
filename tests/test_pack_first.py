@@ -211,7 +211,7 @@ class Search(Base):
         self.assertEqual(self.sonarr.commands, [{"name": "EpisodeSearch",
                                                  "episodeIds": self.row()["pack_first"]["episodes"]}])
         self.assertIn("no season pack at the minimum rank; searched", note)
-        self.assertEqual(T.pack_first_searches(self.model, self.row()), 2)
+        self.assertEqual(T.pack_first_searches(self.model, self.row()), 3)      # the pack, two episodes
 
     def test_recheck_holds_before_anything_is_sent(self):
         r = self.row()
@@ -327,7 +327,8 @@ class Preview(Base):
 
 
 class Loop(SB._Sweep):
-    """the run loop with the real search_target: caps count a pack-first season as up to two searches"""
+    """the run loop with the real search_target: caps count a pack-first season as the interactive search and one for each episode"""
+    EPS = [102]
 
     def hook(self, plan):
         for rs in plan.values():
@@ -336,11 +337,11 @@ class Loop(SB._Sweep):
         plan["x264"].append({"instance": "sonarr", "app": "sonarr", "id": 1, "title": "Example Keep Show",
                              "season": 1, "gbh": 2.0, "lane": "x264", "gain": 1, "score": None, "last_search": None,
                              "path": None, "reason": "x264 file", "files": [21, 22], "season_files": [21, 22],
-                             "skip": "", "pack_first": {"files": [22], "flagged": [21], "episodes": [102],
+                             "skip": "", "pack_first": {"files": [22], "flagged": [21], "episodes": self.EPS,
                                                         "numbers": [2]}})
 
-    def run_loop(self, **sw):
-        self.sonarr.releases = []
+    def run_loop(self, releases=(), **sw):
+        self.sonarr.releases = list(releases)
         self.sonarr.episodes = [dict(e) for e in EPISODES]
         with mock.patch.object(T, "pack_first_recheck", lambda model, cli, r: ""):
             return self.sweep(search=T.search_target, plan_hook=self.hook, **sw)
@@ -355,6 +356,14 @@ class Loop(SB._Sweep):
         keys = [k for k in st if k.startswith("sonarr:")]
         self.assertEqual(len(keys), 2, st)
         self.assertEqual(T.searches_today(st), 2)
+
+    def test_two_episodes_count_three_and_a_grabbed_pack_one(self):
+        self.EPS = [102, 103]
+        for releases, n in (([], 3), ([rel(PACK, 2700)], 1)):
+            self.run_loop(releases)
+            with open(self.st_path) as fh:
+                self.assertEqual(T.searches_today(json.load(fh)), n, releases)
+            os.remove(self.st_path)
 
     def test_cap_needs_room_for_both(self):
         self.seed_state(1)

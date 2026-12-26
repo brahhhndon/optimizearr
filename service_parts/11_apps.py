@@ -2706,7 +2706,7 @@ def render_own_scores(rep, libs=None):
     rows = own_score_rows(rep)
     if not rows:
         return ""
-    day = ((rep.get("lanes") or {}).get(arrtool.OWN_SCORE) or {}).get("per_day", 0) \
+    day = _int(((rep.get("lanes") or {}).get(arrtool.OWN_SCORE) or {}).get("per_day")) \
         if isinstance(rep.get("lanes"), dict) else 0
     out = ["<section id=own-scores><h2>Files by your own scores</h2><p class=mut>For libraries that keep their own "
            "custom formats: how many monitored files score under a number, by the scores Radarr/Sonarr gives them now. "
