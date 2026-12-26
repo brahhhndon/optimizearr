@@ -16791,7 +16791,11 @@ class Service:
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
                 + (f"; {only}" if only else ""),
-                (f"{({2: 'Two', 3: 'Three', 4: 'Four'}.get(len(one)) or len(one)) if same else 'Some'} of these list one file. "
+                # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it. First,
+                # because a phone folds a long sentence after three lines
+                (f"Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder is set "
+                 "for them: open the title there first. " if blind and not any(a["do"] == "delete-file" for a in acts) else "")
+                + (f"{({2: 'Two', 3: 'Three', 4: 'Four'}.get(len(one)) or len(one)) if same else 'Some'} of these list one file. "
                  f"Only the separate {'copy' if apart == 1 else 'copies'} can be deleted." if apart else
                  "Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
                  "one deletes the other's too." if shared else
@@ -16808,11 +16812,7 @@ class Service:
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else
-                 "Keep one copy: delete the other in its app (the title → Delete, with its files).")
-                # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it
-                + (f" Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder "
-                   "is set for them: open the title there first." if blind and not any(a["do"] == "delete-file" for a in acts)
-                   else ""), acts=acts)
+                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "", ""),                 # UNTRACKED_WHY: by what the check found of each file

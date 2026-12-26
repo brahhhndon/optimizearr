@@ -433,7 +433,7 @@ class Page(SC.Page):
                 {"instance": "a", "item": 1, "file": file, "gb": 9, "path": "/m/a"},
                 dict({"instance": "b", "item": 2, "file": file, "gb": 9, "path": "/m/b"}, **({"unchecked": True} if unchecked else {}))]}
             (a, k), = self.fix_rows(dup)
-            self.assertEqual(said in a[5], want, (app, unchecked))       # a movie's own Delete says it on its confirm page
+            self.assertEqual(a[5].startswith(said), want, (app, unchecked))       # first: a phone folds the rest; a movie's own Delete says it on its confirm page
             self.assertEqual(any(x["do"] == "delete-file" for x in k["acts"]), app == "radarr")
 
     def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
