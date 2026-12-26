@@ -31,6 +31,10 @@ waits for them, with **Review on Changes** and **Discard staged changes…** bes
 line with a link to Changes, an **Apply on Changes →** button (it opens Changes' What Apply changes, where Apply… and
 its confirm page are) and a smaller **Discard staged changes…** beside it.
 
+It opens where there is something to answer: on step 1 without a page password; on step 2 with one; and on a first
+start whose libraries were all found and all answer (the local connection, Unraid), on step 3. That page then carries
+Welcome's sentence and links back to the steps before it.
+
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
    container log) if there isn't one yet. Most people have set it already, on the page that asks [how the page is
    protected](#login); with **No login on this network** the wizard asks for one here.
@@ -80,12 +84,13 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
    its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
-   sports and the like: none); **Use the suggestions (N)** sets the N libraries marked Suggested and leaves the
-   others on their pick (N counts only libraries it would change). On a re-run only a library the config doesn't hold
-   yet is suggested: a saved type, Read only or Managed, is never suggested away (a first-start config still gets its
+   sports and the like: none); **Use the suggestions and go on (N)** sets the N libraries marked Suggested, leaves
+   the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set. On a
+   re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never suggested away (a first-start config still gets its
    suggestions), and step 3 says so when nothing is marked Suggested. Not sure about a library? The step gives one
    answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
-   later).
+   later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
+   once the libraries were read.
    Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
    and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
    formats and scores (the packs, [tiers.md](tiers.md#4k-and-anime-packs-opt-in)); their row and the Review step say
@@ -140,7 +145,10 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    on, other), then **Stays as it is** for notes that aren't changes (a library's type set in the config file, the
    Lossless copy of a library that is Managed already and whose own config lists it; a Lossless copy Save adds, or one
    that starts moving titles because Save makes the library Managed, is listed as a change), what happens on Save, and
-   the raw config change folded under it. **Save…** waits while Changes to apply holds staged changes. With nothing to
+   the raw config change folded under it. **What this means for your files** counts, for each library Save makes
+   Managed, its files by rank and the files that would score too low because of their name (`arrtool.py setup-preview`,
+   only reads, on a copy of the config Save would write). The page comes first and the numbers fill in; a library that
+   can't be read within three minutes says so, and Save never waits for it. **Save…** waits while Changes to apply holds staged changes. With nothing to
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
@@ -148,9 +156,10 @@ cookie), so the wizard can be left and picked up again. When the settings it set
 answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
 only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never
-writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit and Upgrades
-and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
-scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
+writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit, Upgrades
+and the storage check and makes a plan (all only read), then shows how many files would score wrong and why (Read only
+libraries aren't scored: it says "not checked" for them), every library's files, size and x265 share (Read only ones
+too; with a `storage` block, which makes that check walk the disks, it waits for its weekly run), **Next: review the plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. Two kinds of
 step are listed but never counted in "N of M steps done", each with its own pill and its own fold:

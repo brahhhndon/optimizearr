@@ -410,7 +410,7 @@ class Page(ST.D.HttpBase):
                           body, path)
             self.assertIn("href='/wizard'", body, path)
         c, _, h = self.post({"step": "1", "go": "start"})
-        self.assertEqual(h["Location"], "/wizard?step=1")
+        self.assertEqual(h["Location"], "/wizard")             # 1.2.0: where a first visit opens it
 
     def test_cross_origin_and_bearer_refused(self):
         self.start()

@@ -2164,8 +2164,9 @@ def cmd_profile_usage(model, args):
             if app not in ("radarr", "sonarr"):
                 raise RuntimeError(f"{app or 'this app'} is not a Radarr or Sonarr")
             row["app"] = app
-            row["profiles"] = profile_usage_rows(cli.get("/qualityprofile"),
-                                                 cli.get("/movie" if app == "radarr" else "/series"))
+            profs, items = cli.get("/qualityprofile"), cli.get("/movie" if app == "radarr" else "/series")
+            row["profiles"] = profile_usage_rows(profs, items)
+            row["facts"] = library_facts(app, items)           # 1.2.0: the setup wizard's step 3
         except (Abort, Exception) as e:         # noqa: BLE001  said on the page instead of a traceback
             row["error"] = redact(str(e))[:160]
         out["libraries"][n] = row

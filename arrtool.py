@@ -131,7 +131,7 @@ def now():
 PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "page_reads", "queue_clean", "qbit", "torrent_clients", "torrent_reports", "plex", "leaving_soon", "watches",
          "safe_commands", "side_apps", "storage", "hygiene_media", "keys", "importers", "extras",
-         "monitor_review", "config_review", "cli")
+         "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
 PARTS_SHA256 = "2764f78612437deb3214fd68d713fea3e6dc7c1ece70c6cc545d028a233896e5"

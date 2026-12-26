@@ -379,12 +379,15 @@ class Step5KeysServed(W.Page):
 class StartLanding(W.Page):
     """5.21"""
 
-    def test_start_lands_on_welcome(self):
+    def test_start_lands_where_a_first_visit_does(self):
+        # 1.2.0: with a login, Welcome has nothing to answer: step 2, with Welcome's sentence and a link to it
         self.start()
         c, _, h = self.post({"step": "1", "go": "start"})
-        self.assertEqual(h["Location"], "/wizard?step=1")
+        self.assertEqual(h["Location"], "/wizard")
         body = self.req("GET", "/wizard", self.h)[1].decode()
-        self.assertIn("Step 1 of 7", body)
+        self.assertIn("Step 2 of 7", body)
+        self.assertIn("only Apply on Changes does", body)
+        self.assertIn("href='/wizard?step=1'", body)
 
     def test_done_lands_on_setup(self):
         self.start()
