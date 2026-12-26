@@ -710,7 +710,16 @@ JOB_ARGS["space-pause"] = ["space-pause", "--apply"]
 JOB_ORDER.append("space-pause")
 CONFIG_HELD_WRITERS += ("space-pause",)
 JOB_TIMEOUT_MIN["space-pause"] = 10
-APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category")   # the jobs that take service.jobs.<name>.apply
+# indexer-retest (1.2.2): asks Radarr or Sonarr to test a library's indexers again (POST /indexer/testall, nothing else)
+# when their failures hold up the upgrade search and Prowlarr is ready. Off, and report-only until its apply is true
+# (indexer_retest_apply_hold). Never Run now, a webhook or Turn on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["indexer-retest"] = {"enabled": False, "apply": False, "every_hours": 0.25}
+JOB_ARGS["indexer-retest"] = ["indexer-retest"]
+JOB_ORDER.append("indexer-retest")
+CONFIG_HELD_WRITERS += ("indexer-retest",)
+JOB_TIMEOUT_MIN["indexer-retest"] = 30
+REPORTS["indexer-retest"] = arrtool.INDEXER_RETEST_REPORT
+APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category", "indexer-retest")   # the jobs that take service.jobs.<name>.apply
 REPORTS["detect"] = arrtool.DETECT_DELETIONS_REPORT
 REPORTS["hygiene"] = arrtool.HYGIENE_REPORT
 # arr-settings, read-only: a nightly snapshot of each arr's settings (no secret kept) and what changed since the last
@@ -3184,7 +3193,8 @@ def tail(path, n=30, size=64 * 1024):
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
-                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:")
+                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:",
+                  "INDEXER TEST:")
 
 
 def summary_of(lines):

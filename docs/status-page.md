@@ -1500,7 +1500,9 @@ button at all.
   keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
-  (Settings → Indexers → RSS Sync Interval 0); searches still work.
+  (Settings → Indexers → RSS Sync Interval 0); searches still work. **Automatic indexer test** (1.2.2, once its job
+  has run) lists each library's indexers left alone after failures, what the job's last look decided, and its last
+  test: *Tested again at 14:05: 3 passed, 1 still failing*.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
   its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
   audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *7 done, their results
@@ -1820,6 +1822,11 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     the block turned on, with a `cache_map` for the mover and a rule for category moves); their keys stay in a
     folded Config file keys block, and they don't count as changing things. A job ticked for an app that isn't set
     up reads "Not running: only needed if you use …" in gray.
+  - **Test failing indexers again** (1.2.2, under Writers, off) helps an upgrade search that waits because too many of a
+    library's indexers failed. Turned on, it looks every 15 minutes and only reports. With its own box ticked too, it
+    asks Radarr or Sonarr to test that library's indexers again, once Prowlarr is ready: at most once an hour, and
+    after 3 tests in a row that didn't help it rests for 24 hours. Each test costs one request at each indexer, and
+    one that fails again may be left alone for longer. It needs Prowlarr. The result is on Status (Safety checks), Activity and Indexers.
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).

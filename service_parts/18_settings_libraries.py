@@ -3016,6 +3016,7 @@ def render_releases(res, f, back, tok=None, view=None):
 _UNDO_MONITOR = "A monitor change: set it back with Monitor… or Unmonitor… on the title's page."
 _UNDO_TITLE = "A title's settings were changed in Radarr/Sonarr: set them back on the title's page, or in Radarr/Sonarr."
 ACTION_UNDO_WORDS = (
+    ("POST", r"indexer/test(?:all)?\Z", "A test of the indexers needs no undo: it changed no file and no setting."),
     ("", r"indexer(?:/|\Z)", "An indexer was changed (turned off or on): change it back in Prowlarr, or on Indexers."),
     ("POST", r"command(?:/|\Z)", "Searches and refreshes need no undo: they only asked Radarr/Sonarr to look."),
     ("POST", r"release(?:/|\Z)", "A grab: if you didn't want it, remove it from Radarr/Sonarr's queue."),

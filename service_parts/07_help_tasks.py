@@ -4121,6 +4121,9 @@ def render_safety(guards, sw):
         on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
         rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
                  f"{when_text(sw['waiting_since'])}</td></tr>")
+    # 1.2.2: what the automatic indexer test last did (indexer_retest_lines: the last 24 hours)
+    retest = "".join(f"<p class='mut retest'>Indexers of {_e(x)}</p>"
+                     for x in (sw.get("retest") if isinstance(sw.get("retest"), list) else [])[:20])
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
     table = ("<table><tr><th>check</th><th>state</th><th>waits when</th><th>detail</th><th></th></tr>" + rows + "</table>" +
@@ -4144,9 +4147,9 @@ def render_safety(guards, sw):
                 "connection can't run them</span>" if static else f" <span class=mut>· {na} not used here"
                 "</span>") if na else ""
         return (f"<section id=safety><details><summary><b>Safety checks:</b> <span class=ok>{_e(brief)}</span>{rest}"
-                f"</summary>{table}{note}</details></section>")
+                f"</summary>{table}{note}</details>{retest}</section>")
     return f"<section id=safety><h2>Safety checks</h2><p class=mut>The upgrade search waits while one says no.</p>" \
-        f"{table}{note}</section>"
+        f"{retest}{table}{note}</section>"
 
 
 def audit_when(a):

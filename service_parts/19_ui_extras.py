@@ -155,6 +155,9 @@ JOB_BLURB = {
                                                           "rules name (category moves, set in the config file), "
                                                           "never a shared one. Report only until its tick on "
                                                           "Settings → Schedule is ticked. Undo on To fix."),
+    "indexer-retest": ("Test failing indexers again", "When failing indexers hold up a library's upgrade search, asks "
+                                                      "Radarr or Sonarr to test them again. Report only until its tick "
+                                                      "on Settings → Schedule is ticked."),
     "space-pause": ("Pause torrents when space is low", "Changes the torrent clients whose buttons are "
                                                          "on: stops the torrents downloading while "
                                                          "free space is below your floor, and starts exactly those "
@@ -315,6 +318,11 @@ JOB_WORDS = {
                    "torrents that are downloading, and starts exactly those again when space is back. It never "
                    "touches Usenet downloads. If one stays stopped, start it from [[fix:torrents|To fix → Torrent "
                    "clients: torrents to tidy]]. [[g:space|Guide ↗]]",
+    "indexer-retest": "Only reads until you tick the box below. Radarr and Sonarr leave an indexer alone for a while after "
+                      "it fails, and the upgrade search waits while too many of a library's indexers are left alone. "
+                      "Ticked, this asks Radarr or Sonarr to test that library's indexers again once Prowlarr is "
+                      "ready: one that passes is used again at once. At most one test an hour a library. The result is "
+                      "on [[status|Status]] and [[indexers|Indexers]].",
     "arr-settings": "Only reads. Keeps a copy of each app's download clients, indexers, import lists, connections, "
                     "folders and host settings (never a password or key) and lists what changed since the last run, "
                     "under [[fix:settings|To fix → Settings changed in Radarr/Sonarr]].",
@@ -439,7 +447,7 @@ def job_name_html(n, note="", tail="", short=False):
 # sweep, a --apply job or a writer (plex-addedat, media-addedat, leaving-soon, repair-imports)
 TURN_ON_NEVER = frozenset(("queue-clean", "sweep", "apply", "repair-imports", "plex-addedat", "media-addedat",
                            "leaving-soon", "mover-pause", "qbit-tag", "qbit-signals", "qbit-category",
-                           "space-pause", "page-write"))
+                           "space-pause", "indexer-retest", "page-write"))
 
 
 def turn_on_ok(n):
@@ -1332,6 +1340,56 @@ def _report_empty(n, what, job, back):
 def _num_or_none(v):
     """a count from a report, or None when it isn't one"""
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _retest_rows(rep):
+    """the indexer-retest report's libraries, only the shapes the page reads: [(name, row)]"""
+    libs = rep.get("libraries") if isinstance(rep, dict) else None
+    return sorted((str(n), r) for n, r in libs.items() if isinstance(r, dict)) if isinstance(libs, dict) else []
+
+
+def indexer_retest_result_words(last, now=None):
+    """a library's last automatic indexer test: "tested again at 14:05: 3 passed, 1 still failing" ("" without one)"""
+    at = local_dt(last.get("at")) if isinstance(last, dict) else None
+    if not at or not last.get("words"):
+        return ""
+    day = "" if at.date() == (local_dt(iso(now)) if now else datetime.datetime.now()).date() else f"{at:%b} {at.day}, "
+    return f"tested again at {day}{at:%H:%M}: {str(last['words'])[:200]}"
+
+
+def indexer_retest_lines(rep, now=None):
+    """Status' lines on the automatic indexer test: each library tested in the last 24 hours, with its result"""
+    out = []
+    for n, r in _retest_rows(rep):
+        last = r.get("last") if isinstance(r.get("last"), dict) else {}
+        at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
+        if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:
+            out.append(f"{n}: {w}")
+    return out
+
+
+def render_indexer_retest(rep, now=None):
+    """Indexers → Automatic indexer test (indexer-retest's last look); nothing before its first run"""
+    if not isinstance(rep, dict) or not isinstance(rep.get("libraries"), dict):
+        return ""
+    rows = []
+    for n, r in _retest_rows(rep):
+        off = [str(x) for x in r["off"]] if isinstance(r.get("off"), list) else []
+        failing = (r.get("last") or {}).get("failing") if isinstance(r.get("last"), dict) else None
+        failing = [str(x) for x in failing] if isinstance(failing, list) else []
+        res, total = indexer_retest_result_words(r.get("last"), now), _int(r.get("all"))
+        rows.append(f"<tr><td>{_e(n)}</td><td>{f'{len(off)} of {total}' if off else 'none'}"
+                    + (f"<div class=mut>{_e(', '.join(off[:12]))}</div>" if off else "") + "</td>"
+                    f"<td>{_e(sentence(str(r.get('words') or '')[:300]))}</td><td>{_e(sentence(res)) if res else 'none yet'}"
+                    + (f"<div class=mut>Still failing: {_e(', '.join(failing[:12]))}</div>" if failing else "") + "</td></tr>")
+    body = ("<table><tr><th>library</th><th>indexers left alone after failures</th><th>last look</th><th>last test</th></tr>"
+            + "".join(rows) + "</table>" if rows else
+            f"<p class='mut emptyl'>{_e(sentence(str(rep.get('off') or 'no library was looked at')))}.</p>")
+    return (f"<section id=indexer-retest><h2>Automatic indexer test <span class=mut>{when_text(rep.get('at'), now)}</span>"
+            "</h2><p class=mut>When failing indexers hold up a library's upgrade search, Radarr or Sonarr is asked to test "
+            "them again, at most once an hour. "
+            + ("" if rep.get("mode") == "apply" else "Now it only reports. ")
+            + "Its switches are on <a href='/settings?tab=schedule'>Settings → Schedule</a>.</p>" + body + "</section>")
 
 
 def render_load_report(rep, job=None):

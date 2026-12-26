@@ -19,6 +19,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_changes as CH  # noqa: E402
 
 NO_STATUS = RuntimeError("GET /indexerstatus: HTTP 404")
 
@@ -670,6 +672,128 @@ class Gate(Base):
         _, cli = self.client()
         cli.safe_actions = True                             # a page button's client never takes this job's way
         self.blocked(cli, "POST", "/indexer/testall")
+
+
+JOB = "indexer-retest"
+REP = {"at": "2026-12-26T14:20:00", "mode": "apply", "off": "", "libraries": {"radarr": {
+    "state": "wait", "words": "tested in the last hour: no test before 15:05", "off": ["A <b>"], "all": 2,
+    "last": {"at": "2026-12-26T14:05:00", "outcome": "ok", "passed": 3, "failing": ["A <b>"],
+             "words": "3 passed, 1 still failing"}}}}
+
+
+class Service(CH.Base):
+    """the job in the service: off, a report until its own tick, on the red confirm, never by hand"""
+    def setUp(self):
+        super().setUp()
+        self.argv, run = [], self.runner.run
+
+        def record(name, args, log, should_abort=lambda: False):
+            self.argv.append((name, list(args)))
+            return run(name, args, log, should_abort)
+        self.runner.run = record
+        self.runner.lines = {JOB: ["  radarr: calm", "INDEXER TEST: no library's search is held up by indexers.", "x"]}
+
+    def sends(self):
+        self.argv.clear()
+        self.svc.run_job(JOB)
+        return bool(self.argv) and "--apply" in self.argv[0][1]
+
+    def test_off_and_report_only_by_default(self):
+        self.assertEqual(S.DEFAULTS["jobs"][JOB], {"enabled": False, "apply": False, "every_hours": 0.25})
+        self.assertIs(self.svc.job_spec(JOB)["enabled"], False)
+        self.assertFalse(self.sends())
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json")) as fh:
+            self.assertEqual(json.load(fh)["service"]["jobs"][JOB], S.DEFAULTS["jobs"][JOB])
+
+    def test_a_config_without_it_works_and_leaves_it_off(self):
+        jobs = S.service_config({"service": {"jobs": {"sweep": {"enabled": True}}}})["jobs"]
+        self.assertEqual((jobs[JOB]["enabled"], jobs[JOB]["apply"]), (False, False))
+
+    def test_each_check_holds_the_apply(self):
+        spec = self.svc.svc["jobs"][JOB] = {"enabled": True, "every_hours": 0.25}
+        self.assertIn("until you tick “test the indexers again”", self.svc.indexer_retest_apply_hold())
+        self.assertFalse(self.sends())
+        spec["apply"] = "yes"
+        self.assertFalse(self.sends())
+        spec["apply"] = True
+        self.assertIsNone(self.svc.indexer_retest_apply_hold())
+        self.assertTrue(self.sends())
+        self.assertEqual(self.svc.jobs[JOB]["summary"], "INDEXER TEST: no library's search is held up by indexers.")
+        self.svc.cfg["report_only"] = {"enabled": True}
+        self.assertFalse(self.sends())
+        self.svc.cfg.pop("report_only")
+        self.svc.config_error = "instances.json: Expecting value"
+        self.assertIn("tests paused", self.svc.indexer_retest_apply_hold())
+        self.assertFalse(self.sends())
+        self.assertEqual(self.argv, [])                                         # held: it doesn't even look
+
+    def test_safe_mode_runs_no_job(self):
+        self.assertNotEqual(S.SafeModeRunner("bad config").run(JOB, [JOB, "--apply"], mock.Mock())[0], 0)
+
+    def test_never_by_hand_a_webhook_or_script(self):
+        for names in (S.RUN_NOW, S.WEBHOOK_JOBS, S.CATCH_UP_JOBS, S.JS_POSTS, S.RECHECK_SCOPED, T.FIX_ACTIONS):
+            self.assertNotIn(JOB, names)
+        self.assertIn(JOB, S.CONFIG_HELD_WRITERS)
+        self.assertIn(JOB, S.TURN_ON_NEVER)
+        self.assertFalse(S.turn_on_ok(JOB))
+        self.assertFalse(S.recheck_ok_job(JOB))
+        self.assertNotIn("--apply", S.JOB_ARGS[JOB])
+
+    def cfg_(self, **spec):
+        return {"service": {"jobs": {JOB: spec}}}
+
+    def test_each_switch_is_on_the_red_confirm_once(self):
+        f = {f"en_{JOB}": "on", f"apshown_{JOB}": "1"}
+        keys = lambda f, c: [k for k, _ in S.schedule_turning_on(f, c)]   # noqa: E731
+        self.assertEqual(keys(f, {}), [JOB])
+        self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), {}), [JOB, "indexer_retest_apply"])
+        self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), self.cfg_(enabled=True)), ["indexer_retest_apply"])
+        self.assertEqual(keys(dict(f, **{f"ap_{JOB}": "on"}), self.cfg_(enabled=False, apply=True)), [JOB])
+        self.assertEqual(keys({f"apshown_{JOB}": "1"}, self.cfg_(enabled=True, apply=True)), [])         # off: no confirm
+        off, on = self.cfg_(enabled=False), self.cfg_(enabled=True, apply=True)
+        self.assertEqual([k for k, _, _ in S.writers_turned_on(off, on)], [JOB, "indexer_retest_apply"])
+        self.assertEqual([k for k, _, _ in S.writers_turned_on(self.cfg_(enabled=False, apply=True), on)], [JOB])
+        self.assertEqual(S.writers_turned_on(on, off), [])
+        self.assertTrue(all(does for _, _, does in S.writers_turned_on(off, on)))
+
+    def test_its_badge(self):
+        self.assertEqual(S.job_write_state(JOB, self.cfg_(enabled=True))[0], False)
+        self.assertEqual(S.job_write_state(JOB, self.cfg_(enabled=True, apply=True))[0], True)
+
+    def test_the_result_on_the_pages(self):
+        now = datetime.datetime(2026, 12, 26, 14, 30)
+        line = "radarr: tested again at 14:05: 3 passed, 1 still failing"
+        self.assertEqual(S.indexer_retest_lines(REP, now), [line])
+        self.assertEqual(S.indexer_retest_lines(REP, now + datetime.timedelta(hours=9, minutes=40)),
+                         [line.replace("14:05", "Dec 26, 14:05")])
+        self.assertEqual(S.indexer_retest_lines(REP, now + datetime.timedelta(days=1)), [])
+        ok = [{"guard": "queue", "state": "ok", "detail": "1 download"}]
+        for guards, sw in ((ok, {}), (ok, {"waiting_on": "indexers", "waiting_since": "2026-12-26T14:00:00"})):
+            self.assertIn(line, S.render_safety(guards, dict(sw, retest=[line])).split("</details>")[-1])
+        h = S.render_scorecard(None, extra=S.render_indexer_retest(REP, now))
+        self.assertIn("<section id=indexer-retest>", h)
+        self.assertIn("Tested again at 14:05: 3 passed, 1 still failing", h)
+        self.assertIn("Tested in the last hour: no test before 15:05", h)
+        self.assertIn("Still failing: A &lt;b&gt;", h)
+        self.assertNotIn("A <b>", h)
+
+    def test_odd_reports_break_no_page(self):
+        for rep in (None, [], {}, {"libraries": []}, {"libraries": {"r": 1}}, {"libraries": {"r": {"last": 1}}},
+                    {"libraries": {"r": {"off": 1, "all": "x", "words": 5, "last": {"at": 5, "words": [1], "failing": 1}}}}):
+            S.render_indexer_retest(rep)
+            self.assertEqual(S.indexer_retest_lines(rep), [])
+        self.assertIn("The upgrade search is off", S.render_indexer_retest(
+            {"at": REP["at"], "off": "the upgrade search is off", "libraries": {}}))
+
+    def test_the_activity_log_and_undo_words(self):
+        rows = [{"journal": "actions-20261226.jsonl", "seq": i, "at": f"2026-12-26T14:05:0{i}", "instance": "radarr",
+                 "method": "POST", "path": "/indexer/testall", "phase": ph, "error": "", "what": w}
+                for i, (ph, w) in enumerate((("attempt", "Indexer test: backing off: A"),
+                                             ("ok", "Indexers tested again: 3 passed, 1 still failing")))]
+        ev = [e for e in S.history_events(rows, [], [], []) if e["kind"] == "command"]
+        self.assertEqual([(e["what"], e["result"]) for e in ev],
+                         [("radarr: Indexers tested again: 3 passed, 1 still failing", "ok")])
+        self.assertIn("needs no undo", S.action_undo_words("POST", "/indexer/testall"))
 
 
 if __name__ == "__main__":

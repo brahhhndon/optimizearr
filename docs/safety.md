@@ -26,7 +26,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   fresh imports that lost it and renames them, unless `sweep.repair_imports` is false), fixing broken imports (repair-imports), keeping
   Plex's (or Jellyfin's, Emby's) date added after an upgrade (plex-addedat, media-addedat), Leaving Soon, refreshing
   the arr after a file you deleted (detect-deletions), and pausing torrents for the mover or when space runs low
-  (mover-pause, space-pause). The cross-seed request after an upgrade (`cross_seed.trigger_after_upgrade`) is off too.
+  (mover-pause, space-pause), and testing failing indexers again (indexer-retest, which also needs its own tick to send
+  anything). The cross-seed request after an upgrade (`cross_seed.trigger_after_upgrade`) is off too.
   Turning one on (Settings → Schedule) is a red confirm page that says what it will do unattended. Queue cleaning
   runs from the start but only reports until you tick its *remove* box on the same page
   (`service.jobs.queue-clean.apply`). The torrent tag, signal and category jobs are off; once turned on they also

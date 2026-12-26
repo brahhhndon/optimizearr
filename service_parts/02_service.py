@@ -701,6 +701,17 @@ class Service:
                     "docs/download-clients.md)")
         return None
 
+    def indexer_retest_apply_hold(self):
+        """None when indexer-retest may send its test this run; else why it only looks and reports"""
+        if self.job_spec("indexer-retest").get("apply") is not True:
+            return ("report only: nothing is tested until you tick “"
+                    f"{APPLY_TICK['indexer-retest'][0].split(' (')[0]}” on its row on Settings → Schedule")
+        if self.report_only_on():
+            return REPORT_ONLY_HOLD
+        if getattr(self, "config_error", None):
+            return "tests paused: " + self.config_error
+        return None
+
     def signals_missing(self):
         """1.1.3 (FIX-2): what keeps the "Tag dead and unlinked torrents" job from tagging, as one line that says what
         to turn on and where -> [line], [] when nothing does (the gates qbit_job_apply_hold reads, all of them)"""
@@ -804,7 +815,7 @@ class Service:
             spec["enabled"] = False                     # the upgrade search repairs imports itself every batch
         if name in ("repair-imports", "plex-snapshot", "plex-addedat", "leaving-soon", "media-snapshot",
                     "media-addedat", "detect-deletions", "mover-pause", "qbit-tag", "qbit-signals", "qbit-category",
-                    "space-pause") and \
+                    "space-pause", "indexer-retest") and \
                 spec.get("enabled") is not True:
             spec["enabled"] = False                     # writers (and their snapshot) run only when turned on
         return spec
@@ -1899,6 +1910,8 @@ class Service:
             if name == "qbit-tag" and self.qbit_tag_apply_hold() is None:
                 extra = ["--apply"]
             if name in ("qbit-signals", "qbit-category") and self.qbit_job_apply_hold(name) is None:
+                extra = ["--apply"]
+            if name == "indexer-retest" and self.indexer_retest_apply_hold() is None:
                 extra = ["--apply"]
             if name == "keep-fixed" and keep_fixed_apply_hold(self.cfg, getattr(self, "config_error", None)) is None:
                 extra = ["--apply"]
@@ -18347,6 +18360,7 @@ class Service:
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}
             sweep.update(self.sweep_progress())
+        sweep["retest"] = indexer_retest_lines(self.report("indexer-retest"), self.clock())
         self.mark_counted(jobs)
         ver = self.read_verified()
         st = {
