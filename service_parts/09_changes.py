@@ -72,8 +72,10 @@ def apply_card(ap, nxt=None, libs=None):
 def apply_where_words(ap):
     """which libraries a stopped Apply did, in a sentence each; "" when it doesn't say"""
     w = (ap or {}).get("where")
-    if not isinstance(w, dict) or not w.get("at"):
+    if not isinstance(w, dict) or not w:
         return ""
+    if not w.get("at"):                        # cut off before a library was begun, or its log doesn't tell which
+        return cut_apply_words(w) + "."
     done, left, how = _strs(w.get("done")), _strs(w.get("left")), str(w.get("how"))
     said = ("its check failed" if how == "failed its check" else
             "its changes were sent, but it couldn't be read back" if how == "sent, not checked" else

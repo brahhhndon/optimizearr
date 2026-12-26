@@ -784,6 +784,11 @@ class ApplyPage(D.HttpBase):
             with self.subTest(case):
                 self.assertEqual(self.where_cut(log)[1], words)
         self.assertEqual(self.where_cut(on(("a", 2)), None)[1], nothing)       # the plan's libraries aren't known
+        for log, words in ((None, nothing + "."), ("", "Not touched: a, b, c, d."), (on(("a", 2), ("x", 0)),
+                           "Done: a. Not touched: b, c, d.")):                  # the card says these too
+            ap = {"at": "2026-01-01T00:00:00", "rc": S.CUT_RC, "summary": S.CUT_APPLY, "where": self.where_cut(log)[0]}
+            self.assertIn(S._e(words), S.render_apply_state(ap))
+        self.assertEqual((S.apply_where_words({}), S.apply_where_words({"where": {}})), ("", ""))
         w = self.where_cut(on(("a", 2), ("b", 1)))[0]
         self.assertEqual(S.apply_where_words({"where": w}), "It stopped at b (part way). Done and checked: a. "
                          "Not touched: c, d.")                                  # the Apply card's sentence of it
