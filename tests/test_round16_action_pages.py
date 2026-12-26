@@ -40,10 +40,10 @@ class PlainAnswers(unittest.TestCase):
         self.assertIn("4 downloads", h)
         self.assertIn("<b class=ach>Nothing is downloading.</b>", S.queue_summary_html({}, {}, None, False, []))
 
-    def test_storage_hogs_answer_links_storage_ideas(self):
+    def test_storage_hogs_answer_links_free_up_space(self):
         h = S.storage_hogs_summary([{"size": 10e9, "codec": "x264"}, {"size": 5e9, "codec": "x265"}])
         self.assertIn("<p class=pans>", h)
-        self.assertIn("href='/fix?tab=storage'", h)
+        self.assertIn("href='/storage?view=space'", h)                              # 1.2.0: it has the Storage ideas links
         self.assertEqual(S.storage_hogs_summary([]), "")
 
     def test_title_verdict_and_movie_ring_gone(self):

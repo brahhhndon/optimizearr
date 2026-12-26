@@ -1567,7 +1567,7 @@ MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
 REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
 # the Storage page's views: a button there comes back to the same view and library
-STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
+STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
 # Mis-scored files with its filter, order and open library, back to that library's section; the order
 # page_url writes them in, percent-encoded values only
@@ -1603,13 +1603,15 @@ HIDE_BACK_RX = re.compile(r"^/fix\?(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}&)?(?
                           r"(&dir=desc)?(&page=[1-9]\d{0,3})?(&row=r-fix-[A-Za-z0-9_-]{1,76})?\Z")
 
 
+LANGUAGE_BACK_RX = re.compile(r"^/language(?:\?(?=[a-z])(?:lib=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100})?(?:&?q=[A-Za-z0-9%._~-]{1,1200})?"
+                              r"(?:&?hidden=1)?(?:&?page=[1-9]\d{0,3})?)?\Z")
 HIDE_BACK_CAP = ("/queue", "/apps#clients")       # 1.1.3 (APPS-1)
 
 
 def hide_back(b):
     """b when it is a To fix area or tab page HIDE_BACK_RX accepts (a known area or tab), or one of the two places
-    the upload cap's "It's on purpose" is on, else /fix"""
-    if b in HIDE_BACK_CAP:
+    the upload cap's "It's on purpose" is on, or the list Not in your language, else /fix"""
+    if b in HIDE_BACK_CAP or LANGUAGE_BACK_RX.match(str(b or "")):
         return b
     m = HIDE_BACK_RX.match(str(b or ""))
     if m and ((m.group(1) and m.group(1) in FIX_AREAS) or (m.group(2) and (m.group(2) in FIX_TABS or
@@ -1628,7 +1630,7 @@ def back_with(back, key, value):
 TITLE_FROM = {"status": ("/", "Status"), "fix": ("/fix", "To fix"), "queue": ("/queue", "Queue"),
               "changes": ("/changes", "Changes to apply"), "wanted": ("/wanted", "Wanted"),
               "upgrades": ("/upgrades", "Upgrades"), "search": ("/search", "Upgrade search"), "why-not": ("/search", "Upgrade search"),
-              "mismatches": ("/mismatches", "Mis-scored files"), "naming": ("/naming", "Naming fix"),
+              "mismatches": ("/mismatches", "Mis-scored files"), "language": ("/language", "Not in your language"), "naming": ("/naming", "Naming fix"),
               "storage": ("/storage", "Storage"), "find": ("/find", "Find a title"),
               "leaving-soon": ("/leaving-soon", "Leaving Soon"), "plex": ("/media?server=plex", "Plex"),
               "media": ("/media", "Media servers"), "activity": ("/activity", "Activity log"),
@@ -4546,7 +4548,7 @@ def stage_refusal(i, v, ov, libs=None):
     o = i.get("overlay")
     words = variant_words(v)
     if not isinstance(o, dict) or not o.get("instance") or not re.match(r"^[1-9]\d{0,8}\Z", str(o.get("item"))):
-        return (f"no {words} suggestion (a guard holds it for another reason): use Allow upgrades…, or open the title"
+        return (f"no {words} suggestion (held for another reason): use Allow upgrades…, or open the title"
                 if i.get("area") == "held" else f"{NO_BUTTON}Stage button")
     n = str(o["instance"])
     if v not in ((ov or {}).get(n) or ()):
@@ -6152,7 +6154,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
         none_ = not any(i["area"] == "storage" and fix_row_live(i) for i in items)
         out.append(folders_note(page_url("/fix", area=area) if area else page_url("/fix", tab=tab), empty=none_))
         out.append("<p class=mut>Browse the whole library on <a href='/storage'>Storage</a>: the biggest files, GB per "
-                   "hour, files not in x265 yet, <a href='/storage?view=copies'>copies side by side</a> and the "
+                   "hour, files not in x265 yet, <a href='/storage?view=space'>what could free up space</a>, "
+                   "<a href='/storage?view=copies'>copies side by side</a> and the "
                    "<a href='/storage?view=quarantine'>quarantine</a>.</p>")
     in_tab = [i for i in items if i["area"] in areas and (show_ignored or not i["ignored"]) and
               (tab != FIX_NEW_TAB or (i.get("new") and not i.get("resolved") and not fix_row_fact(i))) and i["area"] not in bk_drop]
@@ -6761,9 +6764,10 @@ GLOSSARY = (
      "no. In logs and the config file: sweep."),
     ("Lanes", "The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds "
      "look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, "
-     "Radarr/Sonarr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report "
+     "Radarr/Sonarr's cutoff-unmet list and its missing list. Your own scores looks for files that score under a number "
+     "you set, in libraries that keep their own custom formats. Three fix kinds look for a copy without a problem a report "
      "found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds "
-     "are off (0) until you set a daily limit for them. All of them only search."),
+     "and Your own scores are off (0) until you set a daily limit for them. All of them only search."),
     ("Safety checks", "Things that pause the upgrade search: too many downloads queued, and on Unraid the "
      "cache pool filling up or the mover or a parity check running, or a disabled array disk (with fixed addresses, the static connection, "
      "those three don't run. The queue, free space, health, indexer and cap checks do). Each shows OK, says wait "

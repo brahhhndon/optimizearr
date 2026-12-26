@@ -825,7 +825,8 @@ SWAP_DAYS, SWAP_PAIRS_MIN = 30, 20       # x264 to x265 swaps: the days counted,
 def x265_swaps(rows, days, at=None):
     """the x264 files an x265 file really replaced in the last days (SWAP_DAYS at most), whoever grabbed it, both sizes
     known: {"days", "files", "old_bytes", "new_bytes"}, a file counted once however many episodes it holds. "unsized": the
-    replacements left out because a size isn't known. Kept beside the estimate to check it, never to price it"""
+    replacements left out because a size isn't known. Kept beside the estimate to check it;
+    only Free up space turns it into an amount, called a guess, from SWAP_PAIRS_MIN on (space_steps)"""
     days = max(1, int(min(days, SWAP_DAYS)))
     got = [r for r in newer_than(rows, days * 24, at) if r.get("codec") == "x265" and r.get("old_codec") == "x264"]
     sw = _swaps([r for r in got if r.get("old_size") and r.get("size")])
@@ -2470,9 +2471,14 @@ def cmd_import_check(model, args):
     probe_secs, ms_durs = probed_seconds(model), media_durations(model)
     facts, (probe, probe_save) = audio_facts(model), flagged_prober(model)
     wanted = (model.c.get("import_check") or {}).get("languages") or ["English"]
+    own_langs, own_counts = library_languages(model.c), {}       # 1.2.0: "Not in your language" (language_list.py)
     for n, (cli, app, ver) in clients.items():
         if model.inst(n) is None:
             continue
+        own = None
+        if n in own_langs and not args.days:
+            own = own_counts[n] = LanguageCount(app, own_langs[n], _lang_set([own_langs[n]]) | {
+                code for code, nm in CREOLE_OF.items() if nm == own_langs[n]})
         items = cli.get("/movie" if app == "radarr" else "/series") or []
         rows, checked, no_info, filed, eps_of = [], 0, 0, [], {}
         pairs = list(iter_files(cli, app, items))
@@ -2491,6 +2497,8 @@ def cmd_import_check(model, args):
                 continue
             checked += 1
             if broken:
+                if own and (app != "sonarr" or f.get("seasonNumber") != 0):
+                    own.add(it, f, {})           # an empty or cut-off file: its audio says nothing
                 rows.append({"title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
                              "file": os.path.basename(f.get("relativePath") or f.get("path") or ""),
                              "item_id": it.get("id"), "file_id": f.get("id"), "problems": [broken],
@@ -2499,6 +2507,8 @@ def cmd_import_check(model, args):
                 continue
             if not f.get("mediaInfo"):
                 no_info += 1
+                if own:
+                    own.add(it, f, f)
                 continue
             typ = season_typical(seasons.get((it.get("id"), f.get("seasonNumber"))), f)
             expected = it.get("runtime") or 0
@@ -2532,6 +2542,8 @@ def cmd_import_check(model, args):
                 if tr:
                     jf, dl = facts(it, f, tr)
                     lp = language_problem(jf, it, wanted, dl)
+            if own:
+                own.add(it, f, jf)
             if lp:
                 probs.append(lp)
             if probs:
@@ -2560,6 +2572,7 @@ def cmd_import_check(model, args):
     kept = keep_last(model, last_report(model, "import-check.json"), out["instances"], down)
     total += sum(len(v.get("rows") or []) for v in kept.values())
     write_json_atomic(state_path(model, "import-check.json"), out)
+    write_language_list(model, own_counts, args.days)
     print(f"\nIMPORT CHECK: {total} suspect file(s)" + not_read_words(down, kept))
     return 0
 

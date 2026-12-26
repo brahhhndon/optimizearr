@@ -2411,6 +2411,7 @@ SETTINGS_SECTION_TAB["report_only"] = "general"        # General's "Turn report 
 SETTINGS_SECTION_TAB["ignored_downloads"] = "rules"    # Rules' "Ignored downloads"
 SETTINGS_SECTION_TAB["host_guards"] = "general"        # General → Connection: the cache, mover and parity rows
 SETTINGS_SECTION_TAB["writer_switch"] = "integrations"  # the cards' "Turn qBittorrent buttons on…" and the like
+SETTINGS_SECTION_TAB["library_language"] = "libraries"   # Libraries → Your language: the list Not in your language
 SETTINGS_SECTION_TAB["ro_exceptions"] = "libraries"  # Libraries → Read only libraries: what may still reach them
 SETTINGS_SECTION_TAB["ls_libraries"] = "rules"          # Leaving Soon's libraries: server, library and two rules
 SETTINGS_SECTION_TAB["cloudflare"] = "integrations"     # 1.0.7: the Cloudflare cache card
@@ -2494,6 +2495,8 @@ def settings_form_back(f, tab):
 
     if sec == "ro_exceptions":
         return f"{base}#ro-exceptions"
+    if sec == "library_language":
+        return f"{base}#library-language"
     if sec == "instance_remove" and library_name_ok(f.get("instance") or ""):
         n = urllib.parse.quote(str(f["instance"]), safe="-_.")
         return f"{base}&remove={n}#rmlib-{n}"
@@ -2561,7 +2564,12 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
-    for L in SWEEP_FIX_LANES:
+    na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
+    for n in sorted({*na, *nb}):
+        if na.get(n) != nb.get(n):
+            out.append(f"{n}: " + (f"search files that score under {nb[n]:,}" if n in nb else
+                                   "no number for your own scores"))
+    for L in SWEEP_SET_LANES:
         x, y = sweep_lane_now(sa, L), sweep_lane_now(sb, L)
         if x != y:
             out.append(f"{sweep_lane_words(L)} searches: " + ("off" if y == 0 else "no daily limit" if y is None
@@ -2580,7 +2588,8 @@ def schedule_changed_job(before, after):
         return None
     sa = (before or {}).get("sweep") if isinstance((before or {}).get("sweep"), dict) else {}
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
-    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_FIX_LANES) or \
+    if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
+            arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
             (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
@@ -3015,6 +3024,7 @@ def settings_view(svc):
             "ls_stray": ls_stray_libraries(cfg),
             # 1.0.5 (D105): the protect-mode exceptions per read-only library, and names the lists hold besides
             "ro_exceptions": ro_exceptions_now(cfg),
+            "library_language": library_language_now(cfg),
             # C5 (1.0.8): when each Settings card was last saved from the page (since the service started)
             "card_saved": dict(getattr(svc, "card_saved", None) or {}),
             "ro_others": sorted({x for k in _RO_LIST_PATH for x in _ro_list(cfg, k)} -
@@ -3920,6 +3930,8 @@ def form_config_paths(form):
         return []                       # a new library: nothing staged can name it yet
     if sec == "start_jobs":
         return ["_seeded_by"]
+    if sec == "library_language":
+        return ["import_check.library_language"]
     if sec == "ro_exceptions":
         return [f"instances.{n}.rename" for n in _ROX_ROW_RX.findall(form)] + \
             [".".join(p) for p in _RO_LIST_PATH.values()]
@@ -3952,7 +3964,7 @@ FOURK_ROW_NOTES = (WIZ_4K_NO_MANAGED, "Per-title copies (Keep, Efficient): none 
 SCHED_OFF_NAMES = 4                 # jobs a Schedule group's summary names as off before "and N more" (C18)
 WIDTH_SET_WORDS = "Page width set, for this browser only. Nothing else on the General card changed."
 # the saves whose answer names the one card that went in (the card forms of a tab with several Save buttons)
-CARD_ONLY_SECTIONS = ("general", "schedule", "notify", "connection", "storage_folders", "host_guards", "ro_exceptions",
+CARD_ONLY_SECTIONS = ("general", "schedule", "notify", "connection", "storage_folders", "host_guards", "ro_exceptions", "library_language",
                       "ignored_downloads", "mover_pause")
 
 
@@ -4050,7 +4062,7 @@ def locked_form_name(got, tab=""):
             "storage_folders": "Folders", "mover_pause": "Mover pause", "cloudflare": "Cloudflare cache", "host_guards": "Safety checks", "quarantine_on": "Quarantine",
             "report_only": "Report only", "ignored_downloads": "Ignored downloads",
             "ls_libraries": "Leaving Soon's libraries", "start_jobs": "Start the jobs",
-            "ro_exceptions": "Read only libraries' exceptions",
+            "ro_exceptions": "Read only libraries' exceptions", "library_language": "Your language",
             "sweep_on": "the upgrade search", "job_on": "Turn on and run now", "notify_add": "Add a target",
             "notify_remove": "Remove a target", "instance_add": "Add a library"}.get(sec, "")
 
@@ -4566,6 +4578,7 @@ def _render_config_tab(tab, v, auth):
         # M32 (1.0.6): each Save… names its card, so two forms on one tab are never mistaken for one save
         out.append(_pw_field() + "<div class=saverow><button>Save libraries…</button></div></form></section>")
         out.append(render_ro_exceptions(v))
+        out.append(render_library_language(v, _pw_field()))
         out.append(render_instance_forms(v))
     else:
         hosts = "\n".join(v.get("allowed_hosts") or [])

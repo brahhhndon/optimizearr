@@ -38,8 +38,9 @@ already makes.
 
 - **Space hogs:** every library file, sortable: largest first, most GB per hour of run time, or files not in x265
   yet, by library, with CSV and JSON. The headline says how much of the x264 is in libraries the upgrade search covers
-  (Managed ones), how much is in libraries it doesn't search, and what all upgrades saved in 30 days and how much
-  of it came from its own searches, once they saved something. **Rows: Each season** adds up a
+  (Managed ones) and how much is in libraries it doesn't search. What upgrades saved is on **Upgrades**.
+  **Space per library** has one bar per library, the biggest first, all on one scale: x265, x264, and other or unknown
+  codecs. Each number opens exactly those files (**Show:** x265 only, x264 only, Other or unknown codec). **Rows: Each season** adds up a
   series' files per season and lists a movie as one row (counted as movies, not seasons); a season or title whose
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
@@ -48,6 +49,25 @@ already makes.
   in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
+- **Free up space:** type how much you need. The page adds up what could come back, surest first: what is in the
+  Recycle Bins, proven second copies, torrents done seeding, Leaving Soon titles past their date, 4K copies nobody
+  played, and x264 files the upgrade search could replace. A file counts once, in the first way that has it.
+  - It only adds up. Each way links to the page that has its button.
+  - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
+    is deleted. Torrents are the exception, because their links are checked.
+  - The numbers come from the last reports. A report that is missing, damaged or older than 8 days adds nothing, and
+    the page says which job to run.
+  - **4K copies nobody played** come from `watch-audit`: the title is in one HD and one 4K library, the HD copy has every
+    episode, the 4K file is older than **Unwatched after (days)**, and neither copy was played in that time. The history
+    knows titles, not files, so a play of the HD copy counts too. A watch history younger than that gives no list.
+    - The HD copy has to be a good one: Radarr or Sonarr measured 720p or more in every file, and none is a cinema
+      recording, a screener, SD or of an unknown quality. The list shows its resolution.
+    - The plays have to be known. Every media server you connected must have the title under its TMDB or TVDB id, and the
+      server's own last play counts too. Plex needs Tautulli beside it, and Tautulli needs Plex. Without one of the two,
+      or with **Read watch history** off for Jellyfin or Emby, there is no list and the page says why.
+    - Pairs that are left out are counted under the list, with the reason.
+  - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
+    those lost in size, so it is a guess.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
@@ -58,7 +78,8 @@ already makes.
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed.
-  With three or more libraries, To fix says which copy to keep only when one of them has every episode. For a movie, **Delete this copy…** removes one copy
+  With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
+  "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
@@ -102,6 +123,23 @@ A file the check can't judge is never called a second copy: a sequel, another cu
 (an episode's with no year and no episode title), or a name with a word the check doesn't know. The files a media server
 plays that are listed here are not
 listed again under *Played by your media server but in no Radarr or Sonarr*.
+
+### Older file lists
+
+A disk that dies takes its files out of the arrs' lists too, and the next check writes the file list anew. So each weekly
+`storage-audit` also keeps its list as a dated copy in `state/storage-copies/`, to see later what was there: title,
+library, path, size and quality of every file. It is a list only, not a backup of the files.
+
+- One copy a week stays, for the last 8 weeks with a check, and always the newest one. More checks in one week make more
+  copies, but those go first: they never push out another week's. No copy is ever written over.
+- When a library has 20 or more files fewer than in the last copy that read it, that copy is **kept for good** (its name ends
+  in `-kept`), up to 12 of them. The tool never removes one: delete the file yourself when you don't need it.
+- A library that couldn't be read is no loss, and the last copy that read it stays until it is read again.
+- A check of some libraries only (`--only`) makes no copy, and a full disk never stops the check itself.
+- On a large server (56,000 files) a copy is about 2 MB, so 8 are about 16 MB.
+
+A copy opens with any tool that reads `.json.gz`. **Download** needs the owner's login (a viewer login can't), and the
+support bundle never has one.
 
 ## Files stored twice
 

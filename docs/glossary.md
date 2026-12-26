@@ -124,7 +124,7 @@ This tool's ranking of release groups and encoders, best first. For each rank it
 
 ## Lanes
 
-The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, Radarr/Sonarr's cutoff-unmet list and its missing list. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds are off (0) until you set a daily limit for them. All of them only search.
+The upgrade search splits its daily searches into kinds, each with its own share. Four upgrade kinds look for a better copy of a file that is fine: x264 files, x265 files well below their profile's best rank, Radarr/Sonarr's cutoff-unmet list and its missing list. Your own scores looks for files that score under a number you set, in libraries that keep their own custom formats. Three fix kinds look for a copy without a problem a report found: a wrong audio language the file's name shows, a 4K file with poor HDR, and a broken file. The fix kinds and Your own scores are off (0) until you set a daily limit for them. All of them only search.
 
 ## Language guards
 

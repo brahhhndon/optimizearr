@@ -121,8 +121,9 @@ reach them** (a red confirm page asks first). That writes `sweep.protected_libra
 The upgrade search then searches their Missing and Cutoff Unmet lists with the arr's own search, scored by the formats you
 already have, under the same safety checks (queue, disk, mover, parity, indexer limits, daily caps). It sends only search
 commands there: no refresh, no grab, no change of any kind. The x264 and cf_score lanes stay off, because they rank
-files by this tool's ranks. Which titles it searches comes from their quality alone, never from their score: a file at its
-cutoff quality with a low score is on neither list, so it isn't searched. The config check has nothing to check on a Read only library, so with every library Read only
+files by this tool's ranks. Those two lists go by quality, never by score: a file at its
+cutoff quality with a low score is on neither. To search those too, set a number for the library under **Your own
+scores** on Settings → Schedule ([how it works](upgrade-search.md)); it is off until you do. The config check has nothing to check on a Read only library, so with every library Read only
 it passes at once and the upgrade search can be turned on from Settings → Schedule.
 
 ### How does it compare with the tools it replaces?
@@ -368,6 +369,12 @@ any copy already in the arr 0 (kept, not deleted). The wizard's **I want dubs or
 for its Managed libraries. That allows dubs, it doesn't prefer them: they get no extra points, so an upgrade can replace
 one with a better-scored English copy. Use *Keep this copy* on a title whose dub you want to keep. `Audio description` and the other blocks stay, and so do `Polish voice-over (block)`,
 `Language code tag (not original)` and `AI dub (block)` while `language_blocks` is on.
+
+### Can it show what I don't have in my language, and find it?
+
+It can show it. Choose a language per library on Settings → Libraries → **Your language**. After the next daily file
+check, **Mis-scored files → Not in your language** lists the titles with no audio in it. It can't find it for you: a
+search won't fetch a language by itself. Open the title and use Interactive Search to pick a copy by hand.
 
 ### Sonarr v5?
 

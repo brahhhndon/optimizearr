@@ -547,6 +547,12 @@
         "type": "string"
        }
       },
+      "own_score": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
       "x264": {
        "type": "array",
        "items": {
@@ -598,6 +604,9 @@
         "null"
        ]
       },
+      "own_score": {
+       "type": "integer"
+      },
       "x264": {
        "type": [
         "integer",
@@ -627,6 +636,17 @@
     "max_queued_searches": {},
     "max_searches_per_day": {},
     "max_searches_per_hour": {},
+    "own_score_under": {
+     "type": "object",
+     "patternProperties": {
+      "^_": {}
+     },
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": -1000000,
+      "maximum": 1000000
+     }
+    },
     "pause": {},
     "pool_guard": {},
     "pool_margin_gb": {},

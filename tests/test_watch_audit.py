@@ -129,6 +129,23 @@ class Base(RV.Base):
         return out
 
 
+class ByName(Base):
+    def test_tautulli_alone_says_that_ideas_go_by_name(self):
+        _rc, out, rep = self.audit()
+        self.assertTrue(all(r["by_name"] for r in rep["rows"] if r["kind"] == "efficient"))
+        self.assertFalse([r for r in rep["rows"] if r["kind"] != "efficient" and r.get("by_name")])
+        self.assertIn("connect Plex", rep["by_name"])
+        self.assertIn("note: titles are called unwatched by their name only. Tautulli's plays can't be matched", out)
+
+    def test_with_the_ids_nothing_is_said(self):
+        ids = {("radarr", 51497): [{"srv": "plex", "rk": "9", "last": None, "played": False, "added": 5.0}]}
+        with mock.patch.object(T, "server_plays", lambda _m: {"titles": ids, "servers": ["plex"], "why": "", "names": ""}):
+            _rc, out, rep = self.audit()
+        self.assertEqual(([r["title"] for r in rep["rows"] if r["kind"] == "efficient"], rep["by_name"]), (["Fast Five"], ""))
+        self.assertFalse([r for r in rep["rows"] if r.get("by_name")])
+        self.assertNotIn("by their name only", out)
+
+
 class Suggestions(Base):
     def test_efficient_keep_and_transcoded_4k(self):
         rc, out, rep = self.audit()

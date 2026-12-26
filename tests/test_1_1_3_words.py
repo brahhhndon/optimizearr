@@ -172,23 +172,18 @@ class StorageHeadline(unittest.TestCase):
         return {"a": {"mode": a}, "b": {"mode": b}}
 
     def test_every_mix(self):
-        w = words(S.storage_hogs_summary(self.F, self.libs("tiered", "protect"), (int(2e9), 30)))
+        w = words(S.storage_hogs_summary(self.F, self.libs("tiered", "protect")))
         self.assertIn("40 GB of it is x264: 30 GB in libraries the upgrade search covers, and 10 GB in libraries "
                       "it doesn't search", w)
-        self.assertIn("The upgrades after its searches saved 2 GB in 30 days.", w)
+        self.assertIn("What upgrades saved so far is on Upgrades", w)                    # 1.2.0: the number itself is there
         for libs in (self.libs("tiered", "tiered"), self.libs("protect", "protect"), None, {}):
             self.assertNotIn("shrink", words(S.storage_hogs_summary(self.F, libs)))
         self.assertIn("x264, in libraries the upgrade search covers", words(
             S.storage_hogs_summary(self.F, self.libs("tiered", "tiered"))))
-        # no library is searched: nothing about the search's savings
-        self.assertNotIn("saved", words(S.storage_hogs_summary(self.F, self.libs("protect", "protect"), (5, 30))))
 
-    def test_saved_only_when_something_was(self):
-        self.assertIsNone(S.upgrade_search_saved(None))
-        rep = {"days": 30, "instances": {"a": {"sweep": {"saved": -5}}, "b": {"sweep": None}}}
-        self.assertIsNone(S.upgrade_search_saved(rep))
-        rep["instances"]["b"]["sweep"] = {"saved": 9}
-        self.assertEqual(S.upgrade_search_saved(rep), (4, 30))
+    def test_no_amount_saved_is_said_here(self):
+        for libs in (self.libs("tiered", "tiered"), self.libs("protect", "protect"), None):
+            self.assertNotRegex(words(S.storage_hogs_summary(self.F, libs)), r"saved [0-9]")
 
 
 class GrabsThatCantBeKnown(unittest.TestCase):

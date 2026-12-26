@@ -176,6 +176,17 @@ class Base(C.ServiceBase):
         self.svc.explain_runner = run
 
 
+class TitleLeavingSoon(Base):
+    def test_a_preview_puts_no_title_in_leaving_soon(self):
+        """1.2.0: a run while Leaving Soon is off lists who would enter; the title's page must not say it is in"""
+        rep = {"at": "2026-12-25T02:45:00", "mode": "dry run", "preview": True, "libraries": [
+            {"instance": "radarr", "section": "Movies", "added": [{"title": "Alpha", "year": 2001, "id": 5}]}]}
+        for preview, want in ((True, 0), (False, 1)):
+            with open(os.path.join(self.sd, T.LEAVING_SOON_REPORT), "w") as fh:
+                json.dump(dict(rep, preview=preview), fh)
+            self.assertEqual(len(self.svc.title_context("radarr", 5, "Alpha", 2001, "radarr")["leaving"]), want)
+
+
 class TitleService(Base):
     def test_validation_before_any_subprocess(self):
         self.fake(TITLE)

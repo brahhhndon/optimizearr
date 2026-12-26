@@ -10,7 +10,8 @@ HELP_PAGE_WORDS = {
     "/wanted": "Radarr and Sonarr's missing and cutoff-unmet lists and the coming 14 days, every library together or one at a "
                "time.",
     "/upgrades": "What the upgrade search replaced, what grew or shrank, and the search itself (its second tab).",
-    "/mismatches": "Files whose score differs from what their name should score, and the Naming fix.",
+    "/mismatches": "Files whose score differs from what their name should score, the Naming fix, and the titles "
+                   "without the language you chose.",
     "/storage": "Where disk space goes: files stored twice, the cache, quarantine, and ideas to get space back.",
     # review 8 (11): what Trends shows, by its own names
     "/trends": "How your libraries change over time: x265 share, mis-scored files, below your quality and free space.",
@@ -489,9 +490,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.1.10"
+RESULTS_CHANGED_IN = "1.2.0"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.1.10"
+RESULTS_ASKED_IN = "1.2.0"
 
 
 def results_revision():
@@ -3326,6 +3327,11 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
+        m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)", raw)
+        if m:
+            per = "a day" if m.group(3) == "24 h" else "an hour"
+            return ("making room", f"Making room for one title that costs {_int(m.group(1))} searches: {_int(m.group(2)):,} of "
+                    f"{_int(m.group(4)):,} searches {per} are used. It goes on by itself as older searches age out.", "")
         if not raw:
             return "waiting on a safety check", "Waiting on a safety check.", ""
         g = guard_of(raw)

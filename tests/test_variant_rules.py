@@ -3,6 +3,7 @@ matches (read-only); To fix offers to stage them as Keep or Efficient (pending o
 never on a protected library and never a Keep title as Efficient.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
 import json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -91,10 +92,25 @@ class Audit(WA.Base):
         return {"watch_audit": {"variant_rules": [
             {"name": "huge", "when": {"min_gb": 5}, "stage": "efficient"},
             {"name": "loved", "when": {"plays_min": 3}, "stage": "keep"},
-            {"name": "sonarr only", "when": {"min_gb": 0.5}, "stage": "keep", "libraries": ["sonarr"]}]}}
+            {"name": "sonarr only", "when": {"min_gb": 0.5}, "stage": "keep", "libraries": ["sonarr"]},
+            {"name": "nobody", "when": {"plays_max": 0, "min_gb": 1}, "stage": "efficient"}]}}
 
     def rule_rows(self, rep, name):
         return sorted((r["instance"], r["title"]) for r in rep["rows"] if r["kind"] == "rule" and r["rule"] == name)
+
+    def test_little_played_needs_plays_that_are_known(self):
+        self.assertIn(("sonarr", "Big Show"), self.rule_rows(self.audit()[2], "nobody"))       # Tautulli alone: by name
+        by_name = [r for r in self.audit()[2]["rows"] if r["kind"] == "rule" and r.get("by_name")]
+        self.assertEqual({r["rule"] for r in by_name}, {"nobody"})
+        for plays, said in (({"titles": {}, "servers": ["plex"], "why": "", "names": ""}, "left out of your own rules"),
+                            ({"titles": {}, "servers": ["plex"], "why": "Plex's libraries couldn't be read", "names": ""},
+                             "nobody: Plex's libraries couldn't be read")):
+            with mock.patch.object(T, "server_plays", lambda _m, p=plays: p):
+                rep = self.audit()[2]
+            self.assertEqual(self.rule_rows(rep, "nobody"), [], said)
+            self.assertIn(said, " ".join(rep["skipped"]))
+            self.assertTrue(self.rule_rows(rep, "huge"))                      # a rule that asks nothing of the plays
+            self.assertTrue(self.rule_rows(rep, "loved"))                     # enough plays were seen, whatever is missing
 
     def test_rules_list_matches_and_write_nothing(self):
         rc, out, rep = self.audit()
@@ -163,6 +179,16 @@ class Page(TP.Base):
 
 class FixRows(FH.C.ServiceBase):
     state = property(lambda self: self.cfg["state_dir"])
+
+    def test_an_idea_that_goes_by_name_only_says_so(self):
+        svc = self.service(jobs={})
+        base = {"instance": "radarr", "year": 2015, "plays": 0, "gb": 30.0, "gbh": 9.0, "gb_reclaimable": 20.0, "last_watched": None}
+        FH.wj(self.state, "watch-audit.json", {"rows": [
+            dict(base, kind="efficient", id=1, title="Film A", by_name=True), dict(base, kind="efficient", id=2, title="Film B"),
+            dict(base, kind="rule", id=3, title="Film C", by_name=True, rule="old", rule_index=0, variant="Efficient")]})
+        said = {i["what"].split(" (")[0]: "matched by name only: connect Plex to be sure" in i["detail"]
+                for i in svc.fix_items() if i["area"] == "watch"}
+        self.assertEqual(said, {"Film A": True, "Film B": False, "Film C": True})
 
     def test_rule_rows_on_to_fix(self):
         svc = self.service(jobs={})

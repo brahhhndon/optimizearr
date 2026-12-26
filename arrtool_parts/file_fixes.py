@@ -47,6 +47,26 @@ def file_codec(f):
     return "x265" if CODEC_X265.match(v) else "x264" if CODEC_X264.match(v) else (v or "?")
 
 
+def library_facts(app, items):
+    """{"titles", "files", "size"} of one library from its own list (/movie or /series), so no request of its own; and
+    for Radarr "x265": the share of its files in percent, left out when the list names the codec of under 9 in 10 of
+    them. Sonarr's list has no codec"""
+    items = [it for it in items or [] if isinstance(it, dict)]
+    num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else 0  # noqa: E731
+    if app != "radarr":
+        st = [it["statistics"] for it in items if isinstance(it.get("statistics"), dict)]
+        return {"titles": len(items), "files": int(sum(num(s.get("episodeFileCount")) for s in st)),
+                "size": int(sum(num(s.get("sizeOnDisk")) for s in st))}
+    files = [(it, it["movieFile"] if isinstance(it.get("movieFile"), dict) else {}) for it in items
+             if it.get("hasFile") or it.get("movieFile")]
+    out = {"titles": len(items), "files": len(files),
+           "size": int(sum(num(f.get("size")) or num(it.get("sizeOnDisk")) for it, f in files))}
+    codecs = [c for c in (file_codec(f) for _it, f in files) if c != "?"]
+    if files and len(codecs) * 10 >= len(files) * 9:
+        out["x265"] = round(100 * codecs.count("x265") / len(codecs))
+    return out
+
+
 def file_misscored(model, tier_names, f):
     """(bad, tier, x264_formats): an x265 file from a ranked encoder (by stored group) that matches no x265 tier
     format, or matches x264 formats"""

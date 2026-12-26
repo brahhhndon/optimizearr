@@ -2538,9 +2538,10 @@ def search_pack_first(model, cli, r, near, recheck):
 
 
 def pack_first_searches(model, r):
-    """the searches a target can cost against the sweep's caps: a pack-first season 2 (the interactive search, then
-    the episode search when no pack is found, sweep_min_tier or not), 1 for any other target"""
-    return 2 if r.get("pack_first") else 1
+    """the searches a target can cost against the sweep's caps: a pack-first season one for the interactive
+    search and one for each episode of the episode search when no pack is found (Sonarr runs them one by one),
+    sweep_min_tier or not; 1 for any other target"""
+    return 1 + max(1, len(r["pack_first"].get("episodes") or [])) if r.get("pack_first") else 1
 
 
 def explain_title(model, n, cli, app, title):

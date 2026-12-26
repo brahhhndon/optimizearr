@@ -236,6 +236,7 @@ class Service:
             if os.path.exists(stop):   # left over from a run that ended before reading it: it would stop the next one
                 os.remove(stop)        # (a Stop from the page is kept in service.json's sweep_hold, not in this file)
             remove_tmp_leftovers([self.state_dir, os.path.dirname(self.config_path)])
+            shutil.rmtree(self.wizard_look_dir(), ignore_errors=True)      # a preview the last stop cut short
         self._recheck_init()
         # C1-3: the Apply, restore or rename that waits or runs now, saved before it is queued and at each phase
         # ({"apply" | "page-write": {...}}), so a restart in between can say what became of it; and, per library, a write
@@ -1122,7 +1123,7 @@ class Service:
         kind = str(t.get("type") or "ntfy").lower()
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
                 and level in ("high", "low", "resolved"):
-            body += f"\nOpen: {base}/"
+            body += f"\nOpen: {base}{alert_page(t, key)}"
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
             self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
@@ -1714,7 +1715,8 @@ class Service:
                     self.sweep["wait_guard"], self.sweep["wait_since"] = g, now
                 self.sweep["state"], self.sweep["reason"] = "waiting", m.group(1).strip()
                 return
-            if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)): ", line):     # tier: older logs
+            # the sweep's own line: "searched [x264]: radarr Title". No [kind], or "tier": older logs
+            if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)|pack-first: .+)(?: \[\w+\])?: ", line):
                 self.sweep["searches"].append(line.strip())
                 self.sweep["wait_guard"] = self.sweep["wait_since"] = None
                 self.sweep["state"], self.sweep["reason"] = "running", ""
@@ -3605,10 +3607,10 @@ class Service:
         never(blocks, [])
         never(insts, ["instances"])
         lanes_ = (blocks.get("sweep") or {}).get("lanes") if isinstance(blocks.get("sweep"), dict) else None
-        if isinstance(lanes_, dict) and set(map(str, lanes_)) & set(SWEEP_FIX_LANES):
-            # a fix lane turns a writer on (AGENTS.md rule 8): set on Schedule, behind its danger confirm
+        if isinstance(lanes_, dict) and set(map(str, lanes_)) & set(SWEEP_SET_LANES):
+            # a fix lane (or own_score) turns a writer on (AGENTS.md rule 8): set on Schedule, behind its danger confirm
             raise ValueError("import: sweep.lanes."
-                             f"{sorted(set(map(str, lanes_)) & set(SWEEP_FIX_LANES))[0]} turns a writer on: set it "
+                             f"{sorted(set(map(str, lanes_)) & set(SWEEP_SET_LANES))[0]} turns a writer on: set it "
                              "yourself on Settings → Schedule")
         if len(json.dumps([blocks, insts])) > IMPORT_EDIT_MAX:
             raise ValueError("import: too large to stage at once")
@@ -8296,6 +8298,8 @@ class Service:
             lsc = {}
         if lsc.get("enabled") and lib in (lsc.get("libraries") or {}) and str(title or "").strip():
             out["ls_why"] = self.cli_line(["leaving-soon", "--title", str(title).strip()[:200], "--only", lib])
+        # a preview's titles never entered: no "in Leaving Soon" on a title's page
+        ls = None if arrtool.ls_report_is_preview(ls) else ls
         for lb in (clean_ls_report(ls) if isinstance(ls, dict) else {}).get("libraries") or []:
             if lb["instance"] == lib:
                 for k in ("in", "added"):
@@ -9168,6 +9172,10 @@ class Service:
             hit = self.profile_usage_cache
         return hit[2] if hit and time.monotonic() - hit[0] < DISCOVER_TTL else None
 
+    def wizard_look_dir(self):
+        """the folder of the wizard's preview run (WizLook): only its own files, removed after each run and at start"""
+        return os.path.join(self.state_dir, "setup-preview")
+
     def wizard_path(self):
         return os.path.join(self.state_dir, WIZARD_FILE)
 
@@ -9372,6 +9380,8 @@ class Service:
             self.ignore_fix(PRIVATE_TRACKERS_ID, "forever")
         started = []
         for job in WIZARD_FIRST_LOOK:
+            if job == "storage-audit":
+                continue                 # last, below: nothing waits for it
             try:
                 self.run_now(job, every=0)
                 started.append(job)
@@ -9394,6 +9404,12 @@ class Service:
                 self.verify_quiet_once = True
         except ValueError:
             pass
+        if not (self.cfg or {}).get("storage"):      # with a storage block it walks the disks: left to its weekly run
+            try:
+                self.run_now("storage-audit", every=0)
+                started.append("storage-audit")
+            except ValueError:
+                pass
         d = dict(d, done_at=iso(self.clock()), dismissed=False, draft={}, step=1, started=started, appkeys=[],
                  warned=[], typed=None, restarted=None)
         self.wizard_store(d)
@@ -11378,6 +11394,18 @@ class Service:
         return {(e.get("scope"), _int(e.get("item"))) for e in fixes
                 if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
 
+    def space_steps(self):
+        """Free up space's numbers (arrtool.space_steps) from the saved reports. No arr call"""
+        libs, files = self.libs(), self.storage_files()
+        gone = self.deleted_since((files or {}).get("at")) | self.deleted_since((self.report("watch") or {}).get("at"))
+        reps = {k: self.report(k) for k in ("storage", "torrents", "watch", "upgrades")}
+        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)))
+        conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
+        return arrtool.space_steps(reps, {
+            "leaving": bool(conf.get("enabled")), "covers": {n for n in libs if storage_search_covers(libs, n)},
+            # a series' delete is one episode file: only a movie is gone with its file
+            "gone": {(n, i) for n, i in gone if (libs.get(n) or {}).get("app") == "radarr"}}, self.clock().timestamp())
+
     def storage_page(self, view):
         """the Storage page's data (read-only: report files and, for the quarantine view, a listing of the quarantine
         folders). No arr call."""
@@ -11386,6 +11414,7 @@ class Service:
                "setup": "" if arrtool.storage_set((self.cfg or {}).get("storage")) else setup_snippet("storage")}
         if view in ("hogs", "copies"):
             out["files"] = self.storage_files()
+            out["file_copies"] = arrtool.storage_copies(self.state_dir)
             gone = self.deleted_since((out["files"] or {}).get("at"))
             if gone:                                 # a movie whose file was deleted here since: off the page at once
                 out["files"] = dict(out["files"], files=[
@@ -11400,9 +11429,9 @@ class Service:
             apps = {n: v.get("app") for n, v in out["libs"].items()}
             out["replaced"] = {f"{lib}|{item}": iso(t) for (lib, item), t in self.import_times().items()
                                if at and t > at and apps.get(lib) == "radarr"}
-            out["search_saved"] = upgrade_search_saved(self.report("upgrades"))
-            out["all_saved"] = upgrades_all_saved(self.report("upgrades"))
-            out["space_beside"] = self.safe_space_beside((30,)) if view == "hogs" else None
+        if view == "space":
+            out["space"] = self.space_steps()
+            out["watch_none"] = not any((self.cfg or {}).get(k) for k in ("tautulli", "jellyfin", "emby"))
         if view == "integrity":
             out["integrity"] = self.report("integrity")
             sf = self.storage_files()
@@ -11555,7 +11584,10 @@ class Service:
                           "rc": j.get("rc"), "summary": SECRET_RX.sub("[redacted]", str(j.get("summary") or "")),
                           "next": iso(self.next.get("leaving-soon"))}
         rep = read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT))
-        out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) else None
+        # a preview (made while it was off) is no run: shown on its own, and not at all once Leaving Soon is on
+        prev = arrtool.ls_report_is_preview(rep)
+        out["last_run"] = clean_ls_report(rep) if isinstance(rep, dict) and not prev else None
+        out["preview"] = clean_ls_preview(rep) if prev and not out["enabled"] else None
         # titles staged as Keep this copy and not applied yet: their rows say so instead of offering Keep again
         # R14-F10: a staged edit holds the title's external id (id_key + id, "tmdbId:49047"), not the arr's item id:
         # each is matched as the row's own key ("tmdb:49047"), the item id kept for an edit that has one
@@ -16739,6 +16771,8 @@ class Service:
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
+            # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
+            no_whole = shared or (many and not full) or bool(own and len(own) == len(cps))
             for c in cps:
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
@@ -16748,7 +16782,7 @@ class Service:
                     acts.append(dict(base, do="delete-file", file=str(_int(c["file"])), after="unmonitor",
                                      path=short_path(str(c.get("path") or ""))[:400],
                                      label=f"Delete {ci}'s copy…"))
-                else:
+                elif not no_whole:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
@@ -16885,6 +16919,8 @@ class Service:
             lw = rel_time(r["last_watched"], self.clock()) if r.get("last_watched") else ""
             seen = (f"last watched {lw or r['last_watched']}" if r.get("last_watched") else
                     "not watched in the window")
+            if r.get("by_name"):                     # Tautulli without Plex: a play under another name isn't seen
+                seen += " (matched by name only: connect Plex to be sure)"
             if r["kind"] == "rule":
                 v = r.get("variant") if r.get("variant") in OVERLAY_VARIANTS else None
                 name = str(r.get("rule") or "a rule")[:60]

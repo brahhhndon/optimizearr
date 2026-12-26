@@ -50,6 +50,7 @@ def sweep_extras_check(c):
                 die(f"config: sweep.recent_release_retry.{k} is a whole number from {lo} to {hi}")
         if _plain_int(rr.get("every_hours")) and rr["every_hours"] > (rr.get("hours") or RECENT_RETRY_DEFAULTS["hours"]):
             die("config: sweep.recent_release_retry.every_hours can't be longer than its hours")
+    own_score_check(sw)
     lx = sw.get("lane_exclude_tags")
     if lx is not None:
         if not isinstance(lx, dict) or any(not k.startswith("_") and (k not in LANE_ORDER or not isinstance(v, list) or
@@ -60,10 +61,11 @@ def sweep_extras_check(c):
     lv = sw.get("lanes")
     if lv is not None:
         bad = [k for k, v in lv.items() if not k.startswith("_") and (k not in LANE_ORDER or not (
-            v is None or (_plain_int(v) and v <= SWEEP_LANE_MAX)))] if isinstance(lv, dict) else ["(not an object)"]
+            (v is None and k != OWN_SCORE) or (_plain_int(v) and v <= SWEEP_LANE_MAX)))] if isinstance(lv, dict) else ["(not an object)"]
         if bad:
             die(f"config: sweep.lanes gives each lane ({', '.join(LANE_ORDER)}) its searches a day: a whole number "
-                f"from 0 (off) to {SWEEP_LANE_MAX}, or null (no lane cap); wrong: {bad[:5]}")
+                f"from 0 (off) to {SWEEP_LANE_MAX}, or null (no lane cap; not for {OWN_SCORE}, which always needs a "
+                f"number); wrong: {bad[:5]}")
     uc = c.get("unpackerr")
     if uc is not None:
         if not isinstance(uc, dict) or [k for k in uc if not k.startswith("_") and k not in UNPACKERR_KEYS]:

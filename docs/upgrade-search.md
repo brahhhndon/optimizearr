@@ -8,10 +8,11 @@ order to turn it on and the settings most people change.
 
 ## What it searches
 
-Seven lanes, each with its own number of searches a day (`sweep.lanes`). Four **upgrade** lanes look for a better
-copy of a file that is fine; three **fix** lanes look for a copy without a problem a report found. The fix lanes are
-off (0) until you give one searches a day: on **Settings → Schedule**, on the upgrade search's row (*Wrong audio
-language*, *4K HDR fix*, *Broken files*; blank or 0 is off, up to 5,000), or in the config file. Turning one on from
+Eight lanes, each with its own number of searches a day (`sweep.lanes`). Four **upgrade** lanes look for a better
+copy of a file that is fine; three **fix** lanes look for a copy without a problem a report found; `own_score` goes by
+your own scores (below). The fix lanes and `own_score` are off (0) until you give one searches a day: on **Settings →
+Schedule**, on the upgrade search's row (*Wrong audio language*, *4K HDR fix*, *Broken files*; blank or 0 is off, up to
+5,000), or in the config file. Turning one on from
 off asks first on the Schedule's red confirm, like a job that changes things; raising, lowering or turning one off is
 an ordinary save. Their searches count toward the same pace and caps as the rest (quiet hours, titles a batch,
 `max_searches_per_day`). A title (a season, on Sonarr) is in one lane only, the first in this table that has it. So a
@@ -25,6 +26,7 @@ or search it yourself. A season the guards hold is the exception (1.1.8): its mi
 | `cf_score` | upgrade | x265 files well below the best rank their profile can reach (at least `cf_score_min_gain`, 500, to gain), biggest gain first | 5 |
 | `cutoff` | upgrade | the arr's own Cutoff Unmet list (e.g. 720p in a 1080p profile) | 2 |
 | `missing` | upgrade | monitored, released, no file | 2 |
+| `own_score` | your own scores | files that score under the number you set for their library, in libraries that keep their own custom formats (below) | 0 (off) |
 | `language` | fix | files whose name marks a wrong audio language: a language guard (*Not original language*, *Dual audio*, *Foreign dub*, *Language code tag*, *Polish voice-over*) scores them below 0, so a right-language release scores higher | 0 (off) |
 | `hdr` | fix | 4K files hdr-audit flagged (Dolby Vision with no HDR10 fallback, SDR at 2160p, generated HDR), on a profile that reaches 2160p and scores a clean HDR release higher | 0 (off) |
 | `badfile` | fix | files the import check found broken (cut short, no sound, smaller video than its label, far too small), where the arr would take another copy (cutoff unmet, or a higher score it can reach) | 0 (off) |
@@ -35,7 +37,7 @@ searches a day from what it would search now (Upgrade search → Fix searches), 
 lane on asks first). With no Managed 4K library the `hdr` lane is grayed: it would never search.
 
 **The fix lanes only search**, like the others: never a delete, a blocklist or a queue change, and never on a Read only
-library (`sweep.protected_libraries` gets the missing and cutoff lanes only). They read the latest `import-check` and
+library (`sweep.protected_libraries` gets the missing and cutoff lanes, and `own_score` where you set a number). They read the latest `import-check` and
 `hdr-audit` reports, so they are only as fresh as those (daily and weekly). To fix lists the SDR and generated-HDR
 files as notes, since the check can't tell whether an HDR release exists; the `hdr` lane still searches them when you
 give it a share. A file a search can't fix is listed,
@@ -78,9 +80,9 @@ rest of that row), and the `x264` and `cf_score` lanes skip every title the last
   runs when no pack reaches that rank, so the unflagged episodes don't wait; Sonarr may grab one of them below it.
   The names `mid`, `midweb` and `trusted265` ask for the rank above them: a release of that very rank isn't taken. A
   season's search then grabs one release, and the season waits its usual 30 days.
-  - A pack-first season can cost two searches (the interactive search, then the episode search), so it lets others go until
-    `max_searches_per_hour` and `max_searches_per_day` have room for both. Every guard runs first, and right before
-    each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
+  - A pack-first season can cost several searches (the interactive search, then one for each episode it searches), so it
+    waits until `max_searches_per_hour` and `max_searches_per_day` have room for them all (see **Pace** below). Every
+    guard runs first, and right before each send the sweep checks again that the setting is still on, the audit's list still flags the same files and
     the season's files haven't changed; if anything changed, it sends nothing and tries next run.
   - `sweep --preview` lists these seasons under "pack first" with the episodes it would search, and says it "checks
     for a season pack when it runs": a preview asks no indexer. `why-not` says the same.
@@ -96,6 +98,27 @@ The `x264` lane is unchanged by the size rules in 1.0.9: every x265 Tier 7 relea
 `sweep --preview` lists every lane, the fix lanes too while they are off (each row "off until you give it searches a
 day"), and the files a search can't fix. The `search-report` job (05:45) puts the same on **Upgrade search**.
 
+**Your own scores (`own_score`, 1.2.0).** For libraries that keep their own custom formats: Language guards only, 4K,
+anime, and Read only libraries you listed for the upgrade search. Never a Managed library: it has the `x264` and
+`cf_score` lanes. **Upgrade search → Files by your own scores** counts how many files score under a few round numbers,
+how many are held and why, and how long one round takes. Counting searches nothing. To search, set a number for the
+library and searches a day on **Settings → Schedule**, on the upgrade search's row (`sweep.own_score_under` and
+`sweep.lanes.own_score`). Both are needed, and turning it on, or raising a number, asks first. A daily limit of its own
+is a must here: `null` (no limit) is refused.
+
+It searches the lowest score first and sends the same searches as the other lanes. A file is held, so that the same
+release doesn't come in again and again, when:
+
+- Radarr/Sonarr doesn't rename files, or its file name format has no `{Release Group}`;
+- its release scored higher when it was grabbed than the file does now, unless that release would score no more today;
+- it isn't known where the file came from and it was searched once already;
+- the last round brought nothing that scores higher: it rests 90 days, and after a second such round until you press
+  **Stop skipping**;
+- the number is above the profile's until score, the profile gives no format a positive score, or its upgrades are off;
+- one of the guards below holds it.
+
+A season with a held file is searched two episodes at a time, so a season pack can't replace that file.
+
 **Whose turn.** Within a lane, titles the search never searched go first, then the one it searched longest ago, so
 every title gets a turn before any gets a second one. Among those the lane's own order counts (biggest gain, lowest
 bitrate).
@@ -108,10 +131,15 @@ counts toward the same caps.
 
 **Pace.** Every `sweep.pause` seconds (900, so every 15 minutes) it searches up to `sweep.batch` titles (5), taken
 from the lanes until each lane's daily share is used. With the defaults that is at most 20 an hour. The x264 lane has
-no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back. They count searches: a retry counts again,
-and on Sonarr 4 a season search for a series of type Anime counts one for the season and one for each aired episode,
-because Sonarr sends that many. A target that doesn't fit what is left lets others go first. When nothing is left to
-search, the next run starts after an hour.
+no daily share of its own, so `max_searches_per_hour` and `max_searches_per_day` are what hold it back. They count searches: a retry counts
+again, a search of two episodes counts two (Sonarr searches each on its own), and on Sonarr 4 a season search for a
+series of type Anime counts one for the season and one for each aired episode, because Sonarr sends that many. When
+nothing is left to search, the next run starts after an hour.
+
+- **A target that costs more than what is left** goes first in the next batch. After an hour the others wait until the
+  limits have room for all of it. No limit is passed for it.
+- **A target that costs more than a whole limit** (a season of 25 episodes with 20 searches an hour) holds up nobody. It
+  is only searched when no other search counts against that limit. Until then Upgrade search names it, with the reason.
 
 Right before each search the title's files are read again. When they changed since the run's list was made (you picked
 a release meanwhile, say), it isn't searched until the next list.
@@ -127,7 +155,7 @@ as "rested: pick a release yourself if you care", unless its file is
 clearly worse than a copy it had: then it counts there. **Stop skipping** wakes it, and the same loop never puts it back to
 sleep; its title page says until when it rests, at the top and in **Why no upgrade?**.
 Your own Skip always stands. A Read only library is searched only if you list it in `sweep.protected_libraries`, and then only in
-the missing and cutoff lanes. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
+the missing and cutoff lanes, and in `own_score` where you set a number. A title whose quality profile has **Upgrades Allowed** off is never searched (a search
 couldn't replace its file). The plan turns it on for the profiles a Managed library scores, and for their Efficient and Lossless copies.
 It scores a Keep, Efficient or Lossless copy of a profile named in `score_profiles` with that profile.
 Keep copies stay off on purpose.
@@ -272,7 +300,9 @@ the page picks up an edit within a minute, with no restart):
 
 - `batch` / `pause`: titles per batch (5) and seconds between batches (900). A bigger batch or a shorter pause
   searches more an hour; the caps below still hold.
-- `lanes`: searches a day per lane (`null` = no lane cap, `0` = lane off; a whole number up to 5,000). **Upgrades**
+- `lanes`: searches a day per lane (`null` = no lane cap, which `own_score` can't have, `0` = lane off; a whole number up
+  to 5,000). It counts titles, on Sonarr seasons; a season can cost more than one search, and the caps below count
+  those. **Upgrades**
   (each library's fold) hints at a change once a lane has 50 searches; the page names the lanes *x264 files*, *x265
   below its best rank*, *Cutoff unmet*, *Missing*, *Wrong audio language*, *4K HDR fix* and *Broken files*, and
   changes nothing itself. The fix lanes are off until you set them, for example `"language": 2, "badfile": 1`, here

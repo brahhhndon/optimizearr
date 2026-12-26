@@ -31,6 +31,10 @@ waits for them, with **Review on Changes** and **Discard staged changes…** bes
 line with a link to Changes, an **Apply on Changes →** button (it opens Changes' What Apply changes, where Apply… and
 its confirm page are) and a smaller **Discard staged changes…** beside it.
 
+It opens where there is something to answer: on step 1 without a page password; on step 2 with one; and on a first
+start whose libraries were all found and all answer (the local connection, Unraid), on step 3. That page then carries
+Welcome's sentence and links back to the steps before it.
+
 1. **Welcome and password:** what the tool does and doesn't do, and the page password (with the setup code from the
    container log) if there isn't one yet. Most people have set it already, on the page that asks [how the page is
    protected](#login); with **No login on this network** the wizard asks for one here.
@@ -80,12 +84,15 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    library) or **Managed (anime)** (on any other), Read only picked and recommended. Each column says when to pick it
    (**What do these types do?** below says what each does), and a **Suggested** pill marks a choice per library from
    its name (the main Radarr and Sonarr: Managed; a 4K library: Managed (4K); an anime one: Managed (anime); music,
-   sports and the like: none); **Use the suggestions (N)** sets the N libraries marked Suggested and leaves the
-   others on their pick (N counts only libraries it would change). On a re-run only a library the config doesn't hold
-   yet is suggested: a saved type, Read only or Managed, is never suggested away (a first-start config still gets its
-   suggestions), and step 3 says so when nothing is marked Suggested. Not sure about a library? The step gives one
+   sports and the like: none); **Use the suggestions and go on (N)** sets the N libraries marked Suggested, leaves
+   the others on their pick (N counts only libraries it would change) and opens step 4, which says what was set (step 3 again when a preset picked
+   with it changes another answer: it names which). On a
+   re-run only a library the config doesn't hold yet is suggested: a saved type, Read only or Managed, is never
+   suggested away (a first-start config still gets its suggestions), and step 3 says so when nothing is marked
+   Suggested. Not sure about a library? The step gives one
    answer: keep the type it has, and for a new one pick Read only (it changes nothing; Settings → Libraries changes it
-   later).
+   later). Under each library's name stand its titles, files and size, and for Radarr how many of its files are x265,
+   once the libraries were read.
    Language guards only keeps the library's own formats and scores and adds just the language guards. Managed (4K)
    and Managed (anime) keep the library's own profiles and qualities and add TRaSH's 2160p HDR/DV/Atmos or anime
    formats and scores (the packs, [tiers.md](tiers.md#4k-and-anime-packs-opt-in)); their row and the Review step say
@@ -140,7 +147,10 @@ its confirm page are) and a smaller **Discard staged changes…** beside it.
    on, other), then **Stays as it is** for notes that aren't changes (a library's type set in the config file, the
    Lossless copy of a library that is Managed already and whose own config lists it; a Lossless copy Save adds, or one
    that starts moving titles because Save makes the library Managed, is listed as a change), what happens on Save, and
-   the raw config change folded under it. **Save…** waits while Changes to apply holds staged changes. With nothing to
+   the raw config change folded under it. **What this means for your files** counts, for each library Save makes
+   Managed, its files by rank and the files that would score too low because of their name (`arrtool.py setup-preview`,
+   only reads, on a copy of the config Save would write). The page comes first and the numbers fill in; a library that
+   can't be read within three minutes says so, and Save never waits for it. **Save…** waits while Changes to apply holds staged changes. With nothing to
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
@@ -148,9 +158,11 @@ cookie), so the wizard can be left and picked up again. When the settings it set
 answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
 only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never
-writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit and Upgrades
-and makes a plan (all only read), then shows how many files would score wrong and why (Read only libraries aren't
-scored: it says "not checked" for them), **Next: review the plan on Changes**, and the Setup steps still to do.
+writes to an arr, applies a plan or turns on a writer. After Save it runs the Apps check, the library audit, Upgrades
+and the storage check and makes a plan (all only read), then shows how many files would score wrong and why (Read only
+libraries aren't scored: it says "not checked" for them), every library's files, size and x265 share (Read only ones
+too; with a `storage` block, which makes that check walk the disks, it waits for its weekly run), **Next: review the
+plan on Changes**, and the Setup steps still to do.
 
 Prefer to do it by hand? **Setup** (System → Setup) lists the same steps, each with a link to its page. Two kinds of
 step are listed but never counted in "N of M steps done", each with its own pill and its own fold:
@@ -205,7 +217,7 @@ Pages that belong together are one hub with tabs across the top:
 |---|---|
 | Changes to apply | Changes to apply · Undo an apply · All undos |
 | Upgrades | Upgrades · Upgrade search |
-| Mis-scored files | Files · Naming fix |
+| Mis-scored files | Mis-scored files · Naming fix · Not in your language |
 | Trends | Trends · Weekly report |
 | Ladder | Ladder · Groups · Your ranks and formats · What if · Explain a release · Other guides (TRaSH compare · Dictionarry · Templates) |
 | Styles | Styles · Titles by style |
@@ -1029,10 +1041,17 @@ backups, where Optimizearr's own settings are kept.
     after a confirm, and the Stage buttons wait on Changes to apply). The guide: [why-not.md](why-not.md).
   - **What it searches today**: per kind, how many titles wait of all it found (the last plan,
     `state/sweep-preview.json`), its searches in the last 24 h (the search history, the same count as Now and Caps) and
-    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3).
+    its daily limit, with the next 10 titles folded under **Next in line** (1.1.3). A title whose one search costs more
+    than a whole limit is listed above it under **Not searched: over your limit**, with the reason.
   - **Titles the search gave up on** (its lead always shown; with **Stage: Keep this copy** / **Skip 90
     days**), the titles skipped
     in upgrade search (with **Stop skipping**), and the last 30 days per library.
+- **Not in your language** (`/language`, a tab of Mis-scored files): titles with no audio in the one language you chose for
+  their library (Settings → Libraries → **Your language**; none at first, and then nothing is counted). The daily Broken file check
+  counts each library's files: have it, lack it, or unknown (no media info yet, or a track that names no language).
+  Below are the titles that lack it, newest first, a series by season, with a filter and **Hide**. It is a list only:
+  nothing on To fix, no alert and no search button, because a search won't fetch a language by itself. A library that
+  didn't answer keeps its last numbers and says so.
 - **Mis-scored files** (`/mismatches`): files from the last audit that score wrong, grouped by cause and folded by
   library, with what each scores as now and should (the rank's name, or *no rank format matched (score N from other
   formats)*), **Rename…** per title and **Rename selected…** (up to 10 titles, one confirm with each title's old →
@@ -1074,7 +1093,9 @@ backups, where Optimizearr's own settings are kept.
   largest files, most GB per hour of run time, or files not in x265 yet, by library and sortable, with **Stage:
   Efficient (prefer smaller)** where that library takes it (rows replaced since the audit are marked; Read only
   libraries are hidden unless asked, and the count line says so: "Showing 641 of 651 files (961 GB of 1.37 TB)";
-  an episode file names its episode; 25/50/100/all rows a page). **Copies side by side** puts a title kept in more
+  an episode file names its episode; 25/50/100/all rows a page), under one bar per library (x265, x264, other), whose
+  numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and
+  links each way to its page ([how](storage.md#the-storage-page)). **Copies side by side** puts a title kept in more
   than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
   where a series is deleted); the smaller copy is marked with a blue *smaller: N GB back* and only its button has the red
   outline. On a wide screen the summary table is the list and a title's link opens its comparison under it; on a
@@ -1528,6 +1549,12 @@ button at all.
   **Last night** filter
   (20:00–08:00, with job runs and imports, so it can count more than All entries). It keeps its own record of the last two
   nights: every failed run (the newest 24 a job), and how many runs worked or found something, with the last one's time.
+  Above its list four lines say what the night brought: the files that came in (upgraded, imported, downgraded), what the
+  upgrade search looked for and grabbed, the jobs that failed, need a setting or found something, and the buttons and
+  Applies. They count the list's own lines, after its filters, and each blue number shows just its lines
+  (`/activity?kind=overnight&only=upgraded`). Jobs are counted, not runs; "(3 lines)" says when a job has more than one.
+  The first line says "files as of" a time when the upgrade report is older than the night's end, and "at least" stands
+  before a number whose list was cut at its limit. The hours and what the list holds are in a fold under them.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
@@ -1759,7 +1786,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   when a Radarr or Sonarr library is Read only) has a row per Read only library with four tick boxes: **Renames**
   (`"rename": true`: the naming fix and Rename… may rename its files), **Quality label fix**
   (`quality_repair.rename_only_libraries`: To fix's Set to 1080p… and repair-quality; needs Renames), **Upgrade
-  search** (`sweep.protected_libraries`: its missing and cutoff searches only) and **Queue cleaning**
+  search** (`sweep.protected_libraries`: its missing and cutoff searches, and Your own scores where you set a number)
+  and **Queue cleaning**
   (`queue_clean.protected_libraries`). Nothing is ticked unless you tick it. A save that ticks a new box is a red
   confirm naming each library and what it lets through, with a tick box; unticking is a plain save. A library made
   Managed since that a list still names gets a row with only its ticked boxes, to take it out. On a config the first
@@ -1795,6 +1823,9 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
+  - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such
+    library with what the last search report counted, and searches a day. A new or raised number, and searches a day
+    from off, go through the red confirm.
   - Three weekly reports that only read, off until ticked, Sundays, with Run now: **RSS load report** (results on
     Indexers → RSS load per library), **Blocklist report** (Queue → Blocklist, by reason) and **Removal regret
     report** (Queue → Removals you might regret). Before a first run, or with nothing to compare, each page says so.

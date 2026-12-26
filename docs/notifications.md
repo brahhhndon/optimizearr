@@ -46,7 +46,7 @@ Each variable belongs to one target: Add a notification target refuses one anoth
 already uses, and a value saved on Keys is kept for the target it was saved for, so a second target naming the same
 variable never receives the first one's token or URL.
 
-A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page.", "Fixed: Config check. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a "fixed" message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its fixed message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, Telegram, Slack, Apprise, Discord and webhook messages end with an "Open:" link to the status page. While it is blank, Settings → Notifications fills its field in with the address you opened the page at; press **Save…** to keep it.
+A target gets only the kind of alert and its name ("A problem needs you: Config check failed. Details are on the status page.", "Fixed: Config check. Details are on the status page."), the weekly headline (numbers only) and the digest's counts, unless you set `"details": true`. With details on, movie titles and group names are sent to that service. `min_level` (`low` by default, or `high`) picks what it receives. The daily digest counts as `low`; a "fixed" message goes to every target its problem was sent to, whatever that target's `min_level` (a `high` target that got the problem gets its fixed message), and to no target that never got the problem (one added while it was open, or one that doesn't take that kind). With `base_url` set, an alert's link opens the page it is about ([Links](#links)); Telegram, Slack, Apprise, Discord and webhook messages end with it as an "Open:" line. While it is blank, Settings → Notifications fills its field in with the address you opened the page at; press **Save…** to keep it.
 
 ```json
 "notify": {
@@ -90,6 +90,15 @@ Every type, with its fields:
 Each request names itself `Optimizearr/<version>` (`User-Agent`).
 
 Older configs may have `notify.ntfy_url`; it still works, as a private topic that gets the full text.
+
+## Links
+
+With `notify.base_url` set, a push opens the page it is about: Queue for a queue alert, a job's own log when a job
+failed, To fix for new problems. A "fixed" message opens the same page. The daily digest, a test and a kind with no
+page of its own open Status.
+
+A link never holds a title, a library's name or a file path: each kind has one fixed address. Leaving Soon messages
+to a household or to one requester keep the link to the start page, because those people have no login here.
 
 ## Levels
 

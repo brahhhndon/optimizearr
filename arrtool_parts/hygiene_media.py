@@ -1459,7 +1459,8 @@ def ms_ls_section(mc, sec):
     """ls_plex_section for Jellyfin/Emby -> {state key: {"rk", "title", "last", "added"}}: last is the latest play by
     any user (a series: of any of its episodes), added the server's DateCreated. Played state is always read here:
     without it every title would look never played. unread: no user's list held it, so its plays aren't known;
-    seasons_listed: {season: how many episodes the lists hold}."""
+    undated: some user played it on a day the server doesn't know. seasons_listed: {season: how many episodes the lists
+    hold}."""
     listed = {}
     played = ms_played(mc, sec, listed)
     q = dict(ParentId=sec["key"], Recursive="true")
@@ -1473,12 +1474,13 @@ def ms_ls_section(mc, sec):
                     pr = played.get(str(m.get("Id"))) or {}
                     _ls_put(out, k, {"rk": str(m.get("Id")), "title": m.get("Name"),
                                      "last": pr.get("last") or None, "played": bool(pr),
-                                     "unfinished": bool(pr) and not pr.get("finished"),
+                                     "unfinished": bool(pr) and not pr.get("finished"), "undated": bool(pr.get("undated")),
                                      "unread": str(m.get("Id")) not in listed,
                                      "added": _ms_ts(m.get("DateCreated"))})
         mc.no_ids[sec["key"]] = (sec.get("title"), "movie(s) with no tmdb id", none)
         return out
     last, any_play, finished, by_season = {}, set(), set(), collections.defaultdict(dict)
+    undated = {r["series"] for r in played.values() if r.get("undated")}
     for r in played.values():
         if r["series"]:
             last[r["series"]] = max(last.get(r["series"], 0), r["last"])
@@ -1495,6 +1497,7 @@ def ms_ls_section(mc, sec):
                                         "last": last.get(str(s.get("Id"))) or None,
                                         "played": str(s.get("Id")) in any_play,
                                         "unfinished": str(s.get("Id")) in any_play - finished,
+                                        "undated": str(s.get("Id")) in undated,
                                         "added": _ms_ts(s.get("DateCreated")),
                                         "unread": str(s.get("Id")) not in listed,
                                         "seasons_listed": {k: len(v) for k, v in

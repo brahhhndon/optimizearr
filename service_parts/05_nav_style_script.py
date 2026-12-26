@@ -26,7 +26,8 @@ NAV_END = (("/settings", "Settings"),)
 HUB_TABS = (("/changes", "Changes to apply", (("/changes", "Changes to apply"), ("/backups", "Undo an apply"),
                                                   ("/undo", "All undos"))),
             ("/upgrades", "Upgrades", (("/upgrades", "Upgrades"), ("/search", "Upgrade search"))),
-            ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"))),
+            ("/mismatches", "Mis-scored files", (("/mismatches", "Mis-scored files"), ("/naming", "Naming fix"),
+                                                  ("/language", "Not in your language"))),
             ("/trends", "Trends", (("/trends", "Trends"), ("/report/weekly", "Weekly report"))),
             # 1.1.5: the Ladder's own tabs (LADDER_TABS, 24_ladder_editor.py) and the pages beside it, one row
             ("/ladder", "Ladder", (("/ladder", "Ladder"), ("/ladder?tab=groups", "Groups"),
@@ -56,7 +57,8 @@ def hub_pages(hub=None):
 
 # each hub page's title (as page() gets it; "Log: x" goes by "Log") -> its path, for the tabs
 HUB_TITLE_PATH = {"Changes": "/changes", "Undo an apply": "/backups", "Undo": "/undo", "Upgrades": "/upgrades", "Search": "/search",
-                  "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming", "Profiles": "/profiles",
+                  "Why not": "/search", "Mismatches": "/mismatches", "Naming fix": "/naming",
+                  "Not in your language": "/language", "Profiles": "/profiles",
                   "Templates": "/templates", "Lidarr": "/profiles/lidarr", "Ladder": "/ladder",
                   "Styles": "/styles/about", "Titles by style": "/styles",
                   "TRaSH lists": "/trash", "Dictionarry lists": "/dict", "What if": "/what-if",
@@ -2119,8 +2121,8 @@ PAGE_INTRO = {
                         "collection there.",
                         "Most rows clear with a library scan on the server. Put the date back… fixes one item's date "
                         "added (asks first, with its dry run)."),
-    "Storage": ("Where the disk goes: the biggest files, GB per hour, files not in x265 yet, titles kept in more than "
-                "one library side by side, the quarantine, and how much of the library the integrity scan has "
+    "Storage": ("Where the disk goes: the space of each library, the biggest files, GB per hour, files not in x265 yet, what "
+                "could free up space, titles kept in more than one library side by side, the quarantine, and how much of the library the integrity scan has "
                 "checked. Use it when the disk is filling up.",
                 "Read first. Stage a big title with Stage: Efficient (Changes → plan → Apply), delete one copy of a title kept "
                 "twice (Delete this copy… asks first), and empty quarantine folders past their expiry (asks first, "
@@ -2224,8 +2226,9 @@ JUMP_WORDS = {
     "/changes": "apply plan staged review", "/backups": "undo revert roll back restore apply",
     "/undo": "undo revert put back every undo run torrent quarantine",
     "/upgrades": "imports grabbed worse downgraded better replaced", "/search": "upgrade search now sweep missing skipped pace cap limit searches a day held hand-picked handpicked",
+    "/language": "audio dub dubbed german french spanish missing my language",
     "/mismatches": "misscored wrong score", "/naming": "rename file names format",
-    "/storage": "free space saved hogs disk full quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
+    "/storage": "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files", "/trends": "disk forecast graph",
     "/report/weekly": "week summary",
     "/what-if": "simulate preview move a group", "/explain": "release name parse why grab score",
     "/trash": "trash guides compare", "/dict": "dictionarry compare", "/ladder": "ladder editor rank ladder tiers scores organize move ranks",
@@ -2265,6 +2268,7 @@ JUMP_SETTINGS = (
     ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
     ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
+    ("Your language", "/settings?tab=libraries#library-language", "audio language per library german french spanish dub"),
     ("Add or remove a library", "/settings?tab=libraries#find", "new library instance find libraries on this server add one by hand"),
     # APPS-4: every other card and named fold. The Integrations and Rules cards join from their own lists (jump_cards);
     # tests/test_fix113b_apps.py reads every tab and fails when a card's name finds nothing here

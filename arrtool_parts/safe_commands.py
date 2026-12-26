@@ -390,6 +390,9 @@ def ls_keep(model, n, item, key, label, jpath):
         inst = st["instances"].get(n) or {"entries": {}, "held": {}}
         e = (inst.get("entries") or {}).get(key)
         rep = read_json_quiet(state_path(model, LEAVING_SOON_REPORT)) or {}
+        if ls_report_is_preview(rep):
+            die(f"Leaving Soon's last look was a preview, made while it was off: {label} was not put in, so there is "
+                "nothing to hold out. Keep works again after Leaving Soon's next sync")
         listed = any(isinstance(lb, dict) and lb.get("instance") == n and any(
             isinstance(x, dict) and x.get("key") == key and x.get("id") == item
             for x in (lb.get("in") or []) + (lb.get("added") or []))
@@ -447,11 +450,13 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
         m = meta.get(key) if isinstance(meta.get(key), dict) else {}
         if days is None:
             own = meta.get(key + SWEEP_MISSING_KEY)          # a held season's missing episodes rest on their own
-            if not any((x.get("next") or 0) > time.time() for x in (m, own) if isinstance(x, dict)):
+            # 1.2.0: a round of own_score that gained nothing rests on its own too
+            rounds = m.get("own") if isinstance(m.get("own"), dict) else {}
+            if not any((x.get("next") or 0) > time.time() for x in (m, own, rounds) if isinstance(x, dict)):
                 die(f"{label} is not snoozed")
             # its loop_at stays: the same loop never puts it back to sleep
             return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest"],
-                     "wake": True},
+                     "wake": True, "wake_own": True},
                     f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
         return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}},

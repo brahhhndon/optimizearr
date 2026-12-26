@@ -457,7 +457,7 @@ def plex_was_played(m):
 
 def _ls_put(out, k, row):
     """one media-server item under its provider key. Two items under one key (two series sharing a tvdb id) make the
-    key ambiguous: {"ambiguous": N, "rks": [...]}, never one of them picked"""
+    key ambiguous: {"ambiguous": N, "rks": [...], "rows": [each item's own row]}, never one of them picked"""
     prev = out.get(k)
     if prev is None:
         out[k] = row
@@ -465,7 +465,7 @@ def _ls_put(out, k, row):
     rks = list(prev.get("rks") or [prev.get("rk")])
     if row["rk"] not in rks:
         rks.append(row["rk"])
-    out[k] = {"ambiguous": len(rks), "rks": rks} if len(rks) > 1 else prev
+    out[k] = {"ambiguous": len(rks), "rks": rks, "rows": (prev.get("rows") or [prev]) + [row]} if len(rks) > 1 else prev
 
 
 def ls_find_collection(pc, sec, title):
@@ -1517,16 +1517,26 @@ def ls_due_warnings(entries, just, warns, now_ts, apply):
 
 def cmd_leaving_soon(model, args):
     """read-only without --apply: the titles the leaving_soon rules pick, each with its reason and grace deadline.
-    --apply syncs the Plex collection (journaled); --undo JOURNAL [--apply] reverses a run."""
+    --apply syncs the Plex collection (journaled); --undo JOURNAL [--apply] reverses a run. While Leaving Soon is off,
+    --apply does nothing and a run without it is a preview: who would enter, and why (ls_preview_report)"""
     banner(model, "leaving-soon")
     conf = leaving_soon_conf(model)
     if args.undo:
         return undo_page(args, lambda: leaving_soon_undo(model, args, conf))
-    if not conf["enabled"]:
+    preview = not conf["enabled"]
+    if preview and args.apply:
         print("leaving_soon is off (leaving_soon.enabled is not true in the config): nothing to do. See "
               "docs/leaving-soon.md")
-        write_ls_report(model, args, time.time(), conf, {}, error="leaving_soon is off")
+        if not ls_report_is_preview(read_json_quiet(state_path(model, LEAVING_SOON_REPORT))):
+            write_ls_report(model, args, time.time(), conf, {}, error="leaving_soon is off")
         return 0
+    if preview:
+        why = ls_preview_refusal(model, conf)
+        if why:
+            print(f"LEAVING SOON PREVIEW: Leaving Soon is off, and there is nothing to preview: {why}")
+            if not getattr(args, "title", None):
+                write_ls_report(model, args, time.time(), conf, {}, error=why)
+            return 0
     for srv in sorted({ls_server(conf, n) for n in conf["libraries"]}):
         if not model.c.get(srv):
             die(f"leaving_soon needs the {srv} block")
@@ -1544,6 +1554,53 @@ def cmd_leaving_soon(model, args):
             print("LEAVING SOON: another leaving-soon --apply or --undo is running; nothing changed")
             return 1
         return _leaving_soon_run(model, args, conf, names)
+
+
+def ls_report_is_preview(rep):
+    """is this leaving-soon.json a preview, written while Leaving Soon was off? It lists who would enter and is never
+    a run: nothing may be kept, deleted, unmonitored or counted from it"""
+    return isinstance(rep, dict) and rep.get("preview") is True
+
+
+def ls_preview_refusal(model, conf):
+    """why there is nothing to preview, or "". The config check asks for these only once Leaving Soon is on"""
+    if not conf["libraries"]:
+        return ("no library has Leaving Soon rules yet. Add one first (Settings → Rules → Leaving Soon → Libraries, or "
+                "leaving_soon.libraries); a Read only library can't take part")
+    for srv in sorted({ls_server(conf, n) for n in conf["libraries"]}):
+        if not model.c.get(srv):
+            return ("no media server is set up. Add Plex, Jellyfin or Emby on Settings → Integrations first"
+                    if not any(model.c.get(k) for k in LS_SERVERS) else
+                    f"a library's rules use {LS_LABEL.get(srv, srv)}, which isn't set up (Settings → Integrations)")
+    if not model.c.get("seerr") and any(lib.get(k) for lib in conf["libraries"].values() for k in LS_SEERR_RULES):
+        return "a library's rules read Seerr's requests, and Seerr isn't set up (Settings → Integrations)"
+    return ""
+
+
+def ls_preview_library(rep):
+    """one library of a preview's report: who would enter and why, no more. No deadline and no key (Keep needs one):
+    nothing entered. still_in: how many titles the collection still holds from when Leaving Soon was on"""
+    return dict({k: rep.get(k) for k in ("instance", "section", "server", "waiting", "skipped", "no_ids", "notes")},
+                added=[{k: x.get(k) for k in ("title", "year", "reason", "rule", "id")} for x in rep["added"]],
+                still_in=len(rep["in"]) + len(rep["removed"]))
+
+
+def ls_print_preview(report, show=0):
+    """a preview in words: no date and no "add --apply", which would do nothing while it is off"""
+    for n, rep in report.items():
+        print(f"\n## {n} -> {LS_LABEL.get(rep.get('server'), 'Plex')} {rep['section']!r}: {len(rep['added'])} would enter")
+        for x in rep["added"][:show or None]:
+            print(f"  would ENTER  {x['title']} ({x.get('year') or '?'}): {x['reason']}")
+        if rep["waiting"]:
+            print(f"  {rep['waiting']} more match the rules and would wait for a later run (max_per_run or the free target)")
+        if rep["still_in"]:
+            print(f"  {rep['still_in']} still in the collection from when Leaving Soon was on")
+        for t in rep.get("notes") or []:
+            print(f"  note: {t}")
+        if rep.get("no_ids"):
+            print(f"  {rep['no_ids']}")
+    print(f"LEAVING SOON PREVIEW: Leaving Soon is off. {sum(len(x['added']) for x in report.values())} title(s) would "
+          "enter if it were on. Nothing was changed.")
 
 
 def _leaving_soon_inputs(model, conf, names, now_ts, fresh=False):
@@ -1795,6 +1852,8 @@ def _leaving_soon_run(model, args, conf, names):
                 x.update(ls_report_extras(model, conf, n, u.get(n) or {}, comp[n], now_ts))
                 report[n] = x
             counts.update(cn)
+            if not conf["enabled"]:
+                continue                      # a preview: only who would enter
             if srv == "plex":
                 pl, pf = ls_promote(model, pcs[srv], conf, comp, args.apply, journal, now_ts)
                 promote += pl
@@ -1807,6 +1866,11 @@ def _leaving_soon_run(model, args, conf, names):
         write_ls_report(model, args, now_ts, conf, {}, error=f"stopped: {e}",
                         journal=journal.path if journal and os.path.exists(journal.path) else None)
         return 1
+    if not conf["enabled"]:                    # cmd_leaving_soon let it this far: a preview, never --apply
+        report = collections.OrderedDict((n, ls_preview_library(x)) for n, x in report.items())
+        ls_print_preview(report, args.show or 0)
+        write_ls_report(model, args, now_ts, conf, report)
+        return 0
     if args.apply:
         write_ls_state(model, updates, now_ts)
     show = args.show or 0
@@ -1861,6 +1925,8 @@ def _leaving_soon_run(model, args, conf, names):
 
 
 LS_SERVERS = ("plex", "jellyfin", "emby")
+# the library rules that read Seerr (skip_requested_days and skip_requesters are read as the first two)
+LS_SEERR_RULES = ("not_requested_within_days", "keep_requested_by", "keep_until_requester_watched", "skip_watchlisted")
 LS_LABEL = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
 
 
@@ -1868,6 +1934,7 @@ def write_ls_report(model, args, now_ts, conf, report, error=None, journal=None,
     ef = ls_efficient_first(conf) if conf.get("grace_days") else {"enabled": False}
     rep = {"at": datetime.datetime.fromtimestamp(now_ts).isoformat(timespec="seconds"),
            "mode": "apply" if getattr(args, "apply", False) else "dry run", "enabled": bool(conf.get("enabled")),
+           "preview": not conf.get("enabled") and not getattr(args, "apply", False),
            "collection": conf.get("collection"), "grace_days": conf.get("grace_days"),
            "efficient_first": {"enabled": ef["enabled"], "second_grace_days": ef.get("second_grace_days")},
            "promote": [redact(str(x))[:300] for x in promote or []],

@@ -35,7 +35,7 @@ class Sidebar(unittest.TestCase):
 
     def test_naming_hub_and_upgrades_hub(self):
         self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Upgrades")), ["/upgrades", "/search"])
-        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Naming fix")), ["/mismatches", "/naming"])
+        self.assertEqual(re.findall(r"href='([^']+)'", S.hub_tabs("Naming fix")), ["/mismatches", "/naming", "/language"])
         self.assertIn("<a href='/mismatches'>Mis-scored files</a>", S.nav_html())    # the sidebar says the page's name
         self.assertIn(">Upgrade search</a>", S.hub_tabs("Upgrades"))
         self.assertIn("<a href='/search' aria-current=page>", S.hub_tabs("Why not"))   # a Why not answer: its tab

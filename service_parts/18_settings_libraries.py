@@ -527,7 +527,7 @@ def notify_add_words(kind, t, household, details):
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
 SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
-                       "lanes")
+                       "lanes", "own_score_under")
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
 
@@ -569,6 +569,8 @@ def config_mutation(f, cfg):
         return writer_switch_mutation(f, cfg)
     if sec == "ro_exceptions":
         return ro_exceptions_mutation(f, cfg)
+    if sec == "library_language":
+        return library_language_mutation(f, cfg)
     if sec == "schedule":
         if "sched_seen" in f and str(f.get("sched_seen")) != schedule_seen(cfg):
             raise ValueError(SCHEDULE_STALE)
@@ -2542,7 +2544,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
         out.append({"at": str(night[0]["at"]), "kind": "upgrade search", "href": "/search#searches",
                     "what": f"Upgrade search: {plural(len(night), 'title')} searched"
                             + (f", {known} grabbed" if known is not None else ""),
-                    "result": "searched", "pill": "p-mut"})
+                    "result": "searched", "pill": "p-mut", "searched": len(night), "grabs": known})
         for r in grabs:
             out.append({"at": str(r["at"]), "kind": "upgrade search",
                         "what": f"{r.get('instance')}: {r.get('title')}" + season_suffix(r.get("season")),
@@ -2580,6 +2582,129 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
                         "title": str(u.get("title") or "")})
     out.sort(key=lambda x: str(local_dt(x["at"]) or ""), reverse=True)
     return out, start, end
+
+
+def night_reads(state_dir, rep, searches, rows, files, start, end):
+    """what the Last night numbers must say about the lists they are counted from -> {"files_at": when the upgrade report
+    was read, only when that is before the night's end (None: there is no report), "cut": the lists ("files",
+    "searches", "writes") that stop at their limit inside the night, so it may hold more than they show}"""
+    def inside(ats):
+        ts = [t for t in map(local_dt, ats) if t is not None]
+        return bool(ts) and min(ts) >= start
+    cut, out = set(), {}
+    at = local_dt((rep or {}).get("at")) if isinstance(rep, dict) else None
+    if at is None or at < end:
+        out["files_at"] = at
+    insts = rep.get("instances") if isinstance(rep, dict) else None
+    for v in insts.values() if isinstance(insts, dict) else ():
+        v = v if isinstance(v, dict) else {}
+        more = v.get("recent_more")
+        got = [x for rs in (v.get("recent"), more) if isinstance(rs, list) for x in rs if isinstance(x, dict)]
+        most = arrtool.UPGRADE_RECENT_KEEP + (arrtool.UPGRADE_NIGHT_KEEP if isinstance(more, list) else 0)
+        if len(got) >= most and inside(x.get("date") for x in got):
+            cut.add("files")
+    try:
+        size = os.path.getsize(os.path.join(state_dir, "sweep-history.jsonl"))
+    except OSError:
+        size = 0
+    if (len(searches) >= NIGHT_SEARCHES or size > NIGHT_SEARCH_TAIL) and inside(x.get("at") for x in searches):
+        cut.add("searches")
+    if (len(rows) >= NIGHT_JOURNAL_ROWS or len(files) >= NIGHT_JOURNALS) and inside(x.get("at") for x in rows):
+        cut.add("writes")
+    return dict(out, cut=cut)
+
+
+# what the Activity page reads for Last night: searches (and the bytes of their file), journal rows, and journal_rows'
+# own limit of files
+NIGHT_SEARCHES, NIGHT_SEARCH_TAIL, NIGHT_JOURNAL_ROWS, NIGHT_JOURNALS = 5000, 524288, 1000, 40
+
+
+# Last night's numbers: each key is an only= value of /activity?kind=overnight and the test of its rows. The page
+# counts and filters with this one table, so a number is always the lines its link shows
+def _night_file(word):
+    return lambda e: e.get("kind") == "import" and e.get("result") == word
+
+
+def _night_job(test):
+    return lambda e: e.get("kind") == "job" and bool(test(e))
+
+
+NIGHT_ONLY = {
+    "files": lambda e: e.get("kind") == "import", "upgraded": _night_file("upgraded"),
+    "imported": _night_file("imported"), "downgraded": _night_file("downgraded"),
+    "grabbed": lambda e: e.get("kind") == "upgrade search" and str(e.get("result") or "").startswith("grabbed"),
+    "failed": _night_job(lambda e: e.get("bad")),
+    "setup": _night_job(lambda e: not e.get("bad") and e.get("pill") == "p-warn"),
+    "findings": _night_job(lambda e: not e.get("bad") and e.get("pill") == "p-run"),
+    "worked": _night_job(lambda e: not e.get("bad") and e.get("pill") == "p-ok"),
+    "changes": lambda e: e.get("kind") == "write",
+    "applies": lambda e: e.get("kind") == "apply" and not str(e.get("what") or "").startswith("Restore"),
+    "restores": lambda e: e.get("kind") == "apply" and str(e.get("what") or "").startswith("Restore"),
+    "buttons": lambda e: e.get("kind") == "command"}
+
+
+def night_only(rows, only):
+    """Last night's rows behind one of its numbers; every row for "" """
+    return [e for e in rows if NIGHT_ONLY[only](e)] if only in NIGHT_ONLY else rows
+
+
+def night_summary_html(rows, href, only="", reads=None, filtered=False):
+    """Last night in four lines above its list, counted from the list's own rows (after the Library and text filters).
+    href(key) -> the link that shows a number's lines; reads: night_reads; filtered: a filter is on, so a line with
+    nothing says that nothing matches, never that nothing happened"""
+    reads = reads or {}
+    cut = reads.get("cut") or ()
+    lines = {k: len(history_units(night_only(rows, k))) for k in NIGHT_ONLY}
+
+    def a(k, words):
+        return f"<a class=nw href='{_e(href(k))}'{' aria-current=true' if k == only else ''}>{_e(words)}</a>"
+
+    def least(k, n, first=True):
+        return ("At least " if first else "at least ") if k in cut and n else ""
+
+    def none(what, night):
+        return f"No {what} matches the filter" if filtered else night
+    n = lines["files"]
+    parts = [a(k, f"{lines[k]:,} {k}") for k in ("upgraded", "imported", "downgraded") if lines[k]]
+    files = (least("files", n) + a("files", plural(n, "file")) + " came in: " + ", ".join(parts)) if n else \
+        none("file", "No file came in")
+    if "files_at" in reads:
+        at = reads["files_at"]
+        files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
+            files if n else "Files: no upgrade report yet"
+    # the searches are one row of the list, which holds their count: only the grabs are rows of their own
+    looked = next((_int(e.get("searched")) for e in rows if e.get("searched")), 0)
+    known = any(e.get("searched") and e.get("grabs") is not None for e in rows)       # None: the log can't know (A11)
+    g = lines["grabbed"]
+    grabbed = a("grabbed", f"{g:,}") if g else ""
+    if looked:
+        search = (f"The search looked for {least('searches', looked, False)}{plural(looked, 'title')}"
+                  + (f" and grabbed {least('searches', g, False)}{grabbed}" if g else
+                     " and grabbed none" if known and not filtered else ""))
+    else:
+        search = f"The search grabbed {least('searches', g, False)}{grabbed}" if g else \
+            none("search", "The search looked for nothing")
+    jobs = []
+    for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
+                         ("findings", "found something", "found something")):
+        # jobs, not runs: one with several lines (each failed run has its own) says how many its link shows
+        c = len({str(e.get("log") or "") for e in night_only(rows, k)})
+        if c:
+            jobs.append(a(k, f"{c:,} {one if c == 1 else many}"
+                          + (f" ({plural(lines[k], 'line')})" if lines[k] != c else "")))
+    c = len({str(e.get("log") or "") for e in night_only(rows, "worked")})
+    if not jobs and c:
+        jobs.append(a("worked", f"{c:,} worked" + (f" ({plural(lines['worked'], 'line')})" if lines["worked"] != c else ""))
+                    + ", none failed" * (not filtered))
+    said = "Jobs: " + ", ".join(jobs) if jobs else none("job run", "No job ran")
+    if lines["changes"]:
+        said += ". Done by jobs: " + least("writes", 1, False) + a("changes", plural(lines["changes"], "line"))
+    own = [least("writes" if k == "buttons" else "", lines[k], False) + a(k, plural(lines[k], one, many))
+           for k, one, many in (("applies", "Apply", "Applies"), ("restores", "Restore", "Restores"),
+                                ("buttons", "button pressed", "buttons pressed")) if lines[k]]
+    pressed = "Buttons and Applies: " + ", ".join(own) if own else \
+        none("button or Apply", "No button pressed and no Apply")
+    return "<p>" + "".join(f"<span class=ln>{x}.</span>" for x in (files, search, said, pressed)) + "</p>"
 
 
 def _call_title(e):
@@ -2973,23 +3098,26 @@ HISTORY_Q_FIELDS = ("what", "kind", "result", "lib", "title")
 
 
 def render_history(events, kind="", pg=1, files=None, cmd=None, now=None, sort=None, d=None, libs=None,
-                   overnight=None, q="", lib="", decisions=None):
+                   overnight=None, q="", lib="", decisions=None, only="", reads=None):
     """/activity: everything this tool did, newest first, one table with quick type filters, sortable columns
     (?sort=when|type&dir=) and pages (as the arr apps' History). The journals and their undo commands fold below.
     overnight: (entries, start, end) from overnight_events, for the Overnight filter. q: only entries holding this
     text (HISTORY_Q_FIELDS); lib: only one library's entries. Every link page_url builds here keeps both.
-    decisions: the decisions ledger's newest lines (decisions_recent), shown under the full list"""
+    decisions: the decisions ledger's newest lines (decisions_recent), shown under the full list. only: one of
+    NIGHT_ONLY, the Last night lines behind one of its numbers; reads: night_reads, what those numbers rest on"""
     q, lib = filter_q(q), filter_lib(lib, libs or {})
     with url_keep(("/activity",), q=q, lib=lib):
-        return _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight, q, lib, decisions)
+        return _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight, q, lib, decisions, only, reads)
 
 
-def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight, q, lib, decisions=None):
+def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight, q, lib, decisions=None, only="",
+                    reads=None):
     every = events                        # before any filter: a journal's undo words read all its rows
     kind = kind if kind in dict(HISTORY_KINDS) else ""
     sort = sort if sort in ("when", "type") else None
     d = d if d in ("asc", "desc") else ("desc" if sort in (None, "when") else "asc")
     night, n_start, n_end = overnight or ([], None, None)
+    only = only if kind == "overnight" and isinstance(only, str) and only in NIGHT_ONLY else ""
     if kind in HISTORY_NO_LIB_KINDS:
         lib = ""                          # no Library filter on a list whose entries name none
 
@@ -3010,7 +3138,7 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
     restorable = [e for e in events if e.get("kind") == "apply" and e.get("restorable")]
     if kind == "undo":                   # every run that can be undone, each with its button or command
         files = undoable
-    rows = night if kind == "overnight" else [] if kind == "undo" else \
+    rows = night_only(night, only) if kind == "overnight" else [] if kind == "undo" else \
         [e for e in events if not kind or e["kind"] == kind]
     if sort == "type":
         rows = sorted(rows, key=lambda e: e["kind"], reverse=d == "desc")      # stable: newest first within a type
@@ -3045,27 +3173,33 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         # A13: no filter on a tab with nothing to filter
         out.append(filter_bar("/activity", {"q": q, "lib": lib}, None if kind in HISTORY_NO_LIB_KINDS else
                               [n for n in (libs or {}) if FIX_LIB_RX.match(str(n))],
-                              keep=dict({"kind": kind}, **({"sort": sort, "dir": d} if sort else {})),
+                              keep=dict({"kind": kind, "only": only}, **({"sort": sort, "dir": d} if sort else {})),
                               placeholder="filter by what, type or result"))
     lead_in = ""                          # a line inside the rows' card, above the table (Overnight's window)
     if kind == "overnight" and n_start:
         z = zone_name()
         # 1.0.10 (36): the window, what it holds and how it differs from All entries: a line each
-        lead_in = (f"<p class=mut><span class=ln>From {n_start:%a %H:%M} to {n_end:%a %H:%M}"
-                   f"{(' ' + _e(z)) if z else ''}.</span><span class=ln>This tool's own entries, plus each job's runs, "
+        # 1.2.0: folded under the night in four lines, each number a link to its lines
+        lead_in = (night_summary_html(
+            night, lambda k: page_url("/activity", kind=kind, only=k, **({"sort": sort, "dir": d} if sort else {})),
+            only, reads, bool(q or lib))
+                   + (f"<p>Only the lines behind one number. <a href='{_e(page_url('/activity', kind=kind))}'>Show all of "
+                      "last night</a></p>" if only and rows else "")
+                   + f"<details class=hmore><summary>From {n_start:%a %H:%M} to {n_end:%a %H:%M}"
+                   f"{(' ' + _e(z)) if z else ''}: what this list holds</summary><p class=mut><span class=ln>This tool's own entries, plus each job's runs, "
                    "what the upgrade search searched and grabbed, and the imports the upgrade report saw.</span>"
                    "<span class=ln>A job's runs that worked are one row each night. All entries holds these rows "
-                   "too.</span></p>")
+                   "too.</span></p></details>")
         out.append(zone_note("These hours"))
     if kind == "write":
         out.append("<p class=mut>Changes the jobs made by themselves, such as labels, Leaving Soon and date fixes.</p>")
     if lib and kind not in HISTORY_NO_LIB_KINDS:
         out.append(f"<p class=mut>Only entries about {_e(lib)}: Applies and backups that hold it, its page buttons "
                    "and changes. Job runs and config saves aren't about one library, so they're left out.</p>")
-    keep = {"sort": sort, "dir": d} if sort else {}
+    keep = dict({"sort": sort, "dir": d} if sort else {}, only=only)
 
     def href(k, nd):
-        return page_url("/activity", kind=kind, sort=k, dir=nd)
+        return page_url("/activity", kind=kind, only=only, sort=k, dir=nd)
     runs_at = len(out)                    # C2 (1.0.8): the runs and their undo go here, at the top
     runs_listed = {f["journal"] for f in files or ()} if kind in HISTORY_RUN_KINDS else set()
     if kind == "undo":
@@ -3082,9 +3216,9 @@ def _render_history(events, kind, pg, files, cmd, now, sort, d, libs, overnight,
         if not undoable and not restorable:
             out.append("<section class=empty><h2>Nothing to undo</h2><p>No Apply with a backup and no run that can "
                        "be put back.</p></section>")
-    elif not shown and (q or lib):
-        out.append(nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""),
-                                   f" in {lib}" if lib and q else ""))
+    elif not shown and (q or lib or only):
+        none = nothing_matches(q, page_url("/activity", kind=kind, q="", lib=""), f" in {lib}" if lib and q else "")
+        out.append("<section class=hist>" + lead_in + none + "</section>" if lead_in else none)
     elif not shown:
         h2, words = HISTORY_EMPTY.get(kind, HISTORY_EMPTY[""])
         out.append(f"<section class=empty><h2>{_e(h2)}</h2><p>{words if isinstance(words, Html) else _e(words)}</p>"
@@ -5793,6 +5927,8 @@ def clean_report(kind, rep):
         rep["lanes"] = {str(k): v for k, v in (rep.get("lanes") or {}).items() if isinstance(v, dict)} \
             if isinstance(rep.get("lanes"), dict) else {}
         fx = rep.get("fix_lanes") if isinstance(rep.get("fix_lanes"), dict) else {}
+        rep["own_score"] = {str(n): v for n, v in rep["own_score"].items() if isinstance(v, dict)} \
+            if isinstance(rep.get("own_score"), dict) else {}
         rep["fix_lanes"] = {"error": str(fx["error"])[:200]} if fx.get("error") else {
             L: dict(v, rows=[x for x in v.get("rows") or [] if isinstance(x, dict)]
                     if isinstance(v.get("rows"), list) else [],
@@ -5824,7 +5960,8 @@ def clean_report(kind, rep):
             x["app_name"] = str(x.get("app_name") or "")[:20]
         rep["qbit"] = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
         for k in ("rows", "delayed", "normal"):
-            rep[k] = [plain_protocol(r) for r in rep[k]]
+            # the rows are grouped by library and reason: a damaged one of these is none, and the page still opens
+            rep[k] = [plain_protocol(dict(r, **{x: _key(r[x]) for x in ("instance", "category") if x in r})) for r in rep[k]]
     else:
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {str(k): v for k, v in inst.items() if isinstance(v, dict)}

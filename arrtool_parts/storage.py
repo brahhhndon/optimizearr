@@ -1278,18 +1278,162 @@ def storage_4k_pairs(rows):
     return out
 
 
-def write_storage_files(model, rows):
+def write_storage_files(model, rows, libs=None):
+    """libs: {library that was read: its files}, written before the files so a dated copy tells them without being
+    read whole (storage_copy_libs)"""
     path = state_path(model, STORAGE_FILES)
     tmp = path + ".tmp"
-    blob = json.dumps({"at": now().isoformat(timespec="seconds"), "files": rows}).encode("utf-8")
+    d = {"at": now().isoformat(timespec="seconds")}
+    if libs is not None:
+        d["libs"] = libs
+    blob = json.dumps(dict(d, files=rows)).encode("utf-8")
     with gzip.open(tmp, "wb") as fh:               # one write, as write_snapshot
         fh.write(blob)
     os.replace(tmp, path)
     statedb.put_snapshot(os.path.dirname(path), STORAGE_FILES)        # 1.1.0 dual write (quiet on a database error)
 
 
+# Dated copies of that list (1.2.0): the list itself is written over by the first check after a disk died, and with it
+# what was on the disk. Their folder is their own, so retention never looks at them. Only keep_storage_copy removes one:
+# an ordinary one, by STORAGE_COPY_RX, never one kept for good.
+STORAGE_COPIES_DIR = "storage-copies"
+STORAGE_COPIES_KEEP = 8                        # ordinary ones: weeks, and copies while no week needs the place
+STORAGE_COPIES_WEEK = datetime.timedelta(days=6)    # a day less than the weekly check's own, which may start late
+STORAGE_COPIES_KEPT_MAX = 12                   # kept for good: the copy from before a loss
+STORAGE_COPIES_LOSS = 20                       # files fewer in one library, as fleet's file_loss_alarm
+STORAGE_COPY_RX = re.compile(r"^file-list-(?P<ts>[0-9]{8}-[0-9]{6})(?P<kept>-kept)?\.json\.gz\Z")
+STORAGE_COPY_HEAD = 256 * 1024                 # "at" and "libs" stand in here
+
+
+def storage_copies(state_dir):
+    """the dated copies, newest first: [{"name", "at", "size", "kept"}]. Only plain files with a name this tool
+    gives, in a real folder: never a link"""
+    folder = os.path.join(state_dir, STORAGE_COPIES_DIR)
+    out = []
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            return out
+        names = os.listdir(folder)
+    except OSError:
+        return out
+    for n in names:
+        m = STORAGE_COPY_RX.match(n)
+        if not m:
+            continue
+        try:
+            at = datetime.datetime.strptime(m.group("ts"), "%Y%m%d-%H%M%S")
+            st = os.lstat(os.path.join(folder, n))
+        except (OSError, ValueError):
+            continue
+        if stat.S_ISREG(st.st_mode):
+            out.append({"name": n, "at": at.isoformat(), "size": st.st_size, "kept": bool(m.group("kept"))})
+    return sorted(out, key=lambda c: (c["at"], c["name"]), reverse=True)
+
+
+def read_storage_copy(state_dir, name):
+    """a dated copy's bytes, as they are on disk, or None: only for a name in the list, never a path"""
+    if name not in [c["name"] for c in storage_copies(state_dir)]:
+        return None
+    try:
+        fd = os.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with open(fd, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def storage_copy_libs(state_dir, name):
+    """{library: files} of the libraries that were read for this copy; {} when the copy can't be read"""
+    try:
+        with gzip.open(os.path.join(state_dir, STORAGE_COPIES_DIR, name), "rb") as fh:
+            head = fh.read(STORAGE_COPY_HEAD).decode("utf-8", "ignore")
+        d = json.loads(head.partition(', "files": [')[0] + "}").get("libs")      # a quote inside a name is escaped
+    except (OSError, ValueError, EOFError, zlib.error, AttributeError):
+        return {}
+    return {k: v for k, v in d.items() if _plain_int(v)} if isinstance(d, dict) else {}
+
+
+def storage_copies_gone(copies, new, stay):
+    """which ordinary copies go, by name. copies: all, newest first; new: the one just made; stay: names that wait for
+    their library and take no other copy's place. A week's copy is one made STORAGE_COPIES_WEEK or more after the one
+    before it: Check again can run many times in between, and those copies go before any week's does"""
+    weekly, last = [], None
+    for c in reversed(copies):
+        at = datetime.datetime.fromisoformat(c["at"])
+        if last is None or at - last >= STORAGE_COPIES_WEEK:
+            weekly.insert(0, c["name"])
+            last = at
+    mine = [c["name"] for c in copies if not c["kept"] and (c["name"] == new or c["name"] not in stay)]
+    weeks = [n for n in mine if n in weekly]
+    extra = [n for n in mine if n not in weekly and n != new]
+    over = max(0, len(mine) - STORAGE_COPIES_KEEP)
+    return extra[max(0, len(extra) - over):] + [n for n in weeks[STORAGE_COPIES_KEEP:] if n != new]
+
+
+def keep_storage_copy(model, libs):
+    """keep the file list just written as a dated copy too. libs: {library read now: its files}. When one has lost
+    STORAGE_COPIES_LOSS files or more since the last copy that read it, that copy is kept for good first (a rename: it
+    needs no space). Then ordinary copies go (storage_copies_gone), but never the last one that read a library still in
+    the config (its app may be down for weeks after the disk died). -> notes to print"""
+    sd, notes = model.state_dir, []
+    folder = os.path.join(sd, STORAGE_COPIES_DIR)
+    os.makedirs(folder, exist_ok=True)
+    if not stat.S_ISDIR(os.lstat(folder).st_mode):
+        raise OSError(f"{STORAGE_COPIES_DIR} is a link, not a folder")
+    with _run_lock(os.path.join(sd, STORAGE_COPIES_DIR + ".lock"), wait=10) as mine:
+        if not mine:
+            raise OSError("another storage check is writing one")
+        have = storage_copies(sd)
+        read = {c["name"]: storage_copy_libs(sd, c["name"]) for c in have}
+        kept = sum(c["kept"] for c in have)
+        for lib, n in sorted(libs.items()):
+            last = next((c for c in have if lib in read[c["name"]]), None)
+            lost = read[last["name"]][lib] - n if last else 0
+            if lost < STORAGE_COPIES_LOSS or last["kept"]:
+                continue
+            words = f"{lib} has {lost} fewer files than in the copy of {last['at'][:16].replace('T', ' ')}"
+            if kept >= STORAGE_COPIES_KEPT_MAX:
+                notes.append(f"{words}, but {kept} copies are kept for good already, so this one goes after "
+                             f"{STORAGE_COPIES_KEEP} weeks. Delete one you don't need in {STORAGE_COPIES_DIR}")
+                continue
+            new = last["name"].replace(".json.gz", "-kept.json.gz")
+            os.rename(os.path.join(folder, last["name"]), os.path.join(folder, new))
+            read[new] = read.pop(last["name"])
+            last.update(name=new, kept=True)
+            kept += 1
+            notes.append(f"{words}: that copy is kept for good")
+        taken = {c["at"] for c in have}
+        at = now().replace(microsecond=0, tzinfo=None)
+        while at.isoformat() in taken:                  # never over another copy, also not in the same second
+            at += datetime.timedelta(seconds=1)
+        name = f"file-list-{at:%Y%m%d-%H%M%S}.json.gz"
+        tmp = os.path.join(folder, ".new.tmp")
+        try:
+            with open(os.path.join(sd, STORAGE_FILES), "rb") as src:
+                if os.path.lexists(tmp):                # left by a run that was stopped
+                    os.unlink(tmp)
+                with open(tmp, "xb") as fh:
+                    fh.write(src.read())
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            os.rename(tmp, os.path.join(folder, name))
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        have.insert(0, {"name": name, "at": at.isoformat(), "kept": False})
+        read[name] = libs
+        stay = {name} | {next((c["name"] for c in have if lib in read[c["name"]]), None)
+                         for lib in model.c["instances"]}
+        for n in storage_copies_gone(have, name, stay):
+            os.unlink(os.path.join(folder, n))
+    return notes
+
+
 def read_storage_files(state_dir):
-    """-> {"at", "files": [rows]} or None"""
+    """-> {"at", "files": [rows], "libs": {library that was read: its files}, or None from an older check} or None"""
     d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
         else None
     try:
@@ -1300,7 +1444,8 @@ def read_storage_files(state_dir):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
         return None
-    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)]}
+    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)],
+            "libs": d["libs"] if isinstance(d.get("libs"), dict) else None}
 
 
 def integrity_durations(model):
@@ -1387,7 +1532,15 @@ def cmd_storage_audit(model, args):
                 r["lib_4k"] = True
             if shared.get((r.get("lib"), r.get("file"))):
                 r["shared"] = shared[(r["lib"], r["file"])]
-        write_storage_files(model, frows)
+        libs = {n: sum(isinstance(f, dict) for _, f in d["files"]) for n, d in sorted(per.items()) if not d["error"]}
+        write_storage_files(model, frows, libs)
+        if libs and not args.only:       # a check of some libraries only is not the whole list: no dated copy
+            try:
+                for note in keep_storage_copy(model, libs):
+                    print(f"  note: {note}")
+            except Exception as e:       # noqa: BLE001  a side product of a side product
+                print("  note: no dated copy of the file list kept "
+                      f"({redact(getattr(e, 'strerror', None) or str(e) or type(e).__name__)[:80]})")
     except OSError as e:
         print(f"  note: {STORAGE_FILES} not written ({e.strerror or type(e).__name__})")
     # the 4K copies counted as Storage → Copies counts them (storage_4k_pairs: one rule for both)
@@ -3072,13 +3225,14 @@ def variant_rules_errors(rules, instances):
     return errs
 
 
-def variant_rule_match(rule, w, gb, gbh, added, now_ts):
-    """does one title meet every condition of a variant rule? w: its watch stats (None: no play in the window)"""
+def variant_rule_match(rule, w, gb, gbh, added, now_ts, unknown=False):
+    """does one title meet every condition of a variant rule? w: its watch stats (None: no play in the window).
+    unknown: some of its plays weren't read or matched, so it is never called unwatched or little played"""
     cond = {k: v for k, v in (rule.get("when") or {}).items() if not str(k).startswith("_")}
     plays = (w or {}).get("plays", 0) or 0
     if "unwatched_days" in cond:
         cut = now_ts - float(cond["unwatched_days"]) * 86400
-        if (w and (w.get("last") or 0) >= cut) or added is None or added >= cut:
+        if unknown or (w and (w.get("last") or 0) >= cut) or added is None or added >= cut:
             return False
     if "min_gbh" in cond and not (gbh and gbh > cond["min_gbh"]):
         return False
@@ -3088,7 +3242,7 @@ def variant_rule_match(rule, w, gb, gbh, added, now_ts):
         return False
     if "plays_min" in cond and plays < cond["plays_min"]:
         return False
-    if "plays_max" in cond and plays > cond["plays_max"]:
+    if "plays_max" in cond and (unknown or plays > cond["plays_max"]):
         return False
     return True
 
@@ -3190,6 +3344,58 @@ def _watch_lookup(stats, app, title, year, rk=None):
     return dict(best, named=(w or {}).get("last") or None) if best else None
 
 
+def server_plays(model):
+    """what the configured media servers say of their own titles, for watch-audit -> {"titles": {("radarr", TMDB id) or
+    ("sonarr", TVDB id): [{"srv": "plex", "jellyfin" or "emby", "rk", "last", "played", "added", "unread", "undated"}]},
+    "servers": those that were read, "why": why some plays aren't known ("" when all are), "names": why only names can
+    match them ("" when the ids can)}. Every movie and TV library is read (GET), as plex-check, media-check and Leaving Soon read them; a list cut short is a failed read"""
+    kinds = (["plex"] if isinstance(model.c.get("plex"), dict) else []) + ms_configured(model)
+    out = {"titles": collections.defaultdict(list), "servers": [], "why": "", "names": ""}
+    if "plex" in kinds and not model.c.get("tautulli"):
+        out["why"] = "Plex's plays aren't read: Tautulli has them, and it isn't connected"
+    elif "plex" not in kinds and model.c.get("tautulli"):
+        out["names"] = "Tautulli's plays can't be matched to your titles for certain: connect Plex too"
+    off = [k for k in kinds if k != "plex" and model.c[k].get("watch_history") is False]
+    if off and not out["why"]:
+        out["why"] = f"{MS_LABEL[off[0]]}'s plays aren't read: Read watch history is off for it"
+    for k in kinds:
+        label = "Plex" if k == "plex" else MS_LABEL[k]
+        if out["why"]:
+            break                                # nothing is said of a title when some plays aren't known: no read
+        try:
+            srv = PlexClient(model.c[k]) if k == "plex" else MediaServerClient(k, model.c[k])
+            srv.whole = True
+            if k == "plex":
+                secs = [{"key": str(d.get("key")), "title": d.get("title"), "type": d["type"]}
+                        for d in srv.get("/library/sections").get("Directory") or [] if d.get("type") in ("movie", "show")]
+            else:
+                secs = ms_libraries(srv)
+            for sec in secs:
+                app = "radarr" if sec["type"] == "movie" else "sonarr"
+                for key, r in ls_plex_section(srv, sec).items():
+                    if key.split(":")[1].isdecimal():
+                        out["titles"][(app, int(key.split(":")[1]))] += [dict(x, srv=k) for x in r.get("rows") or [r]]
+            out["servers"].append(k)
+        except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
+            out["why"] = f"{label}'s libraries couldn't be read ({redact(str(e))[:120]})"
+    return out
+
+
+def _plays_unknown(rows):
+    """can't the plays of a title be told? rows: its items in the media servers (server_plays). True with none, with one
+    whose plays nobody's list holds, and with one that was played on a day nobody knows"""
+    return not rows or any(r.get("unread") or r.get("undated") or (r.get("played") and not r.get("last")) for r in rows)
+
+
+def _watch_seen(stats, app, title, year, rows=()):
+    """a title's watch stats by its name and by each of its items in the media servers (server_plays' rows): the latest
+    play of them all, since the arr's title and the server's can differ"""
+    ws = [_watch_lookup(stats, app, title, year, r.get("rk") if r.get("srv") == "plex" else None) for r in rows or ({},)]
+    w = max((x for x in ws if x), key=lambda x: x.get("last") or 0, default=None)
+    last = max([r.get("last") or 0 for r in rows] or [0])
+    return dict(w or {"plays": 0, "transcodes": 0}, last=int(last)) if last > ((w or {}).get("last") or 0) else w
+
+
 def _watch_by_title(stats, app, title, year):
     kind = "movie" if app == "radarr" else "show"
     w = stats.get(_watch_key(kind, title, year if kind == "movie" else None))
@@ -3277,21 +3483,26 @@ def efficient_settled(cli, app, it, prof, eff, effs, files=None):
     return out
 
 
-def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's watch history starts"):
+def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's watch history starts", plays=None):
     """-> {"rows": [...], "skipped": [...]}: EFFICIENT, KEEP and TRANSCODED 4K suggestions. Reads only. Suggestions
     are made for tiered libraries; a 4K library is only read, to suggest a 1080p copy in the tiered library.
     since: when the watch history starts (all_history_since); nothing is called unwatched for longer than that. who:
-    history_too_young's first words."""
+    history_too_young's first words. plays: server_plays' answer; a title whose plays aren't known is never called
+    unwatched (without the servers' ids, titles go by their names only)."""
     now_ts = now_ts or time.time()
     wa = watch_audit_conf(model)
-    young = history_too_young(since, wa["unwatched_days"], now_ts, who)
+    plays = plays or {"titles": {}, "why": "", "names": "not read"}
+    young = plays["why"] or history_too_young(since, wa["unwatched_days"], now_ts, who)
+    items_of = lambda app, it: plays["titles"].get((app, it.get(WATCH_ID[app]))) or []      # noqa: E731
     cut = now_ts - float(wa["unwatched_days"]) * 86400
     rules = [r for r in (wa.get("variant_rules") or []) if isinstance(r, dict) and r.get("stage") in VARIANT_RULE_STAGES]
     lists, skipped, profs = {}, [], {}
+    by_name = {"by_name": True} if plays["names"] else {}      # Tautulli without Plex: another name is another title
     if young:
         skipped.append(f"Efficient ideas: {young}")
     for i, r in enumerate(rules):
-        why = history_too_young(since, (r.get("when") or {}).get("unwatched_days") or 0, now_ts, who)
+        idle = (r.get("when") or {}).get("unwatched_days") or 0
+        why = (plays["why"] if idle or "plays_max" in (r.get("when") or {}) else "") or history_too_young(since, idle, now_ts, who)
         if why:
             skipped.append(f"{r.get('name') or f'rule {i + 1}'}: {why}")
     for n, (cli, app, ver) in sorted(clients.items()):
@@ -3325,7 +3536,8 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             continue
         cli = clients[n][0]
         vars_on = set((cfg.get("features") or {}).get("variants") or [])
-        unread = 0
+        unread = unsure = 0
+        unruled = set()
         small = small_file_profiles(model, n, profs[n].values())
         effs = [p for p in profs[n].values() if variant_of(p.get("name")) == "Efficient"]
         b = Builder(model, n)
@@ -3355,7 +3567,8 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             profile = profiles.get(it.get("qualityProfileId"), "")
             variant = variant_of(profile)
             listed = _overlay_variant(model, n, app, it)
-            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
+            unknown = bool(plays["why"]) or not plays["names"] and _plays_unknown(items_of(app, it))
             gbh = gb / hrs if hrs else 0
 
             def replaceable():
@@ -3375,9 +3588,11 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
                 reclaim = back(replaceable())
-                if reclaim > 0:
+                if reclaim > 0 and unknown:
+                    unsure += 1
+                elif reclaim > 0:
                     row("efficient", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant="Efficient",
-                        stageable="Efficient" in vars_on)
+                        stageable="Efficient" in vars_on, **by_name)
             # 1.1.3: never against a small-files choice (Efficient, or a style built from it), nor where nothing
             # would replace the copy anyway
             if w and (w.get("plays") or 0) >= wa["rewatch_plays"] and variant != "Keep" and listed != "Keep" and \
@@ -3395,13 +3610,22 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 if not variant_rule_match(rule, w, gb, gbh, added, now_ts) or \
                         history_too_young(since, rule["when"].get("unwatched_days") or 0, now_ts):
                     continue
+                if unknown and not variant_rule_match(rule, w, gb, gbh, added, now_ts, True):
+                    unruled.add(it.get("id"))
+                    continue
                 left = replaceable() if target == "Efficient" else []
                 if target != "Efficient" or left:                # nothing an Efficient copy would replace: no row
                     reclaim = max(0.0, back(left)) if hrs else 0
                     row("rule", n, app, it, profile, w, gb, reclaim, gbh=round(gbh, 2), variant=target,
-                        stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri)
+                        stageable=target in vars_on, rule=rule.get("name") or f"rule {ri + 1}", rule_index=ri,
+                        **(by_name if {"unwatched_days", "plays_max"} & set(rule["when"]) else {}))
         if unread:
             skipped.append(f"{n}: {unread} series whose files could not be read (left out)")
+        for k, what in ((unsure, "the Efficient ideas"), (0 if plays["why"] else len(unruled), "your own rules")):
+            if not k:
+                continue
+            skipped.append(f"{n}: {k} title(s) left out of {what}: your media server doesn't have them "
+                           "under their TMDB or TVDB id, or not when they were played, so their plays aren't known")
     # 4K titles Plex had to transcode that have no 1080p copy: suggest one in the tiered 1080p library of that app
     for n, (app, items, profiles, cfg, is4k, tiered) in lists.items():
         if not is4k:
@@ -3423,7 +3647,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 continue
             if elsewhere.find(it)[0] is not None:
                 continue
-            w = _watch_lookup(stats, app, it.get("title"), it.get("year"))
+            w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
             if not w or (w.get("transcodes") or 0) < 1:
                 continue
             size = (it.get("movieFile") or {}).get("size") if app == "radarr" else \
@@ -3433,7 +3657,12 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
     order = {"efficient": 0, "keep": 1, "rule": 2, "transcoded_4k": 3}
     rows.sort(key=lambda r: (order[r["kind"]], -r["gb_reclaimable"], -r["plays"], -r["transcodes"], -r["gb"],
                              str(r["title"] or "")))
-    return {"rows": rows, "skipped": skipped}
+    names = plays["names"] if any(r.get("by_name") for r in rows) else ""
+    return {"rows": rows, "skipped": skipped, "by_name": names}
+
+
+# {key in watch-audit.json: (the function that makes the list, the one that prints it)}, from a later part (space.py)
+WATCH_LISTS = {}
 
 
 def cmd_watch_audit(model, args):
@@ -3462,8 +3691,9 @@ def cmd_watch_audit(model, args):
             unread.append(("Tautulli's oldest play", str(e)))
     for src, why in unread:
         print(f"  NOT READ: {src}: {redact(why)} (its plays are left out of this audit)")
+    plays = server_plays(model)
     clients = connect(model, args.only)
-    rep = watch_audit(model, clients, stats, now_ts, since, who)
+    rep = watch_audit(model, clients, stats, now_ts, since, who, plays)
     rows = rep["rows"]
     eff = [r for r in rows if r["kind"] == "efficient"]
     keep = [r for r in rows if r["kind"] == "keep"]
@@ -3473,10 +3703,13 @@ def cmd_watch_audit(model, args):
     out = {"at": now().isoformat(timespec="seconds"), "window_days": days, "settings": wa,
            "totals": {"efficient": len(eff), "keep": len(keep), "transcoded_4k": len(k4), "rules": len(ruled),
                       "gb_reclaimable": round(gb, 1)},
-           "skipped": rep["skipped"], "rows": rows}
+           "skipped": rep["skipped"], "by_name": rep["by_name"], "rows": rows,
+           **{k: f(model, clients, stats, days, now_ts, since, who, plays) for k, (f, _lines) in WATCH_LISTS.items()}}
     write_json_atomic(state_path(model, "watch-audit.json"), out)
     for s in rep["skipped"]:
         print(f"  skipped {s}")
+    if rep["by_name"]:
+        print(f"  note: titles are called unwatched by their name only. {rep['by_name']}")
 
     def what(r):
         t = r.get("title") or "?"
@@ -3516,6 +3749,9 @@ def cmd_watch_audit(model, args):
         sum(min(len(rs), show) for rs in by_rule.values())
     if more > 0:
         print(f"\n  ... {more} more in watch-audit.json")
+    for k, (_f, lines) in WATCH_LISTS.items():
+        for line in lines(out[k], show):
+            print(line)
     print(f"\nWATCH AUDIT: {len(eff)} Efficient ({gb:.0f} GB reclaimable), {len(keep)} Keep, {len(k4)} transcoded 4K "
           "suggestion(s). Suggestions only: no file, profile or list was changed."
           + (f" {len(unread)} play source(s) could not be read." if unread else ""))

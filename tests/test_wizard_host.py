@@ -585,7 +585,7 @@ class Step3Help(unittest.TestCase):
         self.assertNotIn("<ul class=wpick>", html)
         self.assertIn("value=tiered checked> Managed</label> <span class='pill p-ok'>Suggested</span>", html)
         self.assertIn(S._e(S.WIZ_4K_GRAY), html)
-        self.assertIn("<button name=go value=suggest>Use the suggestions (", html)
+        self.assertIn("<button name=go value=suggest>Use the suggestions and go on (", html)
         # a seeded config: Read only stays picked, the pill only points
         seeded = W.local(_seeded_by="x")
         for i in seeded["instances"].values():
@@ -622,7 +622,7 @@ class SuggestButton(W.Page):
         self.start(W.local(_seeded_by="x"))
         self.post({"step": "1", "go": "start"})
         c, _, h = self.post({"step": "3", "go": "suggest", "files": "small", "originals": "no"})
-        self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
+        self.assertTrue(h["Location"].startswith("/wizard?step=4&msg="), h["Location"])      # 1.2.0: and goes on
         libs = self.state()["draft"]["libs"]
         self.assertEqual(libs["radarr"]["mode"], "tiered")
         self.assertEqual(libs["radarr-4k"]["mode"], "uhd")

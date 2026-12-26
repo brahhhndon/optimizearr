@@ -81,11 +81,18 @@ def instances_schema():
                                             "not": {"pattern": "\\.\\."}}}
     props["decisions"] = closed(T.KNOWN_DECISIONS, {"naming": NAMING})
     # sweep.lanes: searches a day per lane (sweep_extras_check also checks 0 to SWEEP_LANE_MAX): 0 is off, null no cap
+    # (own_score always has a number)
     lane = {"type": ["integer", "null"]}
-    props["sweep"] = closed(T.KNOWN_SWEEP_KEYS, {"lanes": closed(T.LANE_ORDER, {k: lane for k in T.LANE_ORDER}),
+    props["sweep"] = closed(T.KNOWN_SWEEP_KEYS, {"lanes": closed(T.LANE_ORDER, {k: {"type": "integer"} if k == T.OWN_SCORE else lane for k in T.LANE_ORDER}),
                                                  "lane_exclude_tags": closed(T.LANE_ORDER, {k: STRS for k in
                                                                                             T.LANE_ORDER}),
                                                  "skip_file_only": BOOL,
+                                                 # 1.2.0: library -> a score: files under it are searched (own_score)
+                                                 "own_score_under": {
+                                                     "type": "object", "patternProperties": {"^_": {}},
+                                                     "additionalProperties": {"type": "integer",
+                                                                              "minimum": -T.OWN_SCORE_LIMIT,
+                                                                              "maximum": T.OWN_SCORE_LIMIT}},
                                                  # 1.1.1: the upgrade search's guards, on unless false
                                                  **{k: BOOL for k in T.SWEEP_GUARD_KEYS.values()},
                                                  # 1.1.2: library -> 0..9, higher searched first in each turn

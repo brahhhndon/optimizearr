@@ -1189,12 +1189,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         plan["libraries"] = (svc.plan_details() or {}).get("libraries") if pr.get("file") else []
                     except Exception:
                         plan["libraries"] = []
-                return self._send(200, render_wizard_done(svc.status(), state, svc.report("mismatches"),
+                st_ = svc.status()
+                library = wiz_library_section((st_.get("jobs") or {}).get("storage-audit"), svc.report("storage"))
+                return self._send(200, render_wizard_done(st_, state, svc.report("mismatches"),
                                                           svc.wizard_key_rows(), managed, plan,
-                                                          wizard_unscored(svc, managed)),
+                                                          wizard_unscored(svc, managed), library),
                                   "text/html; charset=utf-8")
-            step = int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state.get("step") or 1
+            opening = not _WIZ_STEP_RX.match(q.get("step", "")) and (state.get("step") or 1) == 1
+            # a viewer login starts no read: it sees what the owner's visits have read
+            step = wizard_open_step(svc, draft, read=not self._viewer) if opening else \
+                int(q["step"]) if _WIZ_STEP_RX.match(q.get("step", "")) else state["step"]
             ctx = svc.wizard_context()
+            ctx["facts"] = wiz_facts(ctx.get("usage"))
+            if opening:
+                ctx["opening"] = wizard_opening(step, draft, ctx)
+            if step == 7 and ctx.get("auth"):
+                ctx["look"], ctx["look_busy"] = wiz_look_section(svc, draft, read=not self._viewer)
             msg_ = svc.flash.get(q.get("msg", ""), "")
             restarted = state.pop("restarted", False)
             if restarted:
@@ -1404,7 +1414,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["log_anchors"] = log_shown_anchors(svc.state_dir, [k for k in view["job_runs"] if k != "sweep"])
                 # 1.0.7: the fix searches' recommended searches a day (Use recommended fills the form, never saves)
                 view["lanes"] = {"rec": lanes_recommended(svc.report("search"), svc.cfg),
-                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg)}
+                                 "use": q.get("lanes") == LANES_RECOMMENDED_Q, "no4k": not managed_4k(svc.cfg),
+                                 "own_libs": own_score_libraries(svc.cfg), "counts": svc.report("search")}
             if qtab == "import":
                 view["import"], view["import_libs"] = svc.import_last(), svc.import_options()
                 view["import_error"] = bool(err)
@@ -1490,7 +1501,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  NAMING_DONE.get(q.get("done", ""), "")), "text/html; charset=utf-8")
         if path == "/activity":
             svc = self.service
-            rows, files = journal_rows(svc.state_dir, 1000)
+            rows, files = journal_rows(svc.state_dir, NIGHT_JOURNAL_ROWS)
             libs = svc.libs()
             journal_titles(rows, svc.find_index)
             ev = history_events(rows, svc.activity_backups(), list(svc.webhook_events), svc.config_backups(),
@@ -1498,8 +1509,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # always built (it is cheap), so the Overnight tab's count is right before it is opened
             with svc.lock:
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
-            night = overnight_events(ev, jobs, recent_upgrades_feed(svc.report("upgrades"), 2000, more=True), svc.clock(),
-                                     recent_searches(svc.state_dir, 5000, 524288))
+            ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
+            night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
+            reads = night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2])
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
             runs_ = [e for e in night[0] if e.get("log")]
@@ -1510,8 +1522,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, render_history(ev, q.get("kind", ""), _int(q.get("page", 1)) or 1, files,
                                                   svc.cli_line, now=iso(svc.clock()), sort=q.get("sort"),
                                                   d=q.get("dir"), libs=libs, overnight=night, q=q.get("q", ""),
-                                                  lib=q.get("lib", ""), decisions=decisions_recent(svc.state_dir)),
-                              "text/html; charset=utf-8")
+                                                  lib=q.get("lib", ""), decisions=decisions_recent(svc.state_dir),
+                                                  only=q.get("only", ""), reads=reads), "text/html; charset=utf-8")
         if path == FIND_API:
             # 1.1.0 PR 8: the header's jump-to box (ui/js/lib/power-jump.mjs). Read only, the same title search and
             # release-name rule as /find; titles only (no paths, no file names)
@@ -1631,6 +1643,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 open_lib=q.get("open"), bulk=self._apps_bulk_box(rep), view=q, recs=self._apps_recs(),
                 noted=self.service.ignored),
                 "text/html; charset=utf-8")
+        if path == LANGUAGE_PATH:
+            svc = self.service
+            return self._send(200, render_language(svc.report("language"), svc.cfg, svc.ignored, svc.libs(), q),
+                              "text/html; charset=utf-8")
         if path in ("/wanted", "/api/wanted"):
             return self._wanted_page(q, path == "/api/wanted")
         if path == "/queue/strikes":
@@ -1773,6 +1789,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path in ("/storage/export", "/mismatches/export", "/fix/export", "/upgrades/export"):
             return self._export(path, q)
+        if path == STORAGE_COPY_PATH:
+            return storage_copy_get(self, q, role)      # service_parts/09_storage_copies.py
         if path in ("/mismatches", "/api/mismatches"):
             mm = self.service.mismatches()
             if path == "/api/mismatches":
@@ -4003,11 +4021,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         def to(step, msg=None, err=None):
             if not html_:
                 return self._send(400 if err else 200, f"{arrtool.redact(err or msg or 'ok')}\n")
-            loc = f"/wizard?step={step}"
-            if err:
-                loc += "&error=" + svc.flash_error(arrtool.redact(err))
-            elif msg:
-                loc += "&msg=" + svc.flash_error(msg)
+            say = f"error={svc.flash_error(arrtool.redact(err))}" if err else f"msg={svc.flash_error(msg)}" if msg else ""
+            at = f"step={step}" if step else ""              # none: where the wizard opens (wizard_open_step)
+            loc = "/wizard" + ("?" if at or say else "") + "&".join(x for x in (at, say) if x)
             return self._send(303, "ok", extra={"Location": loc})
         try:
             state, draft = svc.wizard_current()
@@ -4034,11 +4050,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if go == "start":
                 fresh = wizard_draft_from_config(svc.cfg or {}, PRIVATE_TRACKERS_ID in (svc.ignored or {}))
                 keep = draft if (state.get("draft") or {}).get("started") and not state.get("done_at") else fresh
-                # Setup's button and the Setup wizard tab both land on Welcome (step 1): it says what the wizard
-                # does, and whether staged changes will hold up its Save
-                first = 1
-                svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=first))
-                return to(first, wiz_restarted_words(restarted) if restarted else None)
+                # Setup's button and the Setup wizard tab open it where a first visit does (wizard_open_step): that page
+                # says what the wizard does, and whether staged changes will hold up its Save
+                svc.wizard_store(dict(state, draft=keep, dismissed=False, done_at=None, step=1))
+                return to(None, wiz_restarted_words(restarted) if restarted else None)
             if not svc.auth_on():
                 return to(1, err="set the page's password first (step 1)")
             ctx = svc.wizard_context()
@@ -4165,21 +4180,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if go == "update":
                     return to(5, said + ("Picks kept: each one's key field is in its row." if not saved else ""))
                 return to(nxt, said or None)
+            said3, before = None, draft
             if go == "suggest" and i == 3:
-                try:
-                    draft = wizard_update(3, f, draft, ctx)       # keep what was picked on the page
-                except ValueError:
-                    pass
-                cfg_ = svc.cfg or {}
-                libs_ = draft.setdefault("libs", {})
-                changes = wiz_suggest_changes(draft, cfg_)
-                for n, app, kind in changes:
-                    libs_.setdefault(n, {"app": app, "add": False, "profiles": [], "profiles_set": False})
-                    libs_[n]["mode"] = kind
-                n_set = len(changes)
-                svc.wizard_store(dict(state, draft=wizard_clean({"draft": dict(draft, started=True)})["draft"], step=3))
-                return to(3, f"Set {plural(n_set, 'library', 'libraries')} to the suggestion; the others keep their "
-                             "pick. Check and press Next.")
+                # 1.2.0 (N13-4): one press. The suggested types are filled in on the form, then it goes on as Next does,
+                # with the preset and the other answers picked on it; step 4 says what was set
+                changes = wiz_suggest_changes(wizard_update(3, f, draft, ctx), svc.cfg or {})
+                f = dict(f, **{f"mode~{n}": kind for n, _app, kind in changes})
+                said3 = "Set to the suggestion: " + ", ".join(
+                    f"{n} {KIND_WORDS[kind]}" for n, _app, kind in changes) + "." if changes else None
+                go = "next"
             if go == "preset" and i == 3:
                 # 1.1.1 (backlog 37): a new setup's preset fills step 3 in; nothing is saved until Review's Save
                 try:
@@ -4208,12 +4217,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError("press Save… to save")
                 draft = wizard_update(i, f, draft, ctx) if i != 1 else dict(draft, started=True)
                 pk = wiz_preset_picked(i, f, draft, svc.cfg or {})
-                if pk:
+                filled = wizard_apply_preset(draft, svc.cfg or {}, pk) if pk else draft
+                undid, again = wiz_preset_undid(before, draft, filled)
+                if pk and said3 and not again:
+                    draft = filled
+                    said3 += f" The rest is filled in from {dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]}" + \
+                        (f": {undid}." if undid else ".")
+                elif pk:
                     # 1.1.1: a preset picked on step 3 and Next pressed (not Fill in this preset): filled in here,
                     # and step 3 shown again so the owner sees what it set, never dropped without a word
-                    draft = wizard_apply_preset(draft, svc.cfg or {}, pk)
+                    draft = filled
                     svc.wizard_store(dict(state, draft=wizard_clean({"draft": draft})["draft"], step=3, typed=None))
                     name = dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]
+                    if said3:                 # the owner's own answers on this step: what became of them comes first
+                        return to(3, f"{name}, the preset you picked, changed: {undid}. Check each choice and press Next "
+                                     f"again; nothing is saved until the last step. {said3}")
                     ro_ = "" if wiz_libs_picked(draft, svc.cfg or {}) else " " + WIZ_STILL_READ_ONLY
                     return to(3, f"Filled in from {name}, the preset you picked.{ro_} Check each choice and press Next "
                                  "again; nothing is saved until the last step.")
@@ -4232,14 +4250,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   + plural(len(quiet), "address", "addresses") + " (Next again goes on anyway; a name such as "
                                   "radarr works only on Radarr and Sonarr's Docker network, else use the LAN address): "
                                   + ", ".join(u for _n, u in quiet[:6]) + (" …" if len(quiet) > 6 else ""))
-                said3 = None
                 if i == 2:
                     svc.wizard_read_profiles(draft)
                 if i == 3 and f.get("preset") == WIZ_PRESET_KEYS[0] and not draft.get("preset") and \
                         wiz_presets_offered(svc.cfg or {}) and wiz_first_preset_as_is(draft):
                     # 1.1.3 (B3): libraries picked, the first preset left ticked: it is what the draft starts from too
                     draft = wizard_apply_preset(draft, svc.cfg or {}, WIZ_PRESET_KEYS[0])
-                    said3 = f"Step 3 is filled in from {WIZ_PRESETS[0][1]}, with your library picks."
+                    said3 = said3 or f"Step 3 is filled in from {WIZ_PRESETS[0][1]}, with your library picks."
                 svc.wizard_store(dict(state, draft=draft, step=i + 1, typed=None))
                 return to(i + 1, said3)
             if go == "save":
