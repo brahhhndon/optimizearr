@@ -1,10 +1,18 @@
 """indexer-retest (1.2.2): the scheduled test of a library's indexers when their failures hold the upgrade search. One
 test per row of its entry in docs/write-gates.md, and one per reason to send nothing. Offline.
 Run: python3 -m unittest discover -s tests -v"""
+import contextlib
 import datetime
+import http.server
+import io
+import json
 import os
+import shutil
 import sys
+import tempfile
+import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -63,6 +71,605 @@ class Guard(unittest.TestCase):
                 ("cannot read radarr indexer status (HTTP 503 no)", (four, RuntimeError("HTTP 503 no"))),
                 ("cannot read radarr health (HTTP 500 no)", (four, NO_STATUS, RuntimeError("HTTP 500 no")))):
             self.assertEqual(self.guard(*args), want)
+
+
+KEY = "0123456789abcdef0123456789abcdef"
+START = 1_790_000_000
+MIN, HOUR, DAY = 60, 3600, 86400
+
+
+class Net:
+    """made-up Radarr, Sonarr, Prowlarr and Cloudflare cache on one local port, by the first part of the path"""
+    def __init__(self):
+        net, self.calls, self.on_test, self.down = self, [], None, set()
+        self.version = {"radarr": "6.0.0.1", "ro": "6.0.0.1", "sonarr": "4.0.20.1"}
+        self.names = {n: ["A (Prowlarr)", "B (Prowlarr)"] for n in self.version}
+        self.bad = {n: ["A (Prowlarr)", "B (Prowlarr)"] for n in self.version}         # backing off now
+        self.after = {n: [] for n in self.version}                                     # still failing after a test
+        self.answer = None                                                             # (code, body) of a test
+        self.extra = {}                                                                # path -> what a GET answers
+        self.pro = [{"id": 1, "name": "A", "enable": True}, {"id": 2, "name": "B", "enable": True}]
+        self.prostatus = []
+        self.cf = {"counters": {"requests": 1}, "hosts": {}}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def say(self, code, body):
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                self.say(*net.get(self.path))
+
+            def do_POST(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                who, _, path = self.path[1:].partition("/")
+                net.calls.append((who, "POST", "/" + path, raw))
+                got = net.test(who)
+                if got is None:
+                    self.connection.close()
+                else:
+                    self.say(*got)
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        threading.Thread(target=self.srv.serve_forever, args=(0.01,), daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+    def indexers(self, n):
+        return [ix(i, x, enableRss=True, fields=[{"name": "baseUrl", "value": f"http://prowlarr:9696/{i}/"}])
+                for i, x in enumerate(self.names[n], start=1)]
+
+    def get(self, path):
+        who, _, p = path[1:].partition("/")
+        if who in self.down:
+            return 500, {"message": "no"}
+        if path in self.extra:
+            return self.extra[path]
+        if who == "prowlarr":
+            return 200, self.pro if p == "api/v1/indexer" else self.prostatus
+        if who == "cf":
+            return 200, self.cf
+        p = p.replace("api/v3/", "")
+        if p == "system/status":
+            return 200, {"appName": "Sonarr" if who == "sonarr" else "Radarr", "version": self.version[who]}
+        if p == "indexer":
+            return 200, self.indexers(who)
+        if p == "health":
+            return 200, [{"source": "IndexerStatusCheck", "type": "warning", "message":
+                          "Indexers unavailable due to failures: " + ", ".join(self.bad[who])}] if self.bad[who] else []
+        return 404, {"message": "NotFound"}
+
+    def test(self, who):
+        if self.on_test:
+            self.on_test(who)
+        if self.answer == "cut":
+            return None
+        if self.answer:
+            return self.answer
+        self.bad[who] = list(self.after[who])
+        rows = [{"id": i, "isValid": x not in self.bad[who], "validationFailures": [{
+            "errorMessage": f"Unable to connect: http://prowlarr:9696/{i}/api?apikey={KEY}"}]
+            if x in self.bad[who] else []} for i, x in enumerate(self.names[who], start=1)]
+        return (400 if self.bad[who] else 200), rows
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.net = Net()
+        self.addCleanup(self.net.close)
+        self.t = START
+        for p in (mock.patch.dict(os.environ, {"RT_KEY": KEY}), mock.patch.object(T.time, "time", lambda: self.t),
+                  mock.patch.object(T, "PROBE_WAITS", [])):
+            p.start()
+            self.addCleanup(p.stop)
+        with open(os.path.join(HERE, "fixtures", "instances.test.json")) as fh:
+            self.cfg = json.load(fh)
+        base = self.cfg["instances"]["radarr"]
+        self.cfg.update(state_dir=os.path.join(self.tmp, "state"), connection={"method": "static"}, instances={
+            "radarr": dict(base, url=self.net.url + "/radarr", api_key_env="RT_KEY")},
+            prowlarr={"url": self.net.url + "/prowlarr", "api_key_env": "RT_KEY"}, sweep={})
+        for k in ("service", "cloudflare", "report_only", "queue_clean", "leaving_soon", "plex"):
+            self.cfg.pop(k, None)
+
+    def add(self, name, app="radarr", mode="protect"):
+        self.cfg["instances"][name] = {"app": app, "mode": mode, "url": f"{self.net.url}/{name}", "api_key_env": "RT_KEY"}
+
+    def run_job(self, *flags, after=0):
+        """one run of the command, `after` seconds after the last -> its report. self.out: what it printed"""
+        self.t += after
+        path = os.path.join(self.tmp, "instances.json")
+        with open(path, "w") as fh:
+            json.dump(self.cfg, fh)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.rc = T.main(["--config", path, "indexer-retest", *flags])
+        self.out = out.getvalue()
+        try:
+            with open(os.path.join(self.cfg["state_dir"], T.INDEXER_RETEST_REPORT)) as fh:
+                return json.load(fh)
+        except OSError:
+            return None
+
+    def apply(self, after=0, n="radarr"):
+        return self.run_job("--apply", after=after)["libraries"][n]
+
+    def seen(self):
+        """the first look, so the next run 15 minutes on may send"""
+        self.run_job("--apply")
+        self.assertEqual(self.posts(), [])
+        self.t += 15 * MIN
+
+    def posts(self):
+        return [c for c in self.net.calls if c[1] != "GET"]
+
+    def state(self):
+        with open(self.spath()) as fh:
+            return json.load(fh)["libraries"]
+
+    def spath(self):
+        return os.path.join(self.cfg["state_dir"], T.INDEXER_RETEST_STATE)
+
+    def journal(self):
+        d, rows = os.path.join(self.cfg["state_dir"], "journals"), []
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if f.endswith(".jsonl"):
+                self.assertRegex(f, r"^actions-\d{8}\.jsonl\Z")
+                with open(os.path.join(d, f)) as fh:
+                    rows += [json.loads(x) for x in fh]
+        return rows
+
+
+class Sends(Base):
+    def test_the_one_request(self):
+        self.seen()
+        got = self.apply()
+        self.assertEqual(self.posts(), [("radarr", "POST", "/api/v3/indexer/testall", b"")])
+        self.assertEqual((got["state"], got["words"], self.rc), ("tested", "2 passed", 0))
+        self.assertIn("INDEXER TEST: 1 library tested again", self.out)
+
+    def test_only_a_report_without_apply(self):
+        for _ in range(3):
+            got = self.run_job(after=15 * MIN)
+        self.assertEqual(got["libraries"]["radarr"]["state"], "would")
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.journal(), [])
+        self.assertIn("nothing was sent", self.out)
+
+    def test_two_looks_ten_minutes_apart(self):
+        self.assertIn("first time", self.apply()["words"])
+        self.assertIn("first time", self.apply(after=9 * MIN)["words"])
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.apply(after=1 * MIN)["state"], "tested")
+
+    def test_a_calm_look_between_starts_over(self):
+        self.seen()
+        bad, self.net.bad["radarr"] = self.net.bad["radarr"], []
+        self.assertEqual(self.apply()["state"], "calm")
+        self.net.bad["radarr"] = bad
+        self.assertIn("first time", self.apply(after=15 * MIN)["words"])
+        self.assertEqual(self.posts(), [])
+
+    def test_an_old_look_does_not_count(self):
+        self.seen()
+        self.assertIn("first time", self.apply(after=2 * DAY)["words"])
+
+    def test_too_few_backing_off_is_no_test(self):
+        self.net.names["radarr"] = ["A (Prowlarr)", "B (Prowlarr)", "C (Prowlarr)"]
+        self.net.bad["radarr"] = ["A (Prowlarr)"]
+        self.seen()
+        self.assertEqual(self.apply()["state"], "calm")
+        self.cfg["sweep"]["indexer_backoff_share"] = 0.3                        # the search's own share decides
+        self.net.pro.append({"id": 3, "name": "C", "enable": True})
+        self.seen()
+        self.assertEqual(self.apply()["state"], "tested")
+
+    def test_once_an_hour_also_after_a_restart(self):
+        self.net.after["radarr"] = ["B (Prowlarr)"]
+        self.seen()
+        self.assertEqual(self.apply()["words"], "1 passed, 1 still failing")
+        for _ in range(3):
+            self.assertIn("in the last hour", self.apply(after=15 * MIN)["words"])
+        self.assertEqual(len(self.posts()), 1)
+        self.assertEqual(self.apply(after=15 * MIN)["state"], "tested")
+        self.assertEqual(len(self.posts()), 2)
+
+    def test_three_that_did_not_help_then_a_day_of_rest(self):
+        self.net.after["radarr"] = ["A (Prowlarr)", "B (Prowlarr)"]
+        self.seen()
+        for _ in range(3):
+            self.assertEqual(self.apply()["state"], "tested")
+            self.t += HOUR
+        last = self.t - HOUR
+        self.assertIn("3 tests in a row didn't help", self.apply()["words"])
+        while self.t + 30 * MIN < last + DAY:
+            self.apply(after=30 * MIN)
+        self.assertEqual(len(self.posts()), 3)
+        self.apply(after=31 * MIN)
+        self.assertEqual(len(self.posts()), 4)
+
+    def test_a_test_that_helped_starts_the_three_over(self):
+        self.net.after["radarr"] = ["A (Prowlarr)", "B (Prowlarr)"]
+        self.seen()
+        self.apply()
+        self.apply(after=HOUR)
+        self.net.after["radarr"] = []
+        self.assertEqual(self.apply(after=HOUR)["words"], "2 passed")           # the third helps
+        self.assertEqual(self.apply(after=15 * MIN)["state"], "calm")
+        self.assertEqual(self.state()["radarr"]["fails"], 0)
+        self.assertFalse(self.state()["radarr"].get("rest"))
+
+    def test_a_calm_hour_does_not_end_the_rest(self):
+        self.net.after["radarr"] = ["A (Prowlarr)", "B (Prowlarr)"]
+        self.seen()
+        for _ in range(3):
+            self.apply()
+            self.t += HOUR
+        self.apply()
+        bad, self.net.bad["radarr"] = self.net.bad["radarr"], []
+        self.assertEqual(self.apply(after=HOUR)["state"], "calm")
+        self.net.bad["radarr"] = bad
+        self.apply(after=HOUR)
+        self.assertIn("3 tests in a row", self.apply(after=HOUR)["words"])
+        self.assertEqual(len(self.posts()), 3)
+
+    def test_one_library_does_not_use_up_another_ones_hour(self):
+        self.add("sonarr", "sonarr", "tiered")
+        self.cfg["instances"]["sonarr"].update({k: v for k, v in self.cfg["instances"]["radarr"].items()
+                                                if k not in ("app", "url")})
+        self.net.bad["sonarr"] = []
+        self.seen()
+        self.apply()
+        self.net.bad["sonarr"] = ["A (Prowlarr)"]
+        self.apply(after=15 * MIN)
+        self.assertEqual(self.apply(after=15 * MIN, n="sonarr")["state"], "tested")
+        self.assertEqual([c[0] for c in self.posts()], ["radarr", "sonarr"])
+
+
+class Journaled(Base):
+    def test_before_the_request_and_after(self):
+        self.net.after["radarr"] = ["B (Prowlarr)"]
+        at_send = []
+        self.net.on_test = lambda who: at_send.append((self.journal(), self.state()["radarr"]))
+        self.seen()
+        self.apply()
+        rows, saved = at_send[0]
+        self.assertEqual([(r["phase"], r["instance"], r["method"], r["path"], r["body"]) for r in rows],
+                         [("attempt", "radarr", "POST", "/indexer/testall", None)])
+        self.assertEqual(rows[0]["retest"]["off"], ["A (Prowlarr)", "B (Prowlarr)"])
+        self.assertIn("A (Prowlarr), B (Prowlarr)", rows[0]["what"])
+        self.assertEqual((saved["sent"], saved["judge"], saved["result"]["outcome"]), (self.t, True, "unknown"))
+        rows = self.journal()
+        self.assertEqual([r["phase"] for r in rows], ["attempt", "ok"])
+        self.assertEqual((rows[1]["retest"]["passed"], rows[1]["retest"]["failing"]), (1, ["B (Prowlarr)"]))
+        self.assertEqual(rows[1]["what"], "Indexers tested again: 1 passed, 1 still failing")
+
+    def test_no_address_or_key_is_kept(self):
+        self.net.after["radarr"] = ["A (Prowlarr)", "B (Prowlarr)"]
+        self.seen()
+        self.apply()
+        self.assertEqual(self.state()["radarr"]["result"]["words"], "0 passed, 2 still failing")
+        for d, _, files in os.walk(self.cfg["state_dir"]):
+            for f in files:
+                with open(os.path.join(d, f), "rb") as fh:
+                    raw = fh.read()
+                self.assertNotIn(b"apikey", raw, f)
+                self.assertNotIn(KEY.encode(), raw, f)
+                self.assertNotIn(b"prowlarr:9696", raw, f)
+        self.assertNotIn("apikey", self.out)
+
+    def test_no_clear_answer_counts_and_is_not_sent_again(self):
+        for answer in ("cut", (502, {"message": "Bad Gateway"}), (200, {"odd": 1}), (200, [])):
+            with self.subTest(answer=answer):
+                self.net.calls.clear()
+                shutil.rmtree(self.cfg["state_dir"], True)
+                self.net.answer = answer
+                self.seen()
+                self.assertIn("no clear answer", self.apply()["words"])
+                self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "unknown"])
+                self.apply(after=15 * MIN)
+                self.apply(after=15 * MIN)
+                self.assertEqual(len(self.posts()), 1)
+                self.assertEqual(self.state()["radarr"]["fails"], 1)
+
+    def test_a_refusal_counts_too(self):
+        self.net.answer = (401, {"error": "Unauthorized"})
+        self.seen()
+        self.assertEqual(self.apply()["words"], "Radarr refused the test")
+        self.assertEqual(self.rc, 1)
+        self.assertEqual([(r["phase"], r.get("error")) for r in self.journal()], [("attempt", None), ("error", "HTTP 401")])
+        self.apply(after=15 * MIN)
+        self.assertEqual(len(self.posts()), 1)
+
+    def test_a_stop_while_it_waits(self):
+        self.seen()
+        with mock.patch.object(T.Client, "_send", autospec=True, side_effect=self.stop_on_post(T.Client._send)):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_job("--apply")
+        self.assertEqual([r["phase"] for r in self.journal()], ["attempt", "unknown"])
+        self.assertIn("in the last hour", self.apply(after=15 * MIN)["words"])
+        self.assertEqual(self.posts(), [])
+
+    @staticmethod
+    def stop_on_post(send):
+        def f(cli, method, path, data):
+            if method != "GET":
+                raise KeyboardInterrupt
+            return send(cli, method, path, data)
+        return f
+
+    def test_not_sent_when_its_record_cannot_be_saved(self):
+        self.seen()
+        real = T.write_json_atomic
+
+        def full(path, obj, **kw):
+            if path.endswith(T.INDEXER_RETEST_STATE) and obj["libraries"].get("radarr", {}).get("judge"):
+                raise OSError(28, "No space left on device")
+            real(path, obj, **kw)
+        with mock.patch.object(T, "write_json_atomic", full):
+            self.assertIn("can't be saved", self.apply()["words"])
+        self.assertEqual((self.posts(), self.journal()), ([], []))
+
+
+class Held(Base):
+    """every reason to send nothing: each would be a test without it (test_the_one_request)"""
+    def held(self, word):
+        self.seen()
+        got = self.apply()
+        self.assertEqual((got["state"], self.posts(), self.journal()), ("held", [], []), got)
+        self.assertIn(word, got["words"])
+        self.assertNotIn(KEY, self.out)
+
+    def test_no_prowlarr(self):
+        self.cfg.pop("prowlarr")
+        self.held("no Prowlarr is set")
+
+    def test_prowlarr_down(self):
+        self.net.down.add("prowlarr")
+        self.held("Prowlarr couldn't be read (HTTP 500)")
+
+    def test_prowlarr_answers_nonsense(self):
+        for path in ("indexer", "indexerstatus"):
+            for body in (None, {}, [None], [{"indexerId": 1, "disabledTill": "soon"}]):
+                with self.subTest(path=path, body=body):
+                    shutil.rmtree(self.cfg["state_dir"], True)
+                    self.net.extra = {f"/prowlarr/api/v1/{path}": (200, body)}
+                    self.held("Prowlarr")
+
+    def test_prowlarr_backs_one_off(self):
+        end = datetime.datetime.fromtimestamp(START + DAY, datetime.timezone.utc)
+        self.net.prostatus = [{"indexerId": 2, "disabledTill": f"{end:%Y-%m-%dT%H:%M:%SZ}"}]
+        self.held("Prowlarr is backing off B (Prowlarr) itself")
+
+    def test_prowlarrs_own_backoff_that_is_over(self):
+        end = datetime.datetime.fromtimestamp(START, datetime.timezone.utc)
+        self.net.prostatus = [{"indexerId": 2, "disabledTill": f"{end:%Y-%m-%dT%H:%M:%SZ}"}]
+        self.seen()
+        self.assertEqual(self.apply()["state"], "tested")
+
+    def test_an_indexer_prowlarr_does_not_have(self):
+        self.net.pro.pop()
+        self.held("Prowlarr doesn't have B (Prowlarr)")
+
+    def test_an_indexer_set_up_by_hand(self):
+        self.net.names["radarr"].append("By hand")                              # id 3, on its own site
+        self.held("Prowlarr doesn't have By hand")
+
+    def test_an_rss_only_indexer_is_tested_too_so_it_counts(self):
+        self.net.extra["/radarr/api/v3/indexer"] = (200, self.net.indexers("radarr") + [
+            ix(9, "Rss only", enableRss=True, enableAutomaticSearch=False, enableInteractiveSearch=False, fields=[])])
+        self.held("Prowlarr doesn't have Rss only")
+
+    def test_an_indexer_off_in_prowlarr(self):
+        self.net.pro[1]["enable"] = False
+        self.held("turned off in Prowlarr")
+
+    def test_the_cloudflare_cache_backs_off(self):
+        self.cfg["cloudflare"] = {"url": self.net.url + "/cf"}
+        self.net.cf["hosts"]["site.example"] = {"cooldown_minutes_left": 5}
+        self.cfg["sweep"]["cloudflare_guard"] = False                           # the search's own switch doesn't lift it
+        self.held("Cloudflare cache is backing off a site")
+
+    def test_the_cloudflare_cache_unread(self):
+        self.cfg["cloudflare"] = {"url": self.net.url + "/cf", "fail_closed": False}
+        self.net.down.add("cf")
+        self.held("Cloudflare cache couldn't be read")
+
+    def test_the_cloudflare_cache_calm(self):
+        self.cfg["cloudflare"] = {"url": self.net.url + "/cf"}
+        self.seen()
+        self.assertEqual(self.apply()["state"], "tested")
+
+    def test_report_only(self):
+        self.cfg["report_only"] = {"enabled": True}
+        self.held("Report only is on")
+
+    def test_an_untested_version(self):
+        self.net.version["radarr"] = "99.0.0.1"
+        self.held("newer than this tool was tested on")
+
+    def test_the_library_down_or_unread(self):
+        for path, word in (("system/status", "couldn't be reached"), ("indexer", "couldn't be read"),
+                           ("health", "couldn't be read")):
+            with self.subTest(path=path):
+                shutil.rmtree(self.cfg["state_dir"], True)
+                self.net.extra = {f"/radarr/api/v3/{path}": (500, {})}
+                self.held(word)
+                self.net.extra = {}
+                self.assertIn("first time", self.apply()["words"])               # a look it couldn't take is none
+
+    def test_the_searchs_own_guard_off(self):
+        self.cfg["sweep"]["indexer_guard"] = False
+        self.seen()
+        rep = self.run_job("--apply")
+        self.assertEqual((rep["libraries"], self.posts()), ({}, []))
+        self.assertIn("sweep.indexer_guard is off", rep["off"])
+
+    def test_the_upgrade_search_off(self):
+        self.cfg["service"] = {"jobs": {"sweep": {"enabled": False}}}
+        self.seen()
+        rep = self.run_job("--apply")
+        self.assertEqual((rep["libraries"], self.posts()), ({}, []))
+        self.assertIn("the upgrade search is off", rep["off"])
+
+
+class Libraries(Base):
+    def test_read_only_only_where_upgrade_search_is_ticked(self):
+        self.add("ro")
+        self.seen()
+        self.assertEqual(list(self.run_job("--apply")["libraries"]), ["radarr"])
+        self.assertEqual([c[0] for c in self.posts()], ["radarr"])
+        self.cfg["sweep"]["protected_libraries"] = ["ro"]
+        self.apply(after=15 * MIN)
+        self.assertEqual(self.apply(after=15 * MIN, n="ro")["state"], "tested")
+        self.assertEqual([c[0] for c in self.posts()], ["radarr", "ro"])
+
+    def test_never_another_app(self):
+        self.cfg["instances"]["lidarr"] = {"app": "lidarr", "url": self.net.url + "/lidarr", "api_key_env": "RT_KEY"}
+        m = mock.Mock(c=self.cfg, protected=lambda n: False)
+        self.assertEqual(T.indexer_retest_libraries(m), ["radarr"])
+
+    def test_a_library_gone_from_the_config_is_forgotten(self):
+        self.add("ro")
+        self.cfg["sweep"]["protected_libraries"] = ["ro"]
+        self.seen()
+        self.run_job("--apply")
+        self.assertEqual(sorted(self.state()), ["radarr", "ro"])
+        del self.cfg["instances"]["ro"]
+        self.cfg["sweep"] = {}
+        self.run_job("--apply", after=15 * MIN)
+        self.assertEqual(self.rc, 0, self.out)
+        self.assertEqual(sorted(self.state()), ["radarr"])
+
+
+class Limits(Base):
+    def test_two_runs_at_once(self):
+        self.seen()
+        with T._run_lock(os.path.join(self.cfg["state_dir"], "indexer-retest.lock")):
+            self.run_job("--apply")
+        self.assertEqual(self.rc, 2)
+        self.assertIn("another indexer-retest is running", self.out)
+        self.assertEqual(self.posts(), [])
+
+    def test_a_clock_set_back(self):
+        self.seen()
+        self.apply()
+        self.net.bad["radarr"] = ["A (Prowlarr)"]
+        self.t -= 30 * DAY
+        self.assertNotEqual(self.apply()["state"], "tested")                    # nothing sooner
+        self.assertNotEqual(self.apply(after=50 * MIN)["state"], "tested")
+        self.assertEqual(self.apply(after=11 * MIN)["state"], "tested")         # and not held for a month
+        r = {"rest": START + 90 * DAY}
+        T.indexer_retest_clock(r, START)
+        self.assertEqual(r["rest"], START + DAY)
+
+    def test_a_damaged_record_is_a_day_of_rest(self):
+        good = {"libraries": {"radarr": {"sent": START}}}
+        for bad in ("{", "[]", '{"libraries": []}', '{"libraries": {"radarr": {"sent": "x"}}}',
+                    '{"libraries": {"radarr": {"fails": "3"}}}', '{"libraries": {"radarr": {"sent": -5}}}'):
+            with self.subTest(bad=bad):
+                shutil.rmtree(self.cfg["state_dir"], True)
+                self.net.bad["radarr"] = ["A (Prowlarr)"]
+                self.net.calls.clear()
+                self.seen()
+                with open(self.spath(), "w") as fh:
+                    fh.write(bad)
+                self.apply()
+                self.assertIn("damaged", self.apply(after=15 * MIN)["words"])
+                self.assertEqual(self.posts(), [])
+                self.apply(after=23 * HOUR)
+                self.assertEqual(self.posts(), [])
+                self.assertEqual(self.apply(after=HOUR)["state"], "tested")
+        self.assertEqual(T.indexer_retest_state(self.missing(good), START), (good["libraries"], ""))
+
+    def missing(self, obj):
+        p = os.path.join(self.tmp, "ok.json")
+        with open(p, "w") as fh:
+            json.dump(obj, fh)
+        return p
+
+
+class Gate(Base):
+    def client(self, n="radarr", bind=True):
+        path = os.path.join(self.tmp, "instances.json")
+        with open(path, "w") as fh:
+            json.dump(self.cfg, fh)
+        m = T.Model(config_path=path)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli = T.connect(m)[n][0]
+        if bind:
+            T.bind_indexer_retest(m, cli)
+        return m, cli
+
+    def blocked(self, cli, method, path, body=None):
+        with self.assertRaises(T.Abort) as e:
+            cli._req(method, path, body)
+        self.assertIn("BLOCKED", str(e.exception))
+        self.assertEqual(self.posts(), [])
+
+    def test_nothing_but_the_one_request(self):
+        for call in (("POST", "/indexer/testall", {}), ("POST", "/indexer/testall", []), ("PUT", "/indexer/testall"),
+                     ("DELETE", "/indexer/testall"), ("POST", "/indexer/testall/"), ("POST", "/indexer/testall\n"),
+                     ("POST", "/indexer/testall?x=1"), ("POST", "/indexer/test"), ("POST", "/downloadclient/testall"),
+                     ("POST", "/command", {"name": "MoviesSearch", "movieIds": [1]}), ("DELETE", "/indexer/1")):
+            with self.subTest(call=call):
+                self.blocked(self.client()[1], *call)
+
+    def test_once(self):
+        _, cli = self.client()
+        cli.post("/indexer/testall", None)
+        self.net.calls.clear()
+        self.blocked(cli, "POST", "/indexer/testall")
+        self.blocked(cli, "POST", "/command", {"name": "MoviesSearch", "movieIds": [1]})
+
+    def test_never_without_the_job(self):
+        self.add("ro")
+        for n in ("radarr", "ro"):
+            self.blocked(self.client(n, bind=False)[1], "POST", "/indexer/testall")
+        self.assertFalse(T.managed_write_ok("radarr", "POST", "/indexer/testall", None))
+
+    def test_only_the_library_it_was_bound_for(self):
+        _, cli = self.client()
+        cli.indexer_retest = {"library": "sonarr", "read_only_ticked": False}
+        self.blocked(cli, "POST", "/indexer/testall")
+        for app in ("prowlarr", "lidarr", "readarr", "whisparr"):
+            _, cli = self.client()
+            cli.app = app
+            self.blocked(cli, "POST", "/indexer/testall")
+
+    def test_a_read_only_library_not_ticked(self):
+        self.add("ro")
+        m, cli = self.client("ro", bind=False)
+        with self.assertRaises(T.Abort):
+            T.bind_indexer_retest(m, cli)
+        cli.indexer_retest = {"library": "ro", "read_only_ticked": False}
+        self.blocked(cli, "POST", "/indexer/testall")
+        self.cfg["sweep"]["protected_libraries"] = ["ro"]
+        _, cli = self.client("ro")
+        cli.post("/indexer/testall", None)
+        self.assertEqual(len(self.posts()), 1)
+
+    def test_the_other_gates_still_hold(self):
+        _, cli = self.client()
+        cli.write_block = "Radarr 99 is newer"
+        self.blocked(cli, "POST", "/indexer/testall")
+        _, cli = self.client()
+        with mock.patch.dict(T.REPORT_ONLY, {"on": True}):
+            self.blocked(cli, "POST", "/indexer/testall")
+        _, cli = self.client()
+        cli.safe_actions = True                             # a page button's client never takes this job's way
+        self.blocked(cli, "POST", "/indexer/testall")
 
 
 if __name__ == "__main__":

@@ -1122,9 +1122,25 @@ class Client:
         self.ls_delete_paths.discard(path)
         return True
 
+    indexer_retest = None      # set by bind_indexer_retest alone: the one indexer test this client may send
+
+    def _indexer_retest_write(self, method, path, body):
+        """indexer-retest (1.2.2): Radarr's or Sonarr's own Test All Indexers with no body, once, for the one library bound
+        (bind_indexer_retest: one the upgrade search searches). Used up by the first call that fits, sent or not"""
+        t = self.indexer_retest
+        if not (method == "POST" and path == "/indexer/testall" and body is None and self.app in ("radarr", "sonarr") and
+                not self.safe_actions and isinstance(t, dict) and t.get("library") == self.name and
+                (not self.protect or t.get("read_only_ticked") is True)):
+            return False
+        self.indexer_retest = {}
+        return True
+
     def _req(self, method, path, body=None):
         if method != "GET":
             report_only_gate(f"{method} {path} on {self.name}")
+        retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
+        if method != "GET" and self.indexer_retest is not None and not retest:
+            die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
         if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
                 "pack may be sent")
@@ -1147,9 +1163,9 @@ class Client:
                                                           self._file_search_write(method, path, body)):
             die(f"BLOCKED: {method} {path} on {self.name}: not one of the page's safe commands")
         if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
-                and not self._sweep_search_write(method, path, body):
+                and not self._sweep_search_write(method, path, body) and not retest:
             die(f"BLOCKED: {method} {path} on protected instance {self.name} (no code path may write here)")
-        if method != "GET" and not self.protect and not self.safe_actions and \
+        if method != "GET" and not self.protect and not self.safe_actions and not retest and \
                 not managed_write_ok(self.app, method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: not one of the writes this tool makes to a Managed library")
         if method != "GET" and self.write_block:
