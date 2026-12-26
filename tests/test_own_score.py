@@ -460,8 +460,8 @@ class Search(OwnBase):
         self.assertEqual(self.own(arr, meta=meta, now_ts=NOW + 400 * DAY)[0]["skip"], "")
 
     # ------------------------------------------------ the run
-    def run_sweep(self, scores, lanes=5, **kw):
-        arr = self.disney = self.movies(scores, **kw)
+    def run_sweep(self, scores, lanes=5, arr=None, **kw):
+        arr = self.disney = arr or self.movies(scores, **kw)
         arr.version = "6.4.4"
         self.clients["radarr-archive"] = (arr, "radarr", "6.4.4")
         self.model.c["sweep"] = {"protected_libraries": ["radarr-archive"], "own_score_under": {"radarr-archive": 1600},
@@ -478,6 +478,21 @@ class Search(OwnBase):
         meta = T.load_meta(self.model)
         self.assertEqual(meta["radarr-archive:2:"]["own"]["files"], {"": [102, 40]})
         self.assertEqual(T.lane_count_today(meta, "own_score"), 1)
+
+    def test_a_round_without_gain_is_kept_when_nothing_is_searched(self):
+        """seen on a real Radarr: it was judged again at each run, so its 90 days never ended"""
+        arr, _out = self.run_sweep([40])
+        meta = T.load_meta(self.model)
+        meta["radarr-archive:1:"]["pending"] = None
+        T.save_meta(self.model, meta)
+        self.came(arr, 1, 40, time.time() - 5, 501)
+        arr.sent = []
+        self.run_sweep(None, arr=arr)
+        own = T.load_meta(self.model)["radarr-archive:1:"]["own"]
+        self.assertEqual((arr.sent, own["rounds"]), ([], 1))
+        with mock.patch("arrtool.OWN_REST_DAYS", 1):
+            self.run_sweep(None, arr=arr)
+        self.assertEqual(T.load_meta(self.model)["radarr-archive:1:"]["own"]["next"], own["next"])
 
     def test_the_daily_limit_holds_the_run(self):
         self.assertEqual(len(self.run_sweep([0, 1, 2, 3], lanes=2)[0].sent), 2)

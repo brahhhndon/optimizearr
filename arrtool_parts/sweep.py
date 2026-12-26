@@ -1395,6 +1395,11 @@ def own_score_note(m, r, t):
     own.update(files=r["own_files"], next=0, once=sorted({*(own.get("once") or []), *r["own_once"]})[-5000:])
 
 
+def own_score_rounds(meta):
+    """what sweep-meta.json holds of own_score's rounds, as text: to see that the plan judged one"""
+    return json.dumps({k: v["own"] for k, v in meta.items() if isinstance(v, dict) and v.get("own")}, sort_keys=True)
+
+
 def own_score_gained(cli, app, h):
     """whether the files a search's title (season) has now score above the lowest it had (h["was"]): the score at import
     is the release's, and the file's may be lower. False when it can't be read"""
@@ -4057,8 +4062,11 @@ def _cmd_sweep(model, args):
             "grabbed recently, so it searches nothing. Try again when Radarr/Sonarr answers.")
     fix_listed = []
     fo = file_only_skip_list(model, sw)
+    rounds = own_score_rounds(meta)
     plan = sweep_plan(model, clients, sw, meta, state, recent, include_off=getattr(args, "preview", None) is not None,
                       listed=fix_listed, file_only=fo)
+    if args.apply and own_score_rounds(meta) != rounds:     # a round judged now rests from today, also when nothing is searched
+        save_meta(model, meta)
     path = write_sweep_targets(model, plan)
     if not getattr(args, "probe", None):
         write_sweep_preview(model, plan, preview=getattr(args, "preview", None) is not None)
