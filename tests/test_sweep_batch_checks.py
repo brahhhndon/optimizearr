@@ -548,6 +548,7 @@ class CostlySearches(_Sweep):
             json.dump({f"radarr:{100 + i}:": t - 86400 + 576 * i + 60 for i in range(150)}, fh)
         sent, _out = self.run_hours(20, {i: 12 for i in range(10)}, at=0, max_searches_per_day=150)
         small = [t_ for t_, i, _c in sent if i >= 1000]
+        self.assertTrue(small)                                                       # before: none in these 20 hours
         self.assertLess(small[0], 3600)
         self.assertGreater(len(small), 15)
         self.assertGreater(len(sent) - len(small), 4)
