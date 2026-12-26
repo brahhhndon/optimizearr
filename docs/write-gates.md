@@ -1593,7 +1593,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
   journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
   scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
-  reads. After its last write the restore reads the library again and compares (restore, below). The report also counts
+  reads. After its last write the restore reads the library again and compares (restore, below). From the command line one
+  restore can hold several libraries: they go one at a time and, as an Apply, it ends at the first that isn't right (a
+  refused write, a difference, titles that didn't return, or no answer to the read-back). Nothing is sent to those after
+  it. `WHERE IT STOPPED:` names those done, that one and those not touched, then how to go on: the same restore again, or
+  the backup it took first. The dry run still shows every library. The report also counts
   the titles that go back to their old profile (only reads: `/qualityprofile` and the title list), which the confirm
   and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
   its confirm (and the Status card after the restore) says the config still asks for that Apply's changes

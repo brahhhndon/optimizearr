@@ -1230,10 +1230,14 @@ def apply_stopped_at(plan, names, n, how):
     """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
     way", or "sent, not checked" when the read-back after its writes got no answer), and those not touched. A
     library the plan changes nothing in is left out"""
-    has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
-    i = has.index(n)
-    return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
-            f"not touched: {', '.join(has[i + 1:]) or 'none'}")
+    return stopped_at([x for x in names if x == n or count_ops(plan["instances"][x]["ops"])], n, how)
+
+
+def stopped_at(names, n, how):
+    """that line for a run that stopped at n, of the libraries in names, in their order (an Apply's, a Restore's)"""
+    i = names.index(n)
+    return (f"{APPLY_STOPPED_AT} done: {', '.join(names[:i]) or 'none'}; {how}: {n}; "
+            f"not touched: {', '.join(names[i + 1:]) or 'none'}")
 
 
 def cmd_apply(model, args):
