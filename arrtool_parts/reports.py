@@ -2644,8 +2644,111 @@ def _explain_side(quality, score, group):
             "group": str(group or "")}
 
 
+def _explain_part(s, app, title, info, size):
+    """does one condition of a format hold for a release, by what the app's /parse answer says of it (info): True, False,
+    or None when that can't be told here (a language, an indexer flag, a pattern Python can't read)"""
+    impl, v = s.get("implementation"), sval(s)
+    q = info.get("quality") if isinstance(info.get("quality"), dict) else {}
+    q = q.get("quality") if isinstance(q.get("quality"), dict) else {}
+    ctx = {"title": title, "group": info.get("releaseGroup") or "", "size_gib": size, "resolution": q.get("resolution")}
+    if impl in ("ReleaseTitleSpecification", "ReleaseGroupSpecification"):
+        known = isinstance(v, str) and not regex_unreadable([s])
+    elif impl == "SourceSpecification":
+        src = str(q.get("source") or "").lower()
+        ctx["source"] = {"web": "webdl", "blurayraw": "bluray"}.get(src, src)
+        ctx["modifier"] = 5 if src == "blurayraw" else 0
+        # one of the sources the evaluator names on either side is enough: two others could be the same one
+        known = bool(src) and (ctx["source"] in SRC_NAME[app].values() or v in SRC_NAME[app])
+    elif impl == "ResolutionSpecification":
+        known = _cf_int(ctx["resolution"])
+    elif impl == "QualityModifierSpecification":
+        ctx["modifier"] = {"none": 0, "regional": 1, "screener": 2, "rawhd": 3, "brdisk": 4, "remux": 5}.get(
+            str(q.get("modifier") or "").lower())
+        known = ctx["modifier"] is not None
+    elif impl == "ReleaseTypeSpecification":
+        ctx["release_type"] = {"singleepisode": 1, "multiepisode": 2, "seasonpack": 3}.get(str(info.get("releaseType") or "").lower())
+        known = ctx["release_type"] is not None
+    else:
+        known = impl == "SizeSpecification"
+    return spec_matches(s, ctx, app) if known else None
+
+
+def _explain_holds(specs, app, title, info, size=0):
+    """cf_matches's rule over _explain_part: True, False or None for can't tell"""
+    kinds = collections.defaultdict(list)
+    for s in specs:
+        kinds[s.get("implementation")].append((bool(s.get("required")), _explain_part(s, app, title, info, size)))
+    out = True
+    for got in kinds.values():
+        if any(need and ok is False for need, ok in got) or all(ok is False for _n, ok in got):
+            return False
+        if any(need and ok is None for need, ok in got) or not any(ok for _n, ok in got):
+            out = None
+    return out
+
+
+def explain_size_span(cli, app, prof, live, info, title):
+    """1.2.5: /parse scores a name as if the release had no size. -> (lowest, highest) score it can have once its size is
+    known, by the app's own formats that ask for a size and have points in this profile; None when the formats can't be
+    read. A format whose other conditions can't be told here counts both ways"""
+    base = live["customFormatScore"]
+    points = {f.get("name"): f["score"] for f in prof.get("formatItems") or []
+              if isinstance(f, dict) and _cf_int(f.get("score")) and f["score"]}
+    if not points:
+        return base, base
+    try:
+        cfs = cli.get("/customformat")
+    except Exception:                                    # noqa: BLE001  only an Explain line
+        cfs = None
+    if not isinstance(cfs, list):
+        return None
+    title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
+    had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
+    sized, edges = [], {0}
+    for c in cfs:
+        pts = points.get(c.get("name")) if isinstance(c, dict) else None
+        specs = [s for s in (c.get("specifications") or [] if pts else []) if isinstance(s, dict)]
+        size = [s for s in specs if s.get("implementation") == "SizeSpecification"]
+        if not size:
+            continue
+        if c["name"] in had:
+            base, rest = base - pts, True                # it holds without a size (a "not" condition): so does the rest
+        elif _explain_holds(size, app, title, info):
+            rest = False                                 # the size of nothing fits it, so the app left it out for the rest
+        else:
+            rest = _explain_holds([s for s in specs if s not in size], app, title, info)
+        if rest is not False:
+            sized.append((pts, size, rest))
+            edges.update(x for s in size for x in (fval(s, "min"), fval(s, "max"))
+                         if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0)
+    edges = sorted(edges)
+    low, high = [], []
+    for size in [(a + b) / 2 for a, b in zip(edges, edges[1:])] + [edges[-1] + 1]:       # one size of every stretch
+        fit = [(pts, rest) for pts, spec, rest in sized if _explain_holds(spec, app, title, info, size)]
+        low.append(base + sum(p for p, sure in fit if sure or p < 0))
+        high.append(base + sum(p for p, sure in fit if sure or p > 0))
+    return min(low), max(high)
+
+
+def _explain_size_words(prof, new, old):
+    """why the answer hangs on the release's size: new has "span" (explain_size_span)"""
+    lo, hi = new["span"]
+    can = (f"its size can bring that up to {hi:,}" if lo == new["score"] else
+           f"its size can take that down to {lo:,}" if hi == new["score"] else f"with its size that can be {lo:,} to {hi:,}")
+    least = prof.get("minFormatScore") or 0
+    than = [f"your file scores {old['score']:,}"] if new["by_file"] else []
+    than += [f"this profile's minimum is {least:,}"] if lo < least <= hi else []
+    than = " and ".join(than)
+    return f"Can't tell without the release's size: by its name it scores {new['score']:,}, and {can}. {than[:1].upper()}{than[1:]}."
+
+
 def _explain_file_words(who, prof, new, old, up, why):
     """release_over_file's answer in one or two sentences"""
+    if why == "size":
+        return _explain_size_words(prof, new, old)
+    if why == "formats":
+        return (f"Can't tell: {who}'s custom formats couldn't be read, and points for the release's size could change the "
+                "answer.")
     nq, oq = new["name"] or "another quality", (old or {}).get("name") or "another quality"
     if up is None:
         return "Can't tell: " + {
@@ -2690,14 +2793,14 @@ def _explain_file_words(who, prof, new, old, up, why):
     return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
 
 
-def explain_file(cli, app, live):
+def explain_file(cli, app, live, title=""):
     """1.2.5 (F9-7): would this release replace the file you have? live: the /parse answer that names the title. Reads its
-    file(s) and the profiles, and the propers setting only when it decides. -> {"upgrade": True, False or None, "why",
+    file(s) and the profiles, and the propers setting and the formats (for points by size) only when they decide. -> {"upgrade": True, False or None, "why",
     "words", "read_at"} and for several episodes {"episodes", "upgrades", "missing"}"""
     who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     out = {"read_at": int(time.time())}
-    held = []
+    held, spans = [], []
 
     def cant(words):
         return dict(out, upgrade=None, why="unread", words=f"Can't tell: {words}")
@@ -2734,21 +2837,45 @@ def explain_file(cli, app, live):
         if not files and it.get("hasFile"):
             return cant("Radarr didn't give the file.")
         eps = [next(iter(files), 0)]
+
+    def answer(old):
+        """(new, up, why) for one file: the app's answer for every score the release's size can give it"""
+        def at(score, **own):
+            return release_over_file(dict(prof, **own), dict(new, score=score), old, propers)
+        up, why = at(new["score"])
+        if why in ("release", "file", "profile"):
+            return new, up, why
+        worst, best = at(-10 ** 9), at(10 ** 9)
+        if worst[0] is best[0]:                          # no score changes it: never the minimum's doing
+            return new, up, best[1] if why == "minimum" else why
+        if not spans:
+            spans.append(explain_size_span(cli, app, prof, live, info, title))
+        if spans[0] is None:
+            return new, None, "formats"
+        lo, hi = min(spans[0][0], new["score"]), max(spans[0][1], new["score"])
+        if at(lo)[0] is at(hi)[0]:
+            return new, up, why
+        by_file = old is not None and at(lo, minFormatScore=lo)[0] is not at(hi, minFormatScore=lo)[0]
+        return dict(new, span=(lo, hi), by_file=by_file), None, "size"
     rows = []
     for i in eps:
         f = files.get(i)
         old = _explain_side(f.get("quality"), f.get("customFormatScore"), f.get("releaseGroup")) if f else None
         # a file Sonarr names but didn't give: nothing is known of it, and that isn't "no file"
-        rows.append((old, *(release_over_file(prof, new, old, propers) if f or not i else (None, "file"))))
+        rows.append((old, *(answer(old) if f or not i else (new, None, "file"))))
     # what the app refuses for the whole release, whatever its other episodes: said once
-    whole = ("release", "not allowed", "minimum", "propers off", "repack")
-    old, up, why = next((r for r in rows if r[2] in whole), rows[0])
+    whole = ("release", "not allowed", "minimum", "propers off", "repack", "formats")
+    old, new, up, why = next((r for r in rows if r[3] in whole), rows[0])
     if len(rows) == 1 or why in whole:
         return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why))
     ups, unsure, none = (sum(1 for r in rows if t(r)) for t in (
-        lambda r: r[1] is True, lambda r: r[1] is None, lambda r: r[2] == "no file"))
+        lambda r: r[2] is True, lambda r: r[2] is None, lambda r: r[3] == "no file"))
     out.update(episodes=len(rows), upgrades=ups, missing=none)
-    tell = f" Can't tell for {unsure} of them." if unsure else ""
+    sized = sum(1 for r in rows if r[3] == "size")
+    if sized == len(rows):
+        return dict(out, upgrade=None, why="size", words=(
+            f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer."))
+    tell = f" Can't tell for {unsure} of them{", as its size is not known" if sized == unsure else ""}." if unsure else ""
     gone = f" You have no file for {none} of those." if none else ""
     if none == len(rows):
         return dict(out, upgrade=True, why="no file", words=f"You have no file for any of its {none} episodes yet.")
@@ -2778,7 +2905,7 @@ def explain_title(model, n, cli, app, title, file=True):
            "live": {"formats": got, "score": live.get("customFormatScore"),
                     "matched_title": bool(live.get("movie") or live.get("series"))}}
     if file and out["live"]["matched_title"]:
-        out["file"] = explain_file(cli, app, live)
+        out["file"] = explain_file(cli, app, live, title)
     cfg = model.inst(n)
     if cfg and cfg["mode"] in ("tiered", "addon"):
         b = Builder(model, n)

@@ -418,6 +418,174 @@ class YourFile(unittest.TestCase):
             self.assertEqual("your file Can't tell" in out.getvalue(), len(titles) == 1)
 
 
+class YourFileAndSize(unittest.TestCase):
+    """1.2.5, after review: /parse scores a name as if the release had no size, but a profile can give points for size.
+    With the shipped formats an unknown x264 Blu-ray scores 75 by name and 1,365 at 9 GB; DON's 1,875 can be 1,815"""
+    Q = {"radarr": {"bluray": (7, "bluray"), "webdl": (3, "webdl"), "webrip": (15, "webrip")},
+         "sonarr": {"bluray": (7, "bluray"), "webdl": (3, "web"), "webrip": (15, "webRip")}}
+    NOBODY = "A.Film.2020.1080p.BluRay.DTS.x264-NOBODY"
+
+    @classmethod
+    def setUpClass(cls):
+        model = T.Model(config_path=I.CONFIG)
+        cls.built = {a: T.Builder(model, a).build() for a in ("radarr", "sonarr")}
+
+    def live(self, app, title, **more):
+        """what the app's /parse says of a name: its formats and score without a size, and what it read"""
+        R, ctx = self.built[app], T._parse_ctx(T.release_title(title))
+        cfs = more.pop("cfs", None) or list(R["cfs"].values())
+        got = T.evaluate(cfs, title, app, size_gib=0)
+        i, src = self.Q[app][ctx["source"]]
+        info = {"releaseGroup": ctx["group"], "quality": {"quality": {
+            "id": i, "name": "x", "source": src, "resolution": ctx["resolution"], "modifier": "none"}, "revision": {"version": 1}}}
+        who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}, "parsedMovieInfo": info} if app == "radarr" else {
+            "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}],
+            "parsedEpisodeInfo": dict(info, releaseType="seasonPack" if ctx["release_type"] == 3 else "singleEpisode")}
+        return dict(who, title=title, customFormats=[{"name": n} for n in got],
+                    customFormatScore=sum(R["scores"].get(n, 0) for n in got), **more)
+
+    def ask(self, app, live, *files, cfs=None, sized=True, **prof):
+        R, self.log = self.built[app], []
+        cfs = list(R["cfs"].values()) if cfs is None else cfs
+        items = [{"name": n, "score": s} for n, s in R["scores"].items()
+                 if sized or not any(x["implementation"] == "SizeSpecification" for x in R["cfs"].get(n, {}).get("specifications", ()))]
+        prof = dict(ReleaseOverFile.PROF, minUpgradeFormatScore=1, **dict({"formatItems": items}, **prof))
+        q = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
+
+        def get(path):
+            self.log.append(path.split("?")[0])
+            if path == "/customformat":
+                if isinstance(cfs, Exception):
+                    raise cfs
+                return cfs
+            return [prof] if path == "/qualityprofile" else [
+                {"id": 70 + i, "quality": q, "customFormatScore": s} for i, s in enumerate(files)]
+        return T.explain_file(type("Cli", (), {"get": staticmethod(get)})(), app, live)
+
+    def test_a_no_that_size_can_turn_into_a_yes(self):
+        live = self.live("radarr", self.NOBODY)
+        self.assertEqual(live["customFormatScore"], 75)
+        got = self.ask("radarr", live, 600)
+        self.assertEqual((got["upgrade"], got["why"], got["words"]), (None, "size", (
+            "Can't tell without the release's size: by its name it scores 75, and its size can bring that up to 1,365. "
+            "Your file scores 600.")))
+        self.assertIsNone(self.ask("radarr", live, 1364)["upgrade"])
+        # over what any size gives it, the plain no stays
+        self.assertEqual(self.ask("radarr", live, 1365)["words"], "Your file scores 1,365, this one 75: it isn't an upgrade.")
+
+    def test_a_yes_that_size_can_turn_into_a_no(self):
+        live = self.live("radarr", "A.Film.2020.1080p.BluRay.DTS.x264-DON")
+        self.assertEqual(live["customFormatScore"], 1875)
+        got = self.ask("radarr", live, 1850)
+        self.assertEqual((got["upgrade"], got["words"]), (None, (
+            "Can't tell without the release's size: by its name it scores 1,875, and with its size that can be 1,815 to 1,965. "
+            "Your file scores 1,850.")))
+        self.assertIs(self.ask("radarr", live, 1814)["upgrade"], True)
+        self.assertIs(self.ask("radarr", live, 1965)["upgrade"], False)
+
+    def test_the_minimum_and_no_file(self):
+        live = self.live("radarr", self.NOBODY)
+        none = dict(live, movie=dict(live["movie"], hasFile=False))
+        self.assertEqual(self.ask("radarr", none)["words"], "You have no file for this yet.")
+        got = self.ask("radarr", none, minFormatScore=100)
+        self.assertEqual((got["upgrade"], got["words"].partition("1,365. ")[2]), (None, "This profile's minimum is 100."))
+        got = self.ask("radarr", live, 600, minFormatScore=100)
+        self.assertEqual(got["words"].partition("1,365. ")[2], "Your file scores 600 and this profile's minimum is 100.")
+        # any size beats this file, so only the minimum is named
+        got = self.ask("radarr", live, 10, minFormatScore=100)
+        self.assertEqual(got["words"].partition("1,365. ")[2], "This profile's minimum is 100.")
+        self.assertIn("under this profile's minimum (1,400)", self.ask("radarr", live, 600, minFormatScore=1400)["words"])
+        # a file at the goal stays, whatever the minimum says of the name
+        self.assertIn("already at the profile's goal", self.ask("radarr", live, 5000, minFormatScore=100)["words"])
+
+    def test_without_points_for_size_the_plain_answer_stays(self):
+        live = self.live("radarr", self.NOBODY)
+        got = self.ask("radarr", live, 600, sized=False)
+        self.assertEqual((got["upgrade"], got["words"]), (False, "Your file scores 600, this one 75: it isn't an upgrade."))
+        self.assertIn("/customformat", self.log)
+        self.ask("radarr", live, 600, formatItems=[{"name": "x", "score": 0}])
+        self.assertNotIn("/customformat", self.log)                          # no format has points: nothing to read
+        # an x265 name matches no format with a size
+        self.assertIs(self.ask("radarr", self.live("radarr", "A.Film.2020.1080p.BluRay.x265-SEV"), 4859)["upgrade"], True)
+
+    def test_formats_that_cant_be_read(self):
+        live = self.live("radarr", self.NOBODY)
+        for bad in (RuntimeError("500"), {}):
+            got = self.ask("radarr", live, 600, cfs=bad)
+            self.assertEqual((got["upgrade"], got["why"], got["words"]), (None, "formats", (
+                "Can't tell: Radarr's custom formats couldn't be read, and points for the release's size could change the answer.")))
+
+    def test_a_size_condition_turned_round(self):
+        """a "not" size condition holds for a name without a size, so /parse counts it already"""
+        size = T.spec("Not big", "SizeSpecification", None, required=True)
+        size.update(negate=True, fields=[{"name": "min", "value": 10}, {"name": "max", "value": 100}])
+        cfs = [{"name": "x265 SEV", "specifications": [size]}]
+        live = self.live("radarr", self.NOBODY, cfs=cfs)
+        items = [{"name": "x265 SEV", "score": 500}]
+        live["customFormatScore"] = 500
+        got = self.ask("radarr", live, 400, cfs=cfs, formatItems=items)
+        self.assertIn("by its name it scores 500, and its size can take that down to 0. Your file scores 400.", got["words"])
+
+    def test_a_condition_that_cant_be_told_counts_both_ways(self):
+        size = T.spec("Big", "SizeSpecification", None, required=True)
+        size["fields"] = [{"name": "min", "value": 10}, {"name": "max", "value": 100}]
+        flag = T.spec("Flag", "IndexerFlagSpecification", 1, required=True)
+        live = self.live("radarr", self.NOBODY, cfs=[{"name": "none", "specifications": [flag]}])
+        live["customFormatScore"] = 500
+        for other, points, words in ((flag, -200, "take that down to 300"), (flag, 200, "bring that up to 700"),
+                                     (T.spec("G", "ReleaseGroupSpecification", "^OTHER$", required=True), 200, "isn't an upgrade"),
+                                     (T.spec("L", "ReleaseGroupSpecification", "(?<=a+)NOBODY", required=True), 200, "up to 700")):
+            got = self.ask("radarr", live, 400 if points < 0 else 600, cfs=[{"name": "F", "specifications": [size, other]}],
+                           formatItems=[{"name": "F", "score": points}])
+            self.assertIn(words, got["words"])
+
+    def test_points_for_a_big_season_pack_only(self):
+        size = T.spec("Big", "SizeSpecification", None, required=True)
+        size["fields"] = [{"name": "min", "value": 10}, {"name": "max", "value": 100}]
+        cfs = [{"name": "F", "specifications": [size, T.spec("Pack", "ReleaseTypeSpecification", 3, required=True)]}]
+        for ep, up in (("S01", None), ("S01E02", False)):
+            live = self.live("sonarr", f"A.Show.{ep}.1080p.BluRay.DTS.x264-NOBODY")
+            live["customFormatScore"] = 500
+            got = self.ask("sonarr", live, 600, cfs=cfs, formatItems=[{"name": "F", "score": 200}])
+            self.assertIs(got["upgrade"], up, ep)
+
+    def test_episodes_and_a_season_pack(self):
+        live = self.live("sonarr", "A.Show.S01E02.1080p.BluRay.DTS.x264-NOBODY")
+        self.assertIn("without the release's size", self.ask("sonarr", live, 600)["words"])
+        live["episodes"] = [{"episodeFileId": 70}, {"episodeFileId": 71}]
+        got = self.ask("sonarr", live, 600, 700)
+        self.assertEqual((got["upgrade"], got["why"], got["words"]), (None, "size", (
+            "Can't tell without the release's size: for each of its 2 episodes the points for size can change the answer.")))
+        got = self.ask("sonarr", live, 600, 10)
+        self.assertEqual(got["words"], "Counts as an upgrade for 1 of 2 episodes. Can't tell for 1 of them, as its size is not known.")
+
+    def test_the_span_is_what_the_formats_give_over_every_size(self):
+        """against the evaluator itself, over many sizes, for the standing list of names"""
+        import json
+        with open(os.path.join(HERE, "score_names.json"), encoding="utf-8") as fh:
+            names = [x for x in json.load(fh)["names"] if re.search("1080p", x["t"]) and "remux" not in x["t"].lower()]
+        sizes = [x / 4 for x in range(1, 130)] + [100, 150, 200, 220, 500, 1200, 20000]
+        moved = 0
+        names += [{"app": "sonarr", "t": f"A.Show.{x}.1080p.BluRay.DTS.x264-{g}"} for x in ("S01", "S01E02") for g in ("DON", "NOBODY")]
+        for x in names:
+            app = {"r": "radarr", "s": "sonarr"}.get(x["app"], x["app"])
+            title = T.release_title(x["t"])
+            ctx = T._parse_ctx(title)
+            if ctx["source"] not in self.Q[app]:
+                continue
+            R = self.built[app]
+            cfs = [c for c in R["cfs"].values() if any(s["implementation"] == "SizeSpecification" for s in c["specifications"])]
+            live = self.live(app, title)
+            rest = live["customFormatScore"] - sum(R["scores"].get(n, 0) for n in T.evaluate(cfs, title, app, size_gib=0))
+            true = [rest + sum(R["scores"].get(n, 0) for n in T.evaluate(cfs, title, app, size_gib=g)) for g in sizes]
+            cli = type("Cli", (), {"get": staticmethod(lambda p, cfs=cfs: cfs)})()
+            prof = {"formatItems": [{"name": n, "score": s} for n, s in R["scores"].items()]}
+            info = live.get("parsedMovieInfo") or live["parsedEpisodeInfo"]
+            self.assertEqual(T.explain_size_span(cli, app, prof, live, info, title), (min(true), max(true)), title)
+            moved += min(true) != max(true)
+        self.assertGreater(moved, 10)
+
+
 class ExplainOrder(unittest.TestCase):
     """5.F11: arrtool lists the library whose arr tied the name to a title first"""
     def test_the_holding_library_first(self):
@@ -485,8 +653,9 @@ class ExplainPage(unittest.TestCase):
         res["instances"] += [dict(self.one("", 0, False)["instances"][0], instance=n) for n in ("radarr-kids", "sonarr")]
         t, libs = "A.Film.2020.1080p.BluRay.x265-SEV", ["radarr", "radarr-kids", "sonarr"]
         h = S.render_explain(res, t, None, libs)
-        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>By quality and score only. Size, "
-                      "language, delays and the blocklist can still stop it.</p>", h)
+        self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>By quality and score only. Size can add or "
+                      "take points, so it can make an upgrade or stop one: the answer says when it could. Size limits, language, "
+                      "delays and the blocklist can still stop it.</p>", h)
         fold = h.index("<details class=hfold id=elsewhere><summary>2 other libraries: the title isn't there</summary>")
         self.assertLess(h.index("class=yourfile"), h.index("class=verdict"))
         self.assertLess(h.index("<h2>radarr</h2>"), fold)
