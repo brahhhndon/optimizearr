@@ -52,6 +52,8 @@ when you pick it, read its plan and apply it.
 - **Setup's "Smallest good files" is now called "Best encoders, still small".** What it does hasn't changed.
 - **Before you go back to 1.2.4 or older,** set such a library back to "Best encoders, still small". An older version
   doesn't know this order, refuses the settings file and opens in safe mode.
+- **A file keeps its rank when an id tag follows the group's name,** such as `x265-HONE [tmdbid-1234]` or
+  `x265-Ghost {imdb-tt0123456}`. For encoders whose name counts only at the end, it scored like an unknown group.
 
 ## Version 1.2.4 (2026-12-27)
 
