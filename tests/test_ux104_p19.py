@@ -487,7 +487,7 @@ class ExplainPage(unittest.TestCase):
         h = S.render_explain(res, t, None, libs)
         self.assertIn("<p class=yourfile><b>Your &lt;file&gt; scores 1.</b></p><p class=mut>By quality and score only. Size, "
                       "language, delays and the blocklist can still stop it.</p>", h)
-        fold = h.index("2 other libraries: the title isn't there</summary>")
+        fold = h.index("<details class=hfold id=elsewhere><summary>2 other libraries: the title isn't there</summary>")
         self.assertLess(h.index("class=yourfile"), h.index("class=verdict"))
         self.assertLess(h.index("<h2>radarr</h2>"), fold)
         self.assertLess(fold, h.index("<h2>radarr-kids</h2>"))
