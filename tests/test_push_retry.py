@@ -403,6 +403,9 @@ class FailingTarget(Base):
         (row,) = self.rows()
         self.assertEqual((row["what"], "notify_test" in row), ("ntfy takes no messages", False))
         self.assertNotIn("Send test", row["fix"])
+        self.down["pr_one"] = 503
+        self.svc.alert("d", "x")
+        self.assertIn("1 message waits and is sent again", self.rows()[0]["detail"])       # one id in the log and the queue
 
 
 class LongMessages(unittest.TestCase):

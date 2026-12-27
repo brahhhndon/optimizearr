@@ -82,6 +82,23 @@ class Run(F.Base):
         self.assertIn("Alpha", said(out, "NEW")[0])
         self.assertEqual(said(self.run_ls(apply=True, only=["radarr"])[1], "NEW"), [])
 
+    def test_a_warning_cut_off_before_it_was_said(self):
+        self.run_ls(apply=True, only=["radarr"])
+        self.entry(deadline=int(NOW + 2 * DAY))
+        with mock.patch.object(T, "ls_print_said", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_ls(apply=True, only=["radarr"])
+        for want in (1, 0):
+            self.assertEqual(len(said(self.run_ls(apply=True, only=["radarr"])[1], "DUE")), want)
+
+    def test_the_smaller_copy_line_is_said_once(self):
+        self.cfg["leaving_soon"]["efficient_first"] = {"enabled": True, "second_grace_days": 30}
+        self.write_cfg()
+        self.run_ls(apply=True, only=["radarr"])
+        self.entry(shrink_at=int(NOW - DAY))
+        for want in (1, 0):
+            self.assertEqual(len(said(self.run_ls(apply=True, only=["radarr"])[1], "SHRINK")), want)
+
     def test_a_look_marks_nothing(self):
         self.run_ls(apply=True)
         self.entry(deadline=int(NOW + 2 * DAY))

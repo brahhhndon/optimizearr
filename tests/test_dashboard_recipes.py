@@ -1,8 +1,12 @@
 """1.2.7 (F18-2): the ready recipes for "is everything fine" read the open problems too, not `ok` alone (its meaning stays).
 Run: python3 -m unittest discover -s tests -v"""
-import os, re, unittest
+import os, re, sys, unittest
 
-DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+
+DOCS = os.path.join(os.path.dirname(HERE), "docs")
 
 
 def doc(name):
