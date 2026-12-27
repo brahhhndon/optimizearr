@@ -339,14 +339,17 @@ class Page(SC.Page):
         self.assertNotIn("--understood", self.ran[-1])
         self.assertIn("the torrent stays", self.req("GET", "/queue", ck)[1].decode())
 
-    def test_kept_and_blocklist(self):
+    def test_one_client_at_two_addresses_says_what_to_do(self):
+        """1.2.2"""
         two = "radarr reaches qBittorrent at qb2:8080, Optimizearr at qb:8080, so a cross-seed can't be ruled out"
-        for keep, says in ((two, True), ("cross-seeded: B", False)):                 # 1.2.2: and what to do about it
-            _, page, _ = self.confirm({"keep": keep, "from_client": False})
-            self.assertEqual("If that is one qBittorrent, use the same address" in page, says, keep)
+        _, page, _ = self.confirm({"keep": two, "from_client": False})
+        self.assertIn("If that is one qBittorrent, use the same address", page)
+
+    def test_kept_and_blocklist(self):
         _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "blocklist": True}, blocklist="1")
         self.assertIn("class='dlg dlg-warn'", page)
         self.assertIn("The release is blocklisted", page)
+        self.assertNotIn("use the same address", page)
 
     def test_kept_and_not_blocklistable_says_why(self):
         _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "not_blocklisted":
