@@ -574,6 +574,8 @@ def rank_notes(model, name, R, hits=None):
     - two releases of one rank don't replace each other, and one small bonus doesn't make them;
     - a release gets one rank, no group of a rank is blocked, and a block stops the best release too;
     - upgrades stop at a score a release reaches, and a rank is not half under it (reached with bonuses only).
+    The owner's own formats (user_cfs) are never matched here: a slow pattern of theirs, run on thousands of made-up names,
+    could keep verify from ending. rank_note_lines says so, and the until score's note counts their points (rank_ceiling).
     hits: what earlier libraries of the same check already matched, by their formats. The library's styles come after its
     own"""
     model = library_model(model, name)
@@ -581,11 +583,13 @@ def rank_notes(model, name, R, hits=None):
         return []
     b = Builder(model, name)
     ranks = rank_samples(b, R)
+    own = set(R.get("user_cfs") or ())
+    cfs = [c for n, c in R["cfs"].items() if n not in own]
     # formats that read the size are matched for each size, all others once a title
-    sized = [c for c in R["cfs"].values() if any(x["implementation"] == "SizeSpecification" for x in c["specifications"])]
+    sized = [c for c in cfs if any(x["implementation"] == "SizeSpecification" for x in c["specifications"])]
     names = {c["name"] for c in sized}
-    preps = prepare_cfs(c for c in R["cfs"].values() if c["name"] not in names), prepare_cfs(sized)
-    key = b.app, json.dumps([[c["name"], c["specifications"]] for c in R["cfs"].values()], sort_keys=True)
+    preps = prepare_cfs(c for c in cfs if c["name"] not in names), prepare_cfs(sized)
+    key = b.app, json.dumps([[c["name"], c["specifications"]] for c in cfs], sort_keys=True)
     hits = ({} if hits is None else hits).setdefault(key, {})
     group_seen = {}
 
@@ -614,7 +618,7 @@ def rank_notes(model, name, R, hits=None):
             r.setdefault("all_plain", []).append((src, t))
         r["piles"] = {p: [(src, t) for src, t in ts if good.get(src) == t.rsplit("-", 1)[1]]
                       for p, ts in r["piles"].items()}
-    out = _rank_notes(name, R["scores"], R.get("thresholds") or {}, ranks, match, x265_levels(model, name, R), b)
+    out = _rank_notes(name, R["scores"], R.get("thresholds") or {}, ranks, match, x265_levels(model, name, R), b, own)
     for st in b.styles():
         try:
             sc, th, _ = b.variant_scores(R, st)
@@ -622,7 +626,7 @@ def rank_notes(model, name, R, hits=None):
         except Abort:                               # tiered_score_invariants says so
             continue
         mine = _rank_notes(name, dict(R["scores"], **sc), dict(R.get("thresholds") or {}, **th), ranks, match,
-                           x265_levels(sb.m, name, dict(Rs, scores=dict(R["scores"], **sc))), sb)
+                           x265_levels(sb.m, name, dict(Rs, scores=dict(R["scores"], **sc))), sb, own)
         out += [f"{name}: style {st}: {x[len(name) + 2:]}" for x in mine if x not in out]
     return out
 
@@ -635,11 +639,24 @@ def rank_note_lines(model, name, R, hits=None):
     except Exception as e:                          # noqa: BLE001
         return [f"{name}: the order of the ranks could not be looked at ({type(e).__name__})"]
     more = len(notes) - RANK_NOTES_MAX
-    return notes[:RANK_NOTES_MAX] + ([f"{name}: {more} more note{'s' if more != 1 else ''} about the order of the ranks"] if more > 0 else [])
+    out = notes[:RANK_NOTES_MAX] + ([f"{name}: {more} more note{'s' if more != 1 else ''} about the order of the ranks"] if more > 0 else [])
+    if notes and any(R["scores"].get(n) for n in R.get("user_cfs") or ()):
+        out.append(f"{name}: the points in these notes leave out your own formats: a release one of them matches scores differently")
+    return out
 
 
-def _rank_notes(name, S, th, ranks, match, x265, b):
-    """rank_notes for one set of scores"""
+def rank_ceiling(ranks, S, own):
+    """the most points a release of one of these ranks can have: the rank and every bonus together (bonus_stack, the owner's own
+    formats with them), and an x264 one's Bluray source, size and "x264 kept" too. Rather too high than too low"""
+    g = lambda ns: max([S.get(n) or 0 for n in ns] + [0])
+    stack = bonus_stack({"scores": S, "user_cfs": own}) + g(["Audio lossless"])
+    x264 = g(["x264 Bluray source"]) + g(n for n in S if n.startswith("x264 kept")) + \
+        g([*X264_SIZE_CF.values(), X264_PACK_CF, X264_PACK_BIG_CF])
+    return max((S[r["cf"]] + stack + (0 if r["sizes"] == (None,) else x264) for r in ranks), default=0)
+
+
+def _rank_notes(name, S, th, ranks, match, x265, b, own=()):
+    """rank_notes for one set of scores. own: the owner's own formats, which match leaves out"""
     step, floor, until = th.get("minUpgradeFormatScore", 1), th.get("minFormatScore", 0), th.get("cutoffFormatScore")
     total = lambda t, size=None, file=False: sum(S.get(c) or 0 for c in match(t, size, file))
     pts = lambda n: f"{n:,}"
@@ -729,8 +746,10 @@ def _rank_notes(name, S, th, ranks, match, x265, b):
             add(("block", why), f"'{why}' ({pts(S[why])}) doesn't stop '{t}': {pts(total(t, best[4]))} points, over the minimum of {pts(floor)}")
     if isinstance(until, int):
         if best[0] < until:
-            add("until", f"upgrades stop at {pts(until)} points, and no release reaches it: the best one, {rel(best)}, has "
-                f"{pts(best[0])}, so upgrades never stop")
+            most = max(rank_ceiling(ranks, S, own), best[0])
+            add("until", f"upgrades stop at {pts(until)} points. The best made-up release, {rel(best)}, has {pts(best[0])}" + (
+                ": only bonuses it doesn't have can take a release that far" if until <= most else
+                f", and with every bonus a rank gets at most {pts(most)}: upgrades never stop at a rank"))
         for lv in levels:
             a, c = min(rows(lv, "plain"), key=pt), max(rows(lv, "all"), key=pt, default=None)
             if c and a[0] < until <= c[0]:

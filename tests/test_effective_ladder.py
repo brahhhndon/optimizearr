@@ -223,7 +223,7 @@ class RankNotes(Base):
                 n = self.notes(m, lib)
                 self.assertEqual(len(n), k, n)
                 if lib == "sonarr":
-                    self.assertTrue(n[0].startswith("sonarr: style Best Only: upgrades stop at 5,600 points, and no release"), n)
+                    self.assertTrue(n[0].startswith("sonarr: style Best Only: upgrades stop at 5,600 points. The best made-up"), n)
                 if lib == "radarr-family":
                     self.assertTrue(all("ranks above" in x for x in n), n)
 
@@ -247,7 +247,35 @@ class RankNotes(Base):
             self.assertEqual(len(n), 1, n)
 
     def test_an_until_score_no_release_reaches(self):
-        self.one("sonarr", "upgrades stop at 9,000 points, and no release reaches it", thresholds={"cutoffFormatScore": 9000})
+        self.one("sonarr", "upgrades stop at 9,000 points. The best made-up release, ", "upgrades never stop at a rank", thresholds={"cutoffFormatScore": 9000})
+
+    def test_never_stops_only_where_no_bonus_gets_there(self):
+        """a season pack's bonus and an own format's points are on no made-up release: with them a release can get there"""
+        plus = [{"name": "Atmos", "score": 40, "specifications": [T.spec("a", "ReleaseTitleSpecification", "Atmos")]}]
+        for lib, until, kw in (("sonarr", 5500, {}), ("sonarr", 5580, {"custom_formats": plus})):
+            th = {"cutoffFormatScore": until}
+            n = self.one(lib, f"upgrades stop at {until:,} points", "only bonuses it doesn't have", thresholds=th, **kw)
+            self.assertFalse([x for x in n if "never stop" in x], n)
+        self.one("sonarr", "upgrades stop at 5,580 points", "never stop at a rank", thresholds={"cutoffFormatScore": 5580})
+
+    def test_an_own_format_is_never_matched(self):
+        """a slow pattern of the owner's would keep verify from ending: evaluate gets none of their formats. The notes say it"""
+        slow = [{"name": "Slow", "score": 5, "specifications": [T.spec("a", "ReleaseTitleSpecification", r"^(\w+[. ]?)+$")]}]
+        m, seen, real = self.inst("sonarr", custom_formats=slow, thresholds={"cutoffFormatScore": 9000}), set(), T.prepare_cfs
+
+        def prepare(cfs):
+            cfs = list(cfs)
+            seen.update(c["name"] for c in cfs)
+            return real([c for c in cfs if c["name"] != "Slow"])
+        R = T.Builder(m, "sonarr").build()
+        self.assertEqual(R["user_cfs"], ["Slow"])
+        with mock.patch.object(T, "prepare_cfs", prepare):
+            n = T.rank_note_lines(m, "sonarr", R)
+        self.assertIn("x265 QxR", seen)
+        self.assertNotIn("Slow", seen)
+        self.assertEqual(len(n), 2, n)
+        self.assertIn("leave out your own formats", n[1])
+        self.assertEqual(len(T.rank_note_lines(m, "sonarr", R)), 2)            # and with the slow pattern itself, it ends
 
     def test_a_step_too_small_to_replace(self):
         """the minimum upgrade step at 400: x264 Tier 1 is over the compact ranks by more, Tier 7 over x264 by less"""
