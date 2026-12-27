@@ -527,6 +527,23 @@ class RestoreSaysWhatItDoes(RV.Base):
         self.assertIn(f"put {len(vals)} values in radarr back", h)
         self.assertIn("1234 → ", h)
 
+    def test_a_shipped_list_reads_as_names(self):
+        """1.2.5: the shipped lists spell some groups as patterns, which only the group aliases turn back into names:
+        the season packs from listed groups only back to any group, as a backup from before 1.2.5 has them"""
+        pack = next(b for n, b in T.Builder(self.model, "sonarr").build()["cfs"].items() if n == "x264 Bluray season pack")
+        cf = self.radarr.cfs[0]
+        cf["specifications"] = [T.spec("Named group", "ReleaseGroupSpecification", ".", required=True)]
+        self.bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "any-group")
+        cf["specifications"] = copy.deepcopy(pack["specifications"])
+        out = self.restore()[1]
+        line = next(v for v in S.restore_values(out) if v.startswith(f"custom format '{cf['name']}'"))
+        self.assertRegex(line, r"': no longer only for these groups: .+ and \d+ more \(now: any group not left out\)")
+        self.assertNotIn("Listed x264 group", line)
+        with mock.patch.object(self.radarr, "put", lambda p, b: {}):          # nothing is saved: the list after a restore
+            rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no longer only for these groups: ", out.partition(T.RESTORE_LEFT_HEAD)[2])
+
     def test_nothing_to_do_says_so(self):
         self.restore(apply=True, understood=True)
         rc, out = self.restore()
