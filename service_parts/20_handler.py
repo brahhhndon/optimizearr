@@ -1821,6 +1821,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                         bl_, self.service.job_brief("blocklist-report"))
                                        + render_removal_regret(rg_, self.service.job_brief("removal-regret"),
                                                                removing=hold_ is None)))
+            elif kind == "upgrades" and found_list_wanted(q, self.service.libs()):
+                body = render_found_list(self.service.state_dir, q, self.service.libs(), rep, self.service.clock(), rem)
             elif kind == "upgrades":
                 rep, bar = filter_upgrades(rep, q) if isinstance(rep, dict) else (rep, "")
                 bar = rem + bar

@@ -18718,7 +18718,7 @@ class Service:
             "recent_upgrades": recent_upgrades_feed(self.report("upgrades")),
             # the whole report's count, not the capped feed's: "N more" counts what Upgrades lists (1.F63)
             "recent_upgrades_total": len(recent_upgrades_feed(self.report("upgrades"), n=None)),
-            "recent_searches": recent_searches(self.state_dir),
+            "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
             "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg")} for k, p in sorted(self.problems_now().items())],

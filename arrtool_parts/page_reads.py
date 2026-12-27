@@ -405,6 +405,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
             + "; ".join(names[:15]) + ("; ..." if len(names) > 15 else ""))
+    # what these titles' searches ended with (state/search-results.jsonl), beside the history's own rows
+    theirs = [h for h in hist if any(h.get("instance") == f[0] and h.get("id") == f[4]["id"] for f in found)]
+    for h, end in zip(theirs, search_ends(model.state_dir, theirs)):
+        h["ended"] = end
     blocked, recent, queued = None, {}, {}
     prov_cache = None
     out = []
@@ -521,7 +525,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 if last_searched(r, state):
                     t["last_search"] = datetime.datetime.fromtimestamp(last_searched(r, state)).isoformat(
                         timespec="seconds")
-                t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release")}
+                t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release"),
+                                 **({"ended": h["ended"]} if h.get("ended") else {})}
                                 for h in hist if h.get("instance") == n and h.get("id") == r["id"]
                                 and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
                 nm = near.get(k) or {}
@@ -621,7 +626,10 @@ def cmd_why_not(model, args):
                 print(f"            last searched by the sweep {str(x['last_search'])[:16].replace('T', ' ')}"
                       + (f"; {x['streak']} empty search(es)" if x["streak"] else ""))
             for h in x["history"]:
-                print(f"            {str(h['at'])[:10]} {h['result']}" + (f": {h['release']}" if h.get("release") else ""))
+                e = h.get("ended") or {}
+                rel = e.get("release") or h.get("release")
+                print(f"            {str(h['at'])[:10]} {h['result']}" + (f", ended: {e['result']}" if e else "")
+                      + (f": {rel}" if rel else ""))
             nm = x.get("near_miss")
             if nm:
                 print(f"            near misses ({str(nm['at'])[:10]}): releases Radarr/Sonarr rejected")

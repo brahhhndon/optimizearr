@@ -3723,7 +3723,8 @@ def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
 # ---------------------------------------------------------------- what each search ended with
 # One row a search in state/search-results.jsonl (its own file: the readers of sweep-history.jsonl take every row there as
 # a search). A search is tied to its downloads by its own command's start and end, as Radarr/Sonarr say them. Reads only
-# on the arrs. No page reads the file: the upgrade report stores its counts (search_results_by_library). docs/commands.md names the fields and the words.
+# on the arrs. The upgrade report stores its counts for the pages (search_results_by_library); a page reads the file only for
+# the searches it shows (search_ends) or for one list (library_ends). docs/commands.md names the fields and the words.
 RESULTS_FILE = "search-results.jsonl"
 RESULTS_KEEP_DAYS = 400
 RESULTS_MAX = 100_000            # rows kept at most (150 searches a day for 400 days are 60,000)
@@ -3766,6 +3767,91 @@ def load_results(model, days=RESULTS_KEEP_DAYS, at=None):
     except OSError:
         pass
     return out, n
+
+
+RESULT_AT_RX = re.compile(r'"at": ?"([^"]{1,40})"')
+COMING_DAYS = 2 * RESULT_LOST_DAYS + 1      # "coming" is no news after this: a grab held back that long, as long to be "lost", a day's look
+RESULTS_TAIL = 262_144           # a page that shows the newest searches reads this much of the file's end (about 700 rows)
+
+
+def _end_rows(path, keep, tail=None):
+    """the file's rows whose time keep(at) wants, in its order (a search's newest row comes last); a line that is cut short or
+    not one of ours is left out. tail: only the file's last bytes. A line's time is found before the line is read"""
+    try:
+        with open(path, "rb") as fh:
+            size = fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, size - tail) if tail else 0)
+            if tail and size > tail:
+                fh.readline()                           # it begins somewhere inside this one
+            for raw in fh:
+                line = raw.decode("utf-8", "replace")
+                m = RESULT_AT_RX.search(line)
+                if not m or not keep(m.group(1)):
+                    continue
+                try:
+                    r = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(r, dict) and r.get("result") in RESULT_WORDS and result_key(r):
+                    yield r
+    except OSError:
+        return
+
+
+def search_end(r):
+    """a result row as the pages show it: only what is there and makes sense"""
+    out = {"result": r["result"]}
+    for f, most in (("why", 100), ("release", 160)):
+        if isinstance(r.get(f), str) and r[f].strip():
+            out[f] = r[f][:most]
+    for f in ("gb", "gb_was"):                          # 0: the arr gave no size
+        if isinstance(r.get(f), (int, float)) and not isinstance(r[f], bool) and 0 < r[f] < 1e6:
+            out[f] = r[f]
+    for f in ("files", "failed"):
+        if _plain_int(r.get(f)) and r[f] > 0:
+            out[f] = r[f]
+    came = (r["grabs"] if _plain_int(r.get("grabs")) else 1) - out.get("failed", 0)
+    if out.get("files") == 1 and came > 1:              # one file in two steps: what they replaced holds the first of them
+        out.pop("gb_was", None)
+    sent = _iso_ts(r.get("at"))
+    if r["result"] == "coming" and sent and utcnow().timestamp() - sent > COMING_DAYS * 86400:
+        out["old"] = True
+    return out
+
+
+def search_ends(state_dir, searches, tail=None):
+    """how these searches of the history ended, in their order: search_end of each, or None for one with no row (from
+    before 1.1.8, or not looked at yet). Reads the state folder only"""
+    keys = [result_key(h) for h in searches]
+    ats, out = {k[3] for k in keys if k}, {}
+    if ats:
+        for r in _end_rows(os.path.join(state_dir, RESULTS_FILE), ats.__contains__, tail):
+            out[result_key(r)] = r
+    return [search_end(out[k]) if k in out else None for k in keys]
+
+
+def library_ends(state_dir, lib, result, at=None):
+    """one library's searches that ended with `result`, newest first, over the days the counts go back -> [search_end's
+    fields with "at", "id", "season", "title", "lane", and "solved": the time of the first later search of the same title and
+    season that ended "better"]"""
+    cut = ((at or utcnow()) - datetime.timedelta(days=RESULTS_SHOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    rows, good = {}, collections.defaultdict(list)
+    for r in _end_rows(os.path.join(state_dir, RESULTS_FILE), lambda t: t[:19] >= cut):
+        if r["instance"] == lib:
+            rows[result_key(r)] = r
+    for k, r in rows.items():
+        if r["result"] == "better":
+            good[k[1:3]].append(k[3])
+    out = []
+    for k, r in rows.items():
+        if r["result"] == result:
+            x = dict(search_end(r), at=k[3], id=k[1], season=k[2], title=str(r.get("title") or "?")[:200],
+                     lane=str(r.get("lane") or "?")[:20])
+            later = [t for t in good[k[1:3]] if t > k[3]]
+            if later:
+                x["solved"] = min(later)
+            out.append(x)
+    return sorted(out, key=lambda x: x["at"], reverse=True)
 
 
 def result_window(cli, h):

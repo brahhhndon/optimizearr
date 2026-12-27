@@ -1,6 +1,6 @@
 """why-not --title: one title, why the sweep hasn't upgraded or fetched it. Read-only, and the same rules as
 sweep_plan (item_targets and plan_skip are shared). Offline. Run: python3 -m unittest discover -s tests -v"""
-import copy, os, sys, time, unittest
+import copy, json, os, sys, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -65,6 +65,23 @@ class WhyNot(RV.Base):
         t = self.one("Fast Five")
         self.assertEqual([x["lane"] for x in t["targets"]], ["x264"])
         self.assertIn("due in the x264 lane", t["verdict"])
+
+    def test_each_search_says_how_it_ended(self):
+        """1.2.4 (I4-1): the result row beside the history's own, in the answer and on the command line"""
+        ats = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - d * 86400)) for d in (30, 20, 10)]
+        with open(T.state_path(self.model, "sweep-history.jsonl"), "w") as fh:
+            fh.writelines(json.dumps({"at": a, "instance": "radarr", "id": 1, "season": "", "result": "searched",
+                                      "release": None}) + "\n" for a in ats)
+        with open(T.state_path(self.model, T.RESULTS_FILE), "w") as fh:
+            fh.writelines(json.dumps({"at": a, "instance": n, "id": 1, "season": "", "result": r, "release": "Rel-GRP"}) + "\n"
+                          for a, n, r in ((ats[1], "radarr", "coming"), (ats[2], "disney", "better"), (ats[1], "radarr", "lost")))
+        h = self.one("Fast Five")["targets"][0]["history"]
+        old = {"result": "searched", "release": None}
+        self.assertEqual(h, [dict(old, at=ats[0]), dict(old, at=ats[1], ended={"result": "lost", "release": "Rel-GRP"}),
+                             dict(old, at=ats[2])])
+        out = self.run_cmd(T.cmd_why_not, title="Fast Five", season=None, json=False)[1]
+        self.assertIn(f"{ats[1][:10]} searched, ended: lost: Rel-GRP\n", out)
+        self.assertIn(f"{ats[2][:10]} searched\n", out)
 
     def test_recently_searched_and_snoozed(self):
         T.write_json_atomic(T.state_path(self.model, "sweep-state.json"), {"radarr:1:": time.time() - 86400})

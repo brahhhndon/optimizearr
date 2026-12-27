@@ -2525,14 +2525,75 @@ def per_search_words(imports, searches):
 
 
 FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "brought a copy that is no better"),
-               ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "still downloading"),
+               ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "grabbed, not known yet if it came in"),
                ("unknown", "with no known result"))
 
 
-def found_html(r):
+FOUND_PAGE_ROWS = 50
+FOUND_HEADS = {"better": "Searches that brought a better copy or a first one", "other": "Searches that brought a copy that is no better",
+               "lost": "Grabbed, but it never came in", "nothing": "Searches that grabbed nothing",
+               "coming": "Grabbed, not known yet if it came in", "unknown": "Searches with no known result"}
+
+
+def found_link(lib, word, n, lane=None):
+    """a number of What the searches brought, as a link to the searches it counts; plain when it is 0"""
+    if not (lib and n):
+        return f"{n:,}"
+    return f"<a href='{_e(page_url('/upgrades', lib=lib, found=word, lane=lane))}'>{n:,}</a>"
+
+
+def found_list_wanted(q, libs):
+    """the address asks for one library's list of searches (its number on Upgrades links here)"""
+    return q.get("found") in FOUND_HEADS and bool(q.get("lib")) and q["lib"] in (libs or {})
+
+
+def render_found_list(state_dir, q, libs, rep=None, now=None, bar=""):
+    """1.2.4 (I4-4): the searches behind one number of What the searches brought, newest first. A list to read: no button,
+    and no row of To fix"""
+    lib, word = q["lib"], q["found"]
+    lane = str(q["lane"])[:20] if q.get("lane") else None          # also a kind this version doesn't know: never every kind
+    rows = [r for r in arrtool.library_ends(state_dir, lib, word) if lane in (None, r["lane"])]
+    pages = max(1, -(-len(rows) // FOUND_PAGE_ROWS))
+    p = min(max(1, _int(q.get("page", 1)) or 1), pages)
+
+    def kind(ln):
+        return SWEEP_LANE_WORDS.get(ln) or LANE_WORDS.get(ln) or ("not recorded" if ln == "?" else ln)
+    counted = when_text(rep.get("at"), now) if isinstance(rep, dict) and rep.get("at") else ""
+    out = [bar, f"<p><a href='{_e(page_url('/upgrades', lib=lib))}'>← Upgrades, {_e(lib)}</a></p>",
+           f"<section id=found><h2>{FOUND_HEADS[word]} <span class=mut>({len(rows):,})</span></h2>"
+           f"<p class=mut>{_e(lib)}, the upgrade searches of the last {arrtool.RESULTS_SHOW_DAYS} days"
+           + (f", {_e(kind(lane))} only (<a href='{_e(page_url('/upgrades', lib=lib, found=word))}'>every kind</a>)" if lane else "")
+           + "." + (f" The number on Upgrades was counted {counted}; this list is read now." if counted else "") + "</p>"]
+    if word == "lost":
+        out.append(f"<p class=mut>Also holds downloads that take longer than {arrtool.RESULT_LOST_DAYS} days. They leave this list "
+                   f"when they come in within {arrtool.RESULT_LATE_DAYS} days.</p>")
+    if not rows:
+        return page("Upgrades", "".join(out) + "<p class='mut emptyl'>None now.</p></section>")
+    what = {"better": "size", "other": "size", "lost": "what happened", "coming": "what happened", "unknown": "why"}.get(word)
+    solved = word in ("lost", "nothing")
+
+    def row(r):
+        said = search_sizes(r) or "-" if what == "size" else \
+            ("the download failed" if r.get("failed") else f"not in after {arrtool.RESULT_LOST_DAYS} days") if word == "lost" else \
+            COMING_WORDS[bool(r.get("old"))].removeprefix("grabbed, ") if word == "coming" else \
+            SEARCH_WHY_WORDS.get(str(r.get("why")), r.get("why") or "-")
+        return (f"<tr><td>{title_link(r['title'] + season_suffix(r['season']), lib, r['id'], libs, frm='upgrades')}"
+                + (f"<div class=mut>{_e(r['release'])}</div>" if r.get("release") else "") + "</td>"
+                + (f"<td>{_e(said)}</td>" if what else "")
+                + f"<td>{_e(kind(r['lane']))}</td><td>{when_cell(r['at'], now)}</td>"
+                + (("<td><span class=ok>solved since</span><div class=mut>by the search of " + _e(day_text(local_dt(r["solved"]))) + "</div></td>"
+                    if r.get("solved") else "<td class=mut>no later search did</td>") if solved else "") + "</tr>")
+    out.append("<table><tr><th>title</th>" + (f"<th>{what}</th>" if what else "") + "<th>kind of search</th><th>searched</th>"
+               + ("<th>since then</th>" if solved else "") + "</tr>"
+               + "".join(map(row, rows[(p - 1) * FOUND_PAGE_ROWS:p * FOUND_PAGE_ROWS])) + "</table>"
+               + pager(lambda n: page_url("/upgrades", lib=lib, found=word, lane=lane, page=n if n > 1 else None), p, pages) + "</section>")
+    return page("Upgrades", "".join(out))
+
+
+def found_html(r, lib=""):
     """Upgrades, a library: what its searches brought, from the counts the upgrade report stored. Under
     arrtool.FIND_RATE_MIN known results only counts; from there the rate and a row for each kind of search, a kind's own
-    share again only from that many. "" for a report from before the counts"""
+    share again only from that many. "" for a report from before the counts. lib: each number links to its searches"""
     res = r.get("results") if isinstance(r, dict) else None
     c = arrtool.found_counts(res)
     if c is None:
@@ -2544,7 +2605,7 @@ def found_html(r):
         return out
     if c["judged"] < arrtool.FIND_RATE_MIN:
         return (out + f"<p class=mut>So far, of {count_words(every, 'search', 'searches')}{since}:</p><ul class='alist mut'>"
-                + "".join(f"<li>{c[k]:,} {w}</li>" for k, w in FOUND_WORDS if c[k]) + "</ul>")
+                + "".join(f"<li>{found_link(lib, k, c[k])} {w}</li>" for k, w in FOUND_WORDS if c[k]) + "</ul>")
     rows = []
     for ln, v in sorted(res["kinds"].items(), key=lambda x: str(x[0])):
         k = arrtool.found_counts({"kinds": {ln: v}})
@@ -2554,12 +2615,12 @@ def found_html(r):
         tip = lane_suggest_words({"suggest": True, "worked": k["better"], "rate": k["better"] / k["judged"]},
                                  "brought a better copy") if enough else ""
         rows.append((f"<tr><td>{_e(SWEEP_LANE_WORDS.get(ln) or LANE_WORDS.get(ln) or ('not recorded' if ln == '?' else ln))}</td>"
-                 f"<td class=num>{k['judged']:,}</td><td class=num>{k['better']:,}"
+                 f"<td class=num>{k['judged']:,}</td><td class=num>{found_link(lib, 'better', k['better'], ln)}"
                  + (f" ({k['better'] * 100 / k['judged']:.0f}%)" if enough else "")
-                 + "".join(f"</td><td class=num>{k[x]:,}" for x in ("other", "lost", "nothing"))
+                 + "".join(f"</td><td class=num>{found_link(lib, x, k[x], ln)}" for x in ("other", "lost", "nothing"))
                  + "</td>", tip))
     tips = any(t for _h, t in rows)
-    left = [f"{c[k]:,} {w}" for k, w in FOUND_WORDS[-2:] if c[k]]
+    left = [f"{found_link(lib, k, c[k])} {w}" for k, w in FOUND_WORDS[-2:] if c[k]]
     return (out + "<table><tr><th>kind of search</th><th class=num>known results</th><th class=num>better or first copy</th>"
             "<th class=num>no better</th><th class=num>never came in</th><th class=num>nothing grabbed</th>"
             + ("<th>suggestion</th>" if tips else "") + "</tr>"
@@ -3053,7 +3114,7 @@ def render_upgrades(rep, bar="", ov=None, libs=None, note="", err="", q=None, no
                               "episodes than it made searches.</p>" if r.get("app") == "sonarr" or any(
                                   _int(v.get("earned")) > _int(v.get("searches")) for _, v in lrows) else ""))
         if _int(y.get("searches")) or (arrtool.found_counts(r.get("results")) or {}).get("judged"):
-            sec.append(found_html(r))
+            sec.append(found_html(r, n))
         if r.get("moves"):
             mrows = []
             for m in r["moves"]:

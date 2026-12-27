@@ -384,7 +384,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("no limit: never holds the search", words)
         self.assertIn("Where each limit is set", words)
         self.assertNotIn("(sweep.", words)
-        self.assertIn("grabbed a better copy", words)
+        self.assertIn("nothing grabbed", said)                 # 1.2.4: how each search ended, not only what was sent
 
     def test_tasks_row(self):
         st, page = get(DEMO.port, "/system/tasks")
@@ -402,7 +402,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("x264 files", words)
         self.assertIn("← Upgrade search", words)
         self.assertIn("Check again", words)
-        self.assertIn("nothing good enough found", words)
+        self.assertIn("nothing grabbed", words)                # 1.2.4: how the search ended
 
 
 
