@@ -313,7 +313,7 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
-- **The first day (1.2.3):** until something was applied, checks that never ran are one closed gray line, *14 checks run by
+- On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
   worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing comes first) when changes

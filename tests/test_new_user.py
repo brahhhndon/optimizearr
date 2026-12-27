@@ -330,7 +330,8 @@ class FirstDay(NewUser):
         self.assertIn("These wait for your first Apply", h)
         self.assertIn("href='/changes'", h)
         h = S.render_mismatches(self.svc.mismatches(), lambda *a: [], first=self.svc.first_day())
-        self.assertIn("2 files wait for your first Apply", h)
+        self.assertEqual(h.count("2 files wait for your first Apply"), 2)      # the lead, and the library's own group
+        self.assertIn("1 file matched no rank: their names lack the codec", h)
         self.assertNotIn("place it on the", h)
         self.assertIn("place it on the", S.render_mismatches(self.svc.mismatches(), lambda *a: []))
         self.svc.jobs["verify"] = {}                     # the plan alone says it too

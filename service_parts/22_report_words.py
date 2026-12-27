@@ -833,11 +833,12 @@ def mismatch_count_words(c):
 UNCHECKED_WORDS = {"read_only": "Read only", "not_audited": "not in the last audit"}
 
 
-def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None):
+def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None, waiting=0):
     """the lead's second sentence: what the causes present mean, biggest first, each with its own fix. no_rank: (names
     that carry the codec and the group, rows) of x265 file matches no rank (no_rank_split), when the rows are known;
     no_name: the same for No stored release name. before: the audit is from before the last Apply (the banner above
-    says Check again, so no line here repeats it)"""
+    says Check again, so no line here repeats it). waiting: how many of x265 file matches no rank wait for their
+    library's first full Apply (causes and no_rank are without them)"""
     out = []
     nm = sum(_int(causes.get(k)) for k in MISMATCH_NAMING_CAUSES)
     if nm:
@@ -864,6 +865,9 @@ def mismatch_causes_words(causes, before=False, no_rank=None, no_name=None):
     elif k:
         out.append(f"{plural(k, 'file')} already {'carries' if k == 1 else 'carry'} the codec and the group but "
                    "matched no rank")
+    if waiting:
+        out.append(f"{plural(waiting, 'file')} {'waits' if waiting == 1 else 'wait'} for your first Apply: it adds the "
+                   "ranks these names match")
     return ("<ul class=alist>" + "".join(f"<li>{sentence_case(x)}.</li>" for x in out) + "</ul>") if out else ""
 
 
@@ -879,12 +883,13 @@ def mismatches_source_line(at, unchecked=None):
             + nc + ".</p>")
 
 
-def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
+def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None, first=None):
     """Mis-scored files: the plain answer: how many files score wrong ("N files in M groups", the count every page
     uses), what the causes present mean, and the libraries the audit doesn't check. filt: the page's filters when one
     is on (mm is then the filtered report: nothing left says nothing matches, never "no mis-scored files"). full: the
     report before the filters: the totals and "Not checked" come from it, so a filtered page never calls the other
-    libraries unchecked. before: the audit is from before the last Apply. at: the audit's time (the source line)"""
+    libraries unchecked. before: the audit is from before the last Apply. at: the audit's time (the source line).
+    first: the libraries before their first full Apply (Service.first_day)"""
     full = full if isinstance(full, dict) else mm
     src = mismatches_source_line(at)
     allc = mismatch_counts(full, libs)
@@ -931,11 +936,16 @@ def mismatches_lead(mm, libs=None, filt=None, full=None, before=False, at=None):
     def rows_of(cause):
         return [x for r in (mm.get("instances") or {}).values() if isinstance(r, dict) and
                 isinstance(r.get("rows"), list) for x in r["rows"] if isinstance(x, dict) and x.get("cause") == cause]
+    split = {n: first_apply_split(r) for n, r in (mm.get("instances") or {}).items()
+             if n in (first or ()) and isinstance(r, dict)}
+    waiting = sum(w for w, _ in split.values())
+    mm = dict(mm, instances=dict(mm.get("instances") or {}, **{n: r for n, (_, r) in split.items()}))
+    causes = dict(here["causes"], no_tier_match=_int(here["causes"].get("no_tier_match")) - waiting)
     nrows, mrows = rows_of("no_tier_match"), rows_of("no_release_name")
     counts = data_counts(files=allc["files"], groups=allc["groups"], shown=total)
     return showing + f"<p class=pans{counts}>{head}</p>" + mismatch_causes_words(
-        here["causes"], before, no_rank_split(nrows) if nrows else None,
-        no_rank_split(mrows) if mrows else None) + tail
+        causes, before, no_rank_split(nrows) if nrows else None,
+        no_rank_split(mrows) if mrows else None, waiting) + tail
 
 
 PLEX_NO_SECTIONS_WORDS = ("No Plex library is picked yet, so the dates snapshot and the date fix have nothing to "

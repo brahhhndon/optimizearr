@@ -60,6 +60,8 @@ class StateWords(unittest.TestCase):
         ("waiting", "quiet hours (01:00-07:00)", {}, "quiet hours", "p-mut", "Quiet hours until 07:00", "at 07:00"),
         ("waiting", "40 searches in the last 24 h (limit 40)", {}, "limit reached", "p-mut", "Limit reached: 40 "
          "searches a day", "as older searches age out"),
+        ("waiting", "room for 13 searches at once, 19 searches in the last hour (limit 20), for sonarr Made Up Show S01", {},
+         "making room", "p-mut", "Making room for sonarr Made Up Show S01", "as older searches age out"),
         ("waiting", "30 downloads queued (limit 25)", {}, "waiting on a safety check", "p-find",
          "Waiting on the download queue check", "when the check clears"),
         # held is amber: it waits on purpose (round 26, A14)
@@ -70,6 +72,21 @@ class StateWords(unittest.TestCase):
         ("off", "turn it on under Settings → Schedule (it is off in the config)", {"enabled": False}, "off", "p-mut",
          "Off: it doesn't search until you turn it on", "off"),
     ]
+
+    def test_only_a_safety_check_is_called_one(self):
+        """1.2.3: quiet hours, a limit and room for a costly title are no safety check: the table doesn't say so"""
+        for state, reason, _x, word, *_r in self.CASES[1:6]:
+            h = S.render_safety([], {"waiting_on": S.guard_of(reason), "waiting_since": "2026-12-20T10:00:00", "reason": reason})
+            self.assertEqual("upgrade search waiting on" in h, word == "waiting on a safety check", reason)
+
+    def test_an_outdated_config_check_is_said_before_the_room_it_makes(self):
+        """1.2.3: as for the other normal waits (R2 S05-04): that check holds it at its next start"""
+        st = st_for("waiting", self.CASES[4][1])
+        with mock.patch.object(S, "verify_changed_now", lambda st: ["the settings"]), \
+                mock.patch.object(S, "verify_changed_words", lambda *a: "The settings changed"):
+            sn = S.sweep_now(st)
+        self.assertEqual((sn["held"], sn["reasons"]),
+                         (True, ["Held until the config check passes: the settings changed."]))
 
     def test_one_word_for_pill_answer_and_tasks(self):
         for state, reason, extra, word, pc, said, nxt in self.CASES:

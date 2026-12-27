@@ -3161,7 +3161,7 @@ def sweep_next_words(st, sn, back, run=True):
     elif state == "waiting" or word == "between runs":
         m = re.search(r"(?:at|until) (\d{1,2}:\d{2})", plain)
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
-               "as older searches age out" if word == "limit reached" else
+               "as older searches age out" if word in ("limit reached", "making room") else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3636,9 +3636,9 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "waiting on a safety check",
-                     "paused", "stopping", "held", "error", "stopped by you", "off")
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached")
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room",
+                     "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
                     "disk": "free disk space", "pool": "download pool", "root folder": "root folder free space",
@@ -4123,8 +4123,10 @@ def render_safety(guards, sw):
                          f"<td>{_e(text)}</td><td></td></tr>")
         unset = sweep_wait_unset(sw.get("reason"))      # not set up or not readable: its row above says so
         on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
-        rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
-                 f"{when_text(sw['waiting_since'])}</td></tr>")
+        # quiet hours, a search limit or room for a costly title is no safety check: Now, above, says that wait
+        if own or unset or sweep_reason_words("waiting", str(sw.get("reason") or ""))[0] == "waiting on a safety check":
+            rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
+                     f"{when_text(sw['waiting_since'])}</td></tr>")
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
     table = ("<table><tr><th>check</th><th>state</th><th>waits when</th><th>detail</th><th></th></tr>" + rows + "</table>" +
