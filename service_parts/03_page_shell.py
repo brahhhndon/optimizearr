@@ -17,7 +17,8 @@ def _e(x):
     # (G1 B2) a list of reasons reads as one sentence ("a; b"), never as a Python list on the page
     if isinstance(x, (list, tuple)):
         x = "; ".join(str(i) for i in x if i not in (None, ""))
-    return html.escape(("" if x is None else str(x)).translate(SHOWN_MARKS))
+    # an address shows without a login typed into it, so saving its card in Settings takes the login out
+    return html.escape(arrtool.shown("" if x is None else str(x)).translate(SHOWN_MARKS))
 
 
 def split_top_semis(text):

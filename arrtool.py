@@ -92,7 +92,7 @@ if old_python(sys.version_info):
         sys.exit(3)
     raise ImportError(old_python(sys.version_info))
 
-import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
+import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, html, io, json, math, os, re, shlex, sqlite3, \
     socket, ssl, stat, subprocess, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
