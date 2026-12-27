@@ -871,6 +871,33 @@ class ActConfirmed(Act):
                 got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [])
             self.assertEqual(got[:len(want)] if want else got, want, path)
 
+    def test_an_odd_answer_is_not_no_files(self):
+        """the other library uses the same file, and its app answers the question for its files with nothing"""
+        self.model.c["storage"] = None
+        for bad in (None, {}, [], [None], [{"id": 70, "movieId": 30, "path": "/m/kr/P/p.mkv", "size": 9}]):
+            a, b = self.lib("/m/kr/P/p.mkv", 9), self.lib("/m/kr/P/p.mkv", 9, fid=70, item=30)
+            old = b._send
+            b._send = lambda m, p, body, old=old, bad=bad: bad if p.startswith("/moviefile?") else \
+                [{k: v for k, v in x.items() if k != "movieFile"} for x in old(m, p, body)] if p == "/movie" else old(m, p, body)
+            want = "b lists this same file" if bad and bad[0] else "b couldn't be read just now"
+            for after in ("search", "unmonitor"):
+                pv = self.run_act(self.two(a, b), do="delete-file", file=7, after=after, preview=True)["preview"]
+                self.assertIn(want, pv["refused"] or "", (bad, after))
+                with self.assertRaises(T.Abort):
+                    self.run_act(self.two(a, b), do="delete-file", file=7, after=after)
+                self.assertTrue(a.file)
+            for app, o in (("radarr", {"hasFile": True}), ("sonarr", {"statistics": {"episodeFileCount": 1}})):
+                got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (mock.Mock(get=lambda p, bad=bad: bad), app, [
+                    dict(o, id=30, title="P", path="/m/kr/P")])}, [])
+                self.assertIn("in the same folder" if bad and bad[0] else "b couldn't be read", got, (bad, app))
+        # its list of titles too; a title without a file is still no copy, and nothing to refuse Replace file… for
+        for bad, want in (({}, True), (None, True), ([None], True), ([], False)):
+            a, b = self.lib("/m/kr/P/p.mkv", 9), self.lib("/m/b/P/p2.mkv", 8, fid=70, item=30)
+            old = b._send
+            b._send = lambda m, p, body, old=old, bad=bad: bad if p == "/movie" else old(m, p, body)
+            pv = self.run_act(self.two(a, b), do="delete-file", file=7, after="search", preview=True)["preview"]
+            self.assertEqual("b couldn't be read" in (pv["refused"] or ""), want, bad)
+
     def test_a_folder_whose_file_got_a_new_name_stays_too(self):
         """Leaving Soon: the other library uses the same folder, and still lists its file under the old name"""
         d = os.path.realpath(self.folders("kr"))

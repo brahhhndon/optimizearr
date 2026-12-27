@@ -272,12 +272,8 @@ def others_now(model, n, app=None):
         if x == n or app not in (None, a):
             continue
         try:
-            items = cli.get("/movie" if a == "radarr" else "/series")
+            out[x] = (cli, a, get_list(cli, "/movie" if a == "radarr" else "/series"))
         except Exception:                        # noqa: BLE001  not read: the caller refuses and names it
-            items = None
-        if isinstance(items, list):
-            out[x] = (cli, a, [i for i in items if isinstance(i, dict)])
-        else:
             unread.append(x)
     return out, sorted(unread)
 
@@ -295,13 +291,17 @@ def _paths_meet(a, b):
 
 
 def _title_files(cli, app, it):
-    """[(arr path, file record)] of one title, as its app lists them now"""
+    """[(arr path, file record)] of one title, as its app lists them now. Raises when the answer is no list, or holds no
+    file while the title says it has one: the callers then refuse (not read)"""
+    has = it.get("hasFile") if app == "radarr" else (it.get("statistics") or {}).get("episodeFileCount")
     if app == "radarr":
         fs = [it["movieFile"]] if isinstance(it.get("movieFile"), dict) else \
-            cli.get(f"/moviefile?movieId={int(it['id'])}") if it.get("hasFile") else []
+            get_list(cli, f"/moviefile?movieId={int(it['id'])}") if has else []
     else:
-        fs = cli.get(f"/episodefile?seriesId={int(it['id'])}")
-    return [(_arr_file_path(it, f), f) for f in fs or [] if isinstance(f, dict)]
+        fs = get_list(cli, f"/episodefile?seriesId={int(it['id'])}")
+    if has and not fs:
+        raise RuntimeError("it says it has files, and lists none")
+    return [(_arr_file_path(it, f), f) for f in fs]
 
 
 def on_disk(sc, path, size):
