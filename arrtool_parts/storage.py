@@ -826,6 +826,70 @@ def season_files_words(files):
                      for s, n in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
 
 
+def _copy_res(r):
+    """a copy's resolution class (2160, 1080, 720, 480; 0: not known), its measured frame first"""
+    m = re.search(r"(?<!\d)(2160|1080|720|576|540|480)(?!\d)", f"{r.get('res') or ''} {r.get('quality') or ''}")
+    label = int(m.group(1)) if m else 0
+    return measured_res({"resolution": r.get("res")}, 480 if 0 < label < 720 else label)
+
+
+def copies_rule(app, by):
+    """1.2.6: the one rule for which copy of a title can go, for To fix, Storage → Copies and the audit's own report. by:
+    {library: [its file rows (storage_file_row, with "shared" and "lib_4k")]}. HD and 4K copies are never compared.
+    A movie: the copy with the lower score goes; equal scores: the smaller one. Nothing is named ("doubt") when a score
+    or a resolution isn't known ("score", "res") or when the copy with the best score has the lower resolution ("less"): the
+    space is then what keeping the biggest would give back, the least there is. A series: the biggest is kept, and only
+    a file it holds too can go. A file another library lists too (shared) is no copy of its own: nothing comes back.
+    -> {"kept": [libraries], "goes": [libraries, the one to go first in front], "doubt": "", "score", "res" or "less", "twice": {library:
+    (its files that can go, its files no other copy at its resolution holds)}}"""
+    marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
+    size = {n: sum(_num(r.get("size")) or 0 for r in rs) for n, rs in by.items()}
+    out = {"kept": [], "goes": [], "doubt": "", "twice": {}}
+    for kind in (False, True):
+        ns = sorted((n for n in by if marks[n] == kind), key=lambda n: size[n])
+        if not ns:
+            continue
+        doubt = ""
+        if app != "sonarr" and len(ns) > 1:
+            top = {n: max(by[n], key=lambda r: _num(r.get("size")) or 0) for n in ns}
+            if not all(_plain_int(r.get("score")) for r in top.values()):
+                doubt = "score"
+            elif not all(_copy_res(r) for r in top.values()):
+                doubt = "res"
+            else:
+                best = sorted(ns, key=lambda n: (top[n]["score"], size[n]))
+                if _copy_res(top[best[-1]]) < max(_copy_res(r) for r in top.values()):
+                    doubt = "less"
+                else:
+                    ns = best
+        keep = ns[-1]
+        out["kept"].append(keep)
+        out["doubt"] = out["doubt"] or doubt
+        names = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in by[n]] for n in ns}
+        for n in ns[:-1]:
+            if app != "sonarr":
+                # a file two libraries list can't go from one of them, whichever copy is kept
+                rs = [] if any(r.get("shared") for r in by[n]) else list(by[n])
+                out["twice"][n] = (rs, [])
+            else:
+                rs = [r for r in by[n] if keep not in (r.get("shared") or ())]
+                names[n] = [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in rs]
+                both = files_kept_twice(names[n], names[keep])
+                any_ = files_kept_twice(names[n], [x for o in ns if o != n for x in names[o]])
+                out["twice"][n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(names[n], any_) if not t])
+            if out["twice"][n][0] and not doubt:
+                out["goes"].append(n)
+    return out
+
+
+def copies_doubt_words(doubt):
+    """why no copy of a movie is called the one to go"""
+    return {"score": "a copy has no score, so Optimizearr can't tell which one is better",
+            "res": "the resolution of a copy isn't known, so Optimizearr can't tell which one is better",
+            "less": "the copy with the best score has the lower resolution, so Optimizearr can't tell which one is better",
+            "uhd": "one is 4K and the other isn't: often kept on purpose"}.get(doubt, "")
+
+
 def storage_duplicates(per, model=None, shared=None, disk=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
@@ -834,16 +898,19 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
     to a non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says
     so ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all.
     disk (storage_disk): a file that isn't proven to be a whole one of its own counts for nothing; a copy with one nobody could look for says
-    "unchecked\""""
+    "unchecked". 1.2.6 (copies_rule): each copy of a duplicate says how much its delete gives back ("back_gb") and if it
+    is the one to go ("goes"); the duplicate says which are "kept", or the "doubt" that keeps the check from choosing"""
     shared, disk = shared or {}, disk or {}
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
         size, fids, names = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
+        raw = collections.defaultdict(list)
         for it, f in d["files"]:
             if it and not disk.get((n, f.get("id"))):
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
+                raw[it.get("id")].append((it, f))
                 names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
                                                                                         or f.get("path") or ""))))
         for it in d["items"]:
@@ -852,7 +919,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 continue
             groups[(d["app"], k)].append({"instance": n, "title": it.get("title"), "year": it.get("year"),
                                           "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
-                                          "item": it.get("id"), "names": names[it["id"]],
+                                          "item": it.get("id"), "names": names[it["id"]], "raw": raw[it["id"]],
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
             both = sorted({x for i in fids[it["id"]] for x in shared.get((n, i)) or ()})
             if both:
@@ -866,6 +933,17 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
         hd = [r for r in rows if not is_4k(r["instance"], model)]
         uhd = [r for r in rows if is_4k(r["instance"], model)]
         base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
+        by = {r["instance"]: [dict(x, path=x["path"] or str(f.get("relativePath") or ""), lib_4k=is_4k(r["instance"], model),
+                                   shared=shared.get((r["instance"], f.get("id"))))
+                              for it, f in r["raw"] for x in (storage_file_row(r["instance"], app, it, f),)] for r in rows}
+        rule = copies_rule(app, by)
+        for r in rows:
+            r["back_gb"] = round(sum(x["size"] for x in rule["twice"].get(r["instance"], ((), ()))[0]) / 1e9, 2)
+            if r["instance"] in rule["goes"]:
+                r["goes"] = True
+            if app == "radarr":
+                one_ = max(by[r["instance"]], key=lambda x: x["size"])
+                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"])
         for side in (hd, uhd):
             split = {}
             if app == "sonarr" and len(side) >= 2:
@@ -883,13 +961,17 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 # one file only when each copy is the same file as every other: four libraries can share two files in pairs
                 libs = {r["instance"] for r in side}
                 one = all(libs - {r["instance"]} <= r.get("whole", set()) for r in side)
-                dups.append(dict(base, copies=side, gb=round(max(r["gb"] for r in side) if one else
+                kinds = {storage_rows_uhd(by[n]) for n in libs}
+                doubt = "uhd" if len(kinds) > 1 and len(side) == 2 else rule["doubt"]
+                dups.append(dict(base, copies=side, kept=[n for n in rule["kept"] if n in libs],
+                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side) if one else
                                                              sum(r["gb"] for r in side), 2), **split,
                                  **({"one_file": True} if one else {})))
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
         for r in rows:
             r.pop("names")
+            r.pop("raw")
             r.pop("twice", None)
             r.pop("whole", None)
     return dups, copies
