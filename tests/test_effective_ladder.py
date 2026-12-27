@@ -116,6 +116,69 @@ SMALLEST = {"compact": 5200, "compact2": 5200, "megusta": 4700, "mid": 4200, "mi
             "t3": 600}                                      # small files first: another order that does make sense
 
 
+def smallest_files():
+    with open(os.path.join(ROOT, "config", "examples", "smallest-files.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+class SmallestFiles(Base):
+    """1.2.5: config/examples/smallest-files.json, the "Smallest files" ranking, on made-up names in both apps"""
+    ORDER = [("Vyndros", 5200), ("HODL", 5200), ("MeGusta", 4700), ("dkore", 4200), ("Tigole", 3700), ("Ghost", 3200),
+             ("TAoE", 2700), ("SEV", 2700), ("Prof", 2700), ("PSA", 1000)]
+
+    def lib(self, app, key="instances"):
+        ex = smallest_files()
+        return self.inst(app, **(ex[key][app] if key == "instances" else ex[key]["instances"][app]))
+
+    def score(self, m, app, group, codec="x265", gib=3.0, profile="1080p"):
+        b = T.Builder(m, app)
+        R = b.build()
+        name = ("Made.Up.Show.S01E01" if app == "sonarr" else "Made.Up.Movie.2019") + f".1080p.BluRay.{codec}-{group}"
+        got = T.evaluate(list(R["cfs"].values()), name, app, group=group, resolution=1080, size_gib=gib, release_type=1,
+                         filename=name + ".mkv")
+        return T._whatif_score(b, R, got, profile), R
+
+    def test_the_order_in_both_apps(self):
+        for app in ("radarr", "sonarr"):
+            m, rows = self.lib(app), []
+            for g, want in self.ORDER:
+                if app == "radarr" and g == "MeGusta":
+                    continue
+                s, R = self.score(m, app, g)
+                self.assertTrue(want - 100 < s < want + 300, (app, g, s))
+                rows.append(s)
+            self.assertTrue(all(a > b - 200 for a, b in zip(rows, rows[1:])), rows)
+            for g in ("CtrlHD", "DON"):                      # a good x264 group is under every x265 one
+                self.assertLess(self.score(m, app, g, codec="x264", gib=9.0)[0], min(rows))
+
+    def test_an_old_x265_file_is_never_a_target(self):
+        for app in ("radarr", "sonarr"):
+            for key in ("instances", "for_single_titles"):
+                m = self.lib(app, key)
+                prof = "1080p" if key == "instances" else "1080p" + T.SEP + "Smallest"
+                s, R = self.score(m, app, "LEGACY265", profile=prof)
+                b = T.Builder(m, app)
+                stop = T.upgrades_stop_at(b, R, prof)
+                self.assertEqual(stop, 5200 if app == "radarr" else 4700, (app, key))
+                self.assertGreaterEqual(s, stop, (app, key))
+
+    def test_no_failure_and_no_note(self):
+        for app in ("radarr", "sonarr"):
+            for key in ("instances", "for_single_titles"):
+                m = self.lib(app, key)
+                R = T.Builder(m, app).build()
+                self.assertEqual(T.tiered_score_invariants(m, app, R), [], (app, key))
+                self.assertEqual(T.rank_notes(m, app, R), [], (app, key))
+
+    def test_a_style_leaves_every_other_title_as_it_was(self):
+        for app in ("radarr", "sonarr"):
+            m0, m1 = self.model(), None
+            R0 = T.Builder(m0, app).build()
+            m1 = self.lib(app, "for_single_titles")
+            R1 = T.Builder(m1, app).build()
+            self.assertEqual((R0["scores"], R0["thresholds"], R0["cfs"]), (R1["scores"], R1["thresholds"], R1["cfs"]))
+
+
 class RankNotes(Base):
     """1.2.5: rank_notes, what makes no sense in a ranking, measured on made-up releases. Notes, never failures"""
     def notes(self, m, lib):
