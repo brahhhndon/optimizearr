@@ -16226,8 +16226,10 @@ class Service:
         return out
 
     def never_applied(self):
-        """no Apply and no passed config check on record, in any library: a page may then keep the checks quiet"""
-        return not (self.setup_done() or self.read_verified().get("at") or (self.apply_result or {}).get("at"))
+        """no Apply (part 1 of 2 alone is none yet) and no passed config check on record, in any library: a page may then
+        keep the checks quiet"""
+        ap = self.apply_result or {}
+        return not (self.setup_done() or self.read_verified().get("at") or (ap.get("at") and not apply_part1(ap)))
 
     def import_languages(self):
         """the languages the import check wants (import_check.languages), English when none is set"""

@@ -326,6 +326,7 @@ class FirstDay(NewUser):
         self.assertEqual((mc["files"], mc["groups"]), (3, 3))
         h = S.render_fix(self.svc.fix_items(), area="misscored")
         self.assertIn("3 to do, 1 note", h)
+        self.assertIn("3 files in 3 groups. <a href='/mismatches'>", h)      # the note is no group of its own
         self.assertIn("These wait for your first Apply", h)
         self.assertIn("href='/changes'", h)
         h = S.render_mismatches(self.svc.mismatches(), lambda *a: [], first=self.svc.first_day())
@@ -337,6 +338,7 @@ class FirstDay(NewUser):
         self.assertEqual(self.svc.first_day(), {"radarr": "first"})
         self.assertEqual(self.apply()["rc"], 0, self.log("apply")[-3000:])
         self.assertEqual(self.svc.first_day(), {"radarr": "part2"})
+        self.assertTrue(self.svc.never_applied())        # part 1 alone sets nothing up yet
         self.waits()
         self.plan()
         self.assertEqual(self.svc.first_day(), {"radarr": "part2"})

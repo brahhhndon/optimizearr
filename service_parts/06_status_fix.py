@@ -6368,7 +6368,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             flash_at = ""                                    # shown: not again at the end
         # a staged row is counted apart (head_n), as Status and the area link count only the rows to place
         # mis-scored rows stand for files: the same "N files in M groups" Status and Mis-scored files say
-        shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": len(rows)}
+        # (a note that stands for no files, such as 1.2.3's wait for the first Apply, is no group)
+        shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": sum(1 for r in rows if r.get("nfiles"))}
         # a filter, Hide or Stage that leaves rows out says so: the count then differs from Status's
         part_ = (f" shown ({mismatch_count_words(mis_all)} in all)" if mis_all and mis_all.get("files") and
                  (mis_all["files"], mis_all["groups"]) != (shown_["files"], shown_["groups"]) else "")
