@@ -57,10 +57,14 @@ def update_grab_loops_seen(path, keys, t_now=None):
 
 
 # ================================================================= one redactor for everything stored or shown
+# Python's own errors quote what they refuse: a header's value (a key), and what stands after an address's last ":"
+# (a password, when the address holds a login). Whole, whatever is in it, also when the text was cut inside it
+_QUOTED_ERROR = (r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=['\"][^\n]*@))"
+                 r"(?:'(?:[^'\\\n]|\\.)*'?|\"(?:[^\"\\\n]|\\.)*\"?)")
 _SECRET_RX = re.compile(
     r"\b[0-9a-fA-F]{32}\b"                                   # Radarr/Sonarr/Prowlarr API keys
     r"|(?i:(?<=apikey=)|(?<=api_key=)|(?<=x-api-key: )|(?<=x-api-key=)|(?<=token=)|(?<=access_token=)"
-    r"|(?<=password=)|(?<=passkey=)|(?<=x-emby-token: )|(?<=x-emby-token=)|(?<=x-mediabrowser-token: )"
+    r"|(?<=password=)|(?<=passkey=)|(?<=torrent_pass=)|(?<=rsskey=)|(?<=authkey=)|(?<=x-emby-token: )|(?<=x-emby-token=)|(?<=x-mediabrowser-token: )"
     r"|(?<=x-plex-token: )|(?<=x-plex-token=))[^\s&\"'<>]+"
     r"|(?i:(?<=\bsid=))[^\s&\"';<>]+"                          # qBittorrent's session cookie
     r"|(?i:(?<=_sid_\d=)|(?<=_sid_\d\d=)|(?<=_sid_\d{3}=)|(?<=_sid_\d{4}=)|(?<=_sid_\d{5}=))[^\s&\"';<>]+"  # qB 5.2+
@@ -68,19 +72,105 @@ _SECRET_RX = re.compile(
     r"|(?i:(?<=authorization: ))(?:(?i:bearer|basic) )?[^\s\"'<>]+"
     r"|(?<=://)[^/\s:@\"'<>]+:[^\s\"'<>]+(?=@)"                 # user:password@ in a URL (to its last @: a
     #                                                            password may hold a / or an @ when pasted as is)
-    r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+")
+    r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+"
+    r"|" + _QUOTED_ERROR)
+_QUOTED_ERROR_RX = re.compile(_QUOTED_ERROR)
+# the same inside a JSON text or a CSV: its quote is written \" or "", and a bare " ends the string it stands in
+_QUOTED_ERROR_JSON_RX = re.compile(
+    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\\"|\"\")[^\n\"]*@))"
+    r"(\\\"|\"\"|')(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
+_QUOTED_ERROR_WORDS = ("Invalid header value ", "nonnumeric port: ", "unknown url type: ")
+# a login in any address, also one the config no longer has: a host follows, and a port with an @ in its path is none
+_ANY_URL_LOGIN_RX = re.compile(r"(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?:[/?#\s\"'<>]|\Z))[^\s\"'<>]{0,400}@(?=[\w.\[-])")
+# a login typed into an address: name, then the password up to the last @ (one pasted as is may hold a / or an @). A port
+# and a path with an @ in it (http://host:8080/a@b) is no login
+_URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s\[]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
+URL_LOGIN_WORDS = ("the address holds a login (name:password@) or a port that isn't a number. This tool never sends a login "
+                   "that is part of an address: take it out of the address in the config file")
 _KNOWN_SECRETS = set()        # exact strings to hide wherever they appear (the configured notify URL)
 _SECRETS_LOCK = threading.Lock()   # the page's threads add and redact at the same time
 
 
 def add_secret(value):
     """a configured URL whose path is the secret (an ntfy topic, a webhook): hide it in every redacted text"""
-    if isinstance(value, str) and len(value) >= 8:
-        u = urllib.parse.urlsplit(value)
-        with _SECRETS_LOCK:
-            _KNOWN_SECRETS.add(value)
+    if isinstance(value, str) and len(value.strip()) >= 8:
+        words = {value, value.strip()}
+        try:
+            u = urllib.parse.urlsplit(value.strip())
             if u.scheme in ("http", "https") and len(u.path.strip("/")) >= 8:   # a short path ("/x") is not a secret
-                _KNOWN_SECRETS.add(u.path.strip("/"))
+                words.add(u.path.strip("/"))
+        except ValueError:                      # "https://[x": not an address, still a secret
+            pass
+        words.update(w for w in (url_password(value) or "",) if len(w) >= 8)
+        with _SECRETS_LOCK:
+            _KNOWN_SECRETS.update(*map(_secret_spellings, words))
+
+
+def _secret_spellings(v):
+    """v as an error, a JSON text, a page or an address writes it: each stands for the same secret"""
+    raw = v.encode("utf-8", "surrogatepass")
+    return {v, repr(v)[1:-1], repr(raw)[2:-1], repr(v.encode("latin-1", "replace"))[2:-1], json.dumps(v)[1:-1],
+            html.escape(v), urllib.parse.quote(raw, safe=""), urllib.parse.quote(raw), urllib.parse.quote_plus(raw)}
+
+
+def url_password(url):
+    """the password typed into an address ("http://name:password@host"), or None"""
+    m = _URL_LOGIN_RX.match(url) if isinstance(url, str) and "@" in url else None
+    return m.group(2) if m else None
+
+
+CONFIG_URL_LOGINS = set()     # "name:password@" of each address in the config that holds one: a page shows it without
+
+
+def without_url_logins(text):
+    """text with every address of the config shown without its login: http://host, never http://name:password@host"""
+    if CONFIG_URL_LOGINS and "@" in text:
+        for login in sorted(CONFIG_URL_LOGINS, key=len, reverse=True):
+            for x in (login, json.dumps(login)[1:-1]):
+                text = text.replace("://" + x, "://")
+    return text
+
+
+def shown(text, written=False):
+    """text as a page or an answer may show it, also when a report or a state file of an older version holds it: no login
+    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped"""
+    text = without_url_logins(text)
+    if "@" in text and "://" in text:
+        text = _ANY_URL_LOGIN_RX.sub("", text)
+    if any(w in text for w in _QUOTED_ERROR_WORDS):
+        text = (_QUOTED_ERROR_JSON_RX if written else _QUOTED_ERROR_RX).sub("[redacted]", text)
+    return text
+
+
+def config_url_logins(c):
+    """every address in the config that holds a login -> ["plex.url", "bazarr[0].url"], each password (and the login
+    whole) registered as a secret. An address: a value that starts with a scheme, or one whose name ends in url"""
+    out = []
+
+    def walk(v, at, key):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, f"{at}.{k}" if at else str(k), str(k))
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, f"{at}[{i}]", key)
+        elif isinstance(v, str) and (key.lower().endswith("url") or re.match(r"(?i)\s*[a-z][a-z0-9+.-]*://", v)):
+            pw = url_password(v)
+            if pw is not None:
+                m = _URL_LOGIN_RX.match(v)
+                for x in (pw, urllib.parse.unquote(pw), f"{m.group(1)}:{pw}"):
+                    add_secret(x)
+                CONFIG_URL_LOGINS.add(f"{m.group(1)}:{pw}@")
+                out.append(at)
+    walk(c, "", "")
+    return out
+
+
+def url_login_note(c):
+    """one sentence that names the settings whose address holds a login, or "" (never the address)"""
+    at = config_url_logins(c)
+    return (f"{', '.join(at)} in the config: the address holds a login (name:password@), so it isn't used. Take the login "
+            "out of the address; a download client's goes in user_env and pass_env") if at else ""
 
 
 def _redact_known(text):
@@ -95,12 +185,20 @@ def _redact_known(text):
 def redact(text):
     """API keys, tokens, passwords, Authorization values, URL credentials, webhook paths and the configured notify
     URL -> [redacted]. Used for job summaries, log tails, alert texts and anything else the app stores or shows."""
-    text = _SECRET_RX.sub("[redacted]", str(text))
-    with _SECRETS_LOCK:
-        known = sorted(_KNOWN_SECRETS, key=len, reverse=True)
-    for sec in known:
-        text = text.replace(sec, "[redacted]")
-    return text
+    # the exact ones first: a pattern may stop inside a key that holds a quote or an &, and leave its end
+    return _SECRET_RX.sub("[redacted]", _redact_known(str(text)))
+
+
+# what follows the host in an address: a tracker's or an indexer's key can stand anywhere in it, under any name. In a JSON
+# text an & is often \u0026 and a / \/. After a masked login ([redacted]@host) the host still follows
+_ADDRESS_REST_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
+                              r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+
+def app_words(text):
+    """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
+    is cut: half a key is no longer known as one"""
+    return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
@@ -227,7 +325,7 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
     or from https to http, is refused too."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if req.get_method() not in ("GET", "HEAD"):
-            raise urllib.error.HTTPError(req.full_url, code, f"{req.get_method()} redirected to {newurl}; refused "
+            raise urllib.error.HTTPError(req.full_url, code, f"{req.get_method()} redirected to {redact(newurl)}; refused "
                                          "(set the instance URL to the final address)", headers, fp)
         old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         if new.scheme.lower() not in ("http", "https"):
@@ -240,10 +338,25 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class UrlLoginError(http.client.InvalidURL):
+    """an address with a login in it: nothing was sent, and trying again changes nothing"""
+
+
+class _NoUrlLogin(urllib.request.BaseHandler):
+    """refuses, before anything is sent, an address urllib would refuse or misread with the password in its error"""
+    def http_request(self, req):
+        netloc = urllib.parse.urlsplit(req.full_url).netloc
+        port = netloc.rsplit("]", 1)[-1].rpartition(":")[2] if ":" in netloc.rsplit("]", 1)[-1] else ""
+        if "@" in netloc or (port and not (port.isascii() and port.isdigit())):
+            raise UrlLoginError(URL_LOGIN_WORDS)
+        return req
+    https_request = http_request
+
+
 def named_opener(*handlers):
     """urllib's opener with these handlers, naming Optimizearr in User-Agent where a request sets none. Python's own name
     (Python-urllib/3.14) is refused by Cloudflare's browser check (error 1010): Discord sits behind it, and so may an app"""
-    op = urllib.request.build_opener(*handlers)
+    op = urllib.request.build_opener(_NoUrlLogin, *handlers)
     op.addheaders = [("User-Agent", f"Optimizearr/{VERSION}")]
     return op
 
@@ -275,13 +388,13 @@ def address_host(url):
 def not_json_hint(method, path, raw, final_url="", page=False):
     """a web page where JSON was expected is a login page, a proxy, or a url that isn't the API. page: already known to
     be one (web_page)"""
-    head = raw[:300].decode(errors="replace").strip()
-    if page or head.startswith("<") or "<html" in head.lower():
-        where = f" (redirected to {final_url})" if final_url and "/login" in final_url.lower() else ""
+    head = raw[:4000].decode(errors="replace").strip()
+    if page or head.startswith("<") or "<html" in head[:300].lower():
+        where = f" (redirected to {redact(final_url)})" if final_url and "/login" in final_url.lower() else ""
         return (f"{method} {path}: got a web page, not JSON{where}. A login page or a reverse proxy is answering: "
                 "point the url at the app itself (http://host:port, plus its URL Base if it has one) and check "
                 "the API key")
-    return f"{method} {path}: the answer is not JSON: {head[:120]!r}"
+    return f"{method} {path}: the answer is not JSON: {app_words(head)[:120]!r}"
 
 
 # ================================================================= the exact shapes the gate checks (1.1.8: in one file)
@@ -346,6 +459,23 @@ def queue_record(cli, qid, app=None, item=None):
     return rec
 
 
+def get_list(cli, path):
+    """1.2.1: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
+    another shape (an empty body, null, {}) raises, as an app that didn't answer does: only [] means that nothing is there"""
+    got = cli.get(path)
+    if not isinstance(got, list) or not all(isinstance(x, dict) for x in got):
+        raise RuntimeError(f"its answer to {path.split('?')[0]} isn't a list")
+    return got
+
+
+def get_settings(cli, path):
+    """get_list for a page of settings: an object that says something, else it raises"""
+    got = cli.get(path)
+    if not isinstance(got, dict) or not got:
+        raise RuntimeError(f"its answer to {path.split('?')[0]} has no settings")
+    return got
+
+
 QUEUE_PAGE = 1000
 QUEUE_PAGES_MAX = 20
 # a download the arr could not match to a title is still one it tracks (and may still import): without these flags
@@ -354,21 +484,35 @@ QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&include
                  "lidarr": "&includeUnknownArtistItems=true"}
 
 
+QUEUE_WAIT = (20, 120)               # seconds a long queue's one answer may take: for each QUEUE_PAGE of it, and at most
+
+
 def queue_read(cli, app=None, extra=""):
-    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
-    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
-    and every caller then fails closed."""
+    """every record in the arr's queue, unmatched downloads included. -> {"totalRecords", "records"}; queue_truncated()
+    of it is true only when the queue is longer than QUEUE_PAGES_MAX pages of QUEUE_PAGE, and every caller then fails
+    closed. A queue of more than one page is asked for again in one answer (no app limits the page size), never page by
+    page: it is sorted by time left, so a download could move from a page not read yet to one already read, and be
+    missed. That answer may take longer in step with its size (QUEUE_WAIT). An answer that isn't a queue (empty, {} or a bare list) or holds fewer records than it says raises, as an
+    app that didn't answer does: only a list with nothing in it, and a total of 0, is an empty queue"""
     unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
-    recs, total = [], None
-    for page in range(1, QUEUE_PAGES_MAX + 1):
-        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
-        rs = q.get("records") or []
-        recs.extend(rs)
-        if isinstance(q.get("totalRecords"), int):
-            total = q["totalRecords"]
-        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
-            break
-    return {"totalRecords": total if total is not None else len(recs), "records": recs}
+    size, most = QUEUE_PAGE, QUEUE_PAGE * QUEUE_PAGES_MAX
+    for _ in range(4):
+        wait = getattr(cli, "timeout", None)
+        if size > QUEUE_PAGE and _plain_int(wait):
+            cli.timeout = max(wait, min(QUEUE_WAIT[1], QUEUE_WAIT[0] * -(-size // QUEUE_PAGE)))
+        try:
+            q = cli.get(f"/queue?page=1&pageSize={size}{extra}{unk}")
+        finally:
+            if _plain_int(wait):
+                cli.timeout = wait
+        recs, total = (q.get("records"), q.get("totalRecords")) if isinstance(q, dict) else (None, None)
+        if not isinstance(recs, list) or not _plain_int(total):
+            raise RuntimeError("its answer to /queue isn't a queue (no list of records with a total)")
+        if total <= len(recs) or size >= most:
+            return {"totalRecords": total, "records": recs}
+        if size < total:
+            size = min(most, total + QUEUE_PAGE)         # room for what is added meanwhile
+    raise RuntimeError(f"its queue says {total} records and gave {len(recs)}")
 
 
 # queue cleaning's category move, and the undo of a search run (from queue_clean.py)
@@ -609,7 +753,7 @@ def write_answer(method, path, raw, ctype="", json_only=False, final_url=""):
         raise BadAnswer(not_json_hint(method, path, raw, final_url, page=True))
     if json_only or cut:
         raise UnclearAnswer(f"{method} {path}: the answer is cut short or can't be read: "
-                            f"{raw[:120].decode(errors='replace')!r}")
+                            f"{app_words(raw[:4000].decode(errors='replace'))[:120]!r}")
     return None
 
 
@@ -1209,7 +1353,8 @@ class Client:
                         hint = " (wrong API key, or a proxy in front wants its own login)"
                     elif 300 <= e.code < 400:
                         hint = f" ({e.msg})"                # a refused redirect: say why
-                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} "
+                                       f"{app_words(raw[:20000].decode(errors='replace'))[:400]}")
                     err.answer = raw                    # the whole answer, for "Test all indexers"; never printed
                     raise err
                 why = f"HTTP {e.code}"
@@ -1219,12 +1364,14 @@ class Client:
                 if wait is None or not (refused or method == "GET"):
                     raise
                 why = "connection refused" if refused else type(reason).__name__
+            except UrlLoginError as e:                  # never tried again: the address stays as it is
+                raise ConnectionError(f"{method} {path}: {e}") from None
             except http.client.HTTPException as e:
                 # a cut-short or garbled answer (IncompleteRead, BadStatusLine): no answer, like a reset. Raised as
                 # a ConnectionError so every caller that handles "no answer" handles it, and a write is journaled
                 # "unknown" (it may or may not have been applied)
                 if wait is None or method != "GET":
-                    raise ConnectionError(f"{method} {path}: {type(e).__name__}: {str(e)[:200]}") from e
+                    raise ConnectionError(f"{method} {path}: {type(e).__name__}: {app_words(e)[:200]}") from e
                 why = type(e).__name__
             print(f"  {now():%m-%d %H:%M} {self.base} {why}; retry {attempt + 1} in {wait}s", flush=True)
             self._wait(wait, f"{method} {path}: {why}")

@@ -3043,7 +3043,7 @@ UNDO_JOURNAL_WORDS = {
     "queue": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
     "queue-clean": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
     "import-as": "None by button: the file is in the library now. If it was the wrong one, delete it in Radarr/Sonarr and "
-                 "search again.",
+                 "search again. A file it replaced is in the app's Recycle Bin, if it has one.",
     "cross-seed": "Nothing to undo: it only asked cross-seed to look for matches.",
     # live review core-19: an upgrade search run's journal holds searches and grabs only
     "sweep": "None for the searches: a search can't be taken back. While a download it started is still in the queue, "

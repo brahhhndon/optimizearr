@@ -271,6 +271,7 @@ def cli_parser():
     sp.add_argument("--instance", required=True); sp.add_argument("--download", required=True, metavar="DOWNLOAD_ID")
     sp.add_argument("--movie-id", type=int); sp.add_argument("--series-id", type=int)
     sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--key", help="the KEY the look without --apply printed: stops when anything changed since")
     sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
     sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
     sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)

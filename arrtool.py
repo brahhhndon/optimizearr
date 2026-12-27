@@ -92,7 +92,7 @@ if old_python(sys.version_info):
         sys.exit(3)
     raise ImportError(old_python(sys.version_info))
 
-import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
+import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, html, io, json, math, os, re, shlex, sqlite3, \
     socket, ssl, stat, subprocess, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
@@ -100,7 +100,7 @@ import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -134,7 +134,7 @@ PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "executio
          "extras", "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "3d6a25548933378837b6256be5c9999c8c3a466538fd56c08eba4e6b52042333"
+PARTS_SHA256 = "4ecb985a9c022290f61f3079c9c3e6f1862381f16d7520b624d86eb878c6ea57"
 
 
 def parts_sha256():

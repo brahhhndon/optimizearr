@@ -3,7 +3,7 @@
 file re-checked right before its unlink, journaled, never outside a dated quarantine folder, never Usenet), integrity
 coverage per library, the space-hogs explorer and copies side by side (read-only; the existing Stage: Prefer smaller and
 Delete the file… buttons). Offline, in temp folders. Run: python3 -m unittest discover -s tests -v"""
-import argparse, datetime, errno, json, os, shutil, subprocess, sys, tempfile, unittest
+import argparse, datetime, errno, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -347,9 +347,15 @@ class Page(SC.Page):
         self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}
         self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77, shared=["b"]),
                     row("b", "radarr", 5, 51, "Film", 9e9, tmdb=77, shared=["kr"])])
-        page = self.get("/storage?view=copies", self.set_password())
+        ck = self.set_password()
+        page = self.get("/storage?view=copies", ck)
         self.assertNotIn("value='delete-file'", page)
         self.assertIn("one file listed by two libraries", page)
+        self.assertNotIn("not counted as a copy here", page)
+        self.files([dict(row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77), gone="half"), dict(row("b", "radarr", 5, 51, "Film", 8e9, tmdb=77), gone="half")])
+        half = self.get("/storage?view=copies", ck)
+        self.assertIn("2 files not counted as a copy here", half)
+        self.assertIn("set the other&#x27;s under <a href='/settings?tab=general#folders'>Settings → General → Folders</a>", half)
         dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": True, "copies": [
             {"instance": "kr", "item": 1, "file": 11, "gb": 9, "path": "/m/Film", "shared": ["b"]},
             {"instance": "b", "item": 5, "file": 51, "gb": 9, "path": "/m/Film", "shared": ["kr"]}]}
@@ -379,6 +385,89 @@ class Page(SC.Page):
             self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
         self.assertIn("deletes the other's too", items[0][0][5])
         self.assertEqual(items[0][1]["acts"], [])
+
+    def test_a_movie_with_a_separate_copy_beside_one_shared_file(self):
+        """1.2.1: the row said "Don't delete a whole copy" above a button that deletes the separate one"""
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "radarr", "mode": "tiered"} for x in "abcdef"}
+        for groups, want, buttons in ((("ab", "c"), "Two of these list one file. Only the separate copy can be deleted.", "c"),
+                                      (("abc", "d"), "Three of these list one file. Only the separate copy can be deleted.", "d"),
+                                      (("ab", "c", "d"), "Two of these list one file. Only the separate copies can be deleted.", "cd"),
+                                      (("ab", "cd", "e"), "Some of these list one file. Only the separate copy can be deleted.", "e"),
+                                      (("abc",), "Nothing to delete: ", "")):
+            dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": len(groups) == 1, "copies": [
+                dict({"instance": x, "item": i, "file": i + 10, "gb": 9, "path": "/m/Film"},
+                     **({"shared": [y for y in g if y != x]} if len(g) > 1 else {})) for i, (g, x) in
+                enumerate(((g, x) for g in groups for x in g), 1)]}
+            with mock.patch.object(self.svc, "report", lambda k, d=dup: {"at": "2026-01-01T00:00:00", "duplicates": [d]}
+                                   if k == "storage" else None):
+                items = []
+                self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+            self.assertTrue(items[0][0][5].startswith(want), (groups, items[0][0][5]))
+            self.assertEqual([(a["do"], a["instance"]) for a in items[0][1]["acts"]], [("delete-file", x) for x in buttons], groups)
+
+    def fix_rows(self, dup):
+        items = []
+        with mock.patch.object(self.svc, "report", lambda k: {"at": "2026-01-01T00:00:00", "duplicates": [dup]} if k == "storage" else None):
+            self.svc._storage_fix_items(lambda *a, **k: items.append((a, k)) or {"id": a[2]})
+        return items
+
+    def test_two_files_in_four_libraries_are_not_called_one_file(self):
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "radarr", "mode": "tiered"} for x in "abcd"}
+        rows = [row(x, "radarr", i, i + 10, "Film", 9e9, tmdb=77, shared=[y]) for i, (x, y) in enumerate(("ab", "ba", "cd", "dc"), 1)]
+        self.files(rows)
+        self.assertNotIn("one file listed by two libraries", self.get("/storage?view=copies"))
+        self.files(rows[:2])
+        self.assertIn("one file listed by two libraries", self.get("/storage?view=copies"))
+
+    def test_a_copy_nobody_could_look_for_is_named_and_a_gone_one_is_none(self):
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "sonarr", "mode": "tiered"} for x in "ab"}
+        said = "Optimizearr can't check that the files of b are on the disk"
+
+        def pair(**kw):
+            return [dict(row(x, "sonarr", i, i + 10, "Show", 9e9, **k), season=1, tvdb=5, path=f"/data/{x}/Show/Show.S01E01.mkv")
+                    for i, (x, k) in enumerate((("a", {}), ("b", kw)), 1)]
+        for kw, there, warned in (({}, True, False), ({"unchecked": True}, True, True), ({"gone": True}, False, False)):
+            self.files(pair(**kw))
+            page = self.get("/storage?view=copies")
+            self.assertEqual(("title?lib=b" in page, said in page), (there, warned), kw)
+        for app, file, unchecked, want in (("sonarr", None, True, True), ("sonarr", None, False, False), ("radarr", 11, True, False)):
+            self.svc.cfg["instances"] = {x: {"app": app, "mode": "tiered"} for x in "ab"}
+            dup = {"app": app, "id": 5, "title": "Show", "year": 2020, "gb": 18, "copies": [
+                {"instance": "a", "item": 1, "file": file, "gb": 9, "path": "/m/a"},
+                dict({"instance": "b", "item": 2, "file": file, "gb": 9, "path": "/m/b"}, **({"unchecked": True} if unchecked else {}))]}
+            (a, k), = self.fix_rows(dup)
+            self.assertEqual(a[5].startswith(said), want, (app, unchecked))       # first: a phone folds the rest; a movie's own Delete says it on its confirm page
+            self.assertEqual(any(x["do"] == "delete-file" for x in k["acts"]), app == "radarr")
+
+    def test_every_group_on_to_fix_says_that_a_copy_was_not_looked_for(self):
+        """review of 1.2.1: the second group of one library had lost the warning, because the first had said it"""
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "sonarr", "mode": "tiered"} for x in "ab"}
+        dups = [{"app": "sonarr", "id": n, "title": f"Show {n}", "year": 2020, "gb": 18, "copies": [
+            {"instance": "a", "item": n, "gb": 9, "path": "/m/a"},
+            dict({"instance": "b", "item": n, "gb": 9, "path": "/m/b", "unchecked": True}, **({"only": "season 2 (1 file)"} if n > 2 else {}))]}
+                for n in (1, 2, 3, 4)]
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        with open(os.path.join(self.svc.state_dir, "storage-audit.json"), "w") as fh:
+            json.dump({"at": "2026-01-01T00:00:00", "duplicates": dups}, fh)
+        bands = re.findall(r"<div class=bgtx>.*?</td>", self.get("/fix?area=storage"), re.S)
+        self.assertEqual(len(bands), 2)
+        for b in bands:
+            self.assertIn("check that the files of b are on the disk", b)
+        self.assertIn("Keep b: it may have episodes", "".join(bands))
+
+    def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
+        """1.2.1: the smaller copy may be the only one with episode 2"""
+        def g(name):
+            return {"app": "sonarr", "id": 5, "title": "Show", "year": 2020, "copies": {
+                lib: [dict(row(lib, "sonarr", 1, 11, "Show", size), season=1, tvdb=5, path=f"/data/{lib}/Show/{x}.mkv")]
+                for lib, size, x in (("a", 9e9, "Show.S01E01"), ("b", 3e9, name))}}
+        self.assertEqual(S.copies_back(g("Show.S01E01.1080p")), 3e9)
+        for name in ("Show S01E01 und 02", "Show S01E01 Pilot + 02 Two"):
+            self.assertEqual((S.copies_back(g(name)), S.copies_same_kind(g(name))), (0, []), name)
 
     def test_a_deleted_copy_takes_its_pair_off_the_page_at_once(self):
         self.start()

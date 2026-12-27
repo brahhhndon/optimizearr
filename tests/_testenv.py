@@ -23,12 +23,16 @@ Helpers: `offline_client()` builds a real arrtool Client that can't send anythin
 fails the test), and `serve()` runs a test server with a short poll interval, so stopping it doesn't wait 0.5 s.
 `service_source()`, `service_files()` and `getsource()` read the service's code across service.py and its parts in
 service_parts/ (1.1.0 split); tests/test_service_parts.py checks no test reads service.py alone."""
+import datetime
 import faulthandler
 import json
 import os
 import sys
 import threading
+import time
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if os.path.dirname(HERE) not in sys.path:
@@ -317,6 +321,35 @@ def with_ctok(req, path, headers, form, typed=()):
     first = {k: v for k, v in form.items() if k not in ("confirmed", "understood", "ctok") and k not in typed}
     tok = ctok(req("POST", path, dict(headers or {}, Accept="text/html"), first)[1])
     return dict(form, ctok=tok) if tok else dict(form)
+
+
+class _SameKind(type):
+    def __instancecheck__(cls, x):
+        return isinstance(x, cls.__mro__[1])
+
+
+def fix_clock(case, sv, clock):
+    """until this test ends, the service module sv reads "now", "today" and the zone's name from clock(), not from the
+    machine: a test with fixed dates would fail once they are too old for a window, or in another year"""
+    class Moment(datetime.datetime, metaclass=_SameKind):
+        @classmethod
+        def now(cls, tz=None):
+            return clock().astimezone(tz) if tz else clock()
+
+        today = now
+
+    class Day(datetime.date, metaclass=_SameKind):
+        @classmethod
+        def today(cls):
+            return clock().date()
+
+    def strftime(fmt, t=None):
+        return time.strftime(fmt, time.localtime(clock().timestamp()) if t is None else t)
+    for name, module, own in (("datetime", datetime, {"datetime": Moment, "date": Day}),
+                              ("time", time, {"time": lambda: clock().timestamp(), "strftime": strftime})):
+        fixed = mock.patch.object(sv, name, types.SimpleNamespace(**dict(vars(module), **own)))
+        fixed.start()
+        case.addCleanup(fixed.stop)
 
 
 def new_history(state_dir):

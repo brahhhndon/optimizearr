@@ -89,6 +89,7 @@ files are not shared with another torrent**. They count as shared when:
 
 - another torrent has the same content path, or one torrent's path is inside the other's;
 - the same torrent is in two clients;
+- another client reaches the same folder here under a second path (a folder mounted twice);
 - one of its files is hardlinked to a file somewhere else in the torrent folders. Optimizearr walks the folders the
   clients save to (through `path_map`) and `torrent_roots`. It never walks the Usenet folders.
 - a symlink anywhere in those torrent folders points into its files, or its files sit inside a symlinked folder
@@ -99,9 +100,35 @@ files are not shared with another torrent**. They count as shared when:
 A hardlink outside the torrent folders, such as the arr's import into the library, doesn't count.
 
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
-path outside the `path_map`, files that aren't readable here, a torrent folder that couldn't be walked, any torrent
+path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
+Readarr that couldn't be read, a torrent folder that couldn't be walked, any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue.
+
+**A torrent client Optimizearr isn't told about.** When one of those apps lists a torrent client that isn't set up here,
+every torrent stays in its client, because a torrent in the other one may use the same files. A client you turned off in the
+app counts too: it may still seed. To let files go again, set that client up under Integrations, or delete it from the app's
+Settings → Download Clients if you no longer use it. Give one client the same address (host, port and URL base) in every
+app: at two addresses it looks like two clients.
+
+**A torrent saved in a library folder** (in, or around, a root folder of any of those apps) always stays: its files are the
+library's. Without `storage.path_map`, the app's path is compared with the client's own. If a root folder is the whole
+share, correct it in the app (Settings → Media Management).
+
+**Every app's queue has to be complete.** A torrent stays when an app's queue can't be read in full, when the app started
+less than 5 minutes ago, while its health check says a download client can't be reached, or when all its download clients
+are turned off: its queue is short then. The reason names the app. An app with no download client at all doesn't count.
+
+**Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
+folders `sab.path_map` and `nzbget.path_map` point at. A map that names the whole share is fine
+when the Usenet folder lies beside the torrents and is named `usenet`, or SABnzbd told `usenet-audit` where it is: then
+only that folder counts. That is for one Usenet client: with two on shared folders, give each its own. Otherwise
+everything under the map counts as Usenet, and the page says to set it to the client's own download folder.
+If your client saves in another folder than the one named `usenet`, always set the map to that folder: Optimizearr can't
+tell, and a torrent saved in the client's real folder could be deleted.
+
+**Layouts that keep every torrent:** an app whose root folder is the whole share (`/data` or `/downloads` itself), and a
+Usenet client's map that covers the torrents with no Usenet folder found beside them, or with a second Usenet client.
 
 **cross-seed itself** (optional `cross_seed` block: `url`, `api_key_env`, `config_path`): `doctor` pings it and,
 with `config_path` pointing at its `config.js`, takes only `linkType` and `linkDirs` from that file (never its

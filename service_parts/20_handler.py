@@ -319,6 +319,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
+        if isinstance(body, str):
+            body = arrtool.shown(body, written=not ctype.startswith(("text/html", "text/plain")))         # JSON and exports too, also from a report an older version wrote
         # 1.1.6 (C5-1): a file name that isn't UTF-8 never fails a page, a download or an answer
         data = body.encode("utf-8", "backslashreplace") if isinstance(body, str) else body
         # gzip when the browser takes it: a page is mostly text (about a tenth of its size over the wire)
@@ -2956,7 +2958,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "sweep-allow"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -2965,6 +2967,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
                         raise ValueError("This download can't be imported from here: " + (preview.splitlines() or ["?"])[-1][:300])
+                    f["key"] = import_preview_key(preview)
+                    svc.act_args(f)
                 elif do in arrtool.PREVIEW_ACTIONS:
                     preview, rc = svc.act_preview(f)
                     if rc != 0:

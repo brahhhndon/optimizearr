@@ -685,7 +685,7 @@ def rename_preview(cli, app, item, season):
 def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
     """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
     files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked
-    files), another library's queue still has it, it is in another qBittorrent than the one the arr's download client
+    files), it is saved in a library folder, another library's queue still has it, it is in another qBittorrent than the one the arr's download client
     points at (several qBittorrents), or the torrent clients or a queue can't be read (fail safe).
     Reads only."""
     try:
@@ -702,10 +702,10 @@ def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
         return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
     # several qBittorrents: only the server the arr's download client points at may lose it
     why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or \
-        (removal_shared_reason if partial else shared_payload_reason)(t, snap)
+        (removal_shared_reason(t, snap) if partial else shared_payload_reason(t, snap) or library_place_reason(t, snap))
     if why:
         return why
-    return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
+    return other_queue_reason(queue_owners_ctx(model, clients), t.get("hash"), instance)
 
 
 def queue_remove_keep(model, clients, q, instance=None, partial=True):
@@ -971,7 +971,7 @@ def fix_refused(what, e):
     m = re.search(r"HTTP (\d{3})", t)
     msgs = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,200})"', t)
     return (f"{what} answered HTTP {m.group(1) if m else '?'}" if m else f"{what}: no answer ({type(e).__name__})") + \
-        (": " + "; ".join(redact(x)[:150] for x in msgs[:3]) if msgs else "")
+        (": " + "; ".join(app_words(x)[:150] for x in msgs[:3]) if msgs else "")
 
 
 SAVE_REFUSED = "refused the save"        # a record's own refusal: the batch goes on (the page reads these words, too)
@@ -1092,7 +1092,9 @@ def _nodef_delete_ok(cli, target):
     if not dn:
         return rec, f"{_fix_name(rec, target)}: Prowlarr gives no definition name for it, so it can't be checked"
     try:
-        schema = cli.get("/indexer/schema") or []
+        schema = get_list(cli, "/indexer/schema")
+        if not schema:                          # Prowlarr always has some: an empty list would call each one gone
+            return rec, "Prowlarr's list of indexer definitions came back empty, so it can't be checked"
     except RuntimeError as e:
         return rec, f"Prowlarr's indexer definitions could not be read ({fix_refused('Prowlarr', e)})"
     have = {str(x.get(k) or "").strip().lower() for x in schema if isinstance(x, dict)
@@ -1345,8 +1347,11 @@ def act_prowlarr_app(model, args, jpath, out):
     if why:
         die(f"{_fix_name(rec, target)}: {why}. Nothing was sent")
     before, name = fix_get(rec, field)[1], f"{_fix_name(rec, target)} (Settings → Apps)"
-    if any(isinstance(c, dict) and c.get("name") == "ApplicationIndexerSync" and c.get("status") in ("queued", "started")
-           for c in cli.get("/command") or []):
+    try:
+        running = get_list(cli, "/command")
+    except RuntimeError as e:
+        die(f"Prowlarr's running tasks could not be read ({fix_refused('Prowlarr', e)}). Nothing was sent")
+    if any(c.get("name") == "ApplicationIndexerSync" and c.get("status") in ("queued", "started") for c in running):
         die("Prowlarr is syncing now. Try again in a minute. Nothing was sent")
     if preview:
         return out(ok=True, preview={"title": f"Change {words} in Prowlarr?", "field": field, "rows": [

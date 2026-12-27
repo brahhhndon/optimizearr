@@ -79,7 +79,7 @@ def qdc(rc, **kw):
 class RemoveCompleted(unittest.TestCase):
     def ask(self, arrs):
         allc = None if arrs is None else {n: (a, "radarr", "5") for n, a in arrs.items()}
-        with mock.patch.object(T, "every_arr_client", lambda m, c: allc):
+        with mock.patch.object(T, "every_arr_client", lambda m, c, **k: allc):
             return T.arrs_remove_completed(object())
 
     def test_answers(self):

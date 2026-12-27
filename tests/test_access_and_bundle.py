@@ -528,7 +528,7 @@ class Unpack(unittest.TestCase):
         def get(self, p):
             self.paths.append(p)
             if p.startswith("/queue?"):
-                return {"records": self.recs}
+                return {"totalRecords": len(self.recs), "records": self.recs}
             if p.startswith("/manualimport"):
                 return self.mi
             return []

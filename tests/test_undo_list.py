@@ -2,6 +2,7 @@
 own button (a confirm page first) or "No undo" said plainly; "Undo this Apply…" on the Apply card and the Apply
 result, the Restore gate's own form for the backup that Apply took first. Nothing here is a new write.
 Offline; made-up names only. Run: python3 -m unittest tests.test_undo_list -v"""
+import datetime
 import json
 import os
 import re
@@ -156,6 +157,7 @@ class UpgradeSearchRuns(LE.Pages):
                 fh.write("".join(json.dumps(r) + "\n" for r in rs))
 
     def test_no_undo_for_searches(self):
+        _testenv.fix_clock(self, S, lambda: datetime.datetime(2026, 12, 22, 12))          # the day after the run: under 14 days
         self.assertIsNone(S.journal_undo("sweep-20261221-115300.jsonl", "/x/sweep-20261221-115300.jsonl"))
         self.assertEqual(S.journal_undo("sweep-repairs-20261221.jsonl", "/x/j")[0], "undo-labels")
         self.assertEqual(S.journal_undo("sweep-quality-20261221.jsonl", "/x/j")[0], "repair-quality")

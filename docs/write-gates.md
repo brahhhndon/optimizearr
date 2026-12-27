@@ -1123,9 +1123,17 @@ These may act on any library in the config, protect mode included, unless noted.
   aren't monitored, or won't be once the file is gone:
   nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **The other libraries are read right before the delete** (1.1.4, `file_delete_check`, at the confirm page too): it
-    is refused when another library of that app lists this same file (compared through `storage.path_map` with links
-    followed; a hardlink is a file of its own) or can't be read. **Delete this copy…** is also refused when no other
-    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's.
+    is refused for a file in a Usenet folder (as Replace corrupt file…, by the app's path, the path here and with links
+    followed), and when another library of that app lists this same file (compared through `storage.path_map` with links
+    followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
+    nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
+    mount), has no storage folder while this library has one, or the other way around, still lists another
+    name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
+    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
+    the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
+    report's. When no
+    storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library
+    and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
@@ -1142,20 +1150,28 @@ These may act on any library in the config, protect mode included, unless noted.
   again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library). Every file
   must be in the app's list for that download and outside the title's own folder. Sonarr 4 is never asked with a
   series id (it would list the show's library files, and importing those deletes them): only the show it matched.
+  1.2.1: the confirm page names each file the library has now that the app deletes first, and says if its Recycle Bin keeps
+  it. Refused when the current file can't be read, and when two files of the download are for the same film or episode
+  (the second would delete the first). The look's fingerprint goes with the press (`--key`): if a file, its size, a file
+  it replaces or the Recycle Bin changed, nothing is sent.
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
   matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
-  file, its quality, size, episodes and what blocked it, and the files left out. The one write is `POST /command`
+  file, its quality, size, episodes and what blocked it, the files left out, and in a warning each file the library has
+  now that the app deletes first, with whether its Recycle Bin keeps it. The one write is `POST /command`
   `{"name": "ManualImport", "importMode": "copy", "files": [...]}` with the arr's own match only (the queue record's
   movie, or its series and the episodes the arr matched: never another title, that is `import`), each entry exactly
   `FORCE_IMPORT_ENTRY_KEYS`, one download id, at most `FORCE_IMPORT_MAX` (20) files (`force_import_body_ok`),
   held in `Client.force_import` by `act_force_import` alone and checked again in `Client._force_import_ok`. Copy
   mode: the arr hardlinks or copies; the download is never moved or deleted. Refused: a protected library (in the
-  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), and a Usenet
+  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), a "sample" of any
+  size where the library has a file already (1.2.1: the app deletes that file first, and it calls a broken download a
+  sample too), any import when the current file can't be read, two
+  files for the same film or episode (both left out), and a Usenet
   download unless its download client in the arr is known to have Remove Completed off (on, unknown or unreadable:
   the arr could delete the job's files after the import; AGENTS.md: Usenet downloads). A danger confirm with a tick
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
-  would import changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
+  would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
@@ -1688,7 +1704,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
-    around it, or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    around it, also when it is mounted here twice (through another file system: a folder of the same name with a
+    file of the same name, or of the size of one that isn't there under its listed name), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.

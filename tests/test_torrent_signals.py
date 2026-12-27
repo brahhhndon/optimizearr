@@ -303,7 +303,8 @@ class FakeArrCli:
     Client gate (_confirmed_write) and are recorded"""
 
     def __init__(self, protocol="usenet", remove_completed=True, client="SABnzbd", rejections=None, size=2e9,
-                 clients_fail=False):
+                 clients_fail=False, held=(), recycle=""):
+        self.held, self.recycle = list(held), recycle          # the movie's files now; the Recycle Bin (None: unreadable)
         self.app, self.protect, self.force_import, self.posts = "radarr", False, None, []
         self.rec = {"id": 7, "movieId": 1, "downloadId": "SABnzbd_nzo_abc", "protocol": protocol,
                     "downloadClient": client, "title": "Movie.2020.1080p.WEB.x265-GRP"}
@@ -324,6 +325,12 @@ class FakeArrCli:
             return self.dcs
         if path.startswith("/manualimport"):
             return self.items
+        if path == "/movie/1":
+            return {"id": 1, "movieFileId": self.held[0]["id"] if self.held else 0}
+        if path == "/moviefile?movieId=1":
+            return self.held
+        if path == "/config/mediamanagement":
+            return {"recycleBin": self.recycle} if self.recycle is not None else {}
         return []
 
     def post(self, path, body):
@@ -382,6 +389,76 @@ class ForceImport(unittest.TestCase):
         self.model = mock.Mock(protected=lambda n: True)
         with self.assertRaises(T.Abort):
             self.act(FakeArrCli(protocol="torrent"), preview=True)
+
+    HELD = {"id": 5, "relativePath": "Movie.good.mkv", "size": 8e9, "quality": {"quality": {"name": "Bluray-1080p"}}}
+    BY_ID = [{"reason": "Found matching movie via grab history, but release was matched to movie by ID"}]
+
+    def test_a_sample_never_replaces_a_file(self):
+        """1.2.1: a real Radarr deletes the current file, then copies the new one in, and says "Unable to determine if file is
+        a sample" of a broken download of any size, "Sample" of one that is too short"""
+        for reason in ("Sample", "Unable to determine if file is a sample"):
+            cli = FakeArrCli(protocol="torrent", rejections=[{"reason": reason}], held=[self.HELD], recycle="/bin")
+            for kw in ({"preview": True}, {"understood": True, "key": "0" * 16}):
+                with self.assertRaises(T.Abort) as e:
+                    self.act(cli, **kw)
+                self.assertIn("would replace Movie.good.mkv", str(e.exception))
+            self.assertEqual(cli.posts, [])
+            cli.held = []                                          # no file yet: as before
+            p = self.act(cli, preview=True)["preview"]
+            self.assertEqual((p["files"][0]["replaces"], p["recycle"]), ([], None))
+            self.act(cli, understood=True, key=p["key"])
+            self.assertEqual(len(cli.posts), 1)
+
+    def test_a_file_it_replaces_is_named_and_held_to(self):
+        cli = FakeArrCli(protocol="torrent", rejections=self.BY_ID, held=[self.HELD], recycle="/bin")
+        p = self.act(cli, preview=True)["preview"]
+        self.assertEqual([(x["file"], x["quality"]) for x in p["files"][0]["replaces"]], [("Movie.good.mkv", "Bluray-1080p")])
+        self.assertEqual(p["recycle"], "/bin")
+        for change in ({"held": [dict(self.HELD, id=6, relativePath="Movie.better.mkv")]}, {"recycle": ""}):
+            was = {k: getattr(cli, k) for k in change}
+            vars(cli).update(change)                               # another file, or no Recycle Bin, since the preview
+            with self.assertRaises(T.Abort) as e:
+                self.act(cli, understood=True, key=p["key"])
+            self.assertIn("changed since you looked", str(e.exception))
+            vars(cli).update(was)
+        self.assertEqual(cli.posts, [])
+        self.act(cli, understood=True, key=p["key"])
+        self.assertEqual(len(cli.posts), 1)
+
+    def test_two_files_for_the_same_film_are_left_out(self):
+        """1.2.1: Radarr imports them one at a time, and the second deletes the first"""
+        cli = FakeArrCli(protocol="torrent")
+        cli.items.append(dict(cli.items[0], path="/data/b.mkv", relativePath="b.mkv"))
+        with self.assertRaisesRegex(T.Abort, "same film or episode"):
+            self.act(cli, preview=True)
+        cli.items[1]["size"] = 50e6                                # a real sample beside it: the film goes in as before
+        p = self.act(cli, preview=True)["preview"]
+        self.assertEqual([x["file"] for x in p["files"]], ["movie.mkv"])
+        cli.items[0]["size"] = 3e9                                 # the file grew since
+        with self.assertRaisesRegex(T.Abort, "changed since you looked"):
+            self.act(cli, understood=True, key=p["key"])
+        self.assertEqual(cli.posts, [])
+
+    def test_an_unread_current_file_stops_it(self):
+        for path, answer in (("/movie/1", []), ("/moviefile?movieId=1", {"message": "x"}), ("/moviefile?movieId=1", None),
+                             ("/movie/1", RuntimeError("HTTP 500"))):
+            cli = FakeArrCli(protocol="torrent", rejections=self.BY_ID)
+            real = cli.get
+
+            def get(p, path=path, answer=answer, real=real):
+                if p == path and isinstance(answer, Exception):
+                    raise answer
+                return answer if p == path else real(p)
+            cli.get = get
+            with self.assertRaises(T.Abort) as e:
+                self.act(cli, preview=True)
+            self.assertIn("current file can't be read", str(e.exception))
+        # the movie names a file its list doesn't have: still a file
+        cli = FakeArrCli(protocol="torrent", held=[self.HELD])
+        real = cli.get
+        cli.get = lambda p: [] if p.startswith("/moviefile") else real(p)
+        with self.assertRaisesRegex(T.Abort, "would replace"):
+            self.act(cli, preview=True)
 
     def test_body_gate_copy_only(self):
         f = {"path": "/d/m.mkv", "folderName": "", "downloadId": "X", "quality": {}, "languages": [],

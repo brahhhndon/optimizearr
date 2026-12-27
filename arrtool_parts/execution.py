@@ -933,7 +933,7 @@ class MemArr:
         u = urllib.parse.urlparse(path)
         p, q = u.path, dict(urllib.parse.parse_qsl(u.query))
         if p == "/system/status":
-            return {"appName": self.app.capitalize(), "version": self.version}
+            return {"appName": self.app.capitalize(), "version": self.version, "startTime": "2020-01-01T00:00:00Z"}
         if p == "/customformat":
             return copy.deepcopy(self.cfs)
         if p == "/qualityprofile":

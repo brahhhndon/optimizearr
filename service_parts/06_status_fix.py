@@ -1913,6 +1913,38 @@ def replace_corrupt_confirm_text(f, p):
                                                               if p.get("error") else ""))
 
 
+def import_first_words(gone):
+    """Import… and Force import…: what happens before the copy, "" when the library has no file for it yet"""
+    n = len({x.get("id") for x in gone if isinstance(x, dict)})
+    return "" if not n else "The current file is deleted first. " if n == 1 else "The current files are deleted first. "
+
+
+def import_replaced_undo(instance, recycle):
+    """the Undo of an import that replaces a file (HTML): never "delete the file", which would leave the title with none"""
+    if recycle:
+        return (f"none from this page. To go back, delete the new file in {_e(instance or 'Radarr/Sonarr')}, move the old one "
+                "from the Recycle Bin into the title's folder, then Refresh the title there.")
+    return ("none: without a Recycle Bin the old file can't be brought back." if recycle == "" else
+            "none from this page, and maybe none at all: look for the old file in the app's Recycle Bin.")
+
+
+def force_import_replaces_html(files, recycle):
+    """Import… and Force import…'s warning: the files the library has now that go first, and whether they can come back; "" for none.
+    recycle: the app's Recycle Bin folder, "" for none, None when it couldn't be read"""
+    gone = list({x.get("id"): x for r in files for x in r.get("replaces") or [] if isinstance(x, dict)}.values())
+    if not gone:
+        return ""
+    names = "".join(f"<li><code>{_e(str(x.get('file') or ''))}</code>" + "".join(
+        f" · {_e(w)}" for w in (str(x.get("quality") or ""), fmt_gb(x.get("size")), str(x.get("episodes") or "")) if w) + "</li>"
+        for x in gone)
+    one = len(gone) == 1
+    where = (f"{'It goes' if one else 'They go'} to Radarr/Sonarr's Recycle Bin (<code>{_e(recycle)}</code>)." if recycle else
+             f"{'It' if one else 'They'} will be gone for good: this app has no Recycle Bin (Settings → Media Management)."
+             if recycle == "" else "Its Recycle Bin setting couldn't be read, so count on this being for good.")
+    return (f"<div class='banner bad' role=alert><b>This replaces {'the file' if one else plural(len(gone), 'file')} your library has "
+            f"now.</b> Radarr/Sonarr deletes {'it' if one else 'them'} before it brings the new one in. {where}<ul>{names}</ul></div>")
+
+
 def force_import_confirm_text(f, p):
     """Force import…'s danger confirm: each file the arr would import and the title it matched, what was left out,
     copy mode, and that there is no undo here. Worded like Import…'s confirm for the same download (heading, undo);
@@ -1928,6 +1960,7 @@ def force_import_confirm_text(f, p):
                    for x in p.get("left_out") or [] if isinstance(x, dict))
     title = str(f.get("title") or p.get("target") or "")
     target = str(p.get("target") or "")
+    warn = force_import_replaces_html(files, p.get("recycle"))
     return confirm_text(
         (f"<h2>Force import {_e(title)} into {lib}?</h2>" if title else
          f"<h2>Force import this download into {lib}?</h2>")
@@ -1936,10 +1969,10 @@ def force_import_confirm_text(f, p):
         + (f", as <b>{_e(target)}</b>" if target else "") + (" and the episodes below" if eps else "") + ":</p>"
         "<table><tr><th>File</th><th>Quality</th><th>Size</th>" + ("<th>Episodes</th>" if eps else "")
         + f"<th>Blocked as</th></tr>{rows}</table>"
-        + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
-        does="Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
+        + warn + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
+        does=import_first_words([x for r in files for x in r.get("replaces") or []]) + "Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
         keeps="The download itself, in the download client. A torrent keeps seeding.",
-        undo=import_undo_words(f.get("instance")),
+        undo=import_replaced_undo(f.get("instance"), p.get("recycle")) if warn else import_undo_words(f.get("instance")),
         detail="Copy mode: the download itself is never moved or deleted. A Usenet download is refused unless its "
                "download client has Remove Completed off in Radarr/Sonarr. The last column is the reason Radarr/Sonarr gave "
                "for blocking it (Sample, MatchedToMovieById).")
@@ -2801,6 +2834,28 @@ def queue_remove_plan(preview):
     return p if isinstance(p, dict) else {}
 
 
+UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr at .+|.+'s download client .+ isn't set up in "
+                              r"Optimizearr)(?=, so a cross-seed)")
+
+
+def untold_client_help(why):
+    """1.2.1: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
+    at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
+    (a root folder that is the whole share holds every torrent); else ("", "")"""
+    if "it is in (or holds) an app's root folder" in str(why or ""):
+        return "It is in an app's root folder, or around it", (
+            "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
+            "or Sonarr (Settings → Media Management). If only the paths look alike, fill in Settings → General → Folders.")
+    m = UNTOLD_CLIENT_RX.match(str(why or ""))
+    if not m:
+        return "", ""
+    where = "(Settings → Download Clients)"
+    return m.group(0), (
+        f"If that is one {m.group('kind')}, use the same address in Radarr, Sonarr and Optimizearr {where}. If it is a "
+        "second one, add it under Integrations." if m.group("kind") else
+        f"Set it up under Integrations, or delete it in the app {where} if you no longer use it.")
+
+
 def queue_remove_stays(f, preview):
     """1.1.3 (B-07): a Remove… confirm that says the torrent stays in the client: it posts keep=1, so the removal
     leaves it there whatever a fresh check says by then"""
@@ -2951,6 +3006,38 @@ def discard_confirm_text(staged, moved=False):
 IMPORT_LINE_RX = re.compile(r"^\s*IMPORT (.+?) \((\d+(?:\.\d+)?) GB, ([^)]*)\)(?: (.*?))? -> (.+)$")
 
 
+# the lines arrtool import-as prints for the files the library has now that go first, and its last line
+IMPORT_GONE_RX = re.compile(r"^\s*REPLACES (.+) \((\d+(?:\.\d+)?) GB, ([^)]*)\)(?: ([^()]*))?$")
+IMPORT_KEY_RX = re.compile(r"^KEY ([0-9a-f]{16}) \((\d+) in, (\d+) replaced\)$")
+
+
+def import_replaces(txt):
+    """import-as's look -> ([{"id", "file", "size", "quality", "episodes"}] it replaces, the Recycle Bin: its folder, "" for
+    none, None when it couldn't be read)"""
+    gone, recycle = [], None
+    for ln in str(txt or "").splitlines():
+        m, s = IMPORT_GONE_RX.match(ln), ln.strip()
+        if m:
+            gone.append({"id": len(gone), "file": m.group(1), "size": float(m.group(2)) * 1e9, "quality": m.group(3),
+                         "episodes": m.group(4) or ""})
+        elif s.startswith("NO RECYCLE BIN"):
+            recycle = ""
+        elif s.startswith("RECYCLE BIN /") or re.match(r"RECYCLE BIN ([A-Za-z]:|\\)", s):
+            recycle = s[len("RECYCLE BIN "):]
+    return gone, recycle
+
+
+def import_preview_key(txt):
+    """the fingerprint the look prints (its KEY line). Refused when the page can't show every file the look counted"""
+    lines = str(txt or "").splitlines()
+    m = next((m for m in map(IMPORT_KEY_RX.match, reversed(lines)) if m), None)
+    if not m or (int(m.group(2)), int(m.group(3))) != (sum(1 for x in lines if IMPORT_LINE_RX.match(x)),
+                                                       len(import_replaces(txt)[0])):
+        raise ValueError("what this import would bring in or replace couldn't be read. Nothing was imported; import it in "
+                         "Radarr/Sonarr by hand")
+    return m.group(1)
+
+
 def import_confirm_text(f, preview):
     """Import…'s confirm: the title in the heading, each file the import would bring in as a row (file → title ·
     quality · size), anything it refuses, what happens afterwards and the undo. The import command's own output stays
@@ -2975,18 +3062,21 @@ def import_confirm_text(f, preview):
         body = f"<p>What the import would do (nothing has been imported yet):</p><pre>{_e(txt)}</pre>"
     if refused:
         body += "<p class=warn>Refused:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in refused[:20]) + "</ul>"
+    gone, recycle = import_replaces(txt)
+    body += force_import_replaces_html([{"replaces": gone}], recycle)
     return confirm_text(
         head + body,
-        does="Radarr/Sonarr copies each file into the title's folder, or links it so it takes no extra space (a hardlink).",
+        does=import_first_words(gone) + "Radarr/Sonarr copies each file into the title's folder, or links it so it takes no extra space (a hardlink).",
         keeps="The download itself stays in the download client (a torrent keeps seeding).",
-        undo=import_undo_words(f.get("instance")),
+        undo=import_replaced_undo(f.get("instance"), recycle) if gone else import_undo_words(f.get("instance")),
         detail=f"The import command's output:<pre>{_e(txt)}</pre>" if rows else "")
 
 
-def copies_kept_html(f, freed_said=False, live=None):
+def copies_kept_html(f, freed_said=False, live=None, unchecked=""):
     """Delete this copy…: the space it frees (unless the arr's preview said it) and which copies stay. live: the
     preview's own list, read from the other libraries just now; without it (the preview couldn't be had) no copy is
-    called kept: the storage report can be a week old"""
+    called kept: the storage report can be a week old. unchecked: arrtool's sentence on a copy nobody looked for on the
+    disk (copies_unchecked_words)"""
     try:
         k = COPIES_KEPT_FN(str(f.get("instance") or ""), f.get("item"), f.get("file")) or {}
     except Exception:
@@ -3003,7 +3093,9 @@ def copies_kept_html(f, freed_said=False, live=None):
         bits.append("Keeps: " + "; ".join(f"<b>{_e(n)}</b>" + (f", <span class=nw>{_e(q)}</span>" if q else "")
                                           + f", <span class=nw>{_e(size_text(b))}</span>"
                                           for n, q, b in keeps) + ".")
-    return f"<p>{' '.join(bits)}</p>" if bits else ""
+    warn = _e(unchecked).replace("set the storage folders", "<a href='/settings?tab=general#folders'>set the storage folders</a>") \
+        if keeps and isinstance(unchecked, str) else ""
+    return (f"<p>{' '.join(bits)}</p>" if bits else "") + (f"<p class=warn>{warn}</p>" if warn else "")
 
 
 RENAME_GROUP_RX = re.compile(r"-([A-Za-z0-9][A-Za-z0-9_]{1,30})(?:\.[A-Za-z0-9]{2,4})?\Z")
@@ -3185,6 +3277,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             no_bl = (f" It can't be blocklisted here: {_e(plan['not_blocklisted'].replace('not blocklisted (', '').rstrip(')'))}."
                      if bl and plan.get("not_blocklisted") else "")
             unpack = (f"<p><b>The torrent stays in the download client:</b> {_e(plan['keep'])}.{no_bl}</p>"
+                      + (f"<p>{_e(untold_client_help(plan['keep'])[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
                       f"<p>To delete it and its files, remove it in {_e(plan.get('client') or 'the download client')} "
                       "itself.</p>")
         elif pv.get("unpacking"):
@@ -3282,7 +3375,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
-                                preview.get("kept") if isinstance(preview, dict) else None)
+                                preview.get("kept") if isinstance(preview, dict) else None,
+                                preview.get("unchecked_words") if isinstance(preview, dict) else "")
                if f.get("after") == "unmonitor" else ""),
             does=does, keeps=keeps, undo=undo)
     if do == "force-import":
@@ -5390,14 +5484,20 @@ ADVICE_STEPS_MIN = 3             # sentences: a What to do this long shows its f
 ADVICE_STEPS_LONG = 480          # characters: longer advice is shown as steps even where Read more would fold it
 
 
+# a sentence that warns, names a condition or asks to look before a file goes: every band says it, however often it was said
+# ("asks first" is about the button)
+_BAND_KEEP_RX = re.compile(r"can't|couldn't|\b(?:don't|never|not|nothing|only|(?<!asks )first|before|until|once|unless|if|compare|"
+                           r"check|play|keep|safe|delet\w+|remov\w+)\b", re.I)
+
+
 def band_words(text, said):
     """a To fix band's What to do without a first sentence an earlier band of its section already said (said: those
-    first sentences, added to here). Only when more is left: a band is never left empty"""
+    first sentences, added to here). Only when more is left: a band is never left empty. 1.2.1: and never a warning"""
     parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
     if not parts:
         return text
     first = parts[0]
-    if first in said and len(parts) > 1:
+    if first in said and len(parts) > 1 and not _BAND_KEEP_RX.search(first):
         return " ".join(parts[1:])
     said.add(first)
     return text

@@ -143,7 +143,7 @@ def cmd_queue_review(model, args):
             if not ign and r.get("protocol") == "torrent" and any(ig.values()):
                 if privacy is None:
                     privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
-                               "queue_owners": queue_id_owners(model, clients)}
+                               **queue_owners_ctx(model, clients)}
                 ign = ((privacy["snap"].get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) or
                        {}).get("ignored") or ""
             if ign:
@@ -161,7 +161,7 @@ def cmd_queue_review(model, args):
                 if r.get("protocol") == "torrent":
                     if privacy is None:
                         privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
-                                   "queue_owners": queue_id_owners(model, clients)}
+                                   **queue_owners_ctx(model, clients)}
                     snap = privacy["snap"]
                     t = (snap.get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) \
                         if snap.get("ok") else None
@@ -229,8 +229,81 @@ def in_folder(path, folder):
     return top != "/" and p.startswith(top)
 
 
+def force_import_held(cli, app, tid):
+    """-> held(entry): the files the library has now that importing this entry makes the arr delete first, each {"id",
+    "file", "size", "quality", "episodes"}. Radarr: every file of the movie; Sonarr: the files of the entry's episodes (one
+    can hold more episodes than the entry). Stops when the arr's answer doesn't say: no file must be known, not assumed"""
+    def unread(why):
+        die(f"Radarr/Sonarr's current file can't be read, so this import could replace it unseen: nothing was imported ({why})")
+    try:
+        if app == "radarr":
+            item, files, eps = cli.get(f"/movie/{int(tid)}"), cli.get(f"/moviefile?movieId={int(tid)}"), []
+        else:
+            item, files = cli.get(f"/series/{int(tid)}"), cli.get(f"/episodefile?seriesId={int(tid)}")
+            eps = cli.get(f"/episode?seriesId={int(tid)}")
+    except Exception as e:                        # noqa: BLE001  unreadable: refused
+        unread(redact(f"{type(e).__name__}: {e}")[:160])
+    if not isinstance(item, dict) or item.get("id") != tid or not isinstance(files, list) or not isinstance(eps, list) or \
+            not all(isinstance(x, dict) and _plain_int(x.get("id")) for x in files + eps):
+        unread("an answer of another shape")
+    by_id = {x["id"]: x for x in files}
+    if app == "radarr" and _int0(item.get("movieFileId")) > 0:
+        by_id.setdefault(item["movieFileId"], {"id": item["movieFileId"]})
+    known = {e["id"]: e for e in eps}
+
+    def held(entry):
+        if app == "radarr":
+            ids = sorted(by_id)
+        else:
+            if any(i not in known for i in entry["episodeIds"]):
+                unread("an episode of it isn't in the show's list")
+            ids = sorted({_int0(known[i].get("episodeFileId")) for i in entry["episodeIds"]} - {0})
+        out = []
+        for i in ids:
+            x = by_id.get(i) or {}
+            out.append({"id": i, "file": str(x.get("relativePath") or x.get("path") or "its current file")[:300],
+                        "size": x.get("size") if _qb_num(x.get("size")) else 0,
+                        "quality": str(((x.get("quality") or {}).get("quality") or {}).get("name") or "")[:40],
+                        "episodes": ", ".join(f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}"
+                                              for e in eps if e.get("episodeFileId") == i)[:200]})
+        return out
+    return held
+
+
+def import_twins(entries):
+    """the places in entries of files that share a movie or an episode with another one: the arr imports a command's files
+    one at a time and reads the title again for each, so the second would delete the first from the library"""
+    seen = {}
+    for i, f in enumerate(entries):
+        for x in [("movie", f.get("movieId"))] if f.get("movieId") else [("ep", e) for e in f.get("episodeIds") or []]:
+            seen.setdefault(x, []).append(i)
+    return {i for at in seen.values() if len(at) > 1 for i in at}
+
+
+IMPORT_TWIN_WHY = ("another file of this download is for the same film or episode: the second would replace the first. "
+                   "Import the right one in Radarr/Sonarr by hand")
+
+
+def import_key(entries, rows, recycle):
+    """a preview's fingerprint of what an import brings in and deletes: the entries it sends, each file's size, the files
+    it replaces and the Recycle Bin. Another of any of them since the preview stops the import"""
+    gone = sorted({(x["id"], x["file"], x["size"]) for r in rows for x in r.get("replaces") or []})
+    return hashlib.sha1(json.dumps([entries, [r.get("size") for r in rows], gone, recycle],
+                                   sort_keys=True).encode()).hexdigest()[:16]
+
+
+def force_import_recycle(cli):
+    """the arr's Recycle Bin folder, "" when it has none, None when that can't be read"""
+    try:
+        mm = cli.get("/config/mediamanagement")
+    except Exception:                             # noqa: BLE001  the confirm page says it isn't known
+        return None
+    return str(mm.get("recycleBin") or "").strip()[:300] if isinstance(mm, dict) and "recycleBin" in mm else None
+
+
 def import_as_plan(cli, app, download_id, target_id=None):
-    """-> (rows, refusals, target title). A row is one file and the ManualImport entry it would send."""
+    """-> (rows, refusals, target title). A row is one file, the ManualImport entry it would send and the files the arr
+    deletes from the library for it (1.2.1: "replaces", force_import_held)"""
     dl = urllib.parse.quote(str(download_id))
     # a download matched to no title (the usual reason for import-as) is listed only with the includeUnknown flags
     q = queue_read(cli, app, "&includeMovie=true&includeSeries=true&includeEpisode=true")
@@ -295,6 +368,11 @@ def import_as_plan(cli, app, download_id, target_id=None):
         rows.append({"file": name, "size": it.get("size") or 0, "quality": ((it.get("quality") or {}).get("quality")
                                                                              or {}).get("name"),
                      "episodes": eps_txt, "entry": f})
+    refusals += [f"{rows[i]['file']}: {IMPORT_TWIN_WHY}" for i in sorted(import_twins([r["entry"] for r in rows]))]
+    if rows and not refusals:
+        held = force_import_held(cli, app, int(target_id))
+        for r in rows:
+            r["replaces"] = held(r["entry"])
     if not again and not refusals:
         refusals.append("Radarr/Sonarr lists no importable file in it")
     return rows, refusals, label
@@ -314,17 +392,33 @@ def cmd_import_as(model, args):
     cli, app, ver = clients[n]
     target = args.movie_id if app == "radarr" else args.series_id
     rows, refusals, label = import_as_plan(cli, app, args.download, target)
+    one_line = lambda x: re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", "?", str(x))  # noqa: E731  the page reads these lines
     for r in rows:
-        print(f"  IMPORT {r['file']} ({r['size'] / 1e9:.1f} GB, {r['quality']})"
-              + (f" {r['episodes']}" if r["episodes"] else "") + f" -> {label}")
+        print(f"  IMPORT {one_line(r['file'])} ({r['size'] / 1e9:.1f} GB, {r['quality']})"
+              + (f" {r['episodes']}" if r["episodes"] else "") + f" -> {one_line(label)}")
     for x in refusals:
         print(f"  REFUSED {x}")
+    gone = {x["id"]: x for r in rows for x in r.get("replaces") or []}
+    recycle = force_import_recycle(cli) if gone and not refusals else None
+    for x in gone.values():
+        print(f"  REPLACES {one_line(x['file'])} ({x['size'] / 1e9:.1f} GB, {x['quality'] or '?'})"
+              + (f" {x['episodes']}" if x["episodes"] else ""))
+    if gone:
+        print("  The library has " + ("this file" if len(gone) == 1 else "these files") + " now, and Radarr/Sonarr deletes "
+              + ("it" if len(gone) == 1 else "them") + " first.\n  " +
+              ("RECYCLE BIN NOT READ" if recycle is None else f"RECYCLE BIN {one_line(recycle)}" if recycle else
+               "NO RECYCLE BIN: gone for good"))
     if refusals or not rows:
-        print("\nnothing imported: every file must have only a title problem (fix the rest in Radarr/Sonarr)")
+        print("\nnothing imported: " + (IMPORT_TWIN_WHY if refusals and all(x.endswith(IMPORT_TWIN_WHY) for x in refusals) else
+                                        "every file must have only a title problem (fix the rest in Radarr/Sonarr)"))
         return 1
+    key = import_key([r["entry"] for r in rows], rows, recycle)
     if not args.apply:
-        print(f"\n{len(rows)} file(s) would be imported as {label}. Check the title, then add --apply.")
+        print(f"\n{len(rows)} file(s) would be imported as {one_line(label)}. Check the title, then add --apply.")
+        print(f"KEY {key} ({len(rows)} in, {len(gone)} replaced)")
         return 0
+    if getattr(args, "key", None) is not None and args.key != key:
+        die("what Radarr/Sonarr would import or replace changed since you looked; look again")
     journal = Journal(state_path(model, "journals", f"import-as-{now():%Y%m%d-%H%M%S}.jsonl"))
     # copy (hardlink or copy): never "auto", which the arr turns into a move for a Usenet job
     body = {"name": "ManualImport", "importMode": "copy", "files": [r["entry"] for r in rows]}

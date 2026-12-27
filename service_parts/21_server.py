@@ -290,14 +290,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _ping_status(url):
     """GET url without a proxy, a key or a redirect: the HTTP status (a 3xx as itself, never followed), or None
     when nothing answers"""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    opener = urllib.request.build_opener(arrtool._NoUrlLogin, urllib.request.ProxyHandler({}), _NoRedirect())
     try:
         with opener.open(urllib.request.Request(url, headers={"User-Agent": "Optimizearr"}),
                          timeout=HOST_PROBE_TIMEOUT) as r:
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):     # the last: an address with a login or no number as its port
         return None
 
 

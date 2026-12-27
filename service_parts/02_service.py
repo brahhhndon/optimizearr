@@ -159,6 +159,7 @@ class Service:
         self.update_info = st.get("update_check") if isinstance(st.get("update_check"), dict) else None
         self._update_running = False
         register_targets(self.cfg)
+        self._log_url_logins(self.cfg, clock())
         self.queue = []
         self.plan_again = False          # the service's stop ended a plan: one runs again after the start (C1-2)
         if st.get("plan_again") is True and not self.safe_mode:
@@ -985,6 +986,7 @@ class Service:
         if self.config_error:
             self.resolve("config unreadable", "the config reads again")
         self.config_error = None
+        self._log_url_logins(cfg, now)
         if (cfg.get("cloudflare") or {}) != (self.cfg.get("cloudflare") or {}):
             self.log("service").write(f"{now:%m-%d %H:%M} the cloudflare block changed: restart the container to "
                                       "apply it (the Cloudflare cache reads it once, at start)\n")
@@ -1641,6 +1643,12 @@ class Service:
         if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
             out.append(plural(ACT_AT_ONCE - left, "page button run"))
         return out
+
+    def _log_url_logins(self, cfg, now):
+        """an address with a login in it stops nothing: the service log says which setting, never the address"""
+        note = arrtool.url_login_note(cfg)
+        if note:
+            self.log("service").write(f"{now:%m-%d %H:%M} {note}\n")
 
     def problems_now(self):
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a
@@ -12747,8 +12755,10 @@ class Service:
                 raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
             if not re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", f.get("download", "")):
                 raise ValueError("download: the download client's id for it")
-            return (["import-as", f"--instance={inst}", f"--download={f['download']}"],
-                    (do, inst, f["download"]))
+            if f.get("key") and not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                raise ValueError("key: the confirm page's fingerprint of the files")
+            return (["import-as", f"--instance={inst}", f"--download={f['download']}"]
+                    + ([f"--key={f['key']}"] if f.get("key") else []), (do, inst, f["download"]))
         if do == "add-title":
             return self._add_title_args(f, inst, icfg)
         if not num("item"):
@@ -13012,7 +13022,8 @@ class Service:
                        else arrtool.qbit_writes_conf(self.cfg or {}))["max_per_confirm"]
                 return dict(res["preview"], cap=cap), 0
             return res["preview"], 0
-        return arrtool.redact((r.stdout + r.stderr).strip())[-4000:], r.returncode
+        # an import names every file it brings in and deletes (a season pack's are over 4,000 characters)
+        return arrtool.redact((r.stdout + r.stderr).strip())[-100_000 if f.get("do") == "import" else -4000:], r.returncode
 
     def delete_file_preview(self, f):
         """Delete the file's confirm page facts: act delete-file --preview, read-only -> {"blocklist" (may it offer
@@ -13197,7 +13208,7 @@ class Service:
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
-        if do == "force-import" and not f.get("key"):
+        if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
             if not f.get("key"):
@@ -13247,8 +13258,8 @@ class Service:
             guid = next((a[len("--guid="):] for a in args if a.startswith("--guid=")), None)
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
-                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested") + \
-                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it
+                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested", "queue-remove") + \
+                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
@@ -16764,11 +16775,15 @@ class Service:
                     "only, remove the title from the other in Radarr/Sonarr, without its files.", acts=[])
                 continue
             acts = []
+            blind = [str(c.get("instance")) for c in cps if c.get("unchecked")]     # nobody could look for these on the disk
             own = [c for c in cps if c.get("only")]             # a series' copy with episodes no other copy has
             # three libraries or more: only one that holds every episode of the others can be the one to keep
             many = d.get("app") == "sonarr" and (len(cps) > 2 or bool(d.get("split")))
             full = max((c for c in cps if c.get("all")), key=lambda c: _int(c.get("gb")), default=None) if many else None
             shared = any(c.get("shared") for c in cps)          # some files are one file that two libraries list
+            one = [c for c in cps if c.get("shared")] if d.get("app") == "radarr" else []     # a movie's shared file...
+            apart = len(cps) - len(one) if one else 0                                          # ...and its separate copies
+            same = all(len(_strs(c["shared"])) == len(one) - 1 for c in one)                  # one file, not two pairs
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
@@ -16787,7 +16802,13 @@ class Service:
             add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
                 + (f"; {only}" if only else ""),
-                ("Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
+                # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it. First,
+                # because a phone folds a long sentence after three lines
+                (f"Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder is set "
+                 "for them: open the title there first. " if blind and not any(a["do"] == "delete-file" for a in acts) else "")
+                + (f"{({2: 'Two', 3: 'Three', 4: 'Four'}.get(len(one)) or len(one)) if same else 'Some'} of these list one file. "
+                 f"Only the separate {'copy' if apart == 1 else 'copies'} can be deleted." if apart else
+                 "Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
                  "one deletes the other's too." if shared else
                  f"Keep {full.get('instance')}: it has every episode the others have. Delete the others in their app (the "
                  "title → Delete, with its files)." if full else

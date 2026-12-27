@@ -768,7 +768,8 @@ class Act(_Tmp):
     def act(self, do, target, snap, **kw):
         class Arr:
             def get(self, path):
-                return {"records": [], "totalRecords": 0} if path.startswith("/queue") else []
+                return {"records": [], "totalRecords": 0} if path.startswith("/queue") else \
+                    {"startTime": "2020-01-01T00:00:00Z"} if path == "/system/status" else []
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
                                   understood=kw.pop("understood", False))
         return T.act_qbit(self.m, args, self.jpath, lambda **r: self.out.append(r), snap=snap,
@@ -877,7 +878,7 @@ class Candidates(unittest.TestCase):
         snap = {"ok": True, "torrents": {t["hash"]: t for t in ts}, "path_maps": {}, "torrent_roots": [],
                 "clients": {"transmission": Cl({"max_ratio_enabled": True, "max_ratio": 2.0}), "deluge": Cl({}),
                             "rtorrent": Cl(None)}}
-        with unittest.mock.patch.object(T, "arr_queue_ids", lambda clients, model: set()):
+        with unittest.mock.patch.object(T, "arr_queue_ids", lambda clients, model, **k: set()):
             out = T.qbit_candidates(snap, {}, T.qbit_writes_conf({"deluge": {"url": "x", "writes": True}}))
         self.assertEqual(out["kinds"], ["deluge"])
         self.assertEqual({r["hash"]: r.get("client") for r in out["tag_tracker"]}, {H1: "transmission"})

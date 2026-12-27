@@ -1789,7 +1789,7 @@ def file_gone(inst, app, it, fs):
         if f["season"] != sn:
             continue
         name = stored_file_name(f) or f.get("name")
-        held = episodes_in_name(name)
+        held = episodes_in_name(name, may=True)      # "S01E01 und 02" may hold episode 2: not gone
         if not any(s == sn for s, _e in held) or (sn, ep) in held or _EP_RANGE_RX.search(str(name)):
             return False
     return True

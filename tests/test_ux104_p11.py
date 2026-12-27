@@ -576,6 +576,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("Upgraded", w)                          # a rising chain: each import scored higher
 
     def test_announced(self):
+        _testenv.fix_clock(self, S, lambda: datetime.datetime(2026, 12, 22, 12))          # another year than the release's
         st, h = get(DEMO.port, "/title?lib=radarr&id=2990")
         w = text(h)
         self.assertIn("Not out yet: expected May 4 2027", w)

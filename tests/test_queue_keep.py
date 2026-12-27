@@ -162,7 +162,7 @@ class Act(SC.Act):
         snap = {"configured": True, "ok": True, "label": "qBittorrent", "torrents": {"abcdef": {"hash": "abcdef"}}}
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
-                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+                mock.patch.object(T, "queue_id_owners", lambda m, cl, **k: {"abcdef": {"kr"}}):
             with self.assertRaises(T.Abort) as cm:
                 self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
             self.assertIn(T.QUEUE_REMOVE_FILES_UNTICKED, str(cm.exception))
@@ -180,7 +180,7 @@ class Act(SC.Act):
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: why), \
                 mock.patch.object(T, "act_remove_failed", lambda cli, n: rf), \
-                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+                mock.patch.object(T, "queue_id_owners", lambda m, cl, **k: {"abcdef": {"kr"}}):
             res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, **kw)
         self.assertEqual([x for x in c.sent if x[0] not in ("GET", "DELETE")], [])
         return res, deletes(c)
@@ -339,10 +339,17 @@ class Page(SC.Page):
         self.assertNotIn("--understood", self.ran[-1])
         self.assertIn("the torrent stays", self.req("GET", "/queue", ck)[1].decode())
 
+    def test_one_client_at_two_addresses_says_what_to_do(self):
+        """1.2.1"""
+        two = "radarr reaches qBittorrent at qb2:8080, Optimizearr at qb:8080, so a cross-seed can't be ruled out"
+        _, page, _ = self.confirm({"keep": two, "from_client": False})
+        self.assertIn("If that is one qBittorrent, use the same address", page)
+
     def test_kept_and_blocklist(self):
         _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "blocklist": True}, blocklist="1")
         self.assertIn("class='dlg dlg-warn'", page)
         self.assertIn("The release is blocklisted", page)
+        self.assertNotIn("use the same address", page)
 
     def test_kept_and_not_blocklistable_says_why(self):
         _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "not_blocklisted":

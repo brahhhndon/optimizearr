@@ -185,6 +185,10 @@ class ForecastAfterAJump(unittest.TestCase):
 class OneForecastEverywhere(R.Base):
     """OPS-1: the pages, the alert, /api/summary; OPS-12: the backlog's pace"""
 
+    def setUp(self):
+        super().setUp()
+        _testenv.fix_clock(self, S, lambda: self.clock())
+
     def write(self, free, cut=None, lib="radarr", total=None):
         now = self.clock()
         n = len(free)

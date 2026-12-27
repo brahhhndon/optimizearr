@@ -107,6 +107,27 @@ class ImportConfirms(unittest.TestCase):
         self.assertNotIn("Episodes", fi)
         self.assertIn("as <b>Arrival (2016)</b>:", fi)
 
+    def test_the_file_it_replaces_is_named(self):
+        f = {"do": "force-import", "instance": "radarr", "title": "Arrival"}
+        row = {"file": "new.mkv", "size": 5e9, "blocked": "MatchedToMovieById",
+               "replaces": [{"id": 5, "file": "Arrival.good.mkv", "size": 8_000_000_000, "quality": "Bluray-1080p"}]}
+        for recycle, says, undo in (("/bin", "Recycle Bin (<code>/bin</code>)", "move the old one from the Recycle Bin"),
+                                    ("", "gone for good", "can't be brought back"),
+                                    (None, "couldn't be read", "maybe none at all")):
+            t = S.confirm_flat(S.force_import_confirm_text(f, {"files": [row], "recycle": recycle}))
+            self.assertIn("This replaces the file your library has now.", t)
+            self.assertIn("<code>Arrival.good.mkv</code> · Bluray-1080p · 8.0 GB", t)
+            self.assertIn("The current file is deleted first.", t)
+            self.assertIn(says, t)
+            self.assertIn(undo, t)
+        two = [row, dict(row, replaces=row["replaces"] + [{"id": 6, "file": "b.mkv", "episodes": "S01E02"}])]
+        t = S.confirm_flat(S.force_import_confirm_text(f, {"files": two, "recycle": ""}))
+        self.assertIn("This replaces 2 files your library has now.", t)          # one file named by two rows counts once
+        self.assertIn("<code>b.mkv</code> · S01E02", t)
+        t = S.confirm_flat(S.force_import_confirm_text(f, {"files": [dict(row, replaces=[])], "recycle": None}))
+        self.assertNotIn("replaces", t)
+        self.assertNotIn("deleted first", t)
+
     def test_series_keeps_episodes(self):
         fi = S.confirm_flat(S.force_import_confirm_text({"instance": "sonarr", "title": "Dark"}, {"files": [
             {"file": "Dark.S01E01.mkv", "episodes": "S01E01"}]}))

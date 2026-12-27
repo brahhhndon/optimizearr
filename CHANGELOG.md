@@ -3,6 +3,91 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.1 (2026-12-27)
+
+This release fixes older faults: a delete, a queue removal or an import could take the last good file in rare setups, and a
+key or password could show in an error's text. When Optimizearr can't be sure, the file stays, so Storage may list fewer
+copies and more torrents may stay in their client; the pages say why. The scoring data didn't change, so there is nothing to
+Apply: if the page shows "1 step to do", run plan. The reports run again by themselves, and only read.
+
+- **A key or password no longer shows in an error's text.** In every version before this one, a key variable ending in a
+  line break, or a login typed into an app's address, could stand readable in logs, on pages and in the support bundle.
+- **An app's error text shows no tracker or indexer key.** A tracker's passkey could show in a refused Grab or indexer test.
+  An address in such a text is now cut down to its host.
+- **Shared a support bundle or logs from an earlier version?** Search them for `Invalid header value` and
+  `nonnumeric port`. If a key or password stands there, replace it in that app, and delete what you posted.
+- **An address with a login in it is refused** with a plain message, and the service log names the setting. It never
+  worked. Take the login out of the address in the config, or open its card in Settings and save it.
+
+**Queue**
+
+- **Force import… no longer puts a broken download over a good file.** Radarr and Sonarr call a broken file a "sample" and delete
+  your current file before they import. A "sample" is now refused when the library has a file already.
+- **Import… and Force import… name the file they replace,** and say if it goes to the Recycle Bin or is gone for good. If
+  anything changed since you looked, nothing is imported.
+- **Two files for the same film or episode in one download are no longer imported together.** The second would delete the
+  first.
+- **Remove… and queue cleaning never delete files in a Usenet folder,** also when a torrent client saved them there. The
+  download only leaves the queue.
+- **A Usenet Folders setting that covers your torrents too** keeps them all in their client when no Usenet folder is found
+  beside them, or when SABnzbd and NZBGet share such a folder. The page says how to set it right.
+- **Files another client may seed stay.** If Radarr, Sonarr, Lidarr or Readarr lists a torrent client that isn't set up
+  here, torrents stay in their client. Set it up under Integrations, or delete it in the app if you no longer use it.
+- **One qBittorrent under two addresses counts as two.** If Radarr, Sonarr and Optimizearr reach it at different addresses,
+  torrents now stay in it. Use the same address in all of them; the Queue page names both.
+- **A torrent saved in a library folder stays,** so a title's own file never goes with it. If a root folder
+  is the whole share, that keeps every torrent: the Queue page says how to correct it.
+- **Two torrent clients that reach one folder under different paths** are seen as sharing its files, so they stay.
+- **A queue that can't be read whole removes nothing.** An empty answer from Radarr or Sonarr, or a queue of over 1,000
+  downloads that moved while it was read, counted as "nothing else needs it". Now the files stay and the page says why.
+- **An app that just started isn't believed yet.** For its first 5 minutes, and while it can't reach a download client, its
+  queue may look empty. Until then nothing is deleted from a torrent client, and the page names the app and the cause.
+- **An app that answers with nothing stops the check that asked.** The upgrade search, queue cleaning, Remove with files
+  and the quarantine took an empty answer about health, running tasks, free space or the library as "all is well".
+- **A long queue gets more time to answer,** up to 2 minutes.
+
+**Storage**
+
+- **A file that is gone from the disk no longer counts as the other copy.** An app can still list it, so the advice could
+  be to delete the only one left. This also holds for 4K copies nobody played. Where no storage folder is set, the page
+  says it couldn't look.
+- **Copies of a series are compared within the season each app gives them**, so two different episodes with the same
+  number in their names are no longer a pair.
+- **Two files that four libraries share in pairs** are no longer called one file.
+- **A file that may hold one more episode is no longer called kept twice.** "S01E01 und 02" or "S01E01 Pilot + 02 Two" was
+  read as episode 1 alone, so the advice could be to delete the only copy of episode 2. Such a file now counts only
+  beside a copy with the same title.
+
+**Upgrades and the upgrade search**
+
+- **A warning about an episode stays when a file may still hold it** ("S01E01 und 02" may hold episode 2).
+
+**Buttons and confirms**
+
+- **Delete this copy… needs proof of a second, whole file.** With storage folders set, it is refused when the other copy is
+  empty, cut short or can't be read, or when it may be this same file. The page says why.
+- **Set the storage folders of both libraries, or of none.** With only one set, Delete this copy… and Replace file… are
+  refused for a title both have, also for an HD and a 4K library. The page names the folder to set: Settings → General →
+  Folders. With none set, Delete this copy… only warns.
+- **Storage, Copies and To fix no longer call such a file a second copy.** Copies says in one line how many files it left
+  out, and why.
+- **Replace file… and Delete this copy… refuse a file in a Usenet folder**, also when a library's own folder lies in one.
+- **Replace file… is refused when the file may be another library's too**: at another path, or still listed there under
+  an old name. Press Refresh & Scan on the title in that library, then try again.
+- **Leaving Soon keeps a title when another library may use the same folder** at another path, or still lists its file
+  there under an old name.
+- **When another library's app gives an empty or odd answer, nothing is deleted.** It counted as "no files" before.
+- **The Leaving Soon job stops on such an answer.** It took every title out of the collection, and the next run put them
+  back with a new deadline and new alerts. It could also add titles in a Keep profile.
+- **Delete this copy… says when it can't look for the other copy on the disk**, because no storage folder is set for it.
+  Open the title there first, or set the folders. On To fix, a movie with one shared file and a separate copy now says
+  that only the separate one can be deleted.
+
+**To fix and Activity log**
+
+- **Every group of rows on To fix says its own warning.** Advice such as "Compare it in your player" before a delete was left
+  out of a group when the group above it had said it already.
+
 ## Version 1.2.0 (2026-12-25)
 
 This release answers three questions: where did the space go, what isn't in my language, and what happened last night. Free

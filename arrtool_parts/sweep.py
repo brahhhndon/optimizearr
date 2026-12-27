@@ -32,20 +32,20 @@ def indexer_guard(clients, share=0.5, when=None):
     when = when or utcnow()
     for n, (cli, app, ver) in clients.items():
         try:
-            idx = [i for i in cli.get("/indexer") or [] if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
+            idx = [i for i in get_list(cli, "/indexer") if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
         except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
             return f"cannot read {n} indexers ({e})"
         if not idx:
             continue
         try:
-            st = cli.get("/indexerstatus") or []
+            st = get_list(cli, "/indexerstatus")
         except Exception as e:                  # noqa: BLE001
             if "404" not in str(e):
                 return f"cannot read {n} indexer status ({e})"
             # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
             # indexers that are backing off instead
             try:
-                health = cli.get("/health") or []
+                health = get_list(cli, "/health")
             except Exception as e2:             # noqa: BLE001
                 return f"cannot read {n} health ({e2})"
             names = set()
@@ -188,7 +188,9 @@ def sweep_guards(model, clients, sw, state=None):
     total, exact = 0, False
     for n, (cli, app, ver) in clients.items():
         try:
-            st = cli.get("/queue/status") or {}
+            st = cli.get("/queue/status")
+            if not isinstance(st, dict) or not _plain_int(st.get("totalCount")):
+                raise RuntimeError("its answer to /queue/status has no total")
         except Exception as e:
             return f"cannot read {n} queue ({e})"
         total += int(st.get("totalCount") or 0)
@@ -2601,6 +2603,7 @@ def cloudflare_conf(model):
 def cloudflare_stats(url, timeout=10):
     """GET <url>/stats -> the parsed snapshot. Raises on anything that is not the Cloudflare cache's stats shape."""
     req = urllib.request.Request(url.rstrip("/") + "/stats", headers={"Accept": "application/json"})
+    _NoUrlLogin().http_request(req)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read(2_000_000)
     st = json.loads(raw)
@@ -2662,7 +2665,7 @@ def cloudflare_check(model, sw):
     try:
         s = cloudflare_summary(cloudflare_stats(bc["url"], bc["timeout"]))
     except Exception as e:
-        why = f"cannot read the Cloudflare cache's stats at {bc['url']} ({str(e)[:80]})"
+        why = f"cannot read the Cloudflare cache's stats at {without_url_logins(bc['url'])} ({str(e)[:80]})"
         return {"guard": "cloudflare", "state": "wait" if bc["fail_closed"] else "ok",
                 "detail": why if bc["fail_closed"] else why + "; cloudflare.fail_closed is false, so the sweep goes on",
                 "summary": None}
