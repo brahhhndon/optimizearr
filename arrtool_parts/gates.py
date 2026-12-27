@@ -978,6 +978,48 @@ class Client:
                     _plain_int(body["seasonNumber"])
         return False
 
+    # set by restore_monitor alone (1.2.6, approved by the owner on 2026-12-27): {"titles": ids, "seasons": {series id:
+    # season numbers}}, what the Applies' own lists say this restore may monitor again. Each is taken by its one send
+    monitor_again = None
+
+    def _monitor_again_write(self, method, path, body):
+        """Restore: monitoring back on for what an Apply unmonitored, on a Managed library. Exactly PUT /movie/editor
+        {movieIds, monitored: true} or /series/editor {seriesIds, monitored: true} with 1 to 200 bound ids, or one bound
+        series' own record as Sonarr has it now (read here) with only bound seasons going from off to on"""
+        m = self.monitor_again
+        if not isinstance(m, dict) or self.protect or self.safe_actions or method != "PUT" or not isinstance(body, dict):
+            return False
+        path_, key = {"radarr": ("/movie/editor", "movieIds"), "sonarr": ("/series/editor", "seriesIds")}.get(
+            self.app, (None, None))
+        if path_ and path == path_:
+            ids = body.get(key)
+            if set(body) != {key, "monitored"} or body["monitored"] is not True or not _mw_ids(ids) or \
+                    len(set(ids)) != len(ids) or not set(ids) <= set(m.get("titles") or ()):
+                return False
+            m["titles"] = set(m["titles"]) - set(ids)
+            return True
+        hit = re.match(r"^/series/(\d+)\Z", path) if self.app == "sonarr" else None
+        may = (m.get("seasons") or {}).get(int(hit.group(1))) if hit else None
+        if not may or body.get("id") != int(hit.group(1)):
+            return False
+        try:
+            cur = self.get(path)
+        except Exception:                           # noqa: BLE001  not read: refused
+            return False
+        rows, was = body.get("seasons"), cur.get("seasons") if isinstance(cur, dict) else None
+        if not all(isinstance(x, list) and all(isinstance(s, dict) for s in x) for x in (rows, was)) or \
+                len(rows) != len(was):
+            return False
+        turned = [b.get("seasonNumber") for a, b in zip(was, rows) if a != b]
+        want = [dict(a, monitored=True) if a.get("seasonNumber") in turned else a for a in was]
+        if not turned or not set(turned) <= set(may) or not _json_eq(rows, want) or \
+                any(a.get("monitored") is not False for a in was if a.get("seasonNumber") in turned) or \
+                not _json_eq({k: v for k, v in body.items() if k not in ("seasons", "statistics")},
+                             {k: v for k, v in cur.items() if k not in ("seasons", "statistics")}):
+            return False
+        m["seasons"] = {k: v for k, v in m["seasons"].items() if k != int(hit.group(1))}
+        return True
+
     pack_grab = None           # set by sweep_pack_grab alone, right before the send: the one {"guid", "indexerId"}
 
     def _pack_grab_write(self, method, path, body):
@@ -1297,6 +1339,10 @@ class Client:
         retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
         if method != "GET" and self.indexer_retest is not None and not retest:
             die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
+        again = method != "GET" and self.monitor_again is not None and self._monitor_again_write(method, path, body)
+        if method != "GET" and self.monitor_again is not None and not again:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a restore turns monitoring on again, only the titles and "
+                "seasons in the Apply's own list may be sent, each once")
         if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
                 "pack may be sent")
@@ -1321,7 +1367,7 @@ class Client:
         if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
                 and not self._sweep_search_write(method, path, body) and not retest:
             die(f"BLOCKED: {method} {path} on protected instance {self.name} (no code path may write here)")
-        if method != "GET" and not self.protect and not self.safe_actions and not retest and \
+        if method != "GET" and not self.protect and not self.safe_actions and not retest and not again and \
                 not managed_write_ok(self.app, method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: not one of the writes this tool makes to a Managed library")
         if method != "GET" and self.write_block:

@@ -1422,8 +1422,9 @@ class MemArr:
 
 
 # ================================================================= execution (same code for MemArr and live)
-def execute(model, cli, ops, R, log, readback=True, owners=None):
-    """owners: an OwnerBook (a live Apply only), told of each format and profile once it was read back"""
+def execute(model, cli, ops, R, log, readback=True, owners=None, saved=None):
+    """owners: an OwnerBook (a live Apply only), told of each format and profile once it was read back. saved: its
+    UnmonitorList (a live Apply only)"""
     name = ops["instance"]
     if model.protected(name):
         die(f"refusing to execute on protected instance {name}")
@@ -1585,26 +1586,84 @@ def execute(model, cli, ops, R, log, readback=True, owners=None):
                         {key: ids[i:i + 200], "qualityProfileId": profiles[to]})
             log(f"  moved {len(ids)} titles -> '{to}'")
     if ops.get("unmonitor"):
-        execute_unmonitor(cli, ops, log, readback)
+        execute_unmonitor(cli, ops, log, readback, saved)
     if owners:
         owners.finish()
 
 
-def execute_unmonitor(cli, ops, log, readback=True):
+UNMONITORED_FILE = "unmonitored.jsonl"     # not .json: restore reads every *.json in the folder as a library's backup
+
+
+class UnmonitorList:
+    """1.2.6 (F4-1): the titles (and seasons) one Apply unmonitors in one library, in its backup's folder, for a Restore
+    that turns them on again. Each has a "planned" row on the disk before anything is sent (one that can't be written
+    stops the Apply there) and a "done" row once the app took it. A Restore adds a "back" row (restore_monitor)"""
+
+    def __init__(self, folder, name, app):
+        self.path, self.name, self.app = os.path.join(folder, UNMONITORED_FILE), name, app
+
+    def write(self, phase, rows, off=None):
+        """rows: (id, the title's external id as the plan's row has it, title, its seasons or None for the whole title).
+        off: {series id: what seasons_off says}, for the rows with seasons"""
+        if not rows:
+            return
+        new = not os.path.exists(self.path)
+        append_line(self.path, "".join(json.dumps({
+            "at": now().isoformat(timespec="seconds"), "phase": phase, "library": self.name, "app": self.app, "id": i,
+            "key": key, "title": title, "seasons": seasons, **({"off": off[i]} if seasons and i in (off or {}) else {})},
+            default=str) + "\n" for i, key, title, seasons in rows))
+        if new:
+            fsync_dir(os.path.dirname(self.path))
+
+
+def seasons_off(cli, series_id, seasons):
+    """which episodes of these seasons are off already -> {"1": [5, 9], "2": []}: Sonarr turns every episode of a season
+    on with it, so a Restore leaves a season that had one off. A season that couldn't be read whole is left out"""
+    try:
+        rows = cli.get(f"/episode?seriesId={int(series_id)}")
+    except Exception:                               # noqa: BLE001  not known: a Restore then leaves these seasons
+        return {}
+    out = {}
+    for s in seasons:
+        eps = [e for e in rows if isinstance(e, dict) and e.get("seasonNumber") == s] if isinstance(rows, list) else []
+        if eps and all(_plain_int(e.get("episodeNumber")) and isinstance(e.get("monitored"), bool) for e in eps):
+            out[str(s)] = sorted(e["episodeNumber"] for e in eps if not e["monitored"])
+    return out
+
+
+def execute_unmonitor(cli, ops, log, readback=True, saved=None):
     """Leaving Soon: the titles whose grace deadline passed are unmonitored, nothing else. The editor body carries
-    only the ids and monitored: false (never deleteFiles, never a DELETE): no file and no title is removed."""
+    only the ids and monitored: false (never deleteFiles, never a DELETE): no file and no title is removed.
+    saved: the UnmonitorList that is told of each title before and after"""
     app = ops["app"]
     path, key = ("/movie/editor", "movieIds") if app == "radarr" else ("/series/editor", "seriesIds")
     cur = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series")}
     seasonal = [u for u in ops["unmonitor"] if app == "sonarr" and u.get("seasons")]
-    if seasonal:                       # per_season: those seasons only, the series stays monitored
-        execute_unmonitor_seasons(cli, cur, seasonal, log, readback)
     whole = [u for u in ops["unmonitor"] if u not in seasonal]
+    keys = {u["id"]: u.get("key") for u in ops["unmonitor"]}
     ids = [u["id"] for u in whole if (cur.get(u["id"]) or {}).get("monitored")]
+
+    def row(i, seasons=None):
+        return i, keys[i], cur[i].get("title"), seasons
+    if saved:
+        on = {u["id"]: [s.get("seasonNumber") for s in (cur.get(u["id"]) or {}).get("seasons") or []
+                        if s.get("monitored") and s.get("seasonNumber") in u["seasons"]] for u in seasonal}
+        saved.write("planned", [row(i, s) for i, s in on.items() if s] + [row(i) for i in ids],
+                    {i: seasons_off(cli, i, s) for i, s in on.items() if s})
+
+    def one_by_one():                  # the loop below asks for the next series only once this one is written and read back
+        for u in seasonal:
+            yield u
+            if saved and on[u["id"]]:
+                saved.write("done", [row(u["id"], on[u["id"]])])
+    if seasonal:                       # per_season: those seasons only, the series stays monitored
+        execute_unmonitor_seasons(cli, cur, one_by_one(), log, readback)
     if len(ids) < len(whole):
         log(f"  skipped {len(whole) - len(ids)} planned unmonitor(s): no longer monitored or gone")
     for i in range(0, len(ids), 200):
         cli.put(path, {key: ids[i:i + 200], "monitored": False})
+        if saved:
+            saved.write("done", [row(x) for x in ids[i:i + 200]])
     if ids and readback:
         after = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series")}
         still = [i for i in ids if (after.get(i) or {}).get("monitored")]

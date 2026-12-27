@@ -79,7 +79,7 @@ class DriftAfterApply(TD.Demotions):
     def test_the_confirm_says_what_its_undo_leaves(self):
         """1.2.3 (F4-1): an Apply that unmonitors titles says, before it, that Restore doesn't turn them on again"""
         lib = {"instance": "radarr", "mode": "tiered", "changes": 2, "summary": {"other": 2}}
-        want = "Titles this Apply unmonitors (Leaving Soon) stay unmonitored"
+        want = "Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon)"
         words = S.plan_other_words({"unmonitor": [{"id": 1}, {"id": 2}]})
         self.assertIn(want, S.apply_confirm_text({}, {"libraries": [dict(lib, other_words=words)]}, {}))
         self.assertNotIn(want, S.apply_confirm_text({}, {"libraries": [dict(lib, other_words=["quality sizes"])]}, {}))

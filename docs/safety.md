@@ -166,8 +166,10 @@ again instead).
   one library; never a Read only library or while the upgrade search runs) shows the restore's dry run on a red
   confirm page (each value that goes back, and how many titles go back to their old profile), takes a pre-restore
   backup, restores, then reads the library back and says what isn't as in the backup. An older backup also takes back the
-  later Applies in that library: the page names them first. A backup holds no monitored state, so titles an Apply
-  unmonitored (Leaving Soon) stay unmonitored, and the restore says how many. From a terminal:
+  later Applies in that library: the page names them first. Last, and only when the library reads back right, it
+  monitors the titles again that those Applies unmonitored (Leaving Soon); the confirm names them, because the app looks
+  for them again and may download. After an Apply made before 1.2.6 they stay unmonitored, and the restore says how
+  many. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.
 - **Radarr's and Sonarr's own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens
