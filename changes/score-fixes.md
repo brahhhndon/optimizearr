@@ -13,4 +13,4 @@
 - **More HDR and AI upscale names are refused in 1080p libraries:** `DVHDR10`, `DVP5`, `DoVi5`, `HDRVivid`, `AIUP` and
   `AIUPS`.
 - **Seven encoder names count only at the end of a release name** (SEV, SAMPA, Ainz, LSt, YELLO, Ralphy, Goki), so an episode
-  title with such a word no longer gets a high rank.
+  title with such a word no longer gets a high rank. A QxR release by one of them gets QxR's rank.
