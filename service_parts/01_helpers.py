@@ -769,6 +769,7 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
 SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
+ROOM_WAIT_ALERT = 48 * 3600    # a search limit, quiet hours or room for a costly title: a day is normal, two are not
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
 # why the search is held while the last passing config check is for another version, rank data or config (arrtool's own words)
 CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
@@ -785,6 +786,11 @@ CUT_WAITING = "Optimizearr restarted before it began, so nothing was changed. Pr
 CUT_APPLY = "cut off: Optimizearr stopped during the Apply, so some changes may be made and others not"
 CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. Radarr and Sonarr have the changes; the "
                "settings may still be the old ones. Run plan again")
+UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
+SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
+# the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
+UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
@@ -793,6 +799,9 @@ IDLE_WAIT = 20                 # seconds between two looks of the main loop when
 # the check runs once more: an app that restarts at night is back by then
 NOT_READ_RX = re.compile(r"\b\d+ librar(?:y|ies) not read \(|\bno library answered \(")
 NOT_READ_AGAIN = datetime.timedelta(minutes=10)
+# the config check holds the upgrade search, so one that only failed because an app was away runs again after each of
+# these minutes, then waits for the Apps check to find the app back, or for its own schedule (Service._verify_away)
+VERIFY_AWAY_AGAIN = (10, 20, 40, 80)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -1644,6 +1653,17 @@ def setup_waiting_said(summary):
         return f"{update_waiting_words(summary)}. {update_first_step()}"
     return f"{PART1_DONE}. {PART1_NEXT}" if w == "part2" else NOTHING_TO_CHECK if w == "none" else \
         NOT_APPLIED_YET if w else ""
+
+
+SETUP_LIB_RX = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*) \((not applied yet|part 1 of 2 applied)\)")
+FIRST_APPLY_WAITS = ("These wait for your first Apply: it adds the ranks these files match. Nothing to do here. The audit "
+                     "checks them again after it.")
+
+
+def setup_waiting_libs(summary):
+    """{library: "first" or "part2"} of a waiting config check or check for edits (arrtool's setup_waiting_line)"""
+    return {n: "part2" if w.startswith("part 1") else "first" for n, w in SETUP_LIB_RX.findall(str(summary or ""))} \
+        if setup_waiting(summary) in ("first", "part2") else {}
 
 
 def subs_unchecked(v, r):
@@ -3294,6 +3314,24 @@ def verify_unreachable_only(rc, lines):
     return sorted(set(down))[:20]
 
 
+_NOBODY_ANSWERED_RX = re.compile(r"^\s*FAIL\s+no library answered, so nothing was checked\s*\Z")
+
+
+def verify_away(rc, lines):
+    """None, or the libraries a failed config check failed for only because an app didn't answer ([]: it names none):
+    verify_unreachable_only's, no library at all answered, or an app that went away in the middle of the check"""
+    down = verify_unreachable_only(rc, lines)
+    if down:
+        return down
+    lines = [str(x) for x in lines or []]
+    fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
+    if rc in (0, None, 124) or any(x.lstrip().startswith("??") for x in lines):
+        return None
+    if any("VERIFY FAILED" in x for x in lines):
+        return [] if fails and all(_NOBODY_ANSWERED_RX.match(x) for x in fails) else None
+    return [] if not fails and no_answer_kind(summary_of(lines)) == "app" else None
+
+
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
 DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
 DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
@@ -3808,6 +3846,46 @@ def apply_reached(lines):
     [the one it was on]). One the plan changes nothing in was never at risk"""
     got = [m.groups() for m in (APPLYING_RX.match(str(ln).strip()) for ln in lines or []) if m]
     return [n for n, _ in got[:-1]], [n for n, k in got[-1:] if k != "0"]
+
+
+def cut_apply_where(text, changed):
+    """how far an Apply that was cut off got, from its apply.log (text; None: there is none, or it can't be read) and the
+    libraries its plan changes (None: not known) -> apply_where's fields. "at" is the last library it began, so it is said
+    as part way; None when it began none, or the plan changes nothing in that one. {"unknown": True} when the log doesn't
+    tell: never a guess"""
+    if text is None or changed is None or "\0" in text:
+        return {"unknown": True}
+    lines = text.splitlines()
+    said = apply_where(lines)
+    if said:
+        return said
+    if lines and not text.endswith("\n"):             # its last line was cut: it may be the one that names a library
+        head, tail = "--- applying ", lines[-1]
+        if head.startswith(tail[:len(head)]) and not APPLYING_RX.match(tail):
+            return {"unknown": True}
+    got = [m.groups() for m in (APPLYING_RX.match(ln.strip()) for ln in lines) if m]
+    began, on = {n for n, _ in got}, apply_reached(lines)[1]
+    return {"done": [n for n, k in got[:-1] if k != "0"], "how": "part way", "at": on[0] if on else None,
+            "left": [n for n in changed if n not in began]}
+
+
+def log_text(path):
+    """a small log's text; None when there is none, or it can't be read whole"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read(BACKUP_MAX_BYTES + 1)
+    except OSError:
+        return None
+    return text if len(text) <= BACKUP_MAX_BYTES else None
+
+
+def cut_apply_words(w):
+    """cut_apply_where in a sentence each: "Done: a. Part way: b. Not touched: c." """
+    if not isinstance(w, dict) or w.get("unknown"):
+        return "It can't be told which libraries it did"
+    done, left, at = _strs(w.get("done")), _strs(w.get("left")), w.get("at")
+    return ". ".join(([f"Done: {', '.join(done)}"] if done else []) + ([f"{str(w.get('how')).capitalize()}: {at}"] if at else [])
+                     + ([f"Not touched: {', '.join(left)}"] if left else [])) or "It changed nothing"
 
 
 def read_lines(path):

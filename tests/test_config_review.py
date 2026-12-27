@@ -90,6 +90,29 @@ class Checks(unittest.TestCase):
         self.assertNotIn("_score_profiles_why", json.dumps(f))
         self.assertNotIn("http://", json.dumps(f))           # never a value
 
+    def test_template_blocks_setup_wrote(self):
+        """1.2.3 (FIRST-4): Setup's own template blocks are no row; a hand-made config's, or a changed one, still are"""
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json"), encoding="utf-8") as fh:
+            c = json.load(fh)
+        with tempfile.TemporaryDirectory() as d:
+            def rows():
+                f = [x for x in T.config_review(c, example=T.setup_example(c, d)) if x["id"] == "example-blocks"]
+                return f[0]["items"] if f else []
+            hand = rows()
+            self.assertIn("_sab_example", hand)
+            self.assertTrue([k for k in hand if k.startswith("instances.")])
+            c["_seeded_by"] = "the first start"
+            self.assertEqual(rows(), [])
+            del c["_seeded_by"]                          # the wizard's Save takes the mark away
+            with open(os.path.join(d, "wizard-draft.json"), "w") as fh:
+                json.dump({"done_at": None}, fh)
+            self.assertEqual(rows(), hand)
+            with open(os.path.join(d, "wizard-draft.json"), "w") as fh:
+                json.dump({"done_at": "2026-01-01T00:00:00"}, fh)
+            self.assertEqual(rows(), [])
+            c["_sab_example"] = {"url": "http://mine"}
+            self.assertEqual(rows(), ["_sab_example"])
+
     def test_old_and_unknown_keys(self):
         c = base_cfg()
         c["decisions"]["survivor_pack_fix"] = True

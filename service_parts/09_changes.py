@@ -72,8 +72,10 @@ def apply_card(ap, nxt=None, libs=None):
 def apply_where_words(ap):
     """which libraries a stopped Apply did, in a sentence each; "" when it doesn't say"""
     w = (ap or {}).get("where")
-    if not isinstance(w, dict) or not w.get("at"):
+    if not isinstance(w, dict) or not w:
         return ""
+    if not w.get("at"):                        # cut off before a library was begun, or its log doesn't tell which
+        return cut_apply_words(w) + "."
     done, left, how = _strs(w.get("done")), _strs(w.get("left")), str(w.get("how"))
     said = ("its check failed" if how == "failed its check" else
             "its changes were sent, but it couldn't be read back" if how == "sent, not checked" else
@@ -842,18 +844,29 @@ def staged_libraries(staged):
     return out
 
 
-def unstaged_change_note(names, staged):
+def unstaged_change_note(names, staged, first=()):
     """1.1.2 (R16-3): the amber line when the plan changes libraries no staged change names: those changes put
     Radarr/Sonarr back to the saved config. "" when every changed library is named, or that can't be told"""
     sl = staged_libraries(staged)
     if not staged or sl is None:
         return ""
     rest = [n for n in names if n not in sl]
+    new = [n for n in rest if n in first]      # 1.2.3: a first Apply puts nothing back
+    rest = [n for n in rest if n not in first]
+    said = f"<p class='mut morechg'>The other changes set up {_e(names_words(new))} for the first time.</p>" if new else ""
     if not rest:
-        return ""
-    return (f"<p class='warn morechg'>The changes in {_e(names_words(rest))} don't come from what you staged: they "
+        return said
+    return said + (f"<p class='warn morechg'>The changes in {_e(names_words(rest))} don't come from what you staged: they "
             "put Radarr/Sonarr back to your saved config (something changed in the app since, or a setting this "
             "version sets). Read them before you apply.</p>")
+
+
+def plan_does_words(names, first):
+    """what a plan with nothing staged does, for its confirm: it sets up a library before its first full Apply (1.2.3),
+    and makes the others match the saved config"""
+    new, old = [n for n in names if n in first], [n for n in names if n not in first]
+    return " and ".join(([f"sets up {_e(names_words(new))} for the first time"] if new else []) + (
+        [f"makes {_e(names_words(old)) if new else 'the libraries'} match your saved config"] if old or not new else []))
 
 
 def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None, health=None, only=None,
@@ -879,6 +892,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
             if names and len(names) <= 3 else
             f"Apply {plural(total, 'change')} to {plural(len(names), 'library', 'libraries')}?" if names else
             "Apply the plan?")
+    first = [str(x.get("instance")) for x in libs if x.get("setup")]
     made = _when(plan_at or f.get('plan', ''))
     # 1.0.10 (17): one staged change a line, never joined into one sentence
     lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(f"<li>{_e(describe_row(es))}</li>"
@@ -889,8 +903,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "between profiles (Keep this copy, Efficient) since then are not in it. Cancel and press Run plan again unless you "
              "know why.</p>" if other_config else
              # 1.1.2 (59): with nothing staged, say what the plan does instead
-             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan makes the libraries match "
-             "your saved config.</p>" if not staged and total else
+             f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes: this plan "
+             f"{plan_does_words(names, first)}.</p>" if not staged and total else
              f"<p class=ok><b>Plan is current:</b> made {made}. No staged changes, and the plan finds nothing to "
              "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
@@ -908,7 +922,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     if warn_:
         out.append("<div class=sc><ul class='sc-facts libwarn'>" + "".join(f"<li class=warn>{w}</li>" for w in warn_)
                    + "</ul></div>")
-    out.append(unstaged_change_note(names, staged))
+    out.append(unstaged_change_note(names, staged, first))
     if libs:
         out.append(render_plan_summary(pd, words=True))
         out.append(apply_confirm_profile_lines(libs))
@@ -996,7 +1010,8 @@ def plan_profile_lines(ops):
 def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP):
     """the Apply confirm's profile lines (1.1.2, 58), by library: "1080p: x265 MeGusta: 650 → 3400", the first `cap`
     shown, the rest under Details. "" when no profile changes"""
-    rows = [(str(x.get("instance")), str(pl[0]), str(pl[1])) for x in libs or [] if isinstance(x, dict)
+    rows = [(str(x.get("instance")), str(pl[0]), score_field_words(pl[1]) if x.get("setup") else str(pl[1]))
+            for x in libs or [] if isinstance(x, dict)
             for pl in x.get("profile_lines") or [] if isinstance(pl, (list, tuple)) and len(pl) == 2]
     if not rows:
         return ""
@@ -1127,6 +1142,18 @@ def plan_upgrades_on(ops):
             and any(str(c).startswith("Upgrades Allowed:") and "-> on" in str(c) for c in q.get("changes") or [])]
 
 
+PLAN_NEW_FORMAT = "add it (new)"
+SCORE_FIELD_RX = re.compile(r"(^|; )(minFormatScore|cutoffFormatScore|minUpgradeFormatScore)(?=:)")
+SCORE_FIELD_WORDS = {"minFormatScore": "Min score (Minimum Custom Format Score)",
+                     "cutoffFormatScore": "Upgrade until score (Upgrade Until Custom Format Score)",
+                     "minUpgradeFormatScore": "Min upgrade step (Minimum Custom Format Score Increment)"}
+
+
+def score_field_words(text):
+    """a plan's profile change with the glossary's name for each score setting, and the app's own label beside it"""
+    return SCORE_FIELD_RX.sub(lambda m: m.group(1) + SCORE_FIELD_WORDS[m.group(2)], str(text))
+
+
 def plan_rows(ops):
     """one library's plan in plain words, one (what, change) row per thing it would do (the raw text stays folded
     under it). Reads defensively: a field it doesn't know is left out, never guessed"""
@@ -1139,7 +1166,7 @@ def plan_rows(ops):
         v = ops.get(k) if isinstance(ops, dict) else None
         return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
     for b in each("cf_create"):
-        rows.append((f"Format {g(b, 'name')}", "add it (new)"))
+        rows.append((f"Format {g(b, 'name')}", PLAN_NEW_FORMAT))
     for u in each("cf_update"):
         old, new = g(u, "old_name"), g(g(u, "body", {}), "name")
         rows.append((f"Format {old}", (f"rename to {new}, then " if new and new != old else "") +
@@ -1436,15 +1463,23 @@ def held_moves_html(pd):
 
 def render_plan_rows(lib):
     """a library's plan as a table in words, with the plan's own text folded under it"""
-    rows = lib.get("rows") or []
+    rows, fold = lib.get("rows") or [], ""
     notes = plan_notes_html(plan_note_items(lib.get("notes")))
+    if lib.get("setup"):
+        # 1.2.3 (FIRST-3): before the first full Apply the new formats are one closed line under the rows that change what
+        # is there. Only plain new formats fold: every other row stays
+        new = [a for a, b in rows if b == PLAN_NEW_FORMAT]
+        rows = [(a, score_field_words(b)) for a, b in rows if len(new) < 2 or b != PLAN_NEW_FORMAT]
+        if len(new) > 1:
+            fold = (f"<details class=plannew><summary>Adds {plural(len(new), 'format')}</summary><ul class=alist>"
+                    + "".join(f"<li>{_e(a.removeprefix('Format '))}</li>" for a in new) + "</ul></details>")
     if not rows:
-        table = notes + "<p class=mut>No changes for this library.</p>"
+        table = notes + ("" if fold else "<p class=mut>No changes for this library.</p>")
     else:
         table = notes + ("<table class=chg><tr><th>What</th><th>Change</th></tr>" + "".join(
             # a change of several parts ("score …: 600 -> 800; Qualities: …"): one part a line
             f"<tr><td>{_e(a)}</td><td>{semi_lines(b)}</td></tr>" for a, b in rows) + "</table>")
-    return (table + f"<details class=plantext><summary>The plan's own text</summary><p class=mut><span class=ln>The same changes as the command line prints them.</span><span class=ln>CF = custom format.</span><span class=ln>SIZE FLOOR = a quality's minimum size.</span><span class=ln>MOVE = titles moved to another profile.</span><span class=ln>note = something the plan left alone, and why.</span></p><pre>{_e(lib.get('text'))}</pre></details>")
+    return (table + fold + f"<details class=plantext><summary>The plan's own text</summary><p class=mut><span class=ln>The same changes as the command line prints them.</span><span class=ln>CF = custom format.</span><span class=ln>SIZE FLOOR = a quality's minimum size.</span><span class=ln>MOVE = titles moved to another profile.</span><span class=ln>note = something the plan left alone, and why.</span></p><pre>{_e(lib.get('text'))}</pre></details>")
 
 
 # Changes counts profiles, Profiles counts settings: each page says which unit it counts (robustness review 5)
@@ -2787,7 +2822,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             continue
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
-            f"<td>{_e(c)}</td>" if c else "<td class='mut nil'>–</td>" for c in cells) + "</tr>")
+            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{_e(c)}</td>" if c else
+            "<td class='mut nil'>–</td>" for i, c in enumerate(cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
             n_note += 1
@@ -4540,8 +4576,8 @@ MM_SHOWN = 25       # rows a library's card lists until Show all (S01-6: 250 KB 
 
 
 def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="", err="", applied_at=None, full=None,
-                      tally=None, holds=None):
-    """q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
+                      tally=None, holds=None, first=None):
+    """first: the libraries before their first full Apply (Service.first_day). q: the page's GET parameters (filters kept; sort/dir sort each cause's table; open: the library a sort was
     clicked in, the only one it opens). applied_at: the last Apply from the page that went through (an audit
     from before it scored the files against the old formats, so its all-clear says so). full: the report before the
     page's filters (the lead's totals and "Not checked" come from it)"""
@@ -4579,7 +4615,8 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
     if not filt and not mismatch_counts(whole_)["files"] and not any(
             isinstance(r, dict) and r.get("reencode") for r in (whole_.get("instances") or {}).values()):
         bar = ""          # B28: nothing to filter: the all-clear without a filter bar under it
-    out = [flash_html(note, err), stale, mismatches_lead(mm, libs, filt, full=full, before=before, at=mm.get("at")),
+    out = [flash_html(note, err), stale, mismatches_lead(mm, libs, filt, full=full, before=before, at=mm.get("at"),
+                                                          first=first),
            stale_report_html("audit", mm.get("at")), not_read_note(mm, q.get("lib")), bar,
            # an empty list has nothing to download
            export_links("/mismatches/export", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind")) if n_listed else ""]
@@ -4668,13 +4705,20 @@ def render_mismatches(mm, commands, ic=None, bar="", q=None, libs=None, note="",
                              "They carry the release group but not the codec: Rename… on the row adds it."]
                 # G1: always one next step. An audit from before the last Apply: Check again first (the banner's
                 # button); a row still here after that has a group ranked only for another source or resolution
-                heads += (["Press Check again above.",
-                           "A row still here after that has a group ranked only for another source or resolution: "
-                           "Explain on the row shows which."]
-                          if before else
-                          ["A group ranked only for another source or resolution matches no rank here: Explain on the "
-                           "row shows which.",
-                           "If the group should have a rank, place it on the <a href='/ladder?tab=groups'>Ladder</a>."])
+                if n in (first or ()):           # 1.2.3: before its first full Apply the ranks aren't there to match
+                    heads = [f"{plural(gc, 'file')} {'waits' if gc == 1 else 'wait'} for your first Apply: it adds the ranks "
+                             "these names match. Read the plan on <a href='/changes'>Changes</a>."] if gc else []
+                    if gc < nr:
+                        heads.append(("The others" if gc else "They") + " lack the codec in the name: Rename… on the row "
+                                     "adds it.")
+                elif before:
+                    heads += ["Press Check again above.",
+                              "A row still here after that has a group ranked only for another source or resolution: "
+                              "Explain on the row shows which."]
+                else:
+                    heads += ["A group ranked only for another source or resolution matches no rank here: Explain on the "
+                              "row shows which.",
+                              "If the group should have a rank, place it on the <a href='/ladder?tab=groups'>Ladder</a>."]
                 out.append("".join(f"<p>{x}</p>" for x in heads))
             trs, ticks = [], False
             cap = ROW_CAP if left is None else min(ROW_CAP, left)

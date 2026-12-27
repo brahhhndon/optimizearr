@@ -2596,6 +2596,14 @@ def restore_left(cli, app, s, ver, titles=True):
     return read_until(look, lambda left: not left)[0]
 
 
+def restore_stopped(names, n, how, back):
+    """what a Restore that stopped at library n says: an Apply's line of how far it got, then how to go on"""
+    rest = names[names.index(n) + 1:]
+    return (f"{stopped_at(names, n, how)}\nto go on: run the same restore again"
+            + (f", or only what is left with --only {' '.join(rest)}" if rest else "")
+            + f". To undo it, go back to the backup it took first: {back}")
+
+
 def cmd_restore(model, args):
     banner(model, "restore")
     if args.apply:
@@ -2641,17 +2649,29 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
-        again = (f"part-way through the restore: run the same restore again, or go back with: python3 "
-                 f"{os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+        back = f"python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+        again = f"part-way through the restore: run the same restore again, or go back with: {back}"
         PART_WAY["words"] = again
-    left = 0
+        mine = [s["instance"] for s in snaps if not model.protected(s["instance"])]
     for s in snaps:
         n = s["instance"]
         cli, app, ver = clients[n]
         if model.protected(n):
             print(f"  {n}: protected, skipped")
             continue
-        live = {c["name"]: c for c in cli.get("/customformat")}
+        try:
+            live = {c["name"]: c for c in cli.get("/customformat")}
+        except Exception as e:
+            if not args.apply:
+                raise
+            print(restore_stopped(mine, n, "part way", back))
+            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}")
+            return 1
+        except BaseException as e:             # a stop signal between two libraries
+            if args.apply:
+                print(stopped_at(mine, n, "part way"))
+                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
                [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \
@@ -2680,11 +2700,12 @@ def cmd_restore(model, args):
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
             owners_restored(model, n, s, {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile")}, bdir)
         except Exception as e:
-            after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
-            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
-                  f"before this run" + (f"; not touched: {', '.join(after)}" if after else ""))
+            # the last line is what the page shows of this run: the error, not the way back
+            print(restore_stopped(mine, n, "part way", back))
+            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}")
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
+            print(stopped_at(mine, n, "part way"))
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
             raise
         # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
@@ -2692,7 +2713,10 @@ def cmd_restore(model, args):
             off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure)), ""
         except Exception as e:             # noqa: BLE001  any of them: written, and not known to be right
             off, unread = [], redact(str(e))[:160] or type(e).__name__
-        left += len(stuck) + len(unsure) + len(off) + bool(unread)
+        except BaseException as e:             # a stop signal while it was read back
+            print(stopped_at(mine, n, "sent, not checked"))
+            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
         if unsure:
@@ -2707,9 +2731,12 @@ def cmd_restore(model, args):
         if unread:
             print(f"  could not read {n} back: {unread}")
             why.append("but it couldn't be read back to check")
+        if why:
+            # as Apply: what went wrong here may go wrong in the next library too, so nothing more is written
+            print(restore_stopped(mine, n, "sent, not checked" if unread else "failed its check", back))
         print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
-    if left:
-        return 1
+        if why:
+            return 1
     if not args.apply:
         print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
     return 0

@@ -579,6 +579,9 @@ def cmd_plan(model, args):
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
+            plan["instances"][n]["setup"] = wait
         dem_rows[n] = (app, live, ops, R, cfs2, prof2)
     if fails:
         print("\nINVARIANTS FAIL on the planned state (nothing written; fix data/config first):")
@@ -1230,10 +1233,14 @@ def apply_stopped_at(plan, names, n, how):
     """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
     way", or "sent, not checked" when the read-back after its writes got no answer), and those not touched. A
     library the plan changes nothing in is left out"""
-    has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
-    i = has.index(n)
-    return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
-            f"not touched: {', '.join(has[i + 1:]) or 'none'}")
+    return stopped_at([x for x in names if x == n or count_ops(plan["instances"][x]["ops"])], n, how)
+
+
+def stopped_at(names, n, how):
+    """that line for a run that stopped at n, of the libraries in names, in their order (an Apply's, a Restore's)"""
+    i = names.index(n)
+    return (f"{APPLY_STOPPED_AT} done: {', '.join(names[:i]) or 'none'}; {how}: {n}; "
+            f"not touched: {', '.join(names[i + 1:]) or 'none'}")
 
 
 def cmd_apply(model, args):
@@ -1352,6 +1359,10 @@ def cmd_apply(model, args):
         ops = plan["instances"][n]["ops"]
         R = Builder(model, n).build()
         log(f"--- applying {n} ({count_ops(ops)} changes)")
+        try:
+            os.fsync(logf.fileno())            # on the disk before its first write: after a power cut the log still names it
+        except OSError:
+            pass                               # a folder that can't: the Apply goes on, as it did
         wrote, how = False, "failed its check"
         try:
             execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir))

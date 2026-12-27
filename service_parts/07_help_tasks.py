@@ -2697,7 +2697,8 @@ def needs_you_html(st, hide=False):
         items.append(f"<li class='th prob'>{_e(fix_stops_label(amber))} <b>{len(amber)}</b></li>" + "".join(amber))
     if len(counts.get("old") or []) <= OLD_ROWS_SHOWN:
         items += old_lists_html(counts.get("old"), counts.get("old_soon"))
-    if waiting and not staged:
+    # 1.2.3 (FIRST-5): before the first full Apply the line above is that very step: said once
+    if waiting and not staged and not (lead and st.get("first_day") and "/changes'>" in lead):
         # the wizard's first plan (or any plan made and not applied) is the step the About text names
         items.append(f"<li class=th>{'After that' if items or lead else 'Next step'}</li><li class=step><span class=tdw>"
                      "<b>Plan and apply</b>: the plan "
@@ -3160,7 +3161,7 @@ def sweep_next_words(st, sn, back, run=True):
     elif state == "waiting" or word == "between runs":
         m = re.search(r"(?:at|until) (\d{1,2}:\d{2})", plain)
         nxt = (f"at {_e(m.group(1))}" if m and word in ("between runs", "quiet hours") else
-               "as older searches age out" if word == "limit reached" else
+               "as older searches age out" if word in ("limit reached", "making room") else
                "once that check is set up" if sweep_wait_unset(sw.get("reason")) else
                "when the check clears" if word == "waiting on a safety check" else "by itself")
     elif st.get("sweep_quiet"):
@@ -3316,6 +3317,9 @@ def sweep_reason_words(state, reason):
     if st == "waiting" and guard_plain(raw) != raw:
         return sweep_reason_words(st, guard_plain(raw))[:2] + (raw,)       # the exact line is the detail (B10)
     if st == "waiting":
+        if raw == SWEEP_PLAN_FIRST:
+            return ("plan first", "The plan after the update runs first. It only reads. The search starts by itself after "
+                    "it, or an hour after the update.", "")
         m = re.fullmatch(r"restarts at (\d{1,2}:\d{2})", raw)
         if m:
             return "between runs", f"Between runs: it starts again by itself at {m.group(1)}.", ""
@@ -3327,11 +3331,14 @@ def sweep_reason_words(state, reason):
             per = "a day" if m.group(2) == "24 h" else "an hour"
             return ("limit reached", f"Limit reached: {_int(m.group(3)):,} searches {per}. It goes on by itself as "
                     "older searches age out.", "")
-        m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)", raw)
+        m = re.fullmatch(r"room for (\d+) searches at once, (\d+) searches in the last (24 h|hour) \(limit (\d+)\)"
+                         r"(?:, for (.+))?", raw)
         if m:
             per = "a day" if m.group(3) == "24 h" else "an hour"
-            return ("making room", f"Making room for one title that costs {_int(m.group(1))} searches: {_int(m.group(2)):,} of "
-                    f"{_int(m.group(4)):,} searches {per} are used. It goes on by itself as older searches age out.", "")
+            who = f"{m.group(5)}, which" if m.group(5) else "one title that"        # an older line names none
+            return ("making room", f"Making room for {who} costs {_int(m.group(1))} searches: {_int(m.group(2)):,} of "
+                    f"{_int(m.group(4)):,} searches {per} are used. It goes on by itself as older searches age out. "
+                    "Smaller searches go on meanwhile when there is room beside it.", "")
         if not raw:
             return "waiting on a safety check", "Waiting on a safety check.", ""
         g = guard_of(raw)
@@ -3632,9 +3639,8 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "waiting on a safety check",
-                     "paused", "stopping", "held", "error", "stopped by you", "off")
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached")
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
+                     "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
                     "disk": "free disk space", "pool": "download pool", "root folder": "root folder free space",
@@ -4127,8 +4133,10 @@ def render_safety(guards, sw):
                          f"<td>{_e(text)}</td><td></td></tr>")
         unset = sweep_wait_unset(sw.get("reason"))      # not set up or not readable: its row above says so
         on_ = own[0][2] if own else f"the {GUARD_WAIT_NAMES[unset]} check" if unset else "a safety check"
-        rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
-                 f"{when_text(sw['waiting_since'])}</td></tr>")
+        # quiet hours, a search limit or room for a costly title is no safety check: Now, above, says that wait
+        if own or unset or sweep_reason_words("waiting", str(sw.get("reason") or ""))[0] == "waiting on a safety check":
+            rows += (f"<tr><td colspan=5 class=warn>upgrade search waiting on {_e(on_)} since "
+                     f"{when_text(sw['waiting_since'])}</td></tr>")
     retest = retest_lines_html(sw)
     at = next((str(g.get("checked")) for g in guards if isinstance(g, dict) and g.get("checked")), "")
     cache_used = any(str(g.get("guard")) == "cache" and g.get("state") != "n/a" for g in guards)
@@ -4360,7 +4368,7 @@ def render(st, libs=None):
     # 1.1.6: the amber "has changes to apply" row says the update's plan and Apply: once
     said_ = any(p.get("key") == UPDATE_ALERT for p in st.get("problems") or [] if isinstance(p, dict))
     out = [hero, after_update_html(st.get("after_update"), planned=in_step or said_, main=not (hero_next or in_step),
-                                   jobs=st.get("jobs") or {}, now=st.get("now")),
+                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time
