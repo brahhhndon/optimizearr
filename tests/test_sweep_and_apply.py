@@ -534,6 +534,11 @@ class ApplyChecks(RV.Base):
         self.assertIn(T.UTR_FORM, new)
         for rx, want in ((old, {"AAA", "BBB", "Kira", "CCC"}), (new, {"Tigole", "SEV", "Kira", "Sartre", "Ghost"})):
             self.assertEqual(T.cf_group_names(T.spec("Group", "ReleaseTitleSpecification", rx)), want)
+        # every condition of the three Bluray formats that lists names is read so, whatever it is called
+        for cfname in T.X265_BLURAY_CFS:
+            for sp in b.build()["cfs"][cfname]["specifications"]:
+                if sp["name"].startswith(("Group", "Not an x265-tier name", "Not a name of")):
+                    self.assertGreater(len(T.cf_group_names(sp) or ()), 20, (cfname, sp["name"]))
 
     def test_from_any_group_to_a_list_is_said_as_that(self):
         """1.2.5: the x264 season packs went from any group to listed groups only, and the plan said "adds groups" """
