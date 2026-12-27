@@ -1344,7 +1344,7 @@ class Service(PushRetry):
         out = []
         url = (self.cfg.get("notify") or {}).get("ntfy_url")
         if url and level != "household" and (level != "resolved" or sent_to is None or LEGACY_TARGET_ID in sent_to):
-            out.append((LEGACY_TARGET_ID, {"type": "ntfy", "details": True}, url, level))
+            out.append((LEGACY_TARGET_ID, LEGACY_TARGET, url, level))
         for t in (self.cfg.get("notify") or {}).get("targets") or []:
             if not isinstance(t, dict):
                 continue
@@ -1375,6 +1375,7 @@ class Service(PushRetry):
         base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
         kind = str(t.get("type") or "ntfy").lower()
+        tid = push_id(t)
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
                 and level in ("high", "low", "resolved"):
             body += f"\nOpen: {base}{alert_page(t, key)}"
@@ -1382,10 +1383,10 @@ class Service(PushRetry):
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
             res = delivery_result(r, kind=kind)
-            self.note_delivery(kind, key, level, res)
+            self.note_delivery(kind, key, level, res, tid)
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
             res = delivery_result(None, e)
-            self.note_delivery(kind, key, level, res)
+            self.note_delivery(kind, key, level, res, tid)
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
                                       f"{arrtool.redact(e)}\n")
         return res
@@ -5486,10 +5487,10 @@ class Service(PushRetry):
             r = notify_open(target_request(t, u, "Optimizearr test", "A test from Settings → Notifications.",
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
             res = delivery_result(r, kind=kind)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
         except Exception as e:
             res = delivery_result(None, e)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
             # the words first (built from the status alone, never the URL), then the exact error, redacted
             words = delivery_words(res, kind)
             raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
@@ -5969,12 +5970,12 @@ class Service(PushRetry):
     def mutes_path(self):
         return os.path.join(self.state_dir, "notify-mutes.json")
 
-    def note_delivery(self, target, key, level, result):
-        """one row in the bounded delivery log: when, the target's kind (never its URL or topic), the alert key, the
-        level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
+    def note_delivery(self, target, key, level, result, tid=""):
+        """one row in the bounded delivery log: when, the target's kind (never its URL or topic) and its id (target_id's
+        hash), the alert key, the level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
         rec = {"at": iso(self.clock()), "target": target if target in NOTIFY_LOG_TARGETS else "other",
                "key": arrtool.redact(str(key or ""))[:NOTIFY_KEY_MAX], "level": str(level or "")[:12],
-               "result": arrtool.redact(str(result or ""))[:120]}
+               "result": arrtool.redact(str(result or ""))[:120], **({"id": str(tid)} if tid else {})}
         lock = self.__dict__.setdefault("_notify_log_lock", threading.Lock())
         with lock:
             try:
@@ -6005,7 +6006,7 @@ class Service(PushRetry):
             except ValueError:
                 continue
             if isinstance(r, dict):
-                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result")})
+                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result", "id")})
         return out
 
     def _read_mutes(self):
@@ -17982,6 +17983,7 @@ class Service(PushRetry):
                     + quarantine_expire_words(qr.get("expire_days"), qr.get("cleanup_enabled")),
                     kind="in the quarantine", acts=[{"do": "quarantine-undo", "target": b, "label": "Move back…"}],
                     files=[short_path(str(q.get("src"))) for q in rs][:200])
+        self.notify_fix_rows(add)
         # integrity-scan: files ffprobe can't decode
         ig = self.report("integrity") or {}
         fails = [r for r in ig.get("failures") or [] if isinstance(r, dict)] \

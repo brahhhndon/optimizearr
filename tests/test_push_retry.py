@@ -330,5 +330,80 @@ class FixedInQuietHours(Base):
         self.assertEqual(self.svc.push_wait, [])
 
 
+class FailingTarget(Base):
+    """F18-6: a target that takes no messages is a row on To fix, and its own row on Notifications says so"""
+
+    def rows(self):
+        return [i for i in self.svc.fix_items() if i["area"] == "notify"]
+
+    def test_three_in_a_row(self):
+        self.down["pr_two"] = 401
+        for n, k in enumerate(("a", "b", "c")):
+            self.assertEqual(self.rows(), [], n)
+            self.svc.alert(k, "x")
+        (row,) = self.rows()
+        self.assertEqual(row["what"], "The webhook takes no messages")
+        self.assertIn("Its last 3 messages didn't arrive. The webhook refused it: the token or webhook URL is wrong",
+                      row["detail"])
+        self.assertEqual(row["notify_test"], 1)                                     # that one, not the first webhook
+        self.assertNotIn("pr_two.invalid", json.dumps(row))
+        self.assertEqual(self.svc.fix_counts().get("notify"), 1)
+        h = S.fix_actions(row)
+        self.assertIn("action='/settings/notify-test'", h)
+        self.assertIn("Send test", h)
+        with self.assertRaises(ValueError):
+            self.svc.test_notify(1)                                                 # still down: it stays
+        self.assertEqual(len(self.rows()), 1)
+        self.down.clear()
+        self.svc.test_notify(1)
+        self.assertEqual(self.rows(), [])
+
+    def test_a_day_without_one(self):
+        self.svc.alert("a", "x")
+        self.down["pr_two"] = 503
+        self.clock.t += 23 * HOUR
+        self.svc.alert("b", "x")
+        self.assertEqual(self.rows(), [])
+        self.clock.t += HOUR
+        self.svc.alert("c", "x")
+        (row,) = self.rows()
+        self.assertIn("2 messages wait and are sent again for up to 24 hours.", row["detail"])
+
+    def test_not_for_a_removed_target_or_an_old_log(self):
+        self.down["pr_two"] = 401
+        for k in ("a", "b", "c"):
+            self.svc.alert(k, "x")
+        gone = self.svc.cfg["notify"]["targets"].pop()
+        self.assertEqual(self.rows(), [])
+        self.svc.cfg["notify"]["targets"].append(gone)
+        self.assertEqual(len(self.rows()), 1)
+        rows = [dict(r, id="") for r in self.svc.notify_log()]                      # as 1.2.6 wrote them
+        self.assertEqual(S.target_health(rows), {})
+
+    def test_the_targets_own_row(self):
+        self.svc.alert("a", "x")
+        self.down["pr_two"] = 500
+        self.svc.alert("b", "x")
+        self.svc.alert("c", "x")
+        view = S.settings_view(self.svc)
+        one, two = [t["health"] for t in view["target_saved"]]
+        self.assertEqual((one["failed"], one["bad"], one.get("waits")), (0, False, None))
+        self.assertEqual((two["failed"], two["bad"], two["waits"]), (2, False, 2))
+        h = S.target_health_html(two)
+        for w in ("Last 2 messages failed", "Last delivered ", "2 messages wait to be sent again"):
+            self.assertIn(w, h)
+        self.assertNotIn("failed", S.target_health_html(one))
+        self.assertEqual(S.target_health_html(None), "")
+
+    def test_the_old_ntfy_address(self):
+        self.svc.cfg["notify"] = {"ntfy_url": "http://pr_one.invalid/secret-path"}
+        self.down["pr_one"] = 403
+        for k in ("a", "b", "c"):
+            self.svc.alert(k, "x")
+        (row,) = self.rows()
+        self.assertEqual((row["what"], "notify_test" in row), ("ntfy takes no messages", False))
+        self.assertNotIn("Send test", row["fix"])
+
+
 if __name__ == "__main__":
     unittest.main()

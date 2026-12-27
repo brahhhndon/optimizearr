@@ -2536,7 +2536,8 @@ FIX_AREAS = collections.OrderedDict([
     ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
-    ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
+    ("decode", "Files that won't play · integrity scan"),
+    ("notify", "Notifications that don't arrive"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
     ("seasons", "New seasons that won't be grabbed"), ("settings", "Settings changed in Radarr/Sonarr"),
     ("safety", "Radarr/Sonarr settings that touch the safety rules"),
@@ -2550,7 +2551,7 @@ FIX_TABS = collections.OrderedDict([
     ("problems", ("Problems", ("problem", "queue", "drift", "health", "misscored", "effrefuse", "mislabeled-remux",
                                "import",
                                "language", "loops",
-                               "usenet", "decode", "safety"))),
+                               "usenet", "decode", "safety", "notify"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
@@ -2616,7 +2617,8 @@ def tab_counts(counts):
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
 # (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
 # (config: the config review only says what the owner's own config could change; never an alert)
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config"}
+# (notify, 1.2.7: a target that takes no message; another alert is no way to say it)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config", "notify"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),

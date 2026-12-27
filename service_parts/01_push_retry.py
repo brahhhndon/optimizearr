@@ -4,6 +4,8 @@
 # the text and the times, never an address or a key. A refusal (another 4xx) is a wrong setting: never sent again.
 PUSH_AGAIN = (1, 5, 15, 60)              # minutes between the tries of one push; the last one repeats
 PUSH_AGAIN_FOR = datetime.timedelta(hours=24)
+LEGACY_TARGET = {"type": "ntfy", "details": True}     # notify.ntfy_url as a target (its id: LEGACY_TARGET_ID)
+PUSH_FAILS_TOLD = 3                      # so many failed sends in a row make a row on To fix
 PUSH_WAIT_MAX = 50                       # waiting pushes a target: the oldest that isn't a high alert goes first
 
 
@@ -18,6 +20,32 @@ def delivery_again(result):
     used: a setting is wrong, and sending it again changes nothing"""
     m, e = _DELIVERY_HTTP_RX.match(str(result or "")), _DELIVERY_ERR_RX.match(str(result or ""))
     return bool(m and (int(m.group(1)) == 429 or int(m.group(1)) >= 500) or e and e.group(1) in DELIVERY_UNREACHED)
+
+
+def push_id(t):
+    """a target's id in the delivery log and the waiting pushes"""
+    return LEGACY_TARGET_ID if t == LEGACY_TARGET else target_id(t)
+
+
+def target_health(rows):
+    """{target id: {"ok": when it last took a message or "", "last": when the newest failed or "", "failed": the failed
+    sends since, "result": the newest one's words, "bad": is it worth a row on To fix}} from the delivery log, newest
+    first. bad: the last PUSH_FAILS_TOLD sends failed, or it took none for a day before the newest one failed"""
+    out = {}
+    for r in rows:
+        if not r.get("id") or not parse_iso(r.get("at")):
+            continue                     # a muted alert, or a row from before 1.2.7
+        h = out.setdefault(r["id"], {"ok": "", "last": "", "failed": 0, "result": r.get("result") or ""})
+        if h["ok"]:
+            continue
+        if delivery_ok(r.get("result")):
+            h["ok"] = r["at"]
+        else:
+            h["failed"], h["last"] = h["failed"] + 1, h["last"] or r["at"]
+    for h in out.values():
+        h["bad"] = h["failed"] >= PUSH_FAILS_TOLD or bool(
+            h["failed"] and h["ok"] and parse_iso(h["last"]) - parse_iso(h["ok"]) >= datetime.timedelta(days=1))
+    return out
 
 
 def late_line(at, held=False):
@@ -112,7 +140,7 @@ class PushRetry:
         """(target, url) a waiting push still goes to by today's settings, or None: removed, or it takes no such alert now"""
         n = self.cfg.get("notify") or {}
         if w["id"] == LEGACY_TARGET_ID:
-            return ({"type": "ntfy", "details": True}, n["ntfy_url"]) if n.get("ntfy_url") else None
+            return (LEGACY_TARGET, n["ntfy_url"]) if n.get("ntfy_url") else None
         for t in n.get("targets") or []:
             if not isinstance(t, dict) or target_id(t) != w["id"] or not target_takes(t, w["key"]):
                 continue
@@ -122,6 +150,40 @@ class PushRetry:
                 if u:
                     return t, u
         return None
+
+    def notify_health(self):
+        """target_health of every target that has sent something, with how many messages wait for it ("waits")"""
+        out = target_health(self.notify_log())
+        with self.lock:
+            waits = collections.Counter(w["id"] for w in self.push_wait if w["tries"])
+        for tid, n in waits.items():
+            out.setdefault(tid, {"ok": "", "last": "", "failed": 0, "result": "", "bad": False})["waits"] = n
+        return out
+
+    def notify_fix_rows(self, add):
+        """To fix's rows for the targets that take no message (1.2.7): what it means in words, and Send test"""
+        n = self.cfg.get("notify") if isinstance(self.cfg.get("notify"), dict) else {}
+        ts = [(i, t) for i, t in enumerate(n.get("targets") or []) if isinstance(t, dict) and target_url(t)] \
+            if isinstance(n.get("targets") or [], list) else []
+        health, seen = self.notify_health(), set()
+        for i, t in ts + ([(None, LEGACY_TARGET)] if n.get("ntfy_url") else []):
+            tid, kind = push_id(t), str(t.get("type") or "ntfy").lower()
+            h = health.get(tid) or {}
+            if not h.get("bad") or tid in seen:
+                continue
+            seen.add(tid)
+            said = delivery_words(h["result"], kind)
+            waits = h.get("waits")
+            it = add("notify", None, f"target:{tid}", f"{TARGET_KIND_WORDS.get(kind, 'The target')} takes no messages",
+                     (f"Its last {h['failed']} messages didn't arrive. " if h["failed"] > 1 else
+                      "Its last message didn't arrive. ") + (said or f"Its answer: {h['result']}.")
+                     + (f" {plural(waits, 'message')} {'waits' if waits == 1 else 'wait'} and {'is' if waits == 1 else 'are'} "
+                        "sent again for up to 24 hours." if waits else ""),
+                     "Fix what it says. " + ("Then press Send test: once it arrives, this row goes away."
+                                             if i is not None else "This row goes away with the next message that arrives."),
+                     link="/settings?tab=notifications#notify-targets", go="Its settings")
+            if i is not None:
+                it["notify_test"] = i
 
     def _push_tick(self, now):
         """the waiting pushes whose time has come. In quiet hours only high alerts go, as ever. A target that fails gets
