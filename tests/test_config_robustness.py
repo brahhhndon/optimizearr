@@ -138,7 +138,9 @@ class NoBlurayNames(Base):
             self.assertNotIn("(?:)", json.dumps([R["cfs"][n] for n in T.X265_BLURAY_CFS if n in R["cfs"]]))
             self.assertEqual([s["name"] for s in R["cfs"][T.X265_BLURAY_CFS[2]]["specifications"]
                               if s["name"].startswith("Not an x265-tier name")], conds)
-            self.assertEqual(T.bonus_stack(R), T.bonus_stack(b.build()))
+            # the checks of the scores count it by itself too, in a library without trusted groups
+            alone = dict(R, scores={n: v for n, v in R["scores"].items() if n != T.X265_BLURAY_CFS[2]})
+            self.assertEqual(T.bonus_stack(alone), T.bonus_stack(b.build()))
 
     def test_the_usual_ladder_keeps_the_bonus(self):
         R = T.Builder(self.model(self.cfg()), "radarr").build()
