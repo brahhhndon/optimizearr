@@ -42,7 +42,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **A Managed library takes a fixed list of writes too (1.1.8)**, `MANAGED_WRITES` in `gates.py`: the writes of plan →
   apply, restore, the file fixes, queue cleaning and the upgrade search, by app, method, path and the body's shape.
   `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
-  write needs its own row.
+  write needs its own row (or, as Restore's monitoring, a gate of its own that is bound for that one send).
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files stay the record during
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
@@ -1669,7 +1669,29 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   (rank-moves.json, instances.json) and points to Settings → General → Config backups, where both copies the Apply
   kept roll back; for any other backup it says the config doesn't change and to roll it back too if it asks for
   something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
-  took.
+  took. The confirm also counts and names the titles the restore monitors again, says that the app looks for them again
+  and may download, and repeats the count in its tick sentence (next).
+- **Restore monitors again what an Apply unmonitored** (1.2.6; approved by the owner on 2026-12-27): a write of its own,
+  only inside a restore (the page's Restore… or `restore --apply --understood`), never on a schedule.
+  - **The list.** Before an Apply unmonitors anything (Leaving Soon), it saves each title's library, id, tmdb or tvdb id,
+    title and seasons as "planned" in `unmonitored.jsonl` in its pre-apply folder (it stops there if it can't), then
+    "done" for each the app took. The file isn't a `.json`: restore reads every `*.json` there as a library's backup.
+  - **Which titles.** Those "done" in the list of the Apply that took this backup and of each later one, only while the
+    app has the same tmdb or tvdb id under that number and still has the title (or season) off. One only "planned" (the
+    Apply was cut off) is named and left alone, and so is one that is gone or replaced. An Apply made before 1.2.6 has no
+    list: the restore says how many titles stay unmonitored, as before.
+  - **When.** The library's last write, and only after it read back as in the backup. A restore that stops never turns
+    monitoring on. A request that fails ends it: nothing more is sent, and the library counts as not right.
+  - **Exact shapes** (`Client._monitor_again_write`): `PUT /movie/editor {movieIds, monitored: true}` or `PUT
+    /series/editor {seriesIds, monitored: true}`, at most 200 ids, and `PUT /series/<id>` with Sonarr's own record as it
+    is now and only listed seasons going from off to on. `restore_monitor` alone binds the ids (`monitor_again`), each is
+    sent once, and while they are bound every other write is refused. Never on a Read only library, never for a page
+    command. Report only refuses the whole restore. `MANAGED_WRITES`
+    is unchanged: its editor row never takes `monitored: true`.
+  - **After it.** The titles are read back (one still off is named, exit 1), and each one that is on gets a "back" row in
+    the list, so another restore of that backup leaves it alone. Journal: the pre-restore backup's, as every restore write.
+  - Undo: **Unmonitor…** on the title. Restoring the pre-restore backup leaves them monitored. Sonarr sets every episode
+    of a season it monitors again, also one that was off by itself before the Apply.
 - **Undo this Apply… → pick the library** (1.1.2, live review core-19, the owner's approval of 2026-12-21): an Apply
   (or Restore) that changed two libraries or more has one **Undo this Apply…** (on Undo, the Apply's card on Changes
   and its result), a link to `GET /undo/apply?backup=<name>` (`UNDO_APPLY_PICK_PATH`, `render_undo_apply_pick`). That
@@ -1689,7 +1711,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     `state/rename-format.json` (a local file, no arr write) so the page keeps step 2 done. Undo: set the old format
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
-    request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
+    request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`, with `--pilot-id=<id>` (1.2.6) when two titles
+    there have that name; it only picks which of them. No undo by button.
   - A file labeled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
     naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
     lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
@@ -2155,14 +2178,16 @@ it wrongly.
     only after `checks` (3) runs in a row, and never tagged, only listed, when the client still names the failing
     tracker (qBittorrent 5.1 and newer always does); and noHL (finished at least `nohl_min_hours` ago, no file with a link
     outside the torrent folders, `_outside_link`; unreadable files are skipped; `nohl_exclude_tags`,
-    `nohl_categories`). Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
+    `nohl_categories`). That wait counts from the time the torrent finished, as each client gives it; not known: not
+    tagged, and noted. Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
     or a file. Off (`service.jobs.qbit-signals.enabled`), report-only until `service.jobs.qbit-signals.apply` and
     its client's switch are both true; never in `RUN_NOW`, `CATCH_UP_JOBS`, `WEBHOOK_JOBS` or Turn on and run now.
   - **Category moves** (`qbit-category`, `qbit_writes.category_moves`): a finished torrent
     whose category is a rule's `from` (and tracker, when the rule lists `trackers`) goes to the rule's `to` with
     `torrents/setCategory`, one torrent a write, at most `qbit_writes.max_per_confirm` a run, journaled as
     `qbit-category-move` (the old and new category) under one batch. Refused: a torrent an arr still has in its
-    queue (or any queue unread), one not finished or finished under `min_hours` ago, a category qBittorrent doesn't
+    queue (or any queue unread), one not finished or finished under `min_hours` ago (a finish time that isn't known: it
+    stays, unless `min_hours` is 0), a category qBittorrent doesn't
     have (never created), and anything `category_move_block` refuses (its payload shared or not known to be unshared,
     Automatic Torrent Management on while the new category saves elsewhere, anything unread): a cross-seed keeps its
     category. The torrent is read again right before its send. A new category can bring that category's share
@@ -2228,7 +2253,8 @@ it wrongly.
   strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
-  Remove buttons are the owner's and still work).
+  Remove buttons are the owner's and still work). "Far too small" with no length known in the app is only listed, and
+  counts no strike.
   - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
     strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
     measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
@@ -2751,11 +2777,13 @@ rule at the top of this file.
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
   /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
   definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
-  only). A backup file with an id that is not a whole number is refused. After the last write it reads
+  only). A backup file with an id that is not a whole number is refused. After these it reads
   the library back (reads only, waiting up to 15 s for a slow app) and says `restored and checked`, or lists what is
   not as in the backup and exits 1. It doesn't count what a restore leaves alone: profiles made since, settings the
   app's other version lacks, and sizes where Sonarr 4 and 5 keep them apart. On Sonarr 5 a release profile for any indexer
-  is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
+  is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Last, it monitors again what the Applies since
+  that backup unmonitored ("Restore monitors again", above). Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries.
+  Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
