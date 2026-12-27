@@ -3599,6 +3599,8 @@ def what_sent_html(nt):
                                         "during those hours") + "."),
         ("Resolved", "one short message when a problem's check passes again: it is fixed. It goes only to the "
                      "targets that got the problem."),
+        ("Sent again", "a message a target didn't take because it gave no answer or had an error of its own is sent to it "
+                       "again for up to 24 hours, unless the problem is fixed by then."),
         ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
                          "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
                          "inside quiet hours is sent when they end."),
