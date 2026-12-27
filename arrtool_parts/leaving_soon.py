@@ -2298,6 +2298,11 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
         it = by_id.get(e.get("id"))
         if not it or ls_key(app, it) != k or not it.get("monitored"):
             continue
+        # monitored again since an Apply unmonitored it (by hand, or by Undo's Restore…): kept, as its delete has it
+        ours = e.get("unmonitored_seasons") if isinstance(e.get("unmonitored_seasons"), list) else \
+            e.get("seasons") if e.get("unmonitored_at") else []
+        if e.get("unmonitored_at") and "seasons" not in e:
+            continue
         if (held.get(k) or {}).get("keep"):         # Keep on the Leaving Soon page: never offered
             continue
         if _overlay_variant(model, name, app, it) == "Keep":
@@ -2306,7 +2311,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
                "entered": e.get("entered"), "deadline": e.get("deadline"), "reason": e.get("reason")}
         if "seasons" in e and app == "sonarr":
             # per_season: only the entry's seasons that are still monitored; the series itself stays monitored
-            row["seasons"] = ls_monitored_seasons(it, e["seasons"])
+            row["seasons"] = ls_monitored_seasons(it, [s for s in e["seasons"] if s not in (ours or [])])
             if not row["seasons"]:
                 continue
         rows.append(row)
