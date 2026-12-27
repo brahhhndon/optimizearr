@@ -381,6 +381,8 @@ class Reads(Home):
             self.assertIn(w, S.HOME_CANT_TELL)
         for w in ("isn't forwarded to the internet", "no proxy stands in front"):
             self.assertIn(w, S.HOME_TICK)
+        self.assertIn("Where the page sees that a visitor comes from outside", S.HOME_KEEPS)     # never more than it can see
+        self.assertNotIn("can't tell", S.HOME_KEEPS)
         self.assertIn("ends in .1 or .254", S.HOME_HERE_WORDS["gateway"])
 
     def test_with_the_token(self):

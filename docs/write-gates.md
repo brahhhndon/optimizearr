@@ -2929,7 +2929,7 @@ rule at the top of this file.
     (the router's: a bridge container can't ask for it), loopback, the server's own address, `192.168.65.0/24`,
     `192.168.127.0/24`, and IPv6. Also refused: `HOME_PROXY_RX`'s headers, HTTP/1.0, `Connection: close`, and a page
     opened by a name that isn't a home name, also one in `allowed_hosts`. Nobody is home on Docker Desktop, OrbStack, WSL, rootless Docker or
-    Podman, Kubernetes, or where the route can't be read (`home_never`). Every doubt is the login page: never loosen one.
+    Podman, Kubernetes, or where the route can't be read (`home_never`). Every doubt it sees is the login page: never loosen it.
   - Off by itself: safe mode, no login set, `secrets.json` unreadable. A new first password and No login on this network
     remove the entry.
 - **Names of people who requested something (1.2.4)** show only to the owner's login (`Handler._owner`): never to a

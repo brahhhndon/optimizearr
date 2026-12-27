@@ -2028,7 +2028,7 @@ HOME_POST = "/settings/home-look"        # on (its confirm, with a tick) or off:
 HOME_DOES = ("Anyone who opens this page straight from your home network can look at every page except Settings, without a "
              "password. They see the titles of every library, the logs and the addresses of your apps.")
 HOME_KEEPS = ("Every change, Settings and your keys still need your password. Names of people who requested something show only "
-              "to your login. From outside, or where the page can't tell who is at home, it asks for the login as now.")
+              "to your login. Where the page sees that a visitor comes from outside, it asks for the login as now.")
 HOME_CANT_TELL = ("Don't use this when this page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy "
                   "stands in front of it: strangers could then count as home. A VPN with a home address, other containers "
                   "on this server, Docker Swarm's shared ports, and guests can't be told apart from home either, also "

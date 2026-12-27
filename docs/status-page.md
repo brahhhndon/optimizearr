@@ -2261,8 +2261,8 @@ titles of every library, the logs and the addresses of your apps, but not who re
 your login. Changing anything still needs your password: **Log in** is at the top of each page. **Turn it off** is in the
 same place.
 
-The section says whether it can work here, and how the connection you are on would count. When the page can't be sure
-that a visitor is at home, it asks for the login:
+The section says whether it can work here, and how the connection you are on would count. The page asks for the
+login when it sees one of these:
 
 - a public or Tailscale address, IPv6, or anything that shows a proxy or a tunnel;
 - Docker's own address, an address that ends in .1 or .254 (where a router usually is), and the server itself. If a
