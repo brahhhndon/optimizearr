@@ -130,6 +130,20 @@ class Delete(F.LsBase):
         self.assertEqual(rc, 2)
         self.assertIn("already deleted", why)
 
+    def test_it_waits_for_another_delete(self):
+        """1.2.6 (S3-6): one lock for every button that deletes a title's file"""
+        real = T._run_lock
+        with real(os.path.join(self.cfg["state_dir"], "delete-file.lock")) as held, \
+                mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
+            self.assertTrue(held)
+            rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+            self.assertEqual(rc, 2)
+            self.assertIn("another file is being deleted right now", why)
+            self.assertEqual(self.deletes(self.radarr), [])
+            self.assertEqual(self.ls_delete("radarr:tmdb:101", preview=True)[0], 0)                # only a look
+        self.assertEqual(self.ls_delete("radarr:tmdb:101", understood=True)[0], 0)
+        self.assertEqual(len(self.deletes(self.radarr)), 1)
+
     def test_a_folder_another_library_uses_is_never_deleted(self):
         # Radarr's delete removes the whole folder and looks only at its own titles
         uhd = self.others["radarr-4k"]

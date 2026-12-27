@@ -17270,8 +17270,7 @@ class Service:
                     "one file, listed by " + " and ".join(str(c.get("instance")) for c in cps) +
                     ": there is no second copy",
                     "Nothing to delete: deleting it in one library deletes the other's file too. To keep it in one library "
-                    "only, remove the title from the other in Radarr/Sonarr, without its files.",
-                    acts=[])["free_gb"] = 0
+                    "only, remove the title from the other in Radarr/Sonarr, without its files.", acts=[])
                 continue
             acts = []
             blind = [str(c.get("instance")) for c in cps if c.get("unchecked")]     # nobody could look for these on the disk

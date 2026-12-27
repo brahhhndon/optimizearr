@@ -349,11 +349,12 @@ def _was_here(la, lb, size):
 def same_file(sc, a, b):
     """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
     b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
-    an app can list an old name), "unsure" (neither has one, the same name and no other size), "alike" (they can be one file
+    an app can list an old name), "unsure" (neither has one and the name is the same: an app can list
+    an old size), "alike" (they can be one file
     seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
     a new name), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
     last read, so another size never proves another file"""
-    (pa, sa), (pb, sb) = a, b
+    (pa, _sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
     if _both_paths(sc, pa) & _both_paths(sc, pb):
@@ -383,7 +384,7 @@ def same_file(sc, a, b):
             if named:
                 return "alike"
         return there
-    return "unsure" if named and (not sa or not sb or sa == sb) else ""
+    return "unsure" if named else ""
 
 
 def file_delete_check(model, cli, n, app, it, f, copy=False):
@@ -444,7 +445,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         why = (f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no storage folder set, so nobody can look whether {n} and {', '.join(found['half'])} list this "
                f"same file. Set the folder for {', '.join(bare)} first: Settings → General → Folders.")
     elif found["unsure"]:
-        why = (f"{', '.join(found['unsure'])} has a file of the same name and size, and it can't be told from here whether it is this "
+        why = (f"{', '.join(found['unsure'])} has a file of the same name, and it can't be told from here whether it is this "
                "same file: set the storage folders first (Settings, storage.path_map).")
     elif found["alike"]:
         why = (f"{', '.join(found['alike'])} has a file of the same name, and nothing here proves that it is another file and "
@@ -1295,10 +1296,14 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     skip = lambda name: name.lower() in STORAGE_SKIP_DIRS or name.lower() in _USENET_DIR_NAMES or \
         name in QUARANTINE_DIRS                       # files already quarantined are not "untracked" again
     lib_stat, loose = {}, {}
+    # 1.2.6: an app's Recycle Bin inside a library folder holds what was deleted or replaced: counted as the bin's below,
+    # never listed as a file no app has. A bin that is a library folder, or holds one, hides nothing
+    bins = [b for d in per.values() for b in [_map_path(d.get("recycle_bin"), pm) if d.get("recycle_bin") else None]
+            if b and not any((r + os.sep).startswith(os.path.normpath(b) + os.sep) for r in roots)]
     for lr in walk_roots:
         owners = sorted({n for r, ns in roots.items() if r == lr or r.startswith(lr + os.sep) for n in ns})
         found, n_video = [], 0
-        for p, st in w.files(lr, skip):
+        for p, st in w.files(lr, skip, prune=bins):
             if not p.lower().endswith(exts):
                 continue
             n_video += 1
@@ -2314,6 +2319,14 @@ def act_add_title(model, args, jpath, out):
                 root, arr_folder = rp, rp + "/" + os.path.relpath(local, lr).replace(os.sep, "/")
     if not root:
         die(f"that folder is not inside any of {n}'s root folders")
+    # 1.2.6: never a folder in a Recycle Bin: that app empties it by itself. This app's bin now, the others' by the check
+    fs_ = (read_json_quiet(state_path(model, "storage-audit.json")) or {}).get("fs")
+    fs_ = fs_.get("recycle_bins") if isinstance(fs_, dict) and isinstance(fs_.get("recycle_bins"), dict) else {}
+    bins = [str(b.get("path") or "") for b in fs_.values() if isinstance(b, dict)]
+    bins.append(str((cli.get("/config/mediamanagement") or {}).get("recycleBin") or ""))
+    for b in {_map_path(x.rstrip("/"), conf["path_map"]) for x in bins if x.strip("/ ")} - {None}:
+        if any(_path_under(x, y) for x in (local, os.path.realpath(local)) for y in (os.path.normpath(b), os.path.realpath(b))):
+            die("that folder is in a Recycle Bin, which its app empties by itself: move it out first, if you want to keep it")
     if usenet_forbidden(arr_folder) or ".." in arr_folder.split("/"):
         die("that folder is inside the Usenet download folders: never added from here")
     idk = ADD_TITLE_IDK[app]
@@ -2639,6 +2652,8 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
             r["kept_files"], why = quarantine_second(cands[x], per, _storage_conf(model)["path_map"])
             if r["ok"] and why:
                 r.update(ok=False, why=why)
+        elif r["ok"]:                                  # an orphan in a torrent folder: nothing looked for another copy
+            r["no_kept"] = True
         rows.append(r)
     rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
     if preview:

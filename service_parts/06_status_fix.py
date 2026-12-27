@@ -3473,8 +3473,11 @@ def act_confirm_text(f, preview=None, naming_todo=None):
 
 
 def kept_copy_html(r):
-    """1.1.3 (SAFE-3): in a quarantine confirm's row, the file Radarr or Sonarr keeps that this one is a second copy of"""
+    """1.1.3 (SAFE-3): in a quarantine confirm's row, the file Radarr or Sonarr keeps that this one is a second copy of.
+    1.2.6: a file that only the torrent check lists has none on record, and says so"""
     ks = [str(k) for k in r.get("kept_files") or []] if isinstance(r.get("kept_files"), list) else []
+    if r.get("ok") and r.get("no_kept") is True:
+        return "<div class=warn>No other copy is known: this may be your only copy</div>"
     if not ks or not r.get("ok"):
         return ""
     more = f" and {plural(len(ks) - 1, 'more file')}" if len(ks) > 1 else ""

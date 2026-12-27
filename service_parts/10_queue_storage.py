@@ -1419,15 +1419,19 @@ QUARANTINE_WHAT = ("a holding folder for files no Radarr or Sonarr title uses, s
                    "tool's own buttons remove are moved there instead of deleted")
 
 
+EXPIRE_WHERE = "Settings → Rules → Quarantine rules"
+EXPIRE_WHERE_HTML = f"<a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>{EXPIRE_WHERE}</a>"
+
+
 def quarantine_expire_words(exp, cleanup):
-    """what happens to quarantined files later, truthfully: Empty expired… is the one delete, and it has no switch on
-    the page (the config file turns it on)"""
+    """what happens to quarantined files later, truthfully: Empty expired… is the one delete, off until its own switch
+    on Settings turns it on"""
     exp = _int(exp)
     if cleanup:
         return (f"Once a dated folder is older than {exp} days, Empty expired… on Storage → Quarantine deletes its "
                 "files for good (it asks first), but only while the copy they were a second one of is still there.")
     return (f"Files in the quarantine aren't deleted: Empty expired… (the one delete, for folders older than {exp} "
-            "days) is off, and only the config file turns it on.")
+            f"days) is off until you turn it on on {EXPIRE_WHERE}.")
 
 
 def quarantine_undo_link(words=None):
@@ -1474,16 +1478,14 @@ def _storage_quarantine(d, q):
     expire = (f"After {exp} days a dated folder is <b>expired</b>. "
               + ("Empty expired… below deletes its files for good: it asks first, with a tick box, and can't be "
                  "undone. It leaves each file whose kept copy isn't in the library now, or isn't known." if conf.get("cleanup_enabled") else
-                 "Empty expired… (it deletes those files for good) is off: turn it on on <a href='/settings?tab=rules"
-                 "&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>, behind a red confirm. "
+                 f"Empty expired… (it deletes those files for good) is off: turn it on on {EXPIRE_WHERE_HTML}, behind a red confirm. "
                  "Until then expired files stay until you delete them by hand."))
     about = help_list(
         [Html(f"Move back… puts a move's files back where they were, for {QUARANTINE_UNDO_DAYS} days after the move: "
               f"beside each dated folder below, and on <a href='{QUARANTINE_UNDO_HREF}'>To fix → Storage ideas</a>."),
          Html(expire), QUARANTINE_CATCHES])
-    cfg_fold = ("<p class=mut>How many days a folder waits ({exp} now) and Empty expired… are on <a href='/settings?"
-                "tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>"
-                ).replace("{exp}", str(exp))
+    cfg_fold = ("<p class=mut>How many days a folder waits ({exp} now) and Empty expired… are on "
+                + EXPIRE_WHERE_HTML + ".</p>").replace("{exp}", str(exp))
     if on:
         out = [f"<p class=pans><b>Quarantine is on.</b> Files this tool's Quarantine… buttons take out of the library "
                f"wait here, in {where} at the top of each media folder, until you move them back or empty them.</p>",
@@ -1557,9 +1559,8 @@ def _storage_quarantine(d, q):
                                      "</span></li>" for r in stay[:200])
                            + (f"<li class=mut>… and {len(stay) - 200} more</li>" if len(stay) > 200 else "") + "</ul></details>")
         else:
-            out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off, and "
-                       "this page has no switch for it: only the config file turns it on (see Config file under "
-                       "About the quarantine). Or delete them by hand when you're sure.</p>")
+            out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off: "
+                       f"turn it on on {EXPIRE_WHERE_HTML}, behind a red confirm. Or delete them by hand when you're sure.</p>")
     return "".join(out)
 
 

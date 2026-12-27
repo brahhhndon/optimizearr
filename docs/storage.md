@@ -69,12 +69,15 @@ already makes.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
-  quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
+  quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
+  Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. No copy is named when a score or a
+  resolution isn't known, or when the copy with the best score has the lower resolution. To fix → Storage ideas has the same
+  rule and the same GB, and its first button is for that copy.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
-  twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
+  twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only the smaller copy of the same resolution counts. A series is
+  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays. It is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of

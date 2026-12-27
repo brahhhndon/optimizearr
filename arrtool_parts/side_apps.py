@@ -328,7 +328,10 @@ def cmd_act_send(model, args):
     if do == "add-title":
         return act_add_title(model, args, jpath, out)
     if do in REPLACE_ACTIONS:
-        return act_replace_corrupt(model, args, jpath, out)
+        if getattr(args, "preview", False):
+            return act_replace_corrupt(model, args, jpath, out)
+        with delete_lock(model):
+            return act_replace_corrupt(model, args, jpath, out)
     if do in ("sab-resume", "nzbget-resume"):
         blk = "sab" if do == "sab-resume" else "nzbget"
         conf, lb = resume_target(model, blk, getattr(args, "client", None))
@@ -582,10 +585,7 @@ def cmd_act_send(model, args):
     if do == "delete-file":
         if getattr(args, "preview", False):
             return act_delete_file(model, args, cli, app, n, label, jpath, out)
-        # one at a time: two presses at once, one a library, would each still see the other's copy and delete both
-        with _run_lock(state_path(model, "delete-file.lock"), wait=30) as mine:
-            if not mine:
-                die("another file is being deleted right now: nothing was deleted. Try again in a minute")
+        with delete_lock(model):
             return act_delete_file(model, args, cli, app, n, label, jpath, out)
     body = safe_command_body(app, do, args.item, args.season)
     if not body:

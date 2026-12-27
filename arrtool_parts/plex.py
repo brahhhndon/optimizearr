@@ -738,6 +738,16 @@ def _run_lock(path, wait=0):
         fh.close()
 
 
+@contextlib.contextmanager
+def delete_lock(model):
+    """1.2.6: one at a time for every button that deletes a title's file (Delete this copy…, Replace file…, Replace
+    corrupt file…, Leaving Soon's delete): two at once would each still see the other's copy and delete both"""
+    with _run_lock(state_path(model, "delete-file.lock"), wait=30) as mine:
+        if not mine:
+            die("another file is being deleted right now: nothing was deleted. Try again in a minute")
+        yield
+
+
 def plex_snapshot(pc, conf, prev=None, now_ts=None):
     """-> (snapshot, sections). Each key keeps the earliest addedAt seen while Plex keeps listing it, so a snapshot
     taken after an upgrade never overwrites the original date. A key Plex hasn't listed for ADDEDAT_FORGET_DAYS is
