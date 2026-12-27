@@ -739,15 +739,28 @@ class PageConfirm(Page):
         self.svc.cfg["instances"]["rad"] = {"app": "radarr", "mode": "tiered"}
         self.fake_runner()
         self.svc.act_runner = lambda args, t: (self.ran.append(args), subprocess.CompletedProcess(
-            args, 0, "  IMPORT Parasite.mkv (8.0 GB, Bluray-1080p)\n1 file(s) would be imported as Parasite.\n", ""))[1]
+            args, 0, "  IMPORT Parasite.mkv (8.0 GB, Bluray-1080p) -> Parasite (2019)\n1 file(s) would be imported as Parasite."
+                     "\n" + self.look_key, ""))[1]
+        self.look_key = "KEY 0123456789abcdef (1 in, 0 replaced)\n"
         form = {"do": "import", "instance": "rad", "download": "SABnzbd_nzo_abc", "title": "Parasite",
                 "back": "/queue"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("IMPORT Parasite.mkv", page)
         self.assertNotIn("--apply", self.ran[-1])
+        # 1.2.2: the press carries the look's fingerprint, never one the form made up; without one nothing is sent
+        self.assertRegex(page, r"name=['\"]?key['\"]? value=['\"]?0123456789abcdef")
+        n = len(self.ran)
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
+        self.assertIn("error=", h["Location"])
+        self.assertEqual(len(self.ran), n)
+        self.look_key, was = "", self.look_key
+        page_ = self.req("POST", "/act", self.html(ck), dict(form, key="f" * 16))
+        self.assertIn("error=", page_[2]["Location"])
+        self.look_key = was
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", key="0123456789abcdef"))
         self.assertEqual((code, h["Location"].split("?")[0]), (303, "/queue"))
         self.assertIn("--apply", self.ran[-1])
+        self.assertIn("--key=0123456789abcdef", self.ran[-1])
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, instance="kr"))
         self.assertIn("error=", h["Location"])                              # kr is protected
 

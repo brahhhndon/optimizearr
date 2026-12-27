@@ -12747,8 +12747,10 @@ class Service:
                 raise ValueError(f"{inst} is Read only: import it in Radarr/Sonarr (Activity → Queue → Manual Import)")
             if not re.match(r"^[A-Za-z0-9_.:-]{1,100}\Z", f.get("download", "")):
                 raise ValueError("download: the download client's id for it")
-            return (["import-as", f"--instance={inst}", f"--download={f['download']}"],
-                    (do, inst, f["download"]))
+            if f.get("key") and not arrtool.FORCE_IMPORT_KEY_RX.match(f["key"]):
+                raise ValueError("key: the confirm page's fingerprint of the files")
+            return (["import-as", f"--instance={inst}", f"--download={f['download']}"]
+                    + ([f"--key={f['key']}"] if f.get("key") else []), (do, inst, f["download"]))
         if do == "add-title":
             return self._add_title_args(f, inst, icfg)
         if not num("item"):
@@ -13012,7 +13014,8 @@ class Service:
                        else arrtool.qbit_writes_conf(self.cfg or {}))["max_per_confirm"]
                 return dict(res["preview"], cap=cap), 0
             return res["preview"], 0
-        return arrtool.redact((r.stdout + r.stderr).strip())[-4000:], r.returncode
+        # an import names every file it brings in and deletes (a season pack's are over 4,000 characters)
+        return arrtool.redact((r.stdout + r.stderr).strip())[-100_000 if f.get("do") == "import" else -4000:], r.returncode
 
     def delete_file_preview(self, f):
         """Delete the file's confirm page facts: act delete-file --preview, read-only -> {"blocklist" (may it offer
@@ -13197,7 +13200,7 @@ class Service:
             args = args + ["--understood"]   # arrtool refuses a delete with no recycle bin without it
         if do == "rename" and not f.get("files"):
             raise ValueError("files: confirm the rename on its preview page first")
-        if do == "force-import" and not f.get("key"):
+        if do in ("force-import", "import") and not f.get("key"):
             raise ValueError("look at the files on the confirm page first: nothing was imported")
         if do == "sweep-allow":
             if not f.get("key"):

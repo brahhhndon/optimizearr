@@ -692,10 +692,11 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
   right before it goes, and the banner says how many went or were skipped.
 - **Per download:** **Grab now** for one a delay profile holds; **Import…** for a needs-you download (`import-as`,
-  its dry run on the confirm page, copy mode; not on Read only libraries, and on a Usenet download only when its
+  its dry run on the confirm page with any file it replaces, copy mode; not on Read only libraries, and on a Usenet download only when its
   download client in the arr has Remove Completed off); **Force import…** for a download the arr blocked only
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
-  copy mode, so the download stays; refused on Read only libraries, and for a Usenet download unless its download
+  copy mode, so the download stays; a file it replaces is named first, and a "sample" never replaces one;
+  refused on Read only libraries, and for a Usenet download unless its download
   client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
   torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the

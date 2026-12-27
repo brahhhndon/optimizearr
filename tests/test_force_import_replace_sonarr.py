@@ -29,6 +29,16 @@ class FakeSonarrCli(BT.FakeArrCli):
         it.pop("movie")
         it.update(path="/data/torrents/Show/show.s01e01e02.mkv", relativePath="show.s01e01e02.mkv",
                   folderName="Show", series={"id": series_id}, episodes=eps)
+        self.shows = [{"id": i, "seasonNumber": 1, "episodeNumber": i - 9, "episodeFileId": 0} for i in (10, 11, 12)]
+
+    def get(self, path):
+        if path == "/series/4":
+            return {"id": 4}
+        if path == "/episode?seriesId=4":
+            return self.shows
+        if path == "/episodefile?seriesId=4":
+            return self.held
+        return super().get(path)
 
 
 class ForceImportSonarr(BT.ForceImport):
@@ -47,6 +57,38 @@ class ForceImportSonarr(BT.ForceImport):
     test_torrent_needs_tick_and_key = None
     test_refusals = None
     test_body_gate_copy_only = None
+    test_a_sample_never_replaces_a_file = None
+    test_a_file_it_replaces_is_named_and_held_to = None
+    test_an_unread_current_file_stops_it = None
+
+    test_two_files_for_the_same_film_are_left_out = None
+
+    def test_two_files_for_the_same_episode_are_left_out(self):
+        cli = FakeSonarrCli()
+        ep = [{"id": 12, "seasonNumber": 1, "episodeNumber": 3}]
+        cli.items += [dict(cli.items[0], path="/d/b.mkv", relativePath="b.mkv", episodes=cli.items[0]["episodes"][:1]),
+                      dict(cli.items[0], path="/d/c.mkv", relativePath="c.mkv", episodes=ep)]
+        p = self.act(cli, preview=True)["preview"]                 # S01E01 twice: both stay out, S01E03 goes in
+        self.assertEqual(([x["file"] for x in p["files"]], [x["file"] for x in p["left_out"]]),
+                         (["c.mkv"], ["show.s01e01e02.mkv", "b.mkv"]))
+        self.act(cli, understood=True, key=p["key"])
+        self.assertEqual([x["path"] for x in cli.posts[0][1]["files"]], ["/d/c.mkv"])
+
+    def test_only_a_file_of_the_same_episodes_counts(self):
+        """1.2.2: Sonarr deletes the files of the episodes it imports, whole: S01E02's file here holds S01E03 too"""
+        held = {"id": 5, "relativePath": "Season 1/show.good.mkv", "size": 3e9}
+        cli = FakeSonarrCli(held=[held])
+        cli.shows[2]["episodeFileId"] = 5                          # only S01E03 has a file: nothing is replaced
+        self.assertEqual(self.act(cli, preview=True)["preview"]["files"][0]["replaces"], [])
+        cli.shows[1]["episodeFileId"] = 5                          # S01E02 too
+        with self.assertRaisesRegex(T.Abort, "would replace Season 1/show.good.mkv"):
+            self.act(cli, preview=True)
+        cli.items[0]["rejections"] = [{"reason": "Found matching series via grab history, but release was matched to series by ID"}]
+        got = self.act(cli, preview=True)["preview"]["files"][0]["replaces"]
+        self.assertEqual([(x["file"], x["episodes"]) for x in got], [("Season 1/show.good.mkv", "S01E02, S01E03")])
+        cli.shows = cli.shows[:1]                                  # an episode it imports isn't in the show's list
+        with self.assertRaisesRegex(T.Abort, "can't be read"):
+            self.act(cli, preview=True)
 
     def test_imports_the_queue_series_episodes_in_copy_mode(self):
         cli = FakeSonarrCli()
