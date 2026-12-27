@@ -271,6 +271,89 @@ class Libraries(unittest.TestCase):
         self.assertIn("Pick this for", S.MODE_HELP)
 
 
+class SmallestFiles(W.Page):
+    """1.2.5: Settings → Libraries' Files: "Smallest files" for one Managed library, staged on Changes and never at once"""
+    FORM = {"section": "general", "tab": "libraries"}
+
+    def live(self):
+        with open(self.svc.config_path) as fh:
+            return json.load(fh)
+
+    def test_it_writes_the_example_and_takes_out_only_that(self):
+        with open(os.path.join(os.path.dirname(HERE), "config", "examples", "smallest-files.json"), encoding="utf-8") as fh:
+            ex = json.load(fh)["instances"]
+        for n in ("radarr", "sonarr"):
+            c = W.fixture()
+            c["instances"][n].update(score_overrides={"repack": 101}, thresholds={"minUpgradeFormatScore": 100})
+            was = copy.deepcopy(c)
+            S.set_small_files(c, n, "smallest")
+            got = c["instances"][n]
+            self.assertEqual(got["score_overrides"], dict(ex[n]["score_overrides"], repack=101))
+            self.assertEqual(got["thresholds"], dict(ex[n]["thresholds"], minUpgradeFormatScore=100))
+            self.assertIs(got["large264"], False)
+            self.assertTrue(S.small_files_on(got))
+            loads(c)
+            S.set_small_files(c, n, "best")
+            self.assertEqual(c, was)
+
+    def test_refused_over_the_owners_own_scores(self):
+        for kw, word in (({"score_overrides": {"qxr": 3900}}, "x265 QxR"), ({"rank_places": {"megusta": "top"}}, "MeGusta"),
+                         ({"thresholds": {"cutoffFormatScore": 5600}}, "where upgrades stop"),
+                         ({"large264": False}, "large264"), ({"mode": "protect"}, "Managed library only")):
+            i = dict(W.fixture()["instances"]["sonarr"], **kw)
+            self.assertIn(word, S.small_files_refusal("sonarr", i), kw)
+        self.assertIn("4K", S.small_files_refusal("radarr-4k", dict(W.fixture()["instances"]["radarr"])))
+        self.assertIsNone(S.small_files_view("radarr", {"app": "radarr", "mode": "protect"}))
+
+    def test_a_pick_is_only_staged(self):
+        self.start(W.local())
+        before = self.live()
+        page = self.req("GET", "/settings?tab=libraries", self.h)[1].decode()
+        self.assertIn("<select name='files_radarr'", page)
+        self.assertIn("<option value=best selected>Best encoders, still small</option>", page)
+        self.assertNotIn("files_radarr-4k", page)
+        form = dict(self.FORM, files_radarr="smallest", files_sonarr="best")
+        c, body, _ = self.req("POST", S.CONFIG_POST, dict(self.h, Accept="text/html"), form)
+        text = body.decode()
+        self.assertEqual(c, 200)
+        for w in ("Best encoders, still small → Smallest files, staged on Changes", "Picture quality goes down",
+                  "only the app&#x27;s Recycle Bin can bring it back", "Titles on Keep stay as they are"):
+            self.assertIn(w, text)
+        self.assertEqual(self.svc.pending_edits(), [])
+        c, _, h = self.req("POST", S.CONFIG_POST, dict(self.h, Accept="text/html"), dict(form, confirmed="1"))
+        self.assertEqual(c, 303, h)
+        self.assertEqual(self.live(), before)                              # the live config waits for Apply
+        self.assertEqual(self.svc.pending_edits(), [{"kind": "files", "instance": "radarr", "value": "smallest"}])
+        staged = self.svc.materialize(self.svc.pending_edits())[1]["instances"]
+        self.assertTrue(S.small_files_on(staged["radarr"]))
+        self.assertEqual(staged["sonarr"], before["instances"]["sonarr"])
+        self.assertIn("radarr: rank its files for Smallest files", S.describe_edit(self.svc.pending_edits()[0]))
+        page = self.req("GET", "/settings?tab=libraries", self.h)[1].decode()
+        self.assertIn("staged on Changes</a> <span class=mut>now Best encoders, still small", page)
+        self.assertEqual(self.req("GET", "/changes", self.h)[0], 200)
+
+    def test_staged_with_the_other_changes(self):
+        self.start(W.local())
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": 3800})
+        with self.assertRaisesRegex(ValueError, "x265 QxR"):
+            self.svc.stage({"kind": "files", "instance": "radarr", "value": "smallest"})
+        self.assertEqual(len(self.svc.pending_edits()), 1)
+        self.svc.unstage(0)
+        self.svc.stage({"kind": "files", "instance": "radarr", "value": "smallest"})
+        self.svc.stage({"kind": "files", "instance": "radarr", "value": None})
+        self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_going_back_names_what_you_changed_since(self):
+        c = W.fixture()
+        S.set_small_files(c, "sonarr", "smallest")
+        c["instances"]["sonarr"]["score_overrides"]["qxr"] = 3300
+        i = c["instances"]["sonarr"]
+        self.assertTrue(S.small_files_on(i))
+        self.assertIn("The ones you changed since go too: x265 QxR.", S.small_files_edit_words("sonarr", i, "best"))
+        S.set_small_files(c, "sonarr", "best")
+        self.assertNotIn("score_overrides", i)
+
+
 class PlanNotes(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

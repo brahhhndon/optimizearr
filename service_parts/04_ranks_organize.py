@@ -1682,6 +1682,8 @@ def _describe_edit(e):
             return f"{e['instance']}: {score_key_word(e['key'])} {where} (score {fmt_n(e['value'])})"
         return (f"{e['instance']}: remove the {score_key_word(e['key'])} score override" if e["value"] is None
                 else f"{e['instance']}: set {score_key_word(e['key'])} to {e['value']}")
+    if e["kind"] == "files":
+        return f"{e['instance']}: rank its files for {SMALL_FILES_NAMES[e['value']]} (instances.json)"
     if e["kind"] == "mode":
         return (f"{e['instance']}: make it Read only (instances.json)" if e["mode"] == "protect" else
                 f"{e['instance']}: make it {KIND_WORDS[e['pack']]} (instances.json)" if e.get("pack") in KIND_WORDS

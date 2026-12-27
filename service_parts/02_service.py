@@ -2752,6 +2752,8 @@ class Service:
                     ic.pop("rank_places", None)
             elif e["kind"] == "mode":
                 set_library_mode(cfg, e["instance"], e["mode"], e.get("ladder"), e.get("pack"))
+            elif e["kind"] == "files":
+                set_small_files(cfg, e["instance"], e["value"])
             elif e["kind"] == "fmtkeep":
                 materialize_fmtkeep(cfg["instances"][e["instance"]], e)
             elif e["kind"] == "ack":
@@ -2889,6 +2891,12 @@ class Service:
         elif k == "mode":
             edit = self._mode_edit(edit)
             if edit["mode"] is None:                 # the live mode again: a staged one for it goes
+                edits = [e for e in self.pending_edits() if self._edit_key(e) != self._edit_key(edit)]
+                self._write_pending(edits)
+                return edits
+        elif k == "files":
+            edit = self._files_edit(edit)
+            if edit["value"] is None:                # what the live config has again: a staged pick for it goes
                 edits = [e for e in self.pending_edits() if self._edit_key(e) != self._edit_key(edit)]
                 self._write_pending(edits)
                 return edits
@@ -3075,6 +3083,33 @@ class Service:
         except (ValueError, OSError, KeyError, TypeError, arrtool.Abort) as e:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the staged changes could not be made again in "
                                       f"the rank-moves shape: {arrtool.redact(e)}\n")
+
+    def _files_edit(self, edit):
+        """what a library's files are ranked for, staged: a Managed library of the config, judged with the other staged
+        changes on it, so a score staged for it is never written over. value None: back to the live one"""
+        n, v = edit.get("instance"), edit.get("value")
+        if v is None:
+            return {"kind": "files", "instance": n, "value": None}
+        others = [e for e in self.pending_edits() if (e.get("kind"), e.get("instance")) != ("files", n)]
+        i = (self.materialize(others)[1].get("instances") or {}).get(n)
+        if v not in SMALL_FILES_NAMES or not isinstance(i, dict):
+            raise ValueError(STALE_FORM)
+        why = "" if v == "best" or small_files_on(i) else small_files_refusal(n, i)
+        if why:
+            raise ValueError(f"{n}: {why} Nothing was staged.")
+        return {"kind": "files", "instance": n, "value": v}
+
+    def files_staged(self, n):
+        """the Files pick staged for library n, or None"""
+        return next((e for e in self.pending_edits() if e.get("kind") == "files" and e.get("instance") == n), None)
+
+    def files_edit_words(self, e):
+        """a Libraries Files pick on the confirm page, in words: what is staged, or that a staged one is taken out"""
+        i = ((self.cfg or {}).get("instances") or {}).get(e["instance"]) or {}
+        if e["value"] is None:
+            return f"{e['instance']}: the staged files choice is taken out of Changes" \
+                if self.files_staged(e["instance"]) else ""
+        return small_files_edit_words(e["instance"], i, e["value"])
 
     def mode_staged(self, n):
         """the mode change staged for library n, or None"""
@@ -6803,7 +6838,7 @@ class Service:
     # 1.1.2 (F3-01): the staged changes a plan may read one library at a time for (each names its library and touches
     # only that library's part of the config); a rank move for every library, a decision, the Keep / Efficient lists,
     # a library's mode or an import plan everything
-    PLAN_SCOPED_KINDS = ("score", "place", "ctier", "cformat", "profile", "fmtkeep", "move")
+    PLAN_SCOPED_KINDS = ("score", "place", "ctier", "cformat", "profile", "fmtkeep", "move", "files")
 
     def plan_scope(self, edits):
         """the libraries a plan of these staged changes may read alone (plan --only), or None for the full plan. Only
