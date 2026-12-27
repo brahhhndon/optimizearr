@@ -4,7 +4,7 @@
 # uhd_unplayed is watch-audit's list of 4K copies nobody played while an HD copy stays. space_steps adds up, from
 # the reports that are there, what each way to free space can give back, surest first, a file never counted twice.
 # Both only read and only list: nothing here deletes, moves, searches or stages anything.
-SPACE_STEPS = ("bins", "copies", "torrents", "leaving", "uhd", "x264")
+SPACE_STEPS = ("bins", "quarantine", "copies", "torrents", "leaving", "uhd", "x264")
 SPACE_OLD_DAYS = 8                       # a weekly report and a day: an older one is said and adds nothing
 # why a 4K copy with an HD copy isn't on the list
 UHD_KEPT = ("played", "new", "one_file", "episodes", "unread", "poor", "unmatched")
@@ -187,9 +187,37 @@ def _uhd_clean(t):
             "unchecked": t.get("unchecked") is True} if fl else None
 
 
+def space_quarantine(c, jdir, today=None):
+    """1.2.6: what already waits in the quarantine, listed now as the Quarantine page lists it (read-only) -> {"folders":
+    quarantine_inventory's, an expired file that may be the only copy marked "stays"; "unread": the media roots whose
+    quarantine couldn't be read; "expire_days", "cleanup"}, or None when there is no quarantine to speak of"""
+    conf, forbid = quarantine_conf(c), quarantine_forbid(c)
+    folders = quarantine_inventory(conf["roots"], forbid, today, conf["expire_days"])
+    unread, shut = [], False
+    for root in conf["roots"]:
+        ok = os.path.isdir(root)
+        for qd in [os.path.join(os.path.realpath(root), d) for d in QUARANTINE_DIRS]:
+            if not ok or os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
+                continue
+            try:
+                days = [os.path.join(qd, x) for x in os.listdir(qd) if quarantine_day(x)]
+            except OSError:
+                ok = False
+                continue
+            ok = all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
+        shut = shut or (not ok and os.path.isdir(root))                  # a quarantine is there, but closed to us
+        if not ok:
+            unread.append(str(root))
+    if not folders and not shut and not conf["enabled"]:
+        return None                              # off and nothing in it
+    return {"folders": quarantine_mark_kept(folders, jdir), "unread": unread, "expire_days": conf["expire_days"],
+            "cleanup": conf["cleanup_enabled"] is True}
+
+
 def space_steps(reps, conf, now_ts=None):
     """what each way to free space can give back, surest first (SPACE_STEPS) -> {"steps": [...], "bytes": all of them}.
     reps: the saved reports: storage, files (storage-audit's file list), torrents, leaving, watch, upgrades; None: missing.
+    quarantine: space_quarantine's answer; None: no quarantine, so no step.
     conf: "leaving": is Leaving Soon on; "covers": the libraries whose x264 files the upgrade search looks for; "gone":
     {(library, title id)} deleted since the reports. A step: "id", "bytes", "n" (files or torrents), "state": "ok",
     "empty", "missing", "damaged", "old", "earlier" (made before 1.2.0), "off" or "unknown" (only "ok" adds bytes), "at", "total" (so far), and its own
@@ -230,6 +258,24 @@ def space_steps(reps, conf, now_ts=None):
         done(s, off=never)
         if s["state"] == "empty" and b["bytes"] is None:
             s["state"] = "unknown"               # no bin set, or none that could be measured
+
+    qr = reps.get("quarantine")
+    if isinstance(qr, dict):
+        fo = lst(qr.get("folders"))
+        unread = [x for x in qr.get("unread") if isinstance(x, str)] if isinstance(qr.get("unread"), list) else []
+        due = [r for f in fo if f.get("expired") for r in lst(f.get("rows")) if (_num(r.get("links")) or 1) <= 1]
+        free, wait = [r for r in due if not r.get("stays")], [f for f in fo if not f.get("expired")]
+        num = lambda f, k: size(f.get(k)) - size(f.get("linked" if k == "files" else "linked_bytes"))      # noqa: E731
+        s = {"id": "quarantine", "at": None, "bytes": round(sum(size(r.get("size")) for r in free)), "n": len(free), "state": "",
+             "least": bool(unread) or any(f.get("expired") and f.get("listed_all") is False for f in fo),
+             "stays": len(due) - len(free), "linked": sum(size(f.get("linked")) for f in fo),
+             "wait": sum(num(f, "files") for f in wait), "wait_bytes": round(sum(num(f, "bytes") for f in wait)),
+             "next": min([size(qr.get("expire_days")) + 1 - size(f.get("age_days")) for f in wait if num(f, "files")] or [0]),
+             "unread": unread, "expire_days": size(qr.get("expire_days")), "cleanup": qr.get("cleanup") is True}
+        out.append(s)
+        done(s)
+        if s["state"] == "empty" and unread:
+            s["state"] = "unknown"
 
     s = step("copies", st, walked, unsure=0, least=False)
     if not s["state"]:

@@ -11620,11 +11620,13 @@ class Service:
                 if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
 
     def space_steps(self):
-        """Free up space's numbers (arrtool.space_steps) from the saved reports. No arr call"""
+        """Free up space's numbers (arrtool.space_steps) from the saved reports and a listing of the quarantine folders. No
+        arr call"""
         libs, files = self.libs(), self.storage_files()
         gone = self.deleted_since((files or {}).get("at")) | self.deleted_since((self.report("watch") or {}).get("at"))
         reps = {k: self.report(k) for k in ("storage", "torrents", "watch", "upgrades")}
-        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)))
+        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)),
+                    quarantine=arrtool.space_quarantine(self.cfg or {}, os.path.join(self.state_dir, "journals"), self.clock().date()))
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         return arrtool.space_steps(reps, {
             "leaving": bool(conf.get("enabled")), "covers": {n for n in libs if storage_search_covers(libs, n)},

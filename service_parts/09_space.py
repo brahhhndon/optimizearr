@@ -65,6 +65,7 @@ def space_bars_html(sf, libs=None, opened=True, ro=()):
 # ---- Free up space: (name, how sure its number is, the job whose report it comes from)
 SPACE_WORDS = collections.OrderedDict([
     ("bins", ("Already in the Recycle Bins", "measured", "storage-audit")),
+    ("quarantine", ("Already in the quarantine", "measured", None)),     # listed when the page opens, no job
     ("copies", ("Second copies in your library folders", "up to: proven copies, links not checked", "storage-audit")),
     ("torrents", ("Torrents done seeding", "measured", "torrent-audit")),
     ("leaving", ("Leaving Soon titles past their date", "up to: links not checked", "leaving-soon")),
@@ -99,6 +100,27 @@ def _space_step_words(s, d):
             out.append("No Recycle Bin could be measured: Radarr and Sonarr have none set, or its folder isn't in Folders.")
         if st in ("ok", "empty") and s["missing"]:
             out.append(f"Not measured for {_e(', '.join(str(x) for x in s['missing'][:6]))}.")
+    elif i == "quarantine":
+        exp = plural(s["expire_days"], "day")
+        if st == "ok":
+            out.append(f"{plural(s['n'], 'file')} there longer than {exp}. " + (
+                "Empty expired… deletes them for good." if s["cleanup"] else "Empty expired… is off, so nothing deletes them."))
+        elif st == "empty":
+            out.append(f"No file there that would free space has waited {exp}." if s["wait"] or s["linked"] or s["stays"] else
+                       "The quarantine is empty.")
+        if s["wait"]:
+            out.append(f"{plural(s['wait'], 'more file' if st == 'ok' else 'file')}, {_e(size_text(s['wait_bytes']))}, still "
+                       f"{'waits' if s['wait'] == 1 else 'wait'}: the first is due in "
+                       f"{plural(max(1, s['next']), 'day')}.")
+        if s["linked"]:
+            out.append(f"{plural(s['linked'], 'file')} there {'is' if s['linked'] == 1 else 'are'} also linked somewhere else, so "
+                       "deleting frees nothing.")
+        if s["stays"]:
+            out.append(f"{plural(s['stays'], 'file')} past that time may be your only copy, so {'it adds' if s['stays'] == 1 else 'they add'} "
+                       "nothing here.")
+        if s["unread"]:
+            out.append(f"Not read: {_e(', '.join(short_path(x) for x in s['unread'][:6]))}.")
+        out.append("<a href='/storage?view=quarantine'>Quarantine →</a>")
     elif i == "copies":
         if st == "ok":
             out.append("Radarr and Sonarr keep another copy of each. Quarantine… moves them away first. The space comes back "
