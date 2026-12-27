@@ -391,7 +391,8 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
     may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
     nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
-    Delete this copy… (copy) also when no other library has a copy of all of it now"""
+    Delete this copy… (copy) also when no other library has a copy of all of it now, or only one that failed the last
+    integrity scan"""
     others, unread = others_now(model, n, app)
     places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
@@ -399,6 +400,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
     found, kept, unchecked = collections.defaultdict(list), [], []
+    scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
@@ -414,6 +416,8 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
                     continue
+                bad = {g.get("id") for p, g in fs if g.get("id") in own and sc and
+                       integrity_failed(scan, _map_path(str(p), sc["path_map"]) or "")}
                 if app == "sonarr":
                     have = {(e.get("seasonNumber"), e.get("episodeNumber")): e["episodeFileId"]
                             for e in c.get(f"/episode?seriesId={int(o['id'])}") or []
@@ -421,6 +425,12 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     if not eps or not eps <= set(have):
                         continue
                     blind &= {have[e] for e in eps}
+                    bad &= {have[e] for e in eps}
+                elif set(own) - bad:                 # another file of the movie there is fine
+                    own, bad = {i: g for i, g in own.items() if i not in bad}, set()
+                if bad:
+                    found["bad"].append(x)
+                    continue
                 big = max(own.values(), key=lambda g: g.get("size") or 0)
                 q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
@@ -453,6 +463,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     elif found["unread"]:
         why = (f"{', '.join(found['unread'])} lists a file of it that can't be read here just now, so it may be this same file, or "
                "this may be your only copy. Check that disk first.")
+    elif copy and not kept and found["bad"]:
+        why = (f"The copy in {', '.join(found['bad'])} failed the last integrity scan, so this may be your only good copy. See "
+               "To fix → Files that won't play.")
     elif copy and not kept and found["gone"]:
         why = (f"{', '.join(found['gone'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
                "Check first that the disk it should be on is there.")
@@ -2887,24 +2900,28 @@ def quarantine_kept(jdir):
     return out
 
 
-def quarantine_only_copy(path, st, moves):
+def quarantine_only_copy(path, st, moves, scan):
     """why a quarantined file (st: its lstat) may be the last copy, or "": the move on record is this very file's and
-    every kept file it names is on the disk now, whole (kept_refusal). Not known is a no"""
+    every kept file it names is on the disk now, whole (kept_refusal), and not one the integrity scan (scan: its cache)
+    found damaged. Not known is a no"""
     q = moves.get(path) or {}
     kept = q.get("kept_files")
     if not isinstance(kept, list) or not kept or not all(isinstance(k, str) for k in kept) or \
             (q.get("size"), q.get("mtime")) != (st.st_size, int(st.st_mtime)):
         return QUARANTINE_NO_KEPT
-    return kept_refusal(path, kept)
+    bad = next((k for k in kept if integrity_failed(scan, k)), None)
+    return kept_refusal(path, kept) or (f"the kept copy ({os.path.basename(bad)}) failed the last integrity scan: this may be "
+                                        "your only good copy" if bad else "")
 
 
 def quarantine_mark_kept(folders, jdir):
     """for the page: each listed file of an expired folder says why Empty expired… would leave it ("stays"), or nothing"""
     rows = [r for f in folders if f.get("expired") for r in f["rows"]]
     moves = quarantine_kept(jdir) if rows else {}
+    scan = read_json_quiet(os.path.join(os.path.dirname(jdir), INTEGRITY_CACHE)) if rows else None
     for r in rows:
         try:
-            r["stays"] = quarantine_only_copy(r["path"], os.lstat(r["path"]), moves)
+            r["stays"] = quarantine_only_copy(r["path"], os.lstat(r["path"]), moves, scan)
         except OSError:
             r["stays"] = "not there any more"
     return folders
@@ -2938,9 +2955,10 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
     if missing:
         die(f"{plural_n(len(missing), 'file')} not an expired file in the quarantine now: look at the page again")
     rows, moves = [], quarantine_kept(os.path.dirname(jpath))
+    scan = read_json_quiet(state_path(model, INTEGRITY_CACHE))
     for x in ids:
         day, st, why = quarantine_expire_refusal(found[x]["path"], conf["roots"], forbid, today, exp)
-        why = why or quarantine_only_copy(found[x]["path"], st, moves)
+        why = why or quarantine_only_copy(found[x]["path"], st, moves, scan)
         rows.append({"id": x, "path": found[x]["path"], "day": found[x]["day"], "age_days": found[x]["age_days"],
                      "size": st.st_size if st else found[x]["size"], "links": st.st_nlink if st else None,
                      "ok": not why, "why": why})
@@ -2959,7 +2977,7 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
             refused += 1
             continue
         day, st, why = quarantine_expire_refusal(r["path"], conf["roots"], forbid, today, exp)  # again, right before
-        why = why or quarantine_only_copy(r["path"], st, moves)
+        why = why or quarantine_only_copy(r["path"], st, moves, scan)
         if why:
             failed.append(f"{os.path.basename(r['path'])}: {why}")
             continue
@@ -3008,6 +3026,21 @@ IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 # only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
 # file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
 INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
+
+
+def integrity_failed(cache, path):
+    """1.2.6: did the last integrity scan find this very file (path: here on the disk) failing to play, and is it unchanged
+    since (size and time)? cache: INTEGRITY_CACHE as read. A "couldn't check", a file not scanned or no scan is a no"""
+    for p in dict.fromkeys((os.path.normpath(path), os.path.realpath(path))) if isinstance(cache, dict) else ():
+        c = cache.get(p)
+        if isinstance(c, dict) and not c.get("ok") and c.get("kind") in INTEGRITY_FAIL_KINDS:
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
+                return True
+    return False
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"

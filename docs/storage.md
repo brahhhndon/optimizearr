@@ -97,7 +97,8 @@ already makes.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
-  reading that another library still has its own copy. Without a storage folder for either it can't look whether the
+  reading that another library still has its own copy. A copy that failed the last integrity scan, and hasn't changed since,
+  doesn't count. Without a storage folder for either it can't look whether the
   file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
   proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
   library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
@@ -213,8 +214,8 @@ red confirm with a tick box (**Turn off…** is a plain save). Turning quarantin
 `quarantine.expire_days` (30; never less than 7). A red confirm page lists each file and says it can't be undone; you
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:
 still inside a dated quarantine folder of a media root, no symlink, not in a Usenet folder, past its expiry, and the copy
-your library kept is still on the disk. When that copy is gone, or isn't known (orphans, a removed torrent's files, files
-moved by 1.2.2 or older), the file stays and the page lists it: delete it by hand when you're sure. It waits for a Delete or
+your library kept is still on the disk. When that copy is gone, isn't known (orphans, a removed torrent's files, files
+moved by 1.2.2 or older), or failed the last integrity scan and hasn't changed since, the file stays and the page lists it: delete it by hand when you're sure. It waits for a Delete or
 Replace that is running, so the kept copy can't go at the same moment. Never scheduled. Move back… can't bring these back.
 
 ## Integrity scan

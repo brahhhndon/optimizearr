@@ -3035,7 +3035,7 @@ def explain_title(model, n, cli, app, title, file=True):
         out["mismatch"] = sorted(set(got) & managed ^ exp)
         at = (live.get("movie") or live.get("series") or {}).get("qualityProfileId")
         prof = next((p for p in _explain_profiles(cli) if p.get("id") == at), None) if out.get("file") else None
-        if prof and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
+        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
             out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
                                "can change the answer. Before it: " + out["file"]["words"])
         # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the

@@ -1178,8 +1178,8 @@ These may act on any library in the config, protect mode included, unless noted.
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
     name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
-    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
-    the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
+    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
+    the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
     storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
     can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
@@ -2484,7 +2484,8 @@ it wrongly.
     (`_unlink_checked`).
   - 1.2.3: never the last copy (`quarantine_only_copy`, at the confirm page and again right before the unlink). The move's
     journal row names the kept files it was a second copy of (`kept_files`; a subtitle has its video's). Each must pass
-    `kept_refusal` now: there, a file of its own, not empty, not far smaller. A row without them (an orphan, a removed
+    `kept_refusal` now: there, a file of its own, not empty, not far smaller; and none may have failed the last integrity
+    scan (`integrity_failed`: the scan's cache, same size and time; a "couldn't check" is no failure). A row without them (an orphan, a removed
     torrent's files, a move by 1.2.2 or older), no row, or another size or date than the row's is a refusal. The page
     lists those files apart, and no press takes them.
   - Journaled before each unlink (`quarantine_delete`: batch, path, day, size, mtime; attempt, then ok / error).

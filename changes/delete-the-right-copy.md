@@ -9,6 +9,8 @@
   old size. Set the storage folders to let Optimizearr look.
 - **Two deletes never cross.** Delete this copy…, Replace corrupt file…, Leaving Soon's delete and Empty expired… now wait for each
   other, so two presses at once can't delete both copies of a title.
+- **A damaged file no longer counts as the copy that stays.** When the last integrity scan found that the other copy won't play,
+  Delete this copy… and Empty expired… now refuse, and say why.
 - **A Recycle Bin inside a library folder** no longer shows up as files that no app has, and a folder in it can't be added as a title.
 - **Quarantine says when a file may be your only copy:** a leftover file from a torrent folder says so on the confirm page. Every page
   now says that Empty expired… is turned on under Settings → Rules → Quarantine rules.

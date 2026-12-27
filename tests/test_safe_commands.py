@@ -599,6 +599,65 @@ class ActConfirmed(Act):
                 self.assertIsNone(a.file, case)
                 self.assertEqual("in b, c are really on the disk" in pv["unchecked_words"], not conf, case)
 
+    def test_a_copy_that_failed_the_integrity_scan_is_no_copy(self):
+        """1.2.6: b's file is there and whole, and the scan already found that it doesn't play"""
+        d = self.folders("kr", "b", "c")
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        st, words = os.stat(d + "/b/p-b.mkv"), "The copy in b failed the last integrity scan, so this may be your only good copy."
+        key, cache = f"{st.st_size}:{int(st.st_mtime)}", T.state_path(self.model, T.INTEGRITY_CACHE)
+        fails = {"ok": False, "kind": "decode_errors", "key": key}
+        for case, row, third, bad in (
+                ("fails", fails, False, True),
+                ("a third library has a good one", fails, True, False),
+                ("changed since: size", dict(fails, key=f"1:{int(st.st_mtime)}"), False, False),
+                ("changed since: time", dict(fails, key=f"{st.st_size}:1"), False, False),
+                ("couldn't check", dict(fails, kind="timeout"), False, False),
+                ("plays", {"ok": True, "key": key}, False, False),
+                ("no scan", None, False, False)):
+            for after in ("unmonitor", "search"):
+                with self.subTest(case, after=after):
+                    if row:
+                        with open(cache, "w") as fh:
+                            json.dump({d + "/b/p-b.mkv": row}, fh)
+                    elif os.path.exists(cache):
+                        os.unlink(cache)
+                    a, b = self.lib("/m/kr/p-kr.mkv", 9), self.lib("/m/b/p-b.mkv", 9, fid=70, item=30)
+                    libs = self.two(a, b)
+                    self.model.c["instances"].pop("c", None)
+                    if third:
+                        self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+                        libs["c"] = (self.lib("/m/c/p-c.mkv", 9, fid=71, item=31), "radarr", "5.0")
+                    pv = self.run_act(libs, do="delete-file", file=7, after=after, preview=True)["preview"]
+                    if bad and after == "unmonitor":
+                        self.assertIn(words, pv["refused"])
+                        with self.assertRaises(T.Abort) as cm:
+                            self.run_act(libs, do="delete-file", file=7, after=after)
+                        self.assertIn(words, str(cm.exception))
+                        self.assertTrue(a.file)
+                        continue
+                    self.assertNotIn("integrity", pv["refused"] or "")      # Replace file… looks for a new copy anyway
+                    if after == "unmonitor":
+                        self.assertEqual([k[0] for k in pv["kept"]], ["c"] if third else ["b"])
+                        self.run_act(libs, do="delete-file", file=7, after=after)
+                        self.assertIsNone(a.file)
+
+    def test_a_damaged_episode_file_counts_only_for_its_own_episodes(self):
+        d = self.folders("kr", "b", "c")
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        rec = lambda x, fid: {"id": fid, "seriesId": 3, "path": f"/m/{x}/p-{x}.mkv", "size": 9}          # noqa: E731
+        ep = lambda n, fid: {"id": n, "seriesId": 3, "episodeFileId": fid, "seasonNumber": 1, "episodeNumber": n}   # noqa: E731
+        get = lambda got: type("C", (), {"get": staticmethod(lambda p: got[p])})()                       # noqa: E731
+        show = {"id": 3, "tvdbId": 5, "title": "Show", "statistics": {"episodeFileCount": 2}}
+        mine = get({"/episode?episodeFileId=7": [ep(1, 7)]})
+        other = get({"/episodefile?seriesId=3": [rec("b", 70), rec("c", 71)], "/episode?seriesId=3": [ep(1, 70), ep(2, 71)]})
+        for x, bad in (("b", True), ("c", False)):                   # b holds this file's episode, c another one
+            st = os.stat(f"{d}/{x}/p-{x}.mkv")
+            with open(T.state_path(self.model, T.INTEGRITY_CACHE), "w") as fh:
+                json.dump({f"{d}/{x}/p-{x}.mkv": {"ok": False, "kind": "decode_errors", "key": f"{st.st_size}:{int(st.st_mtime)}"}}, fh)
+            with mock.patch.object(T, "others_now", lambda *a: ({"tv2": (other, "sonarr", [show])}, [])):
+                got = T.file_delete_check(self.model, mine, "tv", "sonarr", dict(show, path="/m/kr"), rec("kr", 7), True)
+            self.assertEqual(("tv2 failed the last integrity scan" in got["refused"], len(got["kept"])), (bad, 0 if bad else 1), got)
+
     def test_one_file_is_deleted_at_a_time(self):
         """two presses at once, one a library, would each still see the other's copy"""
         a, b = self.lib("/kr/P/p.mkv", 9), self.lib("/b/P/p2.mkv", 8, fid=70, item=30)

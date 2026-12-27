@@ -722,7 +722,7 @@ class Quarantine(unittest.TestCase):
         os.makedirs(self.jdir)
         self.cfg = {"quarantine": {"enabled": True, "roots": [self.root]}}
         self.stays = {}
-        p = mock.patch.object(T, "quarantine_only_copy", lambda path, st, moves: self.stays.get(os.path.basename(path), ""))
+        p = mock.patch.object(T, "quarantine_only_copy", lambda path, *_: self.stays.get(os.path.basename(path), ""))
         p.start()
         self.addCleanup(p.stop)
 

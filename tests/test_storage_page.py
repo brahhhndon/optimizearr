@@ -165,6 +165,36 @@ class Expire(unittest.TestCase):
             self.act(ids, understood=True)
         self.assertTrue(os.path.exists(self.old))
 
+    def test_a_kept_copy_that_failed_the_integrity_scan_is_none(self):
+        """1.2.6: the only good copy could go while the scan had already found the kept one damaged"""
+        st = os.stat(self.kept)
+        key, words = f"{st.st_size}:{int(st.st_mtime)}", "failed the last integrity scan: this may be your only good copy"
+        cache = os.path.join(self.m.state_dir, T.INTEGRITY_CACHE)
+        for case, row, bad in (("fails", {"ok": False, "kind": "decode_errors", "key": key}, True),
+                               ("fails, no length", {"ok": False, "kind": "zero_duration", "key": key}, True),
+                               ("changed since: size", {"ok": False, "kind": "decode_errors", "key": f"1:{int(st.st_mtime)}"}, False),
+                               ("changed since: time", {"ok": False, "kind": "decode_errors", "key": f"{st.st_size}:1"}, False),
+                               ("couldn't check", {"ok": False, "kind": "timeout", "key": key}, False),
+                               ("plays", {"ok": True, "key": key}, False),
+                               ("no scan", None, False)):
+            with self.subTest(case):
+                if row:
+                    with open(cache, "w") as fh:
+                        json.dump({self.kept: row}, fh)
+                else:
+                    os.unlink(cache)
+                self.go(self.ids(self.old), preview=True)
+                r = self.out[-1]["preview"]["rows"][0]
+                self.assertEqual((r["ok"], words in r["why"]), (not bad, bad))
+                inv = T.quarantine_mark_kept(T.quarantine_inventory([self.root], (), TODAY, 30), os.path.dirname(self.jpath))
+                self.assertEqual([words in x["stays"] for f in inv if f["expired"] for x in f["rows"]], [bad, bad])
+                if bad:
+                    with self.assertRaisesRegex(T.Abort, words):
+                        self.go(self.ids(self.old), understood=True)
+                    self.assertTrue(os.path.exists(self.old))
+        self.go(self.ids(self.old), understood=True)
+        self.assertFalse(os.path.exists(self.old))
+
     def test_a_refused_row_is_kept_and_the_others_go(self):
         with self.refuse({self.old2}):
             self.go(self.ids(self.old, self.old2), understood=True)

@@ -25,6 +25,7 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -231,6 +232,10 @@ class ExplainAnswer(unittest.TestCase):
             self.assertIs(after["waits"], True)
             self.assertTrue(after["words"].startswith("It depends on the Apply: this library has changes that wait for one"), after["words"])
             self.assertTrue(after["words"].endswith("Before it: " + before["words"]))
+            for gap in ("items", "name"):                                  # an answer cut short: today's words, no error
+                with mock.patch.dict(prof):
+                    del prof[gap]
+                    self.assertNotIn("waits", ask(model, 100, 2860), gap)
             prof["items"][-1]["allowed"], prof["cutoff"] = False, 3         # a refused quality hangs on no points
             self.assertNotIn("waits", ask(model, 100, 2860))
 
