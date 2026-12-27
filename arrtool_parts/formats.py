@@ -605,6 +605,12 @@ def pack_invariants(model, name, R, profiles):
 SMALL265_CF = "Small x265 groups (Smallest files)"
 
 
+def small265_list():
+    """the shipped short list of x265 groups, for the page's words (data/tiers.json small265_groups)"""
+    with open(os.path.join(TOOL_DIR, "data", "tiers.json"), encoding="utf-8") as fh:
+        return json.load(fh)["small265_groups"]
+
+
 def tier_name_regex(d, n):
     """the regex a tier's Group condition uses for one name"""
     if n in d["risky_names"]:

@@ -117,7 +117,7 @@ def small_files_what(app):
     first = "x265 Tier 8 compact" + (", then MeGusta" if app == "sonarr" else "")
     return [f"The smallest x265 encodes win: {first}, then x265 Tier 7. Upgrades stop at "
             f"{fmt_n(SMALL_FILES_STOP[app])} points.",
-            f"Next, over every x264 release, come x265 encodes from {', '.join(tiers_data().get('small265_groups') or [])}. "
+            f"Next, over every x264 release, come x265 encodes from {', '.join(arrtool.small265_list())}. "
             "Other last-resort groups, such as YTS, stay last.",
             "It goes by release group, not by the size of the file: now and then the new file is bigger.",
             "Picture quality goes down. A good, bigger file you have now can be replaced by a small one, and only the "
