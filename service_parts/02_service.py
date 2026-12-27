@@ -1542,6 +1542,21 @@ class Service(PushRetry):
         self.save()
         return True
 
+    def leaving_soon_notices(self, lines):
+        """what a run of Leaving Soon says, whatever its exit code: a title the media server refused is a failed run, and
+        the others have entered or leave soon all the same (1.2.7). The run marks a line as said once it is printed"""
+        # digest lines: titles that entered the collection, and titles near their grace deadline
+        for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
+                         ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
+            found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
+            if found:
+                self.alert(key, cut_message(SECRET_RX.sub("[redacted]", "\n".join(found)), 400, page=False), "digest")
+        # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
+        for x in lines:
+            m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,4000})\Z", x.strip())
+            if m:
+                self.requester_notice(m.group(1), cut_message(SECRET_RX.sub("[redacted]", m.group(2)), 400, page=False))
+
     def requester_notice(self, h, msg):
         """one Seerr requester's Leaving Soon notice (titles and counts only): to the targets whose requester hashes
         to h, now. Logged by hash, never by name"""
@@ -2297,6 +2312,8 @@ class Service(PushRetry):
             # a Run now keeps the schedule: one that ran across the nightly time doesn't take the nightly run's place
             self.next[name] = next_run(self.job_spec(name), end, start)
         failed = False
+        if name == "leaving-soon":
+            self.leaving_soon_notices(lines)
         if name == "verify":
             self.sweep["stopping_for_verify"] = False
             if rc == 0:
@@ -2363,18 +2380,6 @@ class Service(PushRetry):
             pass                                        # findings are on the To fix page; not a failed job
         elif rc == 1 and name in AUDIT_HEADLINES and summ.startswith(AUDIT_HEADLINES[name]):
             pass                                        # the read-only audits: findings go to To fix, not alerts
-        elif name == "leaving-soon" and rc == 0:
-            # digest lines: titles that entered the collection, and titles near their grace deadline
-            for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
-                             ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
-                found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
-                if found:
-                    self.alert(key, SECRET_RX.sub("[redacted]", "\n".join(found))[:400], "digest")
-            # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
-            for x in lines:
-                m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,600})\Z", x.strip())
-                if m:
-                    self.requester_notice(m.group(1), SECRET_RX.sub("[redacted]", m.group(2))[:400])
         elif name == "dict-watch" and rc == 1 and summ.startswith("DICT WATCH:"):
             self.alert("Dictionarry lists changed", summ)
         elif name == "queue-clean" and rc == 1 and any(x.startswith("SAFETY STOP") for x in lines):

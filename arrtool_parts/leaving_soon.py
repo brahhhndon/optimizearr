@@ -1231,10 +1231,74 @@ def ls_own_writes(model):
     return out
 
 
-def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, log=print, save=None):
+LS_SAID_MAX = 10                       # titles a notice names; the rest are a count
+
+
+def ls_title_words(x):
+    """a title as a notice names it: "Show One (season 1)" when only those seasons are in"""
+    ss = [s for s in x.get("seasons") or [] if _plain_int(s)]
+    if not ss:
+        return str(x.get("title"))
+    nums = [str(s) for s in ss if s]
+    words = [f"season{'' if len(nums) == 1 else 's'} {', '.join(nums)}"] * bool(nums) + ["specials"] * (0 in ss)
+    return f"{x.get('title')} ({' and '.join(words)})"
+
+
+def ls_by_date(rows):
+    """"after 2026-12-28: Alpha, Bravo; after 2027-01-10: Show One (season 1)": each title's own date, soonest first"""
+    rows = sorted(rows, key=lambda x: (_ts(x.get("deadline")) or 0, str(x.get("title"))))
+    days = collections.OrderedDict()
+    for x in rows[:LS_SAID_MAX]:
+        days.setdefault(_day(x.get("deadline")), []).append(ls_title_words(x))
+    return "; ".join(f"after {d}: {', '.join(ts)}" for d, ts in days.items()) + (
+        f"; and {len(rows) - LS_SAID_MAX} more" if len(rows) > LS_SAID_MAX else "")
+
+
+def ls_play_saves(lib, rows):
+    """does a play take every one of these titles out again? Not one that is in by its tag (tag_schedules)"""
+    return bool(rows) and all(
+        lib.get("exclude_played_within_days") or x.get("rule") in ("watched_more_than_days",
+                                                                   "never_played_added_more_than_days")
+        or not x.get("rule") and not lib.get("tag_schedules") for x in rows)
+
+
+def ls_said_row(k, e):
+    return {"key": k, "title": e.get("title"), "deadline": e.get("deadline"), "seasons": e.get("seasons") or [],
+            "rule": e.get("rule") or ""}
+
+
+def ls_print_said(rep):
+    """the lines the service's notices are made of, one library's"""
+    for tag in ("new", "due", "shrink"):
+        for line in rep[f"{tag}_lines"]:
+            print(f"LEAVING SOON {tag.upper()}: {line}", flush=True)
+
+
+def ls_hand_over(model, conf, done, comps, seerr, now_ts):
+    """after each library's lines are printed: the requesters' own lines, then every notice is marked as said and saved.
+    In this order, a run that is cut off says a notice twice and never not at all. done: {library: (its state, its
+    report, the titles that entered in this run)}"""
+    if not done:
+        return
+    if seerr is not None:
+        for h, text in ls_requester_lines(ls_requester_names(model), conf,
+                                          {n: rep for n, (_, rep, _) in done.items()}, comps, seerr):
+            print(f"LEAVING SOON FOR {h}: {text}", flush=True)
+    warns = ls_warn_list(conf)
+    for v, rep, just in done.values():
+        ls_due_warnings(v["entries"], just, warns, now_ts, True)
+        for x in rep["entered"]:
+            v["entries"][x["key"]].pop("unsaid", None)
+        for k in rep["shrink_keys"]:
+            v["entries"][k]["shrink_said"] = True
+    write_ls_state(model, {n: v for n, (v, _, _) in done.items()}, now_ts)
+
+
+def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, log=print, save=None, done=None):
     """the collection changes for each instance in comp -> (state updates, per-instance report). With apply, Plex is
     written (journaled); without, nothing is. Only titles this tool put in the collection are ever taken out.
-    save(library, its state): called after each write, so a run that is stopped half way leaves a state that knows it"""
+    save(library, its state): called after each write, so a run that is stopped half way leaves a state that knows it.
+    done: a dict that gets each library as it is finished, for ls_hand_over (a later one may stop the run)"""
     own = ls_own_writes(model)
     grace = ls_grace_secs(conf)                     # with efficient_first: grace_days + second_grace_days
     shrink = float(conf["grace_days"]) * 86400 if ls_efficient_first(conf)["enabled"] else None
@@ -1305,7 +1369,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         (entries.get(k) or {}).get("status") not in ("in", "owner")):
                     it = (c.get("items") or {}).get(k) or entries.get(k) or {}
                     entries[k] = {"title": it.get("title") or k, "year": it.get("year"), "id": it.get("id"), "rk": rk,
-                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False}
+                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False,
+                                  "unsaid": True}
             # leave: an entry that is no longer a candidate
             for k, e in sorted(entries.items()):
                 if e.get("status") != "in" or k in c["cands"]:
@@ -1375,7 +1440,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if apply:
                     entries[r["key"]] = {"title": r["title"], "year": r["year"], "id": r["id"], "rk": r["rk"],
                                          "entered": int(now_ts), "deadline": int(now_ts + grace), "reason": r["reason"],
-                                         "rule": r.get("rule") or "", "status": "in", "warned": False}
+                                         "rule": r.get("rule") or "", "status": "in", "warned": False,
+                                         "unsaid": True}           # until its notice was handed over (ls_hand_over)
                     if shrink is not None:
                         entries[r["key"]]["shrink_at"] = int(now_ts + shrink)     # efficient_first: stage Efficient
                     if r.get("seasons"):
@@ -1394,21 +1460,22 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         rep["failed"].append(f"{e.get('title')}: not in the collection on read-back")
                         e.update(status="removed", left_at=int(now_ts), left_why=f"{LS_UNCONFIRMED} by {srv}")
                 members = set(now_members)
-            if rep["added"]:
-                when = _day(now_ts + grace)
-                rep["new_lines"].append(f"{len(rep['added'])} title(s) entered {title!r} in {isec['title']} ({n}): "
-                                        + ", ".join(str(x["title"]) for x in rep["added"][:8])
-                                        + (" ..." if len(rep["added"]) > 8 else "")
-                                        + (f"; to stage as Efficient after {_day(now_ts + shrink)}" if shrink else "")
-                                        + f"; offered for unmonitoring after {when}")
-            due = ls_due_warnings(entries, just, warns, now_ts, apply)
+            # what a notice says: the titles that entered and weren't said yet (an earlier run may have been cut off), and
+            # those near their deadline. Which season leaves, and each title's own date
+            keeps = lambda rows: " A title someone watches before that stays." if ls_play_saves(lib, rows) else ""  # noqa: E731
+            rep["entered"] = [ls_said_row(k, e) for k, e in entries.items() if e.get("status") == "in" and e.get("unsaid")]
+            if rep["entered"]:
+                rep["new_lines"].append(f"{plural_n(len(rep['entered']), 'title')} entered {title!r} in {isec['title']}, "
+                                        f"leaving {ls_by_date(rep['entered'])}."
+                                        + (f" To stage as Efficient after {_day(now_ts + shrink)}." if shrink else "")
+                                        + keeps(rep["entered"]))
             dk = {id(e): k for k, e in entries.items()}
-            rep["due"] = [{"key": dk.get(id(e)), "title": e.get("title"), "deadline": e.get("deadline")} for e in due]
-            if due:
-                rep["due_lines"].append(f"{len(due)} title(s) in {title!r} ({n}) reach their grace deadline by "
-                                        f"{_day(max(e['deadline'] for e in due))}: "
-                                        + ", ".join(str(e.get("title")) for e in due[:8]) + (" ..." if len(due) > 8 else "")
-                                        + "; then plan offers to unmonitor them (nothing is deleted)")
+            rep["due"] = [ls_said_row(dk[id(e)], e) for e in ls_due_warnings(entries, just, warns, now_ts, False)]
+            if rep["due"]:
+                rep["due_lines"].append(f"{plural_n(len(rep['due']), 'title')} in {title!r} in {isec['title']} "
+                                        f"leave{'s' if len(rep['due']) == 1 else ''} soon, {ls_by_date(rep['due'])}."
+                                        + keeps(rep["due"]) + ("" if ls_delete_conf(conf.get("delete"))["enabled"] else
+                                                               " Nothing is deleted."))
             rep["shrink_lines"] = []
             sh = [e for k, e in entries.items() if e.get("status") == "in" and _ts(e.get("shrink_at")) and
                   e["shrink_at"] <= now_ts < (_ts(e.get("deadline")) or 0) and not e.get("shrink_said")]
@@ -1417,9 +1484,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                                            + ", ".join(str(e.get("title")) for e in sh[:8])
                                            + (" ..." if len(sh) > 8 else "") + "; stage them as Efficient on the "
                                            "Leaving Soon page to keep a smaller copy (efficient_first)")
-                if apply:
-                    for e in sh:
-                        e["shrink_said"] = True
+            rep["shrink_keys"] = [dk[id(e)] for e in sh]
             # in: what the collection holds after this run (a dry run: the entries that stay)
             rep["in"] = sorted(({"title": e.get("title"), "year": e.get("year"), "entered": e.get("entered"),
                                  "key": k, "id": e.get("id"),
@@ -1439,12 +1504,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             updates[n] = {"synced_at": int(now_ts) if apply and not rep["failed"] else old.get("synced_at"),
                           "section": isec["key"], "entries": entries, "held": held}
             report[n] = rep
+            if done is not None and apply:
+                done[n] = (updates[n], rep, just)
     return updates, report, counts
 
 
 def ls_reentered(e, conf, ent):
     """an entry an undo put back: its old entry date, warnings to be said again, efficient_first's first deadline"""
-    for k in ("left_at", "warned_days", "shrink_said", "shrink_at"):
+    for k in ("left_at", "warned_days", "shrink_said", "shrink_at", "unsaid"):
         e.pop(k, None)
     if ls_efficient_first(conf)["enabled"]:
         e["shrink_at"] = int(ent + float(conf["grace_days"]) * 86400)
@@ -1632,19 +1699,23 @@ def ls_requester_lines(names, conf, report, comps, seerr):
     out = []
     for nm in names:
         low = nm.strip().lower()
-        got = []
+        got, played, asked = [], [], []
         for n, rep in report.items():
             c = comps.get(n) or {}
-            for x in list(rep.get("added") or []) + list(rep.get("due") or []):
+            lib = (conf.get("libraries") or {}).get(n) or {}
+            for x in list(rep.get("entered") or []) + list(rep.get("due") or []):
                 it = (c.get("items") or {}).get(x.get("key"))
                 rq = _ls_seerr(seerr, c.get("app"), it) if it else None
-                if rq and low in rq["by"] and x.get("title") not in [g[0] for g in got]:
-                    got.append((x.get("title"), x.get("deadline")))
+                if rq and low in rq["by"] and x.get("title") not in [g.get("title") for g in got]:
+                    got.append(x)
+                    played.append(ls_play_saves(lib, [x]))
+                    asked.append(bool(lib.get("not_requested_within_days")))
         if got:
-            when = max(int(d or 0) for _, d in got)
-            out.append((_ls_user_hash(nm), f"{len(got)} title(s) you requested are in {conf['collection']!r} and leave "
-                                           f"after {_day(when)} unless watched or requested again: "
-                                           + ", ".join(str(t) for t, _ in got[:10]) + (" ..." if len(got) > 10 else "")))
+            one = len(got) == 1
+            stays = " or ".join(["watched"] * all(played) + ["requested again"] * all(asked))
+            out.append((_ls_user_hash(nm), f"{plural_n(len(got), 'title')} you requested {'is' if one else 'are'} in "
+                                           f"{conf['collection']!r} and leave{'s' if one else ''} {ls_by_date(got)}."
+                                           + (f" A title that is {stays} before that stays." if stays else "")))
     return out
 
 
@@ -1842,11 +1913,11 @@ def _leaving_soon_run(model, args, conf, names):
     st = read_ls_state(model)
     journal = Journal(state_path(model, "journals", f"leaving-soon-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     updates, report, counts = {}, collections.OrderedDict(), collections.Counter()
-    promote = []
+    promote, done = [], collections.OrderedDict()
     try:
         for srv, comp in comps.items():
             u, rp, cn = leaving_soon_sync(model, pcs[srv], conf, comp, st, now_ts, args.apply, journal,
-                                           save=lambda n, v: write_ls_state(model, {n: v}, now_ts))
+                                           save=lambda n, v: write_ls_state(model, {n: v}, now_ts), done=done)
             updates.update(u)
             for n, x in rp.items():
                 x["server"] = srv
@@ -1862,7 +1933,15 @@ def _leaving_soon_run(model, args, conf, names):
             elif any(ls_promote_flags(conf)):
                 promote.append(f"plex_promote: {LS_LABEL.get(srv, srv)} has no Home pinning this tool sets; only "
                                "Plex collections are promoted")
-    except RuntimeError as e:
+    except (RuntimeError, Abort) as e:
+        # the libraries finished before the stop: their notices go out, for their titles are in the collection. The time
+        # of their last whole run stays the old one, as after any run that was stopped
+        for n, (v, rep, _just) in done.items():
+            v["synced_at"] = (st["instances"].get(n) or {}).get("synced_at")
+            ls_print_said(rep)
+        ls_hand_over(model, conf, done, {n: c for comp in comps.values() for n, c in comp.items()}, seerr, now_ts)
+        if isinstance(e, Abort):
+            raise
         print(f"LEAVING SOON: stopped: {redact(e)}" + ("" if not args.apply else " (what was written is in the journal)"))
         write_ls_report(model, args, now_ts, conf, {}, error=f"stopped: {e}",
                         journal=journal.path if journal and os.path.exists(journal.path) else None)
@@ -1902,18 +1981,11 @@ def _leaving_soon_run(model, args, conf, names):
                   + (" ..." if len(rep["owner"]) > 8 else ""))
         for f in rep["failed"]:
             print(f"  FAILED: {f}")
-        for line in rep["new_lines"] if args.apply else []:
-            print(f"LEAVING SOON NEW: {line}")
-        for line in rep["due_lines"] if args.apply else []:
-            print(f"LEAVING SOON DUE: {line}")
-        for line in rep.get("shrink_lines") or [] if args.apply else []:
-            print(f"LEAVING SOON SHRINK: {line}")
+        if args.apply:
+            ls_print_said(rep)
     for line in promote:
         print(f"  {line}")
-    if args.apply and seerr is not None:
-        for h, text in ls_requester_lines(ls_requester_names(model), conf, report,
-                                          {n: c for comp in comps.values() for n, c in comp.items()}, seerr):
-            print(f"LEAVING SOON FOR {h}: {text}")
+    ls_hand_over(model, conf, done, {n: c for comp in comps.values() for n, c in comp.items()}, seerr, now_ts)
     jpath = journal.path if journal and os.path.exists(journal.path) else None
     if jpath:
         print(f"journal: {jpath}  (undo: leaving-soon --undo {jpath} --apply)")

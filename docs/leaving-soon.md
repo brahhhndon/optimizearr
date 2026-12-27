@@ -335,13 +335,16 @@ order and the one that keeps it out, with its Leaving Soon dates. Each title's p
 The container's `leaving-soon` job (off until `service.jobs.leaving-soon.enabled` is true; daily at 02:45) puts two
 lines in the daily digest: titles that entered the collection, and titles whose deadline is within `warn_days`
 (said once per title, or once per threshold with a list). With `efficient_first`, a third line lists titles past
-the first grace period. A notification target with `"only": ["leaving soon"]` (Settings → Notifications, "Leaving Soon
+the first grace period. Each line names the season when only some seasons are in, and gives each title's own date,
+soonest first. It says that watching a title keeps it only where the rule that picked it looks at plays. A title the
+media server refuses makes the job fail, and the lines about the others are sent all the same; a line a stopped run
+couldn't hand over goes out with the next run. A notification target with `"only": ["leaving soon"]` (Settings → Notifications, "Leaving Soon
 only") is a household target: it gets these Leaving Soon lines when the job runs, and nothing else. 
 
 **Per-requester notice (opt in).** A notification target with `"requester": "alice"` (Settings → Notifications,
 "For one requester only"; a Seerr display name, user name, Plex user name or email) gets only that person's notice:
 when the job's run puts a title they requested in Seerr into the collection, or it reaches a warning, one push lists
-how many and which titles, and when they leave. No other target and not the digest gets it, and that target gets
+how many and which titles, and when each leaves. No other target and not the digest gets it, and that target gets
 nothing else. Needs the `seerr` block; the job's log file has the name's hash, never the name, and the pages show
 neither. The **Leaving Soon** page (Media server) lists the titles with their reason and grace deadline,
 the last run's adds and removals, and the dry-run commands. There is no Run now for the job (it writes to the media server).
