@@ -890,7 +890,7 @@ class HowEachSearchEnded(D.HttpBase):
     def page(self, path):
         code, body, _h = self.req("GET", path)
         self.assertEqual(code, 200)
-        return body.decode()
+        return body.decode().replace("\xa0", " ")                       # a size and its unit stay on one line
 
     def test_every_ending_in_the_same_words_everywhere(self):
         hs = [self.hist(i, 20 - i) for i in range(1, len(self.ENDS) + 1)]
@@ -905,7 +905,8 @@ class HowEachSearchEnded(D.HttpBase):
                 card = S.why_not_card({"title": "Example", "id": 1, "instance": "radarr", "app": "radarr", "targets": [
                     {"lane": "x264", "season": "", "history": [h]}]}, {}, {}, "/search")
                 for page in (status, card):
-                    self.assertIn(S._e(want) + (" <span class=mut>Example.x265-Prof</span>" if e and e.get("release") else "<"), page)
+                    self.assertIn(S._e(want) + (" <span class=mut>Example.x265-Prof</span>" if e and e.get("release") else "<"),
+                                  page.replace("\xa0", " "))             # a size and its unit stay on one line
         st = self.svc.status()["recent_searches"]
         self.assertEqual(st[0]["result"], "searched")                    # the old fields stay as they were
         self.assertEqual(st[1]["ended"], {"result": "unknown"})
@@ -948,12 +949,8 @@ class HowEachSearchEnded(D.HttpBase):
         self.assertGreater(os.path.getsize(path), 8 * T.RESULTS_TAIL)
 
         class Counted(io.BufferedReader):
-            def readline(self, *a):
+            def readline(self, *a):                                  # a loop over the file comes through here too
                 got.append(super().readline(*a))
-                return got[-1]
-
-            def __next__(self):
-                got.append(super().__next__())
                 return got[-1]
         real = open
         with mock.patch.object(T, "open", lambda p, *a, **k: Counted(io.FileIO(p)) if p == path else real(p, *a, **k),
@@ -974,7 +971,8 @@ class HowEachSearchEnded(D.HttpBase):
         return {"at": "2026-12-24T10:00:00", "results": {"days": 90, "since": "2026-12-01T10:00:00Z", "kinds": {"x264": counts}}}
 
     def test_each_number_opens_its_own_searches(self):
-        for n in (dict(better=1, lost=2, unknown=3), dict(better=50, other=4, lost=2, nothing=7, coming=1, unknown=3)):
+        for n in (dict(better=1, lost=2, unknown=3), dict(better=50, lost=2, nothing=7, coming=1, unknown=3),
+                  dict(better=50, other=4, lost=2, nothing=7, coming=1, unknown=3)):
             h = S.found_html(self.report(**n), "radarr")
             few = "coming" not in n
             for w in T.RESULT_WORDS:
