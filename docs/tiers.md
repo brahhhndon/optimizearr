@@ -705,7 +705,8 @@ on the Ladder's Groups tab, each with a Stage button (the usual `/changes/move`,
 **From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
 the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank
 (the last `group-audit`; without one, fixed sizes: 1 GB/h for x265, `lo_gbh` for x264 at 1080p) and the LQ title
-patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2; a big x264 encode (Large x264 size) is
+patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2, and never Tier 8 compact while a
+library is on [Smallest files](#smallest-files-125), where that is the top rank; a big x264 encode (Large x264 size) is
 told to stay unranked: as a file you own it keeps 2450, and a new Bluray release of it gets the 1200 lift; an x264 rank would score its releases higher but its files lower. To fix says it beside the rank list ("Suggested: x265 Tier 7
 (based on 3 grabs: x265 WEB-DL, about 3 GB/h)") with an Open What if link, and picks it in the list only when at
 least 3 grabs agree on codec, source, rank and size (within 2× of each other); otherwise the list stays on "pick a

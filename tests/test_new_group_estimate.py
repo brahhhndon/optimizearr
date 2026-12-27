@@ -196,6 +196,23 @@ class GroupsReport(RV.Base):
         self.assertEqual((row["estimate"]["tier"], row["estimate"]["strong"]), ("mid", True), row)
         self.assertIn("Suggested: x265 Tier 7 (based on 3 grabs", out)
 
+    def test_never_compact_while_a_library_ranks_small_files_first(self):
+        """1.2.5: Tier 8 compact is the top rank there, and an estimate never suggests a top rank"""
+        when = (datetime.datetime.utcnow() - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        item = self.radarr.items[0]
+        self.radarr.history = [{"eventType": "grabbed", "date": when, "movieId": item["id"],
+                                "sourceTitle": f"Film.{i}.2024.1080p.WEB-DL.DDP5.1.x265-ZZNEWGRP",
+                                "data": {"size": str(int(0.5e9 * item["runtime"] / 60))}} for i in range(3)]
+        self.sonarr.history = []
+
+        def est():
+            self.run_cmd(T.cmd_groups_report, days=30)
+            e = RV.load(os.path.join(self.model.state_dir, "groups-report.json"))["groups"][0]["estimate"]
+            return e["tier"], e["strong"], e["why"]
+        self.assertEqual(est()[:2], ("compact", True))
+        self.model.c["instances"]["sonarr"]["score_overrides"] = {"compact": 5200, "qxr": 3200}
+        self.assertEqual(est(), (None, False, "small x265 encodes, the top rank in sonarr: pick it yourself"))
+
 
 if __name__ == "__main__":
     unittest.main()

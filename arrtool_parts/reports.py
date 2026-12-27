@@ -3150,6 +3150,7 @@ def cmd_groups_report(model, args):
         seen.setdefault(g.lower(), now().isoformat(timespec="seconds"))
     known = who_is(model)
     norms = read_rank_norms(model)
+    small_first = [n for n in model.c["instances"] if size_first(model, n)]
     rows = []
     for g, v in sorted(found.items(), key=lambda kv: (-kv[1]["grabs"], kv[0])):
         s = suggest_rank(known.get(g.lower(), [])) or {}
@@ -3157,6 +3158,9 @@ def cmd_groups_report(model, args):
         ev = v.pop("ev", None)
         # a guide's verdict (the watchers) comes first; with none, an estimate from the grabs themselves (1.0.8)
         est = None if s else estimate_rank(model.d, g, ev, norms)
+        if est and est["tier"] == "compact" and small_first:
+            # 1.2.5: an estimate never suggests a top rank, and compact is the top one in a "Smallest files" library
+            est.update(tier=None, strong=False, label="", why=f"small x265 encodes, the top rank in {small_first[0]}: pick it yourself")
         rows.append(dict(group=g, new=g in new, known=known.get(g.lower(), [])[:4], suggest=s.get("tier"),
                          suggest_from=s.get("source"), suggest_second=s.get("second"), **v,
                          **({"estimate": est} if est else {})))
