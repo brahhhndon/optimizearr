@@ -180,7 +180,7 @@ class Duplicates(StorageBase):
         self.assertEqual(S.copies_left_out_words(rs), "2 files not counted as a copy here: 2 maybe the other library's own file, "
                                                       "seen through a second mount.")
         self.assertEqual(S.copies_left_out_words([{"gone": True}, {}, {"gone": "cut"}]),       # an older list says no reason
-                         "2 files not counted as a copy here: 1 not found in the storage folders; 1 empty or not the size its app gives.")
+                         "2 files not counted as a copy here: 1 not found in the storage folders, 1 empty or not the size its app gives.")
         self.clients["sonarr-kids"][0].files[0]["relativePath"] = name.replace(".mkv", ".WEB.mkv")
         _, _, rep = self.audit()
         self.assertEqual([[c["instance"] for c in d["copies"] if c.get("unchecked")] for d in rep["duplicates"]], [[], ["sonarr-kids"]])

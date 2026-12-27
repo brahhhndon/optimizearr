@@ -1044,7 +1044,7 @@ def copies_left_out_words(files):
     n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
     if not n:
         return ""
-    why = "; ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
     return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
 
 
