@@ -121,7 +121,7 @@ class Move(unittest.TestCase):
         self.stray = touch(os.path.join(self.root, "movies", "Old (2001)", "Old.2001.mkv"))
         self.kept = touch(os.path.join(self.root, "movies", "New (2020)", "New.2020.mkv"))
         self.usenet = touch(os.path.join(self.root, "usenet", "complete", "u.mkv"))
-        old = touch(os.path.join(self.root, "movies", "Old (2001)", "Old (2001) [1080p].mkv"))       # the stray is its second copy
+        old = self.old = touch(os.path.join(self.root, "movies", "Old (2001)", "Old (2001) [1080p].mkv"))       # the stray is its second copy
         rep = {"fs": {"untracked": [{"path": p, "gb": 1.0, "why": "second", "kept_files": [old]}
                                     for p in (self.stray, self.kept, self.usenet)]}}
         I.wjson(T.state_path(self.m, "storage-audit.json"), rep)
@@ -176,6 +176,7 @@ class Move(unittest.TestCase):
         q = j[1]["quarantine"]
         self.assertEqual((q["src"], q["dst"], q["size"]), (self.stray, dst, 64))
         self.assertIsInstance(q["mtime"], int)
+        self.assertEqual([r["quarantine"]["kept_files"] for r in j], [[self.old]] * 2)   # Empty expired… looks at it again
         batch = self.out[-1]["batch"]
         # Undo refuses while something is at the old place, then moves it back exactly
         touch(self.stray, "new")
@@ -203,6 +204,8 @@ class Move(unittest.TestCase):
         for p in subs:
             self.assertFalse(os.path.exists(p))
             self.assertTrue(os.path.isfile(os.path.join(qd, os.path.basename(p))))
+        with open(self.jpath) as fh:                                  # a subtitle rests on its video's kept copy
+            self.assertEqual({str(json.loads(x)["quarantine"].get("kept_files")) for x in fh}, {str([self.old])})
         self.assertTrue(os.path.exists(other) and os.path.exists(notsub))
         self.act("quarantine-undo", self.out[-1]["batch"])
         for p in subs + [self.stray]:

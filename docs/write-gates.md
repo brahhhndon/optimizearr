@@ -2060,7 +2060,7 @@ it wrongly.
     instead. Each file is checked again right before its move. Journaled twice: the `torrents/delete` (attempt → ok)
     and each move as a `quarantine` row under one `qr…` batch id. The confirm says so in its red banner; the tick box
     is the same. Undo: To fix → Storage ideas → Move back… (`quarantine-undo --target qr…`) moves the files back; the
-    torrent can't come back (add it again in qBittorrent). Empty expired… deletes them after `quarantine.expire_days`.
+    torrent can't come back (add it again in qBittorrent). Empty expired… leaves them (no kept copy on record): the owner deletes them by hand.
   - Removing an unregistered torrent waits `unregistered_wait_hours` from first seen and holds a tracker whose share of
     unregistered torrents passes `unregistered_outage_share`; both re-checked at send time.
   - **Seed without limit** (`qbit-unlimit-seed`): sets a torrent's ratio and
@@ -2362,6 +2362,11 @@ it wrongly.
     `expire_days`, not in a Usenet (any `usenet` path component, any case) or `sab`/`nzbget` `path_map` folder. The unlink
     goes through the parent folder opened with `O_NOFOLLOW` and only while the file is still the same inode
     (`_unlink_checked`).
+  - 1.2.3: never the last copy (`quarantine_only_copy`, at the confirm page and again right before the unlink). The move's
+    journal row names the kept files it was a second copy of (`kept_files`; a subtitle has its video's). Each must pass
+    `kept_refusal` now: there, a file of its own, not empty, not far smaller. A row without them (an orphan, a removed
+    torrent's files, a move by 1.2.2 or older), no row, or another size or date than the row's is a refusal. The page
+    lists those files apart, and no press takes them.
   - Journaled before each unlink (`quarantine_delete`: batch, path, day, size, mtime; attempt, then ok / error).
   - Afterwards the file's now-empty folders are removed with `os.rmdir` up to and including the dated folder, never
     above it; a folder that isn't empty stays. Nothing outside the quarantine folders is ever deleted.

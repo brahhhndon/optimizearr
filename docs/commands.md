@@ -388,7 +388,7 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
     imported copy); its confirm has a red banner and a tick box. With the quarantine on (`quarantine.enabled` and its
     `roots`), it removes the torrent only and moves its files into the quarantine instead
     (`qbit_writes.remove_files_to_quarantine`, unset = on; `false` = qBittorrent deletes them): Undo on To fix moves
-    the files back, the torrent can't come back, and Empty expired… deletes them after `quarantine.expire_days`.
+    the files back, the torrent can't come back, and Empty expired… leaves them: no kept copy of them is on record, so you delete them by hand.
   - **Space freed:** the **Replace file…**, **Delete this copy…** and Leaving Soon **Delete ticked…** confirms say how much space the delete really frees: a
     file with another hardlink (a torrent still seeding, a copy in another library) frees nothing, and without
     `storage.path_map` or a current read it says unknown.
@@ -512,7 +512,7 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   quarantined files whose dated folder is older than `quarantine.expire_days` (30; at least 7). A danger confirm lists
   each file and says it can't be undone; you tick the box; at most `quarantine.max_per_confirm` files a press; every
   file is checked again right before it is deleted (still in a dated quarantine folder of a media root, no symlink, not
-  in a Usenet folder, past its expiry). Empty folders left behind are removed. Never scheduled.
+  in a Usenet folder, past its expiry, and the copy the library kept still there; not known is a no). Empty folders left behind are removed. Never scheduled.
 
 ### Media servers and Leaving Soon
 

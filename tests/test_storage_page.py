@@ -27,6 +27,18 @@ def touch(p, data="x" * 64):
     return p
 
 
+def moved(state_dir, *rows):
+    """journal the moves that brought files into the quarantine: (the file there, its kept files or None)"""
+    p = os.path.join(state_dir, "journals", "actions-20261101.jsonl")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "a") as fh:
+        for f, kept in rows:
+            st = os.lstat(f)
+            q = {"batch": "qr20261101000000abcd", "src": "/data/x.mkv", "dst": f, "size": st.st_size, "mtime": int(st.st_mtime)}
+            fh.write(json.dumps({"at": "2026-11-01T00:00:00", "phase": "ok",
+                                 "quarantine": q if kept is None else dict(q, kept_files=kept)}) + "\n")
+
+
 class Conf(unittest.TestCase):
     def test_defaults_and_checks(self):
         c = T.quarantine_conf({})
@@ -63,6 +75,8 @@ class Expire(unittest.TestCase):
         self.m.state_dir = os.path.join(self.tmp, "state")
         self.jpath = os.path.join(self.m.state_dir, "journals", "actions-20261208.jsonl")
         self.out = []
+        self.kept = touch(os.path.join(self.root, "movies", "Old (2001)", "Old (2001) [1080p].mkv"))
+        moved(self.m.state_dir, (self.old, [self.kept]), (self.old2, [self.kept]))
 
     def act(self, ids, understood=False):
         args = argparse.Namespace(do="quarantine-expire", target=",".join(ids), preview=False, understood=understood)
@@ -230,9 +244,72 @@ class Expire(unittest.TestCase):
             self.act(self.ids(self.old), understood=True)
         self.assertTrue(os.path.exists(self.old))
 
+    def stays(self, words, *kept, path=None):
+        """the preview and the press both leave the file, with these words"""
+        path = path or self.old
+        self.go(self.ids(path), preview=True)
+        row = self.out[-1]["preview"]["rows"][0]
+        self.assertFalse(row["ok"], row)
+        self.assertIn(words, row["why"])
+        with self.assertRaisesRegex(T.Abort, "none of them may be deleted"):
+            self.go(self.ids(path), understood=True)
+        self.assertTrue(os.path.exists(path))
+
+    def test_the_last_copy_is_never_deleted(self):
+        body = "x" * 64
+        os.remove(self.kept)
+        self.stays("is not there any more: this may be your only copy")
+        touch(self.kept, "")
+        self.stays("is empty")
+        os.remove(self.kept)
+        touch(self.kept, "x")
+        self.stays("far smaller")
+        os.remove(self.kept)
+        os.symlink(self.old, self.kept)
+        self.stays("is a link")
+        os.remove(self.kept)
+        os.link(self.old, self.kept)
+        self.stays("same file")
+        os.remove(self.kept)
+        touch(self.kept, body)
+        self.go(self.ids(self.old), understood=True)                           # whole again: it may go
+        self.assertFalse(os.path.exists(self.old))
+        self.assertTrue(os.path.exists(self.kept))
+
+    def test_every_kept_file_it_rests_on_must_be_there(self):
+        second = touch(os.path.join(self.root, "tv", "S01E02.mkv"))
+        moved(self.m.state_dir, (self.old, [self.kept, second]))
+        os.remove(second)
+        self.stays("S01E02.mkv")
+
+    def test_not_known_is_a_no(self):
+        for kept in (None, [], "a.mkv", [3]):                                  # an orphan's move, or one by an older version
+            moved(self.m.state_dir, (self.old, kept))
+            self.stays("no kept copy of it is on record")
+        moved(self.m.state_dir, (self.old, [self.kept]))
+        touch(self.old, "another file at that place")
+        self.stays("no kept copy of it is on record")
+        shutil.rmtree(os.path.join(self.m.state_dir, "journals"))              # by hand, or the journals are gone
+        self.stays("no kept copy of it is on record", path=self.old2)
+
+    def test_the_kept_copy_is_looked_at_again_right_before(self):
+        real, n = T.quarantine_expire_refusal, []
+
+        def lost_meanwhile(path, *a, **kw):
+            n.append(path)
+            if len(n) == 2:
+                os.remove(self.kept)
+            return real(path, *a, **kw)
+        with mock.patch.object(T, "quarantine_expire_refusal", lost_meanwhile):
+            self.go(self.ids(self.old), understood=True)
+        self.assertTrue(os.path.exists(self.old))
+        self.assertIn("may be your only copy", self.out[-1]["message"])
+
     def test_a_file_with_another_link_frees_nothing(self):
         with open(self.old, "wb") as fh:
             fh.truncate(300 * 10 ** 6)
+        os.truncate(self.kept, 300 * 10 ** 6)
+        moved(self.m.state_dir, (self.old, [self.kept]))
         os.link(self.old, os.path.join(self.tmp, "other-link.mkv"))
         self.go(self.ids(self.old), understood=True)
         self.assertIn("(0.0 GB freed)", self.out[-1]["message"])
@@ -450,7 +527,24 @@ class Page(SC.Page):
         old = touch(os.path.join(root, QD, "20200101", "movies", "a.mkv"))
         young = touch(os.path.join(root, QD, "20991231", "movies", "b.mkv"))
         self.svc.cfg["quarantine"] = dict(conf, roots=[root])
+        moved(self.svc.state_dir, (old, [touch(os.path.join(root, "movies", "kept.mkv"))]))
         return root, old, young
+
+    def test_the_page_never_puts_a_possible_last_copy_in_the_press(self):
+        self.start()
+        root, old, _young = self.quarantine_root({"cleanup_enabled": True, "max_per_confirm": 1})
+        lone = touch(os.path.join(root, QD, "20190101", "movies", "lone.mkv"))     # older: it would come first
+        ck = self.set_password()
+        page = self.get("/storage?view=quarantine", ck)
+        self.assertIn(f"value='{T.quarantine_id(old)}'", page)
+        self.assertIn("Empty expired… (1 file)", page)
+        self.assertNotIn(T.quarantine_id(lone), page)
+        self.assertIn("1 expired file Empty expired… leaves: each may be your only copy", page)
+        self.assertIn("no kept copy of it is on record", page)
+        os.remove(os.path.join(root, "movies", "kept.mkv"))
+        page = self.get("/storage?view=quarantine", ck)
+        self.assertNotIn("quarantine-expire", page)                            # nothing it may delete: no button
+        self.assertIn("2 expired files Empty expired… leaves", page)
 
     def test_quarantine_view_and_empty_expired_confirm(self):
         self.start()

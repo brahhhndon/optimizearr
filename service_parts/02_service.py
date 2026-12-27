@@ -11573,10 +11573,12 @@ class Service:
         if view == "quarantine":
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
+            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"])
+            if qc["cleanup_enabled"]:
+                arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(
-                                     self.cfg or {}), today, qc["expire_days"]),
+                                 "folders": folders,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate

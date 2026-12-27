@@ -3401,8 +3401,8 @@ def client_confirm_text(f, p):
                  f"deleted from the disk ({_e(_gb(gb))}): no Recycle Bin, and Move back can't bring it back. Only "
                  f"files that have been in the quarantine longer than {days} days are deleted "
                  "<small title='Config file: quarantine.expire_days'>(the number of days is set in the config "
-                 "file)</small>; each is checked again right before. A folder left empty "
-                 "is removed too.</div>")
+                 "file)</small>; each is checked again right before, and stays "
+                 "unless the copy your library keeps is on the disk. A folder left empty is removed too.</div>")
         tab = "<table><tr><th>file</th><th>quarantined</th><th>size</th><th>result</th></tr>" + "".join(
             f"<tr><td>{wrap_path(short_path(r.get('path')))}</td><td>{_e(r.get('day'))} ({_int(r.get('age_days'))} days)</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>"
@@ -3457,9 +3457,6 @@ def client_confirm_text(f, p):
     if files:
         gone = sum(1 for r in ok if r.get("delete_files"))      # R4-3: only these lose their files, the others keep them
         its = "its" if n == 1 else "their"
-        expire = _int(p.get("expire_days"))
-        later = (f"once they have been there {expire} days" if expire > 0 else
-                 "once they have been there longer than the quarantine's limit")
         if p.get("quarantine"):
             head = f"<h2>Remove {tor} from {_e(where)} and " + (
                 f"move {its} files" if gone == n else f"move the files of {gone}" if gone else f"keep {its} files") + (
@@ -3472,7 +3469,8 @@ def client_confirm_text(f, p):
             keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
                      "that can't all be moved loses only the torrent. Its files stay.")
             undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
-                    f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
+                    f"{cl_by_hand} again by hand). The files stay in the quarantine until you delete them: Empty expired… "
+                    "leaves files with no known second copy.")
         else:
             head = f"<h2>Remove {tor} from {_e(where)} and " + (
                 f"delete {its} files" if gone == n else f"delete the files of {gone}" if gone else f"keep {its} files") \
