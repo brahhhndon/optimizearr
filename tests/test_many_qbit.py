@@ -204,7 +204,7 @@ class CrossSeedAcrossServers(unittest.TestCase):
         s = snap_of({"qbit": two_qbits(self.one, self.two)},
                     FakeQb([tor(H1, name="Lone.mkv", content_path="/data/Lone.mkv")]),
                     FakeQb([tor(H2, name="Other.mkv", content_path="/data/Other.mkv")]))
-        with mock.patch.object(T, "every_arr_client", lambda m, c: {}):
+        with mock.patch.object(T, "every_arr_client", lambda m, c, **k: {}):
             self.assertEqual(T.shared_payload_reason(s["torrents"][H1], s), "")
         # each server's path_map is its own: qbit2's /data is not qbit's
         self.assertEqual(T._xseed_state(s)["local"][H2], os.path.join(self.two, "Other.mkv"))

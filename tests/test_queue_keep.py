@@ -162,7 +162,7 @@ class Act(SC.Act):
         snap = {"configured": True, "ok": True, "label": "qBittorrent", "torrents": {"abcdef": {"hash": "abcdef"}}}
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
-                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+                mock.patch.object(T, "queue_id_owners", lambda m, cl, **k: {"abcdef": {"kr"}}):
             with self.assertRaises(T.Abort) as cm:
                 self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
             self.assertIn(T.QUEUE_REMOVE_FILES_UNTICKED, str(cm.exception))
@@ -180,7 +180,7 @@ class Act(SC.Act):
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: why), \
                 mock.patch.object(T, "act_remove_failed", lambda cli, n: rf), \
-                mock.patch.object(T, "queue_id_owners", lambda m, cl: {"abcdef": {"kr"}}):
+                mock.patch.object(T, "queue_id_owners", lambda m, cl, **k: {"abcdef": {"kr"}}):
             res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, **kw)
         self.assertEqual([x for x in c.sent if x[0] not in ("GET", "DELETE")], [])
         return res, deletes(c)

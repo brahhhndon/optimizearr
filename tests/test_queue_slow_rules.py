@@ -159,7 +159,7 @@ class WholeRuns(RV.Base):
         real = T.qbit_snapshot
         for tgt, name, v in ((T, "qbit_snapshot", lambda m, c, qb=None: real(m, c, Qb(self.torrents(), **self.qb_kw))),
                              (T, "prowlarr_privacy", lambda m: {"private_indexers": {}}),
-                             (T, "queue_id_owners", lambda m, c: {}), (T.time, "time", lambda: self.at),
+                             (T, "queue_id_owners", lambda m, c, **k: {}), (T.time, "time", lambda: self.at),
                              (self.radarr, "delete", self.gone.append), (self.sonarr, "delete", self.gone.append),
                              (self.disney, "delete", self.gone.append)):
             p = mock.patch.object(tgt, name, v)

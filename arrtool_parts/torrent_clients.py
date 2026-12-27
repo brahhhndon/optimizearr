@@ -2016,6 +2016,11 @@ def removal_shared_reason(t, snap):
         library_place_reason(t, snap)
 
 
+def _unread_app(snap):
+    """the app that couldn't be read for a check of this snapshot, by its name here"""
+    return snap["unread"][0][0] if snap.get("unread") else "an app"
+
+
 def library_place_reason(t, snap):
     """1.2.2: "" when the torrent isn't saved in the library itself; else why it stays (Remove…, queue cleaning and Undo
     this search run, as qbit_library_refusal does for the torrent buttons): deleting its files would delete the title's
@@ -2026,7 +2031,7 @@ def library_place_reason(t, snap):
         ask = snap.get("library_roots")
         st["library_roots"] = ask() if callable(ask) else (set(), set())
     if st["library_roots"] is None:
-        return "an app's root folders couldn't be read, so library files can't be ruled out"
+        return f"{_unread_app(snap)}'s root folders couldn't be read, so library files can't be ruled out"
     told, here = st["library_roots"]
     lp, seen = st["local"].get(str(t.get("hash") or "").lower()), {}
     pairs = [(p.replace("\\", "/"), r) for p in _payload_paths(t) for r in told]
@@ -2118,7 +2123,7 @@ def _untold_client_reason(snap, st):
         ask = snap.get("untold")
         st["untold"] = ask() if callable(ask) else []
     if st["untold"] is None:
-        return "an app's list of download clients couldn't be read, so a cross-seed can't be ruled out"
+        return f"{_unread_app(snap)}'s list of download clients couldn't be read, so a cross-seed can't be ruled out"
     if not st["untold"]:
         return ""
     more = len(st["untold"]) - 1

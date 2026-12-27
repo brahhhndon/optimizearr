@@ -244,7 +244,7 @@ def _address_words(at):
 USENET_IMPLS = ("Sabnzbd", "Nzbget", "NzbVortex", "Pneumatic", "UsenetBlackhole", "UsenetDownloadStation")
 
 
-def library_root_paths(model, allc):
+def library_root_paths(model, allc, unread=None):
     """1.2.2: the root folders of every app in allc (every_arr_client) -> (as the apps write them, where storage.path_map
     doesn't say what they are here; here: through storage.path_map, else through a torrent client's path_map), or None
     when an app or its list couldn't be read"""
@@ -256,7 +256,7 @@ def library_root_paths(model, allc):
     for _n, (cli, _app, _ver) in sorted(allc.items()):
         got = _safe_get(cli, "/rootfolder")
         if not isinstance(got, list):
-            return None
+            return unread.append((_n, "")) if unread is not None else None
         for p in [str(r.get("path") or "").replace("\\", "/").rstrip("/") for r in got if isinstance(r, dict)]:
             lp = _map_path(p, pm) if p else None
             if p and not lp:
@@ -265,7 +265,7 @@ def library_root_paths(model, allc):
     return told, here
 
 
-def untold_torrent_clients(model, clients):
+def untold_torrent_clients(model, clients, unread=None):
     """1.2.2 (S4): the torrent clients that Radarr, Sonarr, Lidarr and Readarr name and this tool doesn't read, each in a
     few words ([] when it reads them all), or None when an app or its list couldn't be read. A client turned off in the
     app counts: it may still seed. One of a kind here and one address of that kind in the apps are the same client,
@@ -277,7 +277,7 @@ def untold_torrent_clients(model, clients):
     for n, (cli, _app, _ver) in sorted(allc.items()):
         got = _safe_get(cli, "/downloadclient")
         if not isinstance(got, list):
-            return None
+            return unread.append((n, "")) if unread is not None else None
         for dc in got:
             if not isinstance(dc, dict) or str(dc.get("protocol") or "").lower() == "usenet" or \
                     dc.get("implementation") in USENET_IMPLS:
@@ -369,17 +369,19 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
     ids = [x["name"] for x in qconfs] + [k for k in TORRENT_CLIENT_KINDS[1:] if model.c.get(k) is not None]
     kinds = [k for k in TORRENT_CLIENT_KINDS if any(id_kind(i) == k for i in ids)]
     dcs = arr_qb_clients(clients, tuple(kinds) or ("qbit",), servers=qconfs)
+    unread = []                                 # (an app's name, what is wrong), the first one that couldn't be read
     found = []                                  # every library, looked for once and only when a check needs it
 
     def apps():
         if not found:
-            found.append(every_arr_client(model, clients))
+            found.append(every_arr_client(model, clients, why=unread))
         return found[0]
     snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
-            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c), "usenet_known": usenet_known_dirs(model),
-            "untold": lambda: untold_torrent_clients(model, apps), "library_roots": lambda: library_root_paths(model, apps())}
+            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_groups(model.c), "usenet_known": usenet_known_dirs(model),
+            "unread": unread, "untold": lambda: untold_torrent_clients(model, apps, unread),
+            "library_roots": lambda: library_root_paths(model, apps(), unread)}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)
     if not snap["configured"]:
@@ -1073,16 +1075,16 @@ def qbit_unreg_seen(model, scan, now_ts=None, save=True):
 USENET_BLOCKS = ("sab", "nzbget")
 
 
+def usenet_client_groups(c):
+    """usenet_client_dirs, a list for each server of each client: [[folder, ...], ...]"""
+    return [[v for k, v in conf["path_map"].items() if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
+            for blk in USENET_BLOCKS for conf in block_confs(c, blk) if isinstance(conf.get("path_map"), dict)]
+
+
 def usenet_client_dirs(c):
     """the local folders sab.path_map and nzbget.path_map point at: the Usenet clients' download folders, never
     walked, moved or deleted in (whatever they are named; a 'usenet' path component is refused anyway)"""
-    out = []
-    for blk in USENET_BLOCKS:
-        for conf in block_confs(c, blk):              # every server of each: a second SABnzbd's folders too
-            pm = conf.get("path_map")
-            out += [v for k, v in (pm.items() if isinstance(pm, dict) else ())
-                    if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
-    return out
+    return [x for g in usenet_client_groups(c) for x in g]       # every server of each: a second SABnzbd's folders too
 
 
 def usenet_known_dirs(model):
@@ -1100,17 +1102,22 @@ def usenet_known_dirs(model):
 
 
 def usenet_own_folders(roots, folders, known=()):
-    """1.2.2: THE rule for which of the Usenet clients' folders (roots: usenet_client_dirs) are theirs, so that nothing in
+    """1.2.2: THE rule for which of the Usenet clients' folders (roots: usenet_client_groups) are theirs, so that nothing in
     them is ever touched (AGENTS.md): every one, also when a storage or torrent folder points there or lies in it. Only
     one kind is left out: a shared folder that holds one of `folders` (the mapped library or torrent folders here) and,
     apart from it, the real Usenet folder: one named usenet (up to two levels down; its name refuses it), or one of
-    `known` (usenet_known_dirs), which then counts in its place. -> the folders, as given and with symlinks resolved"""
+    `known` (usenet_known_dirs), which then counts in its place. With two clients (or two servers) on shared folders none is
+    left out: the folder found is one client's, and says nothing about where the other one saves. roots may be one
+    client's plain list. -> the folders, as given and with symlinks resolved"""
     known = [os.path.normpath(str(x)) for x in known]
     out = list(known)
-    for x in (os.path.normpath(str(r)) for r in roots):
+    groups = [[os.path.normpath(str(x)) for x in g] for g in ([[r for r in roots if isinstance(r, str)]] +
+                                                              [r for r in roots if not isinstance(r, str)])]
+    shared = {x for g in groups for x in g if any(_path_under(os.path.normpath(str(m)), x) for m in folders)}
+    alone = sum(1 for g in groups if shared & set(g)) < 2
+    for x in (x for g in groups for x in g):
         inside = [k for k in known if k != x and _path_under(k, x)]
-        if any(_path_under(os.path.normpath(str(m)), x) for m in folders) and \
-                (inside or _holds_usenet(x)):
+        if x in shared and alone and (inside or _holds_usenet(x)):
             continue                            # (one that SABnzbd itself saves right into is in `known`: refused all the same)
         out.append(x)
     return out + [os.path.realpath(x) for x in out]
@@ -1147,7 +1154,7 @@ def usenet_place_words(paths, folders, own):
 
 def usenet_place(model, paths, folders):
     """usenet_place_words for a caller with the config: Delete this copy… and Replace file… ask this one"""
-    return usenet_place_words(paths, folders, usenet_own_folders(usenet_client_dirs(model.c), folders, usenet_known_dirs(model)))
+    return usenet_place_words(paths, folders, usenet_own_folders(usenet_client_groups(model.c), folders, usenet_known_dirs(model)))
 
 
 def _sab_forbid(model):
@@ -1326,29 +1333,29 @@ def qbit_skip_ids(files, patterns, keep_mb=QBIT_SKIP_KEEP_MB, prios=None):
     return out if len(out) < wanted else []
 
 
-def arr_queue_ids(clients, model=None):
+def arr_queue_ids(clients, model=None, why=None):
     """lower-case download ids in every arr queue, or None when one could not be read in full or may not be complete
-    (queue_unsettled; fail closed). With
-    the model, a configured Radarr or Sonarr that connect() couldn't reach (it leaves those out) is None too: a
+    (queue_unsettled; fail closed); why, a list, then gets (its name, what is wrong). With the model, a configured Radarr or Sonarr that connect() couldn't reach (it leaves those out) is None too: a
     torrent it still has queued must not look untracked. Lidarr's queue counts too (found as queue-clean finds it,
     not in the config): a Lidarr that is found but can't be read is None the same way."""
+    why = [] if why is None else why
     if model is not None:
         for n, ic in (model.c.get("instances") or {}).items():
             if isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and n not in (clients or {}):
+                why.append((n, "it can't be reached"))
                 return None
         if not any(c[1] == "lidarr" for c in (clients or {}).values()):
             missed = []
             lid = connect_lidarr(model, missed=missed)
             if missed:
+                why.append(("Lidarr", "it can't be reached"))
                 return None
             clients = dict(clients or {}, **lid)
     ids = set()
     for n, (cli, app, ver) in sorted(clients.items()):
-        try:
-            q = queue_read(cli, app)
-            if queue_truncated(q) or queue_unsettled(cli):
-                return None
-        except Exception:
+        q, bad = queue_unread(cli, app)
+        if q is None:
+            why.append((n, bad))
             return None
         ids |= {str(r.get("downloadId") or "").lower() for r in q.get("records") or []}
     return ids
@@ -1501,7 +1508,7 @@ def qbit_check(do, t, snap, ctx):
     glob = (ctx.get("globs") or {}).get(tid(t), ctx.get("glob") if tid(t) == "qbit" else None)
     if do.startswith("qbit-remove") or do == "qbit-tag-obsolete":
         if ctx.get("tracked") is None:
-            return False, f"an app's {QUEUE_NOT_WHOLE}, so it may still be waiting to import", {}
+            return False, f"{queue_unread_words(ctx.get('tracked_why'))}, so it may still be waiting to import", {}
         if h in ctx["tracked"]:
             return False, "an app still has it in its queue (not imported yet)", {}
     if do.startswith("qbit-remove") and kind == "rtorrent" and ctx.get("kinds") is not None:
@@ -1920,7 +1927,7 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         ctx["glob"] = ctx["globs"].get("qbit")
         ctx["seed_fb"] = seed_fallback(clients)
     if do.startswith("qbit-remove") or do == "qbit-tag-obsolete":
-        ctx["tracked"] = arr_queue_ids(clients, model)
+        ctx["tracked"] = arr_queue_ids(clients, model, why=ctx.setdefault("tracked_why", []))
     if do.endswith("-files") or do == "qbit-tag-obsolete":
         ctx["lib"] = qbit_library_guard(model, clients, snap, full=True)
     if do.startswith("qbit-remove-unreg"):        # waited long enough, and not a tracker that is down for everyone
@@ -3609,7 +3616,7 @@ def category_rule_for(t, rules):
     return None
 
 
-def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",)):
+def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",), tracked_why=()):
     """-> rows [qbit_summary + ok, why, frm, to] for every torrent a rule matches, each checked now. cats:
     the qBittorrent named qbit's categories; labels: {id: [label]} for Deluge and rTorrent, and {id: categories} for
     every other qBittorrent server (None: unread); kinds: the client ids moved in"""
@@ -3632,7 +3639,7 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
         elif (t.get("progress") or 0) < 1:
             row["why"] = "not finished"
         elif tracked is None:
-            row["why"] = f"an app's {QUEUE_NOT_WHOLE}, so it may still be waiting to import"
+            row["why"] = f"{queue_unread_words(tracked_why)}, so it may still be waiting to import"
         elif h in tracked:
             row["why"] = "an app still has it in its queue (not imported yet): moving it would lose it"
         elif have is None:
@@ -3659,7 +3666,7 @@ def cmd_qbit_category(model, args):
 def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_ts=None):
     """move each finished torrent a rule matches to the rule's category; without apply it only reports. snap,
     clients, tracked (the arrs' queue download ids; None: unread), now_ts: stand-ins for the tests. -> 0"""
-    conf, qw = category_moves_conf(model), qbit_writes_conf(model)
+    conf, qw, tracked_why = category_moves_conf(model), qbit_writes_conf(model), []
     if apply and not conf["enabled"]:
         die("category moves are off (qbit_writes.category_moves.enabled, and a torrent client's writes): nothing was "
             "sent")
@@ -3670,7 +3677,7 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
         if clients is None:
             clients = connect(model)
         snap = qbit_snapshot(model, clients)
-        tracked = arr_queue_ids(clients, model)
+        tracked = arr_queue_ids(clients, model, why=tracked_why)
     on = torrent_snap_check(snap, qw, apply)
     qb = snap["clients"].get("qbit")
     cats, labels = None, {}
@@ -3692,7 +3699,7 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
             except (QbitError, PermissionError):
                 labels[k] = None
     rows = category_moves_plan(snap, conf, tracked, cats, time.time() if now_ts is None else now_ts, labels=labels,
-                               kinds=tuple(on))
+                               kinds=tuple(on), tracked_why=tracked_why)
     ok = [r for r in rows if r["ok"]]
     cap = qw["max_per_confirm"]
     go = ok[:cap]
@@ -3769,11 +3776,13 @@ def qbit_candidates(snap, clients, conf, lookups=200, lib=None, model=None):
         except (QbitError, PermissionError, AttributeError):
             prefs[k] = None
     now_ts = time.time()
-    tracked = arr_queue_ids(clients, model)
-    ctx = {"glob": globs.get("qbit"), "globs": globs, "tracked": tracked, "conf": conf, "qb": qb, "lib": lib,
+    tracked_why = []
+    tracked = arr_queue_ids(clients, model, why=tracked_why)
+    ctx = {"glob": globs.get("qbit"), "globs": globs, "tracked": tracked, "tracked_why": tracked_why, "conf": conf,
+           "qb": qb, "lib": lib,
            "seed_fb": seed_fallback(clients), "quarantine": qbit_quarantine_mode(model) if model is not None else False}
     if tracked is None:
-        out["note"] = f"an app's {QUEUE_NOT_WHOLE}: nothing listed for removal or the obsolete tag"
+        out["note"] = f"{queue_unread_words(tracked_why)}: nothing listed for removal or the obsolete tag"
     scan = qbit_unreg_scan(snap, qb, lookups, seen=qbit_unreg_load(model) if model is not None else None)
     if scan["skipped"] and not out["note"]:
         out["note"] = (f"{plural_n(len(scan['skipped']), 'idle torrent')} not checked for an unregistered tracker this "

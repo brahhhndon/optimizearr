@@ -105,7 +105,7 @@ class EveryArrClient(unittest.TestCase):
                 return [{"implementation": "QBittorrent", "enable": True, "removeCompletedDownloads": self.rc}]
         allc = {"radarr": (Dc("http://h:7878/api/v3", False), "radarr", "6"),
                 "bookshelf": (Dc("http://h:8787/api/v1", True), "readarr", "0.4")}
-        with mock.patch.object(T, "every_arr_client", lambda model, c: allc):
+        with mock.patch.object(T, "every_arr_client", lambda model, c, **k: allc):
             self.assertIs(T.arrs_remove_completed(self.m), True)
 
     def test_archived_folder_rule_is_narrow(self):
