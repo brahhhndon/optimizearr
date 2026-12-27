@@ -2018,9 +2018,58 @@ def key_pill(r, now=None):
 # to one (the HTML form attribute). GET forms (Find, filters) stay.
 VIEWER_FORM_RX = re.compile(r"<form\b[^>]*\bmethod=['\"]?post\b[^>]*>.*?</form>", re.S | re.I)
 VIEWER_INPUT_RX = re.compile(r"<input\b[^>]*\sform=[^>]*>", re.I)
+VIEWER_BUTTON_RX = re.compile(r"<button\b[^>]*\sform=['\"]?([^\s'\">]+)[^>]*>.*?</button>", re.S | re.I)
 VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Viewer login.</b> You can look at every page except "
                "Settings. Buttons that change anything are hidden, and the page refuses them.</p>"
                "<form class=inline method=post action='/logout'><button>Log out</button></form></section>")
+
+
+# ---- 1.2.4: "Password for me, home can look" (Handler._home_no says who counts as home)
+HOME_POST = "/settings/home-look"        # on (its confirm, with a tick) or off: one of OPS_POSTS
+HOME_DOES = ("Anyone who opens this page straight from your home network can look at every page except Settings, without a "
+             "password. They see the titles of every library, the logs and the addresses of your apps.")
+HOME_KEEPS = ("Every change, Settings and your keys still need your password. Names of people who requested something show only "
+              "to your login. A tag's name shows, also when it holds a person's name. Where the page sees that a visitor comes from outside, it asks for the login as now.")
+HOME_CANT_TELL = ("Don't use this when this page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy, "
+                  "or a tunnel, stands in front of it: strangers could then count as home. A VPN with a home address, other containers "
+                  "on this server, Docker Swarm's shared ports, and guests can't be told apart from home either, also "
+                  "guests on a Wi-Fi of their own, if they can reach this server.")
+HOME_TICK = ("I understand: anyone on my home network, guests too, can look without a password. The port isn't forwarded to "
+             "the internet, and no proxy or tunnel stands in front")
+HOME_NEVER_WORDS = {
+    "desktop": "it does nothing here. Docker Desktop, OrbStack and WSL hide who calls, so nobody would count as home.",
+    "rootless": "it does nothing here. Rootless Docker and rootless Podman hide who calls, so nobody would count as home.",
+    "kubernetes": "it isn't offered on Kubernetes, which can hide who calls.",
+    "unread": "it does nothing here. The page can't read its own network route, so it can't tell who is at home.",
+    "post": "service.token_for is \"post\" in the config, so anyone who can reach the pages reads them already."}
+HOME_HERE_WORDS = {
+    "": "This connection counts as home.",
+    "outside": "This connection doesn't count as home: it came from another network, or through a proxy or a tunnel.",
+    "gateway": "This connection doesn't count as home: its address is Docker's own, or ends in .1 or .254 as a router's "
+               "usually does. Such an address can stand for anyone.",
+    "desktop": "This connection doesn't count as home: its address is one that Docker Desktop or Podman shows for everyone.",
+    "self": "This connection doesn't count as home: it came from the server itself, as a proxy on it would.",
+    "ipv6": "This connection doesn't count as home: it came over IPv6. Open the page by the server's IPv4 address.",
+    "name": "This connection doesn't count as home: the page was opened by a name that isn't a home name. Open it by the "
+            "server's own address."}
+
+
+def render_home(h, token_post):
+    """Settings → Login: "Password for me, home can look", on or off, and how this very connection counts"""
+    never = h.get("never") or ("post" if token_post else "")
+    out = ["<section id=home-look><h2>Password for me, home can look</h2>" + help_list(
+        [HOME_DOES, HOME_KEEPS, HOME_CANT_TELL],
+        lead="Your family looks without a password. Changes still need yours. Off until you turn it on."),
+        f"<p>Now: <b>{'on' if h.get('on') else 'off'}</b>.</p>"]
+    if never:
+        out.append(f"<p class=mut>{_e(HOME_NEVER_WORDS[never][:1].upper() + HOME_NEVER_WORDS[never][1:])}</p>")
+    else:
+        out.append(f"<p class=mut>{_e(HOME_HERE_WORDS.get(h.get('here') or '', HOME_HERE_WORDS['outside']))}</p>")
+    if h.get("on"):
+        out.append(post_form(HOME_POST, {"on": "0"}, "Turn it off"))
+    elif not never:
+        out.append(post_form(HOME_POST, {"on": "1"}, "Let home look…"))
+    return "".join(out) + "</section>"
 
 
 # the POSTs a read-only viewer may send (the owner's answer of 2026-12-18): its own browser's page width and theme,
@@ -2034,12 +2083,21 @@ def _viewer_form(m):
                                                 f"<form class=wdt method=post action='{WIDTH_POST}'>")) else ""
 
 
-def viewer_html(body):
-    """a page as a read-only viewer sees it: no POST form or form-bound input, and a note saying so. The forms kept
+def viewer_html(body, login=None):
+    """a page as a read-only viewer sees it: no POST form, no input or button bound to one, and a note saying so. The forms kept
     are Log out (added back; for a viewer it only clears its own cookie) and the header's theme switch and Full
-    width (VIEWER_OWN_POSTS: this browser's own cookie)."""
+    width (VIEWER_OWN_POSTS: this browser's own cookie). login: for a home reader (1.2.4), who has no login to log
+    out of: the page to come back to after Log in, which the note links instead."""
     body = VIEWER_INPUT_RX.sub("", VIEWER_FORM_RX.sub(_viewer_form, body))
-    return body.replace("<div class=content>", "<div class=content>" + VIEWER_NOTE, 1)
+    ids = set(re.findall(r"<form\b[^>]*\sid=['\"]?([^\s'\">]+)", body))
+    body = VIEWER_BUTTON_RX.sub(lambda m: m.group(0) if m.group(1) in ids else "", body)   # its form is gone: it does nothing
+    if login is not None:
+        body = body.replace(_e(access_note()), "You are looking without a login.")
+    note = VIEWER_NOTE if login is None else (
+        "<section class=warn id=viewer-note><p><b>You are looking without a login.</b> At home you can look at every page "
+        "except Settings. Buttons that change anything are hidden until you log in.</p><a class=btn href='/login?next="
+        f"{_e(urllib.parse.quote(login, safe='/'))}'>Log in</a></section>")
+    return body.replace("<div class=content>", "<div class=content>" + note, 1)
 
 
 # the two headers a token may come in (Authorization: Bearer, or this one), said the same on Login and the token page
@@ -5045,6 +5103,8 @@ def _edit_value(kind, raw, label, lim, cur=None):
         return raw == "on"
     if not raw:
         return None
+    if kind in ("url", "rpc_url"):
+        typed_url_check(label, raw, cur)
     if kind == "url":
         if not _url_ok(raw) or len(raw) > 500:
             raise ValueError(f"{label}: an http(s) address with no user name or password in it")
@@ -5108,6 +5168,8 @@ def integration_many_mutation(f, cfg):
         raise ValueError(f"{title} is already in the config: edit it there")
     urls = [str(f[k]).strip().rstrip("/") for k in sorted((k for k in f if re.fullmatch(r"url~\d", str(k))),
                                                           key=lambda k: int(k[4:]))]
+    for u in urls:
+        typed_url_check(f"{title}'s address", u)
     if not 1 <= len(urls) <= INTEGRATION_MANY_MAX or len(set(urls)) != len(urls) or \
             not all(_url_ok(u) and len(u) <= 200 for u in urls):
         raise ValueError(f"{title}: 1 to {INTEGRATION_MANY_MAX} different http(s) addresses")

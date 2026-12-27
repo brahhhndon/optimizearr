@@ -22,7 +22,7 @@ on To fix link to it. One card per match shows:
   files; [the lanes](upgrade-search.md#what-it-searches)), with why a fix lane won't search a file it found, or the rule that keeps it out: Keep this copy, upgrades off, not monitored, not released yet, too small a gain (`cf_score_min_gain`), a lane
   turned off, x265 files that still score as unknown;
 - what holds it now: skipped (snoozed), searched or grabbed recently, in the queue, waiting for the naming fix;
-- its last searches by the upgrade search, the releases the arr rejected and why, and its place in the last plan;
+- its last searches by the upgrade search and [how each ended](upgrade-search.md#what-a-search-brought), the releases the arr rejected and why, and its place in the last plan;
 - the answer in plain words, ending with what to do: "Nothing to do" only for a normal wait (searched lately, in
   line); a title you skipped names **Stop skipping**, one that isn't monitored names **Monitor…**, one waiting for
   the naming fix links it, and a title that isn't on the list says why (a Read only library, a library kind the

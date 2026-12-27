@@ -3,6 +3,31 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.4 (2026-12-27)
+
+People at home can look at the pages without a password, if you turn that on: not with the port forwarded to the internet, a
+proxy or a tunnel in front. Every search now says how it ended. There is nothing to do after the update: one plan runs by
+itself, and it only reads. The scoring data didn't change; if that plan finds changes, read it, then Apply.
+
+- **Home can look without a password.** New on Settings → Login, off: people at home see every page but Settings, and changes
+  need your password. **Never turn it on with the port forwarded to the internet, or a proxy or tunnel in front.** It does
+  nothing on Docker Desktop, OrbStack or rootless Docker.
+- **Who requested a title shows only to your login.** A viewer, a page without a password and the logs no longer show
+  those names.
+- **A visitor who hangs up halfway no longer fills the container log.** Each one wrote a long error, on the page and the
+  Cloudflare cache. Now it writes nothing. A real failure is one line, without the error's text, which could hold a site's key.
+  The cache no longer names its Python version.
+- **An address with a key, a space or an impossible port in it is no longer saved.** A key typed as `?apikey=…` stood in
+  plain text in the settings file, and in a link to the app. If you ever did that, take it out of the address in Settings and
+  get a new key.
+
+**Upgrade search**
+
+- **Each search says how it ended.** A title's page, Why not and Upgrade search's last searches now read "better copy,
+  6.1 GB became 2.4 GB", "nothing grabbed" or "grabbed, but the download failed". Before, most said only that Radarr or Sonarr was asked.
+- **The numbers under What the searches brought open their searches.** On Upgrades, "never came in" lists the titles, their
+  releases, and whether a later search solved it.
+
 ## Version 1.2.3 (2026-12-27)
 
 Fixes of older faults, clearer undo and updates, a quieter first day, and an upgrade search that waits less. Queue cleaning

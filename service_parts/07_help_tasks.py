@@ -492,7 +492,7 @@ def job_found_something(name, j):
 # not on every release, so a plain update leaves Status' numbers alone
 RESULTS_CHANGED_IN = "1.2.3"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.3"
+RESULTS_ASKED_IN = "1.2.4"
 
 
 def results_revision():
@@ -3105,9 +3105,10 @@ def status_tiles(st):
 RECENT_SEARCHES_MAX = 10
 
 
-def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536):
+def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
     """the newest searches from sweep-history.jsonl (only its last `tail` bytes are read): newest first, plain values
-    with the arr's id, so each title can link to its page"""
+    with the arr's id, so each title can link to its page. ended (1.2.4): also how each ended ("ended"), where that is
+    known, from the end of that file; for a few rows only"""
     try:
         with open(os.path.join(state_dir, "sweep-history.jsonl"), "rb") as fh:
             fh.seek(0, os.SEEK_END)
@@ -3126,12 +3127,16 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536):
             continue
         item = r.get("id")
         out.append({"at": str(r.get("at") or "")[:25], "instance": str(r.get("instance") or "")[:60],
-                    "title": str(r.get("title") or "?")[:200], "season": str(r.get("season") or "")[:6],
+                    "title": str(r.get("title") or "?")[:200], "season": str("" if r.get("season") is None else r["season"])[:6],
                     "item": item if isinstance(item, int) and not isinstance(item, bool) and item > 0 else None,
                     "result": r["result"], "lane": str(r.get("lane") or "")[:20],
                     "release": str(r.get("release") or "")[:300] or None})
         if len(out) >= n:
             break
+    if ended:
+        ends = arrtool.search_ends(state_dir, [dict(r, id=r["item"], season=int(r["season"]) if r["season"].isdecimal() else "")
+                                               for r in out], arrtool.RESULTS_TAIL)
+        out = [dict(r, ended=e) if e else r for r, e in zip(out, ends)]
     return out
 
 
@@ -3245,6 +3250,60 @@ def sweep_why_row(sn, plain, config_link=False, cols=6):
 
 SEARCH_RESULT_WORDS = {"searched": "asked Radarr/Sonarr to search", "grabbed": "grabbed a better copy",
                        "nothing": "nothing good enough found"}
+# 1.2.4: why a search has no known result (arrtool's "why"), in plain words
+SEARCH_WHY_WORDS = {
+    "its command wasn't read": "Radarr/Sonarr didn't say how the search went",
+    "its command hasn't ended": "Radarr/Sonarr never said that the search ended",
+    "its command's answer made no sense": "Radarr/Sonarr's answer made no sense",
+    "its command's times made no sense": "Radarr/Sonarr's answer made no sense",
+    "the search's answer made no sense": "Radarr/Sonarr's answer made no sense",
+    "the history's answer made no sense": "Radarr/Sonarr's history made no sense",
+    "the history wasn't read": "Radarr/Sonarr's history couldn't be read",
+    "its grab isn't in the history": "the grab isn't in Radarr/Sonarr's history",
+    "no command to go by": "Radarr/Sonarr no longer knew this search when it was asked",
+    "the library wasn't reached": "the library didn't answer",
+    "its download counts for another search": "what was grabbed counts for another search that ran at the same time",
+    "a grab in its time that can't be told apart": "something was grabbed then, but not clearly by this search"}
+
+
+COMING_WORDS = ("grabbed, still on its way", "grabbed, not known if it came in")       # the second: nobody looked for days
+
+
+def search_sizes(end):
+    """"6.1 GB became 2.4 GB", "2.4 GB" when nothing is known of an old copy, "" with no size. More files than one are never
+    one step: "10 files, 20 GB; they replaced 3 GB" """
+    new, was = (size_text(end[k] * 1e9) if end.get(k) else "" for k in ("gb", "gb_was"))
+    if (end.get("files") or 1) > 1:
+        return ", ".join(x for x in (f"{end['files']:,} files", new) if x) + (f"; they replaced {was}" if was else "")
+    return f"{was} became {new}" if was and new else new
+
+
+def search_end_words(end):
+    """1.2.4 (I4-1): how a search ended, in words (end: arrtool.search_end), the same on a title's page, Why not and Last
+    searches. "" when that isn't known at all: the caller then says what it said before"""
+    end = end if isinstance(end, dict) else {}
+    word, size = end.get("result"), search_sizes(end)
+    if word == "better" and (end.get("files") or 1) > 1:
+        return f"better {'' if end.get('gb_was') else 'or first '}copies came in: {size}"
+    if word == "better":
+        return f"better copy, {size}" if end.get("gb_was") and size else \
+            "a better or first copy came in" + (f", {size}" if size else "")
+    if word == "lost":
+        return "grabbed, but the download failed" if end.get("failed") else "grabbed, but nothing came in for 4 days"
+    if word == "unknown":
+        why = str(end.get("why") or "")
+        return "no known result" + (f": {SEARCH_WHY_WORDS.get(why, why)}" if why else "")
+    return {"other": "a copy came in, but no better", "coming": COMING_WORDS[bool(end.get("old"))],
+            "nothing": "nothing grabbed"}.get(word, "")
+
+
+def search_result_html(r):
+    """one search of the history as every list says it: how it ended, else what was sent; then the release, in gray"""
+    end = r.get("ended") if isinstance(r.get("ended"), dict) else {}
+    rel = end.get("release") or r.get("release")
+    grabbed = "grabbed, " if r.get("result") == "grabbed" and end.get("result") == "unknown" else ""     # that much is known
+    return (_e(grabbed + search_end_words(end) or SEARCH_RESULT_WORDS.get(str(r.get("result")), r.get("result")))
+            + (f" <span class=mut>{_e(rel)}</span>" if rel else ""))
 
 
 def render_recent_searches(rows, now=None, libs=None):
@@ -3254,12 +3313,9 @@ def render_recent_searches(rows, now=None, libs=None):
     out = [f"<details><summary id=searches>Last {plural(len(rows), 'search', 'searches')}</summary><table><tr><th>title</th>"
            "<th>result</th><th>when</th></tr>"]
     for r in rows:
-        name = r["title"] + (f" S{_int(r['season']):02d}" if str(r.get("season") or "").isdigit() else "")
-        res = _e(SEARCH_RESULT_WORDS.get(r["result"], r["result"]))
-        if r.get("release"):
-            res += f" <span class=mut>{_e(r['release'])}</span>"
+        name = r["title"] + (f" S{_int(r['season']):02d}" if str(r.get("season") or "").isdecimal() else "")
         out.append(f"<tr><td>{title_link(name, r['instance'], r.get('item'), libs)}<div class=mut>"
-                   f"{_e(r['instance'])}</div></td><td>{res}</td>"
+                   f"{_e(r['instance'])}</div></td><td>{search_result_html(r)}</td>"
                    f"<td{sort_at(r['at'])}>{_e(rel_time(r['at'], now) or when_plain(r['at']))}</td></tr>")
     out.append("</table></details>")
     return "".join(out)
@@ -4392,7 +4448,8 @@ def render(st, libs=None):
     # 1.1.6: the amber "has changes to apply" row says the update's plan and Apply: once
     said_ = any(p.get("key") == UPDATE_ALERT for p in st.get("problems") or [] if isinstance(p, dict))
     out = [hero, after_update_html(st.get("after_update"), planned=in_step or said_, main=not (hero_next or in_step),
-                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True),
+                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True,
+                                   reader=st.get("reader") is True),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time

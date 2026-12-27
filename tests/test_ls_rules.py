@@ -296,7 +296,7 @@ class SeerrRules(Judge):
         seerr = {"movie": {101: {"last": NOW - 10 * DAY, "by": {"kid"}}}}
         with unittest.mock.patch.object(T, "_ls_seerr", lambda s, app, it: (s or {}).get("movie", {}).get(
                 it.get("tmdbId"))):
-            self.assertIn("requested by kid", self.judge("radarr", it, plex, lib=lib, seerr=seerr)[1])
+            self.assertIn("requested by someone whose requests stay", self.judge("radarr", it, plex, lib=lib, seerr=seerr)[1])
             lib2 = T.ls_lib_aliases(dict(LIB, skip_requested_days=30))
             self.assertIn("requested in Seerr 10 d ago", self.judge("radarr", it, plex, lib=lib2, seerr=seerr)[1])
             self.assertTrue(self.judge("radarr", it, plex, lib=dict(LIB), seerr=seerr)[0])

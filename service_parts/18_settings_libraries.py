@@ -467,7 +467,7 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
 def target_sends_words(t):
     """7.F4: what a notification target gets, in words ("Everything", "High alerts only", a Leaving Soon one)"""
     if isinstance(t.get("requester"), str):
-        return "only the Leaving Soon notice for " + t["requester"]
+        return "only the Leaving Soon notice for " + t["requester"]         # no_names knows these words
     if target_only(t) is not None:
         return "only Leaving Soon, for the household"
     return "High alerts only" if t.get("min_level") == "high" else "Everything"
@@ -673,6 +673,7 @@ def config_mutation(f, cfg):
         return mutate, "schedule"
     if sec == "notify":
         base, dig, qh = f.get("base_url", "").strip(), f.get("digest_at", "").strip(), f.get("quiet_hours", "").strip()
+        typed_url_check("status page address", base, (cfg.get("notify") or {}).get("base_url"))
         if base and not _url_ok(base):
             raise ValueError("status page address: an http(s) address such as http://192.168.1.10:8484")
         if dig and not _HHMM.match(dig):
@@ -824,6 +825,7 @@ def config_mutation(f, cfg):
         for n, i in (cfg.get("instances") or {}).items():
             if isinstance(i, dict) and f"url_{n}" in f:
                 u = f[f"url_{n}"].strip().rstrip("/")
+                typed_url_check(f"{n}'s address", u, i.get(key))
                 if u and not _url_ok(u):
                     raise ValueError(f"{n}: an http(s) address such as http://192.168.1.10:7878")
                 if static and not u:
@@ -1500,6 +1502,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     elif auth == "token":
         out.append(f"<section class=mut><p>The page's login is {TOKEN_ENV}, set on the container.</p></section>"
                    + sessions)
+    if auth and (view or {}).get("home"):
+        out.append(render_home(view["home"], view.get("token_post")))
     if viewer is not None:
         out.append(render_viewer(viewer, auth))
     return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
@@ -4374,7 +4378,7 @@ def unread_logs_link(n, err, cfg, ui=""):
         return ""
     inst = ((cfg or {}).get("instances") or {}).get(n) if isinstance((cfg or {}).get("instances"), dict) else None
     url = str((inst or {}).get("url") or "").strip() if isinstance(inst, dict) else ""
-    url = re.sub(r"/api(?:/v\d+)?/?\Z", "", url or str(ui or "").strip()).rstrip("/")
+    url = arrtool.link_base(re.sub(r"/api(?:/v\d+)?/?\Z", "", url or str(ui or "").strip()))
     if not url.startswith(("http://", "https://")):
         return ""
     return " <span class=fixline>" + ext_link(url + ARR_LOGS_PATH, f"Open {n}'s logs") + "</span>"
@@ -5902,6 +5906,8 @@ def clean_report(kind, rep):
             v = dict(v)
             for key in ("health", "findings"):
                 v[key] = [x for x in v.get(key) or [] if isinstance(x, dict)] if isinstance(v.get(key), list) else []
+            if isinstance(v.get("ui"), str):            # a report from before 1.2.4 can hold an address with a key in it
+                v["ui"] = arrtool.link_base(v["ui"])
             rep["instances"][str(k)] = v
         rep["drift"] = [d for d in rep.get("drift") or [] if isinstance(d, dict)] \
             if isinstance(rep.get("drift"), list) else []
@@ -5910,7 +5916,11 @@ def clean_report(kind, rep):
             pr = dict(pr)
             for key in ("health", "findings"):
                 pr[key] = [x for x in pr.get(key) or [] if isinstance(x, dict)] if isinstance(pr.get(key), list) else []
+            if isinstance(pr.get("ui"), str):
+                pr["ui"] = arrtool.link_base(pr["ui"])
         rep["prowlarr"] = pr
+        if isinstance(rep.get("unreachable_ui"), dict):
+            rep["unreachable_ui"] = {str(n): arrtool.link_base(u) for n, u in rep["unreachable_ui"].items()}
         br = rep.get("cloudflare") if isinstance(rep.get("cloudflare"), dict) else None
         if br is not None:
             br = dict(br)

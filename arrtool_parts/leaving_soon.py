@@ -564,7 +564,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     rq = _ls_seerr(seerr, app, it)
     keep_by = {x.strip().lower() for x in lib.get("keep_requested_by") or []}
     if rq and keep_by & rq["by"]:
-        return stop("keep_requested_by", f"requested by {sorted(keep_by & rq['by'])[0]}")
+        return stop("keep_requested_by", "requested by someone whose requests stay")
     nr = lib.get("not_requested_within_days")
     if nr and rq and not rq["last"]:
         return stop("not_requested_within_days", "requested in Seerr, date unknown")

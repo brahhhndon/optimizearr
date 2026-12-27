@@ -1399,6 +1399,7 @@ def instance_add_mutation(f, cfg):
     if len(insts) >= 30:
         raise ValueError("at most 30 libraries")
     static = (((cfg or {}).get("connection") or {}).get("method") or "static") == "static"
+    typed_url_check("address", url)
     if url and not _url_ok(url):
         raise ValueError("address: an http(s) address such as http://192.168.1.10:7878")
     if static and not url:

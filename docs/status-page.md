@@ -1029,8 +1029,8 @@ backups, where Optimizearr's own settings are kept.
     paused, off, stopping, stopped by you or a check that isn't set up show no hit rate and no time estimate; held says
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
-    **The exact line**. Last searches say what came of each:
-    asked the arr to search, grabbed a better copy, nothing good enough found. The bar and the days left count only
+    **The exact line**. Last searches say
+    [how each ended](upgrade-search.md#what-a-search-brought). The bar and the days left count only
     titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
     guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,
@@ -1750,7 +1750,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 - **Login:** the page password (set it, change it; with **No login on this network** it says so and asks for a new
   setup code; a change says *Password changed. Every other browser is logged
   out.*), **Forgot it?** (the steps below, folded), a **Sessions** section with **Log out everywhere…** (an amber confirm
-  page first; it ends every session, this browser's too) and the viewer login.
+  page first; it ends every session, this browser's too), [Password for me, home can
+  look](#password-for-me-home-can-look) and the viewer login.
 - **Libraries:** library addresses and, per library:
   - its **Address**: with a static connection the address field; with discovery the address the last Apps check
     read the library at, as text (**Found: http://… (at the last Apps check)**: the address the check's client read
@@ -2279,6 +2280,39 @@ links the docs. A viewer sees every page and API except Settings, with the butto
 refused, except the page-width and theme switches, which change only that browser's own cookie
 ([integrations.md](integrations.md#viewer-login)). **Remove…** uses the red confirm; **Rotate…** the amber
 one (a new token is there at once). Either one stops every dashboard that uses the old token at once.
+
+### Password for me, home can look
+
+Off until you turn it on: Settings → Login → **Let home look…**, then the red confirm and its tick. Anyone who opens the
+page straight from your home network can then look at every page except Settings, without a password. They see the
+titles of every library, the logs and the addresses of your apps, but not who requested what: those names show only to
+your login. A tag's name shows, also when it holds a person's name.
+Changing anything still needs your password: **Log in** is at the top of each page. **Turn it off** is in the
+same place.
+
+The section says whether it can work here, and how the connection you are on would count. The page asks for the
+login when it sees one of these:
+
+- a public or Tailscale address, IPv6, or anything that shows a proxy or a tunnel;
+- Docker's own address, an address that ends in .1 or .254 (where a router usually is), and the server itself. If a
+  device of yours has such an address, log in on it or give it another;
+- 192.168.65.x and 192.168.127.x, which Docker Desktop and Podman use for everyone;
+- a page opened by a name such as `arr.example.com`. Use the server's address, or a home name such as `tower` or
+  `tower.local`. Names that end in `.box` (`tower.fritz.box`) don't count, since anyone can buy one: use the address.
+
+It does nothing on Docker Desktop, OrbStack, WSL, rootless Docker or Podman, and Kubernetes. They hide who calls, so
+nobody would count as home.
+
+**Don't use it when the page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy, or a
+tunnel, stands in front.** Strangers could then count as home: the page can't always see a proxy or a tunnel, or a
+router that shows its own address
+for forwarded traffic.
+
+**Leave it off**, too, if strangers can come in by a VPN with a home address, another container on the server, Docker
+Swarm's shared ports, or as guests. A guest network of its own counts as home as well, if it can reach the server.
+
+While it is on, another web site can make a browser at home load a slow page here, which can keep a lookup busy for a
+moment. It can't read the answer.
 
 ### Behind a reverse proxy or a host name
 

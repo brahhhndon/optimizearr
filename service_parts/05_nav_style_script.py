@@ -2266,6 +2266,7 @@ JUMP_SETTINGS = (
      "add a discord telegram ntfy gotify pushover slack apprise matrix email webhook notify alerts phone"),
     ("Webhooks", "/settings?tab=integrations#webhooks", "webhook"),
     ("Viewer login", "/settings?tab=login#viewer", "read only viewer token"),
+    ("Password for me, home can look", "/settings?tab=login#home-look", "family look without a password no login at home"),
     ("Sessions", "/settings?tab=login#sessions", "log out"),
     ("Read only libraries", "/settings?tab=libraries#ro-exceptions", "protect what may still reach them"),
     ("Your language", "/settings?tab=libraries#library-language", "audio language per library german french spanish dub"),

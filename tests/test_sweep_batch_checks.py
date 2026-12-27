@@ -16,6 +16,7 @@ import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_runtime_resilience as R3  # noqa: E402
 import test_sweep_extras as B5  # noqa: E402
+import test_decisions as D  # noqa: E402
 
 
 class _Sweep(R3.SweepBatch):
@@ -848,6 +849,227 @@ class _Arr(T.MemArr):
             self.history.append(r)
 
 
+class HowEachSearchEnded(D.HttpBase):
+    """1.2.4 (I4-1, I4-4): a title's page, Why not and Last searches say how a search ended; a number on Upgrades opens its
+    searches. Made-up titles"""
+    ENDS = [      # (what the row says, the words)
+        (dict(result="better", gb=2.4, gb_was=6.1, release="Example.x265-Prof"), "better copy, 6.1 GB became 2.4 GB"),
+        (dict(result="better", gb=7.5, gb_was=6.1), "better copy, 6.1 GB became 7.5 GB"),
+        (dict(result="better", gb=2.4), "a better or first copy came in, 2.4 GB"),
+        (dict(result="better", gb=0.0), "a better or first copy came in"),
+        (dict(result="better", files=1, gb=2.4, gb_was=6.1, grabs=2, failed=1), "better copy, 6.1 GB became 2.4 GB"),
+        # never one step: a season with nine first copies, a movie upgraded twice (two files; one file under one name)
+        (dict(result="better", files=10, gb=20, gb_was=3), "better copies came in: 10 files, 20 GB; they replaced 3 GB"),
+        (dict(result="better", files=2, gb=5.4, gb_was=9.1, grabs=2), "better copies came in: 2 files, 5.4 GB; they replaced 9.1 GB"),
+        (dict(result="better", files=1, gb=2.4, gb_was=9.1, grabs=2), "a better or first copy came in, 2.4 GB"),
+        (dict(result="better", files=9, gb=20), "better or first copies came in: 9 files, 20 GB"),
+        (dict(result="better", files=9), "better or first copies came in: 9 files"),
+        (dict(result="other", gb=2.4), "a copy came in, but no better"),
+        (dict(result="lost", failed=1), "grabbed, but the download failed"),
+        (dict(result="lost"), "grabbed, but nothing came in for 4 days"),
+        (dict(result="coming"), "grabbed, still on its way"),
+        (dict(result="nothing"), "nothing grabbed"),
+        (dict(result="unknown", why="the library wasn't reached"), "no known result: the library didn't answer"),
+        (dict(result="unknown", why="something <new>"), "no known result: something <new>"),
+        (dict(result="unknown"), "no known result"),
+        (None, "asked Radarr/Sonarr to search")]
+
+    def setUp(self):
+        super().setUp()
+        self.now = time.time()
+        self.start()
+        self.dir = self.svc.state_dir
+
+    def at(self, days, secs=0):
+        return T.utc_from_ts(self.now - days * 86400 + secs).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def put(self, name, rows, mode="w"):
+        with open(os.path.join(self.dir, name), mode) as fh:
+            fh.writelines((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in rows)
+
+    def hist(self, i, days, season="", **kw):
+        return dict({"at": self.at(days), "instance": "radarr", "app": "radarr", "id": i, "season": season,
+                     "title": f"Example {i}", "lane": "x264", "result": "searched"}, **kw)
+
+    def ended(self, h, **kw):
+        return dict({k: h[k] for k in ("at", "instance", "app", "id", "season", "title", "lane")}, **kw)
+
+    def page(self, path):
+        code, body, _h = self.req("GET", path)
+        self.assertEqual(code, 200)
+        return body.decode().replace("\xa0", " ")                       # a size and its unit stay on one line
+
+    def test_every_ending_in_the_same_words_everywhere(self):
+        hs = [self.hist(i, 8 - i / 10) for i in range(1, len(self.ENDS) + 1)]
+        self.put("sweep-history.jsonl", hs)
+        self.put(T.RESULTS_FILE, [self.ended(h, **e) for h, (e, _w) in zip(hs, self.ENDS) if e])
+        rows = S.recent_searches(self.dir, 50, ended=True)
+        status = S.render_recent_searches(rows)
+        for r, (e, want) in zip(reversed(rows), self.ENDS):
+            with self.subTest(want=want):
+                self.assertEqual("ended" in r, bool(e))
+                h = {"at": r["at"], "result": "searched", "release": None, **({"ended": r["ended"]} if e else {})}
+                card = S.why_not_card({"title": "Example", "id": 1, "instance": "radarr", "app": "radarr", "targets": [
+                    {"lane": "x264", "season": "", "history": [h]}]}, {}, {}, "/search")
+                for page in (status, card):
+                    self.assertIn(S._e(want) + (" <span class=mut>Example.x265-Prof</span>" if e and e.get("release") else "<"),
+                                  page.replace("\xa0", " "))             # a size and its unit stay on one line
+        st = self.svc.status()["recent_searches"]
+        self.assertEqual(st[0]["result"], "searched")                    # the old fields stay as they were
+        self.assertEqual(st[1]["ended"], {"result": "unknown"})
+
+    def test_a_grab_whose_end_is_not_known(self):
+        new, old, own = self.hist(1, 8), self.hist(2, 10), self.hist(3, 1, result="grabbed", release="Rel-GRP")
+        self.put("sweep-history.jsonl", [old, new, own])
+        self.put(T.RESULTS_FILE, [self.ended(old, result="coming"), self.ended(new, result="coming"),
+                                  self.ended(own, result="unknown", why="the library wasn't reached")])
+        h = S.render_recent_searches(S.recent_searches(self.dir, ended=True))
+        for want in ("<td>grabbed, no known result: the library didn&#x27;t answer <span class=mut>Rel-GRP<",
+                     "<td>grabbed, still on its way<", "<td>grabbed, not known if it came in<"):
+            self.assertEqual(h.count(want), 1, want)
+        h = self.page("/upgrades?lib=radarr&found=coming")
+        self.assertLess(h.index(">still on its way<"), h.index(">not known if it came in<"))
+
+    def test_a_season_that_is_no_number(self):
+        self.put("sweep-history.jsonl", [self.hist(1, 1, "\u00b2"), self.hist(2, 1, 3)])
+        h = S.render_recent_searches(S.recent_searches(self.dir, ended=True))
+        self.assertIn("Example 2 S03", h)
+        self.assertNotIn("Example 1 S", h)
+        self.page("/search")
+
+    def test_a_kind_of_search_this_version_does_not_know(self):
+        self.put(T.RESULTS_FILE, [self.ended(self.hist(1, 2, lane="later"), result="lost"), self.ended(self.hist(2, 2), result="lost")])
+        h = self.page("/upgrades?lib=radarr&found=lost&lane=later")
+        self.assertIn("(1)", h)
+        self.assertNotIn("Example 2", h)
+        h = self.page("/upgrades?lib=radarr&found=lost&lane=%3Cb%3E")
+        self.assertIn("None now.", h)
+        self.assertNotIn("<b>", h[h.index("id=found"):])
+
+    def test_which_row_belongs_to_which_search(self):
+        a, b, c = self.hist(1, 3), self.hist(1, 2.5), self.hist(1, 2)
+        s0, s1 = (self.hist(5, 1, sn, instance="sonarr", app="sonarr") for sn in (0, 1))
+        self.put("sweep-history.jsonl", [a, b, c, s0, s1])
+        self.put(T.RESULTS_FILE, [self.ended(a, result="coming"), self.ended(b, result="nothing"), self.ended(a, result="lost"),
+                                  self.ended(s0, result="other"), self.ended(s1, result="better"), '{"at": "2026-12-0'])
+        rows = S.recent_searches(self.dir, ended=True)
+        self.assertEqual([(r.get("ended") or {}).get("result") for r in rows], ["better", "other", None, "nothing", "lost"])
+        self.assertEqual([r["season"] for r in rows[:2]], ["1", "0"])
+        self.assertIn("Example 5 S00", S.render_recent_searches(rows))
+
+    def test_no_file_or_an_odd_one(self):
+        h = self.hist(1, 1)
+        self.put("sweep-history.jsonl", [h])
+        self.assertNotIn("ended", S.recent_searches(self.dir, ended=True)[0])
+        for odd in ([], ["", "x", "[]", "null", "3"], [self.ended(h, result=x) for x in (None, 3, [], {}, "zzz")],
+                    [dict(self.ended(h, result="lost"), **{k: v}) for k, v in (
+                        ("at", 5), ("instance", []), ("id", "1"), ("id", True), ("season", {}))]):
+            with self.subTest(odd=str(odd)[:60]):
+                self.put(T.RESULTS_FILE, odd)
+                self.assertNotIn("ended", S.recent_searches(self.dir, ended=True)[0])
+                self.page("/upgrades?lib=radarr&found=lost")
+        for k, vs in {"why": (3, [], None), "release": (3, {}, ""), "gb": ("2", True, -1, None, [], float("nan"), 1e99),
+                      "gb_was": ("2", True, -1), "failed": ("1", True, 0, [])}.items():
+            for v in vs:
+                with self.subTest(field=k, value=str(v)):
+                    self.put(T.RESULTS_FILE, [self.ended(h, result="lost", **{k: v})])
+                    self.assertEqual(S.recent_searches(self.dir, ended=True)[0]["ended"], {"result": "lost"})
+                    self.assertIn("(1)", self.page("/upgrades?lib=radarr&found=lost"))
+
+    def test_status_reads_only_the_end_of_a_long_file(self):
+        h = self.hist(1, 1)
+        self.put("sweep-history.jsonl", [h])
+        self.put(T.RESULTS_FILE, [self.ended(self.hist(2, 90), result="lost")] * 20_000 + [self.ended(h, result="nothing")])
+        path, got = os.path.join(self.dir, T.RESULTS_FILE), []
+        self.assertGreater(os.path.getsize(path), 8 * T.RESULTS_TAIL)
+
+        class Counted(io.BufferedReader):
+            def readline(self, *a):                                  # a loop over the file comes through here too
+                got.append(super().readline(*a))
+                return got[-1]
+        real = open
+        with mock.patch.object(T, "open", lambda p, *a, **k: Counted(io.FileIO(p)) if p == path else real(p, *a, **k),
+                               create=True):
+            rows = S.recent_searches(self.dir, ended=True)
+        self.assertEqual(rows[0]["ended"], {"result": "nothing"})
+        self.assertTrue(got)
+        self.assertLessEqual(sum(map(len, got)), T.RESULTS_TAIL)
+
+    def test_the_other_readers_of_the_history_ask_for_no_ending(self):
+        self.put("sweep-history.jsonl", [self.hist(1, 0.1)])
+        with mock.patch.object(T, "search_ends", side_effect=AssertionError("read")):
+            self.assertEqual(S.sweep_day_counts(self.dir, S.local_dt(self.at(0)))["searches"], 1)
+            self.page("/activity")
+
+    def report(self, **n):
+        counts = dict(dict.fromkeys(T.RESULT_WORDS + ("x265",), 0), **n)
+        return {"at": "2026-12-24T10:00:00", "results": {"days": 90, "since": "2026-12-01T10:00:00Z", "kinds": {"x264": counts}}}
+
+    def test_each_number_opens_its_own_searches(self):
+        for n in (dict(better=1, lost=2, unknown=3), dict(better=50, lost=2, nothing=7, coming=1, unknown=3),
+                  dict(better=50, other=4, lost=2, nothing=7, coming=1, unknown=3)):
+            h = S.found_html(self.report(**n), "radarr")
+            few = "coming" not in n
+            for w in T.RESULT_WORDS:
+                with self.subTest(word=w, few=few):
+                    link = "/upgrades?lib=radarr&amp;found=" + w + ("" if few or w in ("coming", "unknown") else "&amp;lane=x264")
+                    self.assertEqual(f"<a href='{link}'>{n.get(w)}</a>" in h, w in n)
+                    if w not in n:
+                        self.assertNotIn(f"found={w}", h)
+            self.assertNotIn("<a", S.found_html(self.report(**n)))
+        # and the page itself passes the library on
+        h = S.render_upgrades({"at": "2026-12-24T10:00:00", "days": 30, "instances": {"radarr": dict(
+            self.report(lost=2), app="radarr", imports=1, counts={"up": 1})}})
+        self.assertIn("found=lost'>2</a>", h)
+
+    def test_the_list(self):
+        lost, again, good = self.hist(1, 9), self.hist(1, 8, lane="cf_score"), self.hist(1, 5)
+        other, old = self.hist(2, 7, title="<b>Odd</b>"), self.hist(3, 91)
+        tv = [self.hist(1, 6, sn, instance="sonarr", app="sonarr") for sn in (1, 2)]
+        before = self.hist(2, 8)
+        self.put(T.RESULTS_FILE, [
+            self.ended(lost, result="coming"), self.ended(before, result="better"), self.ended(lost, result="lost", release="Rel.<i>-GRP", failed=1),
+            self.ended(again, result="lost"), self.ended(other, result="lost"), self.ended(old, result="lost"),
+            self.ended(good, result="better", files=1, gb=2.4, gb_was=6.1), self.ended(tv[0], result="lost"),
+            self.ended(dict(tv[1], at=self.at(1)), result="better")])
+        h = self.page("/upgrades?lib=radarr&found=lost")
+        self.assertIn("(3)", h)
+        self.assertLess(h.index("&lt;b&gt;Odd&lt;/b&gt;"), h.index("Rel.&lt;i&gt;-GRP"))      # newest first
+        self.assertIn("href='/title?lib=radarr&amp;id=1", h)
+        self.assertEqual((h.count("solved since"), h.count("no later search did")), (2, 1))     # one before it solves nothing
+        self.assertEqual((h.count("the download failed"), h.count("not in after 4 days")), (1, 2))
+        self.assertIn("Also holds downloads that take longer than 4 days", h)
+        self.assertIn("(1)", self.page("/upgrades?lib=radarr&found=lost&lane=cf_score"))
+        self.assertIn("6.1 GB became 2.4 GB", self.page("/upgrades?lib=radarr&found=better"))
+        self.assertIn("None now.", self.page("/upgrades?lib=radarr&found=nothing"))
+        h = self.page("/upgrades?lib=sonarr&found=lost")
+        self.assertIn("Example 1 S01", h)
+        self.assertNotIn("solved since", h)                                          # another season's better copy
+        self.assertNotIn("<form", h[h.index("id=found"):h.index("</section>", h.index("id=found"))])       # a list to read
+        for odd in ("lib=radarr&found=zzz", "lib=nope&found=lost", "found=lost", "lib=radarr&found="):
+            with self.subTest(odd=odd):
+                self.assertNotIn("id=found>", self.page("/upgrades?" + odd))
+
+    def test_fifty_a_page(self):
+        self.put(T.RESULTS_FILE, [self.ended(self.hist(i, 1 + i / 100), result="nothing") for i in range(1, 52)])
+        for p, n in (("", 50), ("&page=2", 1), ("&page=99", 1), ("&page=x", 50), ("&page=-3", 50)):
+            with self.subTest(page=p):
+                h = self.page("/upgrades?lib=radarr&found=nothing" + p)
+                self.assertEqual(h.count("href='/title?"), n)
+                self.assertIn("(51)", h)
+                self.assertIn("Page %d of 2" % (1 if n == 50 else 2), h)
+        self.assertIn("found=nothing&amp;page=2", self.page("/upgrades?lib=radarr&found=nothing"))
+
+    def test_it_asks_no_app(self):
+        h = self.hist(1, 1)
+        self.put("sweep-history.jsonl", [h])
+        self.put(T.RESULTS_FILE, [self.ended(h, result="lost")])
+        with mock.patch.object(T.Client, "get", side_effect=AssertionError("asked")), \
+                mock.patch.object(S.subprocess, "Popen", side_effect=AssertionError("ran")):
+            self.page("/upgrades?lib=radarr&found=lost")
+            S.recent_searches(self.dir, ended=True)
+
+
 class SearchResults(RV.Base):
     """state/search-results.jsonl: what each search ended with, tied to its own command"""
 
@@ -1083,7 +1305,7 @@ class SearchResults(RV.Base):
             for f in os.listdir(os.path.join(root, d)):
                 if f.endswith(".py") and (d != "." or f in ("service.py", "statedb.py")):
                     with open(os.path.join(root, d, f), encoding="utf-8") as fh:
-                        self.assertNotIn("search-results", fh.read(), f)      # pages show the report's counts
+                        self.assertNotIn("search-results", fh.read(), f)      # pages ask arrtool's two readers
 
     def test_what_it_reads(self):
         """one read a search, once, and three a library each time (four once a file came); no write, no indexer"""

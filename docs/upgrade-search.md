@@ -326,6 +326,29 @@ the page picks up an edit within a minute, with no restart):
 - `release_grace_days`: leave a just-released missing title to RSS for that many days. `recent_release_retry` does
   the opposite: searches a title released in the last day again every few hours.
 
+## What a search brought
+
+Since 1.2.4 a title's page, **Why hasn't this title upgraded?** and **Upgrade search**'s last
+searches say how each search ended:
+
+- *better copy, 6.1 GB became 2.4 GB*, or *a better or first copy came in, 2.4 GB* when no old size is known. A season's
+  sizes are all its files that came and all they replaced: *better copies came in: 10 files, 20 GB; they replaced 3 GB*.
+- *a copy came in, but no better*.
+- *grabbed, but the download failed*, or *grabbed, but nothing came in for 4 days*.
+- *grabbed, still on its way*. After 9 days: *grabbed, not known if it came in*, because nothing looked since.
+- *nothing grabbed*: Radarr or Sonarr took nothing. It doesn't mean that no better release exists.
+- *no known result*, with the reason, such as a library that didn't answer. *Grabbed, no known result* when the search
+  itself grabbed something.
+
+A search is looked at an hour or more after it was sent, and one from before 1.1.8 has no result. Both still say
+*asked Radarr/Sonarr to search*.
+
+On **Upgrades**, each number under **What the searches brought** opens the searches it counts, newest first, over the
+last 90 days. Those that never came in or grabbed nothing also say **solved since** when a later search of the same
+title and season brought a better copy (perhaps of another episode, or by another kind of search). Else they say *no later
+search did*: a copy that came by RSS or by hand isn't seen here. The numbers are the upgrade report's, the list is read when you open it, so they
+can differ. It all comes from the state folder: no app is asked.
+
 ## Why hasn't this title upgraded?
 
 Type the title into **Why hasn't this title upgraded?** on **Upgrade search** (or run `arrtool.py why-not --title

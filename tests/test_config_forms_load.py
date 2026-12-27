@@ -11,6 +11,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_setup_wizard as W  # noqa: E402
 
 EXAMPLE = os.path.join(ROOT, "config", "instances.example.json")
 # every section config_mutation takes, with typical input; a new section fails test_every_section_has_a_case
@@ -226,6 +227,83 @@ class IntegrationCards(Base):
                 # a media server card names its secret (1.0.5: under How does it log in?)
                 self.assertIn("Paste the secret itself in the field below." if blk not in S.MS_SECTION_CARDS else
                               "below, then press Save and test.", after)
+
+
+class TypedAddresses(Base):
+    """1.2.4: a key inside an address was saved in plain text and shown again; an impossible address was saved too"""
+    BAD = {"http://10.0.0.5:5055/?apikey=0123456789abcdef": "leave out the part from the ? or # on",
+           "http://10.0.0.5:5055/#/requests": "leave out the part from the ? or # on",
+           "http://10.0.0.5 :5055": "there is a space", "http://10.0.0.5\u200b:5055": "doesn't show in it", "http://10.0.0.5:abc": "number from 1 to 65535",
+           "http://10.0.0.5:99999": "number from 1 to 65535", "http://10.0.0.5:0": "number from 1 to 65535",
+           "http://[::1": "the host or the port isn't valid"}
+    GOOD = ("http://10.0.0.5:5055", "https://seerr.example", "http://10.0.0.5/seerr", "http://[fd00::5]:5055")
+
+    def forms(self):
+        """every form that takes an address -> what saves it"""
+        cfg = self.base()
+        lib = next(iter(cfg["instances"]))
+        return {
+            "a card": lambda u: S._edit_value("url", u, "Seerr: Address", None),
+            "rTorrent's card": lambda u: S._edit_value("rpc_url", u, "rTorrent: Address", None),
+            "several Bazarrs": lambda u: S.integration_many_mutation({"block": "bazarr", "url~0": u}, {k: v for k, v in cfg.items() if k != "bazarr"}),
+            "a new library": lambda u: S.instance_add_mutation({"new_name": "radarr_x", "new_app": "radarr", "new_url": u,
+                                                               "new_key_env": "RADARR_X_API_KEY"}, cfg),
+            "the status page's address": lambda u: S.config_mutation({"section": "notify", "base_url": u}, cfg),
+            "a library's address": lambda u: S.config_mutation({"section": "general", f"url_{lib}": u}, cfg),
+            "the wizard's app": lambda u: S.wiz_app_url_check("seerr", u),
+            "the wizard's library": lambda u: S.wizard_update(2, {f"url~{lib}": u}, {}, W.ctx(cfg))}
+
+    def test_each_form_says_what_is_wrong_and_never_repeats_it(self):
+        for name, save in self.forms().items():
+            for u, say in self.BAD.items():
+                with self.subTest(form=name, u=u):
+                    with self.assertRaises(ValueError) as e:
+                        save(u)
+                    self.assertIn(say, str(e.exception))
+                    self.assertNotIn("0123456789abcdef", str(e.exception))
+            for u in self.GOOD:
+                with self.subTest(form=name, u=u):
+                    save(u)
+
+    def test_an_old_address_nobody_touched_never_blocks_the_rest_of_the_form(self):
+        """review of 1.2.4: Settings → Libraries sends every library's address each time"""
+        for old in ("http://10.0.0.5:7878/?apikey=0123456789abcdef", "http://10.0.0.5:7878/#/x", "http://10.0.0.5:7878/a b",
+                    "http://10.0.0.5:abc"):
+            new = old.replace("10.0.0.5", "10.0.0.6")
+            cfg = self.base()
+            lib, other = list(cfg["instances"])[:2]
+            cfg["instances"][lib]["url"] = old
+            cfg["notify"] = {"base_url": old}
+            for b in ("seerr", "prowlarr", "sab", "qbit", "plex"):
+                cfg[b] = dict(cfg[b] if isinstance(cfg.get(b), dict) else {}, url=old)
+            good = "http://10.0.0.7:8989"
+            with self.subTest(old=old, form="libraries"):
+                c = json.loads(json.dumps(cfg))
+                S.config_mutation({"section": "general", f"url_{lib}": old, f"url_{other}": good}, cfg)[0](c)
+                self.assertEqual((c["instances"][lib]["url"], c["instances"][other]["url"]), (old, good))
+                with self.assertRaises(ValueError) as e:
+                    S.config_mutation({"section": "general", f"url_{lib}": new}, cfg)
+                self.assertTrue(str(e.exception).startswith(f"{lib}'s address: "), e.exception)
+            with self.subTest(old=old, form="status page"):
+                c = json.loads(json.dumps(cfg))
+                S.config_mutation({"section": "notify", "base_url": old, "digest_at": "09:00"}, cfg)[0](c)
+                self.assertEqual((c["notify"]["base_url"], c["notify"]["digest_at"]), (old, "09:00"))
+                self.assertRaises(ValueError, S.config_mutation, {"section": "notify", "base_url": new}, cfg)
+            for b in ("seerr", "prowlarr", "sab", "qbit", "plex"):
+                with self.subTest(old=old, form=b):
+                    f = {"section": "integration", "block": b, "url": old, "timeout": "77"}
+                    if "timeout" not in [x[0] for x in S.INTEGRATION_EDITORS[b][1]]:
+                        f.pop("timeout")
+                        self.assertRaises(S.NothingToSave, S.config_mutation, f, dict(cfg, **{b: dict(
+                            cfg[b], **{k: "MADE_UP_KEY" for k in ("api_key_env", "token_env") if k in cfg[b] or
+                                       k in [x[0] for x in S.INTEGRATION_EDITORS[b][1]]})}))
+                    else:
+                        c = json.loads(json.dumps(cfg))
+                        S.config_mutation(f, cfg)[0](c)
+                        self.assertEqual((c[b]["url"], c[b]["timeout"]), (old, 77))
+                    with self.assertRaises(ValueError) as e:
+                        S.config_mutation(dict(f, url=new), cfg)
+                    self.assertIn("ddress: ", str(e.exception))
 
 
 class Seeds(Base):

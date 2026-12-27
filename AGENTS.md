@@ -69,7 +69,8 @@ versions.
    These are in none of those lists, and the rule is the same: `sweep.repair_quality` and `sweep.skip_file_only`
    (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
    `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
-   `"enforce"`); and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
+   `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
+   and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
    writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
    when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
    one.
@@ -132,7 +133,8 @@ versions.
   or a download client's config file, for a token, key or password.
 - **Data leaving the machine:** never send the owner's library lists, watch history, IPs, hostnames or keys
   anywhere, including issues and PRs to this repo. Never fetch lists (malware patterns, tiers) from the network at
-  run time; they change by a reviewed commit.
+  run time; they change by a reviewed commit. On the page, the names of people who requested something show only to
+  the owner's login ([docs/write-gates.md](docs/write-gates.md#page-security), Page security).
 - **Network exposure:** never publish a webhook URL or the Cloudflare cache port (8191) through a tunnel or reverse
   proxy.
 

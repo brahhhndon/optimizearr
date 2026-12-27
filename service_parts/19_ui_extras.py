@@ -2536,7 +2536,7 @@ VIEWER_POST = "/settings/viewer"
 ROLLBACK_POST = "/settings/rollback"
 MOVES_ROLLBACK_POST = "/settings/rollback-moves"     # a rank-moves.json copy Apply kept
 MUTE_POST = "/settings/notify-mute"
-OPS_POSTS = (VIEWER_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
+OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
 VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate the viewer token",
                   "token-remove": "Remove the viewer token", "password-set": "Set the viewer password",
                   "password-remove": "Remove the viewer password"}
@@ -3692,6 +3692,7 @@ RECHECK_POSTS = {
     "/settings/remove": ((), "no finding is fixed by taking a key out"), "/settings/test": ((), "a test only reads"),
     "/settings/password": ((), "the page login"), "/settings/notify-test": ((), "a test message only"),
     "/settings/bundle": ((), "a download"), "/settings/viewer": ((), "the page login"),
+    "/settings/home-look": ((), "the page login"),
     "/settings/notify-mute": ((), "it mutes a push. Nothing changed in an app"),
     "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
     "/settings/webhook": ((), "it sets up incoming webhooks"),
@@ -4068,14 +4069,15 @@ def update_lines_html(new, olds, due, jobs, now, back="/"):
     return f"<div id=after-update>{''.join(out)}</div>"
 
 
-def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None, quiet=False):
+def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None, quiet=False, reader=False):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
     or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
     1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
     nothing above holds the page's green button, so the first step here does. quiet: nothing was ever applied (1.2.3, FIRST-5): checks that never ran run by
-    themselves, so they are one closed line, never an amber card"""
+    themselves, so they are one closed line, never an amber card. reader: a visitor who can only look (1.2.4) gets no
+    steps and no words about a button that isn't there"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
@@ -4086,6 +4088,10 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
     quiet = quiet and bool(new) and not olds and not updated
+    if reader:
+        said = (["The owner still has to plan and apply its changes."] if plan else []) + \
+            (["The checks run again by themselves."] if au.get("old") or new else [])
+        return f"<section class=info id=after-update>{out[0]}<p>{' '.join(said)}</p></section>" if said else ""
     main = main and not quiet
     if plan and _int(au.get("planned")):
         out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"

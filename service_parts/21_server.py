@@ -128,7 +128,7 @@ def log_stream_read(path, at):
         raw, skipped = raw[-SSE_LINES_MAX:], True
     lines = []
     for x in raw:
-        x = SECRET_RX.sub("[redacted]", x.rstrip("\r"))
+        x = SECRET_RX.sub("[redacted]", no_names(x.rstrip("\r")))
         lines.append([x, (2 if LOG_RUN_RX.match(x) else 1 if log_line_is_error(x) else 0)])
     return lines, f"{ino}.{start + end + 1}", skipped
 
@@ -226,6 +226,16 @@ class PageServer(http.server.ThreadingHTTPServer):
         finally:
             self._release(request, addr, kind)
 
+    def handle_error(self, request, client_address):
+        """1.2.4: a visitor that hung up or went silent is nothing to log. Anything else is one line, what and where: the
+        stdlib prints a whole traceback, and anyone who reaches the port can cause those"""
+        e = sys.exception()
+        if isinstance(e, (ConnectionError, TimeoutError)):
+            return
+        at = traceback.extract_tb(e.__traceback__)[-1:] if e is not None else []
+        where = f" at {os.path.basename(at[0].filename)}:{at[0].lineno}" if at else ""
+        print(f"a request failed: {type(e).__name__}{where}", file=sys.stderr, flush=True)
+
 
 def make_server(service, port, host="0.0.0.0"):
     h = type("BoundHandler", (Handler,), {"service": service})
@@ -264,21 +274,6 @@ def seed_arrs(appdata, ports=None):
 
 HOST_PROBE_TIMEOUT = 2          # seconds per GET /ping
 HOST_PROBE_PORTS = 3            # arr ports tried per candidate
-
-
-def default_gateway(route="/proc/net/route"):
-    """the container's default gateway (on Docker's bridge network, the host) from /proc/net/route: the row whose
-    destination is 00000000, its gateway in little-endian hex -> "172.17.0.1", or None"""
-    try:
-        with open(route, encoding="ascii", errors="replace") as fh:
-            lines = fh.read(65536).splitlines()[1:]
-    except OSError:
-        return None
-    for ln in lines:
-        f = ln.split()
-        if len(f) >= 3 and f[1] == "00000000" and re.fullmatch(r"[0-9A-Fa-f]{8}", f[2]) and int(f[2], 16):
-            return socket.inet_ntoa(int(f[2], 16).to_bytes(4, "little"))
-    return None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
