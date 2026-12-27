@@ -3,6 +3,72 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.3 (2026-12-27)
+
+Fixes of older faults, clearer undo and updates, a quieter first day, and an upgrade search that waits less. Queue cleaning
+no longer takes an internet outage for stalled downloads, and Empty expired… never deletes what may be the last copy. After
+the update one plan runs by itself: it only reads. The scoring data didn't change; if that plan finds changes, read it, then
+Apply. The reports run again by themselves, and only read.
+
+**Upgrade search**
+
+- **Small searches no longer wait behind big ones.** While a season that costs many searches waits for room in your
+  limits, smaller searches use the room it can't. Your limits are the same. With a tight daily limit, a big one can
+  come some hours later than before.
+- **A title that can't be searched today no longer holds up the others**, such as one whose daily share is used up or
+  whose download queue can't be read.
+
+**Setup and the first day**
+
+- **Before your first Apply, To fix no longer asks you to rank groups that are ranked already.** Files that only wait for
+  that Apply are a note, "These wait for your first Apply", and aren't counted. Every real problem shows as before.
+- **The first plan is shorter.** New formats are one closed line, "Adds 69 formats", so what changes in your own profiles
+  stands on top. Score settings have plain names, and the confirm says the plan sets up a library, not that it matches your
+  saved config.
+- **To fix no longer puts Optimizearr's own choices down to you.** The example blocks that Setup wrote are no row, and a guide
+  that differs says "Optimizearr ranks it" until you move that group yourself.
+- **Status is quieter on the first day.** The checks that run by themselves are one closed line, and reading the plan is named
+  once.
+- **Fixed: on a desktop, two columns of "What Apply changes" ran into each other** when a plan turned Upgrades Allowed on.
+- **The first of the two Applies says what it is:** part 1 of 2, one format that scores nothing. The real plan comes next, and
+  you read it before part 2. The columns about upgrades and space wait until then.
+- **No advice about a rank you never moved.** When a library's first Apply ranks files lower, the page now says how to keep one:
+  Stage: Keep this copy.
+
+**Fixes**
+
+- **Healthy x265 files are no longer called mis-scored** in libraries without Optimizearr's x265 ranks: Language guards
+  only, Managed (anime) and Managed (4K), and for groups that a library's own ranks don't name. The missing and cutoff
+  searches skipped every series that held one.
+- **An app that was away for a moment no longer stops the upgrade search for a day.** The config check runs again after 10
+  minutes, then less often, and once more when the Apps check finds the app back. An app that stopped answering in the
+  middle of the check was called a bug in Optimizearr.
+- **A config check that found no plain title to test with says so** on Status, with what to do. Before, it blamed an edit
+  in Radarr or Sonarr that nobody made.
+- **Queue cleaning no longer removes healthy downloads after an internet outage.** With removing on, six hours without
+  internet or VPN, or with qBittorrent's session paused, counted as stalled. Now that time doesn't count, and nothing is
+  removed while it isn't clear whether the line is up.
+- **Empty expired… never deletes what may be the last copy.** It now checks that the copy your library kept is still on
+  the disk, and leaves the file when it is gone or not known. That includes orphans, a removed torrent's files and files
+  moved by an older version: delete those by hand.
+- **While a library is down, other warnings keep their own row.** A disk running out or queue cleaning's own stop was folded
+  under "isn't answering" when it named that library.
+- **Once the app is back, its row says so.** Checks and jobs that failed meanwhile read "failed while radarr was down" and say
+  whether they run again by themselves. Check apps again no longer promises to run them.
+
+**Undo and updates**
+
+- **Undoing an older Apply says what else goes back.** The backup is the library as it was then, so later Applies in the same
+  library are taken back too. The list, the page to pick a library and the confirm now name them, with their dates.
+- **A restore says what it leaves.** Titles that an Apply unmonitored (Leaving Soon) stay unmonitored. The dry run and the
+  result now say how many, and where to turn monitoring on again.
+- **Restore stops at the first library that isn't right**, as Apply does. It names the libraries done, the one that isn't
+  right and those not touched, and says how to go on. Before, it went on writing to the next library.
+- **An Apply that a restart cut off says how far it got**: the libraries done, the one it was part way through and those not
+  touched. When its log doesn't tell, it says that instead of guessing.
+- **After an update, one plan runs by itself.** It only reads. When the update changes nothing for your libraries, the "1 step
+  to do" goes away; else it says how many changes to read before you Apply. The upgrade search waits for it, an hour at most.
+
 ## Version 1.2.2 (2026-12-27)
 
 One new job, off: when failing indexers hold up the upgrade search, it can ask Radarr or Sonarr to test them again. Nothing
