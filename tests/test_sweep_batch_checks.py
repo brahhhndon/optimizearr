@@ -500,6 +500,24 @@ class CostlySearches(_Sweep):
         self.assertLessEqual(1900 + t7, 3600 + 900)                                   # as if it had never stopped
         self.assert_within([(t, i, c) for t, i, c in first] + [(t + 1900, i, c) for t, i, c in second], 20, 3600)
 
+    def test_an_update_during_a_wait_passes_no_limit(self):
+        """1.2.3: an update ends the run, and the next one starts when the update's plan is made (minutes) or an hour
+        after the update: the searches sent before it still count, and the costly one gets its turn"""
+        for begin in (1900, 1500 + 3600 + 60):
+            with self.subTest(begin):
+                if os.path.exists(self.st_path):
+                    os.remove(self.st_path)
+                self.seed_state(19)
+                stop = os.path.join(self.model.state_dir, "sweep.stop")
+                first, _ = self.run_hours(8, {7: 18}, at=0, nap=lambda t, stop=stop: t > 1500 and open(stop, "w").close())
+                second, out = self.run_hours(4, {7: 18}, at=0, begin=begin)
+                self.assertIn(7, [i for _t, i, _c in second], out[-2000:])
+                self.assertTrue([i for _t, i, _c in second if i >= 1000])
+                with open(self.st_path, encoding="utf-8") as fh:            # every search on record, the 19 before it too
+                    at = sorted(v for k, v in json.load(fh).items() if not k.startswith("_") and isinstance(v, (int, float)))
+                self.assertEqual(len(at), 19 + sum(c for _t, _i, c in first + second))
+                self.assertLessEqual(max(sum(t - 3600 < u <= t for u in at) for t in at), 20)
+
     def test_max_batches_ends_a_wait_too(self):
         self.seed_state(19)
         sent, out = self.run_hours(1, {7: 19}, at=0, max_batches=2)

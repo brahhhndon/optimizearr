@@ -635,6 +635,27 @@ class TheUpdatesOwnPlan(C.ServiceBase):
         self.run_for(10)
         self.assertEqual(len(self.runner.spawned), 1)
 
+    def test_a_search_that_makes_room_is_started_once(self):
+        """the wait for the update's plan and the search's own wait for a costly title: one start, no second plan
+        beside it, and a clean end starts it again"""
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(10)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+        proc = svc.sweep["proc"]
+        why = "room for 13 searches at once, 19 searches in the last hour (limit 20), for sonarr The Plan Cache S01"
+        svc.on_sweep_line(f"  12-27 01:00 waiting: {why}")
+        self.run_for(120)
+        self.assertIs(svc.sweep["proc"], proc)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+        self.assertEqual((svc.sweep["state"], svc.sweep["reason"], svc.sweep["wait_guard"]),
+                         ("waiting", why, T.SWEEP_HOLD_GUARD))
+        svc.on_sweep_line("  12-27 03:00 searched [x264]: radarr Made Up 7")
+        self.assertEqual((svc.sweep["state"], svc.sweep["wait_guard"]), ("running", None))
+        proc.rc = 0                                                              # it ends cleanly
+        self.run_for(120)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 2))
+
     def test_no_update_no_plan(self):
         self.svc = self.service(dict(self.JOBS))
         self.runner.calls.clear()
