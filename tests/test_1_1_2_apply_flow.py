@@ -689,16 +689,54 @@ class TheUpdatesOwnPlan(C.ServiceBase):
         self.assertIn(word, S.SWEEP_STATE_WORDS)
         self.assertNotIn("safety check", said)
 
-    def test_a_long_wait_for_room_sends_no_safety_check_alert(self):
+    def test_a_clock_back_never_puts_what_is_older_after_the_update(self):
+        """1.2.3 recheck: the hour when summer time ends. An Apply, a plan and a config check from before the update stay
+        before it, wherever each one stands, and what came after it stays after it"""
+        t0, mins = self.clock(), lambda m: datetime.timedelta(minutes=m)
+        for off in (False, True):
+            for before, after in (((-55, -50, -45), ()), ((-40, -35, -30), ()), ((-90, -40, -5), ()), ((-2, -90, -30), ()),
+                                  ((-40, -50, 6), (2,)), ((3, 5, -20), (0, 1))):
+                with self.subTest(off=off, before=before):
+                    self.clock.t = t0
+                    svc = self.updated()
+                    svc.recheck_due.clear()
+                    at = [S.iso(t0 + mins(m)) for m in before]
+                    svc.plan_result, svc.apply_result = {"at": at[0], "rc": 0}, {"at": at[1], "rc": 0, "verify_rc": 0, "plan": at[0]}
+                    svc.jobs["verify"] = {"last": at[2], "passed": at[2], "rc": 0}
+                    svc.last_wall = None if off else t0 + mins(28)
+                    self.clock.t = t0 + mins(28 - 60)
+                    svc.jobs_wait_setup = lambda: True                              # nothing else runs in this tick
+                    svc.tick()
+                    vc = svc.ver_changed_at
+                    got = [svc.plan_result["at"], svc.apply_result["at"], svc.jobs["verify"]["passed"]]
+                    self.assertEqual([i for i, x in enumerate(got) if x >= vc], list(after), (got, vc))
+                    self.assertEqual(sorted(range(3), key=got.__getitem__), sorted(range(3), key=at.__getitem__))
+                    self.assertEqual((svc.apply_result["plan"], svc.jobs["verify"]["last"]), (got[0], got[2]))
+                    self.assertLessEqual(max(got + [vc]), S.iso(self.clock() + datetime.timedelta(seconds=4)))
+                    self.assertEqual(bool((svc.after_update() or {}).get("plan")), 1 not in after)
+
+    def test_a_long_wait_for_room_or_a_limit_is_no_safety_check(self):
         svc = self.updated(sweep=True)
         svc._sweep_stale_hold = lambda now: ()
         self.run_for(10)
-        for why, n in (("room for 40 searches at once, 90 searches in the last 24 h (limit 100), for sonarr Made Up S01", 0),
-                       ("mover is running", 1)):
+        said = []
+        svc.alert = lambda key, msg, **k: said.append((key, msg))
+        for why, word in (("room for 40 searches at once, 90 searches in the last 24 h (limit 100), for sonarr Made Up S01",
+                           "making room"), ("100 searches in the last 24 h (limit 100)", "limit reached"), ("mover is running", None)):
             svc.on_sweep_line(f"  12-27 01:00 waiting: {why}")
-            self.clock.advance(hours=13)
-            svc._sweep_poll(self.clock())
-            self.assertEqual(len([k for k in svc.alerts if k.startswith("sweep waiting")]), n, why)
+            for hours, n in ((13, 0 if word else 1), (34, 0 if word else 1), (2, 1)):       # 13, 47 and 49 hours
+                said.clear()
+                self.clock.advance(hours=hours)
+                svc._sweep_poll(self.clock())
+                self.assertEqual(len(said), n, (why, hours))
+            self.assertEqual(said[0][0], f"sweep waiting: {word or 'mover'}")
+            self.assertEqual("safety check" in said[0][1], word is None, said)
+        svc.on_sweep_line("  12-27 03:00 searched [x264]: radarr Made Up 7")             # a search starts that clock again
+        svc.on_sweep_line("  12-27 03:01 waiting: 100 searches in the last 24 h (limit 100)")
+        self.clock.advance(hours=47)
+        said.clear()
+        svc._sweep_poll(self.clock())
+        self.assertEqual(said, [])
 
     def test_a_search_that_makes_room_is_started_once(self):
         """the wait for the update's plan and the search's own wait for a costly title: one start, no second plan

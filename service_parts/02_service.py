@@ -1759,16 +1759,20 @@ class Service:
         if p is not None:
             rc = p.poll()
             if rc is None:
-                if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on() and \
-                        (now - sw["wait_since"]).total_seconds() > GUARD_WAIT_ALERT and \
-                        sw["wait_guard"] != arrtool.SWEEP_HOLD_GUARD:
-                    # not while Report only is on: the search is being stopped for that, not held by the check. Nor
-                    # while it makes room for a costly title: a daily limit can take longer, and it is no safety check
-                    self.alert(f"sweep waiting: {sw['wait_guard']}",
-                               f"The upgrade search has waited on the {sw['wait_guard']} safety check since "
-                               f"{sw['wait_since']:%m-%d %H:%M}: {str(sw['reason']).rstrip('.')}. Nothing is "
-                               "wrong unless that really takes this long; the search goes on by itself when the "
-                               "check clears.")
+                # not while Report only is on: the search is being stopped for that, not held by the check
+                if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on():
+                    secs, word = (now - sw["wait_since"]).total_seconds(), sweep_reason_words("waiting", sw["reason"])[0]
+                    if word in SWEEP_NORMAL_WAITS and secs > ROOM_WAIT_ALERT:
+                        self.alert(f"sweep waiting: {word}",
+                                   f"The upgrade search has sent nothing since {sw['wait_since']:%m-%d %H:%M}: "
+                                   f"{str(sw['reason']).rstrip('.')}. That wait ends within a day or so, so it may hang: "
+                                   "look at its log. Stop upgrade search ends it.")
+                    elif word not in SWEEP_NORMAL_WAITS and secs > GUARD_WAIT_ALERT:
+                        self.alert(f"sweep waiting: {sw['wait_guard']}",
+                                   f"The upgrade search has waited on the {sw['wait_guard']} safety check since "
+                                   f"{sw['wait_since']:%m-%d %H:%M}: {str(sw['reason']).rstrip('.')}. Nothing is "
+                                   "wrong unless that really takes this long; the search goes on by itself when the "
+                                   "check clears.")
                 return
             lines = p.snapshot() if hasattr(p, "snapshot") else list(getattr(p, "lines", []))
             sw["proc"] = None
@@ -2295,22 +2299,28 @@ class Service:
                                   "every job rescheduled from now\n")
 
     def _update_stamps_back(self, now, back):
-        """the clock was ahead at an update and is right again: when the update was, the plan and the Apply from around
-        it, and the re-checks still due go back by the same time, so they keep their order. Else the update's checks, its
-        plan and the upgrade search, which waits for that plan, would all wait for the clock to come round again.
+        """the clock was ahead at an update and is right again: when the update was, and the plan, the Apply and the config
+        check around it, go back by the same time. Else the update's checks, its plan and the upgrade search, which waits
+        for that plan, would all wait for the clock to come round again. None changes places with another: what was older
+        than the update stays older, a second apart if need be. The re-checks still due go back too.
         back: how far the clock went (0: it went back while the service was off; the newest of them is now then)"""
         with self.lock:
-            res = {k: getattr(self, k) for k in ("plan_result", "apply_result") if isinstance(getattr(self, k), dict)}
-            vc, at = parse_iso(self.ver_changed_at), {k: parse_iso(r.get("at")) for k, r in res.items()}
-            ahead = [vc, *at.values()] if vc is not None and vc > now else []
-            back = max([back, *(t - now for t in ahead if t is not None)])
-            if ahead:
-                self.ver_changed_at, was = iso(vc - back), (res.get("plan_result") or {}).get("at")
-                for k, t in at.items():
-                    if t is not None and t > now:
-                        setattr(self, k, dict(res[k], at=iso(t - back)))
-                if was and (self.apply_result or {}).get("plan") == was:           # it names its plan by that time
-                    self.apply_result = dict(self.apply_result, plan=self.plan_result["at"])
+            vc = parse_iso(self.ver_changed_at)
+            if vc is not None and vc > now:
+                recs = {"plan": self.plan_result, "apply": self.apply_result, "verify": self.jobs.get("verify")}
+                spots = [(k, f) for k, f in (("plan", "at"), ("apply", "at"), ("apply", "plan"), ("verify", "last"),
+                                             ("verify", "passed")) if isinstance(recs[k], dict) and parse_iso(recs[k].get(f))]
+                times = sorted({vc, *(parse_iso(recs[k][f]) for k, f in spots)})
+                back, moved, last = max(back, times[-1] - now), {}, None
+                for t in times:
+                    new = t if t <= now else t - back
+                    last = moved[t] = new if last is None else max(new, last + datetime.timedelta(seconds=1))
+                self.ver_changed_at = iso(moved[vc])
+                for k, f in spots:
+                    recs[k] = dict(recs[k], **{f: iso(moved[parse_iso(recs[k][f])])})
+                self.plan_result, self.apply_result = recs["plan"], recs["apply"]
+                if recs["verify"] is not None:
+                    self.jobs["verify"] = recs["verify"]
             for n, t in self.recheck_due.items():
                 self.recheck_due[n] = max(now, t - back) if t > now else t
             if self.verify_wanted is not None:

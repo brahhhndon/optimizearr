@@ -3641,7 +3641,6 @@ def sweep_wait_unset(reason):
 # waits are gray: nothing for the owner to do
 SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
                     "disk": "free disk space", "pool": "download pool", "root folder": "root folder free space",

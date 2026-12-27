@@ -2335,7 +2335,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
   read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
-  check holding the upgrade search for over 12 hours.
+  check holding the upgrade search for over 12 hours (48 for a search limit, quiet hours or making room).
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 

@@ -760,6 +760,7 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
 SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
+ROOM_WAIT_ALERT = 48 * 3600    # a search limit, quiet hours or room for a costly title: a day is normal, two are not
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
 # why the search is held while the last passing config check is for another version, rank data or config (arrtool's own words)
 CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
@@ -778,6 +779,8 @@ CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. R
                "settings may still be the old ones. Run plan again")
 UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
 SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
+# the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
