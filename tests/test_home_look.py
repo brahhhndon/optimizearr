@@ -362,12 +362,15 @@ class Reads(Home):
 
     def no_key_in_links(self, key, bad):
         self.seed()
-        for b in ("seerr", "tautulli", "plex", "prowlarr", "bazarr", "sab", "jellyfin"):
-            old = self.svc.cfg.get(b)
-            self.svc.cfg[b] = dict(old if isinstance(old, dict) else {}, url=bad)
-        self.svc.cfg.setdefault("notify", {})["base_url"] = bad
-        for i in self.svc.cfg["instances"].values():
-            i["url"] = bad
+        with open(self.svc.config_path) as fh:
+            conf = json.load(fh)
+        for c in (self.svc.cfg, conf):              # the file too: a page reads it again when it changed
+            for b in ("seerr", "tautulli", "plex", "prowlarr", "bazarr", "sab", "jellyfin"):
+                c[b] = dict(c[b] if isinstance(c.get(b), dict) else {}, url=bad)
+            c.setdefault("notify", {})["base_url"] = bad
+            for i in c["instances"].values():
+                i["url"] = bad
+        self.wj(self.svc.config_path, conf)
         row = {"app": "radarr", "version": "6", "ui": bad, "health": [{"source": "IndexerStatusCheck", "type": "warning",
                "message": "Indexers unavailable due to failures: Made up"}], "findings": [], "settings": {}}
         self.wj(os.path.join(self.svc.state_dir, "fleet.json"), {
@@ -377,7 +380,8 @@ class Reads(Home):
         self.svc.page_changed()
         for p in self.pages():
             if not p.startswith("/settings"):
-                self.assertNotIn(key, self.req("GET", p, self.html())[1].decode("utf-8", "replace"), p)
+                self.assertNotIn(key, self.req("GET", p, self.home)[1].decode("utf-8", "replace"), p)
+        self.assertEqual(self.svc.cfg["seerr"]["url"], bad)                     # the crawl really read these addresses
         links = self.req("GET", "/fix?area=requests", self.home)[1].decode()
         self.assertIn("href='http://app.local:7878/base/requests'", links)      # the link itself stays
 
