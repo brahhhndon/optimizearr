@@ -132,6 +132,19 @@ class AppsOwnWords(unittest.TestCase):
         self.assertIn("SABnzbd: xxx", why)
         self.assertNotIn(KEY[:3], why)
 
+    def test_rtorrents_fault(self):
+        """its fault text can quote a tracker's address, or a key just where the text is cut"""
+        import xmlrpc.client
+        import test_dl_writes as W
+        T.add_secret(KEY)
+        for said in ("x" * 94 + KEY, f"Could not add https://t.example/{'a' * 30}/announce/{self.HEX}"):
+            raw = xmlrpc.client.dumps(xmlrpc.client.Fault(-503, said), methodresponse=True).encode()
+            with self.assertRaises(T.TorrentClientError) as c:
+                W.rt_client(lambda req: W.DL.FakeResp(raw)).call("system.client_version")
+            self.assertIn("fault -503: ", str(c.exception))
+            self.assertNotIn(KEY[:3], str(c.exception))
+            self.assertNotIn(self.HEX[:8], str(c.exception))
+
     def test_a_redirects_address(self):
         to = f"http://sso.example/login?back=1&apikey={KEY}"
         self.assertNotIn(KEY, T.not_json_hint("GET", "/x", b"<html>", to))

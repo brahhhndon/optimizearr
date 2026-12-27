@@ -815,7 +815,7 @@ class RTorrentClient(_TorrentReader):
         try:
             return xmlrpc.client.loads(raw)[0][0]
         except xmlrpc.client.Fault as e:
-            raise TorrentClientError(f"rTorrent {method}: fault {e.faultCode}: {str(e.faultString)[:100]}") from None
+            raise TorrentClientError(f"rTorrent {method}: fault {e.faultCode}: {app_words(e.faultString)[:100]}") from None
         except Exception as e:                       # ExpatError, an empty params tuple
             if web_page(raw):
                 raise TorrentClientError(f"rTorrent {method}: " + not_json_hint("POST", method, raw, page=True)[:150]

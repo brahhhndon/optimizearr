@@ -311,6 +311,22 @@ class EmptyAnswers(unittest.TestCase):
                 self.assertIn("cannot read radarr root folders", T.root_free_guard(lib(self.app(
                     rootfolder=[{"path": "/m", "freeSpace": 9e12}], config__mediamanagement=bad))))
 
+    def test_the_upgrade_search_waits_without_a_whole_indexer_list(self):
+        lib = lambda a: {"radarr": (a, "radarr", "5")}               # noqa: E731
+        one = [{"id": 1, "name": "A", "enableAutomaticSearch": True}]
+        self.each(lambda a: T.indexer_guard(lib(a)), "indexer", indexerstatus=[])
+        self.each(lambda a: T.indexer_guard(lib(a)), "indexerstatus", indexer=one)
+
+        def no_status(a):                                            # Radarr 6: 404, the health checks say it instead
+            def get(p):
+                if p == "/indexerstatus":
+                    raise RuntimeError("HTTP 404")
+                return a.get(p)
+            return types.SimpleNamespace(get=get)
+        self.each(lambda a: T.indexer_guard(lib(no_status(a))), "health", indexer=one)
+        self.assertEqual(T.indexer_guard(lib(self.app(indexer={}))),
+                         "cannot read radarr indexers (its answer to /indexer isn't a list)")
+
     def test_queue_cleaning_pauses_its_removals(self):
         self.each(T.dl_unhealthy, "health")
 

@@ -32,20 +32,20 @@ def indexer_guard(clients, share=0.5, when=None):
     when = when or utcnow()
     for n, (cli, app, ver) in clients.items():
         try:
-            idx = [i for i in cli.get("/indexer") or [] if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
+            idx = [i for i in get_list(cli, "/indexer") if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
         except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
             return f"cannot read {n} indexers ({e})"
         if not idx:
             continue
         try:
-            st = cli.get("/indexerstatus") or []
+            st = get_list(cli, "/indexerstatus")
         except Exception as e:                  # noqa: BLE001
             if "404" not in str(e):
                 return f"cannot read {n} indexer status ({e})"
             # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
             # indexers that are backing off instead
             try:
-                health = cli.get("/health") or []
+                health = get_list(cli, "/health")
             except Exception as e2:             # noqa: BLE001
                 return f"cannot read {n} health ({e2})"
             names = set()
