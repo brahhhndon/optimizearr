@@ -1028,7 +1028,7 @@ class Builder:
     def x264_size_formats(self, with_lift=True):
         """[(format name, conditions, score)] for the 1.0.9 x264 size rules (data/tiers.json x264_size): the Bluray
         size bands of a named group's 1080p x264 release (a listed group's only when with_lift is False: then no Large
-        keeps an unknown group's file) (release-only, a sweet spot: never higher for bigger), the
+        keeps an unknown group's file; a season pack's band is always a listed group's only) (release-only, a sweet spot: never higher for bigger), the
         one lift for an unknown group's big x264 Bluray release (release-only; with_lift False when the instance
         has large264 off), "x264 kept" for a listed group's file on disk or repack release, and the top service bonus
         back for a listed x264 WEB file whose name lost its service tag. Built only with the file marker on"""
@@ -1079,11 +1079,12 @@ class Builder:
             # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
             # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the
             # per-episode bands. A higher tier's pack can replace a listed episode file by tier alone (the owner's
-            # stated exception to I1, packs only; x264_size_invariants)
+            # stated exception to I1, packs only; x264_size_invariants). 1.2.5 narrows it: listed groups only. An unknown
+            # group's episode files lose the band (no 'x264 kept'), so two such packs replaced each other in turn
             pack_spec = spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True)
             lo, hi = lims["pack"]
             out.append((X264_PACK_CF, enc + x264_text + bluray + not_remux +
-                        [pack_spec, size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+                        [pack_spec, size_spec("Size", lo, hi), listed, not_file, not_repack], S["x264_size_pack"]))
             # 1.1.1 (23): Sonarr hands a format the pack's whole size (Release.Size; no episode count, no runtime),
             # so the per-episode bands can't apply. Past pack[1] (24 episodes at the sweet spot's top) no season of
             # up to 24 episodes is in the sweet spot, and past pack_too_big[0] (24 at the big band's top) every one
@@ -1096,7 +1097,7 @@ class Builder:
                 if key in lims:
                     lo, hi = lims[key]
                     out.append((cf, enc + x264_text + bluray + not_remux + [pack_spec] + one +
-                                [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S[sc]))
+                                [size_spec("Size", lo, hi), listed, not_file, not_repack], S[sc]))
         if with_lift:
             lo, hi = lims["lift"]
             out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]

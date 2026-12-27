@@ -64,21 +64,21 @@
       }
     },
     {
-      "name": "Named group",
+      "name": "Listed x264 group (1/2)",
       "implementation": "ReleaseGroupSpecification",
       "negate": false,
-      "required": true,
+      "required": false,
       "fields": {
-        "value": "."
+        "value": "^(0BSiDiAN|3cTWeB|ABBiE|ABM|AccomplishedYak|ADWeb|AFO|AGLET|AJP69|ALLEYESONME|ALLiANCE|AMIABLE|AMRAP|ANDY|APEX|PAXA|PEXA|XEPA|Archie|ASCENDANCE|ATELiER|BAE|BBQ|BHDStudio|BiOMA|BiPOLAR|BLOOM|BLUTONiUM|BMF|BTN|BTW|BV|BYNDR|c0kE|CAKES|CAPRiCORN|CasSt(?:udio|udi|u)?|CBFM|CBGB|CHDWEB|CHORTLE|Chotab|Cinefeel|CiNEFiLE|CiT|CMRG|coffee|Coo7|CRFW|CRiMSON|CRiSC|CRYPTIC|CtrlHD|CUPCAKES|D\\-Z0N3|Dariush|DARKFLiX|dB|de\\[42\\]|decibeL|DEEP|DEFLATE|DEPTH|DIMENSION|DiMEPiE(?:CE)?|DiRT|DOLORES|DON|Dooky|DRACULA|DRONES|EA|EbP|ECLiPSE|EDITH|EDPH|END|ETHEL|ETHiCS|eXterminator|FC|FHC|FHC_CREW|FIEND|Flights|FLUX|FoRM|FULCRUM|GECKOS|Geek|GGEZ|GGWP|GLHF|GNOME|GPRS|GRACE|Grym|GUACAMOLE|hallowed|HDCTV|HDMaNiAcS|HeavenlyOppa|HHWEB|HiDt|HiFi|HiP|HiSD|HONE|HOTDOGWATER|HTFS|IDE|iFT|iJP|iKA|IMNEWHERE|iNFAMOUS|INFLATE|InquisitiveHonestWeaselOfStorm|iT00NZ|iTsOK|JETIX|JKCT|KBOX|KHN|KiMCHI|KiNGS|Kitsune|KNiVES|KOGi)$"
       }
     },
     {
-      "name": "Not a legacy label",
+      "name": "Listed x264 group (2/2)",
       "implementation": "ReleaseGroupSpecification",
-      "negate": true,
-      "required": true,
+      "negate": false,
+      "required": false,
       "fields": {
-        "value": "^(LEGACY264|LEGACY264HQ|LEGACY264LO|LEGACY265|LEGACYREPLACE)$"
+        "value": "^(KOMPOST|KyoGo|LAZY|LolHD|LoRD|LoveBug|MADSKY|MARK|METCON|MiU|MMR|monkee|MrHulk|MZABI|NAISU|NCmt|NGP|NINJACENTRAL|NOSiViD|NPMS|NTb|NTG|NYH|OPUS|orbitron|OurTV|OUTPOST31|PandaMoon|PECULATE|PFa|Phanteam|PHOENiX|PiGNUS|playHD|play(?:WEB)?|PLUTONiUM|POKE|PSiG|PSYCHD|PTer|QOQ|RAWR|REBORN|Replica|RGB|ROCCaT|ROVERS|RTFM|RTN|RUGGED|SA89|SADPANDA|SALT|sbR|SCOPE|SDCC|SECTOR7|SH3LBY|SHiNE|SiC|SIGMA|SiNNERS|Skazhutin|SLiGNOME|SLOT|SMURF|SoLaR|SPHD|SPRiNTER|SPWEB|STRiFE|STRONTiUM|SuccessfulCrab|SwAgLaNdEr|SWTYBLZ|SYNFM|T4H|T6D|TayTO|TDD|TeamSyndicate|TENEIGHTY|TEPES|TnP|TOMMY|TRB|TVSmash|UNVEiL|USURY|VETO|VietHD|ViETNAM|ViSiON|ViSUM|W4F|W4NK3R|WATCHABLE|WELP|Wendy|WhiteHat|WMING|XEBEC|4KBEC|CEBEX|ZQ)$"
       }
     },
     {
