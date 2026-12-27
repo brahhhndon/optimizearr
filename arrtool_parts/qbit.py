@@ -1186,7 +1186,7 @@ def qbit_library_guard(model, clients, snap, full=True):
             if full and app in ("radarr", "sonarr"):
                 _, files, _, roots, _ = storage_read(cli, app)
             else:
-                files, roots = [], [r.get("path") for r in cli.get("/rootfolder") or [] if isinstance(r, dict)]
+                files, roots = [], [r.get("path") for r in get_list(cli, "/rootfolder")]
         except Exception as e:
             g["why"] = f"{n} could not be read ({redact(str(e))[:60]})"
             return g

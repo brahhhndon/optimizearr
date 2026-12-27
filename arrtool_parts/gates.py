@@ -346,6 +346,23 @@ def queue_record(cli, qid, app=None, item=None):
     return rec
 
 
+def get_list(cli, path):
+    """1.2.2: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
+    another shape (an empty body, null, {}) raises, as an app that didn't answer does: only [] means that nothing is there"""
+    got = cli.get(path)
+    if not isinstance(got, list) or not all(isinstance(x, dict) for x in got):
+        raise RuntimeError(f"its answer to {path.split('?')[0]} isn't a list")
+    return got
+
+
+def get_settings(cli, path):
+    """get_list for a page of settings: an object that says something, else it raises"""
+    got = cli.get(path)
+    if not isinstance(got, dict) or not got:
+        raise RuntimeError(f"its answer to {path.split('?')[0]} has no settings")
+    return got
+
+
 QUEUE_PAGE = 1000
 QUEUE_PAGES_MAX = 20
 # a download the arr could not match to a title is still one it tracks (and may still import): without these flags

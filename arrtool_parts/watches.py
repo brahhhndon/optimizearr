@@ -1255,7 +1255,7 @@ def health_guard(clients):
     """-> reason to wait, or None. Fails closed: an arr whose /health can't be read waits too."""
     for n, (cli, app, ver) in clients.items():
         try:
-            h = cli.get("/health") or []
+            h = get_list(cli, "/health")
         except Exception as e:
             return f"cannot read {n} health ({e})"
         b = health_blockers(h)
@@ -1271,11 +1271,11 @@ BACKUP_MAX_DAYS = 14             # fleet: warn when an arr's newest backup is ol
 def root_free_problems(cli, margin_gb=ROOT_FREE_MARGIN_GB):
     """[(path, free bytes, floor bytes)] for root folders the arr can't import into soon: free space under its own
     "minimum free space when importing" plus margin_gb. The arr refuses imports below that minimum, so grabs pile up
-    in the queue. Raises when either list can't be read."""
-    mm = cli.get("/config/mediamanagement") or {}
+    in the queue. Raises when either answer can't be read."""
+    mm = get_settings(cli, "/config/mediamanagement")
     floor = int(mm.get("minimumFreeSpaceWhenImporting") or 0) * 1048576 + margin_gb * 1e9
     out = []
-    for r in cli.get("/rootfolder") or []:
+    for r in get_list(cli, "/rootfolder"):
         free = r.get("freeSpace")
         if r.get("accessible") is not False and isinstance(free, (int, float)) and free < floor:
             out.append((r.get("path"), free, floor))
@@ -1301,7 +1301,7 @@ def command_guard(clients, max_searches=10):
     update running (a search then times out or competes for the database)"""
     for n, (cli, app, ver) in clients.items():
         try:
-            cmds = cli.get("/command") or []
+            cmds = get_list(cli, "/command")
         except Exception as e:
             return f"cannot read {n} commands ({e})"
         act = [c for c in cmds if isinstance(c, dict) and c.get("status") in ("queued", "started")]

@@ -2015,7 +2015,9 @@ def sab_guard(model, sw, make_sab=None, make_nzbget=None):
         lb = server_label("sab", conf, len(sabs) > 1)
         try:
             sab = (make_sab or (lambda c: SideClient("SABnzbd", c, query="apikey")))(conf)
-            q = _sab_get(sab, mode="queue", limit=1).get("queue") or {}
+            q = _sab_get(sab, mode="queue", limit=1).get("queue")
+            if not isinstance(q, dict) or "paused" not in q:
+                raise RuntimeError("its answer isn't a queue")
         except RuntimeError as e:
             return f"{lb} can't be read ({str(e)[:240]})"        # room for the reason: a refused host name
         if q.get("paused") in (True, "True", "true", 1):
@@ -2026,8 +2028,8 @@ def sab_guard(model, sw, make_sab=None, make_nzbget=None):
             st = (make_nzbget or (lambda c: _dl_reader("nzbget", c)))(ngc).call("status")
         except (RuntimeError, PermissionError, KeyError) as e:
             return f"{lb} can't be read ({str(e)[:120]})"
-        if not isinstance(st, dict):
-            return f"{lb} can't be read (status is not an object)"
+        if not isinstance(st, dict) or "DownloadPaused" not in st:
+            return f"{lb} can't be read (its status doesn't say whether it is paused)"
         if st.get("DownloadPaused") or st.get("Download2Paused"):
             return f"{lb} is paused"
     return None
