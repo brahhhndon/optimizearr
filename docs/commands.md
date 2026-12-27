@@ -124,8 +124,9 @@ Each one:
   `service.lookup_worker: false` runs each lookup as a run of its own instead.
 - `wanted --instance NAME [--page N] [--sort newest|oldest|title] [--no-collections]` (only reads): one library's
   missing and cutoff-unmet lists in the arr's own order (Sonarr: air date or series title; Radarr: cinema date or
-  title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`. A list
-  that couldn't be read has the total `null`.
+  title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`. Rows below
+  the cutoff say the file's quality and the profile's. A list that couldn't be read has the total `null`.
+  `--whole missing|cutoff` gives every row of that one list, at most 20,000 (the page's find box).
 - `discover [--host H]` (only reads): every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery finds in the
   appdata share, each asked for its `/system/status` with a client that only reads: folder, app, version, address, whether
   it answers, whether it is already a library, and folders that reach the same arr. Never a key. With a static

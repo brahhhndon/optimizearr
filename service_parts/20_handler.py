@@ -2045,10 +2045,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if api:
             return self._send(200 if d else 502, json.dumps(d if d else {"error": str(err) or "no answer"}, indent=1),
                               "application/json")
+        find, found = filter_q(q.get("q")) if lib and tab not in ("calendar", "gaps") else "", None
+        if find:
+            try:
+                found = svc.wanted_whole(lib, tab or "missing")
+            except WantedDown as e:
+                found = wanted_down_html(e, page_url("/wanted", lib=lib, tab=tab, q=find, fresh=1))
+            except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+                found = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
         return self._send(200, render_wanted(d, lib, libs, svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                              err or svc.flash.get(q.get("error", ""), ""), tab, every, sort,
                                              svc.wanted_unlisted(),
-                                             {n: a.get("ui") for n, a in svc.arr_links().items()}),
+                                             {n: a.get("ui") for n, a in svc.arr_links().items()},
+                                             wanted_queued(svc.report("queue")), find, found),
                           "text/html; charset=utf-8")
 
     def _why_again(self, body, href, label):

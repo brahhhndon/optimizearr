@@ -174,6 +174,7 @@ def cli_parser():
     sp.add_argument("--all", action="store_true", help="page 1 of several libraries in one run (every Radarr/Sonarr, "
                                                        "or --libs)")
     sp.add_argument("--libs", help="with --all: the libraries to read, comma-separated")
+    sp.add_argument("--whole", choices=("missing", "cutoff"), help="with --instance: every row of this one list")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
     sp = p("discover", help="only reads: every app the local or SSH discovery finds (app, version, address, "
@@ -508,7 +509,7 @@ def lookup_worker_args(req, libraries):
     if "collections" in req and not isinstance(req["collections"], bool):
         die("refused: collections is true or false")
     return argparse.Namespace(**base, instance=inst, page=req["page"], sort=req["sort"],
-                              no_collections=req.get("collections") is not True, all=False, libs=None)
+                              no_collections=req.get("collections") is not True, all=False, libs=None, whole=None)
 
 
 def lookup_worker_libraries(a):

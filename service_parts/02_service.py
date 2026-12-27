@@ -64,6 +64,9 @@ def naming_pick_key(t):
     return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
 
 
+WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
+
+
 def wanted_total(x, k):
     """how many titles list k ("missing", "cutoff" or "calendar") of a Wanted read holds, or None when that list
     couldn't be read: never 0 then (1.2.6)"""
@@ -8838,7 +8841,7 @@ class Service:
         shown, with its age. A failed read kept for WANTED_FAIL_TTL is dropped"""
         old = time.monotonic() - max(WANTED_TTL, WANTED_GAPS_TTL)
         with self.lock:
-            for d in (self.wanted_cache, getattr(self, "_wanted_gap_cache", None) or {}):
+            for d in (self.wanted_cache, getattr(self, "_wanted_gap_cache", None) or {}, getattr(self, "_wanted_whole_cache", None) or {}):
                 for k, v in list(d.items()):
                     if lib is None or (k[0] if isinstance(k, tuple) else k) == lib:
                         d[k] = (min(v[0], old), v[1])
@@ -9245,6 +9248,48 @@ class Service:
                 self.wanted_cache[(lib, 1, "newest")] = (now, wanted_keep(
                     dict(res, collections=None), (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1]))
         return out
+
+    def wanted_whole(self, lib, which):
+        """1.2.6: every row of one library's Missing or Below cutoff list, for its find box -> `arrtool.py wanted --whole`'s
+        JSON, read once and reused for WANTED_TTL seconds (the last WANTED_WHOLE_KEEP lists: they can be long). A read
+        that fails shows the list before it, noted as failed. Errors as wanted()"""
+        if lib not in self.wanted_libs() or which not in ("missing", "cutoff"):
+            raise ValueError("lib: not a Radarr or Sonarr library in the config")
+        now = time.monotonic()
+        with self.lock:
+            cache = getattr(self, "_wanted_whole_cache", None)
+            if cache is None:
+                cache = self._wanted_whole_cache = collections.OrderedDict()
+            hit = cache.get((lib, which))
+        if hit and now - hit[0] < WANTED_TTL:
+            return hit[1]
+        try:
+            down = None if self._wanted_forced(lib) else self.apps_check_down(lib)
+            if down:
+                raise WantedDown(lib, down)
+            if not self.extras_lock.acquire(timeout=WANTED_LOCK_WAIT):
+                raise BlockingIOError(busy_words("Wanted read"))
+            try:
+                r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + ["wanted", f"--instance={lib}", f"--whole={which}"])
+            finally:
+                self.extras_lock.release()
+            if r.returncode != 0:
+                raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted"))
+            res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
+            if not isinstance(res, dict) or (res.get("instance"), res.get("list")) != (lib, which) or not isinstance(res.get("rows"), list):
+                raise RuntimeError(tool_garbled_words("wanted"))
+        except (WantedDown, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+            if not hit:
+                raise
+            return self._wanted_noted(hit[1], (now, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else
+                                               arrtool.redact(e)), now)
+        self.note_read(lib, True)
+        with self.lock:
+            cache[(lib, which)] = (now, res)
+            cache.move_to_end((lib, which))
+            while len(cache) > WANTED_WHOLE_KEEP:
+                cache.popitem(last=False)
+        return res
 
     def discover_arrs(self, fresh=False, host=None):
         """`arrtool.py discover` -> its JSON (reused for DISCOVER_TTL seconds unless fresh): every arr the local or SSH
