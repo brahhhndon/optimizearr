@@ -1088,10 +1088,13 @@ def usenet_client_dirs(c):
 def usenet_known_dirs(model):
     """the folders SABnzbd itself says it saves to (its complete_dir and download_dir, from the last usenet-audit report),
     as folders here; [] when unknown. The report holds the first server's; NZBGet doesn't tell"""
-    rep, confs = read_json_quiet(state_path(model, "usenet-audit.json")), block_confs(model, "sab")
-    sets = rep.get("settings") if isinstance(rep, dict) else None
+    confs = block_confs(model, "sab")
     pm = {k: v for k, v in ((confs[0].get("path_map") if confs else None) or {}).items()
           if not k.startswith("_") and isinstance(v, str)}
+    if not pm:
+        return []
+    rep = read_json_quiet(state_path(model, "usenet-audit.json"))
+    sets = rep.get("settings") if isinstance(rep, dict) else None
     got = [_map_path(sets.get(k), pm) for k in ("complete_dir", "download_dir")] if isinstance(sets, dict) else []
     return [os.path.normpath(x) for x in got if x]
 
