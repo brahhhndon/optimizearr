@@ -763,12 +763,48 @@ class ActConfirmed(Act):
                     self.assertTrue(x.file, case)
                 else:
                     self.assertIsNone(pv["refused"], case)
-        # Replace file… looks for a new one: another library without a folder stops it only by the same name
-        self.model.c["storage"] = {"path_map": m}
-        for name, want in (("P", True), ("Other", False)):
-            libs = self.two(self.lib("/m/kr/P.mkv", 9), self.lib(f"/films/kr/{name}.mkv", 8, fid=70, item=30))
-            pv = self.run_act(libs, do="delete-file", file=7, after="search", preview=True)["preview"]
-            self.assertEqual("b has no storage folder" in (pv["refused"] or ""), want, name)
+
+    def test_replace_file_never_takes_another_librarys_only_file(self):
+        """one folder, mounted once for each library: Replace file… asks what Delete this copy… asks"""
+        d = os.path.realpath(self.folders("kr", "b", "c"))
+        os.rename(d + "/kr", d + "/Film")
+        os.mkdir(d + "/b/Film")
+        os.symlink(d, d + "-again")
+        self.addCleanup(os.remove, d + "-again")
+        real = os.path.realpath
+        same = mock.patch.object(os.path, "realpath", lambda p, **k: p if p.startswith(d + "-again") else real(p, **k))
+        far, again, disk1 = other_mount(d, d + "-disk1"), {"/m": d, "/films": d + "-again"}, {"/m": d, "/films": d + "-disk1"}
+        yes, moved, half = "b lists this same file", "b still lists another name", "b has no storage folder"
+        for case, folders, b, bsize, tmdb, patch, want in (
+                ("two mounts", again, "/films/Film/p-kr.mkv", 9, 496243, same, yes),
+                ("two mounts, an old size", again, "/films/Film/p-kr.mkv", 8, 496243, same, yes),
+                ("two mounts, another title", again, "/films/Film/p-kr.mkv", 9, 1, same, yes),
+                ("two mounts, an old name", again, "/films/Film/old.mkv", 8, 496243, same, moved),
+                ("two file systems", disk1, "/films/Film/p-kr.mkv", 9, 496243, far, "b has a file of the same name"),
+                ("two file systems, another title", disk1, "/films/Film/p-kr.mkv", 9, 1, far, "b has a file of the same name"),
+                ("two file systems, an old name", disk1, "/films/Film/old.mkv", 9, 496243, far, moved),
+                ("only this folder", {"/m": d}, "/films/Film/p-kr.mkv", 8, 496243, same, half),
+                ("only this folder, an old name", {"/m": d}, "/films/Film/old.mkv", 8, 496243, same, half),
+                ("a real copy", again, "/films/b/p-b.mkv", 9, 496243, same, None),
+                ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, None),
+                ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, None),
+                ("the same, a folder of the same name, another size", disk1, "/films/b/Film/old.mkv", 8, 496243, far, None)):
+            self.model.c["storage"] = {"path_map": folders}
+            self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
+            for after in ("search", "unmonitor"):
+                x, y, z = self.lib("/m/Film/p-kr.mkv", 9), self.lib(b, bsize, fid=70, item=30), self.lib("/m/c/p-c.mkv", 9, fid=80, item=40)
+                old = y._send
+                y._send = lambda m, p, body, old=old, t=tmdb: [dict(i, tmdbId=t) for i in old(m, p, body)] if p == "/movie" else old(m, p, body)
+                libs = dict(self.two(x, y), c=(z, "radarr", "5.0"))
+                with patch, self.subTest(case, after=after):
+                    pv = self.run_act(libs, do="delete-file", file=7, after=after, preview=True)["preview"]
+                    if not want:
+                        self.assertIsNone(pv["refused"])
+                        continue
+                    self.assertIn(want, pv["refused"] or "")
+                    with self.assertRaises(T.Abort):
+                        self.run_act(libs, do="delete-file", file=7, after=after)
+                    self.assertTrue(x.file)
 
     def test_the_same_file_under_another_title_through_a_second_mount(self):
         """b lists kr's file for another title id, c has a real copy: deleting it would take b's file"""
@@ -834,6 +870,27 @@ class ActConfirmed(Act):
             with patch:
                 got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [])
             self.assertEqual(got[:len(want)] if want else got, want, path)
+
+    def test_a_folder_whose_file_got_a_new_name_stays_too(self):
+        """Leaving Soon: the other library uses the same folder, and still lists its file under the old name"""
+        d = os.path.realpath(self.folders("kr"))
+        os.makedirs(d + "/kr/P/Season 1")
+        os.rename(d + "/kr/p-kr.mkv", d + "/kr/P/Season 1/new.mkv")
+        os.symlink(d, d + "-again")
+        self.addCleanup(os.remove, d + "-again")
+        real = os.path.realpath
+        same = mock.patch.object(os.path, "realpath", lambda p, **k: p if p.startswith(d + "-again") else real(p, **k))
+        self.model.c["storage"] = {"path_map": {"/m": d, "/films": d + "-again", "/disk1": d + "-disk1"}}
+        far = other_mount(d, d + "-disk1")
+        for path, size, patch, want in (("/m/kr/P", 9, same, True), ("/films/kr/P", 9, same, True), ("/films/kr/P", 8, same, True),
+                                        ("/disk1/kr/P", 9, far, True), ("/nowhere/P", 9, same, True),
+                                        # two apps can each call another folder "/m": no file of that size, so another folder
+                                        ("/m/kr/P", 5, same, False), ("/disk1/kr/P", 5, far, False), ("/nowhere/P", 5, same, False),
+                                        ("/nowhere/P", 0, same, False)):
+            o = {"id": 3, "title": "P", "path": path, "hasFile": True, "movieFile": {"id": 1, "path": path + "/old.mkv", "size": size}}
+            with patch:
+                got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [])
+            self.assertEqual("may keep its files of P in the same folder" in got, want, (path, size, got))
 
     def test_a_copy_nobody_can_tell_from_this_file_is_not_one(self):
         """the library's own file can't be seen here (its folder isn't mounted): the same name may be the same file"""

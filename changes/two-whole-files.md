@@ -7,4 +7,7 @@
 - **Storage, Copies and To fix no longer call such a file a second copy.** Copies says in one line how many files it left
   out, and why.
 - **Replace file… and Delete this copy… refuse a file in a Usenet folder**, also when a library's own folder lies in one.
-- **Leaving Soon keeps a title whose folder another library uses through a second mount.**
+- **Replace file… asks the same before it deletes**, so it never takes the only file of another library that sees the same
+  folder at another path, also when that library still lists the file under its old name.
+- **Leaving Soon keeps a title whose folder another library uses through a second mount**, or where the other library
+  still lists an old name.

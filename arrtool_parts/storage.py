@@ -333,12 +333,25 @@ def _same_name(sc, pa, pb):
     return bool(x & y)
 
 
+def _was_here(la, lb, size):
+    """can the file la be the one another library still lists as lb, which isn't there: renamed, and not read again by that
+    app? In one folder, also through two mounts; on two file systems by the folder's name and the listed size"""
+    a, b = os.path.dirname(os.path.realpath(la)), os.path.dirname(os.path.realpath(lb))
+    try:
+        x, y = os.stat(a), os.stat(b)
+        if x.st_dev == y.st_dev:
+            return x.st_ino == y.st_ino
+        return _disk_name(a) == _disk_name(b) and os.stat(la).st_size == size
+    except OSError:
+        return False
+
+
 def same_file(sc, a, b):
     """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
     b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
     an app can list an old name), "unsure" (neither has one, the same name and no other size), "alike" (they can be one file
-    seen through two file systems, such as a pool and one of its disks), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its
-    own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
+    seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
+    a new name), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
     last read, so another size never proves another file"""
     (pa, sa), (pb, sb) = a, b
     if not pa or not pb:
@@ -347,6 +360,8 @@ def same_file(sc, a, b):
         return "yes"
     la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
     there = on_disk(sc, pb, sb)
+    if there == "gone" and la and _was_here(la, lb, sb):
+        return "moved"
     if there in ("gone", "unread"):
         return there
     if bool(la) != bool(lb):
@@ -377,7 +392,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     others, unread = others_now(model, n, app)
     places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
-    mine = _both_paths(sc, ap) if ap else set()
+    mine, folders = _both_paths(sc, ap) if ap else set(), {_disk_name(x) for x in re.split(r"[\\/]", str(ap or ""))[:-1] if x}
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
     found, kept, unchecked = collections.defaultdict(list), [], []
@@ -386,13 +401,12 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
             for o in items:
                 twin = bool(it.get(key)) and o.get(key) == it[key]
                 if not twin and not (mine and o.get("path") and (_paths_meet(mine, _both_paths(sc, o["path"])) or
-                                                                 _mapped_meet(sc, ap, o["path"], places))):
+                                                                 _mapped_meet(sc, ap, o["path"], places) or
+                                                                 _disk_name(o["path"]) in folders)):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
-                if not copy:                     # Replace file… looks for a new one: there only the same name stops it
-                    said = ["" if w == "half" and not _same_name(sc, ap, p) else w for w, (p, _g) in zip(said, fs)]
-                found[next((w for w in ("yes", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
+                found[next((w for w in ("yes", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
@@ -417,6 +431,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
+    elif found["moved"]:
+        why = (f"{', '.join(found['moved'])} still lists another name in this file's folder, and that file isn't there, so this may "
+               "be its file, renamed. Press Refresh & Scan on the title there first.")
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
@@ -481,6 +498,17 @@ def _mapped_meet(sc, a, b, seen):
     return bool(la and lb) and _mounts_meet(la, lb, seen)
 
 
+def _holds_size(lp, fs):
+    """is a file of a size that these files are listed with in the folder lp? Then it can be one of them under a new name.
+    Not readable: yes"""
+    sizes, bad = {f.get("size") for _p, f in fs if f.get("size")}, []
+    try:
+        return bool(sizes) and (any(os.stat(os.path.join(r, x)).st_size in sizes for r, _d, xs in os.walk(lp, onerror=bad.append)
+                                    for x in xs) or bool(bad))
+    except OSError:
+        return True
+
+
 def _held_alike(lp, lo, top, fs):
     """does the folder lp hold one of a title's files (top: the title's folder, fs: _title_files) by the same name? Then it
     can be that title's own folder, seen through another file system (lo: that folder there, or None when no storage folder
@@ -518,7 +546,8 @@ def folder_delete_refusal(model, path, others, unread):
             if not o.get("path"):
                 continue
             lo = _map_path(str(o["path"]), sc["path_map"]) if here else None
-            meet = _paths_meet(mine, _both_paths(sc, o["path"])) or bool(lo) and _mounts_meet(lp, lo, places)
+            text = _paths_meet(mine, _both_paths(sc, o["path"]))
+            meet = text or bool(lo) and _mounts_meet(lp, lo, places)
             # another file system (a pool and one of its disks) has inodes of its own, and a folder that isn't mapped here
             # has none to read: there the names have to tell, of the folder, one inside it or one around it
             named = here and (_disk_name(lp) in map(_disk_name, str(o["path"]).split("/")) or
@@ -532,15 +561,19 @@ def folder_delete_refusal(model, path, others, unread):
             if not meet:
                 # on one file system two folders are two (_mounts_meet)
                 far = not lo or places[os.path.realpath(lp)][0] != (places[os.path.realpath(lo)] or (0,))[0]
-                if far and _held_alike(lp, lo, o["path"], fs):
+                lost = [(p, f) for p, f in fs if not (lo and p and os.path.lexists(_map_path(str(p), sc["path_map"]) or ""))]
+                if far and (_held_alike(lp, lo, o["path"], fs) or _holds_size(lp, lost)):
                     return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
                 continue
-            fs = [p for p, _f in fs]
+            both, fs = fs, [p for p, _f in fs]
             # two apps can each call another folder "/movies": when this machine sees the folder and none of the other
             # library's files are in it, it is another one
             seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
             if any(p is None or os.path.lexists(p) for p in seen):
                 return f"{x} keeps its files of {str(o.get('title') or '?')[:80]} in the same folder"
+            # the folder is there and its files aren't: they can have a new name that x hasn't read yet
+            if fs and (not text or _holds_size(lp, both)):
+                return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name"
     return ""
 
 
