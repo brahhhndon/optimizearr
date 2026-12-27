@@ -971,7 +971,7 @@ def fix_refused(what, e):
     m = re.search(r"HTTP (\d{3})", t)
     msgs = re.findall(r'"errorMessage"\s*:\s*"([^"]{1,200})"', t)
     return (f"{what} answered HTTP {m.group(1) if m else '?'}" if m else f"{what}: no answer ({type(e).__name__})") + \
-        (": " + "; ".join(redact(x)[:150] for x in msgs[:3]) if msgs else "")
+        (": " + "; ".join(app_words(x)[:150] for x in msgs[:3]) if msgs else "")
 
 
 SAVE_REFUSED = "refused the save"        # a record's own refusal: the batch goes on (the page reads these words, too)

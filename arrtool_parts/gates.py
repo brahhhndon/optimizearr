@@ -64,7 +64,7 @@ _QUOTED_ERROR = (r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=un
 _SECRET_RX = re.compile(
     r"\b[0-9a-fA-F]{32}\b"                                   # Radarr/Sonarr/Prowlarr API keys
     r"|(?i:(?<=apikey=)|(?<=api_key=)|(?<=x-api-key: )|(?<=x-api-key=)|(?<=token=)|(?<=access_token=)"
-    r"|(?<=password=)|(?<=passkey=)|(?<=x-emby-token: )|(?<=x-emby-token=)|(?<=x-mediabrowser-token: )"
+    r"|(?<=password=)|(?<=passkey=)|(?<=torrent_pass=)|(?<=rsskey=)|(?<=authkey=)|(?<=x-emby-token: )|(?<=x-emby-token=)|(?<=x-mediabrowser-token: )"
     r"|(?<=x-plex-token: )|(?<=x-plex-token=))[^\s&\"'<>]+"
     r"|(?i:(?<=\bsid=))[^\s&\"';<>]+"                          # qBittorrent's session cookie
     r"|(?i:(?<=_sid_\d=)|(?<=_sid_\d\d=)|(?<=_sid_\d{3}=)|(?<=_sid_\d{4}=)|(?<=_sid_\d{5}=))[^\s&\"';<>]+"  # qB 5.2+
@@ -187,6 +187,18 @@ def redact(text):
     URL -> [redacted]. Used for job summaries, log tails, alert texts and anything else the app stores or shows."""
     # the exact ones first: a pattern may stop inside a key that holds a quote or an &, and leave its end
     return _SECRET_RX.sub("[redacted]", _redact_known(str(text)))
+
+
+# what follows the host in an address: a tracker's or an indexer's key can stand anywhere in it, under any name. In a JSON
+# text an & is often \u0026 and a / \/. After a masked login ([redacted]@host) the host still follows
+_ADDRESS_REST_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
+                              r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+
+def app_words(text):
+    """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
+    is cut: half a key is no longer known as one"""
+    return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
@@ -313,7 +325,7 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
     or from https to http, is refused too."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if req.get_method() not in ("GET", "HEAD"):
-            raise urllib.error.HTTPError(req.full_url, code, f"{req.get_method()} redirected to {newurl}; refused "
+            raise urllib.error.HTTPError(req.full_url, code, f"{req.get_method()} redirected to {redact(newurl)}; refused "
                                          "(set the instance URL to the final address)", headers, fp)
         old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         if new.scheme.lower() not in ("http", "https"):
@@ -376,13 +388,13 @@ def address_host(url):
 def not_json_hint(method, path, raw, final_url="", page=False):
     """a web page where JSON was expected is a login page, a proxy, or a url that isn't the API. page: already known to
     be one (web_page)"""
-    head = raw[:300].decode(errors="replace").strip()
-    if page or head.startswith("<") or "<html" in head.lower():
-        where = f" (redirected to {final_url})" if final_url and "/login" in final_url.lower() else ""
+    head = raw[:4000].decode(errors="replace").strip()
+    if page or head.startswith("<") or "<html" in head[:300].lower():
+        where = f" (redirected to {redact(final_url)})" if final_url and "/login" in final_url.lower() else ""
         return (f"{method} {path}: got a web page, not JSON{where}. A login page or a reverse proxy is answering: "
                 "point the url at the app itself (http://host:port, plus its URL Base if it has one) and check "
                 "the API key")
-    return f"{method} {path}: the answer is not JSON: {head[:120]!r}"
+    return f"{method} {path}: the answer is not JSON: {app_words(head)[:120]!r}"
 
 
 # ================================================================= the exact shapes the gate checks (1.1.8: in one file)
@@ -710,7 +722,7 @@ def write_answer(method, path, raw, ctype="", json_only=False, final_url=""):
         raise BadAnswer(not_json_hint(method, path, raw, final_url, page=True))
     if json_only or cut:
         raise UnclearAnswer(f"{method} {path}: the answer is cut short or can't be read: "
-                            f"{raw[:120].decode(errors='replace')!r}")
+                            f"{app_words(raw[:4000].decode(errors='replace'))[:120]!r}")
     return None
 
 
@@ -1310,7 +1322,8 @@ class Client:
                         hint = " (wrong API key, or a proxy in front wants its own login)"
                     elif 300 <= e.code < 400:
                         hint = f" ({e.msg})"                # a refused redirect: say why
-                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} {body}")
+                    err = RuntimeError(f"{method} {path}: HTTP {e.code}{hint} "
+                                       f"{app_words(raw[:20000].decode(errors='replace'))[:400]}")
                     err.answer = raw                    # the whole answer, for "Test all indexers"; never printed
                     raise err
                 why = f"HTTP {e.code}"
@@ -1327,7 +1340,7 @@ class Client:
                 # a ConnectionError so every caller that handles "no answer" handles it, and a write is journaled
                 # "unknown" (it may or may not have been applied)
                 if wait is None or method != "GET":
-                    raise ConnectionError(f"{method} {path}: {type(e).__name__}: {str(e)[:200]}") from e
+                    raise ConnectionError(f"{method} {path}: {type(e).__name__}: {app_words(e)[:200]}") from e
                 why = type(e).__name__
             print(f"  {now():%m-%d %H:%M} {self.base} {why}; retry {attempt + 1} in {wait}s", flush=True)
             self._wait(wait, f"{method} {path}: {why}")

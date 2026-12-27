@@ -370,7 +370,7 @@ def test_key(model, env):
                          str(b.get("url") or "") == s["url"])
                 d = SideClient("SABnzbd", b, query="apikey").get("/api", mode="queue", output="json", limit=1) or {}
                 if isinstance(d, dict) and d.get("error"):
-                    raise RuntimeError("SABnzbd: " + str(d["error"])[:100])
+                    raise RuntimeError("SABnzbd: " + app_words(d["error"])[:100])
                 msg = "SABnzbd answered"
             elif k == "qbit":
                 qbs = block_confs(model, "qbit")

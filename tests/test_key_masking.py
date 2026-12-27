@@ -2,7 +2,7 @@
 address, stood readable in Python's own errors ("Invalid header value b'...'", "nonnumeric port: '...'"): on pages, in
 /api/status, in logs, state files, alerts and the support bundle. Every key and password here is made up.
 Run: python3 -m unittest tests.test_key_masking -v"""
-import argparse, contextlib, csv, http.server, io, json, os, subprocess, sys, unittest, zipfile
+import argparse, contextlib, csv, http.client, http.server, io, json, os, subprocess, sys, unittest, urllib.error, urllib.request, zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +48,98 @@ class Redact(unittest.TestCase):
     def test_a_pattern_never_leaves_the_end_of_a_known_key(self):
         T.add_secret("firsthalf&secondhalf")
         self.assertNotIn("secondhalf", T.redact("GET /api?apikey=firsthalf&secondhalf"))
+
+
+class AppsOwnWords(unittest.TestCase):
+    """an app's error answer quotes addresses and, now and then, the request: hidden before the text is cut"""
+    HEX = "0123456789abcdef0123456789abcdef01234567"
+    SHAPES = (f"https://t.example/dl.php?id=1&passkey={KEY}", f"https://t.example/dl.php?id=1&torrent_pass={KEY}",
+              f"https://t.example/rss?rsskey={KEY}", f"https://t.example/dl?authkey={KEY}", f"https://n.example/getnzb/a?i=12&r={KEY}",
+              f"https://t.example/download/123/{KEY}/x.torrent", f"https://t.example/dl/{HEX}/x", f"udp://t.example:6969/{KEY}/announce",
+              f"https://t.example/dl?a=1\\u0026r={KEY}", f"https:\\/\\/t.example\\/{KEY}", f"https://bob:{KEY}@t.example/{KEY}",
+              f"https://[fd00::1]:80/{KEY}", f"https://t.example/a[1]/{KEY}", f"magnet:?xt=urn:btih:1&tr=https%3A%2F%2Ft%2F{KEY}")
+
+    def test_addresses_down_to_the_host(self):
+        for u in self.SHAPES:
+            for text in (f"failed: [500] [GET] at [{u}] again", f"failed: {u} again"):
+                out = T.app_words(text)
+                self.assertNotIn(KEY, out)
+                self.assertNotIn(self.HEX[:28], out)
+                self.assertTrue(out.startswith("failed: ") and out.endswith(" again"), out)
+                self.assertIn("magnet:" if "magnet" in u else "fd00::1" if "fd00" in u else "t.example" if "t.example" in u else "n.example", out)
+        for same in ("Unable to connect to http://qbit:8080", "see http://h:80/ or b", "HTTP 400: no / yes?"):
+            self.assertEqual(T.app_words(same), same)
+        for name in ("passkey", "torrent_pass", "rsskey", "authkey"):                # the second net: no address around it
+            self.assertEqual(T.redact(f"id=1&{name}={KEY}&x=2"), f"id=1&{name}=[redacted]&x=2")
+        import time
+        t = time.monotonic()
+        T.app_words("https://a]" * 2000 + "http:" * 2000)
+        self.assertLess(time.monotonic() - t, 5)
+
+    def client(self, answer, code=500, raw=None, version=None):
+        class App(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                body = raw if raw is not None else json.dumps(answer).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            do_POST = do_GET
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), App)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return T.Client(f"http://127.0.0.1:{srv.server_address[1]}", KEY, "radarr", "radarr", False, retry_waits=[])
+
+    def said(self, cli, do):
+        with self.assertRaises((RuntimeError, ConnectionError)) as c:
+            do(cli)
+        return c.exception
+
+    def test_a_refused_request(self):
+        for u in self.SHAPES:
+            e = self.said(self.client([{"errorMessage": f"Unable to connect: [GET] at [{u}]"}], 400), lambda c: c.get("/x"))
+            for out in (str(e), T.fix_refused("Prowlarr", e), T.fix_refused("Prowlarr", RuntimeError(
+                    f'POST /indexer/test: HTTP 400 [{{"errorMessage": "at [{u}]"}}]'))):
+                self.assertNotIn(KEY, out)
+                self.assertNotIn(self.HEX[:28], out)
+            self.assertIn("Unable to connect", T.fix_refused("Prowlarr", e))
+
+    def test_a_key_is_hidden_before_the_cut(self):
+        """the app echoes the key it was sent, just where the text is cut"""
+        T.add_secret(KEY)
+        for pad in (380, 390, 399):
+            e = self.said(self.client(None, raw=b"x" * pad + KEY.encode() + b" end"), lambda c: c.get("/x"))
+            self.assertNotIn(KEY[:3], str(e))
+        for pad in (110, 118):
+            e = self.said(self.client(None, 200, raw=b"x" * pad + KEY.encode() + b" end"), lambda c: c.get("/x"))
+            self.assertIn("not JSON", str(e))
+            self.assertNotIn(KEY[:3], str(e))
+            with self.assertRaises(RuntimeError) as c:
+                T.write_answer("POST", "/x", b"[" + b"x" * pad + KEY.encode(), "", json_only=True)
+            self.assertNotIn(KEY[:3], str(c.exception))
+        with mock.patch.object(T._OPENER, "open", side_effect=http.client.BadStatusLine("x" * 190 + KEY)):
+            self.assertNotIn(KEY[:3], str(self.said(self.client(None), lambda c: c.get("/x"))))
+        m = argparse.Namespace(c={"instances": {}, "sab": {"url": "http://sab.example", "api_key_env": "SAB_KEY"}})
+        with mock.patch.object(T.SideClient, "get", return_value={"error": "x" * 90 + KEY}), \
+                mock.patch.dict(os.environ, {"SAB_KEY": KEY}), mock.patch.object(T, "conn_words", side_effect=lambda a, t, *b: t):
+            _, ok, why = T.test_key(m, "SAB_KEY")[0]
+        self.assertFalse(ok)
+        self.assertIn("SABnzbd: xxx", why)
+        self.assertNotIn(KEY[:3], why)
+
+    def test_a_redirects_address(self):
+        to = f"http://sso.example/login?back=1&apikey={KEY}"
+        self.assertNotIn(KEY, T.not_json_hint("GET", "/x", b"<html>", to))
+        with self.assertRaises(urllib.error.HTTPError) as c:
+            T._NoWriteRedirect().redirect_request(
+                urllib.request.Request("http://arr.example/x", method="POST"), None, 302, "Found", {}, to)
+        self.assertIn("redirected to http://sso.example/login", str(c.exception))
+        self.assertNotIn(KEY, str(c.exception))
 
 
 class KeysAsRead(unittest.TestCase):
