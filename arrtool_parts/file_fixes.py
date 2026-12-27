@@ -69,7 +69,8 @@ def library_facts(app, items):
 
 def file_misscored(model, tier_names, f):
     """(bad, tier, x264_formats): an x265 file from a ranked encoder (by stored group) that matches no x265 tier
-    format, or matches x264 formats"""
+    format, or matches x264 formats. tier_names empty: the library has no x265 ranks (Language guards only, anime, 4K,
+    Read only), so matching none is right there and only the x264 formats count"""
     if file_codec(f) != "x265":
         return False, None, set()
     tr = tier_rank_of_group(model, f.get("releaseGroup"))
@@ -81,7 +82,7 @@ def file_misscored(model, tier_names, f):
         # 1.0.5: the group is ranked only for other sources (Sartre: Blu-ray and WEB, not a DVD upscale): no rank is
         # meant to match, so the file scores as it should and isn't mis-scored
         return False, tr, set()
-    return (not (got & tier_names) or bool(x264hit)), tr, x264hit
+    return bool(x264hit or (tier_names and not got & tier_names)), tr, x264hit
 
 
 # a file's quality source (Radarr and Sonarr words) -> the tiers' "source" values it meets

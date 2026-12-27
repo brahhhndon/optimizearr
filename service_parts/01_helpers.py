@@ -790,6 +790,9 @@ IDLE_WAIT = 20                 # seconds between two looks of the main loop when
 # the check runs once more: an app that restarts at night is back by then
 NOT_READ_RX = re.compile(r"\b\d+ librar(?:y|ies) not read \(|\bno library answered \(")
 NOT_READ_AGAIN = datetime.timedelta(minutes=10)
+# the config check holds the upgrade search, so one that only failed because an app was away runs again after each of
+# these minutes, then waits for the Apps check to find the app back, or for its own schedule (Service._verify_away)
+VERIFY_AWAY_AGAIN = (10, 20, 40, 80)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -3266,6 +3269,24 @@ def verify_unreachable_only(rc, lines):
     if not fails or len(down) != len(fails):
         return []
     return sorted(set(down))[:20]
+
+
+_NOBODY_ANSWERED_RX = re.compile(r"^\s*FAIL\s+no library answered, so nothing was checked\s*\Z")
+
+
+def verify_away(rc, lines):
+    """None, or the libraries a failed config check failed for only because an app didn't answer ([]: it names none):
+    verify_unreachable_only's, no library at all answered, or an app that went away in the middle of the check"""
+    down = verify_unreachable_only(rc, lines)
+    if down:
+        return down
+    lines = [str(x) for x in lines or []]
+    fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
+    if rc in (0, None, 124) or any(x.lstrip().startswith("??") for x in lines):
+        return None
+    if any("VERIFY FAILED" in x for x in lines):
+        return [] if fails and all(_NOBODY_ANSWERED_RX.match(x) for x in fails) else None
+    return [] if not fails and no_answer_kind(summary_of(lines)) == "app" else None
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words

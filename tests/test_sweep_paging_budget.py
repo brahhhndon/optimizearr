@@ -261,6 +261,8 @@ class EmptyLibraryLocksOnlyItself(RV.Base):
         rc, out = self.check()
         self.assertEqual((rc, self.verified()), (1, None), out)
         self.assertIn("1 inconclusive", out)
+        said = S.verify_reason(out.splitlines(), out.strip().splitlines()[-1])     # 1.2.3: never "a test release"
+        self.assertEqual(said, "sonarr: no series has a plain title to test with")
 
     def test_every_library_empty_passes_nothing(self):
         self.radarr.items = self.sonarr.items = []

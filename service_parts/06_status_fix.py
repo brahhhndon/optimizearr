@@ -349,6 +349,14 @@ def not_applied_words(m, more=False):
             + (", and more)" if more else ")"))
 
 
+# arrtool verify's "??" line of a library it had no title to test with: nothing scored wrong there
+_NO_TITLE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): no plain library title to test with "
+                          r"\(\d+ (movie|series) in the library\)")
+NO_TITLE_WORDS = "has a plain title to test with"
+NO_TITLE_FIX = ("The check builds release names from one title of yours, made of plain English letters and spaces. Add one "
+                "to that library (unmonitored is fine), then <a href='/system/tasks#job-verify'>check config again</a>.")
+
+
 def verify_reason(lines, summ):
     """a failed config check in words: "sonarr: 1 test release didn't score as expected" from its FAIL lines, for
     the bare "VERIFY FAILED - the sweep is locked." (jargon, and it names nothing)"""
@@ -357,6 +365,10 @@ def verify_reason(lines, summ):
         return t
     libs, other, nap_libs = collections.Counter(), [], {}
     for x in lines or []:
+        m = _NO_TITLE_RX.match(re.sub(r"^\s*\?\?\s+", "", str(x)))
+        if m:
+            other.append(f"{m.group(1)}: no {m.group(2)} {NO_TITLE_WORDS}")
+            continue
         m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
         if not m:
             continue
@@ -388,6 +400,9 @@ def verify_reason(lines, summ):
         if nap:
             # review 6 (F2 12): one bracket, never "(1 change not applied) (and more)" (verify_groups reads both)
             return not_applied_words(nap, more=bool(re.search(r"\(and \d+ more\)$", w)))
+        nt = _NO_TITLE_RX.match(w)
+        if nt:
+            return f"{nt.group(1)}: no {nt.group(2)} {NO_TITLE_WORDS}" + (" (and more)" if "more)" in w else "")
         lib = re.match(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (?!configured but not reachable)", w)
         return (f"{lib.group(1)}: a test release didn't score as expected" + (" (and more)" if "more)" in w else "")
                 if lib else w.replace(": configured but not reachable", ": not reachable"))
@@ -508,6 +523,8 @@ def problem_words(key, msg):
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
         ew = ew._replace(fix="Usually a format or score was edited in Radarr/Sonarr: <a href='/system/tasks#job-drift'>"
                              "Check for edits</a>, then <a href='/changes#plan'>Run plan and Apply</a> puts it back.")
+    if k == "verify failed" and NO_TITLE_WORDS in text and ew.kind == "said":
+        ew = ew._replace(fix=" ".join(x for x in (ew.fix, NO_TITLE_FIX) if x))
     return ew
 
 

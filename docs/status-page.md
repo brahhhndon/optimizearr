@@ -1634,6 +1634,8 @@ The jobs in detail:
   Refresh reloads it by hand. It only reads.
 - **A library that didn't answer:** the report keeps that library's rows from the last time it was read and says so on
   the page and on the rows, and the check runs once more ten minutes later.
+  A config check that failed only because an app didn't answer runs again after 10, 20, 40 and 80 minutes, and when
+  the Apps check finds the app back.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To

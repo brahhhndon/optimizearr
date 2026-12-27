@@ -1320,6 +1320,36 @@ class Service:
         if any(x.startswith("LOOK AGAIN: ") for x in lines or []) and self.next.get("fleet") is not None:
             self.next["fleet"] = min(self.next["fleet"], end + datetime.timedelta(seconds=FLEET_LOOK_AGAIN))
 
+    def _verify_away(self, rc, lines, end, before):
+        """a config check that only failed because an app didn't answer runs again by itself (VERIFY_AWAY_AGAIN): one app
+        that restarts at night would hold the upgrade search until the next night. before: the run before's "away" """
+        libs, job = verify_away(rc, lines), self.jobs["verify"]
+        if libs is None:
+            job.pop("away", None)
+            return
+        n = _int((before if isinstance(before, dict) else {}).get("tries"))
+        job["away"] = {"libs": libs, "tries": min(n + 1, len(VERIFY_AWAY_AGAIN))}
+        if n < len(VERIFY_AWAY_AGAIN):
+            self._verify_again(end + datetime.timedelta(minutes=VERIFY_AWAY_AGAIN[n]), end,
+                               "the config check couldn't reach " + (", ".join(libs) or "an app"))
+
+    def _verify_app_back(self, end):
+        """the Apps check read every library: a config check that waits for an app that was away runs now"""
+        away, rep = (self.jobs.get("verify") or {}).get("away"), self.report("fleet")
+        if not isinstance(away, dict) or not isinstance(rep, dict) or not isinstance(rep.get("unreachable"), list):
+            return
+        down, libs = set(_strs(rep["unreachable"])), set(_strs(away.get("libs")))
+        if not (down & libs if libs else down):
+            self._verify_again(end, end, "the Apps check reached " + (", ".join(sorted(libs)) or "every app") + " again")
+
+    def _verify_again(self, at, now, why):
+        if not hasattr(self, "recheck_due") or not self._recheck_on("verify") or "verify" in self.queue:
+            return
+        with self.lock:
+            self.recheck_due["verify"] = min(at, self.recheck_due.get("verify", at))
+        self._recheck_save()
+        self.log("service").write(f"{now:%m-%d %H:%M} {why}: it runs again at {at:%H:%M}\n")
+
     def _settle_problems(self):
         """problems whose own check can no longer pass: the job or the upgrade search was turned off, or the config reads
         (a restart read it fine, so its mtime never changed). Without this they stayed open, and in the digest, for
@@ -1987,8 +2017,11 @@ class Service:
         if any(NOT_READ_RX.search(ln) for ln in lines[-40:]):
             job["not_read"] = True
         again = job.get("not_read") and not (self.jobs.get(name) or {}).get("not_read")
+        away_before = (self.jobs.get(name) or {}).get("away")
         with self.lock:
             self.jobs[name] = job
+        if name == "verify":
+            self._verify_away(rc, lines, end, away_before)
         if again and hasattr(self, "recheck_due") and self._recheck_on(name):
             # a library that is restarting is back in minutes: the check runs once more, never twice in a row
             with self.lock:
@@ -2056,6 +2089,7 @@ class Service:
             self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
         elif name == "fleet" and (rc == 0 or rc == 1 and summ.startswith("FLEET:")):
             self.fleet_after(rc, summ, lines, end)
+            self._verify_app_back(end)
         elif name == "groups-report" and rc == 1 and summ.startswith("GROUPS REPORT:"):
             self.alert("new release groups", summ)
         elif name == "upgrade-report" and rc == 1 and summ.startswith("UPGRADE REPORT:"):
@@ -7272,6 +7306,7 @@ class Service:
         prev = self.jobs.get("verify") or {}
         self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
                                    passed=iso(start) if rc == 0 else prev.get("passed"))
+        self._verify_away(rc, lines, self.clock(), prev.get("away"))
         if rc == 0:
             self.sweep["blocked"] = None
             self.resolve("verify failed", "the config check after Apply passed")
