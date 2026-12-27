@@ -66,7 +66,7 @@ class QueueRead(unittest.TestCase):
             with self.subTest(answer=answer):
                 self.assertRaises(RuntimeError, T.queue_read, Odd(answer), "radarr")
                 self.assertIsNone(T.arr_queue_ids(cl))                    # Remove done seeding asks this
-                with mock.patch.object(T, "every_arr_client", lambda m, c: c):
+                with mock.patch.object(T, "every_arr_client", lambda m, c, **k: c):
                     self.assertIsNone(T.queue_id_owners(None, cl))        # Remove… and queue cleaning ask this
                 self.assertIn("could not be read", T.other_queue_reason({"queue_owners": None}, "a", "x"))
                 failed = set()
@@ -115,10 +115,52 @@ class QueueRead(unittest.TestCase):
             a.get = lambda p, at=at, checks=checks, real=real: {"appName": "Radarr", "startTime": at} \
                 if p == "/system/status" else checks if p == "/health" else real(p)
             cl = {"radarr": (a, "radarr", "5.0")}
-            with self.subTest(at=at, checks=checks), mock.patch.object(T, "every_arr_client", lambda m, c: c):
+            with self.subTest(at=at, checks=checks), mock.patch.object(T, "every_arr_client", lambda m, c, **k: c):
                 self.assertEqual(T.arr_queue_ids(cl), set() if counts else None)
                 self.assertEqual(T.queue_id_owners(None, cl), {} if counts else None)
         self.assertIn("started less than 5 minutes ago", T.other_queue_reason({"queue_owners": None}, "a", "x"))
+
+    def test_an_app_without_a_download_client_has_nothing_to_miss(self):
+        """1.2.2: a second Radarr that only holds a library warns "no download client is available" for good"""
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        none = {"source": "DownloadClientCheck", "type": "warning", "message": "No download client is available"}
+        down = {"source": "DownloadClientStatusCheck", "type": "warning", "message": "m"}
+        for clients, checks, start, why in (
+                ([], [none], old, ""), ([{"enable": False}], [none], old, "it has no download client turned on"),
+                ([{"enable": False}, {"enable": True}], [none], old, "its download clients were just changed"),
+                (None, [none], old, "its list of download clients couldn't be read"),
+                ([], [none, down], old, "one of its download clients doesn't answer"),
+                ([], [dict(none, type="error")], old, "its health check says that a download client doesn't work"),
+                ([], [none], None, "it doesn't say when it started"), ([], None, old, "its health checks couldn't be read")):
+            a = arr(queue=[])
+            real = a.get
+            a.get = lambda p, c=clients, h=checks, s=start, real=real: {"appName": "Radarr", "startTime": s} \
+                if p == "/system/status" else h if p == "/health" else c if p == "/downloadclient" else real(p)
+            cl, one, two = {"radarr-4k": (a, "radarr", "5.0")}, [], []
+            with self.subTest(why=why, clients=clients), mock.patch.object(T, "every_arr_client", lambda m, c, **k: c):
+                self.assertEqual(T.arr_queue_ids(cl, why=one), None if why else set())
+                self.assertEqual(T.queue_id_owners(None, cl, why=two), None if why else {})
+                self.assertEqual((one, two), ([("radarr-4k", why)] if why else [],) * 2)
+                said = T.other_queue_reason(T.queue_owners_ctx(None, cl), "a", "x")
+                self.assertEqual(said, f"radarr-4k's queue could not be read in full ({why}), so a second library using "
+                                       "this torrent can't be ruled out" if why else "")
+
+    def test_the_reason_names_the_app(self):
+        """1.2.2: which app, and what is wrong with it, wherever a torrent stays because of it"""
+        why = [("sonarr", "one of its download clients doesn't answer")]
+        said = "sonarr's queue could not be read in full (one of its download clients doesn't answer)"
+        _ok, got, _ = T.qbit_check("qbit-remove-done", {"hash": "A"}, {}, {"tracked": None, "tracked_why": why})
+        self.assertTrue(got.startswith(said), got)
+        t = {"hash": "a", "name": "n", "category": "x", "progress": 1, "completion_on": 1, "amount_left": 0}
+        rows = T.category_moves_plan({"torrents": {"a": t}, "clients": {}, "ok": True},
+                                     T.category_moves_conf({"qbit_writes": {"category_moves": {"enabled": True, "rules": [
+                                         {"from": "x", "to": "y"}]}}}), None, {"y": {}}, 10**9, tracked_why=why)
+        self.assertTrue(rows and rows[0]["why"].startswith(said), rows)
+        m = types.SimpleNamespace(c={"instances": {"tv": {"app": "sonarr"}}})
+        for ask in (lambda w: T.arr_queue_ids({}, m, why=w),):
+            got = []
+            self.assertIsNone(ask(got))
+            self.assertEqual(got, [("tv", "it can't be reached")])
 
     def test_a_long_queue_gets_longer_to_answer(self):
         """a slow app that answers 1,000 in 5 s needs 25 s for 5,000 in one answer: over the page's 20 s"""

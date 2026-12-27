@@ -76,8 +76,8 @@ class KeepSharedFiles(unittest.TestCase):
         q = {"id": 1, "downloadId": A.upper(), "protocol": "torrent", "downloadClient": client}
         one = {"radarr": allc["radarr"]}                      # Remove… connects to the one library it was pressed for
         with mock.patch.object(T, "qbit_snapshot", lambda mo, cl: real(mo, cl, readers=readers)), \
-                mock.patch.object(T, "every_arr_client", lambda mo, cl: None if "down" in arrs else allc), \
-                mock.patch.object(T, "queue_id_owners", lambda mo, cl: {A: {"radarr"}}):
+                mock.patch.object(T, "every_arr_client", lambda mo, cl, **k: None if "down" in arrs else allc), \
+                mock.patch.object(T, "queue_id_owners", lambda mo, cl, **k: {A: {"radarr"}}):
             _torrent, keep, goes = T.queue_remove_keep(m, one, q, "radarr")
             snap = T.qbit_snapshot(m, one)
             why = T.torrent_keep_reason("i", snap["torrents"][A], snap, {"private_indexers": {}, "queue_owners": {A: {"radarr"}}},
@@ -176,11 +176,32 @@ class KeepSharedFiles(unittest.TestCase):
             with self.subTest(sab=sab, folders=folders, path=path):
                 self.assertEqual(got, want) if want != setting else self.assertIn(want, got)
 
+    def test_two_usenet_clients_on_one_share_keep_both_folders(self):
+        """SABnzbd's folder, found by its name or its own word, says nothing about where NZBGet (or a second server) saves"""
+        for d in ("usenet/complete", "nzbget/completed", "torrents"):
+            os.makedirs(os.path.join(self.root, d), exist_ok=True)
+        share, own = {"url": "http://s", "path_map": {"/data": self.root}}, {"url": "http://n", "path_map": {
+            "/data/nzbget": os.path.join(self.root, "nzbget")}}
+        for label, conf, goes in (("both on the share", {"sab": share, "nzbget": share}, False),
+                                  ("two servers", {"sab": [share, dict(share, url="http://s2")]}, False),
+                                  ("NZBGet has its own", {"sab": share, "nzbget": own}, True)):
+            m = types.SimpleNamespace(c=conf, state_dir=self.root)
+            for known in (False, True):
+                if known:
+                    T.write_json_atomic(os.path.join(self.root, "usenet-audit.json"), {"settings": {"complete_dir": "/data/usenet"}})
+                with self.subTest(label=label, known=known):
+                    self.assertTrue(T.usenet_place(m, [os.path.join(self.root, "nzbget/completed/f.mkv")], [self.root]))
+                    got = T.usenet_place(m, [os.path.join(self.root, "torrents/f.mkv")], [self.root])
+                    self.assertEqual(got, "") if goes else self.assertIn("client's own download folder", got)
+            os.remove(os.path.join(self.root, "usenet-audit.json"))
+        why = self.both(self.one(sab=share, nzbget=share), {"qbit": Qb(tor(A, "/data/nzbget/completed/Rel"))})
+        self.assertIn("in a Usenet folder", why)
+
     def test_the_category_change_leaves_a_usenet_folder_alone(self):
         self.put("usenet/complete/Rel/a.mkv")
         m = types.SimpleNamespace(c=self.one(), state_dir=self.root)
         snap = T.qbit_snapshot(m, {}, readers={"qbit": Qb(tor(A, "/data/usenet/complete/Rel", auto_tmm=False))})
-        with mock.patch.object(T, "every_arr_client", lambda mo, cl: {}):
+        with mock.patch.object(T, "every_arr_client", lambda mo, cl, **k: {}):
             self.assertEqual(T.category_move_block(snap["torrents"][A], snap, "done"), "its files are in a Usenet folder")
 
     def test_a_torrent_in_a_usenet_folder_that_links_to_these_files_keeps_them(self):
@@ -223,7 +244,7 @@ class KeepSharedFiles(unittest.TestCase):
         mine = {"qbit": Qb(tor(A, "/data/torrents/Film"))}
         for roots in (["/data/media/movies"], ["/data/tor"], ["/elsewhere"], [None, ""]):
             self.assertEqual(self.both(self.one(**store), mine, {"radarr": Arr(dc("qb"), roots=roots)}), GOES, roots)
-        self.assertIn("root folders couldn't be read", self.both(self.one(), mine, {"radarr": Arr(dc("qb"), roots=None)}))
+        self.assertIn("radarr's root folders couldn't be read", self.both(self.one(), mine, {"radarr": Arr(dc("qb"), roots=None)}))
 
     def test_undo_this_search_run_asks_for_the_library_too(self):
         self.put("media/movies/Film/a.mkv")
@@ -232,8 +253,8 @@ class KeepSharedFiles(unittest.TestCase):
         real, q = T.qbit_snapshot, {"downloadId": A, "protocol": "torrent", "downloadClient": "qb"}
         readers = {"qbit": Qb(tor(A, "/data/media/movies/Film"))}
         with mock.patch.object(T, "qbit_snapshot", lambda mo, cl: real(mo, cl, readers=readers)), \
-                mock.patch.object(T, "every_arr_client", lambda mo, cl: allc), \
-                mock.patch.object(T, "queue_id_owners", lambda mo, cl: {}):
+                mock.patch.object(T, "every_arr_client", lambda mo, cl, **k: allc), \
+                mock.patch.object(T, "queue_id_owners", lambda mo, cl, **k: {}):
             self.assertEqual(T.queue_remove_keep(m, allc, q, "radarr", partial=False)[1], self.LIB)
 
     def test_the_library_mounted_at_a_second_path_is_the_library(self):
@@ -262,6 +283,13 @@ class KeepSharedFiles(unittest.TestCase):
         self.assertIn(two, page)
         page = S.render_queue(dict(rep, rows=[dict(row, queue_id=1, downloadId="D1", keep_in_client="private torrent")]), None, "")
         self.assertNotIn("Torrents stay in their client", page)
+        help_ = S.untold_client_help(self.LIB)[1]
+        self.assertIn("correct the root folder in Radarr or Sonarr", help_)
+        page = S.render_queue(dict(rep, rows=[dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=self.LIB) for i in (1, 2)]),
+                              None, "")
+        self.assertEqual(page.count("correct the root folder in Radarr or Sonarr"), 1)
+        self.assertIn(f"href='{S.FOLDERS_HREF}'>Folders", page)
+        self.assertNotIn("Another torrent there may use", page)
 
     # ------------------------------------------------------------- 2. a client this tool isn't told about
     def test_a_client_only_the_apps_name_keeps_the_files(self):

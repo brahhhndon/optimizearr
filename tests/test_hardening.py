@@ -150,7 +150,7 @@ class QueueReviewKeepsPrivateTorrents(RV.Base):
         with mock.patch.object(T, "queue_review", lambda model, n, cli, app: [dict(row)] if n == "radarr" else []), \
                 mock.patch.object(T, "qbit_snapshot", lambda model, clients, qb=None: snap), \
                 mock.patch.object(T, "prowlarr_privacy", lambda model: privacy), \
-                mock.patch.object(T, "queue_id_owners", lambda model, clients: owners):
+                mock.patch.object(T, "queue_id_owners", lambda model, clients, **k: owners):
             rc, out = self.run_cmd(T.cmd_queue_review, apply=True)
         self.assertEqual(rc, 0, out)
         return dels, out

@@ -705,7 +705,7 @@ def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
         (removal_shared_reason(t, snap) if partial else shared_payload_reason(t, snap) or library_place_reason(t, snap))
     if why:
         return why
-    return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)
+    return other_queue_reason(queue_owners_ctx(model, clients), t.get("hash"), instance)
 
 
 def queue_remove_keep(model, clients, q, instance=None, partial=True):

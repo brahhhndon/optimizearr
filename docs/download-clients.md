@@ -112,16 +112,21 @@ Settings → Download Clients if you no longer use it. Give one client the same 
 app: at two addresses it looks like two clients.
 
 **A torrent saved in a library folder** (in, or around, a root folder of any of those apps) always stays: its files are the
-library's. Without `storage.path_map`, the app's path is compared with the client's own.
+library's. Without `storage.path_map`, the app's path is compared with the client's own. If a root folder is the whole
+share, correct it in the app (Settings → Media Management).
 
 **Every app's queue has to be complete.** A torrent stays when an app's queue can't be read in full, when the app started
-less than 5 minutes ago, or while its health check says a download client can't be reached: its queue is short then.
+less than 5 minutes ago, while its health check says a download client can't be reached, or when all its download clients
+are turned off: its queue is short then. The reason names the app. An app with no download client at all doesn't count.
 
 **Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
 folders `sab.path_map` and `nzbget.path_map` point at. A map that names the whole share is fine
 when the Usenet folder lies beside the torrents and is named `usenet`, or SABnzbd told `usenet-audit` where it is: then
-only that folder counts. Otherwise everything under the map counts as Usenet, and the page says to set it to the
+only that folder counts. That is for one Usenet client: with two on shared folders, give each its own. Otherwise everything under the map counts as Usenet, and the page says to set it to the
 client's own download folder.
+
+**Layouts that keep every torrent:** an app whose root folder is the whole share (`/data` or `/downloads` itself), and a
+Usenet client's map that covers the torrents with no Usenet folder found beside them, or with a second Usenet client.
 
 **cross-seed itself** (optional `cross_seed` block: `url`, `api_key_env`, `config_path`): `doctor` pings it and,
 with `config_path` pointing at its `config.js`, takes only `linkType` and `linkDirs` from that file (never its

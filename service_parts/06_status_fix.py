@@ -2807,7 +2807,12 @@ UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr a
 
 def untold_client_help(why):
     """1.2.2: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
-    at another address than Optimizearr does, or one that isn't set up here; else ("", "")"""
+    at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
+    (a root folder that is the whole share holds every torrent); else ("", "")"""
+    if "it is in (or holds) an app's root folder" in str(why or ""):
+        return "It is in an app's root folder, or around it", (
+            "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
+            "or Sonarr (Settings → Media Management). If only the paths look alike, fill in Settings → General → Folders.")
     m = UNTOLD_CLIENT_RX.match(str(why or ""))
     if not m:
         return "", ""
