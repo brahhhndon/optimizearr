@@ -13,3 +13,5 @@
 - **Leaving Soon keeps a title when another library may use the same folder** at another path, or still lists its file
   there under an old name.
 - **When another library's app gives an empty or odd answer, nothing is deleted.** It counted as "no files" before.
+- **The Leaving Soon job stops on such an answer.** It took every title out of the collection, and the next run put them
+  back with a new deadline and new alerts. It could also add titles in a Keep profile.
