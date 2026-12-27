@@ -2,7 +2,7 @@
 address, stood readable in Python's own errors ("Invalid header value b'...'", "nonnumeric port: '...'"): on pages, in
 /api/status, in logs, state files, alerts and the support bundle. Every key and password here is made up.
 Run: python3 -m unittest tests.test_key_masking -v"""
-import http.server, io, json, os, subprocess, sys, unittest, zipfile
+import argparse, contextlib, csv, http.server, io, json, os, subprocess, sys, unittest, zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -81,9 +81,9 @@ class LoginInAnAddress(unittest.TestCase):
 
     def test_which_addresses_hold_one(self):
         for url, pw in ((LOGIN_URL, PW), (f"http://bob:{PW}@h:8080/x", PW), ("http://bob:a/b@c@h", "a/b@c"), (f"bob:{PW}@h", PW),
-                        (f"HTTPS://:{PW}@h", PW), ("scgi://bob:12345x@h:5000", "12345x")):
+                        (f"HTTPS://:{PW}@h", PW), (f"http://bob:{PW}@[fd00::1]:80/x", PW), ("scgi://bob:12345x@h:5000", "12345x")):
             self.assertEqual(T.url_password(url), pw, url)
-        for url in ("http://h", "http://h:8080", "http://h:8080/a@b", "http://[fd00::1]:80/x", "http://bob@h", "", None, 5):
+        for url in ("http://h", "http://h:8080", "http://h:8080/a@b", "http://[fd00::1]:80/x", "http://[fd00::1]:80/a@b", "http://[fd00::1]/a@b", "http://bob@h", "", None, 5):
             self.assertIsNone(T.url_password(url), url)
 
     def test_the_config_names_the_setting_never_the_password(self):
@@ -106,6 +106,57 @@ class LoginInAnAddress(unittest.TestCase):
         cli.get.side_effect = RuntimeError("down")
         r = T.other_arr_read("lidarr", "lidarr", base, "0" * 32, make_client=lambda *a: cli)
         self.assertEqual(r["ui"], "http://lidarrbox")
+
+    def test_doctors_lines(self):
+        """a short password too: under 8 characters none is registered, so only the address without its login hides it"""
+        for pw in (PW, "abc", "a/b@c"):
+            url = f"http://bob:{pw}@arrbox:7878"
+            c = {"instances": {"radarr": {"app": "radarr", "mode": "protect", "url": url, "api_key_env": "RK"}},
+                 "connection": {"method": "static"}, "cloudflare": {"url": url}}
+            T.config_url_logins(c)
+            m = argparse.Namespace(c=c, inst=c["instances"].get, protected=lambda n: True, probe_waits=[])
+            with mock.patch.dict(os.environ, {"RK": "0" * 32}), mock.patch.object(T.Client, "get", side_effect=ConnectionError("down")), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), \
+                    contextlib.suppress(SystemExit, T.Abort):
+                T.connect(m)
+            self.assertEqual(m.connect_urls, {"radarr": "http://arrbox:7878"})
+            line = T.unreachable_hint(m, "radarr")
+            self.assertIn("at http://arrbox:7878", line)
+            self.assertNotIn(f":{pw}@", line + out.getvalue())
+            with mock.patch("socket.create_connection", side_effect=AssertionError("sent")), \
+                    self.assertRaises(T.UrlLoginError):
+                T.cloudflare_stats(url)
+            with mock.patch("socket.create_connection", side_effect=AssertionError("sent")), \
+                    self.assertRaises(T.UrlLoginError):
+                T.detect_get(url)
+
+    def test_what_an_older_version_saved(self):
+        """nothing registered, the address no longer in the config: as text, and inside a JSON or CSV answer that stays whole"""
+        said = [f"nonnumeric port: '{PW}@plexbox'", f"Invalid header value b'{KEY}\\r'", f"Invalid header value b\"{KEY}'x\\r\\n\"",
+                f"nonnumeric port: '{PW}", f"Invalid header value b\"{KEY}'x", f"at http://bob:{PW}@plexbox:32400/x", f"at http://:{PW}@plexbox",
+                f"unknown url type: 'bob:{PW}@plexbox'"]
+        for x in said:
+            text = f"Plex: {x}"
+            page = S._e(text)
+            doc = json.dumps({"a": text, "b": ["after", text]}, indent=1)
+            back = json.loads(T.shown(doc, written=True))
+            self.assertEqual(back["b"][0], "after")
+            row = io.StringIO()
+            csv.writer(row).writerow([text, "after"])
+            line = T.shown(row.getvalue(), written=True)
+            if x != f"nonnumeric port: '{PW}":          # cut short, with no quote around the field: hidden to the line's end
+                self.assertIn("after", line)
+            for shown in (page, back["a"], back["b"][1], line):
+                self.assertNotIn(PW, shown, x)
+                self.assertNotIn(KEY, shown, x)
+                self.assertTrue(shown.lstrip('"').startswith("Plex: "), shown)
+        for same in ("http://h:8080/a@b", "http://h/x:y@z", "mail me@home", "see http://a:80 or b@c", "http://[fd00::1]:80/a@b"):
+            self.assertEqual(T.shown(same), same)
+            self.assertEqual(T.shown(json.dumps([same, "x@y"]), written=True), json.dumps([same, "x@y"]))
+        import time
+        t = time.monotonic()
+        T.shown("://a:b" * 40000 + "@", written=True)
+        self.assertLess(time.monotonic() - t, 20)
 
     def test_nothing_is_sent_and_the_words_dont_repeat_it(self):
         for op in (T._OPENER, T._SIDE_OPENER, T._PLEX_OPENER, T.named_opener()):
@@ -169,6 +220,30 @@ class WholeRun(unittest.TestCase):
 
 
 class OnThePage(A.PageBase):
+    def test_old_results_after_the_update(self):
+        clear_logins(self)
+        self.start()
+        cookie = self.set_password()
+        said = f"Plex /library/sections: nonnumeric port: '{PW}@plexbox' and Invalid header value b\"{KEY}'x\\r\""
+        n = sorted(self.svc.cfg["instances"])[0]
+        for j in self.svc.jobs.values():
+            j.update(rc=1, last="2026-12-26T10:00:00", summary=said, fails=3)
+        self.svc.alert("plex-snapshot failed", said, "high")
+        with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
+            json.dump({"at": "2026-12-26T10:00:00", "instances": {}, "unreachable": [n], "connect_errors": {n: said},
+                       "prowlarr": {"name": "prowlarr", "error": said}, "unreachable_ui": {n: f"http://bob:{PW}@arrbox"}}, fh)
+        shown = 0
+        for p in ("/", "/fix", "/apps", "/wanted", "/system/tasks", "/system/about", "/wizard", "/settings", "/api/status", "/api/fix",
+                  "/api/fleet", "/api/summary", "/fix/export", "/activity"):
+            code, body, _ = self.req("GET", p, dict(self.html(), **cookie))
+            self.assertEqual(code, 200, p)
+            shown += b"[redacted]" in body
+            self.assertNotIn(PW.encode(), body, p)
+            self.assertNotIn(KEY.encode(), body, p)
+            if p.startswith("/api/"):
+                json.loads(body)
+        self.assertGreater(shown, 3)
+
     def test_pages_logs_and_the_bundle(self):
         """a config with a login in an address starts, says so in the service log, and shows the password nowhere"""
         clear_logins(self)

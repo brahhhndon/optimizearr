@@ -57,6 +57,10 @@ def update_grab_loops_seen(path, keys, t_now=None):
 
 
 # ================================================================= one redactor for everything stored or shown
+# Python's own errors quote what they refuse: a header's value (a key), and what stands after an address's last ":"
+# (a password, when the address holds a login). Whole, whatever is in it, also when the text was cut inside it
+_QUOTED_ERROR = (r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=['\"][^\n]*@))"
+                 r"(?:'(?:[^'\\\n]|\\.)*'?|\"(?:[^\"\\\n]|\\.)*\"?)")
 _SECRET_RX = re.compile(
     r"\b[0-9a-fA-F]{32}\b"                                   # Radarr/Sonarr/Prowlarr API keys
     r"|(?i:(?<=apikey=)|(?<=api_key=)|(?<=x-api-key: )|(?<=x-api-key=)|(?<=token=)|(?<=access_token=)"
@@ -69,13 +73,18 @@ _SECRET_RX = re.compile(
     r"|(?<=://)[^/\s:@\"'<>]+:[^\s\"'<>]+(?=@)"                 # user:password@ in a URL (to its last @: a
     #                                                            password may hold a / or an @ when pasted as is)
     r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+"
-    # Python's own errors quote what they refuse: a header's value (a key), and what stands after an address's last ":"
-    # (a password, when the address holds a login). Whole, whatever is in it, also when the text was cut inside it
-    r"|(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=['\"][^\n]*@))"
-    r"(?:'(?:[^'\\\n]|\\.)*'?|\"(?:[^\"\\\n]|\\.)*\"?)")
+    r"|" + _QUOTED_ERROR)
+_QUOTED_ERROR_RX = re.compile(_QUOTED_ERROR)
+# the same inside a JSON text or a CSV: its quote is written \" or "", and a bare " ends the string it stands in
+_QUOTED_ERROR_JSON_RX = re.compile(
+    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\?\"\"?)[^\n\"]*@))"
+    r"(\\\"|\"\"|'|\")(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
+_QUOTED_ERROR_WORDS = ("Invalid header value ", "nonnumeric port: ", "unknown url type: ")
+# a login in any address, also one the config no longer has: a host follows, and a port with an @ in its path is none
+_ANY_URL_LOGIN_RX = re.compile(r"(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?:[/?#\s\"'<>]|\Z))[^\s\"'<>]{0,400}@(?=[\w.\[-])")
 # a login typed into an address: name, then the password up to the last @ (one pasted as is may hold a / or an @). A port
 # and a path with an @ in it (http://host:8080/a@b) is no login
-_URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
+_URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s\[]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
 URL_LOGIN_WORDS = ("the address holds a login (name:password@) or a port that isn't a number. This tool never sends a login "
                    "that is part of an address: take it out of the address in the config file")
 _KNOWN_SECRETS = set()        # exact strings to hide wherever they appear (the configured notify URL)
@@ -119,6 +128,17 @@ def without_url_logins(text):
         for login in sorted(CONFIG_URL_LOGINS, key=len, reverse=True):
             for x in (login, json.dumps(login)[1:-1]):
                 text = text.replace("://" + x, "://")
+    return text
+
+
+def shown(text, written=False):
+    """text as a page or an answer may show it, also when a report or a state file of an older version holds it: no login
+    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped"""
+    text = without_url_logins(text)
+    if "@" in text and "://" in text:
+        text = _ANY_URL_LOGIN_RX.sub("", text)
+    if any(w in text for w in _QUOTED_ERROR_WORDS):
+        text = (_QUOTED_ERROR_JSON_RX if written else _QUOTED_ERROR_RX).sub("[redacted]", text)
     return text
 
 

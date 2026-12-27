@@ -358,7 +358,7 @@ def cmd_doctor(model, args):
     for blk in sorted(LIST_OK_SECTIONS):          # Bazarr, SABnzbd, NZBGet: each server, by its name (config only)
         confs = block_confs(model, blk)
         for conf in confs:
-            print(f"  app     {server_label(blk, conf, len(confs) > 1):30} {redact(str(conf.get('url') or 'no url'))[:80]}")
+            print(f"  app     {server_label(blk, conf, len(confs) > 1):30} {redact(without_url_logins(str(conf.get('url') or 'no url')))[:80]}")
     page_security_note(model)
     bad += doctor_plex(model)
     bad += doctor_media_servers(model)

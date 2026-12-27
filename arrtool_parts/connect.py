@@ -184,7 +184,7 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
             continue
         if lib_skipped(model, n):         # --exclude, or --app and the config says the other app
             continue
-        model.connect_urls[n] = re.sub(r"/api/v\d+\Z", "", base)
+        model.connect_urls[n] = re.sub(r"/api/v\d+\Z", "", without_url_logins(base))      # only ever shown
         try:
             st = Client(base, key, "?", n, True, retry_waits=PROBE_WAITS if probe_waits is None else probe_waits,
                         timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status") or {}

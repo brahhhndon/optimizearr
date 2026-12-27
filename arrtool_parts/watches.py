@@ -1929,7 +1929,7 @@ def cmd_fleet(model, args):
                               for n, e in (getattr(model, "connect_errors", None) or {}).items()},
            # the address each of those was tried at (as "ui" for the ones that answered): Apps' "Open <name>'s
            # logs" for one that answered with an error, where the config has no url (an Unraid connection)
-           "unreachable_ui": {str(n): without_url_logins(str(u)).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
+           "unreachable_ui": {str(n): str(u).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
                               if n in (getattr(model, "connect_errors", None) or {})
                               and str(u).startswith(("http://", "https://"))}}
     arr_bases = {}
@@ -2045,10 +2045,10 @@ def cmd_fleet(model, args):
     if bc:
         try:
             s = cloudflare_summary(cloudflare_stats(bc["url"], bc["timeout"]))
-            out["cloudflare"] = dict(s, url=bc["url"], findings=sorted(cloudflare_findings(s),
+            out["cloudflare"] = dict(s, url=without_url_logins(bc["url"]), findings=sorted(cloudflare_findings(s),
                                                                     key=lambda x: SEV_ORDER.get(x["sev"], 3)))
         except Exception as e:
-            out["cloudflare"] = {"url": bc["url"], "error": f"not read: {str(e)[:150]}", "findings": []}
+            out["cloudflare"] = {"url": without_url_logins(bc["url"]), "error": f"not read: {str(e)[:150]}", "findings": []}
     # Point Prowlarr's proxy here…: only while this container runs the cache (cloudflare.proxy) and it answered just now
     if bc and (model.c.get("cloudflare") or {}).get("proxy") and isinstance(out.get("cloudflare"), dict) and \
             not out["cloudflare"].get("error") and pcli is not None and isinstance(out["prowlarr"], dict) and \

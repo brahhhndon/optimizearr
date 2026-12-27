@@ -320,7 +320,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
         if isinstance(body, str):
-            body = arrtool.without_url_logins(body)         # JSON and exports too, also from a report an older version wrote
+            body = arrtool.shown(body, written=not ctype.startswith("text/html"))         # JSON and exports too, also from a report an older version wrote
         # 1.1.6 (C5-1): a file name that isn't UTF-8 never fails a page, a download or an answer
         data = body.encode("utf-8", "backslashreplace") if isinstance(body, str) else body
         # gzip when the browser takes it: a page is mostly text (about a tenth of its size over the wire)

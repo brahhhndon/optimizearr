@@ -2601,6 +2601,7 @@ def cloudflare_conf(model):
 def cloudflare_stats(url, timeout=10):
     """GET <url>/stats -> the parsed snapshot. Raises on anything that is not the Cloudflare cache's stats shape."""
     req = urllib.request.Request(url.rstrip("/") + "/stats", headers={"Accept": "application/json"})
+    _NoUrlLogin().http_request(req)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read(2_000_000)
     st = json.loads(raw)
@@ -2662,7 +2663,7 @@ def cloudflare_check(model, sw):
     try:
         s = cloudflare_summary(cloudflare_stats(bc["url"], bc["timeout"]))
     except Exception as e:
-        why = f"cannot read the Cloudflare cache's stats at {bc['url']} ({str(e)[:80]})"
+        why = f"cannot read the Cloudflare cache's stats at {without_url_logins(bc['url'])} ({str(e)[:80]})"
         return {"guard": "cloudflare", "state": "wait" if bc["fail_closed"] else "ok",
                 "detail": why if bc["fail_closed"] else why + "; cloudflare.fail_closed is false, so the sweep goes on",
                 "summary": None}

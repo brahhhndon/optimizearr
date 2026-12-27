@@ -18,7 +18,7 @@ def _e(x):
     if isinstance(x, (list, tuple)):
         x = "; ".join(str(i) for i in x if i not in (None, ""))
     # an address shows without a login typed into it, so saving its card in Settings takes the login out
-    return html.escape(arrtool.without_url_logins("" if x is None else str(x)).translate(SHOWN_MARKS))
+    return html.escape(arrtool.shown("" if x is None else str(x)).translate(SHOWN_MARKS))
 
 
 def split_top_semis(text):
