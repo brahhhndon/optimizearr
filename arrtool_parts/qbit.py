@@ -3300,6 +3300,19 @@ def space_pause_conf(model_or_c):
     return out
 
 
+def space_pause_blind(model_or_c):
+    """why space pause can't tell how much room is left, from the config (and its path, here): "" when it can. Only a
+    qBittorrent reports its own disk, and one of several can't stand for the others' folders"""
+    c = model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {})
+    path, qw = space_pause_conf(c).get("path"), qbit_writes_conf(c)
+    if path:
+        return space_free_gb(None, path)[1] if space_free_gb(None, path)[0] is None else ""
+    to_do = "set qbit_writes.space_pause.path (the download folder as this tool sees it)"
+    if qw.get("many_qbit"):
+        return f"several qBittorrents, each with its own free space: {to_do}"
+    return "" if block_confs(c, "qbit") else f"only qBittorrent reports its free space here: {to_do}"
+
+
 def space_free_gb(qb, path=None):
     """(free GB, where) or (None, why): statvfs of path (as this tool sees it), else qBittorrent's own
     server_state.free_space_on_disk (its default save path)"""
@@ -3357,13 +3370,9 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         return 0
     cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
     stuck = held_unread(held, unread)
-    if free is None and not conf.get("path") and qw.get("many_qbit"):
-        # each qBittorrent reports its own disk: one server's free space can't stand for the others' folders
-        free = (None, "several qBittorrents, each with its own free space: set qbit_writes.space_pause.path (the "
-                      "download folder as this tool sees it)")
-    if free is None and not conf.get("path") and "qbit" not in cls:
-        free = (None, unread.get("qbit") or "only qBittorrent reports its free space here: set "
-                "qbit_writes.space_pause.path (the download folder as this tool sees it)")
+    if free is None and not conf.get("path") and (qw.get("many_qbit") or "qbit" not in cls):
+        free = (None, (not qw.get("many_qbit") and unread.get("qbit")) or space_pause_blind(model) or
+                "qBittorrent wasn't read")
     gb, where = free if free is not None else space_free_gb(cls.get("qbit"), conf.get("path"))
     lo, hi = conf["pause_below_gb"], conf["resume_above_gb"]
     print(f"space-pause: {'on' if conf['enabled'] else 'off'}; free " +
@@ -3463,6 +3472,9 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                                                if failed else "") +
                          (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
+    if gb is None and conf["enabled"] and not held:
+        lines.append(f"SPACE PAUSE: can't tell how much space is free, so nothing is stopped however full the disk "
+                     f"gets: {where}")
     if not lines:
         lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held), 'torrent')} held")
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],

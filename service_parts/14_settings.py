@@ -803,9 +803,10 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "the mover… starts them now.",
                     detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
     elif sw == "qbit_writes.space_pause.enabled":
-        sp = arrtool.space_pause_conf(cfg)
+        sp, blind = arrtool.space_pause_conf(cfg), space_pause_blind_words(cfg)
         body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
-                "downloading now, and starts them again once there is room.</p>" + confirm_lines(
+                "downloading now, and starts them again once there is room.</p>"
+                + (f"<p class=bad>{blind}</p>" if blind else "") + confirm_lines(
                     does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
                          f"torrents a run. Above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
                          "journaled.",

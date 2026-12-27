@@ -1731,8 +1731,9 @@ DL_CLIENTS_GUIDE_URL = REPO_URL + "/blob/main/docs/download-clients.md"
 
 def writer_setup_state(cfg):
     """{job: True when its config block is finished} for WRITER_SETUP_GUIDE's jobs: a torrent client's buttons on
-    and the block turned on (mover pausing: with a cache_map; category moves: with a rule). Read from the config
-    only; a block that can't be read counts as not set up"""
+    and the block turned on (mover pausing: with a cache_map; category moves: with a rule; space pause: with a way to
+    tell the free space). Read from the config, and space pause's path here; a block that can't be read counts as not
+    set up"""
     cfg = cfg if isinstance(cfg, dict) else {}
     out = {}
     for n, conf, need in (("mover-pause", arrtool.mover_pause_conf, "cache_map"),
@@ -1740,7 +1741,8 @@ def writer_setup_state(cfg):
                           ("qbit-category", arrtool.category_moves_conf, "rules")):
         try:
             c = conf(cfg)
-            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need)))
+            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need))) and \
+                not (n == "space-pause" and arrtool.space_pause_blind(cfg))
         except (TypeError, ValueError, AttributeError):
             out[n] = False
     return out
@@ -1754,6 +1756,15 @@ WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it ne
                       "no rules"),
 }
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
+
+
+def space_pause_blind_words(cfg):
+    """space pause can't tell the free space (html), or "" when it can"""
+    try:
+        why = arrtool.space_pause_blind(cfg)
+    except (TypeError, ValueError, AttributeError):
+        why = "the config can't be read"
+    return f"It can't tell how much space is free, so it stops nothing: {_e(why)}." if why else ""
 
 
 def writer_setup_parts(cfg):
@@ -1783,6 +1794,9 @@ def writer_setup_parts(cfg):
         else:
             blk = (True, f"{_e(label)}: on.")
         out[n] = [client, blk]
+        if n == "space-pause" and blk[0]:
+            blind = space_pause_blind_words(cfg)
+            out[n].append((not blind, blind or "A way to tell how much space is free."))
     return out
 
 
