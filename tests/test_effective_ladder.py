@@ -127,7 +127,7 @@ SMALLEST_KEYS = ("score_overrides", "large264", "thresholds")      # the ranking
 class SmallestFiles(Base):
     """1.2.5: config/examples/smallest-files.json, the "Smallest files" ranking, on made-up names in both apps"""
     ORDER = [("Vyndros", 5200), ("HODL", 5200), ("MeGusta", 4700), ("dkore", 4200), ("Tigole", 3700), ("Ghost", 3200),
-             ("TAoE", 2700), ("SEV", 2700), ("Prof", 2700), ("PSA", 1000)]
+             ("TAoE", 2700), ("SEV", 2700), ("Prof", 2700), ("PSA", 1000), ("RARBG", 1000), ("iVy", 1000), ("Pahe", 1000)]
 
     def lib(self, app, key="instances"):
         ex = smallest_files()
@@ -154,6 +154,33 @@ class SmallestFiles(Base):
             self.assertTrue(all(a > b - 200 for a, b in zip(rows, rows[1:])), rows)
             for g in ("CtrlHD", "DON"):                      # a good x264 group is under every x265 one
                 self.assertLess(self.score(m, app, g, codec="x264", gib=9.0)[0], min(rows))
+
+    def test_no_last_resort_release_replaces_a_ranked_x264_file(self):
+        """the owner's decision of 2026-12-27: only x265 of the short list may; YTS, CHD, WiKi and the rest stay last, x265 too"""
+        for app in ("radarr", "sonarr"):
+            m = self.lib(app)
+            d, step = m.d, 100
+            file = min(self.score(m, app, g, codec="x264", gib=6.0)[0] for g in ("CtrlHD", "DON"))
+            cfs = T.Builder(m, app).build()
+            ready = T.prepare_cfs(list(cfs["cfs"].values()))
+
+            def pts(group, codec):
+                name = ("Made.Up.Show.S01E01" if app == "sonarr" else "Made.Up.Movie.2019") + f".1080p.BluRay.{codec}-{group}"
+                return sum(cfs["scores"][n] for n in T.evaluate(ready, name, app, group=group, resolution=1080, size_gib=6.0,
+                                                               release_type=1))
+            self.assertEqual(sorted(d["small265_groups"]), ["PSA", "Pahe", "RARBG", "iVy"])
+            for g in d["lq_soft"]:
+                self.assertLess(pts(g, "x264"), file + step, (app, g))
+                (self.assertGreaterEqual if g in d["small265_groups"] else self.assertLess)(pts(g, "x265"), file + step, (app, g))
+
+    def test_the_short_list_is_built_for_this_order_only(self):
+        for app in ("radarr", "sonarr"):
+            for key, there in (("instances", True), ("_for_single_titles", False)):
+                self.assertIs(T.SMALL265_CF in T.Builder(self.lib(app, key), app).build()["cfs"], there, (app, key))
+            self.assertNotIn(T.SMALL265_CF, T.Builder(self.model(), app).build()["cfs"])
+            m = self.lib(app)                            # a group its owner blocks or ranks has that score alone
+            m.d["lq_soft"] = [g for g in m.d["lq_soft"] if g != "PSA"]
+            self.assertNotIn("PSA", [s["name"] for s in T.Builder(m, app).build()["cfs"][T.SMALL265_CF]["specifications"]])
 
     def test_an_old_x265_file_is_never_a_target(self):
         for app in ("radarr", "sonarr"):

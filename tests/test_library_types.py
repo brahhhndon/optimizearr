@@ -299,7 +299,7 @@ class SmallestFiles(W.Page):
     def test_a_score_put_back_on_the_ladder_leaves_a_way_out(self):
         """one score back to its default takes its key out: still Smallest files, and going back takes out the rest"""
         for n in ("radarr", "sonarr"):
-            for gone in (("t3",), ("t3", "qxr", "lq_soft", "stop")):
+            for gone in (("t3",), ("t3", "qxr", "small265", "stop")):
                 c = W.fixture()
                 was = copy.deepcopy(c)
                 S.set_small_files(c, n, "smallest")
@@ -319,6 +319,21 @@ class SmallestFiles(W.Page):
             words = " ".join(S.small_files_what(app))
             self.assertIn("with no group name (labeled LEGACY265) stays too, unless its name says AI upscale", words)
             self.assertIn("names a group no rank lists can be replaced", words)
+
+    def test_the_words_say_what_happens(self):
+        for app in ("radarr", "sonarr"):
+            i = dict(W.fixture()["instances"][app], features={"variants": ["Keep"]})
+            words = S.small_files_edit_words(app, i, "smallest")
+            for w in ("The plan counts the files", "x265 encodes from PSA, RARBG, iVy, Pahe", "such as YTS, stay last",
+                      "not by the size of the file", "its score-drift guard holds such files", "so the library shrinks slowly", "under Held"):
+                self.assertIn(w, words)
+            self.assertNotIn("lists each file", words)
+            self.assertNotIn("Titles on Efficient", words)
+            self.assertNotIn("Titles on Lossless", words)
+            words = S.small_files_edit_words(app, dict(i, features={"variants": ["Efficient", "Lossless"]}), "smallest")
+            self.assertIn("Titles on Efficient keep their own stop", words)
+            self.assertIn("Titles on Lossless keep their own rules", words)
+            self.assertIn("can then be replaced again, by a second download", S.small_files_edit_words(app, i, "best"))
 
     def test_refused_over_the_owners_own_scores(self):
         for kw, word in (({"score_overrides": {"qxr": 3900}}, "x265 QxR"), ({"rank_places": {"megusta": "top"}}, "MeGusta"),

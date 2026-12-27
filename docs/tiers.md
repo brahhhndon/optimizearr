@@ -128,6 +128,7 @@ What 1.1.0 changed (releases only; no file you own scores differently):
 |---|---:|
 | `lq` | -10000 |
 | `lq_soft` | -25 |
+| `small265` | 0 (no format; see [Smallest files](#smallest-files-125)) |
 | `obfuscated` | -25 |
 | `hdr_block` | -20000 |
 | `threed_block` | -10000 |
@@ -159,7 +160,7 @@ LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, 
 |---|---:|---|
 | `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
 | `x265br_radarr` | 160 | x265 Bluray source, movies only: a same-tier Bluray encode replaces the WEB encode the group released a month earlier (by 100 against a top-service WEB with the same audio). Not given to the WEB-only tier (`midweb`): its Bluray encodes are the last-resort PiRaTeS ones |
-| `x264br` | 75 | x264 Bluray source (never x265 or AV1): beats a top-service WEB of the same tier by 15 |
+| `x264br` | 75 | x264 Bluray source (never x265, AV1 or VVC): beats a top-service WEB of the same tier by 15 |
 | `large264br` | -10 | On a Large x264 Bluray file, on top of `x264br`: 2450 + 65, so with every other bonus it still stays under Tier 6, and still beats a top-service Large WEB file by 5 |
 | `streaming_top` | 60 | AMZN, ATVP, DSNP, iT, MA |
 | `streaming_good` | 40 | HBO, HMAX, MAX, NF, PCOK |
@@ -568,8 +569,9 @@ library where space matters more than picture quality. Nothing uses it until you
 | 3,700 | x265 Tier 6 | 2,700 |
 | 3,200 | x265 QxR | 3,700 |
 | 2,700 | x265 Tier 5, Sartre, SEV and Prof | 3,200 to 5,200 |
-| 1,000 | The last-resort small groups (`lq_soft`: PSA, RARBG …) | -25 |
+| 1,000 | x265 encodes of PSA, RARBG, iVy and Pahe (`small265` 1,025, less the 25 every last-resort group loses) | -25 |
 | 700, 650, 600 | x264 Tier 1, 2 and 3 | 1,800, 1,750, 1,700 |
+| -25 | Every other last-resort release (`lq_soft`: YTS, CHD, WiKi …), and any x264 of the four above | -25 |
 
 - **Upgrades stop** at 4,700 in Sonarr and 5,200 in Radarr. Radarr stops a rank higher because its Tier 7 files aren't
   clearly smaller than QxR's.
@@ -578,13 +580,18 @@ library where space matters more than picture quality. Nothing uses it until you
   scores 0 and can be replaced, as in the shipped ranking. To protect one, press **Keep** on its title: that holds the
   whole title.
 - **Large x264 is off** (`large264: false`), so a big x264 file gets no points for its size.
+- **The four x265 groups** are `small265_groups` in `data/tiers.json`. RARBG, iVy and PSA were measured on real files (PSA on
+  two only); Pahe is there by plan, not measured. Their format is built only for a library with this order.
+- **It goes by release group, not by file size.** Now and then the new file is bigger.
+- **The upgrade search holds many x264 files.** Their score falls by more than 500 points, and its score-drift guard holds
+  such files. New releases can still replace them, so the library shrinks slowly. **To fix → Held** lets the search look for them too.
 - **Picture quality goes down.** A good, bigger file can be replaced by a small one, and only the app's Recycle Bin can
   bring it back. Titles on Keep stay as they are.
 - **The size floor** (below 10 MB per minute at 1080p) still refuses some of the smallest releases. This choice doesn't
   change it: see [profiles.md](profiles.md#quality_sizes).
 
-**An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan lists
-each file that would become one to replace under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**
+**An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan counts
+the files that more releases could replace, with examples, under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**
 takes it back: only these scores go, and yours stay. It can't be picked over a score, a place or a stop of your own.
 **A new library:** the setup wizard's Smallest files preset, for the libraries you tick.
 **By hand, or for single titles only:** `config/examples/smallest-files.json` has the keys, and the same order as a style.

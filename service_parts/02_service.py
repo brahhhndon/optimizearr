@@ -21,7 +21,7 @@ RECHECK_LATER = {"prowlarr-app-reject": 120}
 # of the owner's, and going back takes out exactly these keys
 SMALL_FILES_SCORES = collections.OrderedDict([
     ("compact", 5200), ("compact2", 5200), ("megusta", 4700), ("mid", 4200), ("midweb", 4200), ("trusted265", 4200),
-    ("tigole", 3700), ("qxr", 3200), ("taoe", 2700), ("sartre", 2700), ("sev", 2700), ("prof", 2700), ("lq_soft", 1000),
+    ("tigole", 3700), ("qxr", 3200), ("taoe", 2700), ("sartre", 2700), ("sev", 2700), ("prof", 2700), ("small265", 1025),
     ("t1", 700), ("t2", 650), ("t3", 600)])
 # where upgrades stop. An old x265 file with no group name (labeled LEGACY265) keeps this tool's own score, 5,600, over both
 # stops with room for every small penalty, so it is left alone (the owner's decision); only an AI upscale (-2,000) isn't. One
@@ -117,6 +117,9 @@ def small_files_what(app):
     first = "x265 Tier 8 compact" + (", then MeGusta" if app == "sonarr" else "")
     return [f"The smallest x265 encodes win: {first}, then x265 Tier 7. Upgrades stop at "
             f"{fmt_n(SMALL_FILES_STOP[app])} points.",
+            f"Next, over every x264 release, come x265 encodes from {', '.join(tiers_data().get('small265_groups') or [])}. "
+            "Other last-resort groups, such as YTS, stay last.",
+            "It goes by release group, not by the size of the file: now and then the new file is bigger.",
             "Picture quality goes down. A good, bigger file you have now can be replaced by a small one, and only the "
             "app's Recycle Bin can bring it back.",
             "Titles on Keep stay as they are. An old x265 file with no group name (labeled LEGACY265) stays too, unless its "
@@ -145,12 +148,24 @@ def small_files_edit_words(n, i, value):
     app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
     was = SMALL_FILES_NAMES["best" if value == "smallest" else "smallest"]
     out = [f"{n}: {was} → {SMALL_FILES_NAMES[value]}, staged on Changes. Nothing is changed to {app} until you plan and "
-           "Apply. The plan lists each file you have that would become one to replace, and Apply asks about them."]
+           "Apply. The plan counts the files you have that more releases could replace, with examples, and Apply asks "
+           "about them."]
+    copies = _small_dict(i, "features").get("variants")
+    copies = copies if isinstance(copies, list) else []
     if value == "smallest":
         out += small_files_what(i["app"]) + [small_files_floor_words()]
+        # the score-drift guard (sweep.py) compares a file's score with the one at its grab, whoever lowered it
+        out.append("The upgrade search will hold many of the x264 files you have, big ones too: their score falls by more than "
+                   f"{fmt_n(arrtool.DRIFT_STEP)} points, and its score-drift guard holds such files. New releases can still replace "
+                   "them, so the library shrinks slowly. To let the search look for them too, allow them on To fix, under Held.")
+        if "Efficient" in copies:
+            out.append("Titles on Efficient keep their own stop, x265 Tier 7, so their files can end up bigger than the others.")
+        if "Lossless" in copies:
+            out.append("Titles on Lossless keep their own rules: the small encodes score nothing there.")
     else:
         ch = small_files_changed(i)
-        out.append("Its scores go back to this tool's own." + (
+        out.append("Its scores go back to this tool's own. Small files it brought in can then be replaced again, by a second "
+                   "download, and the files they replaced don't come back by themselves." + (
             f" The ones you changed since go too: {', '.join(ch)}." if ch else ""))
     return " ".join(out)
 

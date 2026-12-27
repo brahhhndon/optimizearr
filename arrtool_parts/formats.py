@@ -602,6 +602,9 @@ def pack_invariants(model, name, R, profiles):
     return fails
 
 
+SMALL265_CF = "Small x265 groups (Smallest files)"
+
+
 def tier_name_regex(d, n):
     """the regex a tier's Group condition uses for one name"""
     if n in d["risky_names"]:
@@ -733,6 +736,17 @@ class Builder:
     def require_x264(self):
         return bool(self.m.decision("require_x264_text"))
 
+    def small265_groups(self):
+        """the last-resort groups whose x265 encodes score small265. One the owner moved to a rank or a block has that alone"""
+        soft = {g.lower() for g in self.d["lq_soft"]}
+        return [g for g in self.d.get("small265_groups") or [] if g.lower() in soft]
+
+    def not_newer_codec(self):
+        """1.2.5: what every x264 rank and size rule asks for. x264 needs no text of its own in the name (require_x264), so an
+        AV1 or VVC release of a listed x264 group got that group's rank instead of the last-resort score"""
+        return [spec(f"Not {word}", "ReleaseTitleSpecification", self.m.rx(k), negate=True, required=True)
+                for word, k in (("x265", "x265"), ("AV1", "av1"), ("VVC", "vvc"))]
+
     def group_tier_specs(self, kind, groups, not_x265=False, x264_text=False):
         src = SRC[self.app]
         if kind == "web":
@@ -740,7 +754,7 @@ class Builder:
         else:
             out = []
         if not_x265:
-            out.append(spec("Not x265", "ReleaseTitleSpecification", self.m.rx("x265"), negate=True, required=True))
+            out += self.not_newer_codec()
         if x264_text:
             out.append(spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True))
         seen = set()
@@ -1038,7 +1052,7 @@ class Builder:
         x264_text = [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)] \
             if self.require_x264() else []
         enc = [spec("1080p", "ResolutionSpecification", 1080, required=True),
-               spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True)]
+               *self.not_newer_codec()]
         not_remux = [spec("Not REMUX", "QualityModifierSpecification", 5, negate=True, required=True)] \
             if app == "radarr" else [spec("Not REMUX", "SourceSpecification", 7, negate=True, required=True)]
         bluray = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)]
@@ -1170,8 +1184,7 @@ class Builder:
             if codec == "x265":
                 specs.append(spec("x265/HEVC", "ReleaseTitleSpecification", self.m.rx("x265"), required=True))
             elif codec == "x264":
-                specs.append(spec("Not x265", "ReleaseTitleSpecification", self.m.rx("x265"), negate=True,
-                                  required=True))
+                specs += self.not_newer_codec()
             specs += self.group_tier_specs("custom", ct["groups"])
             out.append((custom_tier_cf(ct["name"]), specs, ct["score"]))
         return out
@@ -1298,8 +1311,7 @@ class Builder:
                 add(n, sp, sc)
         src = SRC[app]
         x264br = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True),
-                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True),
-                  spec("Not AV1", "ReleaseTitleSpecification", m.rx("av1"), negate=True, required=True)]
+                  *self.not_newer_codec()]
         if x264_text:
             x264br.append(spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True))
         if app == "radarr":
@@ -1341,6 +1353,10 @@ class Builder:
         lq = [g for g in d["lq_groups"] if g not in cfg.get("lq_exclude", [])]
         add("LQ groups (block)", self.group_tier_specs("lq", lq), S["lq"], ["LQ"])
         add("LQ groups (last resort)", self.group_tier_specs("lq", d["lq_soft"]), S["lq_soft"])
+        small = self.small265_groups()
+        if S.get("small265") and small:         # 1.2.5: "Smallest files" only; everyone else's score for it is 0: no format
+            add(SMALL265_CF, [spec("x265/HEVC", "ReleaseTitleSpecification", m.rx("x265"), required=True)] +
+                self.group_tier_specs("lq", small), S["small265"])
         add("LQ titles (last resort)", [spec("PiRaTeS (no WEB)", "ReleaseTitleSpecification", m.rx("pirates_nonweb"))],
             S["lq_soft"])
         if d.get("obfuscated") and "obfuscated" in S:   # Usenet re-posts under a made-up name: last resort, not LQ

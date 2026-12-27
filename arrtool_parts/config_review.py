@@ -369,19 +369,33 @@ def review_guards_off(ctx):
         for k, words in REVIEW_GUARDS.items() if sw.get(k) is False]
 
 
+REVIEW_QXR_SCORE = 3700              # data/tiers.json's score of x265 QxR (test_config_review holds them together)
+
+
+def _rv_small_first(i):
+    """1.2.5: a "Smallest files" library, from its config alone (reports.py size_first asks the built scores)"""
+    ov = i.get("score_overrides") if isinstance(i.get("score_overrides"), dict) else {}
+    qxr = ov.get("qxr", REVIEW_QXR_SCORE)
+    return _cf_int(ov.get("compact")) and _cf_int(qxr) and ov["compact"] > qxr
+
+
 def _rv_opt_variants(ctx):
-    libs = []
+    libs, small = [], []
     for n, i in _rv_insts(ctx["c"]):
         if not _rv_managed(i) or i.get("mode") != "tiered" or is_4k_conf(n, i):
             continue                          # a 4K library gets no copies
         vs = _rv_list((i.get("features") or {}).get("variants") if isinstance(i.get("features"), dict) else None)
-        if [v for v in ("Keep", "Efficient") if v not in vs]:
+        first = _rv_small_first(i)            # its own order is smaller than Efficient's: only Keep is worth a word there
+        if [v for v in (("Keep",) if first else ("Keep", "Efficient")) if v not in vs]:
             libs.append(n)
+            small += [n] if first else []
     if not libs:
         return []
+    offer = ("Keep",) if len(small) == len(libs) else ("Keep", "Efficient")
     f = review_finding(
-        "new:variants", "new", "Per-title Keep and Efficient copies" + (f" in {libs[0]}" if len(libs) == 1 else ""),
-        " ".join(f"{v}: {REVIEW_VARIANT_WORDS[v]}." for v in ("Keep", "Efficient")) + " Listed in a library's "
+        "new:variants", "new", f"Per-title {' and '.join(offer)} copies" + (f" in {libs[0]}" if len(libs) == 1 else ""),
+        " ".join(f"{v}: {REVIEW_VARIANT_WORDS[v]}." for v in offer) + (
+            f" Only Keep makes sense in {', '.join(small)} (Smallest files)." if small and len(offer) > 1 else "") + " Listed in a library's "
         "variants, the page offers them on each of its titles, and the plan moves only the titles you pick.",
         "Settings → Libraries (each library's Per-title copies)", key="instances.<library>.features.variants",
         link=_rv_lib_link(libs[0]) if len(libs) == 1 else "/settings?tab=libraries",

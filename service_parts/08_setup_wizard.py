@@ -1815,6 +1815,7 @@ WIZ_PRESETS = (
     ("smallest", "Smallest files", (
         "The smallest x265 encodes win, not the best ones: x265 Tier 8 compact first (then MeGusta for TV). Picture quality "
         "goes down.",
+        "It goes by release group, not by the size of the file: now and then the new file is bigger.",
         "A good, bigger file you have now can be replaced by a small one, and only the app's Recycle Bin can bring it back.",
         "You pick which Managed libraries get it below. The others keep Best encoders, still small.",
         "No Lossless copies: big files with lossless audio are replaced too. Language guards on.")),

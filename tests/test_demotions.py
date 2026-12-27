@@ -41,7 +41,8 @@ class SmallestFilesSwitch(RV.Base):
             "radarr": {"app": "radarr", "files": [
                 self.row(2, "Made.Up.2.2019.1080p.BluRay.x265-Ghost", "Ghost"),
                 self.row(4, "Made.Up.4.2019.1080p.BluRay.x265-LEGACY265", "LEGACY265"),
-                self.row(5, "Made.Up.5.2019.1080p.BluRay.x265-Vyndros", "Vyndros", gib=3)]},
+                self.row(5, "Made.Up.5.2019.1080p.BluRay.x265-Vyndros", "Vyndros", gib=3),
+                self.row(6, "Made.Up.6.2019.1080p.BluRay.x264-CtrlHD", "CtrlHD", codec="x264", gib=6)]},
             "sonarr": {"app": "sonarr", "files": [
                 dict(self.row(1, "Made.Up.1.S01E01.1080p.BluRay.x265-Ghost", "Ghost", profile=RV.KEEP), season=1)]}})
 
@@ -57,7 +58,8 @@ class SmallestFilesSwitch(RV.Base):
         path, plan, out = self.plan()
         dem = plan["demotions"]
         self.assertIn("FILES DEMOTED: read every line before applying", out)
-        self.assertEqual((dem["instances"]["radarr"]["demoted"], dem["needed"]), (1, True), out)      # the QxR file only
+        self.assertEqual((dem["instances"]["radarr"]["demoted"], dem["needed"]), (2, True), out)      # the QxR file and the x264 one
+        self.assertIn("Made Up 6", out)                   # an x265 encode of the short list replaces it now
         self.assertIn("Made Up 2", out)
         self.assertNotIn("Made Up 4", out.split("FILES DEMOTED")[1])          # LEGACY265 stays at the stop
         self.assertNotIn("Made Up 1", out.split("FILES DEMOTED")[1])          # a Keep title doesn't move

@@ -26,6 +26,24 @@
       }
     },
     {
+      "name": "Not AV1",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\bAV1\\b"
+      }
+    },
+    {
+      "name": "Not VVC",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\b(?:VVC\\d*|[xh][ ._-]?266)\\b"
+      }
+    },
+    {
       "name": "BLURAY",
       "implementation": "SourceSpecification",
       "negate": false,
