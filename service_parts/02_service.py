@@ -159,6 +159,7 @@ class Service:
         self.update_info = st.get("update_check") if isinstance(st.get("update_check"), dict) else None
         self._update_running = False
         register_targets(self.cfg)
+        self._log_url_logins(self.cfg, clock())
         self.queue = []
         self.plan_again = False          # the service's stop ended a plan: one runs again after the start (C1-2)
         if st.get("plan_again") is True and not self.safe_mode:
@@ -985,6 +986,7 @@ class Service:
         if self.config_error:
             self.resolve("config unreadable", "the config reads again")
         self.config_error = None
+        self._log_url_logins(cfg, now)
         if (cfg.get("cloudflare") or {}) != (self.cfg.get("cloudflare") or {}):
             self.log("service").write(f"{now:%m-%d %H:%M} the cloudflare block changed: restart the container to "
                                       "apply it (the Cloudflare cache reads it once, at start)\n")
@@ -1641,6 +1643,12 @@ class Service:
         if isinstance(left, int) and 0 <= left < ACT_AT_ONCE:
             out.append(plural(ACT_AT_ONCE - left, "page button run"))
         return out
+
+    def _log_url_logins(self, cfg, now):
+        """an address with a login in it stops nothing: the service log says which setting, never the address"""
+        note = arrtool.url_login_note(cfg)
+        if note:
+            self.log("service").write(f"{now:%m-%d %H:%M} {note}\n")
 
     def problems_now(self):
         """a copy of the open problems, taken under the lock: a page or report thread iterating the live dict while a

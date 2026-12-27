@@ -1,0 +1,221 @@
+"""1.2.2: no key or password in an error's text. A key variable that ends in a line break, and a login typed into an app's
+address, stood readable in Python's own errors ("Invalid header value b'...'", "nonnumeric port: '...'"): on pages, in
+/api/status, in logs, state files, alerts and the support bundle. Every key and password here is made up.
+Run: python3 -m unittest tests.test_key_masking -v"""
+import http.server, io, json, os, subprocess, sys, unittest, zipfile
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_access_and_bundle as A  # noqa: E402
+
+KEY = "PlxPlant_9dKq3Rt7Wm"
+PW = "Hunter_madeup77"
+LOGIN_URL = f"http://bob:{PW}@plexbox"
+
+
+def clear_logins(case):
+    was = set(T.CONFIG_URL_LOGINS)
+    T.CONFIG_URL_LOGINS.clear()
+    case.addCleanup(lambda: (T.CONFIG_URL_LOGINS.clear(), T.CONFIG_URL_LOGINS.update(was)))
+
+
+class Redact(unittest.TestCase):
+    def test_pythons_own_errors(self):
+        """with nothing registered: the shape alone is enough, also cut short and whatever is in the value"""
+        for text in (f"Invalid header value b'{KEY}\\r'", f"Invalid header value b\"{KEY}'x\\r\\n\"", f"Invalid header value b'{KEY}",
+                     f"nonnumeric port: '{PW}@plexbox'", f"nonnumeric port: '{PW} two words@plexbox'", f"nonnumeric port: '{PW}",
+                     f"unknown url type: 'bob:{PW}@plexbox/library'"):
+            out = T.redact(f"Plex /x: {text}; the last snapshot is kept")
+            self.assertNotIn(KEY[:8], out, text)
+            self.assertNotIn(PW[:8], out, text)
+            self.assertNotIn("two words", out)
+            self.assertTrue(out.startswith("Plex /x: "), out)
+        self.assertEqual(T.redact("unknown url type: 'ftps://host/x'"), "unknown url type: 'ftps://host/x'")
+
+    def test_every_spelling_of_a_known_key(self):
+        key = "Ab'9 d/K&q\"3\\Rt\u00e97"
+        T.add_secret(key + "\r\n")
+        import html, urllib.parse as u
+        for shown in (key, repr(key), repr(key.encode()), repr(key.encode("latin-1")), json.dumps(key), html.escape(key),
+                      u.quote(key), u.quote(key, safe=""), u.quote_plus(key)):
+            self.assertEqual(T.redact(f"x {shown} y").strip("x y'\"b"), "[redacted]", shown)
+
+    def test_a_pattern_never_leaves_the_end_of_a_known_key(self):
+        T.add_secret("firsthalf&secondhalf")
+        self.assertNotIn("secondhalf", T.redact("GET /api?apikey=firsthalf&secondhalf"))
+
+
+class KeysAsRead(unittest.TestCase):
+    CFG = {"connection": {"method": "local"}, "plex": {"url": "http://plexbox"},
+           "prowlarr": {"url": "http://p", "api_key_env": "PROWLARR_KEY"},
+           "qbit": {"url": "http://q", "user_env": "QB_USER", "pass_env": "QB_PASS"},
+           "notify": {"targets": [{"type": "ntfy", "url_env": "NTFY_URL", "token_env": "PATH"}]}}
+
+    def test_white_space_around_a_key_goes(self):
+        env = {"PLEX_TOKEN": KEY + "\r\n", "PROWLARR_KEY": " " + KEY + "2\n", "QB_USER": "bob\n", "QB_PASS": " my pass \r\n",
+               "NTFY_URL": "https://ntfy.example/made-up-topic\n", "PATH": "/bin\n", "OTHER": "x\n"}
+        T.clean_key_env(self.CFG, env)
+        self.assertEqual(env, {"PLEX_TOKEN": KEY, "PROWLARR_KEY": KEY + "2", "QB_USER": "bob",
+                               "QB_PASS": " my pass ",           # a space may be the password's own
+                               "NTFY_URL": "https://ntfy.example/made-up-topic", "PATH": "/bin\n", "OTHER": "x\n"})
+
+    def test_a_run_and_the_service_both_do_it(self):
+        with mock.patch.dict(os.environ, {"PLEX_TOKEN": KEY + "\r"}):
+            T.apply_saved_keys(self.CFG, "/nowhere/instances.json")
+            self.assertEqual(os.environ["PLEX_TOKEN"], KEY)
+            os.environ["PLEX_TOKEN"] = KEY + "\n"
+            S.register_targets(self.CFG)
+            self.assertEqual(os.environ["PLEX_TOKEN"], KEY)
+        with mock.patch.dict(os.environ, {"HOOK": "https://hook.example/made-up\n"}):
+            self.assertEqual(S.target_url({"type": "webhook", "url_env": "HOOK"}), "https://hook.example/made-up")
+
+
+class LoginInAnAddress(unittest.TestCase):
+    def setUp(self):
+        clear_logins(self)
+
+    def test_which_addresses_hold_one(self):
+        for url, pw in ((LOGIN_URL, PW), (f"http://bob:{PW}@h:8080/x", PW), ("http://bob:a/b@c@h", "a/b@c"), (f"bob:{PW}@h", PW),
+                        (f"HTTPS://:{PW}@h", PW), ("scgi://bob:12345x@h:5000", "12345x")):
+            self.assertEqual(T.url_password(url), pw, url)
+        for url in ("http://h", "http://h:8080", "http://h:8080/a@b", "http://[fd00::1]:80/x", "http://bob@h", "", None, 5):
+            self.assertIsNone(T.url_password(url), url)
+
+    def test_the_config_names_the_setting_never_the_password(self):
+        note = T.url_login_note({"plex": {"url": LOGIN_URL}, "bazarr": [{"url": "http://b"}, {"url": f"http://x:{PW}2@b"}],
+                                 "instances": {"radarr": {"discovery_url": f"http://y:{PW}3@r"}}, "_note": "mail: me@home"})
+        self.assertTrue(note.startswith("plex.url, bazarr[1].url, instances.radarr.discovery_url in the config: "), note)
+        self.assertNotIn("Hunter", note)
+        self.assertNotIn("Hunter", T.redact(f"{PW} {PW}2 {PW}3"))
+        self.assertEqual(T.url_login_note({"plex": {"url": "http://plexbox:32400"}}), "")
+
+    def test_a_page_and_json_show_the_address_without_it(self):
+        T.config_url_logins({"x": {"url": "http://bob:it's<a>\"b\"@h:80/x"}})
+        self.assertEqual(S._e("at http://bob:it's<a>\"b\"@h:80/x, me@home"), "at http://h:80/x, me@home")
+        self.assertEqual(T.without_url_logins(json.dumps("http://bob:it's<a>\"b\"@h:80/x")), '"http://h:80/x"')
+
+    def test_a_report_keeps_the_address_without_it(self):
+        base = f"http://bob:{PW}@lidarrbox/api/v3"
+        T.config_url_logins({"x": {"url": base}})
+        cli = mock.Mock()
+        cli.get.side_effect = RuntimeError("down")
+        r = T.other_arr_read("lidarr", "lidarr", base, "0" * 32, make_client=lambda *a: cli)
+        self.assertEqual(r["ui"], "http://lidarrbox")
+
+    def test_nothing_is_sent_and_the_words_dont_repeat_it(self):
+        for op in (T._OPENER, T._SIDE_OPENER, T._PLEX_OPENER, T.named_opener()):
+            for url in (LOGIN_URL, f"http://bob:{PW}@plexbox:32400", "http://bob:pw/x@plexbox", "https://bob@plexbox"):
+                with mock.patch("socket.create_connection", side_effect=AssertionError("sent")), \
+                        self.assertRaises(T.UrlLoginError) as e:
+                    op.open(url, timeout=1)
+                self.assertEqual(str(e.exception), T.URL_LOGIN_WORDS)
+        for url in ("http://plexbox:32400/a@b", "http://[::1]:1/x", "http://[::1]/x", "http://plexbox/?q=a@b:c"):
+            with mock.patch("socket.create_connection", side_effect=ConnectionRefusedError("sent")), \
+                    self.assertRaises(OSError):
+                T._OPENER.open(url, timeout=1)
+
+    def test_a_library_is_not_asked_again_and_again(self):
+        c = T.Client(LOGIN_URL, "0" * 32, "radarr", "radarr", True, retry_waits=[1, 1])
+        with mock.patch.object(T.Client, "_sleep", side_effect=AssertionError("waited")), self.assertRaises(ConnectionError) as e:
+            c.get("/system/status")
+        self.assertIn(T.URL_LOGIN_WORDS, str(e.exception))
+        self.assertNotIn(PW, str(e.exception))
+
+
+class WholeRun(unittest.TestCase):
+    """plex-snapshot as the service runs it: a process of its own"""
+    def run_it(self, url, token):
+        import tempfile
+        d = tempfile.mkdtemp()
+        with open(os.path.join(HERE, "fixtures", "instances.test.json")) as fh:
+            cfg = json.load(fh)
+        cfg.update(state_dir=d, plex={"url": url, "token_env": "PLEX_TOKEN", "sections": ["Movies"]})
+        with open(os.path.join(d, "instances.json"), "w") as fh:
+            json.dump(cfg, fh)
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), "arrtool.py"), "--config",
+                            os.path.join(d, "instances.json"), "plex-snapshot"], capture_output=True, text=True, timeout=120,
+                           env=dict(os.environ, PLEX_TOKEN=token, ARRTOOL_INTERACTIVE="1"))
+        return r.stdout + r.stderr
+
+    def test_a_line_break_after_the_token(self):
+        got = []
+
+        class Plex(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get("X-Plex-Token"))
+                self.send_error(500)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Plex)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        out = self.run_it(f"http://127.0.0.1:{srv.server_address[1]}", KEY + "\r")
+        self.assertNotIn(KEY, out)
+        self.assertEqual(set(got), {KEY})                 # read without the line break, so Plex is asked
+
+    def test_a_login_in_the_address(self):
+        out = self.run_it(LOGIN_URL, KEY)
+        self.assertNotIn(PW, out)
+        self.assertIn("plex.url in the config: the address holds a login", out)
+        self.assertIn("the address holds a login (name:password@) or a port", out)
+        self.assertNotIn("trying again", out)
+
+
+class OnThePage(A.PageBase):
+    def test_pages_logs_and_the_bundle(self):
+        """a config with a login in an address starts, says so in the service log, and shows the password nowhere"""
+        clear_logins(self)
+        self.start()
+        cookie = self.set_password()
+        with open(self.svc.config_path) as fh:
+            cfg = json.load(fh)
+        cfg["plex"] = {"url": LOGIN_URL, "token_env": "PLEX_TOKEN"}
+        cfg["connection"] = {"method": "static"}
+        n = sorted(cfg["instances"])[0]
+        cfg["instances"][n].update(url=f"http://bob:{PW}@arrbox", api_key_env="LIB_KEY")
+        with open(self.svc.config_path, "w") as fh:
+            json.dump(cfg, fh)
+        old = os.path.join(self.svc.state_dir, "logs", "plex-snapshot.log")          # a line an older version wrote
+        with open(old, "w") as fh:
+            fh.write(f"Plex /library/sections: nonnumeric port: '{PW}@plexbox'\nPlex: Invalid header value b'{KEY}\\r'\n")
+        with mock.patch.dict(os.environ, {"PLEX_TOKEN": KEY + "\r"}):
+            self.svc._maybe_reload(self.svc.clock(), force=True)
+            self.assertIsNone(self.svc.config_error)
+            self.assertIsNone(S._ping_status(LOGIN_URL))           # no answer, not an error page
+            with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:         # and a report it wrote
+                json.dump({"at": "2026-12-26T10:00:00", "instances": {}, "unreachable_ui": {n: f"http://bob:{PW}@arrbox"}}, fh)
+            self.assertIn(b'"http://arrbox"', self.req("GET", "/api/fleet", dict(self.html(), **cookie))[1])
+            lines = S.log_stream_read(old, "0.0")[0]
+            self.assertEqual(len(lines), 2)
+            self.assertNotIn(PW, str(lines))
+            self.assertNotIn(KEY, str(lines))
+            self.svc.log("service").write(f"x {PW} {KEY}\n")
+            for p in ("/settings", "/settings?tab=keys", "/settings?tab=libraries", "/settings?tab=integrations", "/wizard",
+                      "/system/logs?job=plex-snapshot", "/system/logs?job=service", "/api/status", "/apps"):
+                code, body, _ = self.req("GET", p, dict(self.html(), **cookie))
+                self.assertEqual(code, 200, p)
+                self.assertNotIn(PW.encode(), body, p)
+                self.assertNotIn(KEY.encode(), body, p)
+            page = self.req("GET", "/settings?tab=integrations", dict(self.html(), **cookie))[1].decode()
+            self.assertIn("value='http://plexbox'", page)          # the field holds the address without it
+            _name, data = self.svc.support_bundle()
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for f in z.namelist():
+                self.assertNotIn(PW.encode(), z.read(f), f)
+                self.assertNotIn(KEY.encode(), z.read(f), f)
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
+            log = fh.read()
+        self.assertIn(f"instances.{n}.url, plex.url in the config: the address holds a login", log)
+        self.assertNotIn(PW, log)
+        self.assertNotIn(KEY, log)
+
+
+if __name__ == "__main__":
+    unittest.main()

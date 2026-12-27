@@ -264,17 +264,42 @@ def saved_key_state(c, store, env, environ=None):
     return "moved"
 
 
+def clean_key_env(c, environ=None):
+    """a key variable with a line break or a space around it (pasted into a .env file or a template) is read without it:
+    Python refuses such a header and quotes the key in its error. A password loses only line breaks: a space may be its own"""
+    environ = os.environ if environ is None else environ
+    names = {s["env"]: s["label"].endswith("password") for s in secret_slots(c)}
+
+    def walk(v):
+        for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()):
+            if isinstance(k, str) and k.endswith("_env") and isinstance(x, str) and not _ENV_DENY.match(x):
+                names[x] = names.get(x) or k == "pass_env"
+            else:
+                walk(x)
+    walk(c)
+    for env, password in names.items():
+        v = environ.get(env)
+        new = v and (v.strip("\r\n") if password else v.strip())
+        if v and new != v:
+            add_secret(v)
+            environ[env] = new
+
+
 def apply_saved_keys(c, config_path, environ=None, secrets=None):
     """put each saved key the config still uses (at the same address) into this run's environment, unless the
     environment already has that variable. secrets: the saved keys' file when it isn't the one beside the config
     (--secrets). -> names applied. Registered as secrets: no output shows one."""
     environ = os.environ if environ is None else environ
+    clean_key_env(c, environ)
+    note = url_login_note(c)                # its password never shows from here on; every other setting still works
+    if note:
+        print(f"note: {note}", file=sys.stderr)
     store = read_secrets(secrets or secrets_path(config_path))
     done = []
     for env in sorted({s["env"] for s in secret_slots(c)}):
         st = saved_key_state(c, store, env, environ)
         if st == "saved":
-            v = store["keys"][env]["value"]
+            v = store["keys"][env]["value"].strip("\r\n")
             add_secret(v)
             environ[env] = v
             done.append(env)

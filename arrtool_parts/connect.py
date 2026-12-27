@@ -334,7 +334,7 @@ def other_arr_read(n, app, base, key, make_client=None):
     mk = make_client or (lambda b, k, a, name: Client(b, k, a, name, True, retry_waits=PROBE_WAITS, timeout=30))
     cli = mk(re.sub(r"/api/v\d+$", OTHER_ARR_API[app], base), key, app, n)
     r = {"app": app, "version": None, "protected": True, "read_only": True, "health": [], "findings": [],
-         "settings": {}, "ui": re.sub(r"/api/v\d+$", "", str(base or "")).rstrip("/")}   # the page's Open links
+         "settings": {}, "ui": re.sub(r"/api/v\d+$", "", without_url_logins(str(base or ""))).rstrip("/")}   # the page's Open links
     try:
         st = cli.get("/system/status") or {}
     except Exception as e:

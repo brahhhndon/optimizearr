@@ -1929,7 +1929,7 @@ def cmd_fleet(model, args):
                               for n, e in (getattr(model, "connect_errors", None) or {}).items()},
            # the address each of those was tried at (as "ui" for the ones that answered): Apps' "Open <name>'s
            # logs" for one that answered with an error, where the config has no url (an Unraid connection)
-           "unreachable_ui": {str(n): str(u).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
+           "unreachable_ui": {str(n): without_url_logins(str(u)).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
                               if n in (getattr(model, "connect_errors", None) or {})
                               and str(u).startswith(("http://", "https://"))}}
     arr_bases = {}

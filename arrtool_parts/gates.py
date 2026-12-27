@@ -68,19 +68,89 @@ _SECRET_RX = re.compile(
     r"|(?i:(?<=authorization: ))(?:(?i:bearer|basic) )?[^\s\"'<>]+"
     r"|(?<=://)[^/\s:@\"'<>]+:[^\s\"'<>]+(?=@)"                 # user:password@ in a URL (to its last @: a
     #                                                            password may hold a / or an @ when pasted as is)
-    r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+")
+    r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+"
+    # Python's own errors quote what they refuse: a header's value (a key), and what stands after an address's last ":"
+    # (a password, when the address holds a login). Whole, whatever is in it, also when the text was cut inside it
+    r"|(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=['\"][^\n]*@))"
+    r"(?:'(?:[^'\\\n]|\\.)*'?|\"(?:[^\"\\\n]|\\.)*\"?)")
+# a login typed into an address: name, then the password up to the last @ (one pasted as is may hold a / or an @). A port
+# and a path with an @ in it (http://host:8080/a@b) is no login
+_URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
+URL_LOGIN_WORDS = ("the address holds a login (name:password@) or a port that isn't a number. This tool never sends a login "
+                   "that is part of an address: take it out of the address in the config file")
 _KNOWN_SECRETS = set()        # exact strings to hide wherever they appear (the configured notify URL)
 _SECRETS_LOCK = threading.Lock()   # the page's threads add and redact at the same time
 
 
 def add_secret(value):
     """a configured URL whose path is the secret (an ntfy topic, a webhook): hide it in every redacted text"""
-    if isinstance(value, str) and len(value) >= 8:
-        u = urllib.parse.urlsplit(value)
-        with _SECRETS_LOCK:
-            _KNOWN_SECRETS.add(value)
+    if isinstance(value, str) and len(value.strip()) >= 8:
+        words = {value, value.strip()}
+        try:
+            u = urllib.parse.urlsplit(value.strip())
             if u.scheme in ("http", "https") and len(u.path.strip("/")) >= 8:   # a short path ("/x") is not a secret
-                _KNOWN_SECRETS.add(u.path.strip("/"))
+                words.add(u.path.strip("/"))
+        except ValueError:                      # "https://[x": not an address, still a secret
+            pass
+        words.update(w for w in (url_password(value) or "",) if len(w) >= 8)
+        with _SECRETS_LOCK:
+            _KNOWN_SECRETS.update(*map(_secret_spellings, words))
+
+
+def _secret_spellings(v):
+    """v as an error, a JSON text, a page or an address writes it: each stands for the same secret"""
+    raw = v.encode("utf-8", "surrogatepass")
+    return {v, repr(v)[1:-1], repr(raw)[2:-1], repr(v.encode("latin-1", "replace"))[2:-1], json.dumps(v)[1:-1],
+            html.escape(v), urllib.parse.quote(raw, safe=""), urllib.parse.quote(raw), urllib.parse.quote_plus(raw)}
+
+
+def url_password(url):
+    """the password typed into an address ("http://name:password@host"), or None"""
+    m = _URL_LOGIN_RX.match(url) if isinstance(url, str) and "@" in url else None
+    return m.group(2) if m else None
+
+
+CONFIG_URL_LOGINS = set()     # "name:password@" of each address in the config that holds one: a page shows it without
+
+
+def without_url_logins(text):
+    """text with every address of the config shown without its login: http://host, never http://name:password@host"""
+    if CONFIG_URL_LOGINS and "@" in text:
+        for login in sorted(CONFIG_URL_LOGINS, key=len, reverse=True):
+            for x in (login, json.dumps(login)[1:-1]):
+                text = text.replace("://" + x, "://")
+    return text
+
+
+def config_url_logins(c):
+    """every address in the config that holds a login -> ["plex.url", "bazarr[0].url"], each password (and the login
+    whole) registered as a secret. An address: a value that starts with a scheme, or one whose name ends in url"""
+    out = []
+
+    def walk(v, at, key):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, f"{at}.{k}" if at else str(k), str(k))
+        elif isinstance(v, list):
+            for i, x in enumerate(v):
+                walk(x, f"{at}[{i}]", key)
+        elif isinstance(v, str) and (key.lower().endswith("url") or re.match(r"(?i)\s*[a-z][a-z0-9+.-]*://", v)):
+            pw = url_password(v)
+            if pw is not None:
+                m = _URL_LOGIN_RX.match(v)
+                for x in (pw, urllib.parse.unquote(pw), f"{m.group(1)}:{pw}"):
+                    add_secret(x)
+                CONFIG_URL_LOGINS.add(f"{m.group(1)}:{pw}@")
+                out.append(at)
+    walk(c, "", "")
+    return out
+
+
+def url_login_note(c):
+    """one sentence that names the settings whose address holds a login, or "" (never the address)"""
+    at = config_url_logins(c)
+    return (f"{', '.join(at)} in the config: the address holds a login (name:password@), so it isn't used. Take the login "
+            "out of the address; a download client's goes in user_env and pass_env") if at else ""
 
 
 def _redact_known(text):
@@ -95,12 +165,8 @@ def _redact_known(text):
 def redact(text):
     """API keys, tokens, passwords, Authorization values, URL credentials, webhook paths and the configured notify
     URL -> [redacted]. Used for job summaries, log tails, alert texts and anything else the app stores or shows."""
-    text = _SECRET_RX.sub("[redacted]", str(text))
-    with _SECRETS_LOCK:
-        known = sorted(_KNOWN_SECRETS, key=len, reverse=True)
-    for sec in known:
-        text = text.replace(sec, "[redacted]")
-    return text
+    # the exact ones first: a pattern may stop inside a key that holds a quote or an &, and leave its end
+    return _SECRET_RX.sub("[redacted]", _redact_known(str(text)))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
@@ -240,10 +306,25 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class UrlLoginError(http.client.InvalidURL):
+    """an address with a login in it: nothing was sent, and trying again changes nothing"""
+
+
+class _NoUrlLogin(urllib.request.BaseHandler):
+    """refuses, before anything is sent, an address urllib would refuse or misread with the password in its error"""
+    def http_request(self, req):
+        netloc = urllib.parse.urlsplit(req.full_url).netloc
+        port = netloc.rsplit("]", 1)[-1].rpartition(":")[2] if ":" in netloc.rsplit("]", 1)[-1] else ""
+        if "@" in netloc or (port and not (port.isascii() and port.isdigit())):
+            raise UrlLoginError(URL_LOGIN_WORDS)
+        return req
+    https_request = http_request
+
+
 def named_opener(*handlers):
     """urllib's opener with these handlers, naming Optimizearr in User-Agent where a request sets none. Python's own name
     (Python-urllib/3.14) is refused by Cloudflare's browser check (error 1010): Discord sits behind it, and so may an app"""
-    op = urllib.request.build_opener(*handlers)
+    op = urllib.request.build_opener(_NoUrlLogin, *handlers)
     op.addheaders = [("User-Agent", f"Optimizearr/{VERSION}")]
     return op
 
@@ -1219,6 +1300,8 @@ class Client:
                 if wait is None or not (refused or method == "GET"):
                     raise
                 why = "connection refused" if refused else type(reason).__name__
+            except UrlLoginError as e:                  # never tried again: the address stays as it is
+                raise ConnectionError(f"{method} {path}: {e}") from None
             except http.client.HTTPException as e:
                 # a cut-short or garbled answer (IncompleteRead, BadStatusLine): no answer, like a reset. Raised as
                 # a ConnectionError so every caller that handles "no answer" handles it, and a write is journaled

@@ -297,7 +297,7 @@ def _ping_status(url):
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):     # the last: an address with a login or no number as its port
         return None
 
 
