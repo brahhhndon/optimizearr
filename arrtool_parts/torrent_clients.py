@@ -1979,29 +1979,23 @@ def _partial_payload(t, snap):
     return fp if os.path.isfile(fp) and not os.path.islink(fp) else None
 
 
-def _usenet_roots_here(snap):
-    """a Usenet client's own folders (sab.path_map, nzbget.path_map), as given and with symlinks resolved, unless the
-    torrents' path_map points at the same mount: then it is the whole share and says nothing about one folder (a usenet
-    folder inside it is refused by its name all the same)"""
-    maps = [os.path.normpath(str(v)) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
-    forbid = [x for x in (os.path.normpath(str(r)) for r in snap.get("usenet_roots") or [])
-              if not any(_path_under(m, x) for m in maps)]
-    return forbid + [os.path.realpath(x) for x in forbid]
-
-
-def _in_usenet(paths, snap, forbid=None):
-    """whether one of these paths here, as given or with symlinks resolved, is in a Usenet download folder or holds one"""
-    forbid = _usenet_roots_here(snap) if forbid is None else forbid
-    return any(usenet_forbidden(p, forbid) or any(_path_under(x, p) for x in forbid)
-               for lp in paths for p in (lp, os.path.realpath(lp)))
+def _usenet_words(paths, snap):
+    """usenet_place_words for a torrent's paths here: the clients' folders by the one rule (usenet_own_folders), against
+    the folders the torrent clients save to"""
+    st = _xseed_state(snap)
+    if "usenet" not in st:
+        maps = [str(v) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
+        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or ())
+    return usenet_place_words(paths, *st["usenet"])
 
 
 def _partial_place_reason(lp, fp, snap):
     """why an unfinished file (fp, its finished name lp) may not go with its torrent because of where it is: a Usenet
     download folder, or a folder that isn't a known torrent folder (qBittorrent's save paths, torrent_roots), both with
     symlinks resolved. "" when its place is fine"""
-    if _in_usenet((lp, fp), snap):
-        return "its unfinished file is in a Usenet folder"
+    why = _usenet_words((lp, fp), snap)
+    if why:
+        return f"its unfinished file is {why}"
     roots = _xseed_state(snap)["roots"]
     if not any(_path_under(fp, r) for r in roots) or \
             not any(_path_under(os.path.realpath(fp), os.path.realpath(r)) for r in roots):
@@ -2055,8 +2049,10 @@ def shared_payload_reason(t, snap, partial=None):
     kind = t.get("client_kind") or "qbit"
     here = st["local"].get(h)
     # a client on Windows writes C:\\usenet\\complete
-    if any(usenet_forbidden(p.replace("\\", "/")) for p in _payload_paths(t)) or (here and _in_usenet((here,), snap)):
-        return "its files are in a Usenet folder"
+    why = "in a Usenet folder" if any(usenet_forbidden(p.replace("\\", "/")) for p in _payload_paths(t)) else \
+        _usenet_words((here,), snap)
+    if why:
+        return f"its files are {why}"
     if t.get("also_in"):
         return "cross-seeded: also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
     if not _payload_paths(t):
@@ -2103,10 +2099,9 @@ def shared_payload_reason(t, snap, partial=None):
     if others:
         return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files here"
     reals = [os.path.realpath(x) for x in (lp, partial) if x]
-    forbid = _usenet_roots_here(snap)
     for link, target in getattr(idx, "links", ()):
         if _path_under(link, lp):
-            if _in_usenet((target,), snap, forbid):
+            if _usenet_words((target,), snap):
                 return "some of its files are in a Usenet folder"
             continue                            # a link inside this payload itself
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):

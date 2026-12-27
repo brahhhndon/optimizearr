@@ -137,9 +137,44 @@ class KeepSharedFiles(unittest.TestCase):
                          "its files are in a Usenet folder")
 
     def test_one_share_for_both_clients_keeps_only_the_usenet_folder(self):
-        """sab.path_map and qbit.path_map both name the whole share: that says nothing about one folder"""
+        """sab.path_map and qbit.path_map both name the whole share, with the Usenet folder beside the torrents: only that
+        folder is refused. A setting that covers the torrents with no Usenet folder apart from them is the client's own"""
         sab = {"sab": {"url": "http://s", "path_map": {"/data": self.root}}}
-        self.assertEqual(self.both(self.one(**sab), {"qbit": Qb(tor(A, "/data/torrents/Film"))}), GOES)
+        ask = lambda path, **kw: self.both(self.one(**sab, **kw), {"qbit": Qb(tor(A, "/data/" + path))})   # noqa: E731
+        why = ask("torrents/Film")
+        self.assertIn("in a Usenet folder, because the Folders setting of SABnzbd or NZBGet covers it", why)
+        self.assertIn("client's own download folder (Settings → Integrations)", why)
+        self.put("usenet/complete/Rel/a.mkv")
+        self.assertEqual(ask("torrents/Film"), GOES)
+        self.assertEqual(ask("usenet/complete/Rel"), "its files are in a Usenet folder")
+        os.rename(os.path.join(self.root, "usenet"), os.path.join(self.root, "nzb"))     # another name: SABnzbd says which
+        self.assertNotEqual(ask("torrents/Film"), GOES)
+        T.write_json_atomic(os.path.join(self.root, "usenet-audit.json"), {"settings": {"complete_dir": "/data/nzb/complete"}})
+        self.assertEqual(ask("torrents/Film"), GOES)
+        self.assertEqual(ask("nzb/complete/Rel"), "its files are in a Usenet folder")
+        T.write_json_atomic(os.path.join(self.root, "usenet-audit.json"), {"settings": {"complete_dir": "/data"}})
+        os.makedirs(os.path.join(self.root, "usenet"))                 # whatever lies in it: SABnzbd saves right there
+        self.assertNotEqual(ask("torrents/Film"), GOES)
+
+    def test_one_rule_for_the_usenet_clients_folders(self):
+        """usenet_place, which Delete this copy… asks too: a client's folder stays its own when a storage folder is that
+        folder or lies in it"""
+        for d in ("complete/sub", "share/media/movies", "share/usenet/complete", "deep/data/usenet", "deep/data/media"):
+            os.makedirs(os.path.join(self.root, d))
+        at = lambda *x: os.path.join(self.root, *x)                     # noqa: E731
+        os.symlink(at("complete"), at("link"))
+        plain, setting = "in a Usenet folder", "because the Folders setting"
+        for sab, folders, path, want in (
+                ("complete", ["complete"], "complete/f.mkv", setting), ("complete", ["complete/sub"], "complete/sub/f.mkv", setting),
+                ("complete", ["share"], "complete/f.mkv", plain), ("complete", [], "complete/f.mkv", plain),
+                ("complete", ["share"], "link/f.mkv", plain), ("link", ["share"], "complete/f.mkv", plain),
+                ("share", ["share"], "share/media/movies/f.mkv", ""), ("share", ["share/media"], "share/media/movies/f.mkv", ""),
+                ("share", ["share"], "share/usenet/complete/f.mkv", plain), ("deep", ["deep/data"], "deep/data/media/f.mkv", ""),
+                ("share", ["share", "complete"], "complete/f.mkv", "")):
+            m = types.SimpleNamespace(c={"sab": {"url": "http://s", "path_map": {"/s": at(sab)}}}, state_dir=self.root)
+            got = T.usenet_place(m, [at(path)], [at(x) for x in folders])
+            with self.subTest(sab=sab, folders=folders, path=path):
+                self.assertEqual(got, want) if want != setting else self.assertIn(want, got)
 
     def test_the_category_change_leaves_a_usenet_folder_alone(self):
         self.put("usenet/complete/Rel/a.mkv")

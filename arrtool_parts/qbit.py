@@ -378,7 +378,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
     snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
-            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c),
+            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c), "usenet_known": usenet_known_dirs(model),
             "untold": lambda: untold_torrent_clients(model, apps), "library_roots": lambda: library_root_paths(model, apps())}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)
@@ -1083,6 +1083,68 @@ def usenet_client_dirs(c):
             out += [v for k, v in (pm.items() if isinstance(pm, dict) else ())
                     if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
     return out
+
+
+def usenet_known_dirs(model):
+    """the folders SABnzbd itself says it saves to (its complete_dir and download_dir, from the last usenet-audit report),
+    as folders here; [] when unknown. The report holds the first server's; NZBGet doesn't tell"""
+    rep, confs = read_json_quiet(state_path(model, "usenet-audit.json")), block_confs(model, "sab")
+    sets = rep.get("settings") if isinstance(rep, dict) else None
+    pm = {k: v for k, v in ((confs[0].get("path_map") if confs else None) or {}).items()
+          if not k.startswith("_") and isinstance(v, str)}
+    got = [_map_path(sets.get(k), pm) for k in ("complete_dir", "download_dir")] if isinstance(sets, dict) else []
+    return [os.path.normpath(x) for x in got if x]
+
+
+def usenet_own_folders(roots, folders, known=()):
+    """1.2.2: THE rule for which of the Usenet clients' folders (roots: usenet_client_dirs) are theirs, so that nothing in
+    them is ever touched (AGENTS.md): every one, also when a storage or torrent folder points there or lies in it. Only
+    one kind is left out: a shared folder that holds one of `folders` (the mapped library or torrent folders here) and,
+    apart from it, the real Usenet folder: one named usenet (up to two levels down; its name refuses it), or one of
+    `known` (usenet_known_dirs), which then counts in its place. -> the folders, as given and with symlinks resolved"""
+    known = [os.path.normpath(str(x)) for x in known]
+    out = list(known)
+    for x in (os.path.normpath(str(r)) for r in roots):
+        inside = [k for k in known if k != x and _path_under(k, x)]
+        if any(_path_under(os.path.normpath(str(m)), x) for m in folders) and \
+                not any(_path_under(x, k) for k in known) and (inside or _holds_usenet(x)):
+            continue
+        out.append(x)
+    return out + [os.path.realpath(x) for x in out]
+
+
+def _holds_usenet(top):
+    """is there a folder named usenet in this folder, or in one of its folders? Not readable: no"""
+    def dirs(p):
+        try:
+            with os.scandir(p) as it:
+                return [e.path for e in it if e.is_dir(follow_symlinks=False)]
+        except OSError:
+            return []
+    first = dirs(top)
+    return any(os.path.basename(d).lower() == "usenet" for x in ([first], map(dirs, first)) for y in x for d in y)
+
+
+def usenet_place_words(paths, folders, own):
+    """"" when none of these paths (an app's, a client's, or one here) is in a Usenet folder or holds one, as given or
+    with symlinks resolved; else where they are, to follow "it is": plain, or with the setting to correct when only a
+    client's folder setting that covers a mapped library or torrent folder says so. own: usenet_own_folders"""
+    ps = [q for p in paths if p for q in (str(p).replace("\\", "/"), os.path.realpath(str(p)))]
+    if any(usenet_forbidden(p) for p in ps):
+        return "in a Usenet folder"
+    hit = [x for x in own if any(usenet_forbidden(p, (x,)) or _path_under(x, p) for p in ps)]
+    if not hit:
+        return ""
+    if all(any(_path_under(os.path.normpath(str(m)), x) or _path_under(os.path.realpath(str(m)), x) for m in folders)
+           for x in hit):
+        return ("in a Usenet folder, because the Folders setting of SABnzbd or NZBGet covers it. If it is no Usenet folder, "
+                "set that to the client's own download folder (Settings → Integrations)")
+    return "in a Usenet folder"
+
+
+def usenet_place(model, paths, folders):
+    """usenet_place_words for a caller with the config: Delete this copy… and Replace file… ask this one"""
+    return usenet_place_words(paths, folders, usenet_own_folders(usenet_client_dirs(model.c), folders, usenet_known_dirs(model)))
 
 
 def _sab_forbid(model):

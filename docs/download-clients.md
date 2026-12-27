@@ -118,8 +118,10 @@ library's. Without `storage.path_map`, the app's path is compared with the clien
 less than 5 minutes ago, or while its health check says a download client can't be reached: its queue is short then.
 
 **Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
-folders `sab.path_map` and `nzbget.path_map` point at. When one of those maps names the whole share that holds the
-torrents too, only the name counts.
+folders `sab.path_map` and `nzbget.path_map` point at. A map that names the whole share is fine
+when the Usenet folder lies beside the torrents and is named `usenet`, or SABnzbd told `usenet-audit` where it is: then
+only that folder counts. Otherwise everything under the map counts as Usenet, and the page says to set it to the
+client's own download folder.
 
 **cross-seed itself** (optional `cross_seed` block: `url`, `api_key_env`, `config_path`): `doctor` pings it and,
 with `config_path` pointing at its `config.js`, takes only `linkType` and `linkDirs` from that file (never its
