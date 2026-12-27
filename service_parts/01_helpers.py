@@ -1410,9 +1410,14 @@ def indexer_retest_result_words(last, now=None):
 
 
 def indexer_retest_lines(rep, now=None):
-    """Status' lines on the automatic indexer test: each library tested in the last 24 hours, with its result"""
-    out = []
+    """Status' lines on the automatic indexer test, from the last 24 hours: each library it holds back from a test while
+    failing indexers hold up its search, with why, and each library tested, with its result"""
+    out, day = [], datetime.timedelta(days=1)
+    seen = local_dt(rep.get("at")) if isinstance(rep, dict) else None
+    fresh = seen and (local_dt(iso(now)) if now else datetime.datetime.now()) - seen < day
     for n, r in _retest_rows(rep):
+        if fresh and r.get("state") == "held" and isinstance(r.get("off"), list) and r["off"] and isinstance(r.get("words"), str):
+            out.append(f"{n}: not tested again: {r['words'][:240]}")
         last = r.get("last") if isinstance(r.get("last"), dict) else {}
         at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
         if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:

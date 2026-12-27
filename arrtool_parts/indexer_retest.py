@@ -49,12 +49,14 @@ def indexer_retest_switched_on(model):
 
 def indexer_retest_search_rests(model, sw):
     """why the upgrade search wouldn't search now even with its indexers back (its quiet hours, its searches of the last
-    24 hours used up), or "": a test helps nobody then"""
+    24 hours or of the last hour used up), or "": a test helps nobody then"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
         return f"the upgrade search rests in its quiet hours ({sw['quiet_hours']})"
-    cap, state = sw.get("max_searches_per_day") or 0, read_json_quiet(state_path(model, "sweep-state.json"))
-    if cap and isinstance(state, dict) and searches_today(state) >= cap:
-        return f"the upgrade search has used its {cap} searches of the last 24 hours"
+    state = read_json_quiet(state_path(model, "sweep-state.json"))
+    for k, used, span in (("max_searches_per_day", searches_today, "24 hours"), ("max_searches_per_hour", searches_last_hour, "hour")):
+        cap = sw.get(k) or 0
+        if cap and isinstance(state, dict) and used(state) >= cap:
+            return f"the upgrade search has used its {cap} searches of the last {span}"
     return ""
 
 
@@ -211,16 +213,18 @@ def indexer_retest_prowlarr(cli, pcli, now_ts):
         port = _url_port(pcli.base)[1]
         on = [x for x in mine if x.get("enableRss") or x.get("enableAutomaticSearch") or x.get("enableInteractiveSearch")]
         for x in on:
-            name = _fix_name(x, "an indexer")
+            # the whole name decides; what is said and kept is _fix_name's: shortened, without a key
+            raw, name = str(x.get("name") or ""), _fix_name(x, "an indexer")
             url = next((str(f.get("value") or "") for f in x.get("fields") or [] if f.get("name") == "baseUrl"), "")
             u, uport = _url_port(url)
             m = re.search(r"/(\d+)/?\Z", (u.path if u else "") or "")
-            if not (name.endswith("(Prowlarr)") or (port and uport == port)) or not m or int(m.group(1)) not in have:
+            if not (raw.endswith("(Prowlarr)") or (port and uport == port)) or not m or int(m.group(1)) not in have:
                 return f"Prowlarr doesn't have {name}"
             i = int(m.group(1))
-            if name.endswith("(Prowlarr)") and \
-                    name[:-len("(Prowlarr)")].strip().casefold() != str(have[i].get("name") or "").strip().casefold():
-                return f"Prowlarr's indexer {i} isn't {name}: it may come from another Prowlarr"
+            if raw.endswith("(Prowlarr)") and \
+                    raw[:-len("(Prowlarr)")].strip().casefold() != str(have[i].get("name") or "").strip().casefold():
+                return (f"{name} has another name in Prowlarr: if it was renamed there, sync it to the app again. Or it "
+                        "comes from another Prowlarr")
             if have[i].get("enable") is not True:
                 return f"{name} is turned off in Prowlarr"
             if i in off and (off[i] is None or off[i] > utc_from_ts(now_ts)):

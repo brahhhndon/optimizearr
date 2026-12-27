@@ -575,9 +575,49 @@ class Held(Base):
         self.held("used its 2 searches")
         self.assertEqual(self.apply(after=DAY)["state"], "tested")
 
+    def test_the_searchs_hour_used_up(self):
+        self.cfg["sweep"]["max_searches_per_hour"] = 2
+        os.makedirs(self.cfg["state_dir"])
+        with open(os.path.join(self.cfg["state_dir"], "sweep-state.json"), "w") as fh:
+            json.dump({"a": START, "b": START}, fh)
+        self.held("used its 2 searches of the last hour")
+        self.assertEqual(self.apply(after=60 * MIN)["state"], "tested")
+
     def test_an_indexer_of_another_prowlarr(self):
         self.net.pro[1]["name"] = "Someone else's"                              # the same number, not the same indexer
-        self.held("another Prowlarr")
+        self.held("comes from another Prowlarr")
+
+    def test_an_indexer_renamed_in_prowlarr(self):
+        self.net.pro[1]["name"] = "B two"
+        self.held("has another name in Prowlarr: if it was renamed there, sync it to the app again")
+
+    def long_or_like_a_key(self):
+        secret = "0123456789abcdef" * 2
+        return secret, {"radarr": ["A (Prowlarr)", f"Site {'x' * 130} apikey={secret} (Prowlarr)"]}
+
+    def test_a_long_name_that_looks_like_a_key_matches(self):
+        secret, names = self.long_or_like_a_key()
+        self.net.names.update(names)
+        self.net.pro[1]["name"] = names["radarr"][1][:-len(" (Prowlarr)")]
+        self.net.bad["radarr"] = list(names["radarr"])
+        self.seen()
+        self.assertEqual(self.apply()["state"], "tested")
+        self.nothing_kept(secret)
+
+    def test_such_a_name_that_differs_is_held_and_not_kept(self):
+        secret, names = self.long_or_like_a_key()
+        self.net.names.update(names)
+        self.net.pro[1]["name"] = names["radarr"][1][:-len(" (Prowlarr)")] + "y"     # only its end differs
+        self.net.bad["radarr"] = list(names["radarr"])
+        self.held("has another name in Prowlarr")
+        self.nothing_kept(secret)
+
+    def nothing_kept(self, secret):
+        self.assertNotIn(secret, self.out)
+        for d, _, files in os.walk(self.cfg["state_dir"]):
+            for f in files:
+                with open(os.path.join(d, f), errors="replace") as fh:
+                    self.assertNotIn(secret, fh.read(), f)
 
     def test_a_gate_that_stops_it_is_no_test(self):
         """Report only turned on during the run: held, not shown as a test, and nothing is counted"""
@@ -958,6 +998,20 @@ class Service(CH.Base):
             st = self.svc.status()
         self.assertIn("Indexers of radarr: tested again at 14:05: 3 passed, 1 still failing", S.render(st))
         self.assertNotIn("id=retest", S.render(dict(st, sweep=dict(st["sweep"], retest=[]))))
+
+    def test_a_held_library_on_status(self):
+        now = datetime.datetime(2026, 12, 26, 14, 30)
+        rep = {"at": "2026-12-26T14:20:00", "mode": "apply", "off": "", "libraries": {
+            "radarr": {"state": "held", "words": "Prowlarr is backing off <A> itself", "off": ["A"], "all": 2},
+            "sonarr": {"state": "held", "words": "it couldn't be reached", "off": [], "all": 0},
+            "other": {"state": "wait", "words": "tested in the last hour", "off": ["A"], "all": 2},
+            "calm": {"state": "calm", "words": "x", "off": ["A"], "all": 9}}}
+        with mock.patch.object(self.svc, "report", side_effect=lambda kind, *a, **k: rep if kind == JOB else None), \
+                mock.patch.object(self.svc, "clock", lambda: now):
+            st = self.svc.status()
+        self.assertEqual(st["sweep"]["retest"], ["radarr: not tested again: Prowlarr is backing off <A> itself"])
+        self.assertIn("Indexers of radarr: not tested again: Prowlarr is backing off &lt;A&gt; itself", S.render(st))
+        self.assertEqual(S.indexer_retest_lines(rep, now + datetime.timedelta(days=2)), [])
 
     def test_odd_reports_break_no_page(self):
         for rep in (None, [], {}, {"libraries": []}, {"libraries": {"r": 1}}, {"libraries": {"r": {"last": 1}}},

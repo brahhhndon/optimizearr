@@ -1023,8 +1023,10 @@ failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not se
 - **Held (nothing is sent):** no Prowlarr set up; an indexer Prowlarr doesn't have or has turned off; an answer that
   can't be read; the upgrade search off; `sweep.indexer_guard` false; Report only; safe mode; a config that can't be
   read; an app version this release wasn't tested with; the upgrade search's quiet hours, or its searches of the last
-  24 hours used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`); an indexer whose name isn't the one Prowlarr has
-  under its number. With two Prowlarrs, only the one in the `prowlarr` block is asked, so indexers of the other are held.
+  24 hours or of the last hour used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`,
+  `sweep.max_searches_per_hour`); an indexer whose name isn't the one Prowlarr has under its number (renamed there and
+  not synced since, or from another Prowlarr). With two Prowlarrs, only the one in the `prowlarr` block is asked, so
+  indexers of the other are held. Status and Indexers say which library is held, and why.
 - **Limits:** one test an hour a library. After 3 in a row that didn't help, 24 hours' rest. A test didn't help when, by
   its own answer or at the next look, enough indexers still fail to hold the search. A refused test, or one with no
   clear answer, didn't help either. Only a test that helped starts the count over. A state file that can't be read, or
