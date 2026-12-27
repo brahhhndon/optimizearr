@@ -709,7 +709,7 @@ def _storage_hogs(d, q):
     acts_of, why_of = {}, {}
     for i, r in enumerate(page_rows):
         acts_of[i] = overlay_buttons(ov, r.get("lib"), r.get("item"), str(r.get("title") or ""), r.get("year"),
-                                     short=True)
+                                     short=True, skip=small_files_skip(r.get("lib"), libs))
         if not acts_of[i]:
             why_of[i] = hog_no_action(r, libs, ov, replaced.get(f"{r.get('lib')}|{_int(r.get('item'))}"))
     shared = {}
@@ -986,6 +986,9 @@ def variant_unavailable(n, want, libs, ov):
     link words, a few words for a row), or None when it offers one. The variants are set in the config file only
     (features → variants): there is no tick box for them on the page, so no advice promises one."""
     n = _key(n)
+    if want in small_files_skip(n, libs):
+        return (f"Nothing to stage here: {n} is on Smallest files, which already goes further than Efficient.",
+                "", "", "Smallest files already goes further")
     if want in ((ov or {}).get(n) or ()):
         return None
     inst = (libs or {}).get(n)

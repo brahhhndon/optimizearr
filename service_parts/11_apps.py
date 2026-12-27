@@ -2188,7 +2188,8 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
     # searching is optional here: Search now is a normal button, not the page's primary one
     btns = "".join(act_form(a, back, "") for a in why_not_acts(t, libs)) if buttons else ""
     # two rows, each named: what acts on the arr now, and what only stages a change on Changes
-    stage = (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"))
+    stage = (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"),
+                             skip=small_files_skip(t.get("instance"), libs))
              if buttons else "")
     out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2>{why_not_sentence(t, bool(btns), state, lib, idle)}"
                + (f"<div class=wnrow><span class=wnk>Act now</span><div class=acts>{btns}</div></div>" if btns else "")

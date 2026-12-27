@@ -1193,7 +1193,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
   library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
   library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
+  and *waiting on Changes →* for one already staged; one line says what each does. A library on **Smallest files** isn't
+  offered Efficient: its upgrades would stop earlier there than the library's own. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.

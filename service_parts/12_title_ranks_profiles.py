@@ -1287,7 +1287,7 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
                                      # no file: no copy to keep
                                      | ({"Keep"} if movie and not any(isinstance(f, dict) for f in res.get("files") or [])
                                         else set()),
-                                     staged=_strs(ovs.get("staged"))))
+                                     staged=_strs(ovs.get("staged")), skip=small_files_skip(lib, libs)))
     hero_acts.append(effrefuse_title_html(ctx.get("effrefuse"), ov, lib, item, name, res.get("year"), back,
                                           staged=_strs(ovs.get("staged")),
                                           current={variant} | set(_strs(ovs.get("live")))))

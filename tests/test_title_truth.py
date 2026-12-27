@@ -90,5 +90,37 @@ class Review(unittest.TestCase):
         self.assertNotIn("T1", str(self.link(S.render_fix_review(rows(3), "hdr", 1), "Next")))
 
 
+class SmallFiles(unittest.TestCase):
+    """C7-3"""
+    LIBS = {"radarr": {"app": "radarr", "mode": "tiered", "small_files": True}}
+    OV = {"radarr": ["Keep", "Efficient"]}
+
+    def test_no_efficient_there(self):
+        skip_ = S.small_files_skip("radarr", self.LIBS)
+        back = "/title?lib=radarr&id=7"
+        for kw in ({}, {"back": back}):
+            h = S.overlay_buttons(self.OV, "radarr", 7, "Oak Tree", 2020, skip=skip_, **kw)
+            self.assertIn("Keep this copy", h)
+            self.assertNotIn("Efficient", h)
+            self.assertIn("Efficient", S.overlay_buttons(self.OV, "radarr", 7, "Oak Tree", 2020, **kw))
+        h = S.overlay_buttons(self.OV, "radarr", 7, back=back, current=["Efficient"], skip=skip_)
+        self.assertIn("Stage: Standard", h)                                    # the way back stays
+        h = S.overlay_buttons(self.OV, "radarr", 7, back=back, staged=["Efficient"], skip=skip_)
+        self.assertIn("waiting on Changes", h)
+        self.assertEqual(S.small_files_skip("radarr", {"radarr": {"mode": "tiered"}}), ())
+
+    def test_the_pages(self):
+        h = S.render_title(movie(), {}, libs=self.LIBS, ov=self.OV)
+        self.assertIn("Stage: Keep this copy", h)
+        self.assertNotIn("Stage: Efficient", h)
+        self.assertIn("Stage: Efficient", S.render_title(movie(), {}, libs={"radarr": {"app": "radarr"}}, ov=self.OV))
+        t = {"instance": "radarr", "id": 7, "app": "radarr", "title": "Oak Tree", "year": 2020, "monitored": True, "notes": [],
+             "targets": []}
+        self.assertNotIn("Efficient", S.why_not_card(t, self.LIBS, self.OV, "/x"))
+        self.assertIn("Efficient", S.why_not_card(t, {"radarr": {"app": "radarr"}}, self.OV, "/x"))
+        self.assertEqual(S.variant_unavailable("radarr", "Efficient", self.LIBS, self.OV)[3], "Smallest files already goes further")
+        self.assertIsNone(S.variant_unavailable("radarr", "Keep", self.LIBS, self.OV))
+
+
 if __name__ == "__main__":
     unittest.main()
