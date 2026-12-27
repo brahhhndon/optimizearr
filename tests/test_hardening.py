@@ -99,6 +99,8 @@ class TorrentKeepFailsClosed(unittest.TestCase):
             def get(self, path):
                 if self.fail:
                     raise RuntimeError("HTTP 500")
+                if not path.startswith("/queue"):
+                    return [] if path == "/health" else {"startTime": "2020-01-01T00:00:00Z"}
                 return {"totalRecords": len(self.ids), "records": [{"downloadId": i} for i in self.ids]}
         m = T.Model(config_path=I.CONFIG, need_overlay=False)
         m.c["instances"] = {k: v for k, v in m.c["instances"].items() if k in ("radarr", "sonarr")}

@@ -354,17 +354,27 @@ QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&include
                  "lidarr": "&includeUnknownArtistItems=true"}
 
 
+QUEUE_WAIT = (20, 120)               # seconds a long queue's one answer may take: for each QUEUE_PAGE of it, and at most
+
+
 def queue_read(cli, app=None, extra=""):
     """every record in the arr's queue, unmatched downloads included. -> {"totalRecords", "records"}; queue_truncated()
     of it is true only when the queue is longer than QUEUE_PAGES_MAX pages of QUEUE_PAGE, and every caller then fails
     closed. A queue of more than one page is asked for again in one answer (no app limits the page size), never page by
     page: it is sorted by time left, so a download could move from a page not read yet to one already read, and be
-    missed. An answer that isn't a queue (empty, {} or a bare list) or holds fewer records than it says raises, as an
+    missed. That answer may take longer in step with its size (QUEUE_WAIT). An answer that isn't a queue (empty, {} or a bare list) or holds fewer records than it says raises, as an
     app that didn't answer does: only a list with nothing in it, and a total of 0, is an empty queue"""
     unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
     size, most = QUEUE_PAGE, QUEUE_PAGE * QUEUE_PAGES_MAX
     for _ in range(4):
-        q = cli.get(f"/queue?page=1&pageSize={size}{extra}{unk}")
+        wait = getattr(cli, "timeout", None)
+        if size > QUEUE_PAGE and _plain_int(wait):
+            cli.timeout = max(wait, min(QUEUE_WAIT[1], QUEUE_WAIT[0] * -(-size // QUEUE_PAGE)))
+        try:
+            q = cli.get(f"/queue?page=1&pageSize={size}{extra}{unk}")
+        finally:
+            if _plain_int(wait):
+                cli.timeout = wait
         recs, total = (q.get("records"), q.get("totalRecords")) if isinstance(q, dict) else (None, None)
         if not isinstance(recs, list) or not _plain_int(total):
             raise RuntimeError("its answer to /queue isn't a queue (no list of records with a total)")

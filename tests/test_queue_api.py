@@ -1,7 +1,7 @@
 """The arr queue as Radarr and Sonarr really serve it: no GET /queue/{id}, unmatched downloads only with the
 includeUnknown flags, and a paged list. Every check that asks "is it still queued?" reads all of it, and fails
 closed when it can't."""
-import contextlib, io, os, sys, types, unittest
+import contextlib, io, os, sys, time, types, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -94,6 +94,47 @@ class QueueRead(unittest.TestCase):
             got = T.queue_read(Moving(change), "radarr")
             self.assertEqual({r["id"] for r in got["records"]}, {r["id"] for r in recs_now})
             self.assertFalse(T.queue_truncated(got))
+
+    def test_an_app_that_just_started_or_lost_a_client_is_not_empty(self):
+        """1.2.2: the queue is in the app's memory: a correct, empty list until its first refresh, and without the
+        downloads of a client that doesn't answer"""
+        def ago(s):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - s))
+
+        def health(source, kind):
+            return [{"source": source, "type": kind, "message": "m"}]
+        for at, checks, counts in (
+                (ago(3600), [], True), (ago(3600), health("DownloadClientSortingCheck", "warning"), True),
+                (ago(3600), health("IndexerStatusCheck", "error"), True), (ago(10), [], False), (ago(280), [], False),
+                (ago(-3600), [], False), (None, [], False), ("soon", [], False), (ago(3600), None, False),
+                (ago(3600), health("DownloadClientCheck", "error"), False),
+                (ago(3600), health("DownloadClientStatusCheck", "error"), False),
+                (ago(3600), health("DownloadClientStatusCheck", "warning"), False)):    # one of several is down
+            a = arr(queue=[])
+            real = a.get
+            a.get = lambda p, at=at, checks=checks, real=real: {"appName": "Radarr", "startTime": at} \
+                if p == "/system/status" else checks if p == "/health" else real(p)
+            cl = {"radarr": (a, "radarr", "5.0")}
+            with self.subTest(at=at, checks=checks), mock.patch.object(T, "every_arr_client", lambda m, c: c):
+                self.assertEqual(T.arr_queue_ids(cl), set() if counts else None)
+                self.assertEqual(T.queue_id_owners(None, cl), {} if counts else None)
+        self.assertIn("started less than 5 minutes ago", T.other_queue_reason({"queue_owners": None}, "a", "x"))
+
+    def test_a_long_queue_gets_longer_to_answer(self):
+        """a slow app that answers 1,000 in 5 s needs 25 s for 5,000 in one answer: over the page's 20 s"""
+        for n, start, want in ((10, 20, [20]), (1500, 20, [20, 60]), (5000, 20, [20, 120]), (1500, 300, [300, 300])):
+            seen = []
+
+            class Slow:
+                timeout = start
+
+                def get(self, path):
+                    seen.append(self.timeout)
+                    size = int(path.split("pageSize=")[1].split("&")[0])
+                    return {"totalRecords": n, "records": [{"id": i} for i in range(min(n, size))]}
+            cli = Slow()
+            self.assertEqual(len(T.queue_read(cli, "radarr")["records"]), n)
+            self.assertEqual((seen, cli.timeout), (want, start))
 
     def test_the_searchs_own_count_of_the_queue(self):
         """an empty answer from /queue/status is no "0 queued" either: the search waits"""

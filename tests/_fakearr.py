@@ -30,7 +30,7 @@ def _answer(app, path, q):
     """the JSON an app gives for one GET path (no /api/v3), or None for 404"""
     if path == "/system/status":
         return {"appName": app.capitalize(), "version": "5.2.0.0" if app == "radarr" else "4.0.0.0",
-                "instanceName": app.capitalize()}
+                "instanceName": app.capitalize(), "startTime": "2026-01-01T00:00:00Z"}
     if path == "/qualityprofile":
         return PROFILES
     if path == "/customformat":

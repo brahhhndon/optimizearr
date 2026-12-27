@@ -111,6 +111,12 @@ app counts too: it may still seed. To let files go again, set that client up und
 Settings → Download Clients if you no longer use it. Give one client the same address (host, port and URL base) in every
 app: at two addresses it looks like two clients.
 
+**A torrent saved in a library folder** (in, or around, a root folder of any of those apps) always stays: its files are the
+library's. Without `storage.path_map`, the app's path is compared with the client's own.
+
+**Every app's queue has to be complete.** A torrent stays when an app's queue can't be read in full, when the app started
+less than 5 minutes ago, or while its health check says a download client can't be reached: its queue is short then.
+
 **Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
 folders `sab.path_map` and `nzbget.path_map` point at. When one of those maps names the whole share that holds the
 torrents too, only the name counts.

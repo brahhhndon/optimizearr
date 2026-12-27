@@ -1516,10 +1516,35 @@ def every_arr_client(model, clients):
     return allc
 
 
+QUEUE_FILL_S = 300                    # seconds after an app's start before its queue is believed
+# why a queue doesn't count (queue_unsettled, or not read at all), as the pages say it
+QUEUE_NOT_WHOLE = ("queue could not be read in full (the app is down, started less than 5 minutes ago or can't reach a "
+                   "download client)")
+
+
+def queue_unsettled(cli, now_ts=None):
+    """1.2.2: why this app's queue may lack downloads it still waits for, or "". Radarr, Sonarr, Lidarr and Readarr keep
+    the queue in memory: right after a start it is a correct, empty list, and while a download client doesn't answer
+    that client's downloads are gone from it. One client of several down is only a warning there (their
+    DownloadClientStatusCheck), so that one counts too; their other warnings (a sorting setting) don't. Fails closed:
+    no start time, one still to come, or a /health that isn't a list"""
+    st = cli.get("/system/status")
+    at = _iso_ts(st.get("startTime")) if isinstance(st, dict) else None
+    if at is None or (now_ts or time.time()) - at < QUEUE_FILL_S:
+        return "it started less than 5 minutes ago, or doesn't say when"
+    health = cli.get("/health")
+    if not isinstance(health, list):
+        return "its health checks couldn't be read"
+    bad = health_blockers(health, ("DownloadClient",)) or [
+        h for h in health if h.get("source") in ("DownloadClientStatusCheck", "DownloadClientCheck")
+        and h.get("type") not in ("ok", "notice")]
+    return f"{bad[0].get('source')}: {str(bad[0].get('message') or '')[:100]}" if bad else ""
+
+
 def queue_id_owners(model, clients):
     """{lower-case download id: {library names whose queue has it}} across every library every_arr_client finds,
-    or None when one of them can't be read in full (fail closed: a torrent another library still uses must never
-    leave the client). Reads only."""
+    or None when one of them can't be read in full or may not be complete (queue_unsettled; fail closed: a torrent
+    another library still uses must never leave the client). Reads only."""
     allc = every_arr_client(model, clients)
     if allc is None:
         return None
@@ -1527,7 +1552,7 @@ def queue_id_owners(model, clients):
     for n, (cli, app, _ver) in sorted(allc.items()):
         try:
             q = queue_read(cli, app)
-            if queue_truncated(q):
+            if queue_truncated(q) or queue_unsettled(cli):
                 return None
         except Exception:                       # noqa: BLE001
             return None
@@ -1541,7 +1566,7 @@ def queue_id_owners(model, clients):
 def other_queue_reason(ctx, h, instance):
     """"" when no other library's queue has this torrent; else why it stays in the client (fails closed)"""
     if ctx.get("queue_owners") is None:
-        return "another library's queue could not be read, so a second library using this torrent can't be ruled out"
+        return f"another library's {QUEUE_NOT_WHOLE}, so a second library using this torrent can't be ruled out"
     others = set(ctx["queue_owners"].get(str(h or "").lower(), ())) - {instance}
     if instance is None and len(others) < 2:
         others = set()                          # no library named: only a second queue counts

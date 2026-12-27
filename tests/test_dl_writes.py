@@ -768,7 +768,8 @@ class Act(_Tmp):
     def act(self, do, target, snap, **kw):
         class Arr:
             def get(self, path):
-                return {"records": [], "totalRecords": 0} if path.startswith("/queue") else []
+                return {"records": [], "totalRecords": 0} if path.startswith("/queue") else \
+                    {"startTime": "2020-01-01T00:00:00Z"} if path == "/system/status" else []
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
                                   understood=kw.pop("understood", False))
         return T.act_qbit(self.m, args, self.jpath, lambda **r: self.out.append(r), snap=snap,

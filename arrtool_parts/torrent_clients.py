@@ -2011,13 +2011,36 @@ def _partial_place_reason(lp, fp, snap):
 
 def removal_shared_reason(t, snap):
     """shared_payload_reason for the two removals that may take a torrent's files with it (Remove… on Queue, and queue
-    cleaning): the same, and an unfinished single-file torrent with only its .!qB file on disk is checked by that file
-    (_partial_payload), with every check of the finished one and its place (_partial_place_reason). The category
+    cleaning): the same, and one saved in the library itself stays (library_place_reason). An unfinished single-file
+    torrent with only its .!qB file on disk is checked by that file (_partial_payload), with every check of the finished
+    one and its place (_partial_place_reason). The category
     change and the torrent buttons (qbit_files_ok) keep using shared_payload_reason: nothing changes for them"""
     fp = _partial_payload(t, snap)
     if not fp:
-        return shared_payload_reason(t, snap)
-    return _partial_place_reason(fp[:-len(PARTIAL_EXT)], fp, snap) or shared_payload_reason(t, snap, partial=fp)
+        return shared_payload_reason(t, snap) or library_place_reason(t, snap)
+    return _partial_place_reason(fp[:-len(PARTIAL_EXT)], fp, snap) or shared_payload_reason(t, snap, partial=fp) or \
+        library_place_reason(t, snap)
+
+
+def library_place_reason(t, snap):
+    """1.2.2: "" when the torrent isn't saved in the library itself; else why it stays (Remove…, queue cleaning and Undo
+    this search run, as qbit_library_refusal does for the torrent buttons): deleting its files would delete the title's
+    own. Reads each app's root folders only, once a snapshot, and only for a torrent that would otherwise go. Without
+    storage.path_map the client's own path is compared with the app's"""
+    st = _xseed_state(snap)
+    if "library_roots" not in st:
+        ask = snap.get("library_roots")
+        st["library_roots"] = ask() if callable(ask) else (set(), set())
+    if st["library_roots"] is None:
+        return "an app's root folders couldn't be read, so library files can't be ruled out"
+    told, here = st["library_roots"]
+    lp, seen = st["local"].get(str(t.get("hash") or "").lower()), {}
+    pairs = [(p.replace("\\", "/"), r) for p in _payload_paths(t) for r in told]
+    pairs += [(p, r) for p in ((lp, os.path.realpath(lp)) if lp else ()) for x in here for r in (x, os.path.realpath(x))]
+    inside = {_place(p, seen) for p in (lp, *_ancestors(lp))} - {None} if lp else set()     # one folder at two paths
+    if any(_path_under(p, r) or _path_under(r, p) for p, r in pairs) or inside & {_place(r, seen) for r in here}:
+        return "it is in (or holds) an app's root folder: library files are never deleted with a torrent"
+    return ""
 
 
 def shared_payload_reason(t, snap, partial=None):
@@ -2031,7 +2054,8 @@ def shared_payload_reason(t, snap, partial=None):
     h = str(t.get("hash") or "").lower()
     kind = t.get("client_kind") or "qbit"
     here = st["local"].get(h)
-    if any(usenet_forbidden(p) for p in _payload_paths(t)) or (here and _in_usenet((here,), snap)):
+    # a client on Windows writes C:\\usenet\\complete
+    if any(usenet_forbidden(p.replace("\\", "/")) for p in _payload_paths(t)) or (here and _in_usenet((here,), snap)):
         return "its files are in a Usenet folder"
     if t.get("also_in"):
         return "cross-seeded: also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
@@ -2252,7 +2276,7 @@ def torrent_hygiene(snap, tracked, history_has, max_lookups=TORRENT_HYGIENE_LOOK
     no link outside the torrent folders and no arr queue or history entry, "not_checked": n, "note"}"""
     out = {"untracked": [], "orphans": [], "not_checked": 0, "note": ""}
     if tracked is None:
-        out["note"] = "an app's queue could not be read: untracked and orphaned torrents not checked"
+        out["note"] = f"an app's {QUEUE_NOT_WHOLE}: untracked and orphaned torrents not checked"
         return out
     st = _xseed_state(snap)
     cats = {d["category"] for d in (snap.get("arr_clients") or {}).values() if d.get("category")}
