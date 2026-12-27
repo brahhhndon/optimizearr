@@ -1500,7 +1500,9 @@ def every_arr_client(model, clients):
         if got is None:
             return None                         # nothing at this address answered: unknown
         n, base, st = got
-        app = str(st.get("appName") or "").lower()
+        app = str(st.get("appName") or "").lower() if isinstance(st, dict) else ""
+        if not app:
+            return None                         # an answer that names no app (an empty one): unknown too
         if app in ("radarr", "sonarr", "readarr"):   # protect=True: this client can't write
             allc[n] = (Client(base, disc[n][1], app, n, True), app, st.get("version"))
     if not any(c[1] == "lidarr" for c in allc.values()):

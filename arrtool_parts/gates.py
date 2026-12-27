@@ -355,20 +355,24 @@ QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&include
 
 
 def queue_read(cli, app=None, extra=""):
-    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
-    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
-    and every caller then fails closed."""
+    """every record in the arr's queue, unmatched downloads included. -> {"totalRecords", "records"}; queue_truncated()
+    of it is true only when the queue is longer than QUEUE_PAGES_MAX pages of QUEUE_PAGE, and every caller then fails
+    closed. A queue of more than one page is asked for again in one answer (no app limits the page size), never page by
+    page: it is sorted by time left, so a download could move from a page not read yet to one already read, and be
+    missed. An answer that isn't a queue (empty, {} or a bare list) or holds fewer records than it says raises, as an
+    app that didn't answer does: only a list with nothing in it, and a total of 0, is an empty queue"""
     unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
-    recs, total = [], None
-    for page in range(1, QUEUE_PAGES_MAX + 1):
-        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
-        rs = q.get("records") or []
-        recs.extend(rs)
-        if isinstance(q.get("totalRecords"), int):
-            total = q["totalRecords"]
-        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
-            break
-    return {"totalRecords": total if total is not None else len(recs), "records": recs}
+    size, most = QUEUE_PAGE, QUEUE_PAGE * QUEUE_PAGES_MAX
+    for _ in range(4):
+        q = cli.get(f"/queue?page=1&pageSize={size}{extra}{unk}")
+        recs, total = (q.get("records"), q.get("totalRecords")) if isinstance(q, dict) else (None, None)
+        if not isinstance(recs, list) or not _plain_int(total):
+            raise RuntimeError("its answer to /queue isn't a queue (no list of records with a total)")
+        if total <= len(recs) or size >= most:
+            return {"totalRecords": total, "records": recs}
+        if size < total:
+            size = min(most, total + QUEUE_PAGE)         # room for what is added meanwhile
+    raise RuntimeError(f"its queue says {total} records and gave {len(recs)}")
 
 
 # queue cleaning's category move, and the undo of a search run (from queue_clean.py)
