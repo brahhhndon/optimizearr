@@ -17,4 +17,4 @@
 - **While a library is down, other warnings keep their own row.** A disk running out or queue cleaning's own stop was folded
   under "isn't answering" when it named that library.
 - **Once the app is back, its row says so.** Checks and jobs that failed meanwhile read "failed while radarr was down" and say
-  they run again at their next time. Check apps again no longer promises to run them.
+  whether they run again by themselves. Check apps again no longer promises to run them.

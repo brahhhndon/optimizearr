@@ -549,6 +549,11 @@ class BrokenNowAgrees(C.ServiceBase):
         x = got["problem:radarr:was-down:radarr"]
         self.assertEqual(x["what"], "1 check or job failed while radarr was down")
         self.assertIn("radarr answers again.", x["detail"])
+        self.assertIn("It runs again at its next time.", x["fix"])
+        svc.job_spec = lambda n: {"enabled": False}                    # off: nothing says it runs again
+        x = next(i for i in svc.fix_items() if i["id"] == "problem:radarr:was-down:radarr")
+        self.assertIn("No schedule, so not again by itself: ", x["fix"])
+        self.assertNotIn("next time", x["fix"])
         self.assertNotIn("run", x)
 
     def test_full_disk_goes_to_about_on_both_pages(self):

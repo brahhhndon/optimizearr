@@ -25,6 +25,19 @@ def down_tied(lib, key, msg):
         error_words(msg).kind in ERROR_WORDS
 
 
+def again_words(keys, jobs, named=False):
+    """1.2.3: when the jobs of these problems run again, in plain text: a next time is promised only to a job that has a
+    schedule. jobs: their views ("next" is None for one that is off or has no time); named: name them all"""
+    on, off = set(), set()
+    for k in keys:
+        n = "verify" if k == "verify failed" else "drift" if k == "drift found" else str(k)[len("job failed: "):]
+        j = jobs.get(n) or {}
+        (off if "next" in j and not (j["next"] or j.get("running") or j.get("queued")) else on).add(job_label(n)[0])
+    out = [("Each runs again at its next time." if len(on) > 1 else "It runs again at its next time.") if not (off or named) else
+           f"Again at the next time: {', '.join(sorted(on))}."] if on else []
+    return " ".join(out + [f"No schedule, so not again by itself: {', '.join(sorted(off))}."] * bool(off))
+
+
 def failed_while_down(problems, jobs, fl):
     """1.2.3 (U8-2): {library: [the keys of the checks and jobs that failed because it didn't answer]}, for the libraries
     the Apps check has read since: their rows say so in the past tense, never "isn't answering". One that took too long
@@ -15043,7 +15056,8 @@ class Service:
             names = sorted("Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0] for k in ks)
             add("problem", lib, f"was-down:{lib}", f"{plural(len(ks), 'check or job', 'checks and jobs')} failed while "
                 f"{lib} was down", f"{lib} answers again. Failed: {', '.join(names)}.",
-                "Nothing to fix: each runs again at its next time. Or press Run now on Tasks.",
+                "Nothing to fix. " + again_words(ks, {n: {"next": next_run(self.job_spec(n), self.clock())} for n in
+                                                      jobs_now}) + " Or press Run now on Tasks.",
                 link="/system/tasks", go="Tasks")
         # review 6 (F1-13): jobs one app's key or address made fail are one row, as on Status (_same_app_fails)
         also_of = {}
