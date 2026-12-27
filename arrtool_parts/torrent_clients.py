@@ -251,6 +251,11 @@ def _ratio(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 else 0
 
 
+def _finished_at(x):
+    """when the client says a torrent finished (epoch seconds), or None: 0 and -1 mean it never did, or it isn't known"""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 else None
+
+
 class _TorrentReader(_ReadOnlyDl):
     """qBittorrent's read surface (QB_GET_PATHS) over another client's RPC: the one interface every torrent path
     in this tool reads through"""
@@ -290,7 +295,7 @@ class TransmissionClient(_TorrentReader):
     what = "Transmission"
     READ_METHODS = frozenset({"session-get", "session-stats", "torrent-get"})
     FIELDS = ["hashString", "name", "status", "percentDone", "isPrivate", "downloadDir", "uploadRatio", "secondsSeeding",
-              "totalSize", "leftUntilDone", "addedDate", "activityDate", "labels", "error", "errorString",
+              "totalSize", "leftUntilDone", "addedDate", "doneDate", "activityDate", "labels", "error", "errorString",
               "rateDownload", "rateUpload", "peersSendingToUs", "metadataPercentComplete", "trackerStats",
               # its own seed limits (Seed without limit and the seed-goal checks): 0 the session's, 1 its own, 2 none
               "seedRatioMode", "seedRatioLimit", "seedIdleMode", "seedIdleLimit"]
@@ -415,6 +420,7 @@ class TransmissionClient(_TorrentReader):
                 "save_path": ddir, "content_path": f"{ddir}/{name}" if ddir and name else None,
                 "ratio": _ratio(t.get("uploadRatio")), "seeding_time": t.get("secondsSeeding"),
                 "size": t.get("totalSize"), "amount_left": t.get("leftUntilDone"), "added_on": t.get("addedDate"),
+                "completion_on": _finished_at(t.get("doneDate")),
                 "last_activity": t.get("activityDate") or None, "num_seeds": t.get("peersSendingToUs"),
                 "dlspeed": t.get("rateDownload"), "upspeed": t.get("rateUpload"), "has_metadata": meta >= 1,
                 # Transmission 4's labels are its tags (the arrs add their category as one, in any place)
@@ -518,7 +524,7 @@ class DelugeClient(_TorrentReader):
                               "core.get_torrent_status", "core.get_config_values", "daemon.get_version",
                               "daemon.info", "label.get_labels", "label.get_options"})
     KEYS = ["name", "hash", "state", "progress", "private", "save_path", "download_location", "ratio", "seeding_time",
-            "total_size", "total_wanted", "time_added", "label", "tracker_status", "tracker_host", "total_remaining",
+            "total_size", "total_wanted", "time_added", "completed_time", "label", "tracker_status", "tracker_host", "total_remaining",
             "num_seeds", "download_payload_rate", "upload_payload_rate", "is_finished", "message",
             "time_since_transfer", "stop_at_ratio", "stop_ratio"]
     CONFIG_KEYS = ["stop_seed_at_ratio", "stop_seed_ratio", "remove_seed_at_ratio", "share_ratio_limit"]
@@ -648,6 +654,7 @@ class DelugeClient(_TorrentReader):
                 "content_path": f"{sp}/{name}" if sp and name else None, "ratio": _ratio(t.get("ratio")),
                 "seeding_time": t.get("seeding_time"), "size": t.get("total_wanted") or t.get("total_size"),
                 "amount_left": t.get("total_remaining"), "added_on": t.get("time_added"),
+                "completion_on": _finished_at(t.get("completed_time")),
                 "last_activity": time.time() - tst if isinstance(tst, (int, float)) and tst >= 0 else None,
                 "num_seeds": t.get("num_seeds"), "dlspeed": t.get("download_payload_rate"),
                 "upspeed": t.get("upload_payload_rate"), "has_metadata": meta,
@@ -745,10 +752,11 @@ class RTorrentClient(_TorrentReader):
     D_FIELDS = ("d.hash=", "d.name=", "d.state=", "d.is_active=", "d.complete=", "d.size_bytes=", "d.left_bytes=",
                 "d.ratio=", "d.custom1=", "d.directory=", "d.base_path=", "d.is_multi_file=", "d.is_private=",
                 "d.message=", "d.is_hash_checking=", "d.down.rate=", "d.up.rate=", "d.timestamp.started=",
-                "d.peers_complete=", "d.is_meta=")
+                "d.peers_complete=", "d.timestamp.finished=", "d.is_meta=")
     # an rTorrent without d.is_meta (it came in 0.9.7) still reads, without it: a magnet's "<HASH>.meta" name is then
-    # the only sign it has no metadata yet
+    # the only sign it has no metadata yet. One without d.timestamp.finished either: when it finished is unknown
     D_BASE = D_FIELDS[:-1]
+    D_OLD = D_BASE[:-1]
     F_FIELDS = ("f.path=", "f.size_bytes=", "f.priority=")
     T_FIELDS = ("t.url=", "t.is_enabled=", "t.success_counter=", "t.failed_counter=")
     # each torrent's trackers inside the one d.multicall2 (a nested t.multicall of the getters above, one fixed
@@ -861,8 +869,8 @@ class RTorrentClient(_TorrentReader):
 
     def torrents(self):
         # the full getter list first; an rTorrent that faults on it gets the next: no nested t.multicall, then no
-        # d.is_meta (older than 0.9.7)
-        tries = ((self.D_FIELDS + (self.D_TRACKERS,)), self.D_FIELDS, self.D_BASE + (self.D_TRACKERS,), self.D_BASE)
+        # d.is_meta (older than 0.9.7), then no d.timestamp.finished
+        tries = [f + t for f in (self.D_FIELDS, self.D_BASE, self.D_OLD) for t in ((self.D_TRACKERS,), ())]
         for i, fields in enumerate(tries):
             try:
                 rows = self.call("d.multicall2", "", "main", *fields)
@@ -929,6 +937,7 @@ class RTorrentClient(_TorrentReader):
                 "save_path": content.rsplit("/", 1)[0] if "/" in content else ddir, "content_path": content or None,
                 "ratio": _ratio((d.get("ratio") or 0) / 1000), "seeding_time": None,   # rTorrent keeps no seeding clock
                 "size": size, "amount_left": left, "added_on": d.get("timestamp.started") or None,
+                "completion_on": _finished_at(d.get("timestamp.finished")),
                 "last_activity": None, "num_seeds": d.get("peers_complete"), "dlspeed": d.get("down.rate"),
                 "upspeed": d.get("up.rate"), "has_metadata": meta}
 

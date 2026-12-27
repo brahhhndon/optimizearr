@@ -275,7 +275,8 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
 - **dead** (`dead_tag`): stalled with no seeders and under one full copy, or the tracker says unregistered, for
   `checks` (3) runs in a row; not while most of a tracker's torrents say unregistered at once (an outage).
 - **noHL** (`nohl_tag`): finished `nohl_min_hours` (24) ago or more, and no file has a link outside the torrent
-  folders, so no library copy shares its space. `nohl_exclude_tags` and `nohl_categories` narrow it.
+  folders, so no library copy shares its space. A torrent whose finish time the client doesn't say is left alone, and
+  the job's log says how many (`nohl_min_hours: 0` checks without the wait). `nohl_exclude_tags` and `nohl_categories` narrow it.
 - **tracker error** (`tracker_error_tag`, "issue"): no tracker works, for `checks` runs.
 
 qBittorrent 5.1 and newer names a torrent's tracker even when it fails. Torrents found that way (dead because
@@ -376,7 +377,7 @@ parity check.
     multicalls run whatever commands they are given, so each command string must also be one of a fixed list of
     getters (the nested tracker getter is one fixed string too). `d.erase=` and `execute=` can't be sent. One of
     the getters, `d.is_meta=`, marks a magnet still fetching its metadata (an rTorrent older than 0.9.7 without it
-    is read without it).
+    is read without it), and `d.timestamp.finished=` says when it finished.
   - NZBGet: `version`, `status`, `listgroups` and `history`. `config` is never called, because its answer contains
     NZBGet's passwords.
 - These RPCs all use POST. A redirected POST is refused, and so is a redirect to another host or from https to

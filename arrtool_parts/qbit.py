@@ -2445,6 +2445,13 @@ def _qb_float(v):
         return None
 
 
+def hours_since_finished(t, now_ts):
+    """how many hours ago a torrent finished, or None when its client doesn't say (0, -1, or a day or more ahead:
+    qBittorrent wrote "never" as 4294967295). When it was added says nothing about when it finished"""
+    at = _qb_float((t or {}).get("completion_on"))
+    return (now_ts - at) / 3600 if at and 0 < at < now_ts + 86400 else None
+
+
 def qb_seed_limit_reached(t, prefs, now_ts):
     """True when Radarr/Sonarr/Lidarr would count this torrent's seed goal as met (QBittorrent.cs
     HasReachedSeedLimit, the same in all three: the ratio limit, -2 = qBittorrent's global max_ratio when enabled;
@@ -3092,7 +3099,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     st = _xseed_state(snap) if "nohl" in tags_on else None
     excl = {x.lower() for x in sconf.get("nohl_exclude_tags") or []}
     cats = {x.lower() for x in sconf.get("nohl_categories") or []}
-    nohl_unknown = 0
+    nohl_unknown = nohl_undated = 0
     new_seen = {}
     for h, t in sorted(ts.items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         if not _signal_row_ok(t, kinds):
@@ -3135,9 +3142,11 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
             new_seen[h] = c
         if "nohl" in tags_on and (t.get("progress") or 0) >= 1 and not ({x.lower() for x in have} & excl) and \
                 (not cats or str(t.get("category") or "").lower() in cats):
-            done_at = _qb_float(t.get("completion_on"))
-            done_at = done_at if done_at and done_at > 0 else _qb_float(t.get("added_on"))
-            if not done_at or done_at <= 0 or (now_ts - done_at) / 3600 < sconf["nohl_min_hours"]:
+            wait, ago = sconf["nohl_min_hours"], hours_since_finished(t, now_ts)
+            if wait and ago is None:
+                nohl_undated += 1              # it may have finished just now, whenever it was added
+                continue
+            if wait and ago < wait:
                 continue                       # just finished: the arr may not have imported it yet
             linked = _outside_link(h, st)
             if linked is None:
@@ -3149,6 +3158,10 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     if nohl_unknown:
         notes.append(f"{nohl_unknown} finished torrent(s) not checked for a hardlink: their files can't be read here "
                      "(qbit.path_map) or the torrent folders couldn't be walked")
+    if nohl_undated:
+        notes.append(f"{plural_n(nohl_undated, 'finished torrent')} not checked for a hardlink: when "
+                     f"{'it' if nohl_undated == 1 else 'they'} finished is unknown "
+                     "(qbit_writes.signals.nohl_min_hours 0 checks without the wait)")
     seen.clear()
     seen.update(new_seen)
     return rows, notes
