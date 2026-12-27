@@ -1365,7 +1365,8 @@ def cmd_apply(model, args):
             pass                               # a folder that can't: the Apply goes on, as it did
         wrote, how = False, "failed its check"
         try:
-            execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir))
+            execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir),
+                    saved=UnmonitorList(bdir, n, app))
             if ops.get("unmonitor"):
                 ls_mark_unmonitored(model, n, ops["unmonitor"])
             wrote = True
