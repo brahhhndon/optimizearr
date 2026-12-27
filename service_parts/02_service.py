@@ -1766,7 +1766,7 @@ class Service:
                         self.alert(f"sweep waiting: {word}",
                                    f"The upgrade search has sent nothing since {sw['wait_since']:%m-%d %H:%M}: "
                                    f"{str(sw['reason']).rstrip('.')}. That wait ends within a day or so, so it may hang: "
-                                   "look at its log. Stop upgrade search ends it.")
+                                   f"look at its log. Status → Check config ends it after {VERIFY_SWEEP_WAIT // 60} minutes.")
                     elif word not in SWEEP_NORMAL_WAITS and secs > GUARD_WAIT_ALERT:
                         self.alert(f"sweep waiting: {sw['wait_guard']}",
                                    f"The upgrade search has waited on the {sw['wait_guard']} safety check since "

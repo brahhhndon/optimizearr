@@ -80,6 +80,8 @@ def alert_fix(key):
     if m and m.group(1) in JOB_ORDER:
         return (f"{job_label(m.group(1))[0]} failed", f"/system/logs?job={m.group(1)}", "Its log")
     if k.startswith("sweep waiting"):
+        if k.partition(": ")[2] in SWEEP_NORMAL_WAITS:          # no safety check: it may hang (ROOM_WAIT_ALERT)
+            return ("The upgrade search is waiting", "/system/logs?job=sweep", "Its log")
         return ("The upgrade search is waiting", "/search#safety", "Safety checks")
     m = _NEW_TO_FIX_RX.match(k)
     if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):

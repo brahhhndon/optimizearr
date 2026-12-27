@@ -731,6 +731,9 @@ class TheUpdatesOwnPlan(C.ServiceBase):
                 self.assertEqual(len(said), n, (why, hours))
             self.assertEqual(said[0][0], f"sweep waiting: {word or 'mover'}")
             self.assertEqual("safety check" in said[0][1], word is None, said)
+            self.assertEqual("Status → Check config ends it after 15 minutes." in said[0][1], word is not None, said)
+            self.assertEqual(S.alert_fix(said[0][0])[1], "/system/logs?job=sweep" if word else "/search#safety")
+            self.assertNotIn("Stop upgrade search", said[0][1])                          # a hung one never reads that file
         svc.on_sweep_line("  12-27 03:00 searched [x264]: radarr Made Up 7")             # a search starts that clock again
         svc.on_sweep_line("  12-27 03:01 waiting: 100 searches in the last 24 h (limit 100)")
         self.clock.advance(hours=47)
