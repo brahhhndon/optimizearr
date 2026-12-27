@@ -117,7 +117,7 @@ class CallersThatMisbehave(CacheBase):
         with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/health", timeout=20) as r:
             self.assertEqual(r.headers["Server"].strip(), f"cf-cache/{CF.VERSION}")
 
-    def fail(self, srv, exc):
+    def ended(self, srv, exc):
         """what the server writes when a request ends in exc -> (stderr, the log's lines)"""
         err = io.StringIO()
         with mock.patch.object(sys, "stderr", err), mock.patch.object(CF.log, "warning") as w:
@@ -133,12 +133,12 @@ class CallersThatMisbehave(CacheBase):
         cache = self.serve()
         for e in (BrokenPipeError("x"), ConnectionResetError("x"), TimeoutError("x")):
             with self.subTest(e=type(e).__name__):
-                self.assertEqual(self.fail(cache, e), ("", []))
-                self.assertEqual(self.fail(page, e), ("", []))
-        self.assertEqual(self.fail(cache, RuntimeError("a-made-up-secret")), ("", [mock.ANY]))
-        self.assertRegex(self.fail(cache, RuntimeError("a-made-up-secret"))[1][0],
+                self.assertEqual(self.ended(cache, e), ("", []))
+                self.assertEqual(self.ended(page, e), ("", []))
+        self.assertEqual(self.ended(cache, RuntimeError("a-made-up-secret")), ("", [mock.ANY]))
+        self.assertRegex(self.ended(cache, RuntimeError("a-made-up-secret"))[1][0],
                          r"\Aa request failed: RuntimeError at test_cfcache\.py:\d+\Z")
-        said, _ = self.fail(page, RuntimeError("a-made-up-secret"))
+        said, _ = self.ended(page, RuntimeError("a-made-up-secret"))
         self.assertRegex(said, r"\Aa request failed: RuntimeError at test_cfcache\.py:\d+\n\Z")
 
     def test_a_failure_inside_a_request_names_no_text_in_the_log_or_the_answer(self):

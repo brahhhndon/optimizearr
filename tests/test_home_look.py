@@ -376,6 +376,13 @@ class Reads(Home):
         links = self.req("GET", "/fix?area=requests", self.home)[1].decode()
         self.assertIn("href='http://app.local:7878/base/requests'", links)      # the link itself stays
 
+    def test_an_older_apps_report_is_cleaned_when_it_is_read(self):
+        bad = "http://app.local:7878/base?apikey=madeup"
+        rep = S.clean_report("fleet", {"instances": {"radarr": {"ui": bad}}, "prowlarr": {"ui": bad},
+                                       "unreachable_ui": {"sonarr": bad}})
+        self.assertEqual([rep["instances"]["radarr"]["ui"], rep["prowlarr"]["ui"], rep["unreachable_ui"]["sonarr"]],
+                         ["http://app.local:7878/base"] * 3)
+
     def test_link_base(self):
         for was, now in (("http://a:1/x/?k=1", "http://a:1/x"), ("https://b:c@a/#k", "https://a"), ("http://a/x/", "http://a/x"),
                          ("HTTP://b@a?k", "HTTP://a"), ("http://a/@b", "http://a/@b"), (None, ""), ("scgi://a:1", "scgi://a:1")):
