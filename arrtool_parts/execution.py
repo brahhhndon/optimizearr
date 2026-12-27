@@ -1602,16 +1602,33 @@ class UnmonitorList:
     def __init__(self, folder, name, app):
         self.path, self.name, self.app = os.path.join(folder, UNMONITORED_FILE), name, app
 
-    def write(self, phase, rows):
-        """rows: (id, the title's external id as the plan's row has it, title, its seasons or None for the whole title)"""
+    def write(self, phase, rows, off=None):
+        """rows: (id, the title's external id as the plan's row has it, title, its seasons or None for the whole title).
+        off: {series id: what seasons_off says}, for the rows with seasons"""
         if not rows:
             return
         new = not os.path.exists(self.path)
         append_line(self.path, "".join(json.dumps({
             "at": now().isoformat(timespec="seconds"), "phase": phase, "library": self.name, "app": self.app, "id": i,
-            "key": key, "title": title, "seasons": seasons}, default=str) + "\n" for i, key, title, seasons in rows))
+            "key": key, "title": title, "seasons": seasons, **({"off": off[i]} if seasons and i in (off or {}) else {})},
+            default=str) + "\n" for i, key, title, seasons in rows))
         if new:
             fsync_dir(os.path.dirname(self.path))
+
+
+def seasons_off(cli, series_id, seasons):
+    """which episodes of these seasons are off already -> {"1": [5, 9], "2": []}: Sonarr turns every episode of a season
+    on with it, so a Restore leaves a season that had one off. A season that couldn't be read whole is left out"""
+    try:
+        rows = cli.get(f"/episode?seriesId={int(series_id)}")
+    except Exception:                               # noqa: BLE001  not known: a Restore then leaves these seasons
+        return {}
+    out = {}
+    for s in seasons:
+        eps = [e for e in rows if isinstance(e, dict) and e.get("seasonNumber") == s] if isinstance(rows, list) else []
+        if eps and all(_plain_int(e.get("episodeNumber")) and isinstance(e.get("monitored"), bool) for e in eps):
+            out[str(s)] = sorted(e["episodeNumber"] for e in eps if not e["monitored"])
+    return out
 
 
 def execute_unmonitor(cli, ops, log, readback=True, saved=None):
@@ -1631,7 +1648,8 @@ def execute_unmonitor(cli, ops, log, readback=True, saved=None):
     if saved:
         on = {u["id"]: [s.get("seasonNumber") for s in (cur.get(u["id"]) or {}).get("seasons") or []
                         if s.get("monitored") and s.get("seasonNumber") in u["seasons"]] for u in seasonal}
-        saved.write("planned", [row(i, s) for i, s in on.items() if s] + [row(i) for i in ids])
+        saved.write("planned", [row(i, s) for i, s in on.items() if s] + [row(i) for i in ids],
+                    {i: seasons_off(cli, i, s) for i, s in on.items() if s})
 
     def one_by_one():                  # the loop below asks for the next series only once this one is written and read back
         for u in seasonal:

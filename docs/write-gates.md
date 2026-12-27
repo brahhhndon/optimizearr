@@ -1675,11 +1675,15 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   only inside a restore (the page's Restore… or `restore --apply --understood`), never on a schedule.
   - **The list.** Before an Apply unmonitors anything (Leaving Soon), it saves each title's library, id, tmdb or tvdb id,
     title and seasons as "planned" in `unmonitored.jsonl` in its pre-apply folder (it stops there if it can't), then
-    "done" for each the app took. The file isn't a `.json`: restore reads every `*.json` there as a library's backup.
+    "done" for each the app took. For a series with seasons on that list it first reads the episodes (one `GET
+    /episode?seriesId=` each) and saves which were off already. The file isn't a `.json`: restore reads every `*.json` there as a library's backup.
   - **Which titles.** Those "done" in the list of the Apply that took this backup and of each later one, only while the
     app has the same tmdb or tvdb id under that number and still has the title (or season) off. One only "planned" (the
     Apply was cut off) is named and left alone, and so is one that is gone or replaced. An Apply made before 1.2.6 has no
     list: the restore says how many titles stay unmonitored, as before.
+  - **A season with an episode that was off before the Apply stays off.** Sonarr turns on every episode of a season with
+    it, and that one could then be downloaded. The confirm and the result name the season and the episodes: turn the
+    season on in Sonarr, then those off again. The same when the list doesn't say which were off.
   - **When.** The library's last write, and only after it read back as in the backup. A restore that stops never turns
     monitoring on. A request that fails ends it: nothing more is sent, and the library counts as not right.
   - **Exact shapes** (`Client._monitor_again_write`): `PUT /movie/editor {movieIds, monitored: true}` or `PUT
@@ -1689,9 +1693,10 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     command. Report only refuses the whole restore. `MANAGED_WRITES`
     is unchanged: its editor row never takes `monitored: true`.
   - **After it.** The titles are read back (one still off is named, exit 1), and each one that is on gets a "back" row in
-    the list, so another restore of that backup leaves it alone. Journal: the pre-restore backup's, as every restore write.
-  - Undo: **Unmonitor…** on the title. Restoring the pre-restore backup leaves them monitored. Sonarr sets every episode
-    of a season it monitors again, also one that was off by itself before the Apply.
+    the list, so another restore of that backup leaves it alone. One that was on already when a restore looked gets that
+    row too. What the list can't know: a title you turned on and off again by hand with no restore in between. The
+    restore turns it on; the confirm names it first. Journal: the pre-restore backup's, as every restore write.
+  - Undo: **Unmonitor…** on the title. Restoring the pre-restore backup leaves them monitored.
 - **Undo this Apply… → pick the library** (1.1.2, live review core-19, the owner's approval of 2026-12-21): an Apply
   (or Restore) that changed two libraries or more has one **Undo this Apply…** (on Undo, the Apply's card on Changes
   and its result), a link to `GET /undo/apply?backup=<name>` (`UNDO_APPLY_PICK_PATH`, `render_undo_apply_pick`). That

@@ -696,6 +696,8 @@ class RestoreMonitorsAgain(RV.Base):
             m["tmdbId"] = 500 + m["id"]
         for m in self.sonarr.items:
             m["tvdbId"] = 700 + m["id"]
+        self.sonarr.episodes = [{"id": 10 * s + e, "seriesId": 1, "seasonNumber": s, "episodeNumber": e, "monitored": True}
+                                for s in (0, 1) for e in (1, 2, 3)]
         self.sent = []                                          # (library, path, body) of each PUT, in order
         for n, m in (("radarr", self.radarr), ("sonarr", self.sonarr)):
             def put(path, body, _f=m.put, _m=m, _n=n):
@@ -816,6 +818,106 @@ class RestoreMonitorsAgain(RV.Base):
         self.restore(only=["radarr"])
         self.assertEqual(self.on(self.radarr), {1: False, 2: True, 3: True})
 
+    def test_on_already_is_done_with_too(self):
+        """the review's three cases: a restore that finds the title on notes it, so the owner's later "off" stays"""
+        def then_off():
+            self.radarr.items[0]["monitored"] = False
+            self.sent.clear()
+            rc, out = self.restore(only=["radarr"])
+            self.assertEqual((rc, self.monitoring(), self.on(self.radarr)[1]), (0, [], False), out)
+        # cut off right after the app took the write
+        self.unmonitor("radarr", [1])
+        with mock.patch.object(T, "restore_noted", side_effect=lambda ag, n, app, key, on=None: (_ for _ in ()).throw(
+                KeyboardInterrupt()) if key == "rows" else None), self.assertRaises(KeyboardInterrupt):
+            self.restore(only=["radarr"])
+        self.assertTrue(self.on(self.radarr)[1])
+        self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        then_off()
+        # sent, but not read back; then a good restore
+        self.radarr.items[0]["monitored"] = True
+        self.unmonitor("radarr", [1], self.folder("20261203-010101"))
+        read = T.read_until
+
+        def unread(*a, **k):
+            if self.on(self.radarr)[1]:
+                raise RuntimeError("no answer")
+            return read(*a, **k)
+        with mock.patch.object(T, "read_until", unread):
+            rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.on(self.radarr)[1]), (1, True), out)
+        self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        then_off()
+        # turned on by hand, then a restore; the dry run notes nothing
+        self.radarr.items[0]["monitored"] = True
+        saved = self.unmonitor("radarr", [1], self.folder("20261204-010101"))
+        self.radarr.items[0]["monitored"] = True
+        with open(saved.path, encoding="utf-8") as fh:
+            before = fh.read()
+        self.restore(False, ["radarr"])
+        with open(saved.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)
+        self.restore(only=["radarr"])
+        then_off()
+
+    def test_a_season_turned_on_by_hand_is_done_with(self):
+        self.unmonitor("sonarr", [(1, [0, 1])])
+        self.sonarr.items[0]["seasons"][1]["monitored"] = True
+        self.restore(only=["sonarr"])                               # turns season 0 on, notes both
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, True])
+        self.sonarr.items[0]["seasons"][1]["monitored"] = False
+        self.sent.clear()
+        self.restore(only=["sonarr"])
+        self.assertEqual((self.monitoring(), self.sonarr.items[0]["seasons"][1]["monitored"]), ([], False))
+
+    def test_a_season_that_had_an_episode_off_stays_off(self):
+        """Sonarr turns every episode on with its season: such a season is named and left, the others go back"""
+        self.sonarr.episodes[4]["monitored"] = False                 # season 1, episode 2: off by the owner
+        saved = self.unmonitor("sonarr", [(1, [0, 1])])
+        with open(saved.path, encoding="utf-8") as fh:
+            self.assertEqual([json.loads(x).get("off") for x in fh], [{"0": [], "1": [2]}, None])
+        words = ("not restored: monitoring of Example Keep Show, season 1: episode 2 was off before that Apply, and Sonarr "
+                 "turns on every episode with the season. Turn the season on in Sonarr, then that one off again")
+        rc, out = self.restore(False, ["sonarr"])
+        self.assertIn(words, out)
+        self.assertIn("    + Example Keep Show: season 0, every episode\n", out)
+        self.assertIn(f"<li>{html.escape(words)}</li>", S.restore_dry_run_html(out, "sonarr"))
+        rc, out = self.restore(only=["sonarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn(words, out)
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, False])
+        self.assertEqual([x[1] for x in self.monitoring()], ["/series/1"])
+
+    def test_a_season_whose_episodes_are_not_known_stays_off(self):
+        """no "off" in the list, the read refused, a season without episodes, a damaged answer, or a value that is no
+        list of numbers: left and named, and the Apply itself goes on"""
+        get, eps = T.Client.get, self.sonarr.episodes
+        saved = self.unmonitor("sonarr", [(1, [1])])
+        with open(saved.path, encoding="utf-8") as fh:
+            rows = [json.loads(x) for x in fh]
+        def again(first):
+            with open(saved.path, "w", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(x) + "\n" for x in (first, rows[1])))
+        def left():
+            self.sent.clear()
+            rc, out = self.restore(only=["sonarr"])
+            self.assertEqual((rc, self.monitoring(), self.sonarr.items[0]["seasons"][1]["monitored"]), (0, [], False), out)
+            self.assertIn("season 1: which of its episodes were off before that Apply isn't known", out)
+        for off in ({}, {"off": None}, {"off": {"1": None}}, {"off": {"1": ["2"]}}, {"off": [1]}):
+            again({k: v for k, v in rows[0].items() if k != "off"} | off)
+            left()
+        cli = T.connect(self.model)["sonarr"][0]
+        for bad in ([], [dict(eps[3], monitored=None)], {"error": "x"}):
+            with mock.patch.object(cli, "get", lambda p, b=bad: b if p.startswith("/episode?") else get(cli, p)):
+                self.assertEqual(T.seasons_off(cli, 1, [1]), {})
+        with mock.patch.object(cli, "get", side_effect=RuntimeError("GET /episode: HTTP 500")):
+            self.assertEqual(T.seasons_off(cli, 1, [1]), {})
+
+    def test_episodes_are_read_only_for_a_series_with_a_season_on_the_list(self):
+        asked, get = [], self.sonarr.get
+        with mock.patch.object(self.sonarr, "get", lambda p: asked.append(p) or get(p)):
+            self.unmonitor("sonarr", [2, 3])
+            self.assertEqual([p for p in asked if p.startswith("/episode?")], [])
+
     def test_a_read_only_library_is_never_written(self):
         saved = T.UnmonitorList(self.bdir, "radarr", "radarr")
         saved.write("planned", [(1, "tmdb:501", "Fast Five", None)])
@@ -879,7 +981,7 @@ class RestoreMonitorsAgain(RV.Base):
         with mock.patch.object(cli, "put", side_effect=RuntimeError("PUT /movie/editor: HTTP 500")), \
                 self.assertRaises(RuntimeError):
             T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
-        self.assertEqual(T.restore_saved(self.bdir, "radarr"), ({(1, "tmdb:501", None): ["Fast Five", "planned"]}, 0))
+        self.assertEqual(T.restore_saved(self.bdir, "radarr"), ({(1, "tmdb:501", None): ["Fast Five", "planned", []]}, 0))
 
     def test_an_app_that_refuses_or_drops_it(self):
         self.unmonitor("radarr", [1])

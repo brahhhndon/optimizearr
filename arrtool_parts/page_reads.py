@@ -2624,8 +2624,8 @@ def restore_applies(folder):
 
 
 def restore_saved(d, n):
-    """an Apply's UnmonitorList for library n -> ({(id, key, season or None): [title, its phase]}, damaged lines), or
-    None: it has none (an Apply before 1.2.6, or one that unmonitored nothing), or it can't be read. A last line that a
+    """an Apply's UnmonitorList for library n -> ({(id, key, season or None): [title, its phase, the numbers of that
+    season's episodes that were off before (None: not known; [] for a whole title)]}, damaged lines), or None: it has none (an Apply before 1.2.6, or one that unmonitored nothing), or it can't be read. A last line that a
     crash cut off isn't damage: nothing was sent before a whole "planned" row was there"""
     try:
         with open(os.path.join(d, UNMONITORED_FILE), encoding="utf-8", errors="replace") as fh:
@@ -2649,7 +2649,9 @@ def restore_saved(d, n):
         for part in [None] if s is None else s:
             k = (r["id"], r["key"], part)
             if r["phase"] == "planned":
-                out[k] = [str(r.get("title") or r["key"]), "planned"]
+                off = r["off"].get(str(part)) if isinstance(r.get("off"), dict) else None
+                out[k] = [str(r.get("title") or r["key"]), "planned", [] if part is None else
+                          off if isinstance(off, list) and all(_plain_int(y) for y in off) else None]
             elif k in out:
                 out[k][1] = r["phase"]
     return out, bad
@@ -2701,17 +2703,21 @@ def restore_unmonitored_words(folder, app, n):
 def restore_again(cli, app, folder, n):
     """1.2.6 (F4-1): what a restore of this backup monitors again in library n: what the Applies' own lists say they
     unmonitored, and only while the app still has that title under that number and still has it off -> {"titles":
-    {id: title}, "seasons": {series id: (title, [numbers])}, "rows": {folder: [UnmonitorList rows]}, "notes": why others
-    stay as they are}. Reads only; no list, no request"""
-    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "notes": []}, 0, []
+    {id: title}, "seasons": {series id: (title, [numbers])}, "rows": {folder: [UnmonitorList rows]}, "on": the same of
+    what is on already, "notes": why others stay as they are}. A season that had an episode off before stays off: Sonarr
+    would turn that episode on with it. Reads only; no list, no request"""
+    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "on": {}, "notes": []}, 0, []
     for d in restore_applies(folder):
         got, k = restore_saved(d, n) or ({}, 0)
         bad += k
-        seen += [(d, key, title, phase) for key, (title, phase) in got.items() if phase != "back"]
+        seen += [(d, key, title, phase, was) for key, (title, phase, was) in got.items() if phase != "back"]
     live = {it.get("id"): it for it in get_list(cli, "/movie" if app == "radarr" else "/series")} if seen else {}
     db = "tmdb" if app == "radarr" else "tvdb"      # a key is Leaving Soon's: "tmdb:603"
-    gone, other, unsure, sure = set(), set(), {}, {k for _d, k, _t, phase in seen if phase == "done"}
-    for d, (i, key, part), title, phase in seen:
+    gone, other, unsure, sure = set(), set(), {}, {k for _d, k, _t, phase, _w in seen if phase == "done"}
+    was_off, left = {}, {}
+    for _d, k, _t, _phase, was in seen:
+        was_off[k] = None if was is None or was_off.get(k, []) is None else sorted({*was, *was_off.get(k, [])})
+    for d, (i, key, part), title, phase, _was in seen:
         it = live.get(i)
         if it is None or f"{db}:{it.get(db + 'Id')}" != key:
             (gone if it is None else other).add((i, key))
@@ -2722,17 +2728,22 @@ def restore_again(cli, app, folder, n):
         else:
             off = any(isinstance(s, dict) and s.get("seasonNumber") == part and s.get("monitored") is False
                       for s in it.get("seasons") or [])
-        if not off:
-            continue                                # monitored again since: nothing to do
+        row = (i, key, name, None if part is None else [part])
+        if not off:                                 # monitored again since: done with (restore_noted)
+            out["on"].setdefault(d, []).append(row)
+            continue
         if (i, key, part) not in sure:
             unsure[i] = name
+            continue
+        if was_off[(i, key, part)] != []:
+            left[(name.lower(), i, part)] = (name, was_off[(i, key, part)])
             continue
         if part is None:
             out["titles"][i] = name
         elif part not in out["seasons"].setdefault(i, (name, []))[1]:
             out["seasons"][i][1].append(part)
         if phase == "done":
-            out["rows"].setdefault(d, []).append((i, key, name, None if part is None else [part]))
+            out["rows"].setdefault(d, []).append(row)
     ap = app.capitalize()
     if gone:
         out["notes"].append(f"monitoring of {plural_n(len(gone), 'title')} no longer in {ap}")
@@ -2743,6 +2754,14 @@ def restore_again(cli, app, folder, n):
         out["notes"].append(f"monitoring of {plural_n(len(unsure), 'title')}: that Apply was cut off, so whether it "
                             f"turned {'it' if len(unsure) == 1 else 'them'} off is not known. Look in {ap}: "
                             + ", ".join(sorted(unsure.values())[:10]) + (" and more" if len(unsure) > 10 else ""))
+    for (_low, _i, part), (name, was) in sorted(left.items()):
+        eps = "" if not was else (f"episode{'' if len(was) == 1 else 's'} {', '.join(str(x) for x in was[:10])}"
+                                  + (f" and {len(was) - 10} more" if len(was) > 10 else ""))
+        out["notes"].append(f"monitoring of {name}, season {part}: " + (
+            f"{eps} {'was' if len(was) == 1 else 'were'} off before that Apply, and {ap} turns on every episode with the "
+            f"season. Turn the season on in {ap}, then {'that one' if len(was) == 1 else 'those'} off again" if was else
+            f"which of its episodes were off before that Apply isn't known, and {ap} turns on every episode with the "
+            f"season. Turn it on in {ap} if you want it"))
     if bad:
         out["notes"].append(f"monitoring in {plural_n(bad, 'line')} of the Apply's list that can't be read. Look in {ap}")
     return out
@@ -2752,6 +2771,17 @@ def restore_again_words(again):
     """"3 titles and seasons of 1 series", or "" when nothing is monitored again"""
     t, s = len(again["titles"]), len(again["seasons"])
     return " and ".join([plural_n(t, "title")] * bool(t) + [f"seasons of {s} series"] * bool(s))
+
+
+def restore_noted(again, n, app, key, on=None):
+    """a "back" row in the lists for what is on now (again["on"], or again["rows"] once turned on: only those in `on`):
+    done with, so a later restore never turns on what the owner turned off after that"""
+    for d, rows in again[key].items():
+        try:
+            UnmonitorList(d, n, app).write("back", [r for r in rows if on is None or (r[0], r[3][0] if r[3] else None) in on])
+        except OSError as e:
+            print(f"  note: not noted in {os.path.basename(d)} ({e.strerror or e}): another restore from it would turn "
+                  "these on again if you turn them off")
 
 
 def restore_monitor(cli, app, again, n):
@@ -2785,12 +2815,7 @@ def restore_monitor(cli, app, again, n):
     except Exception as e:                          # noqa: BLE001
         print(f"  could not read {n}'s monitoring back: {redact(str(e))[:160] or type(e).__name__}")
         return "but its monitoring couldn't be read back to check"
-    for d, rows in again["rows"].items():
-        try:
-            UnmonitorList(d, n, app).write("back", [r for r in rows if (r[0], r[3][0] if r[3] else None) in on])
-        except OSError as e:
-            print(f"  note: not noted in {os.path.basename(d)} ({e.strerror or e}): another restore from it would turn "
-                  "these on again if you turn them off")
+    restore_noted(again, n, app, "rows", on)
     left = sorted({again["titles"].get(i) or seasons[i][0] for i, _s in todo - on})
     if err:
         print(f"  turning monitoring on again stopped: {err}")
@@ -2946,6 +2971,7 @@ def cmd_restore(model, args):
             try:
                 again = restore_again(cli, app, args.dir, n)
                 on = restore_again_words(again)
+                restore_noted(again, n, app, "on")
                 wrong = restore_monitor(cli, app, again, n) if on else ""
             except Exception as e:             # noqa: BLE001  nothing was sent: the titles couldn't be read
                 print(f"  could not look for titles to monitor again: {redact(str(e))[:160] or type(e).__name__}")
