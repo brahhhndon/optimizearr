@@ -611,6 +611,10 @@ def small265_list():
         return json.load(fh)["small265_groups"]
 
 
+# the one bonus of an x265 Bluray encode, in three formats of which a release has one at most: a tier encoder named anywhere,
+# one whose name counts only at the end (1.2.5: one pattern for both lists had no room left), a trusted group
+X265_BLURAY_CFS = ("x265 Bluray source", "x265 Bluray source (name at the end)", "x265 Bluray source (trusted group)")
+
 UTR_FORM = r"\).?\[UTR]"        # after an encoder's name: QxR's form of a UTR re-post, "(... Tigole) [UTR]"
 
 
@@ -986,6 +990,10 @@ class Builder:
                 self.cfg.get("extra_names", {}).get(t, [])
         return list(dict.fromkeys(names))
 
+    def split_risky(self, names):
+        """(the names that count anywhere in a title, those that count only at its end)"""
+        return [n for n in names if n not in self.d["risky_names"]], [n for n in names if n in self.d["risky_names"]]
+
     def large264_formats(self):
         lims = self.d["large264"][self.app]
         x264_text = self.require_x264()
@@ -1346,17 +1354,24 @@ class Builder:
         if br_names:
             # with no names the format would have no Group condition and give every x265 Bluray the bonus
             ue = {n.lower() for n in self.utr_encoder_names()}
-            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True,
-                                                      utr_names=[n for n in br_names if n.lower() in ue]) +
-                [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)], S["x265br"])
+            anywhere, at_end = self.split_risky(br_names)
+            for cfname, names, first in zip(X265_BLURAY_CFS, (anywhere, at_end), ([], anywhere)):
+                if names:
+                    # first: a title that names one of the first list too has the first format's bonus, never both
+                    add(cfname, self.tier_specs(names, exclude=["UTR"], compact=True,
+                                                utr_names=[n for n in (at_end if first else br_names) if n.lower() in ue]) +
+                        [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)] +
+                        ([spec("Not a name of the other format", "ReleaseTitleSpecification",
+                               self.names_regex(first, compact=True), negate=True, required=True)] if first else []), S["x265br"])
         if "trusted265" in self.ladder() and self.trusted265_groups():
             # the same bonus for a trusted group's Bluray x265, by release group; never with a tier name in the
             # title (that release already has "x265 Bluray source")
-            add("x265 Bluray source (trusted group)", self.tier_specs([], exclude=["UTR"]) +
+            add(X265_BLURAY_CFS[2], self.tier_specs([], exclude=["UTR"]) +
                 [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)] +
                 # an empty name list is a regex that matches every title: negated, the format would never match
-                ([spec("Not an x265-tier name", "ReleaseTitleSpecification",
-                       self.names_regex(br_names, compact=True), negate=True, required=True)] if br_names else []) +
+                [spec(nm, "ReleaseTitleSpecification", self.names_regex(names, compact=True), negate=True, required=True)
+                 for nm, names in zip(("Not an x265-tier name", "Not an x265-tier name (at the end)"),
+                                      self.split_risky(br_names)) if names] +
                 self.group_tier_specs("trusted", self.trusted265_groups()),
                 S["x265br"])
         for key, (cfname, tag) in d["legacy_labels"].items():

@@ -52,6 +52,10 @@ when you pick it, read its plan and apply it.
 - **Setup's "Smallest good files" is now called "Best encoders, still small".** What it does hasn't changed.
 - **Before you go back to 1.2.4 or older,** set such a library back to "Best encoders, still small". An older version
   doesn't know this order, refuses the settings file and opens in safe mode.
+- **An id tag after the group no longer hides it.** A file named like `x265-SEV [tmdbid-1234]` or `{imdb-tt0123456}` keeps
+  the rank of an encoder whose name counts only at the end. Before, it scored like an unknown group.
+- **The next Apply adds one custom format.** "x265 Bluray source" got a second one, "x265 Bluray source (name at the end)".
+  A release has one of them at most, for the same score as before.
 
 ## Version 1.2.4 (2026-12-27)
 

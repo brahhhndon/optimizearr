@@ -153,6 +153,46 @@ class SweepLock(RV.Base):
         self.assertIn("--understood", str(e.exception))
         self.assertFalse([d for d in os.listdir(self.model.state_dir) if d.startswith("pre-restore-")])
 
+    def test_the_bluray_bonus_goes_from_one_format_to_two_and_back(self):
+        """1.2.5: "x265 Bluray source" keeps its name and its id, one format is added, no release has both. Undo gives the
+        old one all its names back, and what it leaves of the new one scores nothing"""
+        def names():
+            return {c["name"]: c for c in self.radarr.cfs}
+
+        def score(t):
+            cfs = T.prepare_cfs(self.radarr.cfs)
+            prof = next(p for p in self.radarr.profiles if any(i["score"] for i in p["formatItems"]))
+            sc = {i["name"]: i["score"] for i in prof["formatItems"]}
+            got = T.evaluate(cfs, t, "radarr")
+            return sum(sc.get(n, 0) for n in got), got & set(T.X265_BLURAY_CFS)
+        first, second, _trusted = T.X265_BLURAY_CFS
+        rel = [f"Copper.Lantern.2021.1080p.BluRay.x265-{g}" for g in ("SEV", "HONE", "TAoE")]
+        with mock.patch.object(T.Builder, "split_risky", lambda self, n: (list(n), [])):          # one format, as before
+            self.radarr.cfs = [c for c in self.radarr.cfs if c["name"] != second]
+            for p in self.radarr.profiles:
+                p["formatItems"] = [i for i in p["formatItems"] if i["name"] != second]
+            self.applied()
+            old, was = names()[first], [score(r) for r in rel]
+            self.assertNotIn(second, names())
+            self.assertEqual([w[1] for w in was], [{first}] * 3)
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        old = json.loads(json.dumps(old))
+        self.applied()
+        self.assertEqual(names()[first]["id"], old["id"])
+        self.assertEqual([c["name"] for c in self.radarr.cfs].count(first), 1)
+        now = [score(r) for r in rel]
+        self.assertEqual([s for s, _ in now], [s for s, _ in was])
+        self.assertEqual([f for _, f in now], [{second}, {second}, {first}])
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([score(r)[0] for r in rel], [s for s, _ in was])
+        self.assertEqual([s["name"] for s in names()[first]["specifications"]], [s["name"] for s in old["specifications"]])
+        # and an older version's own Apply over the two: the one it doesn't know keeps no score, so nothing counts twice
+        self.applied()
+        with mock.patch.object(T.Builder, "split_risky", lambda self, n: (list(n), [])):
+            self.applied()
+        self.assertEqual([score(r)[0] for r in rel], [s for s, _ in was])
+
     def test_restore_locks_the_sweep(self):
         self.applied()
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
@@ -494,6 +534,11 @@ class ApplyChecks(RV.Base):
         self.assertIn(T.UTR_FORM, new)
         for rx, want in ((old, {"AAA", "BBB", "Kira", "CCC"}), (new, {"Tigole", "SEV", "Kira", "Sartre", "Ghost"})):
             self.assertEqual(T.cf_group_names(T.spec("Group", "ReleaseTitleSpecification", rx)), want)
+        # every condition of the three Bluray formats that lists names is read so, whatever it is called
+        for cfname in T.X265_BLURAY_CFS:
+            for sp in b.build()["cfs"][cfname]["specifications"]:
+                if sp["name"].startswith(("Group", "Not an x265-tier name", "Not a name of")):
+                    self.assertGreater(len(T.cf_group_names(sp) or ()), 20, (cfname, sp["name"]))
 
     def test_from_any_group_to_a_list_is_said_as_that(self):
         """1.2.5: the x264 season packs went from any group to listed groups only, and the plan said "adds groups" """

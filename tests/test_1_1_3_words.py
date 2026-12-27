@@ -52,7 +52,7 @@ class RankIsARank(unittest.TestCase):
     def test_the_event_with_both_gives_the_rank(self):
         for names in ([BONUS, "x265 QxR"], ["x265 QxR", BONUS], ["Season pack (prefer)", BONUS, "x265 QxR"]):
             self.assertEqual(T._arr_score(ev(names), self.RANKS), (3800, "x265 QxR"))
-        for bonus in (BONUS, BONUS + " (trusted group)", "x265 (HDR)", "QxR low-bitrate encoders",
+        for bonus in (*T.X265_BLURAY_CFS, "x265 (HDR)", "QxR low-bitrate encoders",
                       "Large x264 (Tier 1)", "x264 Bluray source"):
             self.assertEqual(T._arr_score(ev([bonus]), self.RANKS), (3800, None), bonus)
 

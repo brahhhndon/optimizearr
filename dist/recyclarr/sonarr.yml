@@ -155,6 +155,10 @@ custom_formats:
     assign_scores_to:
       - name: 1080p
         score: 100
+  - trash_ids: [58167dc7d08af597b52ffc6245e6c8bf]  # x265 Bluray source (name at the end)
+    assign_scores_to:
+      - name: 1080p
+        score: 100
   - trash_ids: [57a06bad34e22b1e8cc261c576b098e8]  # x265 Bluray source (trusted group)
     assign_scores_to:
       - name: 1080p

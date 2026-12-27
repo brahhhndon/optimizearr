@@ -1,6 +1,7 @@
 """Offline fixture tests: every custom format built from data/tiers.json against real-world titles and file names.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
 import json, os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -405,6 +406,102 @@ class ScoreNames(unittest.TestCase):
         self.assertEqual(seen, set(d["reasons"]))
         self.assertGreater(len(d["names"]), 400)
         self.assertEqual(scores, {"radarr": {True, False}, "sonarr": {True, False}})
+
+
+class IdTagAfterTheGroup(unittest.TestCase):
+    """1.2.5: a file name format may end with the media server's id. A name that counts only at the end keeps its rank there;
+    nothing else may follow it, and a word of the title is still no group"""
+    IDS = (" [tmdbid-1234]", " [tmdb-1234]", " {tmdb-1234}", " [imdbid-tt0123456]", " {imdb-tt0123456}", "[tvdbid-81189]",
+           " {tvdb-81189}", " [tvdbid=81189]", ".[TMDBID-1234]", " [imdbid-tt0123456][tmdbid-1234]")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        cls.apps = {}
+        for app, head in (("radarr", "Copper Lantern (2021)"), ("sonarr", "Marsh House - S03E07 - The Quarry")):
+            R = T.Builder(cls.m, INST[app]).build()
+            cls.apps[app] = (T.prepare_cfs(list(R["cfs"].values())), R["scores"], set(R["tier_cf"].values()), head)
+
+    def score(self, app, name):
+        cfs, scores, tiers, _head = self.apps[app]
+        got = T.evaluate(cfs, T.release_title(name), app, filename=name)
+        return sum(scores.get(n, 0) for n in got), got & tiers
+
+    def test_the_rank_stays(self):
+        names = self.m.d["risky_names"]
+        self.assertLessEqual({"SEV", "SAMPA", "Ainz", "LSt", "YELLO", "Ralphy", "Goki", "HONE"}, set(names))
+        ranked = 0
+        for app, (_c, _s, _t, head) in self.apps.items():
+            for g in names:
+                want = self.score(app, f"{head} [Bluray-1080p][x265]-{g}.mkv")
+                ranked += bool(want[1])
+                for tail in self.IDS:
+                    self.assertEqual(self.score(app, f"{head} [Bluray-1080p][x265]-{g}{tail}.mkv"), want, (app, g, tail))
+                    self.assertEqual(self.score(app, f"{head} [Bluray-1080p][x265][{g}]{tail}.mkv")[1], want[1], (app, g, tail))
+        self.assertGreater(ranked, len(names))
+
+    def test_two_bluray_formats_match_what_the_one_did_and_never_both(self):
+        """1.2.5: "x265 Bluray source" had no room for the id tag (900 characters), so the names that count only at the end
+        have a format of their own: the same bonus, for the same names"""
+        with open(os.path.join(HERE, "fixtures.json"), encoding="utf-8") as fh:
+            fx = json.load(fh)
+        two, checked = set(T.X265_BLURAY_CFS), 0
+        for app, (_c, _s, _t, head) in self.apps.items():
+            b = T.Builder(self.m, INST[app])
+            R = b.build()
+            with mock.patch.object(T.Builder, "split_risky", lambda self, n: (list(n), [])):
+                one = T.Builder(self.m, INST[app]).build()
+            self.assertEqual(set(R["cfs"]) - set(one["cfs"]), {T.X265_BLURAY_CFS[1]})
+            self.assertEqual(len({R["scores"][n] for n in two}), 1)
+            new, old = (T.prepare_cfs([c for n, c in r["cfs"].items() if n in two]) for r in (R, one))
+            for n in two:
+                self.assertLessEqual(max(len(str(f["value"])) for s in R["cfs"][n]["specifications"] if not s["negate"]
+                                         for f in s["fields"]), 900)
+            names = b.x265br_names() + sorted(b.utr_encoder_names()) + ["NTb", "NOBODY", "UTR"]
+            titles = [f["t"] for f in fx[app]]
+            for g in names:
+                titles += [f"{head} (1080p BluRay x265 HEVC {g}) [UTR]", f"{head} 1080p BluRay x265 {g}-UTR",
+                           f"The {g} (2019) 1080p BluRay x265-NTb", f"{head} 1080p BluRay x265 UTR-{g}",
+                           f"{head} 1080p BluRay x265 eSev UTR-{g}"]
+                titles += [f"{head} 1080p BluRay x265{sep}{g}{tail}" for sep in ("-", " ") for tail in ("", ".mkv", "[TGx]", *self.IDS)]
+                titles += [f"{head} (1080p BluRay x265 {g}{x}{o})" for o in ("TAoE", "SEV", "NTb", "HONE") for x in ("-", " ")]
+            for t in titles:
+                got, want = T.evaluate(new, t, app), T.evaluate(old, t, app)
+                self.assertLessEqual(len(got), 1, t)
+                self.assertEqual(bool(got), bool(want), t)
+                checked += bool(got)
+            # a file's scene name and its own name are both read: one name in each is still one bonus
+            for a in ("TAoE", "SEV"):
+                for z in ("TAoE", "SEV", "NTb"):
+                    scene, fn = f"{head} 1080p BluRay x265-{a}", f"{head} [Bluray-1080p][x265]-{z}.mkv"
+                    got = T.evaluate(new, scene, app, filename=fn)
+                    self.assertEqual((len(got), bool(T.evaluate(old, scene, app, filename=fn))), (1, True), (a, z))
+        self.assertGreater(checked, 1000)
+
+    def test_a_word_of_the_title_is_no_group(self):
+        for app, (_c, _s, _t, head) in self.apps.items():
+            plain = self.score(app, f"{head} [Bluray-1080p][x265]-SomeGrp.mkv")
+            for g in self.m.d["risky_names"]:
+                for tail in self.IDS:
+                    for name in (f"The {g}{tail} {head} [Bluray-1080p][x265]-SomeGrp.mkv",
+                                 f"{head} The {g} [Bluray-1080p][x265]-SomeGrp{tail}.mkv"):
+                        self.assertEqual(self.score(app, name), plain, (app, name))
+
+    def test_only_an_id_may_follow(self):
+        rx = {g: re.compile(T.tier_name_regex(self.m.d, g), re.I) for g in self.m.d["risky_names"]}
+        for g, r in rx.items():
+            self.assertTrue(r.search(f"Film x265-{g} [tmdbid-1234].mkv"))
+            for tail in (" [1234]", " [tmdbid-]", " tmdbid-1234", " [Remastered-1234]", " [tmdbid-1234] Remastered", " [tmdb 12 34]",
+                         " [tmdbid-1234"):
+                self.assertFalse(r.search(f"Film x265-{g}{tail}.mkv"), (g, tail))
+
+    def test_it_stays_fast(self):
+        import time
+        r = re.compile(self.m.d["regex"]["tracker_suffix"] + r"[\])\s.]*$", re.I)
+        for bit in (" [tmdbid-1", "[tmdb-1]", " ._- ", "{imdb-tt" + "0" * 40):
+            t = time.perf_counter()
+            r.search(bit * 60 + "!")
+            self.assertLess(time.perf_counter() - t, 0.25, bit)
 
 
 class LosslessZeroesEveryLowerTier(unittest.TestCase):

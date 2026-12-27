@@ -27,7 +27,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 3. **Keep what's already good, and rank new releases on merit.** A big x264 *file* you already own from a group the lists don't know keeps Large x264 (2450), above x265 Tier 7, so a 12 GB encode isn't swapped for a mid-tier 2 GB x265. A listed x264 *file* you own counts as if it were in the size sweet spot (`x264 kept`), so it is not swapped for another listed group's. A new *release* from an unknown group is ranked on merit: one fixed lift (1200), under every listed group and over Tier 8. Owned files never score lower than before, except a file whose extension `File on disk` does not list (for example `.mts`): it scores as a release would. The Lossless profile variant goes further.
 4. **Block, don't just lower.** Wrong-language dubs, 3D, Hi10P x264 and known-bad groups get −10000 (HDR/DV on 1080p −20000), so they are never grabbed. The language guards assume an English library: `features.language_guards: false` turns them off for one that isn't (docs/FAQ.md).
 5. **Files must carry codec and group in their names.** Otherwise files can't be scored like releases. See diagnostics.md.
-6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
+6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
 
 ## x265 ladder
 
@@ -158,7 +158,7 @@ LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, 
 
 | Key | Score | Notes |
 |---|---:|---|
-| `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
+| `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are, and one whose name counts only at the end in `x265 Bluray source (name at the end)`, for the same score and never on top of it; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
 | `x265br_radarr` | 160 | x265 Bluray source, movies only: a same-tier Bluray encode replaces the WEB encode the group released a month earlier (by 100 against a top-service WEB with the same audio). Not given to the WEB-only tier (`midweb`): its Bluray encodes are the last-resort PiRaTeS ones |
 | `x264br` | 75 | x264 Bluray source (never x265, AV1 or VVC): beats a top-service WEB of the same tier by 15 |
 | `large264br` | -10 | On a Large x264 Bluray file, on top of `x264br`: 2450 + 65, so with every other bonus it still stays under Tier 6, and still beats a top-service Large WEB file by 5 |
