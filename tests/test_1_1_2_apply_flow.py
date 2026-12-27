@@ -575,6 +575,15 @@ class TheUpdatesOwnPlan(C.ServiceBase):
                 svc._update_plan_tick(self.clock())
                 self.assertEqual(svc.queue.count("plan"), plans)
 
+    def test_no_plan_is_promised_while_the_upgrade_search_runs(self):
+        svc = self.updated()
+        self.assertIn("a plan runs by itself soon", svc.changes_badge()[2])
+        svc.sweep_alive = lambda: True                                           # the plan waits for it, maybe for days
+        self.assertIn("so run plan, then Apply if it finds changes", svc.changes_badge()[2])
+        self.assertIn("Run plan and Apply so", S.after_update_html(svc.after_update()))
+        svc.sweep_alive = lambda: False
+        self.assertIn("a plan runs by itself soon", svc.changes_badge()[2])
+
     def test_a_plan_that_fails_leaves_todays_step(self):
         svc = self.updated(lines=["STOP: radarr doesn't answer"], rcs={"plan": 1})
         self.run_for(30)

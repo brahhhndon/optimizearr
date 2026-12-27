@@ -27,7 +27,8 @@ def down_tied(lib, key, msg):
 
 def failed_while_down(problems, jobs, fl):
     """1.2.3 (U8-2): {library: [the keys of the checks and jobs that failed because it didn't answer]}, for the libraries
-    the Apps check has read since: their rows say so in the past tense, never "isn't answering" """
+    the Apps check has read since: their rows say so in the past tense, never "isn't answering". One that took too long
+    (a gateway's 504 too) isn't here: the app can have been up and busy, and that can need a fix"""
     at, out = parse_iso((fl or {}).get("at")), {}
     gone = {str(x) for x in (fl or {}).get("unreachable") or []}
     libs = [str(r.get("instance")) for r in (fl or {}).get("rows") or [] if str(r.get("instance")) not in gone]
@@ -39,7 +40,7 @@ def failed_while_down(problems, jobs, fl):
             continue
         ew = error_words(msg)
         lib = next((n for n in libs if ew.head.startswith(f"{n} ")), None)
-        if lib and ew.kind in ("down", "timeout", "starting"):
+        if lib and ew.kind in ("down", "starting") and not re.search(r"\b504\b|gateway time-?out", str(msg), re.I):
             out.setdefault(lib, []).append(k)
     return out
 
@@ -6802,9 +6803,10 @@ class Service:
         self.save()
 
     def update_plan_coming(self):
-        """the update's own plan (_update_plan_tick) hasn't run yet and will: nobody has to press Run plan for it"""
+        """the update's own plan (_update_plan_tick) hasn't run yet and will: nobody has to press Run plan for it. Not
+        while the upgrade search runs: the plan waits for it, and that can take days"""
         return bool(self._update_plan_owed() and self.update_plan["tries"] < UPDATE_PLAN_TRIES and
-                    not (self.safe_mode or self.config_error or self.jobs_wait_setup()))
+                    not (self.safe_mode or self.config_error or self.jobs_wait_setup() or self.sweep_alive()))
 
     def _planned_since(self, vc):
         """the changes in the last plan, when it was made since the update at vc and Apply would take it; else 0"""
