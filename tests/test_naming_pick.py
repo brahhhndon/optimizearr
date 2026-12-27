@@ -115,6 +115,18 @@ class WhatHelps(RV.Base):
                          (self.mis(1, good, group="Other"), True), (self.mis(1, ""), True), (self.mis(1, good, group=None), True)):
             self.assertIs(T.rename_helps(m), helps, m)
 
+    def test_a_group_that_counts_only_at_the_end_is_not_carried_elsewhere(self):
+        """since 1.2.5 "… x265 10bit SEV AAC).mkv" has no rank, and the rename that puts SEV at the end gives it one"""
+        d = T.end_only_groups()[0]
+        self.assertGreaterEqual(set(d["risky_names"]), {"SEV", "SAMPA", "Ainz", "LSt", "YELLO", "Ralphy", "Goki", "Ghost"})
+        for g in d["risky_names"]:
+            for name, helps in ((f"Made Up (2020) (1080p BluRay x265 10bit {g} AAC).mkv", True), (f"[{g}] Made Up [x265 10bit].mkv", True),
+                                (f"Made Up (2020) [Bluray-1080p][x265]-{g}.mkv", False), (f"Made.Up.1080p.x265-{g}[TGx].mkv", False)):
+                self.assertIs(T.rename_helps(self.mis(1, name, group=g)), helps, name)
+                self.assertIs(S.name_has_group_codec({"name": name, "group": g}), not helps, name)
+        self.assertFalse(T.rename_helps(self.mis(1, "T [x265]-sev.mkv", group="SEV")))
+        self.assertFalse(T.rename_helps(self.mis(1, "T (x265 10bit Tigole AAC).mkv", group="Tigole")))      # counts anywhere
+
     def test_the_preview_leaves_the_rest_out_and_counts_it(self):
         rows = [self.mis(1, "T [x265]-Silence.mkv"), self.mis(2, "T.mkv"), self.mis(2, "U [x265]-Silence.mkv"),
                 self.mis(3, "V.hevc-Silence.mkv")]

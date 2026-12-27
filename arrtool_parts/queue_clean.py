@@ -1998,8 +1998,10 @@ def queue_look_keep(prev, rep, missed, failed):
         old = [x for x in lists(prev, k) if x.get("instance") in missed]
         rep[k] = [x for x in lists(rep, k) if x.get("instance") not in missed] + old
         kept.update({x["instance"]: str(was.get(x["instance"]) or prev.get("at") or "") for x in old})
+    # one that broke off after its queue was read shows its old rows: read whole only if those were
+    rep["queued_libs"] = [n for n in rep["queued_libs"] if n not in missed]
     for n in prev.get("queued_libs") or [] if isinstance(prev.get("queued_libs"), list) else []:
-        if n in missed and n not in rep["queued_libs"]:
+        if n in missed:
             rep["queued_libs"] = sorted(rep["queued_libs"] + [n])
     held = prev.get("not_upgrade_held") if isinstance(prev.get("not_upgrade_held"), dict) else {}
     rep["not_upgrade_held"] = dict({n: w for n, w in held.items() if n in missed}, **rep["not_upgrade_held"])

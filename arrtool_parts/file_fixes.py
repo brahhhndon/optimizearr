@@ -269,12 +269,25 @@ def rename_held_rows(model, seen):
 NAME_CODEC_RX = re.compile(r"(?<![A-Za-z0-9])(?:x\.?265|h\.?265|hevc)(?![A-Za-z0-9])", re.I)
 
 
+@functools.lru_cache(maxsize=1)
+def end_only_groups():
+    """(the shipped tier data, {name in small letters: name}) of the groups whose name counts only at the end of a title"""
+    with open(os.path.join(TOOL_DIR, "data", "tiers.json"), encoding="utf-8") as fh:
+        d = json.load(fh)
+    return d, {n.lower(): n for n in d["risky_names"]}
+
+
 def name_says_codec_group(name, group):
-    """whether a file's or a release's name already carries the x265 codec and its release group: then a rename changes
-    nothing the arr scores"""
+    """whether a file's or a release's name already carries the x265 codec and its release group where the ranks look for
+    it: then a rename changes nothing the arr scores. 1.2.6: a group whose name is also a word (SEV, Ghost) counts at the
+    end only, so "(x265 10bit SEV AAC)" doesn't carry it"""
     name, g = str(name or ""), str(group or "").strip()
-    return bool(g and name and NAME_CODEC_RX.search(name) and
-                re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", name, re.I))
+    if not (g and name and NAME_CODEC_RX.search(name)):
+        return False
+    d, end_only = end_only_groups()
+    rx = tier_name_regex(d, end_only[g.lower()]) if g.lower() in end_only else \
+        r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])"
+    return re.search(rx, name, re.I) is not None
 
 
 def rename_helps(m):

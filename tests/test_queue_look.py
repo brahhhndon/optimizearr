@@ -107,6 +107,19 @@ class Look(RV.Base):
         self.go(look=True)
         self.assertEqual(self.report()["kept"], {})
 
+    def test_one_that_breaks_off_after_its_queue_was_read_is_not_said_to_be_read_whole(self):
+        self.go()
+        for was in (False, True):
+            r = self.report()
+            r["queued_libs"] = ["radarr"] if was else []
+            with open(self.path("queue-clean.json"), "w") as fh:
+                json.dump(r, fh)
+            with mock.patch.object(T, "queue_block_message", side_effect=RuntimeError("HTTP 503")):
+                self.assertEqual(self.go(look=True)[0], 0)
+            r = self.report()
+            self.assertIn("radarr", r["kept"])
+            self.assertEqual("radarr" in r["queued_libs"], was)
+
     def test_a_new_grab_loop_is_left_for_the_run_that_alerts(self):
         loop = {"m1": {"title": "M", "grabs": 4, "imported": 0, "failed": 0}}
         with mock.patch.object(T, "grab_loops", lambda *a, **k: json.loads(json.dumps(loop))):
