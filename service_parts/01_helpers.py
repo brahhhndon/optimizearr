@@ -2046,6 +2046,9 @@ _DELIVERY_ERR_RX = re.compile(r"^error: ([A-Za-z_][A-Za-z0-9_.]{0,60})\Z")
 DELIVERY_UNREACHED = {"URLError", "TimeoutError", "timeout", "gaierror", "ConnectionRefusedError",
                       "ConnectionResetError", "ConnectionAbortedError", "RemoteDisconnected", "OSError",
                       "socket.timeout", "socket.gaierror", "BrokenPipeError", "IncompleteRead"}
+# those of them after the connection was made (urllib wraps every error before that in a URLError)
+DELIVERY_UNSURE = {"TimeoutError", "timeout", "socket.timeout", "RemoteDisconnected", "ConnectionResetError",
+                   "ConnectionAbortedError", "BrokenPipeError", "IncompleteRead"}
 
 
 def delivery_words(result, kind=None):

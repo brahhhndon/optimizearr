@@ -143,8 +143,9 @@ digest and the weekly report.
 - In quiet hours only high alerts are tried again. The rest wait until they end.
 - A restart loses nothing. What waits is in `state/service.json` with its text, never a target's address or key. At
   most 50 messages wait for one target.
-- When a target gives no answer in time (20 seconds), nobody can tell whether it took the message. You can then get one
-  twice.
+- When a target was reached and gave no answer in time (20 seconds), nobody can tell whether it took the message. It is
+  sent once more, never a third time, so you can get one twice.
+- Messages that wait for the same target are tried together: one that still gives no answer costs one try.
 
 **A target that keeps failing** is a row on To fix, *Notifications that don't arrive*: when its last three messages failed,
 or when one failed and it has taken none for a day. The row says what the answer means and has **Send test**; it goes away

@@ -1,7 +1,7 @@
 """1.2.7: a push that couldn't be delivered is tried again for up to 24 hours (F18-1), and a "fixed" of quiet hours reaches
 the targets that got the problem but take no digest (F18-3). A made-up receiver and clock: no network, no waiting.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, json, os, sys, threading, unittest, urllib.error
+import datetime, http.client, json, os, socket, sys, threading, unittest, urllib.error, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -268,8 +268,8 @@ class TriedAgain(Base):
               "next": "2026-12-01T10:00:00", "until": None}
         for bad in (None, {}, "x", ["x"], [{}], [dict(ok, at="soon")], [dict(ok, level="loud")], [dict(ok, until="x")],
                     [dict(ok, msg=3)]):
-            self.assertEqual(S.push_wait_load(bad), [], bad)
-        self.assertEqual(S.push_wait_load([ok])[0]["tries"], 0)
+            self.assertEqual(S.push_wait_load(bad, S.parse_iso("2026-12-01T11:00:00")), [], bad)
+        self.assertEqual(S.push_wait_load([ok], S.parse_iso("2026-12-01T11:00:00"))[0]["tries"], 0)
 
     def test_the_clock_goes_back(self):
         self.down["pr_two"] = 500
@@ -279,6 +279,153 @@ class TriedAgain(Base):
         self.svc._clock_jumped_back(prev, self.clock())
         self.later(2 * MIN)
         self.assertEqual(self.hosts("high"), ["pr_one", "pr_two"])
+
+
+class NoEndlessCopies(Base):
+    """a target that takes the message and answers too late: at most two of it, whatever happens"""
+    LATE = (TimeoutError(), http.client.RemoteDisconnected("x"), ConnectionResetError(), http.client.IncompleteRead(b""),
+            BrokenPipeError())
+
+    def copies(self, hours=26, restart=False):
+        for _ in range(hours * 12):
+            if restart:
+                self.start()
+            self.later(5 * MIN)
+        return self.asked.count("pr_two")
+
+    def test_at_most_two(self):
+        for err in self.LATE:
+            for restart in (False, True):
+                with self.subTest(err=err, restart=restart):
+                    self.svc.push_wait, self.svc.problems, self.svc.alerts = [], {}, {}
+                    self.svc.save()
+                    self.asked.clear()
+                    self.down = {"pr_two": err}
+                    self.svc.alert(KEY, "x")
+                    self.assertEqual(self.copies(3 if restart else 26, restart), 2)
+                    self.assertEqual(self.svc.push_wait, [])
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log"), encoding="utf-8") as fh:
+            self.assertIn("it may have arrived, and isn't sent again: " + KEY, fh.read())
+
+    def test_not_reached_first_and_late_after(self):
+        """tries that never got there don't count: two that may have arrived do"""
+        self.down["pr_two"] = urllib.error.URLError("refused")
+        self.svc.alert(KEY, "x")
+        self.later(MIN)
+        self.later(5 * MIN)
+        self.assertEqual(self.copies(0), 3)
+        self.down["pr_two"] = TimeoutError()
+        self.assertEqual(self.copies(), 5)
+
+    def test_it_hears_the_fixed_one(self):
+        """it probably has the alert, so it gets the "fixed" too"""
+        self.down["pr_two"] = TimeoutError()
+        self.svc.alert(KEY, "x")
+        self.down.clear()
+        self.svc.resolve(KEY)
+        self.assertEqual(self.hosts("resolved"), ["pr_one", "pr_two"])
+        self.down["pr_two"] = 500                                  # the same when a later try was the late one
+        self.svc.alert(KEY, "x")
+        self.down["pr_two"] = TimeoutError()
+        self.later(MIN)
+        self.down.clear()
+        self.svc.resolve(KEY)
+        self.assertEqual(self.hosts("resolved"), ["pr_one", "pr_two"] * 2)
+
+    def test_urllib_tells_the_two_apart(self):
+        """a real listener that takes the request and says nothing, and a port nobody listens on"""
+        with socket.create_server(("127.0.0.1", 0)) as srv:
+            url = f"http://127.0.0.1:{srv.getsockname()[1]}/x"
+            with self.assertRaises(TimeoutError) as late:
+                urllib.request.urlopen(url, b"x", timeout=0.2)
+        with self.assertRaises(urllib.error.URLError) as gone:
+            urllib.request.urlopen(url, b"x", timeout=0.2)
+        for e, unsure in ((late.exception, True), (gone.exception, False)):
+            res = S.delivery_result(None, e)
+            self.assertTrue(S.delivery_again(res), res)
+            self.assertEqual(S.delivery_unsure(res), unsure, res)
+
+
+class FixedAndOpenAgain(Base):
+    def test_a_fixed_that_failed_while_the_problem_came_back(self):
+        self.svc.alert(KEY, "x")
+        self.down["pr_two"] = 500
+
+        def back():
+            self.during = None
+            t = threading.Thread(target=self.svc.alert, args=(KEY, "x again"))
+            t.start()
+            t.join(10)
+        self.during = lambda: self.asked[-1] == "pr_two" and back()
+        self.svc.resolve(KEY)
+        self.assertIn(KEY, self.svc.problems)
+        self.assertEqual([w["level"] for w in self.svc.push_wait], ["high"])
+        self.down.clear()
+        self.later(HOUR)
+        self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["high", "high"])
+
+
+class SmallPoints(Base):
+    def test_an_address_that_cant_be_read_for_a_moment(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "x")
+        url = os.environ.pop("PR_TWO")
+        self.down.clear()
+        self.later(MIN)
+        self.later(HOUR)
+        self.assertEqual((len(self.svc.push_wait), self.hosts()), (1, ["pr_one"]))
+        os.environ["PR_TWO"] = url
+        self.later(MIN)
+        self.assertEqual((self.svc.push_wait, self.hosts()), ([], ["pr_one", "pr_two"]))
+
+    def test_it_doesnt_wait_for_an_address_for_ever(self):
+        """also one held back by quiet hours, which has no 24 hours of its own yet"""
+        tid = S.target_id(self.svc.cfg["notify"]["targets"][1])
+        self.svc._push_add(tid, KEY, "resolved", "t", "m", self.clock(), held=True)
+        os.environ.pop("PR_TWO")
+        self.later(MIN)
+        self.later(23 * HOUR)
+        self.assertEqual(len(self.svc.push_wait), 1)
+        self.later(2 * HOUR)
+        self.assertEqual(self.svc.push_wait, [])
+
+    def test_a_long_digest_ends_at_a_line(self):
+        self.down["pr_two"] = 500
+        text = "\n".join(f"- line {i:04} of the made-up digest" for i in range(300))
+        self.svc._ntfy("Optimizearr: digest", text, "low", "digest")
+        kept = self.svc.push_wait[0]["msg"]
+        self.assertLessEqual(len(kept), 4000)
+        self.assertTrue(kept.endswith("\n… and more"), kept[-60:])
+        self.assertTrue(kept[:-len("\n… and more")].endswith("of the made-up digest"), kept[-60:])
+
+    def test_a_dead_target_leaves_room_in_the_delivery_log(self):
+        """eight waiting messages that began at different times cost one failed row a try, not eight"""
+        self.down["pr_two"] = 500
+        for i in range(8):
+            self.svc.alert(f"low {i}", "x", level="low")
+            self.later(7 * MIN)
+        self.asked.clear()
+        for _ in range(23 * 12):
+            self.later(5 * MIN)
+        self.assertLessEqual(len(self.asked), 25)
+        self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)
+        self.assertEqual(len(self.svc.push_wait), 8)
+        self.down.clear()
+        self.later(HOUR)
+        self.assertEqual(self.hosts().count("pr_two"), len(self.got) - self.hosts().count("pr_one"))
+        self.assertEqual(self.svc.push_wait, [])
+
+    def test_the_clock_went_back_while_the_service_was_off(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "made-up words")
+        t0 = self.clock.t
+        for back, kept in ((datetime.timedelta(hours=20), 1), (datetime.timedelta(days=300), 0)):
+            self.clock.t = t0 - back
+            self.start()
+            self.assertEqual(len(self.svc.push_wait), kept)
+        self.svc._push_tick(self.clock())
+        with open(self.svc.state_path, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["push_wait"], [])
 
 
 class FixedInQuietHours(Base):

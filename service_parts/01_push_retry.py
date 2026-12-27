@@ -6,6 +6,7 @@ PUSH_AGAIN = (1, 5, 15, 60)              # minutes between the tries of one push
 PUSH_AGAIN_FOR = datetime.timedelta(hours=24)
 LEGACY_TARGET = {"type": "ntfy", "details": True}     # notify.ntfy_url as a target (its id: LEGACY_TARGET_ID)
 PUSH_FAILS_TOLD = 3                      # so many failed sends in a row make a row on To fix
+PUSH_UNSURE_MAX = 2                      # sends of one push whose answer never came: the target may have it by now
 PUSH_WAIT_MAX = 50                       # waiting pushes a target: the oldest that isn't a high alert goes first
 
 
@@ -20,6 +21,13 @@ def delivery_again(result):
     used: a setting is wrong, and sending it again changes nothing"""
     m, e = _DELIVERY_HTTP_RX.match(str(result or "")), _DELIVERY_ERR_RX.match(str(result or ""))
     return bool(m and (int(m.group(1)) == 429 or int(m.group(1)) >= 500) or e and e.group(1) in DELIVERY_UNREACHED)
+
+
+def delivery_unsure(result):
+    """was the connection made and the answer lost or late? The target may have taken the push all the same, so it is sent
+    once more at most (PUSH_UNSURE_MAX). An address that wasn't reached is a URLError: nothing was sent there"""
+    e = _DELIVERY_ERR_RX.match(str(result or ""))
+    return bool(e and e.group(1) in DELIVERY_UNSURE)
 
 
 def push_id(t):
@@ -54,16 +62,18 @@ def late_line(at, held=False):
     return f"From {when}, held back by quiet hours." if held else f"Sent late: this is from {when}."
 
 
-def push_wait_load(rows):
-    """service.json's waiting pushes; a row a hand edit or another version left in another shape is dropped"""
-    out = []
+def push_wait_load(rows, now):
+    """service.json's waiting pushes; a row a hand edit or another version left in another shape is dropped, and so is one
+    from more than the 24 hours ahead of now: the clock went back while the service was off, and its text would stay here
+    until that time came again"""
+    out, last = [], now + PUSH_AGAIN_FOR
     for r in rows if isinstance(rows, list) else []:
         if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "key", "level", "title", "msg")) and \
                 r["level"] in ("high", "low", "resolved") and parse_iso(r.get("at")) and parse_iso(r.get("next")) and \
-                (r.get("until") is None or parse_iso(r["until"])):
+                (r.get("until") is None or parse_iso(r["until"])) and max(parse_iso(r["at"]), parse_iso(r["next"])) <= last:
             out.append({"id": r["id"], "key": r["key"], "level": r["level"], "title": r["title"], "msg": r["msg"],
                         "at": r["at"], "next": r["next"], "until": r.get("until"), "tries": max(0, _int(r.get("tries"))),
-                        "held": r.get("held") is True})
+                        "unsure": max(0, _int(r.get("unsure"))), "held": r.get("held") is True})
     return out
 
 
@@ -76,7 +86,9 @@ class PushRetry:
     """Service's own methods for them. push_wait and the counters are read and written under self.lock; a send never is"""
 
     def _push_init(self, st):
-        self.push_wait = push_wait_load(st.get("push_wait"))
+        saved = st.get("push_wait")
+        self.push_wait = push_wait_load(saved, self.clock())
+        self._push_dropped = isinstance(saved, list) and len(self.push_wait) < len(saved)      # off the disk at the next tick
         self._push_busy = []             # (target id, key) of each push on its way now
         self._push_fixed = {}            # key -> how often its problem was fixed since the start
 
@@ -87,18 +99,22 @@ class PushRetry:
 
     def _push_done(self, tid, key, level, title, msg, result, fixed):
         """what became of one push: a problem's sent_to names only the targets that took it, and one that may still go
-        through waits. fixed: _push_start's answer (the problem was fixed while this was on its way: it waits no more)"""
-        now = self.clock()
+        through waits. fixed: _push_start's answer (the problem was fixed while this was on its way: it waits no more).
+        One that may have arrived counts as taken for the "fixed" message, and is sent once more"""
+        now, unsure = self.clock(), delivery_unsure(result)
         with self.lock:
             self._push_busy.remove((tid, key))
             ok = delivery_ok(result)
-            if ok and level == "high":
+            if (ok or unsure) and level == "high":
                 self._push_took(tid, key)
             again = not ok and delivery_again(result)
             if level == "high" and (ok or again):       # a reminder, or newer words: never both
                 self.push_wait = [w for w in self.push_wait if (w["id"], w["key"]) != (tid, key)]
-            if again and not (level == "high" and self._push_fixed.get(key, 0) != fixed):
-                self._push_add(tid, key, level, title, msg, now, tries=1)
+            # over since, or open again since: neither its alert nor its "fixed" waits any more
+            over = level == "high" and self._push_fixed.get(key, 0) != fixed or level == "resolved" and \
+                any(key in problem_parts(k, p) for k, p in self.problems.items())
+            if again and not over:
+                self._push_add(tid, key, level, title, msg, now, tries=1, unsure=int(unsure))
             if level == "high" or again:
                 self.save()
 
@@ -110,10 +126,12 @@ class PushRetry:
         if waits is not None and tid not in waits:
             waits.append(tid)
 
-    def _push_add(self, tid, key, level, title, msg, now, tries=0, held=False):
+    def _push_add(self, tid, key, level, title, msg, now, tries=0, held=False, unsure=0):
+        # a target others wait for already: this one goes with them, so a dead target costs one send at a time
+        mates = [parse_iso(x["next"]) for x in self.push_wait if x["id"] == tid and x["tries"]] if tries else []
         w = {"id": tid, "key": str(key or ""), "level": level, "title": arrtool.redact(str(title))[:300],
-             "msg": arrtool.redact(str(msg))[:4000], "at": iso(now), "tries": tries, "held": held,
-             "next": iso(now + datetime.timedelta(minutes=PUSH_AGAIN[0] if tries else 0)),
+             "msg": cut_message(arrtool.redact(str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
+             "unsure": unsure, "next": iso(max(mates) if mates else now + datetime.timedelta(minutes=PUSH_AGAIN[0] if tries else 0)),
              "until": iso(now + PUSH_AGAIN_FOR) if tries else None}
         self.push_wait.append(w)
         mine = [x for x in self.push_wait if x["id"] == tid]
@@ -137,7 +155,8 @@ class PushRetry:
             self.save()
 
     def _push_target(self, w):
-        """(target, url) a waiting push still goes to by today's settings, or None: removed, or it takes no such alert now"""
+        """(target, url) a waiting push still goes to by today's settings, or None: removed, or it takes no such alert now.
+        url None: the target is there, and its address or key can't be read just now"""
         n = self.cfg.get("notify") or {}
         if w["id"] == LEGACY_TARGET_ID:
             return (LEGACY_TARGET, n["ntfy_url"]) if n.get("ntfy_url") else None
@@ -146,9 +165,7 @@ class PushRetry:
                 continue
             named = target_only(t) is not None or t.get("requester")       # they get their own lines whatever min_level says
             if w["level"] == "resolved" or named or LEVEL_RANK[w["level"]] >= LEVEL_RANK.get(t.get("min_level") or "low", 1):
-                u = target_url(t)
-                if u:
-                    return t, u
+                return t, target_url(t)
         return None
 
     def notify_health(self):
@@ -189,6 +206,9 @@ class PushRetry:
         """the waiting pushes whose time has come. In quiet hours only high alerts go, as ever. A target that fails gets
         one try a tick: its other waiting pushes move on with it"""
         with self.lock:
+            if self._push_dropped:
+                self._push_dropped = False
+                self.save()
             if not self.push_wait:
                 return
             old = [w for w in self.push_wait if w["until"] and now >= parse_iso(w["until"])]
@@ -211,7 +231,10 @@ class PushRetry:
                 if muted or not to:
                     self.push_wait = [x for x in self.push_wait if x is not w]
                     self.save()
-            if muted or not to:
+                elif not to[1] and not w["until"]:               # it waits for its address, and no longer than the others
+                    w["until"] = iso(now + PUSH_AGAIN_FOR)
+                    self.save()
+            if muted or not to or not to[1]:
                 if muted:
                     self.note_delivery("-", w["key"], w["level"], "muted")
                 continue
@@ -220,17 +243,26 @@ class PushRetry:
                                     late=late_line(parse_iso(w["at"]), w["held"]))
             with self.lock:
                 self._push_busy.remove((w["id"], w["key"]))
-                if delivery_ok(res) or not delivery_again(res):
+                unsure = delivery_unsure(res)
+                w["unsure"] += unsure
+                if (delivery_ok(res) or unsure) and w["level"] == "high":
+                    self._push_took(w["id"], w["key"])
+                if not delivery_again(res) or w["unsure"] >= PUSH_UNSURE_MAX:
                     self.push_wait = [x for x in self.push_wait if x is not w]
-                    if delivery_ok(res) and w["level"] == "high":
-                        self._push_took(w["id"], w["key"])
-                else:
+                    if unsure:
+                        self.log("service").write(f"{now:%m-%d %H:%M} no answer in time, twice: it may have arrived, and isn't "
+                                                  f"sent again: {arrtool.redact(w['key'])}\n")
+                if delivery_again(res):
                     failed.add(w["id"])
                     for x in due:
                         if x["id"] == w["id"]:
                             x["tries"] += 1
-                            x["next"] = iso(now + datetime.timedelta(minutes=PUSH_AGAIN[min(x["tries"], len(PUSH_AGAIN)) - 1]))
                             x["until"] = x["until"] or iso(now + PUSH_AGAIN_FOR)
+                    # every push that waits for this target gets the same time, or each would be a failed try of its own
+                    mine = [x for x in self.push_wait if x["id"] == w["id"]]
+                    n = max([w["tries"], *(x["tries"] for x in mine)])
+                    for x in mine:
+                        x["next"] = iso(now + datetime.timedelta(minutes=PUSH_AGAIN[min(n, len(PUSH_AGAIN)) - 1]))
                 self.save()
 
     def _push_clock_back(self, now, back):
