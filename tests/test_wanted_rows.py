@@ -144,7 +144,7 @@ class TheBox(W.Base):
 
     def test_a_title_with_an_accent_a_year_and_no_match(self):
         w = U.words(self.find("amelie"))
-        self.assertIn("“amelie” in Missing list (1)", w)
+        self.assertIn("“amelie” in the Missing list (1)", w)
         self.assertIn("Looked through 3,000 movies on this list, read", w)
         self.assertIn("Amélie (2001)", w)
         self.assertNotIn("Heat", w)

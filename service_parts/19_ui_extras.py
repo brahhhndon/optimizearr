@@ -1785,7 +1785,7 @@ def _wanted_found_html(x, lib, tab, sort, q, back, libs, queued):
             + (f" The list is longer than that: it holds {_int(x.get('total')):,}." if x.get("cut") else "")
             + (f" Showing the first {WANTED_FIND_MAX} of {len(items):,}: type more of the title." if len(items) > WANTED_FIND_MAX else ""))
     shown = [i[2] for i in items[:WANTED_FIND_MAX]]
-    return (f"<section id={tab}><h2>“{_e(q)}” in {_e(WANTED_LIST_WORDS[tab])} <span class=mut>({len(items):,})</span></h2>"
+    return (f"<section id={tab}><h2>“{_e(q)}” in the {_e(WANTED_LIST_WORDS[tab])} <span class=mut>({len(items):,})</span></h2>"
             f"<p class=mut>{said}</p>" + wanted_failed_html(lib, x, wanted_href(lib, None, tab, sort) + "&fresh=1")
             + (wanted_queued_html(shown, queued) + _wanted_table(app, lib, shown, back, libs, "released" if app == "radarr" else "air date",
                                                                  split=tab == "missing") if shown else
