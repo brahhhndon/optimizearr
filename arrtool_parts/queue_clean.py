@@ -489,6 +489,15 @@ def queue_said(r):
     return _without_names(r, " | ".join(str(x) for x in out if x))
 
 
+LENGTH_UNKNOWN = "length unknown"
+
+
+def _usual_length(app, rs):
+    if app != "sonarr":
+        return "a film"
+    return "an episode" if len(rs) == 1 else f"{len(rs)} episodes"
+
+
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
     """one download (its queue records) -> (category, detail) or (None, ""). unpack=False: a download that waited to
     be unpacked for longer than queue_clean.unpack_wait_hours is classified like any other"""
@@ -517,10 +526,14 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
     size = r.get("size") or 0
     item = r.get("series") or r.get("movie") or {}
-    runtime = 0 if app == "lidarr" else item.get("runtime") or (45 if app == "sonarr" else 100)   # music: no floor
+    known = item.get("runtime")
+    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
+    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
     per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
     hevc = re.search(r"x265|hevc|h\.?265|av1", title, re.I)
     if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+        if not known:                    # it may be a short: reported only (queue_rows holds it)
+            return "fake", f"{size / 1048576:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
         return "fake", f"{size / 1048576:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
     if state in ("importblocked", "importpending", "importfailed", "failedpending", "failed") or \
             (status == "completed" and (r.get("trackedDownloadStatus") or "").lower() in ("warning", "error")):
@@ -1210,6 +1223,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             not_seen(key)
         elif quiet and cat in QUEUE_SPEED_CATEGORIES:
             held = f"strikes frozen: {quiet}"         # not clear whether anything could download: count nothing
+            not_seen(key)
+        elif cat == "fake" and detail.endswith(LENGTH_UNKNOWN):
+            held = "the app doesn't know how long it is, so nobody can tell whether it is too small: only reported"
             not_seen(key)
         elif cat == "slow" and capped:
             held = capped                             # everything is slow under a speed cap: count nothing
