@@ -130,6 +130,22 @@ def rtorrent(sv, j):
         "torrents/recheck", {"hashes": HASH}, {"hash": HASH})
 
 
+def rtorrent_label_undo(sv, j):
+    row = {"do": "qbit-category-move", "client": "rtorrent", "hash": HASH, "category_before": "radarr",
+           "category_to": "seed"}
+    T.RTorrentLabelUndo(T.RTorrentClient(sv.url + "/RPC2", timeout=SLOW), j, row).write(
+        "torrents/undoCategory", {"hashes": HASH}, {"hash": HASH})
+
+
+def rtorrent_label_reads(method, path, body):
+    params, name = xmlrpc.client.loads(body)
+    if name != "d.multicall2":
+        return None
+    vals = {"d.hash=": HASH.upper(), "d.custom1=": "seed"}
+    return 200, xmlrpc.client.dumps(([[vals.get(f, 0) for f in params[2:]]],), methodresponse=True).encode(), \
+        [("Content-Type", "text/xml")]
+
+
 def bazarr(sv, j):
     T.side_action("Bazarr", {"url": sv.url, "api_key_env": "WA_KEY", "timeout": SLOW}, "X-API-KEY", None, "/api/movies",
                   {"radarrid": 1, "action": "search-missing"}, j, "bazarr")
@@ -244,6 +260,8 @@ WRITERS = {
     "Deluge": (deluge, {"reads": deluge_reads, "ok": lambda b: json.dumps(
         {"id": json.loads(b)["id"], "error": None, "result": None}).encode()}),
     "rTorrent": (rtorrent, {"ok": RT_OK, "cut": RT_OK[:40], "ctype": "text/xml"}),
+    "rTorrent label Undo": (rtorrent_label_undo, {"ok": RT_OK, "cut": RT_OK[:40], "ctype": "text/xml",
+                                                  "reads": rtorrent_label_reads}),
     "Bazarr": (bazarr, {"ok": b"", "ctype": "text/html; charset=utf-8"}),          # its 204s are typed text/html
     "SABnzbd": (sabnzbd, {"ok": b'{"status": true}', "get_writes": True}),
     "NZBGet": (nzbget, {"ok": b'{"result": true}'}),

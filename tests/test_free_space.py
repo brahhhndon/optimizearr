@@ -326,7 +326,7 @@ class Steps(unittest.TestCase):
 
     def steps(self):
         r = T.space_steps(self.reps, self.conf, NOW)
-        self.assertEqual([s["id"] for s in r["steps"]], list(T.SPACE_STEPS))
+        self.assertEqual([s["id"] for s in r["steps"]], [i for i in T.SPACE_STEPS if i != "quarantine" or "quarantine" in self.reps])
         self.assertEqual(r["bytes"], sum(s["bytes"] for s in r["steps"]))
         self.assertEqual(r["steps"][-1]["total"], r["bytes"])
         self.assertTrue(all(s["bytes"] == 0 for s in r["steps"] if s["state"] != "ok"))
@@ -506,7 +506,8 @@ class TheService(unittest.TestCase):
             S.Service.space_steps(svc)
         reps, conf, _now = got[0]
         self.assertEqual((conf["gone"], conf["covers"], conf["leaving"]), ({("films", 1)}, {"films"}, False))
-        self.assertEqual(set(reps), {"storage", "torrents", "watch", "upgrades", "files", "leaving"})
+        self.assertEqual(set(reps), {"storage", "torrents", "watch", "upgrades", "files", "leaving", "quarantine"})
+        self.assertIsNone(reps["quarantine"])                                        # none set up: no row
 
     def test_the_file_list_says_which_libraries_were_read(self):
         with tempfile.TemporaryDirectory() as d:
@@ -545,8 +546,8 @@ class Page(unittest.TestCase):
         self.assertEqual(re.findall(r"<form method=(\w+)", h), ["get"])
         self.assertNotIn("formaction", h)
         w = words(h)
-        for name, _sure, _job in S.SPACE_WORDS.values():
-            self.assertIn(name, w)
+        for i, (name, _sure, _job) in S.SPACE_WORDS.items():
+            self.assertEqual(name in w, i != "quarantine", name)                     # no quarantine, no row
         self.assertEqual(list(S.SPACE_WORDS), list(T.SPACE_STEPS))
         self.assertIn("Up to 222 GB could come back.", w)
         self.assertIn("no play since 2024-01-01", w)
@@ -574,7 +575,7 @@ class Page(unittest.TestCase):
                       "leaving": {"at": iso(1)}, "watch": {"at": iso(1), "uhd_unplayed": {"titles": []}}, "files": {"at": iso(1), "files": []}},
                      {"storage": {"at": iso(30)}, "watch": {"at": "x"}}):
             h = self.page(**over)
-            for name, _s, _j in S.SPACE_WORDS.values():
+            for name in [v[0] for i, v in S.SPACE_WORDS.items() if i != "quarantine"]:
                 cell = h.split(f"<b>{S._e(name)}</b>", 1)[1].split("</td>", 1)[0]
                 self.assertGreater(len(words(cell).strip()), 20, name)
             self.assertNotIn("<b>odd", h)
@@ -621,6 +622,108 @@ class Page(unittest.TestCase):
         self.assertNotIn("<b>T1", h)
         self.assertIn("left out: 4 played, 1 where the HD copy may lack an episode", h)
         self.assertEqual(self.page({"page": "2"}, watch=w, files=None).count("no play since 2024-01-01</div>"), 5)
+
+
+class Quarantine(unittest.TestCase):
+    """1.2.6, F8-8: what already waits there is one of the ways"""
+    TODAY = datetime.date(2026, 6, 30)
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root, self.jdir = os.path.join(os.path.realpath(d.name), "media"), os.path.join(d.name, "journals")
+        os.makedirs(self.root)
+        os.makedirs(self.jdir)
+        self.cfg = {"quarantine": {"enabled": True, "roots": [self.root]}}
+        self.stays = {}
+        p = mock.patch.object(T, "quarantine_only_copy", lambda path, st, moves: self.stays.get(os.path.basename(path), ""))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def put(self, day, name, size, link=False):
+        p = os.path.join(self.root, T.QUARANTINE_DIR, day, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "wb") as f:
+            f.truncate(size)                                                         # sparse: takes no space
+        if link:
+            os.link(p, os.path.join(self.root, name))
+
+    def ask(self):
+        return T.space_quarantine(self.cfg, self.jdir, self.TODAY)
+
+    def step(self):
+        st = Steps()
+        st.setUp()
+        before = st.gb()
+        st.reps["quarantine"] = self.ask()
+        s = st.steps()                                                               # and the sums still hold
+        self.assertEqual({k: v for k, v in st.gb().items() if k != "quarantine"}, before)
+        self.w = words(S._space_step_words(s["quarantine"], {}))
+        return s["quarantine"]
+
+    def fill(self):
+        self.put("20260501", "old.mkv", 5 * GB)
+        self.put("20260502", "only.mkv", 7 * GB)
+        self.put("20260503", "linked.mkv", 11 * GB, link=True)
+        self.put("20260531", "day30.mkv", 13 * GB)                              # 30 days: not past them yet
+        self.put("20260620", "new.mkv", 17 * GB)
+        self.put("20260621", "newlink.mkv", 19 * GB, link=True)
+        self.stays["only.mkv"] = "it may be your only copy"
+
+    def test_expired_waiting_linked_and_the_only_copy(self):
+        self.fill()
+        s = self.step()
+        self.assertEqual((s["state"], s["bytes"], s["n"], s["least"]), ("ok", 5 * GB, 1, False))
+        self.assertEqual((s["wait"], s["wait_bytes"], s["next"], s["linked"], s["stays"]), (2, 30 * GB, 1, 2, 1))
+        for x in ("1 file there longer than 30 days. Empty expired… is off, so nothing deletes them.",
+                  "2 more files, 30 GB, still wait: the first is due in 1 day.", "2 files there are also linked somewhere else",
+                  "1 file past that time may be your only copy, so it adds nothing here."):
+            self.assertIn(x, self.w)
+        self.cfg["quarantine"]["cleanup_enabled"] = True
+        self.step()
+        self.assertIn("Empty expired… deletes them for good.", self.w)
+
+    def test_nothing_due_yet(self):
+        self.put("20260620", "new.mkv", 17 * GB)
+        s = self.step()
+        self.assertEqual((s["state"], s["bytes"], s["wait"]), ("empty", 0, 1))
+        self.assertIn("No file there that would free space has waited 30 days. 1 file, 17 GB, still waits: the first is due in 21 days.", self.w)
+
+    def test_no_quarantine_has_no_row_and_an_empty_one_says_so(self):
+        self.assertEqual(self.step()["state"], "empty")
+        self.assertIn("The quarantine is empty.", self.w)
+        for cfg in ({}, {"quarantine": {"roots": [self.root]}}, {"quarantine": {"roots": [self.root + "/gone"]}}):
+            self.cfg = cfg
+            self.assertIsNone(self.ask())
+        self.put("20260501", "old.mkv", 5)                                           # off, but files wait there
+        self.cfg = {"quarantine": {"roots": [self.root]}}
+        self.assertEqual(self.step()["bytes"], 5)
+
+    def test_a_folder_that_cannot_be_read_is_not_nothing(self):
+        self.cfg["quarantine"]["roots"] = [self.root + "/gone"]
+        self.assertEqual(self.step()["state"], "unknown")
+        self.assertIn("Not read:", self.w)
+        self.assertNotIn("empty", self.w)
+        self.cfg["quarantine"]["roots"] = [self.root, self.root + "2"]
+        self.fill()
+        s = self.step()
+        self.assertEqual((s["state"], s["least"], s["unread"]), ("ok", True, [self.root + "2"]))
+        self.cfg["quarantine"] = {"roots": [self.root]}
+        with mock.patch.object(T.os, "access", lambda *a: False):
+            self.assertEqual(self.ask()["unread"], [self.root])
+        with mock.patch.object(T.os, "listdir", side_effect=PermissionError):        # off, but one is there
+            self.assertEqual((self.ask() or {}).get("unread"), [self.root])
+
+    def test_the_row_on_the_page(self):
+        self.fill()
+        st = Steps()
+        st.setUp()
+        st.reps["quarantine"] = self.ask()
+        h = S.render_storage({"view": "space", "libs": Page.LIBS, "space": T.space_steps(st.reps, st.conf, NOW)}, {"view": "space"})
+        self.assertIn("<b>Already in the quarantine</b>", h)
+        self.assertIn("href='/storage?view=quarantine'>Quarantine →", h)
+        self.assertLess(h.index("Already in the Recycle Bins"), h.index("Already in the quarantine"))
+        self.assertLess(h.index("Already in the quarantine"), h.index("Second copies in your"))
 
 
 class Bars(unittest.TestCase):

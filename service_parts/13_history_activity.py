@@ -2327,7 +2327,7 @@ def restore_refused_html(text, inst):
 BATCH_UNDERSTOOD = ("I checked the pilot title in my media server, and I understand these renames have no undo "
                     "button")
 RENAME_CHECKED = "rename-pilot-checked.json"   # {instance: pilot hash}: the owner ticked "I checked the pilot"
-NAMING_ORDER_MAX = 300                         # titles offered as a pilot
+NAMING_ORDER_MAX = 300                         # titles offered as a pilot, for each library
 NAMING_BATCHES = arrtool.RENAME_BATCHES        # titles per confirmed batch (the cap per confirm; arrtool too)
 NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "rename-pilot", "batch": "rename-batch"}
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",

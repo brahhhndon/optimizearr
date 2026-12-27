@@ -102,7 +102,7 @@ _RX_PART_IMPORTED = re.compile(r"episodes? expected in this release w(as|ere) no
 _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import required|unknown (series|movie)|"
                            # setup or passing trouble, not a bad release (CompletedDownloadService texts)
                            r"not a valid local path|remote path mapping|unable to parse download|"
-                           r"automatic import is not possible|not enough free space|file is locked|access .*denied|"
+                           r"automatic import is not possible|not enough free space|file is locked|locked file|access .*denied|"
                            r"permission|"
                            # Radarr 7 / Sonarr 5 score the renamed file too: losing the formats on rename is a naming
                            # problem, not a worse release (ImportRejectionReason.NotCustomFormatUpgradeAfterRename)
@@ -114,6 +114,7 @@ _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import requi
                            r"failed to import", re.I)
 _RX_JUNK = re.compile(r"no files found are eligible|\bsample\b|no video files|no audio tracks|"
                       r"password|encrypted|archive|rar file|unpack|not a valid video file|0 bytes|corrupt", re.I)
+_RX_SAMPLE_NAME = re.compile(r"(\A|[-.])sample\.\w{2,4}\Z", re.I)       # sample.mkv, x-sample.mkv: never "The.Sample.2022.mkv"
 _RX_STALLED = re.compile(r"stalled|no connections|downloading metadata|metadata", re.I)
 # 6: downloads waiting on extraction. The arr's own text for a download that is still archives ("Found archive file,
 # might need to be extracted"), Unpackerr's and SABnzbd's post-processing words. Never for an archive that can't be
@@ -131,7 +132,7 @@ _RX_VIDEO_NAME = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|iso|flac|m
 def unpack_wait(r):
     """one queue record -> why it is waiting to be unpacked, or "" (not waiting, or an archive that can't be)"""
     msgs = queue_messages(r)
-    if _RX_UNPACK_FAILED.search(msgs):
+    if _RX_UNPACK_FAILED.search(queue_said(r)):
         return ""
     m = _RX_UNPACK_WAIT.search(msgs)
     if m:
@@ -427,11 +428,17 @@ def parse_timeleft(s):
 
 def _all_junk(r):
     """every file the arr reported on was rejected as junk (a rejected sample next to a good file is not junk)"""
-    per_file = [" | ".join([sm.get("title") or ""] + (sm.get("messages") or [])) for sm in r.get("statusMessages") or []
-                if sm.get("messages")]
+    per_file = [sm for sm in r.get("statusMessages") or [] if sm.get("messages")]
     if not per_file:
-        return bool(_RX_JUNK.search(queue_messages(r)))
-    return all(_RX_JUNK.search(x) for x in per_file)
+        return bool(_RX_JUNK.search(queue_said(r)))
+    return all(_junk_file(r, sm) for sm in per_file)
+
+
+def _junk_file(r, sm):
+    """is this file junk, by what the arr says about it or by a sample's file name? Not by any other word in its name: a
+    film called Password isn't locked"""
+    said = _without_names(r, " | ".join(str(x) for x in sm.get("messages") or []))
+    return bool(_RX_JUNK.search(said) or _RX_SAMPLE_NAME.search(str(sm.get("title") or "").strip()))
 
 
 def _not_an_upgrade(app, rs):
@@ -445,7 +452,7 @@ def _not_an_upgrade(app, rs):
         said = sm.get("messages") or []
         left = [x for x in said if not _RX_PART_IMPORTED.search(x)]
         about = " | ".join([sm.get("title") or ""] + left)
-        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _RX_JUNK.search(about):
+        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _junk_file(rs[0], dict(sm, messages=left)):
             return False
     return True
 
@@ -460,6 +467,35 @@ def queue_messages(r):
         out.append(sm.get("title") or "")
         out += sm.get("messages") or []
     return " | ".join(x for x in out if x)
+
+
+def _without_names(r, text):
+    """an arr's text without the names it can quote: the release, its files, the last part of its folder"""
+    names = [r.get("title"), str(r.get("outputPath") or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]]
+    names += [sm.get("title") for sm in r.get("statusMessages") or [] if sm.get("messages")]
+    for x in sorted({str(x) for x in names if len(str(x or "")) > 3}, key=len, reverse=True):
+        text = text.replace(x, " ")
+    return text
+
+
+def queue_said(r):
+    """queue_messages in the arr's (and the client's) own words alone: without the names of the release and its files,
+    which can hold any word. A line without messages under it is the arr's own text, unless it is a name"""
+    out = [r.get("errorMessage") or ""]
+    for sm in r.get("statusMessages") or []:
+        t = str(sm.get("title") or "")
+        out += sm.get("messages") or ([t] if " " in t and not (_RX_VIDEO_NAME.search(t) or _RX_ARCHIVE_NAME.search(t))
+                                      else [])
+    return _without_names(r, " | ".join(str(x) for x in out if x))
+
+
+LENGTH_UNKNOWN = "length unknown"
+
+
+def _usual_length(app, rs):
+    if app != "sonarr":
+        return "a film"
+    return "an episode" if len(rs) == 1 else f"{len(rs)} episodes"
 
 
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
@@ -490,10 +526,14 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
     size = r.get("size") or 0
     item = r.get("series") or r.get("movie") or {}
-    runtime = 0 if app == "lidarr" else item.get("runtime") or (45 if app == "sonarr" else 100)   # music: no floor
+    known = item.get("runtime")
+    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
+    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
     per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
     hevc = re.search(r"x265|hevc|h\.?265|av1", title, re.I)
     if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+        if not known:                    # it may be a short: reported only (queue_rows holds it)
+            return "fake", f"{size / 1048576:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
         return "fake", f"{size / 1048576:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
     if state in ("importblocked", "importpending", "importfailed", "failedpending", "failed") or \
             (status == "completed" and (r.get("trackedDownloadStatus") or "").lower() in ("warning", "error")):
@@ -1093,7 +1133,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 vc, vd, fs = import_verdict(items)
                 if app in ("radarr", "sonarr") and force_import_candidates(items):
                     extra["force_import"] = True
-                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_messages(r)):
+                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_said(r)):
                     if unpack_over:
                         extra["unpack_waited"] = f"waited {waited:.0f} h to be unpacked"
                     else:
@@ -1184,6 +1224,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         elif quiet and cat in QUEUE_SPEED_CATEGORIES:
             held = f"strikes frozen: {quiet}"         # not clear whether anything could download: count nothing
             not_seen(key)
+        elif cat == "fake" and detail.endswith(LENGTH_UNKNOWN):
+            held = "the app doesn't know how long it is, so nobody can tell whether it is too small: only reported"
+            not_seen(key)
         elif cat == "slow" and capped:
             held = capped                             # everything is slow under a speed cap: count nothing
             not_seen(key)
@@ -1202,8 +1245,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 if not s["count"]:
                     s["first"] = run_at              # its hours start with its first strike
             s["left"] = left
-            s["count"] += 1
-            strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
+            if not ctx.get("look"):                  # a look (Check now) shows the strikes the runs gave, and gives none
+                s["count"] += 1
+                strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
         needs = QUEUE_CATEGORIES[cat][2]
@@ -1723,11 +1767,12 @@ def category_move_block(t, snap, target):
     return ""
 
 
-def label_move_block(t, snap, target):
+def label_move_block(t, snap, target, own_move=None):
     """Deluge and rTorrent (qbit-category and its Undo): "" when giving this torrent the label `target` can't move,
     stop or remove it; else why. Fails closed: the client or its labels not read, a label it doesn't have (never
     made), the payload shared or not known to be unshared (shared_payload_reason), a Deluge label that moves
-    completed files or stops or removes at a ratio (its Label plugin options), anything unread."""
+    completed files or stops or removes at a ratio (its Label plugin options), anything unread. own_move: the
+    journal row an Undo puts back; in rTorrent alone no torrent need have that row's label now (RTorrentLabelUndo)"""
     if not isinstance(snap, dict) or not snap.get("ok"):
         return "the torrent client couldn't be read"
     if not isinstance(t, dict):
@@ -1746,7 +1791,7 @@ def label_move_block(t, snap, target):
     if labels is None:
         return f"{DL_CLIENT_LABELS[kind]}'s labels can't be read" + (" (is the Label plugin on?)" if kind == "deluge"
                                                                    else "")
-    if target not in labels:
+    if target not in labels and not (own_move and cl.label_comes_back(own_move, target)):
         return f"{DL_CLIENT_LABELS[kind]} has no label {target!r} (this tool never makes one)"
     if kind == "deluge":
         o = cl.label_options(target)
@@ -1773,14 +1818,14 @@ def torrent_label_ok(kind, label, raw=""):
     return False
 
 
-def torrent_category_block(t, snap, target):
+def torrent_category_block(t, snap, target, own_move=None):
     """qbit-category and its Undo, any client: qBittorrent's category_move_block, Deluge's and rTorrent's
     label_move_block, Transmission refused (no categories)"""
     kind = (t or {}).get("client_kind") or "qbit"
     if kind == "qbit":
         return category_move_block(t, snap, target)
     why = torrent_can(kind, "category")
-    return why or label_move_block(t, snap, target)
+    return why or label_move_block(t, snap, target, own_move=own_move)
 
 
 def with_change_category(path, row, cats, snap=None):
@@ -1941,16 +1986,46 @@ def not_upgrade_lib_hold(n, general, per_lib, verify_hold):
     return drift or verify_hold or ""
 
 
+def queue_look_keep(prev, rep, missed, failed):
+    """1.2.6, --look: the report with what the one before it (prev) said of the libraries that didn't answer now (missed),
+    and "kept": {library: when it was read}. failed: one of them broke off while its queue was read, so which torrents
+    only one side knows can't be told either: those lists stay as they were"""
+    prev = prev if isinstance(prev, dict) else {}
+    lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
+    was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
+    kept = {}
+    for k in ("rows", "delayed", "normal", "queued", "grab_loops"):
+        old = [x for x in lists(prev, k) if x.get("instance") in missed]
+        rep[k] = [x for x in lists(rep, k) if x.get("instance") not in missed] + old
+        kept.update({x["instance"]: str(was.get(x["instance"]) or prev.get("at") or "") for x in old})
+    for n in prev.get("queued_libs") or [] if isinstance(prev.get("queued_libs"), list) else []:
+        if n in missed and n not in rep["queued_libs"]:
+            rep["queued_libs"] = sorted(rep["queued_libs"] + [n])
+    held = prev.get("not_upgrade_held") if isinstance(prev.get("not_upgrade_held"), dict) else {}
+    rep["not_upgrade_held"] = dict({n: w for n, w in held.items() if n in missed}, **rep["not_upgrade_held"])
+    stops = prev.get("safety_stop") if isinstance(prev.get("safety_stop"), list) else []
+    rep["safety_stop"] = rep["safety_stop"] + [x for x in stops if str(x).split(": ", 1)[0] in missed]
+    if failed:
+        for k in ("qb_only", "arr_only"):
+            rep[k] = lists(prev, k)
+    rep["kept"] = kept
+    return rep
+
+
 def cmd_queue_clean(model, args):
     """one run at a time (a CLI run beside the container's): two at once would each send the same removals, each
     count their own max_removals, and the last to write queue-strikes.json would lose the other's strikes. A run
     without --apply counts strikes too (so its list shows what would go when the strikes are reached).
-    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it."""
+    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it.
+    --look (1.2.6, Check now): reads every queue once and saves the report alone. It gives no strike and saves none, so
+    the next run counts as if nobody had looked; under the same lock, so never beside a run"""
     if getattr(args, "preview", False):
-        if args.apply or getattr(args, "only_ids", None) is not None:
-            die("--preview only reads: not with --apply or --only-ids")
+        if args.apply or getattr(args, "look", False) or getattr(args, "only_ids", None) is not None:
+            die("--preview only reads: not with --apply, --look or --only-ids")
         not_upgrade_libs(args)
         return _cmd_queue_clean(model, args)
+    if getattr(args, "look", False) and (args.apply or getattr(args, "only_ids", None) is not None):
+        die("--look only reads: not with --apply or --only-ids")
     if getattr(args, "only_ids", None) is None and (getattr(args, "max", None) is not None or
                                                     getattr(args, "understood", False)):
         die("--max and --understood belong to --only-ids (the page's bulk removal)")
@@ -1963,13 +2038,18 @@ def cmd_queue_clean(model, args):
 
 
 def _cmd_queue_clean(model, args):
-    preview = bool(getattr(args, "preview", False))
+    preview, look = bool(getattr(args, "preview", False)), bool(getattr(args, "look", False))
     only = queue_bulk_ids(args)
     banner(model, "queue-clean")
     cfg = queue_clean_settings(model)
     clients = connect(model, args.only, queue_clean=True)
+    missed, failed = [], []                          # Lidarrs that didn't answer; libraries whose own read broke off
     if cfg.get("lidarr", True):
-        clients.update(connect_lidarr(model, args.only))
+        clients.update(connect_lidarr(model, args.only, missed))
+    if look:
+        need_an_answer(model, clients)
+        for cli, *_ in clients.values():
+            cli.write_block = "queue-clean --look only reads"
     sp = state_path(model, "queue-strikes.json")
     try:
         with open(sp) as fh:
@@ -1978,7 +2058,7 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     # another shape (a hand edit, a bad restore) counts as none, as the strike log below does
     strikes = {k: v for k, v in strikes.items() if isinstance(v, dict)} if isinstance(strikes, dict) else {}
-    if preview:
+    if preview or look:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
     slp = state_path(model, QUEUE_STRIKE_LOG)
     try:
@@ -1988,7 +2068,7 @@ def _cmd_queue_clean(model, args):
     except (OSError, ValueError):
         slog = {}
     run_at = time.time()
-    journal = None if preview else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
+    journal = None if preview or look else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
     out, removed, stopped = [], 0, []
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
@@ -2009,9 +2089,18 @@ def _cmd_queue_clean(model, args):
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
     ctx["strike_log"] = slog
+    if look:
+        ctx.update(look=True, content_path=None, block_path=None)
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
-            rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+            try:
+                rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+            except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                if not look:
+                    raise
+                print(f"  {n}: not read ({redact(str(e))[:120]}): its last rows stay")
+                failed.append(n)
+                continue
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
                 if n in was_empty else ""))
@@ -2104,7 +2193,7 @@ def _cmd_queue_clean(model, args):
     except BaseException:
         # a library that couldn't be read, or a stop: keep every strike counted so far (unfiltered: the
         # libraries not reached this run keep theirs), so the next run doesn't start them over
-        if not preview:
+        if not preview and not look:
             for k, v in strikes.items():        # the time until a run reads them again is not time seen stuck
                 if v.get("seen") != run_at and k.split(":", 1)[0] not in (ctx.get("read") or ()):
                     v["unread"] = True
@@ -2115,20 +2204,30 @@ def _cmd_queue_clean(model, args):
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
                           "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX}))
         return 0
-    # forget strikes for downloads that are gone or fine now
-    strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
-    write_json_atomic(sp, strikes)
-    if "slow_searched" in ctx:
-        write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
-    slog = strikes_kept(slog, run_at, ctx.get("read") or ())
-    write_json_atomic(slp, slog)
+    if not look:
+        # forget strikes for downloads that are gone or fine now
+        strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
+        write_json_atomic(sp, strikes)
+        if "slow_searched" in ctx:
+            write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
+        slog = strikes_kept(slog, run_at, ctx.get("read") or ())
+        write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
-    write_json_atomic(state_path(model, "queue-clean.json"),
-                      dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
-                            # without the malware list: the owner's own patterns are compiled in it
-                            "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                            "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
-                            "not_upgrade_held": nu_held}, **extra))
+    report = dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
+                   # without the malware list: the owner's own patterns are compiled in it
+                   "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
+                   "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
+                   "not_upgrade_held": nu_held}, **extra)
+    if look:
+        rp = state_path(model, "queue-clean.json")
+        prev, unread = read_json_quiet(rp), {*model.c["instances"], *missed} - set(clients) | set(failed)
+        if "?" in missed and isinstance(prev, dict):         # no Lidarr could be looked for: what isn't in the config stays
+            unread |= {str(x.get("instance")) for x in prev.get("rows") or [] if isinstance(x, dict)} - set(clients)
+        report = dict(queue_look_keep(prev, report, unread, failed), look=True)
+        write_json_atomic(rp, report)
+        print(json.dumps({"ok": True, "look": True, "kept": report["kept"]}))
+        return 0
+    write_json_atomic(state_path(model, "queue-clean.json"), report)
     acts = sum(1 for r in out if r["act"])
     for n, why in sorted(nu_held.items()):
         if any(r.get("held") == why and r.get("category") == "not_upgrade" and r.get("instance") == n for r in out):
@@ -2319,8 +2418,9 @@ def queue_clean_extras(model, ctx, args):
     for n, L in (ctx.get("loops") or {}).items():
         for k, v in L.items():
             loops.append(dict(v, instance=n, key=k))
-    old = update_grab_loops_seen(state_path(model, "grab-loops-seen.json"),
-                                 {f"{x['instance']}|{x['key']}" for x in loops})
+    # a look tells nobody: a new loop stays new, for the run that alerts about it
+    old = {f"{x['instance']}|{x['key']}" for x in loops} if ctx.get("look") else update_grab_loops_seen(
+        state_path(model, "grab-loops-seen.json"), {f"{x['instance']}|{x['key']}" for x in loops})
     new = [x for x in loops if f"{x['instance']}|{x['key']}" not in old]
     out["gone"] = {n: m for n, m in (ctx.get("gone") or {}).items() if m}
     n_at = collections.Counter(at for m in out["gone"].values() for at in m.values())

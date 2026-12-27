@@ -1732,8 +1732,9 @@ DL_CLIENTS_GUIDE_URL = REPO_URL + "/blob/main/docs/download-clients.md"
 
 def writer_setup_state(cfg):
     """{job: True when its config block is finished} for WRITER_SETUP_GUIDE's jobs: a torrent client's buttons on
-    and the block turned on (mover pausing: with a cache_map; category moves: with a rule). Read from the config
-    only; a block that can't be read counts as not set up"""
+    and the block turned on (mover pausing: with a cache_map; category moves: with a rule; space pause: with a way to
+    tell the free space). Read from the config, and space pause's path here; a block that can't be read counts as not
+    set up"""
     cfg = cfg if isinstance(cfg, dict) else {}
     out = {}
     for n, conf, need in (("mover-pause", arrtool.mover_pause_conf, "cache_map"),
@@ -1741,7 +1742,9 @@ def writer_setup_state(cfg):
                           ("qbit-category", arrtool.category_moves_conf, "rules")):
         try:
             c = conf(cfg)
-            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need)))
+            out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need))) and \
+                not (n == "space-pause" and arrtool.space_pause_blind(cfg)) and \
+                not (n == "qbit-category" and category_circle_words(cfg))
         except (TypeError, ValueError, AttributeError):
             out[n] = False
     return out
@@ -1784,6 +1787,11 @@ def writer_setup_parts(cfg):
         else:
             blk = (True, f"{_e(label)}: on.")
         out[n] = [client, blk]
+        if n == "space-pause" and blk[0]:
+            blind = space_pause_blind_words(cfg)
+            out[n].append((not blind, blind or "A way to tell how much space is free."))
+        elif n == "qbit-category" and blk[0] and category_circle_words(cfg):
+            out[n].append((False, f"It moves nothing: {_e(category_circle_words(cfg))}."))
     return out
 
 
@@ -1806,7 +1814,8 @@ def writer_not_set_up_html(n, parts=None):
     guide = (f"<a href='/settings?tab=rules#{'mover-pause' if n == 'mover-pause' else 'int-torrent_jobs'}'>Settings → "
              f"Rules → Torrent jobs</a> · {guide}")
     if parts:
-        return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs both of these: {guide}"
+        return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs "
+                f"{'both' if len(parts) < 3 else 'all'} of these: {guide}"
                 f"{writer_parts_html(parts)}</div>")
     what = _e(what).replace("Settings → Integrations", "<a href='/settings?tab=integrations'>Settings → "
                                                        "Integrations</a>", 1)

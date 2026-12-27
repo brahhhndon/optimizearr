@@ -2610,7 +2610,8 @@ def quarantine_forbid(model_or_c):
 
 def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX):
     """read-only: every dated quarantine folder under the media roots -> [{"root", "day", "date", "age_days",
-    "expired", "files", "bytes", "rows": [{"id", "path", "rel", "size", "mtime"}], "listed_all"}], oldest first.
+    "expired", "files", "bytes", "linked" and "linked_bytes": those of them with another hardlink, "rows": [{"id", "path",
+    "rel", "size", "mtime", "links"}], "listed_all"}], oldest first.
     Symlinked folders are not entered, symlinks are not listed, Usenet folders are never walked."""
     today = today or datetime.date.today()
     out, listed = [], 0
@@ -2630,15 +2631,17 @@ def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=
             age = (today - dt).days
             f = {"root": root, "dir": qname, "day": day, "date": dt.isoformat(), "age_days": age,
                  "expired": age > expire_days,
-                 "files": 0, "bytes": 0, "rows": [], "listed_all": True}
+                 "files": 0, "bytes": 0, "linked": 0, "linked_bytes": 0, "rows": [], "listed_all": True}
             w = StorageWalker(10 ** 9, forbid)
             for p, st in w.files(dd):
                 f["files"] += 1
                 f["bytes"] += st.st_size
+                if st.st_nlink > 1:                  # deleting it frees nothing
+                    f["linked"], f["linked_bytes"] = f["linked"] + 1, f["linked_bytes"] + st.st_size
                 if listed < list_max:
                     listed += 1
                     f["rows"].append({"id": quarantine_id(p), "path": p, "rel": os.path.relpath(p, dd),
-                                      "size": st.st_size, "mtime": int(st.st_mtime)})
+                                      "size": st.st_size, "mtime": int(st.st_mtime), "links": st.st_nlink})
                 else:
                     f["listed_all"] = False
             out.append(f)

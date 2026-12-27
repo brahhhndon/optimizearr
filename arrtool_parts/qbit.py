@@ -1709,7 +1709,10 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                 elif not why and not torrent_label_ok(kind, back, row["category_back_raw"]):
                     why = (f"its old {'category' if kind == 'qbit' else 'label'} {back[:64]!r} isn't one this tool "
                            f"writes: set it in {DL_CLIENT_LABELS.get(kind, kind)} by hand")
-                why = why or torrent_category_block(t, snap, back)
+                # rTorrent has a label only while a torrent has it: the move's own row may bring the old one back
+                why = why or torrent_category_block(t, snap, back, own_move=r)
+                if not why and torrent_category_block(t, snap, back):
+                    row["label_gone"] = True
                 if why and row["ok"]:
                     row.update(ok=False, why=why)
         else:
@@ -1763,6 +1766,9 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                         dict(summ, part=True) if more or k < len(parts) - 1 else summ)
         elif row["undo"] == "qbit-unlimit-seed":
             w.write("torrents/setShareLimits", row["params"], dict(summ, limits=row["params"]))
+        elif row.get("label_gone"):
+            move = next(r for r in done if r["hash"] == row["hash"] and r.get("do") == "qbit-category-move")
+            tw.undo_label(move, dict(summ, category_to=row["category_back"]))
         elif row["undo"] == "qbit-category-move":
             w.write("torrents/setCategory", {"hashes": row["hash"],
                                              "category": row.get("category_back_raw") or row["category_back"]},
@@ -2445,6 +2451,13 @@ def _qb_float(v):
         return None
 
 
+def hours_since_finished(t, now_ts):
+    """how many hours ago a torrent finished, or None when its client doesn't say (0, -1, or a day or more ahead:
+    qBittorrent wrote "never" as 4294967295). When it was added says nothing about when it finished"""
+    at = _qb_float((t or {}).get("completion_on"))
+    return (now_ts - at) / 3600 if at and 0 < at < now_ts + 86400 else None
+
+
 def qb_seed_limit_reached(t, prefs, now_ts):
     """True when Radarr/Sonarr/Lidarr would count this torrent's seed goal as met (QBittorrent.cs
     HasReachedSeedLimit, the same in all three: the ratio limit, -2 = qBittorrent's global max_ratio when enabled;
@@ -3092,7 +3105,7 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     st = _xseed_state(snap) if "nohl" in tags_on else None
     excl = {x.lower() for x in sconf.get("nohl_exclude_tags") or []}
     cats = {x.lower() for x in sconf.get("nohl_categories") or []}
-    nohl_unknown = 0
+    nohl_unknown = nohl_undated = 0
     new_seen = {}
     for h, t in sorted(ts.items(), key=lambda kv: -(_qb_float(kv[1].get("added_on")) or 0)):
         if not _signal_row_ok(t, kinds):
@@ -3135,9 +3148,11 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
             new_seen[h] = c
         if "nohl" in tags_on and (t.get("progress") or 0) >= 1 and not ({x.lower() for x in have} & excl) and \
                 (not cats or str(t.get("category") or "").lower() in cats):
-            done_at = _qb_float(t.get("completion_on"))
-            done_at = done_at if done_at and done_at > 0 else _qb_float(t.get("added_on"))
-            if not done_at or done_at <= 0 or (now_ts - done_at) / 3600 < sconf["nohl_min_hours"]:
+            wait, ago = sconf["nohl_min_hours"], hours_since_finished(t, now_ts)
+            if wait and ago is None:
+                nohl_undated += 1              # it may have finished just now, whenever it was added
+                continue
+            if wait and ago < wait:
                 continue                       # just finished: the arr may not have imported it yet
             linked = _outside_link(h, st)
             if linked is None:
@@ -3149,6 +3164,10 @@ def qbit_signals_scan(snap, qb, sconf, seen, now_ts, lookups=SIGNALS_LOOKUPS, ki
     if nohl_unknown:
         notes.append(f"{nohl_unknown} finished torrent(s) not checked for a hardlink: their files can't be read here "
                      "(qbit.path_map) or the torrent folders couldn't be walked")
+    if nohl_undated:
+        notes.append(f"{plural_n(nohl_undated, 'finished torrent')} not checked for a hardlink: when "
+                     f"{'it' if nohl_undated == 1 else 'they'} finished is unknown "
+                     "(qbit_writes.signals.nohl_min_hours 0 checks without the wait)")
     seen.clear()
     seen.update(new_seen)
     return rows, notes
@@ -3287,6 +3306,19 @@ def space_pause_conf(model_or_c):
     return out
 
 
+def space_pause_blind(model_or_c):
+    """why space pause can't tell how much room is left, from the config (and its path, here): "" when it can. Only a
+    qBittorrent reports its own disk, and one of several can't stand for the others' folders"""
+    c = model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {})
+    path, qw = space_pause_conf(c).get("path"), qbit_writes_conf(c)
+    if path:
+        return space_free_gb(None, path)[1] if space_free_gb(None, path)[0] is None else ""
+    to_do = "set qbit_writes.space_pause.path (the download folder as this tool sees it)"
+    if qw.get("many_qbit"):
+        return f"several qBittorrents, each with its own free space: {to_do}"
+    return "" if block_confs(c, "qbit") else f"only qBittorrent reports its free space here: {to_do}"
+
+
 def space_free_gb(qb, path=None):
     """(free GB, where) or (None, why): statvfs of path (as this tool sees it), else qBittorrent's own
     server_state.free_space_on_disk (its default save path)"""
@@ -3344,13 +3376,9 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         return 0
     cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
     stuck = held_unread(held, unread)
-    if free is None and not conf.get("path") and qw.get("many_qbit"):
-        # each qBittorrent reports its own disk: one server's free space can't stand for the others' folders
-        free = (None, "several qBittorrents, each with its own free space: set qbit_writes.space_pause.path (the "
-                      "download folder as this tool sees it)")
-    if free is None and not conf.get("path") and "qbit" not in cls:
-        free = (None, unread.get("qbit") or "only qBittorrent reports its free space here: set "
-                "qbit_writes.space_pause.path (the download folder as this tool sees it)")
+    if free is None and not conf.get("path") and (qw.get("many_qbit") or "qbit" not in cls):
+        free = (None, (not qw.get("many_qbit") and unread.get("qbit")) or space_pause_blind(model) or
+                "qBittorrent wasn't read")
     gb, where = free if free is not None else space_free_gb(cls.get("qbit"), conf.get("path"))
     lo, hi = conf["pause_below_gb"], conf["resume_above_gb"]
     print(f"space-pause: {'on' if conf['enabled'] else 'off'}; free " +
@@ -3450,6 +3478,9 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                                                if failed else "") +
                          (f"; no answer for {len(unsure)}, which the next run looks at" if unsure else "") +
                          (f"; {over} more past max_per_run" if over else ""))
+    if gb is None and conf["enabled"] and not held:
+        lines.append(f"SPACE PAUSE: can't tell how much space is free, so nothing is stopped however full the disk "
+                     f"gets: {where}")
     if not lines:
         lines.append(f"SPACE PAUSE: nothing to do; {plural_n(len(held), 'torrent')} held")
     st["last"] = {"at": when.isoformat(timespec="seconds"), "message": lines[0].strip()[:300],
@@ -3616,6 +3647,33 @@ def category_rule_for(t, rules):
     return None
 
 
+def category_moves_circle(rules):
+    """"" or the circle these rules send a torrent round in ("radarr → seed → radarr"): it would move again at every
+    run, for ever. Followed with category_rule_for itself, for each tracker the rules name and for any other. A saved
+    circle isn't a config error (every page and job would stop on it): the job moves nothing and says why"""
+    rules = [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
+    hosts = {""} | {x.lower() for r in rules for x in (r.get("trackers") if isinstance(r.get("trackers"), list) else ())
+                    if isinstance(x, str)}
+    for host in sorted(hosts):
+        for start in sorted({r["from"] for r in rules if isinstance(r.get("from"), str)}):
+            way = [start]
+            while True:
+                r = category_rule_for({"category": way[-1], "tracker": host}, rules)
+                if r is None or not isinstance(r.get("to"), str):
+                    break
+                way.append(r["to"])
+                if way[-1] in way[:-1]:
+                    return " → ".join(way[way.index(way[-1]):])
+    return ""
+
+
+def category_moves_circle_words(rules):
+    """the same as a sentence, or an empty string"""
+    way = category_moves_circle(rules)
+    return (f"the rules go in a circle ({way}): each run would move the same torrents again. Take one of them out of "
+            "qbit_writes.category_moves.rules") if way else ""
+
+
 def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",), tracked_why=()):
     """-> rows [qbit_summary + ok, why, frm, to] for every torrent a rule matches, each checked now. cats:
     the qBittorrent named qbit's categories; labels: {id: [label]} for Deluge and rTorrent, and {id: categories} for
@@ -3627,7 +3685,7 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
             continue
         row = dict(qbit_summary(t), frm=r["from"], to=r["to"], ok=False, why="")
         mh = r.get("min_hours") if _plain_int(r.get("min_hours")) else conf["min_hours"]
-        done_at = _qb_float(t.get("completion_on"))
+        ago = hours_since_finished(t, now_ts)
         kind, cid = t.get("client_kind") or "qbit", tid(t)
         have = cats if cid == "qbit" else (labels or {}).get(cid)
         if t.get("also_in"):
@@ -3647,8 +3705,10 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
         elif r["to"] not in have:
             row["why"] = (f"{DL_CLIENT_LABELS[kind]} has no {'category' if kind == 'qbit' else 'label'} {r['to']!r} "
                           "(this tool never makes one)")
-        elif mh and (not done_at or done_at <= 0 or (now_ts - done_at) / 3600 < mh):
-            row["why"] = f"finished less than {mh} h ago (or when is unknown)"
+        elif mh and ago is None:
+            row["why"] = f"when it finished is unknown (min_hours is {mh}; 0 moves without that wait)"
+        elif mh and ago < mh:
+            row["why"] = f"finished less than {mh} h ago"
         else:
             row["why"] = torrent_category_block(t, snap, r["to"])
             row["ok"] = not row["why"]
@@ -3672,6 +3732,10 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
             "sent")
     if not conf["rules"]:
         print("qbit-category: no rules (qbit_writes.category_moves.rules): nothing to do")
+        return 0
+    why = category_moves_circle_words(conf["rules"])
+    if why:
+        print(f"qbit-category: nothing was moved: {why}")
         return 0
     if snap is None:
         if clients is None:

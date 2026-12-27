@@ -320,6 +320,14 @@ def page_switch_on(cfg, switch):
     return _switch_on(cfg or {}, blk, key)
 
 
+def category_circle_words(cfg):
+    """why the category rules move nothing (they go in a circle), or "" """
+    try:
+        return arrtool.category_moves_circle_words(arrtool.category_moves_conf(cfg or {})["rules"])
+    except (TypeError, ValueError, AttributeError):
+        return ""
+
+
 def writer_switch_mutation(f, cfg):
     """Settings → Integrations / Rules: Turn … on… / Turn off… for one PAGE_SWITCHES switch. Only that one key; the
     confirm, backup and model check are the usual config save's. -> (mutate, what)"""
@@ -337,6 +345,9 @@ def writer_switch_mutation(f, cfg):
     if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
             not isinstance(cfg[blk].get(sub), dict):
         raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
+    circle = category_circle_words(cfg) if sub == "category_moves" and want == "on" else ""
+    if circle:
+        raise ValueError(f"category moves stay off: {circle}")
 
     def mutate(c):
         b = c.get(blk) if isinstance(c.get(blk), dict) else {}
@@ -765,6 +776,15 @@ def mover_preview_html(preview):
             "<div class=mpprev>" + "".join(out) + "</div>")
 
 
+def space_pause_blind_words(cfg):
+    """space pause can't tell the free space (html), or "" when it can"""
+    try:
+        why = arrtool.space_pause_blind(cfg)
+    except (TypeError, ValueError, AttributeError):
+        why = "the config can't be read"
+    return f"It can't tell how much space is free, so it stops nothing: {_e(why)}." if why else ""
+
+
 def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
     """1.0.7: Turn mover pause / space pause / category moves on… (red, with the tick box) and their plain Turn off…"""
     job, _on, _off = TORRENT_JOB_SWITCH_WORDS[sw]
@@ -803,9 +823,10 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "the mover… starts them now.",
                     detail=f"<code>{_e(sw)}</code>. " + CONFIG_SAVED_DETAIL))
     elif sw == "qbit_writes.space_pause.enabled":
-        sp = arrtool.space_pause_conf(cfg)
+        sp, blind = arrtool.space_pause_conf(cfg), space_pause_blind_words(cfg)
         body = ("<h2>Turn space pause on?</h2><p>While free space is below its floor, space pause stops the torrents "
-                "downloading now, and starts them again once there is room.</p>" + confirm_lines(
+                "downloading now, and starts them again once there is room.</p>"
+                + (f"<p class=bad>{blind}</p>" if blind else "") + confirm_lines(
                     does=f"Below {sp['pause_below_gb']} GB free it stops at most {sp['max_per_run']} downloading "
                          f"torrents a run. Above {sp['resume_above_gb']} GB it starts the ones it stopped. Each one is "
                          "journaled.",
@@ -824,7 +845,8 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
                           "files.",
-                    undo="turn it off here. To fix offers Undo for each move (the old category back).",
+                    undo="turn it off here first, or the next run moves them again. To fix offers Undo for each run "
+                         "(the old categories back).",
                     detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
     if not clients:
         body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "

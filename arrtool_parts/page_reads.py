@@ -1219,14 +1219,51 @@ def _wanted_row(app, r, window=None):
             "date": str(r.get("airDateUtc") or r.get("airDate") or "")[:25]}
 
 
+def wanted_quality(cli, app, recs, rows):
+    """1.2.6: what each Below cutoff row has and wants, as names ("have", "want"), on rows (one for each of recs). At most
+    one call for the files and one for the profiles, however many rows. Sonarr's cutoff list carries the file
+    (includeEpisodeFile); Radarr's doesn't (its paged query doesn't load it), so its files are read by movie id.
+    Anything not known is left out: never a guess"""
+    name = lambda f: ((((f or {}).get("quality") or {}).get("quality") or {}).get("name") or "") if isinstance(f, dict) else ""   # noqa: E731
+    key, part = ("movieFile", "movieId") if app == "radarr" else ("episodeFile", "id")
+    fid = lambda r: r.get("id") if app == "radarr" else r.get("episodeFileId")                    # noqa: E731
+    files = {fid(r): r[key] for r in recs if isinstance(r.get(key), dict)}
+    def ask(path):
+        try:
+            got = cli.get(path)
+        except Exception:                        # noqa: BLE001  no words then
+            return []
+        return [x for x in got if isinstance(x, dict)] if isinstance(got, list) else []
+    left = list(dict.fromkeys(fid(r) for r in recs if not name(files.get(fid(r))) and _plain_int(fid(r)) and fid(r) > 0))
+    if left:
+        path, q = ("/moviefile", "movieId") if app == "radarr" else ("/episodefile", "episodeFileIds")
+        files.update({f.get(part): f for f in ask(f"{path}?" + "&".join(f"{q}={x}" for x in left))})
+    goal = {p.get("id"): str(cutoff_name(p) or "") for p in (ask("/qualityprofile") if recs else [])}
+    for r, row in zip(recs, rows):
+        pid = (r if app == "radarr" else r.get("series") if isinstance(r.get("series"), dict) else {}).get("qualityProfileId")
+        have, want = name(files.get(fid(r))), goal.get(pid) or ""
+        if have and have != "Unknown":
+            row["have"] = str(have)[:60]
+        if want and not want.startswith("#"):    # an id with no name
+            row["want"] = want[:60]
+
+
 def _wanted_list(cli, app, which, page, sort="newest"):
-    extra = "&includeSeries=true" if app == "sonarr" else ""
+    extra = ("&includeSeries=true" + ("&includeEpisodeFile=true" if which == "cutoff" else "")) if app == "sonarr" else ""
     key, direction = WANTED_SORT_KEYS[app][sort if sort in WANTED_SORTS else "newest"]
     d = cli.get(f"/wanted/{which}?page={page}&pageSize={WANTED_PAGE}&monitored=true&sortKey={key}"
                 f"&sortDirection={direction}{extra}") or {}
     recs = d.get("records") if isinstance(d, dict) else d
+    if not isinstance(recs, list):               # an answer without a list isn't an empty one
+        raise ValueError("the answer holds no list")
     total = d.get("totalRecords") if isinstance(d, dict) and _plain_int(d.get("totalRecords")) else None
-    rows = [_wanted_row(app, r) for r in recs or [] if isinstance(r, dict)]
+    recs = [r for r in recs if isinstance(r, dict)]
+    rows = [_wanted_row(app, r) for r in recs]
+    if which == "cutoff":
+        try:
+            wanted_quality(cli, app, recs[:WANTED_PAGE], rows)
+        except Exception as e:                   # noqa: BLE001  the list still shows, without the words
+            print(f"  wanted: the qualities weren't read: {redact(str(e))[:160]}", file=sys.stderr)
     return {"total": total if total is not None else len(rows), "rows": rows[:WANTED_PAGE]}
 
 
@@ -1257,7 +1294,8 @@ def collection_gaps(cli, every=False):
 
 def wanted_read(model, n, page=1, sort="newest", collections=True):
     """one library's Wanted answer (the dict cmd_wanted prints): missing and cutoff unmet (one page of each), the next
-    14 days of its calendar and, for Radarr with collections, the collection gaps. Read-only (GETs; write_block set).
+    14 days of its calendar and, for Radarr with collections, the collection gaps. Read-only (GETs; write_block set). A
+    list that couldn't be read has the total None (the calendar: None), never 0, and its error in "errors".
     Abort when the library can't be reached"""
     found = connect(model, only=[n])
     if n not in found:
@@ -1272,7 +1310,7 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
         try:
             out[which] = _wanted_list(cli, app, which, page, sort)
         except Exception as e:               # noqa: BLE001  one list failing still shows the other
-            out[which] = {"total": 0, "rows": []}
+            out[which] = {"total": None, "rows": []}
             out["errors"].append(f"{which}: {redact(str(e))[:160]}")
     start = datetime.date.today()
     end = start + datetime.timedelta(days=CALENDAR_DAYS)
@@ -1283,7 +1321,7 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
         out["calendar"] = sorted([_wanted_row(app, r, win) for r in cal if isinstance(r, dict)],
                                  key=lambda r: r.get("date") or "")[:200]
     except Exception as e:                   # noqa: BLE001
-        out["calendar"] = []
+        out["calendar"] = None
         out["errors"].append(f"calendar: {redact(str(e))[:160]}")
     out["collections"] = None
     if app == "radarr" and collections:
@@ -1297,6 +1335,24 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
     return out
 
 
+WANTED_WHOLE_PAGES = 20               # pages of 1,000 records a find reads at most: past that the page says so
+
+
+def wanted_whole(model, n, which):
+    """1.2.6: one library's whole missing or cutoff list, for the page's find box (read-only GETs) -> {"instance", "app",
+    "list", "at", "total", "cut": more than WANTED_WHOLE_PAGES pages, "rows"}. Abort when the library can't be reached"""
+    found = connect(model, only=[n])
+    if n not in found:
+        die(f"{n}: not reachable")
+    cli, app = found[n][0], found[n][1]
+    if app not in ("radarr", "sonarr"):
+        die(f"{n}: not a Radarr or Sonarr")
+    cli.write_block = "wanted only reads"
+    recs, total, cut = read_wanted_all(cli, which, "&includeSeries=true" if app == "sonarr" else "", max_pages=WANTED_WHOLE_PAGES)
+    return {"instance": n, "app": app, "list": which, "at": now().isoformat(timespec="seconds"), "total": total, "cut": cut,
+            "rows": [_wanted_row(app, r) for r in recs]}
+
+
 WANTED_ALL_MAX = 60                   # libraries one `wanted --all` reads at most
 
 
@@ -1304,7 +1360,8 @@ def cmd_wanted(model, args):
     """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
     calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted. --all: page 1 of several
     libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), one after another,
-    so the page's every-library view starts one process instead of one per library"""
+    so the page's every-library view starts one process instead of one per library. --whole: every row of one list of
+    one library (wanted_whole)"""
     sort = getattr(args, "sort", None) or "newest"
     if sort not in WANTED_SORTS:
         die(f"--sort: one of {', '.join(WANTED_SORTS)}")
@@ -1331,6 +1388,10 @@ def cmd_wanted(model, args):
         die("--instance: the library to read (or --all)")
     if not model.inst(n):
         die(f"{n}: not a library in the config")
+    whole = getattr(args, "whole", None)
+    if whole:
+        print(json.dumps(wanted_whole(model, n, whole)), flush=True)
+        return 0
     page = args.page if _plain_int(args.page) and 1 <= args.page <= WANTED_PAGES_MAX else 1
     print(json.dumps(wanted_read(model, n, page, sort, cols)), flush=True)
     return 0

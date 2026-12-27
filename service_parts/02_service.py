@@ -213,6 +213,36 @@ def small_files_edit_words(n, i, value):
     return " ".join(out)
 
 
+def naming_pick_key(t):
+    """1.2.6: the pilot's confirm carries which title it showed (library and id), not only its place in the list: a new
+    preview in between may put another title there"""
+    return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
+
+
+WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
+
+
+def wanted_total(x, k):
+    """how many titles list k ("missing", "cutoff" or "calendar") of a Wanted read holds, or None when that list
+    couldn't be read: never 0 then (1.2.6)"""
+    part = x.get(k) if isinstance(x, dict) else None
+    if k == "calendar":
+        return len([r for r in part if isinstance(r, dict)]) if isinstance(part, list) else None
+    n = part.get("total") if isinstance(part, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def wanted_keep(new, old):
+    """1.2.6: a new Wanted read (new) in which one list failed keeps that list from the read before (old), so a failed
+    read never replaces a good one. "kept": {list: when it was read}"""
+    kept = {}
+    for k in ("missing", "cutoff", "calendar"):
+        if wanted_total(new, k) is None and wanted_total(old, k) is not None:
+            kept[k] = (old.get("kept") or {}).get(k) or str(old.get("at") or "")
+            new = dict(new, **{k: old[k]})
+    return dict(new, kept=kept) if kept else new
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -7928,7 +7958,13 @@ class Service:
         pilots = pilots if isinstance(pilots, dict) else {}
         checked = arrtool.read_json_quiet(os.path.join(self.state_dir, RENAME_CHECKED))
         checked = checked if isinstance(checked, dict) else {}
-        order = [t for t in (rp or {}).get("order") or [] if isinstance(t, dict)][:NAMING_ORDER_MAX]
+        # 1.2.6: the menu's cap is for each library: over all, the first library's titles left the next one no pilot
+        order, order_n = [], collections.Counter()
+        for t in (rp or {}).get("order") or []:
+            if isinstance(t, dict):
+                order_n[str(t.get("instance"))] += 1
+                if order_n[str(t.get("instance"))] <= NAMING_ORDER_MAX:
+                    order.append(t)
         ok = {n for n, p_ in pilots.items() if isinstance(p_, dict) and p_.get("hash") and checked.get(n) == p_["hash"]}
         pend = {n: d for n, d in ((rp or {}).get("naming") or {}).items() if d}
         # the format step, kept on disk by arrtool (rename-format.json): a library whose format was set under the
@@ -7946,7 +7982,7 @@ class Service:
             return bool(made and at and at >= made)
         fset = sorted(n for n in pend if hashes.get(n) and (fr.get(n) or {}).get("hash") == hashes.get(n)
                       and set_since(n))
-        return {"plan": rp, "order": order, "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
+        return {"plan": rp, "order": order, "order_n": dict(order_n), "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
                 "pending_format": pend, "format_set": fset,
                 "format_old": {n: {k: v for k, v in (r.get("old") or {}).items()
                                    if isinstance(v, (str, bool))}
@@ -7986,6 +8022,8 @@ class Service:
             i = meta.get("i")
             if not isinstance(i, int) or not 0 <= i < len(st["order"]):
                 return "pick a title from the list"
+            if "t" in meta and meta["t"] != naming_pick_key(st["order"][i]):
+                return "the list of titles changed since that page: pick the title again. Nothing was renamed"
         if kind == "rename-batch":
             if meta.get("limit") not in NAMING_BATCHES:
                 return f"a batch is {', '.join(map(str, NAMING_BATCHES))} titles"
@@ -8016,7 +8054,10 @@ class Service:
         st = self.naming_state()
         if kind == "rename-pilot":
             t = st["order"][meta["i"]]
-            return ["rename-apply", f"--pilot={t['title']}", "--only", t["instance"], "--apply"]
+            if meta.get("t") != naming_pick_key(t):       # the title the confirm page showed, and no other
+                raise ValueError("the list of titles changed since that page: pick the title again. Nothing was renamed")
+            return ["rename-apply", f"--pilot={t['title']}", f"--pilot-id={_int(t.get('id'))}", "--only", t["instance"],
+                    "--apply"]
         if kind == "rename-batch":
             return ["rename-apply", "--affected", "--limit", str(meta["limit"]), "--only"] + st["pilot_ok"] + \
                 ["--apply", "--understood"]
@@ -9019,14 +9060,18 @@ class Service:
                    if isinstance(v, dict) and v.get("app") in ("radarr", "sonarr") and n not in cfg)
 
     def wanted_forget(self, lib=None):
-        """drop the cached Wanted reads of one library (every library: None), so the next view reads the arr again:
-        its lists, a failed read kept for WANTED_FAIL_TTL and its collection gaps"""
+        """make the cached Wanted reads of one library (every library: None) old, so the next view reads the arr again:
+        its lists and its collection gaps. 1.2.6: aged, never dropped: when that read fails, the last good one is still
+        shown, with its age. A failed read kept for WANTED_FAIL_TTL is dropped"""
+        old = time.monotonic() - max(WANTED_TTL, WANTED_GAPS_TTL)
         with self.lock:
-            for k in [k for k in self.wanted_cache if lib is None or k[0] == lib]:
-                self.wanted_cache.pop(k, None)
-            for d in (getattr(self, "_wanted_fail_cache", None) or {}, getattr(self, "_wanted_gap_cache", None) or {}):
-                for k in [k for k in d if lib is None or k == lib]:
-                    d.pop(k, None)
+            for d in (self.wanted_cache, getattr(self, "_wanted_gap_cache", None) or {}, getattr(self, "_wanted_whole_cache", None) or {}):
+                for k, v in list(d.items()):
+                    if lib is None or (k[0] if isinstance(k, tuple) else k) == lib:
+                        d[k] = (min(v[0], old), v[1])
+            fails = getattr(self, "_wanted_fail_cache", None) or {}
+            for k in [k for k in fails if lib is None or k == lib]:
+                fails.pop(k, None)
             # Check again reads a library the last Apps check found down too, for a minute
             self._wanted_force = (lib, time.monotonic())
 
@@ -9039,6 +9084,20 @@ class Service:
                 self.wanted_cache[(lib, 1, "newest")] = (min(hit[0], time.monotonic() - WANTED_TTL), hit[1])
             self._wanted_fails().pop(lib, None)
             self._wanted_force = (lib, time.monotonic())
+
+    def wanted_last_good(self, lib, page_n=1, sort="newest", err=None):
+        """1.2.6: the last good read of this page of a library's Wanted lists after a read that failed (err: its words),
+        with the failure as a note on its age, or None when there is none"""
+        with self.lock:
+            hit = self.wanted_cache.get((lib, page_n, sort))
+        now = time.monotonic()
+        return self._wanted_noted(hit[1], (now, str(err or "no answer")), now) if hit else None
+
+    def wanted_gaps_last(self, lib):
+        """the last good read of a library's collection gaps, however old, or None (never reads)"""
+        with self.lock:
+            hit = self._wanted_gaps().get(lib)
+        return hit[1] if hit else None
 
     def _wanted_forced(self, lib):
         """Check again was pressed for this library (or every one) in the last minute"""
@@ -9116,6 +9175,7 @@ class Service:
         now = time.monotonic()
         with self.lock:
             if isinstance(res, dict):
+                res = wanted_keep(res, (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1])
                 self.wanted_cache[(lib, 1, "newest")] = (now, res)
                 self._wanted_fails().pop(lib, None)
             else:
@@ -9366,6 +9426,7 @@ class Service:
             raise RuntimeError(tool_garbled_words("wanted"))
         self.note_read(lib, True)
         with self.lock:                        # two page requests may finish at once
+            res = wanted_keep(res, (self.wanted_cache.get((lib, page_n, sort)) or (0, None))[1])
             self.wanted_cache[(lib, page_n, sort)] = (now, res)
             if first:
                 self._wanted_fails().pop(lib, None)
@@ -9408,8 +9469,51 @@ class Service:
             self._wanted_gaps()[lib] = (now, out)
             # the lists came with it: a fresh page 1 for the other tabs too
             if res.get("app") and isinstance(res.get("missing"), dict):
-                self.wanted_cache[(lib, 1, "newest")] = (now, dict(res, collections=None))
+                self.wanted_cache[(lib, 1, "newest")] = (now, wanted_keep(
+                    dict(res, collections=None), (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1]))
         return out
+
+    def wanted_whole(self, lib, which):
+        """1.2.6: every row of one library's Missing or Below cutoff list, for its find box -> `arrtool.py wanted --whole`'s
+        JSON, read once and reused for WANTED_TTL seconds (the last WANTED_WHOLE_KEEP lists: they can be long). A read
+        that fails shows the list before it, noted as failed. Errors as wanted()"""
+        if lib not in self.wanted_libs() or which not in ("missing", "cutoff"):
+            raise ValueError("lib: not a Radarr or Sonarr library in the config")
+        now = time.monotonic()
+        with self.lock:
+            cache = getattr(self, "_wanted_whole_cache", None)
+            if cache is None:
+                cache = self._wanted_whole_cache = collections.OrderedDict()
+            hit = cache.get((lib, which))
+        if hit and now - hit[0] < WANTED_TTL:
+            return hit[1]
+        try:
+            down = None if self._wanted_forced(lib) else self.apps_check_down(lib)
+            if down:
+                raise WantedDown(lib, down)
+            if not self.extras_lock.acquire(timeout=WANTED_LOCK_WAIT):
+                raise BlockingIOError(busy_words("Wanted read"))
+            try:
+                r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + ["wanted", f"--instance={lib}", f"--whole={which}"])
+            finally:
+                self.extras_lock.release()
+            if r.returncode != 0:
+                raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted"))
+            res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
+            if not isinstance(res, dict) or (res.get("instance"), res.get("list")) != (lib, which) or not isinstance(res.get("rows"), list):
+                raise RuntimeError(tool_garbled_words("wanted"))
+        except (WantedDown, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+            if not hit:
+                raise
+            return self._wanted_noted(hit[1], (now, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else
+                                               arrtool.redact(e)), now)
+        self.note_read(lib, True)
+        with self.lock:
+            cache[(lib, which)] = (now, res)
+            cache.move_to_end((lib, which))
+            while len(cache) > WANTED_WHOLE_KEEP:
+                cache.popitem(last=False)
+        return res
 
     def discover_arrs(self, fresh=False, host=None):
         """`arrtool.py discover` -> its JSON (reused for DISCOVER_TTL seconds unless fresh): every arr the local or SSH
@@ -11827,11 +11931,13 @@ class Service:
                 if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
 
     def space_steps(self):
-        """Free up space's numbers (arrtool.space_steps) from the saved reports. No arr call"""
+        """Free up space's numbers (arrtool.space_steps) from the saved reports and a listing of the quarantine folders. No
+        arr call"""
         libs, files = self.libs(), self.storage_files()
         gone = self.deleted_since((files or {}).get("at")) | self.deleted_since((self.report("watch") or {}).get("at"))
         reps = {k: self.report(k) for k in ("storage", "torrents", "watch", "upgrades")}
-        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)))
+        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)),
+                    quarantine=arrtool.space_quarantine(self.cfg or {}, os.path.join(self.state_dir, "journals"), self.clock().date()))
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         return arrtool.space_steps(reps, {
             "leaving": bool(conf.get("enabled")), "covers": {n for n in libs if storage_search_covers(libs, n)},

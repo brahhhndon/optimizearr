@@ -6,12 +6,14 @@
 ROW_FRAG_RX = re.compile(r"^r-[A-Za-z0-9_-]{1,80}\Z")
 IMG_PATH_RX = re.compile(r"^/img/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/([1-9]\d{0,8})\.jpg\Z")
 WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutoff|calendar|gaps))?"
-                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?|all=1(&tab=(cutoff|calendar))?"
+                            r"(&sort=(oldest|title))?(&page=[1-9]\d{0,3})?(&q=[A-Za-z0-9%._~-]{1,900})?|all=1(&tab=(cutoff|calendar))?"
                             r"(&sort=(oldest|title))?)\Z")
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
 # 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
 WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
 WANTED_GAPS_TTL = 1800         # seconds the Collection gaps tab's own read (the whole movie list) is reused
+WANTED_FIND_MAX = 200          # rows a find shows
+WANTED_QUEUE_FRESH = 6 * 3600  # seconds a queue report still says what is in the queue: an older one says nothing
 WANTED_LOCK_WAIT = 10          # seconds one library's read waits for another read of the apps before it says busy
 WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
 WANTED_FIRST_WAIT = 110        # seconds the very first read (nothing to show yet) is waited for
@@ -1684,6 +1686,9 @@ WANTED_ZERO_WORDS = {"missing": "No missing titles in", "cutoff": "No titles bel
                      "calendar": "Nothing coming out in the next two weeks in"}
 
 # the every-library view's library tabs: what their number counts, for the list shown
+# the lists by name, for a sentence about one that couldn't be read
+WANTED_LIST_WORDS = {"missing": "Missing list", "cutoff": "Below cutoff list", "calendar": "Calendar"}
+WANTED_NOT_READ = "<span class='c cmut'>not read</span>"
 WANTED_CHIP_WORDS = {"missing": "missing", "cutoff": "below cutoff", "calendar": "coming"}
 
 WANTED_SORT_LABELS = collections.OrderedDict([("newest", "Newest first"), ("oldest", "Oldest first"),
@@ -1700,6 +1705,91 @@ def wanted_href(lib, page_n=None, tab=None, sort=None):
     return page_url("/wanted", lib=lib, tab=tab if tab in WANTED_TABS and tab != "missing" else None,
                     sort=_wsort(sort) if tab in (None, "missing", "cutoff") else None,
                     page=page_n if page_n and page_n > 1 else None)
+
+
+def wanted_queued(rep, now=None):
+    """1.2.6: what the last queue check saw in the queues -> {"at", "movies": {(library, movie id)}, "episodes": {(library,
+    episode id)}}, or None when that report is missing or too old to say. A title it doesn't name says nothing. A library that didn't
+    answer that check is left out"""
+    at = local_dt(rep.get("at")) if isinstance(rep, dict) and isinstance(rep.get("at"), str) else None
+    rows = [x for x in rep["queued"] if isinstance(x, dict)] if isinstance(rep, dict) and isinstance(rep.get("queued"), list) else []
+    if at is None or not rows or ((now or datetime.datetime.now()) - at).total_seconds() > WANTED_QUEUE_FRESH:
+        return None
+    old = rep["kept"] if isinstance(rep.get("kept"), dict) else {}
+    rows = [x for x in rows if x.get("instance") not in old]
+    return {"at": rep["at"], "movies": {(x.get("instance"), x["movieId"]) for x in rows if _int(x.get("movieId")) > 0},
+            "episodes": {(x.get("instance"), e) for x in rows if isinstance(x.get("episodes"), list) for e in x["episodes"]}}
+
+
+def wanted_mark(x, queued, lib=None):
+    """a library's Wanted read with "in_queue" on each missing or below cutoff row the queue holds (a copy)"""
+    if not isinstance(x, dict) or not queued:
+        return x
+    n, x = lib or x.get("instance"), dict(x)
+
+    def mark(rows):
+        return [dict(r, in_queue=True) if isinstance(r, dict) and (
+            (n, r.get("item")) in queued["movies"] if x.get("app") == "radarr" else (n, r.get("ep_id")) in queued["episodes"])
+            else r for r in rows]
+    for k in ("missing", "cutoff"):
+        if isinstance(x.get(k), dict) and isinstance(x[k].get("rows"), list):
+            x[k] = dict(x[k], rows=mark(x[k]["rows"]))
+    if isinstance(x.get("rows"), list):          # a find's whole list
+        x["rows"] = mark(x["rows"])
+    return x
+
+
+def wanted_queued_html(rows, queued):
+    """under a list with a title that is in the queue: when the queue was looked at"""
+    if not queued or not any(isinstance(r, dict) and r.get("in_queue") for r in rows):
+        return ""
+    return f"<p class=mut>“In the queue” is as the <a href='/queue'>Queue</a> check saw it {when_text(queued['at'])}.</p>"
+
+
+def _wanted_state(r):
+    """a row's second line: what the file is and what the profile wants, and whether it is in the queue"""
+    have, want = str(r.get("have") or ""), str(r.get("want") or "")
+    q = f"{have}, wants {want}" if have and want and have != want else ""
+    pill = "<span class='pill p-run'>in the queue</span>" if r.get("in_queue") else ""
+    return (f"<div class=mut>{_e(q)}</div>" if q else "") + (f"<div>{pill}</div>" if pill else "")
+
+
+def wanted_find_form(lib, tab, sort, q):
+    """the find box of one library's Missing or Below cutoff list: a plain GET form, read when it is sent"""
+    keep = "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (
+        ("lib", lib), ("tab", tab if tab != "missing" else None), ("sort", _wsort(sort))) if v)
+    return (f"<form class=filters method=get action='/wanted' role=search>{keep}"
+            + q_input(q, "find a title on this list", "wq").replace(">Filter</label>", ">Find a title</label>") + "<button>Find</button>"
+            + (f" <a href='{_e(wanted_href(lib, None, tab, sort))}'>Show the whole list</a>" if q else "") + "</form>")
+
+
+def wanted_find(x, q):
+    """the rows of a whole list (wanted_whole) whose title matches q, as Find matches: accents and punctuation ignored, a
+    year counts as a word"""
+    ws = find_words(q)
+    return [r for r in x.get("rows") or [] if isinstance(r, dict) and ws and
+            find_match(ws, f"{r.get('title') or ''} {r.get('year') or ''}") is not None]
+
+
+def _wanted_found_html(x, lib, tab, sort, q, back, libs, queued):
+    """what the find box found in one library's list, and how much it looked through"""
+    app, rows = x.get("app"), [r for r in x.get("rows") or [] if isinstance(r, dict)]
+    hits = wanted_find(x, q)
+    if app == "sonarr":
+        n_t = len({r.get("item") for r in rows})
+        looked = f"{plural(n_t, 'show')} ({plural(len(rows), 'episode')})"
+    else:
+        looked = plural(len(rows), "movie")
+    items = _wanted_merge([(app, lib, r) for r in hits], sort)
+    said = (f"Looked through {looked} on this list, read {when_text(x.get('at'))}."
+            + (f" The list is longer than that: it holds {_int(x.get('total')):,}." if x.get("cut") else "")
+            + (f" Showing the first {WANTED_FIND_MAX} of {len(items):,}: type more of the title." if len(items) > WANTED_FIND_MAX else ""))
+    shown = [i[2] for i in items[:WANTED_FIND_MAX]]
+    return (f"<section id={tab}><h2>“{_e(q)}” in the {_e(WANTED_LIST_WORDS[tab])} <span class=mut>({len(items):,})</span></h2>"
+            f"<p class=mut>{said}</p>" + wanted_failed_html(lib, x, wanted_href(lib, None, tab, sort) + "&fresh=1")
+            + (wanted_queued_html(shown, queued) + _wanted_table(app, lib, shown, back, libs, "released" if app == "radarr" else "air date",
+                                                                 split=tab == "missing") if shown else
+               f"<p class='mut emptyl'>No title here matches “{_e(q)}”.</p>") + "</section>")
 
 
 def wanted_all_href(tab=None, sort=None):
@@ -1796,7 +1886,7 @@ def _wanted_row_html(app, lib, r, back, libs, show_lib=False, show_date=True, fu
     title = str(r.get("title") or "?")
     where = ("<div class=callibs>" + " ".join(f"<span class='pill lab'>{_e(n)}</span>" for n in (lib, *also))
              + "</div>" if also else f"<div class=mut>{_e(lib)}</div>" if show_lib else "")
-    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + where)
+    cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) + ep + _wanted_state(r) + where)
     when = (f"<td>{wanted_date(r)}{kind}</td>" if show_date else f"<td>{_cal_release(app, r)}</td>")
     if r.get("has_file") and not show_date:
         ref = title_href(lib, r["item"]) if _int(r.get("item")) > 0 else ""
@@ -1818,7 +1908,7 @@ def _wanted_ep_parts(lib, r, back, libs, future=False):
     rid = row_id("w", lib, r.get("item"), r.get("ep_id") or "")
     num = (f"S{_int(r.get('season')):02d}E{_int(r.get('episode')):02d}"
            if r.get("season") is not None and r.get("episode") is not None else "")
-    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>",
+    return (rid, f"<div class=ep>{_e(num)} <span class=mut>{_e(r.get('ep_title') or '')}</span></div>" + _wanted_state(r),
             wanted_date(r), wanted_acts("sonarr", lib, r, row_back(back, rid), libs, future))
 
 
@@ -1885,10 +1975,18 @@ def _wanted_group_head(lib, rows, back, libs, show_lib=False, future=False):
     span = _wanted_ep_span(rows)
     span = f"<span class=dsep> · </span><span class=nw>{span[3:]}</span>" if span else ""      # "S04E14–E50" never breaks at its dash
     cell = with_poster(lib, r.get("item"), title, title_link(title + yr, lib, r.get("item"), libs) +
-                       f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" +
+                       f" <span class=mut>· {plural(len(rows), 'episode')}{span}</span>" + _wanted_group_state(rows) +
                        (f"<div class=mut>{_e(lib)}</div>" if show_lib else ""))
     return (f"<tr id='{rid}' class=grp><td>{cell}</td><td>{_wanted_day_span(rows)}</td><td class='act fx'>"
             f"<div class=acts>{act}</div></td></tr>")
+
+
+def _wanted_group_state(rows):
+    """a show's heading: its quality line when every episode here has the same one, and how many are in the queue"""
+    same = {(r.get("have"), r.get("want")) for r in rows}
+    n = sum(1 for r in rows if r.get("in_queue"))
+    return ((_wanted_state(dict(rows[0], in_queue=False)) if len(same) == 1 else "")
+            + (f"<div><span class='pill p-run'>{n:,} in the queue</span></div>" if n else ""))
 
 
 def _wanted_ep_span(rows):
@@ -2158,6 +2256,16 @@ def wanted_failed_html(lib, x, href):
             f"{_e(said_mid(str(x['failed'])[:300]))} · <a href='{_e(href)}'>Check again</a></p>")
 
 
+def wanted_kept_html(lib, x, href):
+    """1.2.6: a list that failed in a read whose other lists came: the one from the read before is shown, and this says how
+    old it is"""
+    kept = x.get("kept") if isinstance(x, dict) and isinstance(x.get("kept"), dict) else {}
+    return "".join(
+        f"<p class='mut wfail'><b>{_e(lib)}</b>: the {_e(WANTED_LIST_WORDS[k])} is from "
+        f"{when_text(at) if local_dt(at) else 'an earlier read'}, the last read of it failed · <a href='{_e(href)}'>Check again</a></p>"
+        for k, at in kept.items() if k in WANTED_LIST_WORDS)
+
+
 def wanted_all_check_href(lib, tab=None, sort=None):
     """R2 (S08-08): Check again for one library on the all-libraries view: reads that library now and comes back to
     every library (the same read-only GET as its own tab's Check again)"""
@@ -2179,7 +2287,7 @@ def wanted_check_again(fresh_href):
                    act=True)
 
 
-def _render_wanted_all(out, every, choices, libs, tab, sort):
+def _render_wanted_all(out, every, choices, libs, tab, sort, queued=None):
     """every library's Wanted together: Missing and Cutoff unmet (page 1 of each library, merged in the chosen
     order) or the 14-day calendar. every: [(lib, its Wanted read or an error)]"""
     tab = tab if tab in WANTED_ALL_TABS else "missing"
@@ -2192,28 +2300,35 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
             for n, x in every if not isinstance(x, dict)]
 
     def total(x, k):
-        return _int((x.get(k) if isinstance(x.get(k), dict) else {}).get("total"))
+        return wanted_total(x, k) or 0
+    # 1.2.6: a list one library couldn't give is said, never counted as 0
+    unread = {k: [n for n, x in reads if wanted_total(x, k) is None] for k in WANTED_ALL_TABS}
     cal_items = [(x.get("app"), n, r) for n, x in reads for r in x.get("calendar") or [] if isinstance(r, dict)]
     # P2: the calendar's count is its rows, a release several libraries hold counted once (as the list groups it)
     cal_n = calendar_shown_n(cal_items)
 
     def every_total(k):
+        if reads and len(unread[k]) == len(reads):
+            return None
         return cal_n if k == "calendar" else sum(total(x, k) for _n, x in reads)
     # review 3 (B11): the headline first, then one row of controls (the list switch, and Sort beside it)
     seg = ("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_all_href(k, sort))}'{' aria-current=page' if k == tab else ''}>{_e(v)}"
-        f"<span class=sr> </span><span class=c>{every_total(k)}</span></a>" for k, v in WANTED_ALL_TABS.items()) +
+        f"<span class=sr> </span>{WANTED_NOT_READ if every_total(k) is None else f'<span class=c>{every_total(k)}</span>'}</a>" for k, v in WANTED_ALL_TABS.items()) +
         "</div>")
     # R19-06: the cutoff count split by Managed (scored) and Read only libraries, as Trends counts the first only
     ro = set(readonly_libraries(libs or {}))
     split = (sum(total(x, "cutoff") for n, x in reads if n not in ro), sum(total(x, "cutoff") for n, x in reads
                                                                           if n in ro))
     out.append(wanted_lead(every_total("missing"), every_total("cutoff"), len(reads), tab=tab,
-                           n_tab=every_total(tab), failed=failed, read=[n for n, _x in reads], split=split))
+                           n_tab=every_total(tab), failed=failed, read=[n for n, _x in reads], split=split,
+                           unread={WANTED_LIST_WORDS[k]: v for k, v in unread.items() if v and (tab == "calendar") == (k == "calendar")}))
     out.append(wanted_fresh_html(min((str(x.get("at")) for _n, x in reads if local_dt(x.get("at"))), default=None),
                                  wanted_all_href(tab, sort) + "&fresh=1", link=False,
                                  reading=any(x.get("reading") for _n, x in reads)))
-    out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) for n, x in reads]
+    out += [wanted_failed_html(n, x, wanted_all_check_href(n, tab, sort)) + wanted_kept_html(n, x, wanted_all_check_href(n, tab, sort))
+            for n, x in reads]
+    failed += unread[tab]                      # for the list below: it is without these too
     back = wanted_all_href(tab, sort)
     if tab == "calendar":
         items = cal_items
@@ -2222,7 +2337,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         out += [f"<div class='warn errbox'>{e if isinstance(e, Html) else _e(e)}</div>" for e in errs]
         out.append(f"<div class=wctl>{seg}</div>")
         out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days, every library <span class=mut>"
-                   f"({cal_n})</span></h2>" + (_calendar_html(items, back, libs, True) if items else
+                   f"({'not read' if every_total(tab) is None else cal_n})</span></h2>" + (_calendar_html(items, back, libs, True) if items else
+                                                    "<p class='mut emptyl'>The calendar couldn't be read.</p>" if unread[tab] else
                                                     "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks."
                                                     "</p>") + "</section>")
         return wanted_all_href(tab, sort) + "&fresh=1"
@@ -2245,6 +2361,8 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
         n_t = len({(n, r.get("item")) if a == "sonarr" and r.get("item") is not None else (n, "r", i)
                    for i, (a, n, r) in enumerate(items)})
         shown_n = f"{plural(n_t, 'title')} · {shown_n} episodes and movies"
+    if every_total(tab) is None:
+        shown_n = "not read"
     order = ("" if sort == "newest" or len(items) >= tot else
              f"<p class=mut>Sorted {_e(WANTED_SORT_LABELS.get(sort, sort).lower())} from each library's newest "
              f"{arrtool.WANTED_PAGE}. Open a library for its whole list in this order.</p>")
@@ -2256,7 +2374,7 @@ def _render_wanted_all(out, every, choices, libs, tab, sort):
                f"</span></h2><details class='hfold wabout'><summary>About this list</summary><p class=mut>"
                f"{_help_h(what)}</p><p class=mut>Shows up to the first "
                f"{arrtool.WANTED_PAGE} of each library. Open a library for the rest of its list.</p></details>" + order
-               + wanted_rest_links(reads, tab, sort, items)
+               + wanted_rest_links(reads, tab, sort, items) + wanted_queued_html([r for _a, _n, r in items], queued)
                + ((_wanted_list_html if tab == "missing" else _wanted_rows_html)(
                    _wanted_merge(items, sort), back, libs, True, "release or air date") if items else
                   "<p class='mut emptyl'>Nothing on this list in the libraries that were read.</p>") + "</section>")
@@ -2277,27 +2395,23 @@ def wanted_rest_links(reads, tab, sort, items):
 
 def wanted_lib_counts(every, tab):
     """every library's count for the list shown on the all-libraries view ({library: n}; a library that didn't
-    answer is left out): shown on its library tab (1.0.6 M21)"""
+    answer, or whose list couldn't be read, is left out): shown on its library tab (1.0.6 M21)"""
     tab = tab if tab in WANTED_ALL_TABS else "missing"
-    out = {}
-    for n, x in every or []:
-        if not isinstance(x, dict):
-            continue
-        if tab == "calendar":
-            out[n] = len([r for r in x.get("calendar") or [] if isinstance(r, dict)])
-        else:
-            out[n] = _int((x.get(tab) if isinstance(x.get(tab), dict) else {}).get("total"))
-    return out
+    got = {n: wanted_total(x, tab) for n, x in every or [] if isinstance(x, dict)}
+    return {n: k for n, k in got.items() if k is not None}
 
 
 def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=None, sort="newest", unlisted=0,
-                  ui=None):
+                  ui=None, queued=None, find="", found=None):
     """Library → Wanted: one library's lists as tabs (Missing, Cutoff unmet, Calendar, and for Radarr Collection gaps),
     each paged on its own and, Missing and Cutoff unmet, in the chosen order; or every library together (every:
     [(lib, its Wanted read or an error)]) with the same three lists. A show's episodes next to each other share one
     heading row. unlisted: Radarr/Sonarr the fleet run found outside the config (a note says why they're missing).
     Read-only; the buttons are the existing one-title and one-season searches. ui: {library: its web address} from
-    the fleet report (Collection gaps links Radarr's Collections page)."""
+    the fleet report (Collection gaps links Radarr's Collections page). queued: wanted_queued's answer. find: the find
+    box's text, found: the whole list it looked through (wanted_whole) or why it couldn't be read."""
+    d = wanted_mark(d, queued, lib)
+    every = [(n, wanted_mark(x, queued, n)) for n, x in every] if every is not None else None
     sort = sort if sort in WANTED_SORT_LABELS else "newest"
     # the library tabs look like every other hub's tab row; on the all-libraries view each carries its count for the
     # list shown (1.0.6 M21: no second row of library names under the list's heading)
@@ -2341,7 +2455,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         out.append(_wanted_unlisted_note(unlisted))
         return page("Wanted", "".join(out), current="/wanted")
     if every is not None:
-        fresh = _render_wanted_all(out, every, choices, libs, tab, sort)
+        fresh = _render_wanted_all(out, every, choices, libs, tab, sort, queued)
         out.append(wzero)
         out.append(_wanted_unlisted_note(unlisted))
         return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(fresh) if fresh else "")
@@ -2377,21 +2491,20 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
     cal = [r for r in d.get("calendar") or [] if isinstance(r, dict)]
 
     def count(k):
-        if k == "calendar":
-            return len(cal)
         if k == "gaps":                    # every collection with a gap, not the first 100 the page lists
             return max(_int(d.get("collections_total")), len(cols)) if isinstance(cols, list) else None
-        return _int((d.get(k) if isinstance(d.get(k), dict) else {}).get("total"))
+        return wanted_total(d, k)
     # review 3 (B11): the headline first, then one row of controls (the list switch, and Sort beside it)
     seg = ("<div class='qf sub' role=navigation aria-label='Wanted lists'>" + "".join(
         f"<a href='{_e(wanted_href(lib, None, k, sort))}'{' aria-current=page' if k == tab else ''}>"
-        f"{_e(WANTED_TABS[k])}<span class=sr> </span>" + (f"<span class=c>{count(k)}</span>" if count(k) is not None
-                                                          else "<span class='c cmut'>not counted yet</span>") + "</a>"
+        f"{_e(WANTED_TABS[k])}<span class=sr> </span>" + (f"<span class=c>{count(k)}</span>" if count(k) is not None else
+                                                          "<span class='c cmut'>not counted yet</span>" if k == "gaps" and tab != "gaps"
+                                                          else WANTED_NOT_READ) + "</a>"
         for k in shown) + "</div>")
-    out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab) or 0))
+    out.append(wanted_lead(count("missing"), count("cutoff"), 1, lib, tab=tab, n_tab=count(tab)))
     fresh = wanted_href(lib, page_n, tab, sort) + "&fresh=1"
     out.append(wanted_fresh_html(d.get("at"), fresh, link=False, reading=bool(d.get("reading"))))
-    out.append(wanted_failed_html(lib, d, fresh))
+    out.append(wanted_failed_html(lib, d, fresh) + wanted_kept_html(lib, d, fresh))
     sort_bar = (_wanted_sort_bar(lambda k: wanted_href(lib, None, tab, k), sort)
                 if tab in ("missing", "cutoff") else "")
     for e in _strs(d.get("errors")):
@@ -2399,6 +2512,13 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         if not any(e.startswith(k) for k in WANTED_TABS) or e.startswith(tab or "missing"):
             out.append(f"<div class='warn errbox'>{error_fix_html(e, lib=lib)}</div>")
     out.append(f"<div class=wctl>{seg}{sort_bar}</div>")
+    if tab in ("missing", "cutoff"):
+        out.append(wanted_find_form(lib, tab, sort, find))
+    if find and tab in ("missing", "cutoff"):
+        back = page_url("/wanted", lib=lib, tab=tab if tab != "missing" else None, sort=_wsort(sort), q=find)
+        out.append(_wanted_found_html(wanted_mark(found, queued, lib), lib, tab, sort, find, back, libs, queued) if isinstance(found, dict) else
+                   f"<div class='warn errbox'>{found if isinstance(found, Html) else lib_error_html(lib, found or 'no answer')}</div>")
+        return page("Wanted", "".join(out), current="/wanted", tools=wanted_check_again(back + "&fresh=1"))
     size = _int(d.get("page_size")) or arrtool.WANTED_PAGE
     if tab in ("missing", "cutoff"):
         what = (WANTED_MISSING_WORDS if tab == "missing" else WANTED_CUTOFF_WORDS)
@@ -2408,7 +2528,7 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
             # in the order of the date each row shows (Radarr sorts its page by the cinema date; a row shows the
             # digital or physical date when there is one)
             rows = [x[2] for x in _wanted_merge([(app, lib, r) for r in rows], sort)]
-        total = _int(blk.get("total"))
+        total = count(tab) or 0
         pages = min(max(1, -(-total // size) if size else 1), arrtool.WANTED_PAGES_MAX)
         # the arr pages by its own date, newest first: a page of titles not out yet says where the released ones are
         more = ""
@@ -2417,14 +2537,16 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
                         + _e(wanted_href(lib, min(page_n, pages) + 1, tab, sort)) + "'>next pages</a>"
                         + (", or choose <a href='" + _e(wanted_href(lib, None, tab, "oldest")) + "'>Oldest first</a>"
                            if sort != "oldest" else "") + ".")
-        out.append(f"<section id={tab}><h2>{WANTED_TABS[tab]} <span class=mut>({total})</span></h2><p class=mut>"
-                   f"{_help_h(what)}</p>" + (_wanted_table(app, lib, rows, back, libs, "released" if app == "radarr"
+        out.append(f"<section id={tab}><h2>{WANTED_TABS[tab]} <span class=mut>({'not read' if count(tab) is None else total})</span></h2><p class=mut>"
+                   f"{_help_h(what)}</p>" + wanted_queued_html(rows, queued) + (_wanted_table(app, lib, rows, back, libs, "released" if app == "radarr"
                                                        else "air date", split=tab == "missing", more=more)
-                                         if rows else f"<p class='mut emptyl'>Nothing on this list for {_e(lib)}.</p>") +
+                                         if rows else f"<p class='mut emptyl'>{_e(lib)}'s list couldn't be read.</p>" if count(tab) is None else
+                                         f"<p class='mut emptyl'>Nothing on this list for {_e(lib)}.</p>") +
                    pager(lambda n: wanted_href(lib, n, tab, sort), min(page_n, pages), pages) + "</section>")
     elif tab == "calendar":
-        out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days <span class=mut>({len(cal)})</span>"
+        out.append(f"<section id=calendar><h2>Next {arrtool.CALENDAR_DAYS} days <span class=mut>({'not read' if count(tab) is None else len(cal)})</span>"
                    "</h2>" + (_calendar_html([(app, lib, r) for r in cal], back, libs) if cal else
+                              f"<p class='mut emptyl'>{_e(lib)}'s calendar couldn't be read.</p>" if count(tab) is None else
                               "<p class='mut emptyl'>Nothing monitored comes out in the next two weeks.</p>") + "</section>")
     else:
         cols = cols if isinstance(cols, list) else []
@@ -2434,6 +2556,8 @@ def render_wanted(d, lib, choices, libs=None, note="", err="", tab=None, every=N
         ui_ = str((ui or {}).get(lib) or "")
         add = (f"Add one in <a href='{_e(ui_.rstrip('/') + '/collections')}' target=_blank rel=noopener>Radarr "
                "(Collections) ↗</a>" if ui_.startswith(("http://", "https://")) else "Add one in Radarr (Collections)")
+        if ctot and d.get("gaps_at") and any(e.startswith("collections") for e in _strs(d.get("errors"))):
+            out.append(f"<p class='mut wfail'>This list is from {when_text(d['gaps_at'])}: the last read of it failed.</p>")
         # V8: with none, the lead above says so: no count of 0 and no second "no gaps" here
         out.append("<section id=collections><h2>Collection gaps"
                    + (f" <span class=mut>({cnt})</span>" if cols else "") + "</h2>"

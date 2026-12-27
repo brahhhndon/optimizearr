@@ -251,6 +251,11 @@ def _ratio(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 else 0
 
 
+def _finished_at(x):
+    """when the client says a torrent finished (epoch seconds), or None: 0 and -1 mean it never did, or it isn't known"""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 else None
+
+
 class _TorrentReader(_ReadOnlyDl):
     """qBittorrent's read surface (QB_GET_PATHS) over another client's RPC: the one interface every torrent path
     in this tool reads through"""
@@ -290,7 +295,7 @@ class TransmissionClient(_TorrentReader):
     what = "Transmission"
     READ_METHODS = frozenset({"session-get", "session-stats", "torrent-get"})
     FIELDS = ["hashString", "name", "status", "percentDone", "isPrivate", "downloadDir", "uploadRatio", "secondsSeeding",
-              "totalSize", "leftUntilDone", "addedDate", "activityDate", "labels", "error", "errorString",
+              "totalSize", "leftUntilDone", "addedDate", "doneDate", "activityDate", "labels", "error", "errorString",
               "rateDownload", "rateUpload", "peersSendingToUs", "metadataPercentComplete", "trackerStats",
               # its own seed limits (Seed without limit and the seed-goal checks): 0 the session's, 1 its own, 2 none
               "seedRatioMode", "seedRatioLimit", "seedIdleMode", "seedIdleLimit"]
@@ -415,6 +420,7 @@ class TransmissionClient(_TorrentReader):
                 "save_path": ddir, "content_path": f"{ddir}/{name}" if ddir and name else None,
                 "ratio": _ratio(t.get("uploadRatio")), "seeding_time": t.get("secondsSeeding"),
                 "size": t.get("totalSize"), "amount_left": t.get("leftUntilDone"), "added_on": t.get("addedDate"),
+                "completion_on": _finished_at(t.get("doneDate")),
                 "last_activity": t.get("activityDate") or None, "num_seeds": t.get("peersSendingToUs"),
                 "dlspeed": t.get("rateDownload"), "upspeed": t.get("rateUpload"), "has_metadata": meta >= 1,
                 # Transmission 4's labels are its tags (the arrs add their category as one, in any place)
@@ -518,7 +524,7 @@ class DelugeClient(_TorrentReader):
                               "core.get_torrent_status", "core.get_config_values", "daemon.get_version",
                               "daemon.info", "label.get_labels", "label.get_options"})
     KEYS = ["name", "hash", "state", "progress", "private", "save_path", "download_location", "ratio", "seeding_time",
-            "total_size", "total_wanted", "time_added", "label", "tracker_status", "tracker_host", "total_remaining",
+            "total_size", "total_wanted", "time_added", "completed_time", "label", "tracker_status", "tracker_host", "total_remaining",
             "num_seeds", "download_payload_rate", "upload_payload_rate", "is_finished", "message",
             "time_since_transfer", "stop_at_ratio", "stop_ratio"]
     CONFIG_KEYS = ["stop_seed_at_ratio", "stop_seed_ratio", "remove_seed_at_ratio", "share_ratio_limit"]
@@ -648,6 +654,7 @@ class DelugeClient(_TorrentReader):
                 "content_path": f"{sp}/{name}" if sp and name else None, "ratio": _ratio(t.get("ratio")),
                 "seeding_time": t.get("seeding_time"), "size": t.get("total_wanted") or t.get("total_size"),
                 "amount_left": t.get("total_remaining"), "added_on": t.get("time_added"),
+                "completion_on": _finished_at(t.get("completed_time")),
                 "last_activity": time.time() - tst if isinstance(tst, (int, float)) and tst >= 0 else None,
                 "num_seeds": t.get("num_seeds"), "dlspeed": t.get("download_payload_rate"),
                 "upspeed": t.get("upload_payload_rate"), "has_metadata": meta,
@@ -671,6 +678,9 @@ class DelugeClient(_TorrentReader):
                 raise
             return None
         return [x for x in v if isinstance(x, str)] if isinstance(v, list) else None
+
+    def label_comes_back(self, move, label):
+        return False                                       # Deluge keeps its own list of labels: never made here
 
     def label_options(self, label):
         try:
@@ -745,10 +755,11 @@ class RTorrentClient(_TorrentReader):
     D_FIELDS = ("d.hash=", "d.name=", "d.state=", "d.is_active=", "d.complete=", "d.size_bytes=", "d.left_bytes=",
                 "d.ratio=", "d.custom1=", "d.directory=", "d.base_path=", "d.is_multi_file=", "d.is_private=",
                 "d.message=", "d.is_hash_checking=", "d.down.rate=", "d.up.rate=", "d.timestamp.started=",
-                "d.peers_complete=", "d.is_meta=")
+                "d.peers_complete=", "d.timestamp.finished=", "d.is_meta=")
     # an rTorrent without d.is_meta (it came in 0.9.7) still reads, without it: a magnet's "<HASH>.meta" name is then
-    # the only sign it has no metadata yet
+    # the only sign it has no metadata yet. One without d.timestamp.finished either: when it finished is unknown
     D_BASE = D_FIELDS[:-1]
+    D_OLD = D_BASE[:-1]
     F_FIELDS = ("f.path=", "f.size_bytes=", "f.priority=")
     T_FIELDS = ("t.url=", "t.is_enabled=", "t.success_counter=", "t.failed_counter=")
     # each torrent's trackers inside the one d.multicall2 (a nested t.multicall of the getters above, one fixed
@@ -861,8 +872,8 @@ class RTorrentClient(_TorrentReader):
 
     def torrents(self):
         # the full getter list first; an rTorrent that faults on it gets the next: no nested t.multicall, then no
-        # d.is_meta (older than 0.9.7)
-        tries = ((self.D_FIELDS + (self.D_TRACKERS,)), self.D_FIELDS, self.D_BASE + (self.D_TRACKERS,), self.D_BASE)
+        # d.is_meta (older than 0.9.7), then no d.timestamp.finished
+        tries = [f + t for f in (self.D_FIELDS, self.D_BASE, self.D_OLD) for t in ((self.D_TRACKERS,), ())]
         for i, fields in enumerate(tries):
             try:
                 rows = self.call("d.multicall2", "", "main", *fields)
@@ -929,6 +940,7 @@ class RTorrentClient(_TorrentReader):
                 "save_path": content.rsplit("/", 1)[0] if "/" in content else ddir, "content_path": content or None,
                 "ratio": _ratio((d.get("ratio") or 0) / 1000), "seeding_time": None,   # rTorrent keeps no seeding clock
                 "size": size, "amount_left": left, "added_on": d.get("timestamp.started") or None,
+                "completion_on": _finished_at(d.get("timestamp.finished")),
                 "last_activity": None, "num_seeds": d.get("peers_complete"), "dlspeed": d.get("down.rate"),
                 "upspeed": d.get("up.rate"), "has_metadata": meta}
 
@@ -942,6 +954,10 @@ class RTorrentClient(_TorrentReader):
     def labels(self):
         """the labels (custom1, as ruTorrent keeps them) some torrent has now: rTorrent keeps no list of its own"""
         return sorted({str(t.get("category")) for t in self.torrents() if t.get("category")})
+
+    def label_comes_back(self, move, label):
+        """whether the Undo of this journaled move may write the label though no torrent has it (RTorrentLabelUndo)"""
+        return rt_label_undo_want(move)[0] is not None and move["category_before"] == label
 
     def label_raws(self):
         """{label: custom1 as most torrents with that label store it} (the arrs write it as is, ruTorrent encoded)"""
@@ -1577,6 +1593,64 @@ class RTorrentWriter(_DlWriterMixin, RTorrentClient):
         raise PermissionError(f"{path} is not one of the rTorrent writes this tool may send")
 
 
+def rt_label_undo_want(row):
+    """(what the Undo of one category move in rTorrent may write: (HASH, label), ""), or (None, why). Only from this
+    tool's own journal row of that move: the label the torrent had, as rTorrent stored it"""
+    row = row if isinstance(row, dict) else {}
+    h, before, raw = str(row.get("hash") or ""), row.get("category_before"), row.get("category_before_raw")
+    if row.get("do") != "qbit-category-move" or row.get("undo_of") or row.get("client") != "rtorrent" or \
+            not _QB_HASH.match(h) or not (isinstance(row.get("category_to"), str) and row["category_to"]):
+        return None, "not a category move of rTorrent this tool journaled"
+    if not (isinstance(before, str) and before):
+        return None, "it had no label before"
+    if raw is not None and not (isinstance(raw, str) and urllib.parse.unquote(raw) == before):
+        return None, "its journaled label doesn't fit together"
+    label = raw if raw is not None else before
+    return ((h.upper(), label), "") if _RT_LABEL.match(label) else (None, "its old label isn't one this tool writes")
+
+
+def rt_label_undo_refusal(method, params, want):
+    """"" when (method, params) is d.custom1.set of exactly the hash and label in want (rt_label_undo_want); else why"""
+    if want is None or method != "d.custom1.set" or not isinstance(params, (list, tuple)) or \
+            tuple(params) != tuple(want) or not _RT_HASH.match(want[0]) or not _RT_LABEL.match(want[1]):
+        return "only the old label of the one torrent in the journal's move"
+    return ""
+
+
+class RTorrentLabelUndo(_DlWriterMixin, RTorrentClient):
+    """the Undo of one category move in rTorrent whose old label no torrent has any more (owner-approved 2026-12-27):
+    a gate of its own, beside RTorrentWriter's, which still takes an existing label only. Made for one journal row; it
+    writes that row's label to that row's torrent, only while it has the label the move gave it, and nothing else"""
+    KIND = "rtorrent"
+
+    def __init__(self, read_client, journal, row):
+        self._writer_init(read_client, journal, 1)
+        self.want, self.want_why = rt_label_undo_want(row)
+        self.moved_to = row.get("category_to") if self.want else None
+
+    def refusal(self, method, params, cap=None):
+        return rt_label_undo_refusal(method, params, self.want)
+
+    def send(self, method, params):
+        self._send(method, tuple(params))
+
+    def native(self, path, p):
+        if path != "torrents/undoCategory":
+            raise PermissionError(f"{path} is not the one rTorrent write a label's Undo may send")
+        self._keys(path, p, ("hashes",))                   # the label is never the caller's: the journal's row holds it
+        if self.want is None:
+            raise PermissionError(self.want_why)
+        if self._one(p).upper() != self.want[0]:
+            raise PermissionError("not the torrent of that move")
+        t = next((x for x in self.torrents() if str(x.get("hash") or "").upper() == self.want[0]), None)
+        if t is None:                                      # read again right before
+            raise TorrentClientError("the torrent isn't in rTorrent now")
+        if str(t.get("category") or "") != self.moved_to:
+            raise TorrentClientError(f"its label is {str(t.get('category') or 'none')!r} now, not {self.moved_to!r}: "
+                                     "left alone")
+        return [("d.custom1.set", list(self.want))]
+
+
 TORRENT_WRITERS = {"transmission": TransmissionWriter, "deluge": DelugeWriter, "rtorrent": RTorrentWriter}
 
 # what may run when rTorrent erases a torrent without touching its files: these commands exactly, and ruTorrent's
@@ -1642,6 +1716,12 @@ class TorrentWriters:
 
     def write(self, kind, path, params, summary):
         self.get(kind).write(path, params, summary)
+
+    def undo_label(self, move, summary):
+        """the Undo of one rTorrent category move whose old label is gone (move: its journal row), while its switch is on"""
+        self.get("rtorrent")                               # refused while its switch is off, or it isn't read
+        RTorrentLabelUndo(self.clients["rtorrent"], self.journal, move).write(
+            "torrents/undoCategory", {"hashes": move["hash"]}, summary)
 
     @property
     def sent(self):
@@ -1848,10 +1928,16 @@ def _xseed_index(st):
         idx, why = st["index"] = _hardlink_index(st["roots"])
         if idx is not None:
             # the walk leaves the Usenet folders out, but a torrent saved there may symlink into another's files
+            # (1.2.6: one whose folder isn't here or can't be read may too: then nobody can tell)
             for lp in [p for p in st["by_local"] if usenet_forbidden(p)]:
-                for d, dirs, files in os.walk(lp):
+                errs = []
+                for d, dirs, files in os.walk(lp, onerror=errs.append):
                     idx.links += [(p, os.path.realpath(p)) for p in (os.path.join(d, x) for x in dirs + files)
                                   if os.path.islink(p)]
+                if not os.path.isdir(os.path.dirname(lp)) or any(
+                        not isinstance(e, (FileNotFoundError, NotADirectoryError)) for e in errs):
+                    st["index"] = None, "a torrent's folder under a usenet folder could not be read"
+                    break
                 if os.path.islink(lp):
                     idx.links.append((lp, os.path.realpath(lp)))
     return st["index"]
@@ -2500,6 +2586,7 @@ IMPORT_REASON_TEXTS = [(re.compile(rx, re.I), name) for rx, name in (
     (r"^Unable to parse file", "UnableToParse"),
     (r"^Invalid season or episode", "InvalidSeasonOrEpisode"),
     (r"^Not enough free space", "MinimumFreeSpace"),
+    (r"^Locked file, try again later", "FileLocked"),
     (r"^Episodes? .* (was|were) not found in the grabbed release", "EpisodeNotFoundInRelease"),
     (r"does not have an absolute episode number and recently aired", "MissingAbsoluteEpisodeNumber"),
     (r"^Single episode file contains all episodes", "FullSeason"),

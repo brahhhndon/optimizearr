@@ -445,6 +445,13 @@ class Importers(unittest.TestCase):
         self.assertIn("never lowered", why["share_limits"])
         self.assertIn("passkeys", why["recyclebin.save_torrents"])
 
+    def test_qbit_manage_rules_in_a_circle_are_left_out(self):
+        """1.2.6: they would move the same torrents again at every run"""
+        out = run("qbit_manage", data=b"commands:\n  dry_run: true\ncat_change:\n  radarr: seed\n  seed: radarr\n")
+        self.assertNotIn("category_moves", out["proposal"]["blocks"].get("qbit_writes") or {})
+        why = {u["from"]: u["why"] for u in out["unmapped"]}
+        self.assertIn("the rules go in a circle (radarr → seed → radarr)", why["cat_change"])
+
     def test_maintainerr(self):
         out = run("maintainerr", "maintainerr.yaml")
         self.no_secrets(out)

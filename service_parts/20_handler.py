@@ -2156,16 +2156,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             every = svc.wanted_every(fresh)
         if lib:
             try:
-                d = svc.wanted(lib, p, sort)    # after Check again (fresh) it reads even a library Apps found down
+                d = svc.wanted(lib, p, sort, fresh)    # after Check again (fresh) it reads even a library Apps found down
                 if tab == "gaps" and isinstance(d, dict) and d.get("app") == "radarr":
                     try:
                         g = svc.wanted_gaps(lib, fresh)
                         d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
-                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")))
+                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")), gaps_at=g.get("at"))
                     except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
                             json.JSONDecodeError) as e:
-                        d = dict(d, errors=_strs(d.get("errors")) + ["collections: " + (
-                            timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
+                        g = svc.wanted_gaps_last(lib) or {}      # the last good list stays, with its age
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
+                                 gaps_at=g.get("at"), errors=_strs(d.get("errors")) + ["collections: " + (
+                                     timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
                 elif isinstance(d, dict) and d.get("app") == "radarr":
                     g = svc.wanted_gaps_cached(lib)
                     if g:                      # read before: its count on the tab, without reading again
@@ -2174,13 +2176,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 err = e
             except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 err = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+                d = svc.wanted_last_good(lib, p, sort, err)           # Check again failed: the last good read, saying so
+                err = "" if d else err
         if api:
             return self._send(200 if d else 502, json.dumps(d if d else {"error": str(err) or "no answer"}, indent=1),
                               "application/json")
+        find, found = filter_q(q.get("q")) if lib and tab not in ("calendar", "gaps") else "", None
+        if find:
+            try:
+                found = svc.wanted_whole(lib, tab or "missing")
+            except WantedDown as e:
+                found = wanted_down_html(e, page_url("/wanted", lib=lib, tab=tab, q=find, fresh=1))
+            except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+                found = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
         return self._send(200, render_wanted(d, lib, libs, svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                              err or svc.flash.get(q.get("error", ""), ""), tab, every, sort,
                                              svc.wanted_unlisted(),
-                                             {n: a.get("ui") for n, a in svc.arr_links().items()}),
+                                             {n: a.get("ui") for n, a in svc.arr_links().items()},
+                                             wanted_queued(svc.report("queue")), find, found),
                           "text/html; charset=utf-8")
 
     def _why_again(self, body, href, label):
@@ -5441,6 +5454,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not re.match(r"^\d{1,4}\Z", f.get("i", "")):
                     raise ValueError("pick a title from the list")
                 meta["i"] = int(f["i"])
+                if f.get("confirmed") == "1":
+                    meta["t"] = f.get("t", "")[:200]
             if do == "batch":
                 if f.get("limit") not in {str(b) for b in NAMING_BATCHES}:
                     raise ValueError(f"a batch is {', '.join(map(str, NAMING_BATCHES))} titles")
@@ -5452,6 +5467,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._readable = True
                 fields = {"do": do, **{k: str(v) for k, v in meta.items()}}
                 if do == "pilot":
+                    fields["t"] = naming_pick_key(svc.naming_state()["order"][meta["i"]])
                     # the pilot's confirm shows the arr's own rename preview, as the title page's Rename… does
                     # (read-only; the page shows no table when it can't be read)
                     meta = dict(meta, files=svc.naming_pilot_files(meta["i"]))

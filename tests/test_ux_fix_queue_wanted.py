@@ -386,13 +386,15 @@ class Wanted(unittest.TestCase):
         h = S.render_wanted(None, None, ["radarr", "sonarr"], LIBS, every=[("radarr", read)])
         self.assertIn("(newest 3 of 2,436)", h)
 
-    def test_forget_drops_one_librarys_reads(self):
+    def test_forget_ages_one_librarys_reads(self):
         svc = type("Svc", (), {})()
         import threading
         svc.lock = threading.Lock()
-        svc.wanted_cache = {("radarr", 1, "newest"): 1, ("sonarr", 1, "newest"): 2}
-        S.Service.wanted_forget(svc, "radarr")
-        self.assertEqual(list(svc.wanted_cache), [("sonarr", 1, "newest")])
+        svc.wanted_cache = {("radarr", 1, "newest"): (10 ** 9, "a"), ("sonarr", 1, "newest"): (10 ** 9, "b")}
+        S.Service.wanted_forget(svc, "radarr")                       # 1.2.6: old, so it is read again, but kept
+        self.assertLess(svc.wanted_cache[("radarr", 1, "newest")][0], S.time.monotonic() - S.WANTED_TTL)
+        self.assertEqual(svc.wanted_cache[("radarr", 1, "newest")][1], "a")
+        self.assertEqual(svc.wanted_cache[("sonarr", 1, "newest")], (10 ** 9, "b"))
 
 
 class NewGroups(unittest.TestCase):

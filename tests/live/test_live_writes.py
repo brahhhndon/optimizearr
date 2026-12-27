@@ -15,6 +15,7 @@ import time
 import unittest
 import urllib.parse
 import xmlrpc.client
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -45,6 +46,8 @@ class FakeArr:
             return {"records": [], "totalRecords": 0}
         if path == "/rootfolder":
             return [{"path": "/downloads/media/movies"}]
+        if path == "/system/status":
+            return {"startTime": "2026-01-01T00:00:00Z"}
         return {} if path.startswith("/config") else []
 
 
@@ -121,6 +124,9 @@ class _Live(unittest.TestCase):
         self.jpath = os.path.join(self.m.state_dir, "journals", f"actions-{time.strftime('%Y%m%d')}.jsonl")
         self.readers = {k: v for k, v in L.readers().items() if k in KINDS}
         self.arrs = {"radarr": (FakeArr(), "radarr", "6")}
+        only = mock.patch.object(T, "every_arr_client", lambda model, clients, why=None: dict(self.arrs))
+        only.start()                             # no discovery: this one Radarr is all there is
+        self.addCleanup(only.stop)
         self.out = []
         self.added = {}
 
@@ -276,6 +282,30 @@ class CategoryAndUndo(_Live):
             tw.write(k, "torrents/setCategory", {"hashes": hs[k], "category": "radarr"}, {"hash": hs[k]})
             self.wait(lambda r, k=k: r[k][hs[k]]["category"] == "radarr", f"{k}'s label back", 15)
             self.assertEqual(self.rows()[k][hs[k]].get("category_raw"), raw_before, k)
+
+
+class LabelGoneUndo(_Live):
+    def test_rtorrent_gets_its_old_label_back_when_nobody_has_it(self):
+        h = self.scratch(kinds=("rtorrent",))["rtorrent"]
+        for stored in ("only-me-%28x%29", "only me"):             # as ruTorrent stores a label, and as the arrs do
+            H.Rt(self.c).p.d.custom1.set(h.upper(), stored)
+            label = urllib.parse.unquote(stored)
+            snap, batch = self.snap(), f"qb20261227120000{os.urandom(2).hex()}"
+            tw = T.TorrentWriters(snap, T._ActJournal(self.jpath, "live"), 5, kinds=KINDS, category_ok=True)
+            move = dict(T.qbit_summary(snap["torrents"][h]), do="qbit-category-move", batch=batch,
+                        category_before=label, category_to="sonarr")
+            if stored != label:
+                move["category_before_raw"] = stored
+            tw.write("rtorrent", "torrents/setCategory", {"hashes": h, "category": "sonarr"}, move)
+            self.wait(lambda r: r["rtorrent"][h]["category"] == "sonarr", "the move", 15)
+            self.assertNotIn(label, self.readers["rtorrent"].labels())        # gone with its last torrent
+            with self.assertRaises(T.QbitError):                              # the usual gate still never makes one
+                tw.write("rtorrent", "torrents/setCategory", {"hashes": h, "category": label}, {})
+            got = {}
+            T._qbit_undo(self.snap(), None, self.jpath, batch, False, lambda **k: got.update(k),
+                         f"qb20261227120001{os.urandom(2).hex()}", kinds=KINDS)
+            self.assertTrue(got["ok"], got)
+            self.assertEqual(self.rows()["rtorrent"][h]["category_raw"], stored, got)
 
 
 class RemoveUnregistered(_Live):
