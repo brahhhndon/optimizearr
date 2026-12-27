@@ -150,6 +150,9 @@ class LoginInAnAddress(unittest.TestCase):
                 self.assertNotIn(PW, shown, x)
                 self.assertNotIn(KEY, shown, x)
                 self.assertTrue(shown.lstrip('"').startswith("Plex: "), shown)
+        for cut in ("x nonnumeric port: ", "x Invalid header value ", "x Invalid header value b", "x unknown url type: "):
+            doc = {"a": cut, "b": ["y@z", cut], "c": f"nonnumeric port: '{PW}@h'"}       # cut right there: the answer stays whole
+            self.assertEqual(json.loads(T.shown(json.dumps(doc), written=True)), dict(doc, c="nonnumeric port: [redacted]"))
         for same in ("http://h:8080/a@b", "http://h/x:y@z", "mail me@home", "see http://a:80 or b@c", "http://[fd00::1]:80/a@b"):
             self.assertEqual(T.shown(same), same)
             self.assertEqual(T.shown(json.dumps([same, "x@y"]), written=True), json.dumps([same, "x@y"]))
@@ -243,6 +246,8 @@ class OnThePage(A.PageBase):
             if p.startswith("/api/"):
                 json.loads(body)
         self.assertGreater(shown, 3)
+        with mock.patch.object(self.svc, "metrics", lambda: f"nonnumeric port: \"{PW}'x@h\"\n"):        # plain text: a bare quote
+            self.assertEqual(self.req("GET", "/metrics", dict(self.html(), **cookie))[1], b"nonnumeric port: [redacted]\n")
 
     def test_pages_logs_and_the_bundle(self):
         """a config with a login in an address starts, says so in the service log, and shows the password nowhere"""

@@ -77,8 +77,8 @@ _SECRET_RX = re.compile(
 _QUOTED_ERROR_RX = re.compile(_QUOTED_ERROR)
 # the same inside a JSON text or a CSV: its quote is written \" or "", and a bare " ends the string it stands in
 _QUOTED_ERROR_JSON_RX = re.compile(
-    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\?\"\"?)[^\n\"]*@))"
-    r"(\\\"|\"\"|'|\")(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
+    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\\"|\"\")[^\n\"]*@))"
+    r"(\\\"|\"\"|')(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
 _QUOTED_ERROR_WORDS = ("Invalid header value ", "nonnumeric port: ", "unknown url type: ")
 # a login in any address, also one the config no longer has: a host follows, and a port with an @ in its path is none
 _ANY_URL_LOGIN_RX = re.compile(r"(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?:[/?#\s\"'<>]|\Z))[^\s\"'<>]{0,400}@(?=[\w.\[-])")
