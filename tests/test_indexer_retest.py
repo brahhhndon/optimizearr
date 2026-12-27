@@ -904,7 +904,8 @@ class Service(CH.Base):
         self.assertIs(self.svc.job_spec(JOB)["enabled"], False)
         self.assertFalse(self.sends())
         with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json")) as fh:
-            self.assertEqual(json.load(fh)["service"]["jobs"][JOB], S.DEFAULTS["jobs"][JOB])
+            jobs = S.service_config(json.load(fh))["jobs"]                     # a new install: off, without a word about it
+        self.assertEqual((jobs[JOB]["enabled"], jobs[JOB]["apply"]), (False, False))
 
     def test_a_config_without_it_works_and_leaves_it_off(self):
         jobs = S.service_config({"service": {"jobs": {"sweep": {"enabled": True}}}})["jobs"]

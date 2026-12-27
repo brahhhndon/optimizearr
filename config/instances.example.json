@@ -47,11 +47,6 @@
    "sweep": {
     "enabled": false
    },
-   "indexer-retest": {
-    "enabled": false,
-    "apply": false,
-    "every_hours": 0.25
-   },
    "repair-imports": {
     "enabled": false,
     "every_hours": 1
