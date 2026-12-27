@@ -173,6 +173,10 @@ class Marks(unittest.TestCase):
         self.assertIn("data-vals='41,42,42.5' data-days='2026-12-01,2026-12-03,2026-12-04'", got[0])
         self.assertEqual((got[0].count("<polyline"), got[0].count("<circle")), (2, 2))      # a gap on the day without a
         # count: the day before it is a dot, and the last value has one
+        # 1.5 points stay small on the page: the line's height stands for 10 points at least
+        ys = [float(p.split(",")[1]) for x in re.findall(r"<polyline[^>]*points='([^']*)'", got[0]) for p in x.split()]
+        self.assertEqual(len(ys), 3)
+        self.assertLess(max(ys) - min(ys), 5)
         cell = h[h.index("data-lib='sonarr'"):]
         self.assertIn("<span class=mut>-</span></div></td>", cell[:cell.index("</td>", cell.index("42.5%")) + 5])
 
