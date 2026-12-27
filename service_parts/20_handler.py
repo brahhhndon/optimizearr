@@ -92,9 +92,14 @@ def own_network(addr):
 
 # ---- 1.2.4: "Password for me, home can look" (Service.home_look): who counts as home. Every doubt is a no: the login page
 # host names a direct visitor at home uses; a public-looking name in service.allowed_hosts means a proxy is in front
-HOME_NAME_RX = re.compile(r"[a-z0-9-]+|[a-z0-9.-]+\.(?:local|lan|home|home\.arpa|internal|intranet|private|localdomain|box)\Z")
-# Docker Desktop's own network: it shows every caller as an address in it
-HOME_VM_NET = (ipaddress.ip_network("192.168.65.0/24"),)
+HOME_NAME_RX = re.compile(r"[a-z0-9-]+|[a-z0-9.-]+\.(?:local|lan|home|home\.arpa|internal|intranet|private|localdomain)\Z")
+# the networks of Docker Desktop's and Podman's virtual machines, which can show every caller as an address in them
+HOME_VM_NET = (ipaddress.ip_network("192.168.65.0/24"), ipaddress.ip_network("192.168.127.0/24"))
+# where a router usually is. A container on Docker's bridge network has only Docker's gateway in its route table, so it
+# can't ask for the router's address; and a router can show itself as the caller of a port it forwards
+HOME_ROUTER_ENDS = (1, 254)
+# more headers that only a proxy or its login adds (compared with - for _); _direct doesn't look at these
+HOME_PROXY_RX = re.compile(r"x-host|x-scheme|front-end-https|remote-(?:email|name|groups)|pangolin-.*")
 HOME_KERNEL_RX = re.compile(r"linuxkit|orbstack|microsoft|wsl", re.I)
 
 
@@ -689,11 +694,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _home_no(self):
         """why this request doesn't count as home for "Password for me, home can look", or "" when it does. Stricter
         than _direct (which No login on this network keeps): an address that can stand for somebody else is refused too.
-        What it can't see: a proxy that adds no header, a VPN with a home address, guests on the same network"""
+        What it can't see: a proxy that adds no header, a router whose address ends in neither 1 nor 254 and that shows
+        itself for forwarded traffic, a VPN with a home address, guests"""
         never = home_never()
         if never:
             return never
-        if not self._direct():
+        if not self._direct() or any(HOME_PROXY_RX.fullmatch(k.strip().lower().replace("_", "-")) for k in self.headers.keys()):
             return "outside"
         try:
             peer = ipaddress.ip_address(self.client_address[0])
@@ -711,9 +717,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         gates = home_gateways()
         if not gates:
             return "unread"
-        if str(peer) in gates:
+        if str(peer) in gates or peer.packed[-1] in HOME_ROUTER_ENDS:
             return "gateway"
-        # a plain reverse proxy asks this way (nginx's own defaults); a browser never does
+        # how nginx before 1.29.7 asks by itself. Newer ones, and HAProxy, ask as a browser does: not seen here
         if self.request_version != "HTTP/1.1" or "close" in str(self.headers.get("Connection") or "").lower():
             return "outside"
         host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]").lower().rstrip(".")

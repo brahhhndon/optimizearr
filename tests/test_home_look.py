@@ -193,6 +193,10 @@ class Names(Base):
         self.assertIn("rulo-marker", got["/leaving-soon"])
 
 
+# read in a real container on Docker's default bridge network
+BRIDGE_ROUTE = ("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+                "eth0\t00000000\t01D7A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+                "eth0\t00D7A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n")
 GATES = frozenset({"192.168.1.1", "172.18.0.1"})
 
 
@@ -354,6 +358,31 @@ class Reads(Home):
         self.peer = "8.8.8.8"
         self.locked(tag)
 
+    def test_the_key_of_a_kept_page_holds_who_reads(self):
+        """a second guard: the role, the cookie and the address are in the key too"""
+        self.start()
+        self.svc.page_cache = True
+        keys, real = [], S.Handler._page_request_key
+
+        def key(h, path, role):
+            was = h._owner, h._home
+            for h._owner, h._home in ((False, False), (True, False), (False, True)):
+                keys.append(real(h, path, role))
+            h._owner, h._home = was
+            return real(h, path, role)
+        with mock.patch.object(S.Handler, "_page_request_key", key):
+            self.status(path="/fix")
+        self.assertGreaterEqual(len(keys), 3)
+        self.assertNotIn(None, keys[:3])
+        self.assertEqual(len(set(keys[:3])), 3)
+
+    def test_the_confirm_names_the_dangers(self):
+        for w in ("forwarded to the internet", "nginx or HAProxy", "guests on a Wi-Fi of their own"):
+            self.assertIn(w, S.HOME_CANT_TELL)
+        for w in ("isn't forwarded to the internet", "no proxy stands in front"):
+            self.assertIn(w, S.HOME_TICK)
+        self.assertIn("ends in .1 or .254", S.HOME_HERE_WORDS["gateway"])
+
     def test_with_the_token(self):
         self.start(L.TOKEN)
         self.assertEqual(self.status(), 200)
@@ -365,12 +394,13 @@ class Who(Home):
 
     def test_addresses(self):
         self.start()
-        for peer in (HOME, "10.1.2.3", "172.20.0.9", "::ffff:192.168.1.50"):
+        for peer in (HOME, "10.1.2.3", "192.168.1.11", "192.168.1.253", "192.168.128.9", "172.20.0.9", "::ffff:192.168.1.50"):
             self.peer = peer
             self.assertEqual(self.status(), 200, peer)
         for peer in ("8.8.8.8", "100.64.0.9", "fd7a:115c:a1e0::9", "fd00::9", "fe80::9", "::1", "2001:4860:4860::8888",
                      "::ffff:8.8.8.8", "127.0.0.1", "::ffff:127.0.0.1", "192.168.1.1", "172.18.0.1",
-                     "::ffff:172.18.0.1", "192.168.65.1", "192.168.65.3", "0.0.0.0", "", "x"):
+                     "::ffff:172.18.0.1", "192.168.65.1", "192.168.65.3", "192.168.127.1", "192.168.127.2",
+                     "192.168.0.1", "192.168.178.1", "192.168.1.254", "::ffff:192.168.2.254", "10.0.0.1", "0.0.0.0", "", "x"):
             self.peer = peer or " "
             self.locked(words=peer)
 
@@ -385,7 +415,9 @@ class Who(Home):
 
     def test_a_proxy(self):
         self.start()
-        names = S.PROXY_HEADERS + ("X-Forwarded-Server", "Via", "CF-Ray", "Remote-User", "Tailscale-User-Login")
+        names = S.PROXY_HEADERS + ("X-Forwarded-Server", "Via", "CF-Ray", "Remote-User", "Tailscale-User-Login",
+                                   "X-Host", "x_scheme", "Front-End-Https", "Remote-Email", "Remote-Name", "Remote-Groups",
+                                   "Pangolin-User")
         for n in names:
             for v in ("192.168.1.50", ""):
                 self.locked({n: v})
@@ -400,12 +432,28 @@ class Who(Home):
         self.peer = "192.168.1.51"
         self.assertEqual(self.status(), 200)
 
+    def test_the_router_seen_from_a_bridge_container(self):
+        """a container on Docker's bridge network knows only Docker's gateway"""
+        real = S.home_gateways
+        self.start()
+        path = os.path.join(self.svc.state_dir, "route")
+        with open(path, "w") as fh:
+            fh.write(BRIDGE_ROUTE)
+        self.assertEqual(real(path), {"192.168.215.1"})
+        with mock.patch.object(S, "home_gateways", lambda *a: real(path)):
+            for peer in ("192.168.215.1", "192.168.1.1", "192.168.1.254"):
+                self.peer = peer
+                self.locked(words=peer)
+            self.peer = HOME
+            self.assertEqual(self.status(), 200)
+
     def test_the_address_it_was_opened_at(self):
         self.start()
-        self.svc.allowed_hosts = {"arr.example.com", "optimizearr.local", "tower", "tail.ts.net", "localhost"}
+        self.svc.allowed_hosts = {"tower.fritz.box", "fritz.box", "arr.example.com", "optimizearr.local", "tower", "tail.ts.net", "localhost"}
         for h in ("192.168.1.10", "192.168.1.10:8090", "optimizearr.local", "tower:8090", "TOWER"):
             self.assertEqual(self.status({"Host": h}), 200, h)
-        for h in ("arr.example.com", "tail.ts.net", "8.8.8.8", "127.0.0.1", "localhost", "[::1]:8090"):
+        for h in ("arr.example.com", "tail.ts.net", "8.8.8.8", "127.0.0.1", "localhost", "[::1]:8090",
+                  "tower.fritz.box", "fritz.box"):
             self.locked({"Host": h})
         self.assertEqual(self.status({"Host": "evil.example"}), 421)
 

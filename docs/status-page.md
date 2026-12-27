@@ -2265,15 +2265,24 @@ The section says whether it can work here, and how the connection you are on wou
 that a visitor is at home, it asks for the login:
 
 - a public or Tailscale address, IPv6, or anything that shows a proxy or a tunnel;
-- the router's or Docker's own address, and the server itself;
+- Docker's own address, an address that ends in .1 or .254 (where a router usually is), and the server itself. If a
+  device of yours has such an address, log in on it or give it another;
+- 192.168.65.x and 192.168.127.x, which Docker Desktop and Podman use for everyone;
 - a page opened by a name such as `arr.example.com`. Use the server's address, or a home name such as `tower` or
-  `tower.local`.
+  `tower.local`. Names that end in `.box` (`tower.fritz.box`) don't count, since anyone can buy one: use the address.
 
 It does nothing on Docker Desktop, OrbStack, WSL, rootless Docker or Podman, and Kubernetes. They hide who calls, so
 nobody would count as home.
 
-**Leave it off** if strangers can reach the page in a way it can't see: a proxy that adds no header, a VPN with a home
-address, other containers on the server, Docker Swarm's shared ports, or guests on the same Wi-Fi.
+**Don't use it when the page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy stands in
+front.** Strangers could then count as home: the page can't always see a proxy, or a router that shows its own address
+for forwarded traffic.
+
+**Leave it off**, too, if strangers can come in by a VPN with a home address, another container on the server, Docker
+Swarm's shared ports, or as guests. A guest network of its own counts as home as well, if it can reach the server.
+
+While it is on, another web site can make a browser at home load a slow page here, which can keep a lookup busy for a
+moment. It can't read the answer.
 
 ### Behind a reverse proxy or a host name
 

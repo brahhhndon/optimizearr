@@ -2925,9 +2925,10 @@ rule at the top of this file.
     Settings, and every POST but `/ui/width` and `/ui/theme`, ask for the login. Never let it reach anything a viewer
     can't.
   - Who counts as home (`Handler._home_no`): what `_direct` accepts, less every address that can stand for somebody
-    else: any gateway in the route table, the first address of an attached network, loopback, the server's own
-    address, `192.168.65.0/24`, and IPv6. Also refused: HTTP/1.0, `Connection: close`, and a page opened by a name that
-    isn't a home name, also one in `allowed_hosts`. Nobody is home on Docker Desktop, OrbStack, WSL, rootless Docker or
+    else: any gateway in the route table, the first address of an attached network, any address ending in .1 or .254
+    (the router's: a bridge container can't ask for it), loopback, the server's own address, `192.168.65.0/24`,
+    `192.168.127.0/24`, and IPv6. Also refused: `HOME_PROXY_RX`'s headers, HTTP/1.0, `Connection: close`, and a page
+    opened by a name that isn't a home name, also one in `allowed_hosts`. Nobody is home on Docker Desktop, OrbStack, WSL, rootless Docker or
     Podman, Kubernetes, or where the route can't be read (`home_never`). Every doubt is the login page: never loosen one.
   - Off by itself: safe mode, no login set, `secrets.json` unreadable. A new first password and No login on this network
     remove the entry.

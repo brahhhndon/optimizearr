@@ -2029,21 +2029,24 @@ HOME_DOES = ("Anyone who opens this page straight from your home network can loo
              "password. They see the titles of every library, the logs and the addresses of your apps.")
 HOME_KEEPS = ("Every change, Settings and your keys still need your password. Names of people who requested something show only "
               "to your login. From outside, or where the page can't tell who is at home, it asks for the login as now.")
-HOME_CANT_TELL = ("Some callers can't be told apart from home: a proxy that adds no header, a VPN with a home address, "
-                  "other containers on this server, Docker Swarm's shared ports, and guests on the same network. "
-                  "If one of these can bring strangers here, leave this off.")
-HOME_TICK = "I understand: anyone on my home network, guests too, can look without a password"
+HOME_CANT_TELL = ("Don't use this when this page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy "
+                  "stands in front of it: strangers could then count as home. A VPN with a home address, other containers "
+                  "on this server, Docker Swarm's shared ports, and guests can't be told apart from home either, also "
+                  "guests on a Wi-Fi of their own, if they can reach this server.")
+HOME_TICK = ("I understand: anyone on my home network, guests too, can look without a password. The port isn't forwarded to "
+             "the internet, and no proxy stands in front")
 HOME_NEVER_WORDS = {
     "desktop": "it does nothing here. Docker Desktop, OrbStack and WSL hide who calls, so nobody would count as home.",
-    "rootless": "it does nothing here. Rootless Docker and Podman hide who calls, so nobody would count as home.",
+    "rootless": "it does nothing here. Rootless Docker and rootless Podman hide who calls, so nobody would count as home.",
     "kubernetes": "it isn't offered on Kubernetes, which can hide who calls.",
     "unread": "it does nothing here. The page can't read its own network route, so it can't tell who is at home.",
     "post": "service.token_for is \"post\" in the config, so anyone who can reach the pages reads them already."}
 HOME_HERE_WORDS = {
     "": "This connection counts as home.",
     "outside": "This connection doesn't count as home: it came from another network, or through a proxy or a tunnel.",
-    "gateway": "This connection doesn't count as home: it came in through the router's or Docker's own address, which can "
-               "stand for anyone.",
+    "gateway": "This connection doesn't count as home: its address is Docker's own, or ends in .1 or .254 as a router's "
+               "usually does. Such an address can stand for anyone.",
+    "desktop": "This connection doesn't count as home: its address is one that Docker Desktop or Podman shows for everyone.",
     "self": "This connection doesn't count as home: it came from the server itself, as a proxy on it would.",
     "ipv6": "This connection doesn't count as home: it came over IPv6. Open the page by the server's IPv4 address.",
     "name": "This connection doesn't count as home: the page was opened by a name that isn't a home name. Open it by the "
