@@ -354,10 +354,14 @@ class Reads(Home):
 
     def test_an_old_address_with_a_key_never_reaches_a_link(self):
         """review of 1.2.4: "Open in Seerr" on To fix held the whole saved address, also in /api/fix"""
-        self.start()
-        self.seed()
         key = "0123456789abcdefmadeup"
-        bad = f"http://bob:{key}@app.local:7878/base?apikey={key}#{key}"
+        self.start()
+        for login in (f"bob:{key}", f"bob:{key}@{key}", f"bob:{key}?{key}", f"bob:{key}#{key}"):
+            with self.subTest(login=login):
+                self.no_key_in_links(key, f"http://{login}@app.local:7878/base?apikey={key}#{key}")
+
+    def no_key_in_links(self, key, bad):
+        self.seed()
         for b in ("seerr", "tautulli", "plex", "prowlarr", "bazarr", "sab", "jellyfin"):
             old = self.svc.cfg.get(b)
             self.svc.cfg[b] = dict(old if isinstance(old, dict) else {}, url=bad)
@@ -386,8 +390,21 @@ class Reads(Home):
 
     def test_link_base(self):
         for was, now in (("http://a:1/x/?k=1", "http://a:1/x"), ("https://b:c@a/#k", "https://a"), ("http://a/x/", "http://a/x"),
-                         ("HTTP://b@a?k", "HTTP://a"), ("http://a/@b", "http://a/@b"), (None, ""), ("scgi://a:1", "scgi://a:1")):
-            self.assertEqual(S.arrtool.link_base(was), now)
+                         ("HTTP://b@a?k", "HTTP://a"), ("http://a/@b", "http://a/@b"), (None, ""), ("scgi://a:1", "scgi://a:1"),
+                         ("http://a:7878/x?u=c@d", "http://a:7878/x"), ("http://a:7878/@b", "http://a:7878/@b"),
+                         ("http://[fd00::5]:80/x/", "http://[fd00::5]:80/x"), ("http://a:80", "http://a:80")):
+            with self.subTest(was=was):
+                self.assertEqual(S.arrtool.link_base(was), now)
+
+    def test_link_base_and_a_password_with_any_sign_in_it(self):
+        """last look at 1.2.4: the login was cut up to the first @, and not at all with a ? or a # in the password"""
+        for login in ("bob:se@cret", "bob:se?cret", "bob:se#cret", "bob:s?e@c#ret", "bob:se cr@et", "bob@mail.example:se@cret", "secret"):
+            with self.subTest(login=login):
+                self.assertEqual(S.arrtool.link_base(f"http://{login}@app.local/s?k=1"), "http://app.local/s")
+        # not to be told from a host and what follows it: no link rather than the start of a password
+        for login in ("bob:12#cret", "se?cret", "bob@mail.example:se?cret", "bob:s e?cret", "bob:'se#cret"):
+            with self.subTest(login=login):
+                self.assertEqual(S.arrtool.link_base(f"http://{login}@app.local/s"), "")
 
     def test_no_button_is_left_whose_form_is_gone(self):
         body = ("<div class=content><form id=a method=post action='/x'><button>1</button></form><button form=a>dead</button>"
