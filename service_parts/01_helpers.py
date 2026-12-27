@@ -3319,17 +3319,16 @@ _NOBODY_ANSWERED_RX = re.compile(r"^\s*FAIL\s+no library answered, so nothing wa
 
 def verify_away(rc, lines):
     """None, or the libraries a failed config check failed for only because an app didn't answer ([]: it names none):
-    verify_unreachable_only's, no library at all answered, or an app that went away in the middle of the check"""
+    verify_unreachable_only's (away at the start or in the middle of the check), or no library at all answered"""
     down = verify_unreachable_only(rc, lines)
     if down:
         return down
     lines = [str(x) for x in lines or []]
     fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
-    if rc in (0, None, 124) or any(x.lstrip().startswith("??") for x in lines):
+    if rc in (0, None, 124) or any(x.lstrip().startswith("??") for x in lines) or \
+            not any("VERIFY FAILED" in x for x in lines):
         return None
-    if any("VERIFY FAILED" in x for x in lines):
-        return [] if fails and all(_NOBODY_ANSWERED_RX.match(x) for x in fails) else None
-    return [] if not fails and no_answer_kind(summary_of(lines)) == "app" else None
+    return [] if fails and all(_NOBODY_ANSWERED_RX.match(x) for x in fails) else None
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words

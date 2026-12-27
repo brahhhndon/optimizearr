@@ -1,6 +1,7 @@
 """1.2.3: a healthy x265 file isn't mis-scored in a library that has no x265 ranks; the config check runs again after an
 app was away; a library with no plain title gives its own reason"""
-import datetime, json, os, re, sys, unittest
+import datetime, json, os, re, socket, sys, threading, unittest, urllib.error
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -9,6 +10,7 @@ import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
+import test_file_marker_gate as FM  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
@@ -163,11 +165,10 @@ class CheckAgain(C.ServiceBase):
                           (["KeyError: 'x'"], 1)):
             self.assertIsNone(self.run_(svc, lines, rc), lines)
 
-    def test_no_answer_at_all_or_in_the_middle(self):
+    def test_no_answer_at_all(self):
         svc = self.service(jobs={})
         none = "no library answered, so nothing was checked"
         self.assertEqual(self.run_(svc, ["  FAIL  " + none, "VERIFY FAILED - the sweep is locked. Why: " + none]), 10)
-        self.assertEqual(self.run_(svc, ["ABORT: radarr: GET /parse: connection refused"], 2), 20)      # the second in a row
 
     def test_the_apps_check_finds_it_back(self):
         svc = self.service(jobs={"fleet": {"every_hours": 6}})
@@ -204,6 +205,61 @@ class CheckAgain(C.ServiceBase):
         svc._record_verify(self.clock(), 1, DOWN, 3)
         self.assertEqual([set(v) for v, _keys in seen], [keys for _v, keys in seen])
         self.assertTrue(svc.jobs["verify"]["away"] and svc.jobs["verify"]["down"])
+
+
+class AwayInTheMiddle(FM.Base):
+    """verify itself, with an app that answers the start of the check and then stops"""
+
+    def verify(self, wrong):
+        real = type(self.mem).get.__get__(self.mem)
+
+        def get(path):
+            if path.startswith("/parse"):
+                raise wrong
+            return real(path)
+        with mock.patch.object(self.mem, "get", side_effect=get):
+            return self.run_cmd(T.cmd_verify)
+
+    def hung_up(self):
+        """what the real client raises when the app takes the connection and closes it without a word"""
+        srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(srv.close)
+        threading.Thread(target=lambda: srv.accept()[0].close(), daemon=True).start()
+        with self.assertRaises(Exception) as cm:
+            T.Client(f"http://127.0.0.1:{srv.getsockname()[1]}", "k", "radarr", "radarr", True, retry_waits=[],
+                     timeout=5).get("/parse?title=x")
+        return cm.exception
+
+    def test_it_ends_as_a_library_that_is_away_and_is_checked_again(self):
+        for _ in range(2):                              # both rounds of the marker: the library is in step
+            self.round_one()
+        self.assertEqual(self.run_cmd(T.cmd_verify)[0], 0)
+        passed = os.path.join(self.model.state_dir, "verified.json")
+        for wrong in (self.hung_up(), urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+                      TimeoutError("timed out"), RuntimeError("GET /parse: HTTP 502 <html>Bad gateway</html>")):
+            I.wjson(passed, {})
+            rc, out = self.verify(wrong)
+            lines = out.splitlines()
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(lines[-1], "VERIFY FAILED - the sweep is locked. Why: radarr: configured but not reachable")
+            self.assertIn("radarr stopped answering in the middle of the check", out)
+            self.assertEqual(S.verify_away(rc, lines), ["radarr"], wrong)
+            self.assertFalse(os.path.exists(passed), "the search is locked")
+
+    def test_a_fault_of_our_own_is_still_a_crash(self):
+        for wrong in (KeyError("x"), OSError(28, "No space left on device"), RuntimeError("GET /parse: HTTP 500 boom")):
+            with self.assertRaises(type(wrong)):
+                self.verify(wrong)
+
+    def test_a_fault_found_before_it_went_away_is_not_lost(self):
+        def run(_model, _args, fails, at):
+            at.append("radarr")
+            fails.append("radarr: Some.Movie.2020-GRP")
+            raise ConnectionResetError("reset")
+        with mock.patch.object(T, "verify_run", run):
+            rc, out = self.run_cmd(T.cmd_verify)
+        self.assertIn("  FAIL  radarr: Some.Movie.2020-GRP\n  FAIL  radarr: configured but not reachable\n", out)
+        self.assertIsNone(S.verify_away(rc, out.splitlines()))
 
 
 class NoPlainTitle(unittest.TestCase):

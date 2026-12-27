@@ -1808,15 +1808,38 @@ def parser_needs_a_title(cli, cases):
 
 
 def cmd_verify(model, args):
+    """the config check. An app that stops answering in the middle is that library's failure, said as when it didn't
+    answer at the start (the service then checks again); any other error is still a crash"""
+    fails, at = [], []
+    try:
+        return verify_run(model, args, fails, at)
+    except Exception as e:                 # noqa: BLE001  re-raised unless it is an app that gave no answer
+        if not at or not (isinstance(e, NO_ANSWER_ERRORS) or gateway_answer(e)):
+            raise
+        fails += [f"{n}: configured but not reachable" for n in at + getattr(model, "unreachable", [])]
+        code = re.search(r"HTTP \d+", str(e)) if gateway_answer(e) else None
+        print(f"\n  note  {at[0]} stopped answering in the middle of the check, so the rest was not checked: "
+              f"{code.group() if code else connect_error_words(e, lib_app_name(model, at[0]))}")
+    for f in fails:
+        print("  FAIL  " + f)
+    lock_sweep(model)
+    print(f"VERIFY FAILED - the sweep is locked. Why: {fails[0]}" +
+          (f" (and {len(fails) - 1} more)" if len(fails) > 1 else ""))
+    return 1
+
+
+def verify_run(model, args, fails, at):
+    """cmd_verify's own run. fails: its failures so far; at: [the library it is reading]"""
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
-    fails, inconclusive, checks, untested, warns = [], [], 0, [], []
+    inconclusive, checks, untested, warns = [], 0, [], []
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
     rollout_pending, lives, waiting, updating = [], {}, {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
+        at[:] = [n]
         addon = model.inst(n)["mode"] == "addon"
         # fail closed: a move the owner made for this library alone that can't be laid on leaves its formats at the
         # ranks every library uses, which is not what the owner asked for
