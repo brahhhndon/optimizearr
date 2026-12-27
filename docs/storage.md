@@ -82,7 +82,8 @@ already makes.
   other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
   A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
   gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
-  file system, such as `/mnt/user` and `/mnt/disk1`). `storage-audit` says how many there are.
+  file system, such as `/mnt/user` and `/mnt/disk1`, or the same name and no storage folder for one of the two). Copies and
+  `storage-audit` say how many there are, and why.
   Without a storage folder for a library nobody can look, and the page and To fix say so.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy

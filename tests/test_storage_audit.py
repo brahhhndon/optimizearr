@@ -170,8 +170,18 @@ class Duplicates(StorageBase):
         self.assertEqual([(d["id"], [c.get("unchecked") for c in d["copies"]]) for d in rep["duplicates"]],
                          [(324786, [None, None]), (1001, [None, None])])
         self.assertNotIn("not found in the storage folders", out)
-        # no folder covers this one: still named, and it says nobody looked
+        # no folder covers this one, and it has the same name: it may be the same file. Under another name it is still a
+        # copy, and it says nobody looked
         self.clients["sonarr-kids"][0].items[0]["path"] = "/elsewhere/Keep"
+        _, out, rep = self.audit()
+        self.assertEqual([d["id"] for d in rep["duplicates"]], [324786])
+        self.assertIn("seen through a second mount, so not counted as a copy: sonarr 1 file(s), sonarr-kids 1 file(s)", out)
+        rs = T.read_storage_files(self.model.state_dir)["files"]
+        self.assertEqual(S.copies_left_out_words(rs), "2 files not counted as a copy here: 2 maybe the other library's own file, "
+                                                      "seen through a second mount.")
+        self.assertEqual(S.copies_left_out_words([{"gone": True}, {}, {"gone": "cut"}]),       # an older list says no reason
+                         "2 files not counted as a copy here: 1 not found in the storage folders; 1 empty or not the size its app gives.")
+        self.clients["sonarr-kids"][0].files[0]["relativePath"] = name.replace(".mkv", ".WEB.mkv")
         _, _, rep = self.audit()
         self.assertEqual([[c["instance"] for c in d["copies"] if c.get("unchecked")] for d in rep["duplicates"]], [[], ["sonarr-kids"]])
         self.assertEqual((rows("gone"), rows("unchecked")), ([], ["sonarr-kids"]))
@@ -188,7 +198,7 @@ class Duplicates(StorageBase):
         with other_mount(os.path.realpath(self.md), os.path.realpath(self.md) + "-disk1"):
             rc, out, rep = self.audit()
         self.assertEqual(rep["duplicates"], [])
-        self.assertIn("maybe one file seen through two mounts, so not counted as a copy: radarr 1 file(s), radarr-archive 1 file(s)", out)
+        self.assertIn("seen through a second mount, so not counted as a copy: radarr 1 file(s), radarr-archive 1 file(s)", out)
         groups = S.storage_copies(T.read_storage_files(self.model.state_dir)["files"])
         self.assertNotIn(self.radarr.items[1]["tmdbId"], [g["id"] for g in groups])
 
@@ -211,7 +221,7 @@ class Duplicates(StorageBase):
                                 items=[{"id": 5, "title": "Example Keep Show", "year": 2002, "tvdbId": 1001,
                                         "qualityProfileId": 1, "path": "/x/Example Keep Show"}],
                                 files=[{"id": 50, "seriesId": 5, "seasonNumber": 1, "size": 2e9, "relativePath": os.path.basename(next(
-                                    f["relativePath"] for f in self.sonarr.files if f["seriesId"] == 1))}])
+                                    f["relativePath"] for f in self.sonarr.files if f["seriesId"] == 1)).replace(".mkv", ".WEB.mkv")}])
         self.clients["sonarr-kids"] = (self.sonarr4, "sonarr", "4.0.20")
         rc, out, rep = self.audit()
         self.assertEqual([(d["app"], d["id"]) for d in rep["duplicates"]], [("sonarr", 1001)])

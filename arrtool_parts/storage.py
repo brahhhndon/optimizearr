@@ -359,16 +359,6 @@ def same_file(sc, a, b):
     return "unsure" if named and (la or lb or not sa or not sb or sa == sb) else there or ""
 
 
-def _file_in_usenet(model, sc, path):
-    """is a library's file in a Usenet download folder (never touched), by the app's path, the path here or with links
-    followed? A client's own folder that holds a whole storage folder is the whole share and says nothing about one file"""
-    lp = _map_path(str(path), sc["path_map"]) if sc else None
-    forbid = [x for x in map(os.path.normpath, usenet_client_dirs(model.c))
-              if not any(_path_under(os.path.normpath(m), x) for m in (sc["path_map"].values() if sc else ()))]
-    forbid += [os.path.realpath(x) for x in forbid]
-    return any(usenet_forbidden(p, forbid) for p in (path, lp, lp and os.path.realpath(lp)) if p)
-
-
 def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
     may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
@@ -409,9 +399,10 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     unchecked.append(x)
         except Exception:                        # noqa: BLE001  half read: not read
             unread.append(x)
-    why = ""
-    if ap and _file_in_usenet(model, sc, ap):
-        why = "This file is in a Usenet download folder, and Optimizearr never deletes anything there."
+    maps = sc["path_map"] if sc else {}
+    why, usenet = "", usenet_place(model, [ap, _map_path(ap, maps)], list(maps.values())) if ap else ""
+    if usenet:
+        why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
     elif unread:
@@ -482,14 +473,14 @@ def _held_alike(lp, lo, top, fs):
     for p, _f in fs:
         if not p or not _path_under(str(p), str(top).rstrip("/")):
             continue
-        rel = os.path.relpath(str(p), str(top)).split("/")
-        for i in range(len(rel)):
+        rel, parts = os.path.relpath(str(p), str(top)), str(p).strip("/").split("/")
+        for i in range(len(parts)):
             try:
-                x = os.stat(os.path.join(lp, *rel[i:]))
+                x = os.stat(os.path.join(lp, *parts[i:]))
             except OSError:
                 continue
             try:
-                if not lo or os.stat(os.path.join(lo, *rel)).st_size == x.st_size:
+                if not lo or os.stat(os.path.join(lo, rel)).st_size == x.st_size:
                     return True
             except (FileNotFoundError, NotADirectoryError):
                 pass
@@ -604,7 +595,7 @@ def _listed_pairs(per):
 
 # why a listed file is no copy (storage_disk): storage-audit's log, and the one line on Copies
 LEFT_OUT_WORDS = {"gone": "not found in the storage folders", "unread": "on a disk that couldn't be read",
-                  "cut": "empty or not the size its app gives", "alike": "maybe one file seen through two mounts"}
+                  "cut": "empty or not the size its app gives", "alike": "maybe the other library's own file, seen through a second mount"}
 
 
 def storage_disk(per, sc):

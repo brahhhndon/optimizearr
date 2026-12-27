@@ -350,6 +350,7 @@ class Page(SC.Page):
         page = self.get("/storage?view=copies", self.set_password())
         self.assertNotIn("value='delete-file'", page)
         self.assertIn("one file listed by two libraries", page)
+        self.assertNotIn("not counted as a copy here", page)
         dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": True, "copies": [
             {"instance": "kr", "item": 1, "file": 11, "gb": 9, "path": "/m/Film", "shared": ["b"]},
             {"instance": "b", "item": 5, "file": 51, "gb": 9, "path": "/m/Film", "shared": ["kr"]}]}
