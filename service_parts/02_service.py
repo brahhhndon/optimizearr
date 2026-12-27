@@ -15,6 +15,35 @@ FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats":
 RECHECK_LATER = {"prowlarr-app-reject": 120}
 
 
+def down_tied(lib, key, msg):
+    """1.2.3 (U8-4): this problem is library lib being down said again, so it goes under lib's row: the Apps check, or the
+    config check, Check for edits or a job that failed on reading it. A warning that only names lib (a disk running
+    out, queue cleaning's own stop) keeps its row"""
+    if key == "fleet problems":
+        return _lib_named(lib, msg) or "not reachable" in str(msg or "")
+    return (key in ("verify failed", "drift found") or key.startswith("job failed: ")) and _lib_named(lib, msg) and \
+        error_words(msg).kind in ERROR_WORDS
+
+
+def failed_while_down(problems, jobs, fl):
+    """1.2.3 (U8-2): {library: [the keys of the checks and jobs that failed because it didn't answer]}, for the libraries
+    the Apps check has read since: their rows say so in the past tense, never "isn't answering" """
+    at, out = parse_iso((fl or {}).get("at")), {}
+    gone = {str(x) for x in (fl or {}).get("unreachable") or []}
+    libs = [str(r.get("instance")) for r in (fl or {}).get("rows") or [] if str(r.get("instance")) not in gone]
+    for p in problems:
+        k, msg = str(p["key"]), p.get("msg")
+        job = "verify" if k == "verify failed" else k[len("job failed: "):] if k.startswith("job failed: ") else None
+        last = parse_iso((jobs.get(job) or {}).get("last")) if job else None
+        if not (at and last and last < at):
+            continue
+        ew = error_words(msg)
+        lib = next((n for n in libs if ew.head.startswith(f"{n} ")), None)
+        if lib and ew.kind in ("down", "timeout", "starting"):
+            out.setdefault(lib, []).append(k)
+    return out
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -6755,9 +6784,12 @@ class Service:
     def _update_plan_tick(self, now):
         """(under the tick's lock) after an update the service makes one plan by itself, so an update that changes
         nothing asks for nothing. It only reads, and nothing is ever applied. It comes after the update's own checks and
-        runs beside nothing: not while a job, an Apply or a restore waits or runs, nor the upgrade search"""
+        runs beside nothing: not while a job, an Apply or a restore waits or runs, nor the upgrade search. A save's config
+        check waits until nothing is staged, so then the plan doesn't wait for it; it holds what is staged, as each plan"""
         if not getattr(self, "update_plan", None) or self.safe_mode or self.config_error or self.queue or \
-                self.running or self.recheck_due or self.verify_wanted or self.sweep_alive() or self.jobs_wait_setup():
+                self.running or self.sweep_alive() or self.jobs_wait_setup() or \
+                any((t - now).total_seconds() <= UPDATE_PLAN_NEAR for t in self.recheck_due.values()) or \
+                self.verify_wanted and not self.pending_edits():
             return
         if not self._update_plan_owed() or self.update_plan["tries"] >= UPDATE_PLAN_TRIES:
             self.update_plan = None
@@ -6768,6 +6800,11 @@ class Service:
             self.queue_plan()
             self.log("service").write(f"{now:%m-%d %H:%M} updated: one plan runs by itself (it only reads)\n")
         self.save()
+
+    def update_plan_coming(self):
+        """the update's own plan (_update_plan_tick) hasn't run yet and will: nobody has to press Run plan for it"""
+        return bool(self._update_plan_owed() and self.update_plan["tries"] < UPDATE_PLAN_TRIES and
+                    not (self.safe_mode or self.config_error or self.jobs_wait_setup()))
 
     def _planned_since(self, vc):
         """the changes in the last plan, when it was made since the update at vc and Apply would take it; else 0"""
@@ -6782,7 +6819,7 @@ class Service:
     def after_update(self):
         """Status' notice after an update: {"version", "plan": True while no Apply passed since the update (and a
         library is Managed), "planned": the changes in a plan made since then, "staged": yours are among them, "old": out-of-date reports, "due": those of them the service runs again by itself in the
-        next minutes} or None"""
+        next minutes, "coming": the service makes the update's plan by itself soon} or None"""
         vc = parse_iso(getattr(self, "ver_changed_at", None))
         ap = self.apply_result or {}
         passed = parse_iso(ap.get("at")) if ap.get("rc") == 0 and ap.get("verify_rc") in (0, None) and \
@@ -6798,6 +6835,7 @@ class Service:
         with self.lock:
             due = [n for n in list(reasons) + new if n in self.recheck_due]
         return {"version": arrtool.VERSION, "plan": plan, "planned": self._planned_since(vc) if plan else 0,
+                "coming": plan and self.update_plan_coming(),
                 "staged": bool((self.plan_result or {}).get("edits")), "old": old, "new": new, "old_jobs": list(reasons.items()),
                 "due": due,
                 "writers": self.writers_left() if (old or new) else []}
@@ -6833,6 +6871,9 @@ class Service:
             return staged, "warn", named_count_words(
                 staged, "change staged, not applied yet", "changes staged, not applied yet",
                 [w.split(" (")[0] for w in staged_words(edits)], cap=5), "/changes"
+        if self.update_plan_coming():
+            return 1, "warn", (f"Updated to {arrtool.VERSION}: a plan runs by itself soon. It only reads. Nothing to press "
+                               "yet"), "/changes"
         pr = self.plan_result or {}
         if pr.get("rc") == 0 and pr.get("at"):
             # 1.0.9 (16): a 1 that is a step, not a count of changes, says so
@@ -11594,10 +11635,12 @@ class Service:
         if view == "quarantine":
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
+            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"])
+            if qc["cleanup_enabled"]:
+                arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(
-                                     self.cfg or {}), today, qc["expire_days"]),
+                                 "folders": folders,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate
@@ -14994,13 +15037,12 @@ class Service:
         errs_ = fl_.get("connect_errors") if isinstance(fl_.get("connect_errors"), dict) else {}
         tied_ = set()
         for lib in [str(x) for x in fl_.get("unreachable") or []][:20]:
-            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and (
-                _lib_named(lib, p.get("msg")) or (k == "fleet problems" and "not reachable" in str(p.get("msg") or "")))]
+            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and down_tied(lib, k, p.get("msg"))]
             tied_.update(tied)
             also = sorted({"Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0]
                            for k in tied if k == "verify failed" or k.startswith("job failed: ")} |
                           {job_label(n)[0] for n, j in jobs_now.items() if isinstance(j, dict)
-                           and job_pill(n, j)[0] == "failed" and _lib_named(lib, j.get("summary"))})
+                           and job_pill(n, j)[0] == "failed" and down_tied(lib, f"job failed: {n}", j.get("summary"))})
             ew = error_words(errs_.get(lib) or "not answering", lib=lib)
             named = ew.kind in ERROR_WORDS and _lib_named(lib, ew.head)
             head = ew.head if named else f"{lib} isn't answering"
@@ -15017,6 +15059,14 @@ class Service:
                 link=f"/settings?tab=libraries#lib-{lib}" if _LIB_ANCHOR_RX.match(lib) else "/apps",
                 go="Its settings" if _LIB_ANCHOR_RX.match(lib) else "Apps")
             items[-1]["run"] = "fleet"
+        for lib, ks in failed_while_down([dict(p, key=k) for k, p in sorted(probs_now.items()) if k not in tied_],
+                                         jobs_now, fl_).items():
+            tied_.update(ks)
+            names = sorted("Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0] for k in ks)
+            add("problem", lib, f"was-down:{lib}", f"{plural(len(ks), 'check or job', 'checks and jobs')} failed while "
+                f"{lib} was down", f"{lib} answers again. Failed: {', '.join(names)}.",
+                "Nothing to fix: each runs again at its next time. Or press Run now on Tasks.",
+                link="/system/tasks", go="Tasks")
         # review 6 (F1-13): jobs one app's key or address made fail are one row, as on Status (_same_app_fails)
         also_of = {}
         for lead_k, others in _same_app_fails([dict(p, key=k) for k, p in sorted(probs_now.items())

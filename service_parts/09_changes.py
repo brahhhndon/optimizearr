@@ -909,6 +909,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
              "change: Apply only runs the config check.</p>" if not staged else
              f"<p class=ok><b>Plan is current:</b> made {made} and it holds every staged change.</p>")
     # a failed last Apply first: pressing Apply again meets the same error unless its cause is fixed
+    if plan_part1(pd):
+        fresh += f"<p><b>Part 1 of 2.</b> {PART1_WORDS}</p>"
     out = [f"<h2>{_e(head)}</h2>{failed}{lead}{fresh}{search}", confirm_lines(
         does="Optimizearr backs up each library's settings, then makes the changes listed below in Radarr and "
              "Sonarr, reads them back to make sure they took, and runs the config check."
@@ -917,7 +919,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
         undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
              "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
-             "backups</a>.")]
+             "backups</a>." + (" Titles this Apply unmonitors (Leaving Soon) stay unmonitored: turn them on again in the app."
+                               if any("unmonitored" in w for x in libs for w in _strs(x.get("other_words"))) else ""))]
     warn_ = [lib_health_note(n, health) for n in names if lib_health_note(n, health)]
     if warn_:
         out.append("<div class=sc><ul class='sc-facts libwarn'>" + "".join(f"<li class=warn>{w}</li>" for w in warn_)
@@ -931,7 +934,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
                    "list is on Changes → the plan.</p>")
     out.append(change_effect_html(pd) + first_line_html(pd))
     if plan_demotions(pd):
-        out.append(render_demotions(plan_demotions(pd), short=True))
+        out.append(render_demotions(plan_demotions(pd), short=True, first=plan_all_first(pd)))
     # the libraries Apply sends nothing to, in two kinds: Read only ones are never written; the rest simply have
     # nothing to change in this plan (a Managed library is not "left alone")
     ro_ = [n for n, m, _ in alone if m == "protect"]
@@ -2578,6 +2581,17 @@ def plan_total_words(pd):
             + (f"; {plural(dels, 'format delete')}" if dels else ""))
 
 
+PART1_WORDS = ("It only adds the file marker, a format that scores nothing. The real plan comes next, and you read it "
+               "before part 2.")
+
+
+def plan_part1(pd):
+    """1.2.3 (U1-1): every change of this plan is part 1 of 2 of a first Apply (hold_for_rollout's file marker)"""
+    ros = [x.get("rollout") for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
+    return bool(ros) and all(isinstance(r, dict) and r.get("held") and r.get("stage") == "P0" and not r.get("update")
+                             for r in ros)
+
+
 def changes_ready_words(pd, pl, staged=0):
     """the answer when the plan has something to apply: "Apply will make 12 changes in 2 libraries: review them,
     then press Apply." staged: how many staged changes this (current) plan holds; the sidebar's gray number counts
@@ -2811,6 +2825,9 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     its row. plan_moved: format choices were staged after this plan (the summary stays, marked out of date)"""
     sim = cs.get("simulate") if isinstance(cs.get("simulate"), dict) else {}
     ests = sim.get("instances") if isinstance(sim.get("instances"), dict) else {}
+    part1 = plan_part1(pd)
+    if part1:
+        ests = {}                       # what the search may upgrade comes with part 2: the marker changes no score
     libs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
     rows, n_note, ups, still = [], 0, 0, []
     for lib in libs:
@@ -2823,15 +2840,15 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
             f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{_e(c)}</td>" if c else
-            "<td class='mut nil'>–</td>" for i, c in enumerate(cells)) + "</tr>")
+            "<td class='mut nil'>–</td>" for i, c in enumerate(cells[:3] if part1 else cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
             n_note += 1
-            rows.append(f"<tr class=tnote><td colspan=6>{note}</td></tr>")
+            rows.append(f"<tr class=tnote><td colspan={4 if part1 else 6}>{note}</td></tr>")
         hn = lib_health_note(n, cs.get("lib_health"))
         if hn:
             n_note += 1                 # R20-14, R20-15: read before Apply
-            rows.append(f"<tr class=tnote><td colspan=6><p class=warn>{hn}</p></td></tr>")
+            rows.append(f"<tr class=tnote><td colspan={4 if part1 else 6}><p class=warn>{hn}</p></td></tr>")
     notes = [x for x in sim.get("notes") or []
              if not (fresh[0] == "stale" and "made from another config" in str(x)) and not sim_no_snapshot(x)]
     fblock, f_open, f_total = fmt_block(pd, fmtkeep_state(cs), fmt_flash, plan_moved)
@@ -2858,8 +2875,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     else:
         n_staged = 0 if plan_out_of_date(cs, pl) else \
             staged_count([e for e in cs.get("edits") or [] if isinstance(e, dict)])
-        tone, text = "", ("Part 2 of 2. " if apply_part1(cs.get("apply")) else "") + \
-            changes_ready_words(pd, pl, n_staged)
+        tone, text = "", ("Part 1 of 2. " if part1 else "Part 2 of 2. " if apply_part1(cs.get("apply")) else "") + \
+            changes_ready_words(pd, pl, n_staged) + (f" {PART1_WORDS}" if part1 else "")
         ready = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and _int(x.get("changes"))]
         counts = data_counts(changes=sum(_int(x.get("changes")) for x in ready), libraries=len(ready),
                              staged=n_staged)
@@ -2883,8 +2900,9 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     strip_at = len(out)                 # where the box of what Apply does goes when the strip holds Apply…
     if rows:
         table = ("<table class=applytab><colgroup><col class=c-lib><col class=c-fm><col class=c-pr><col class=c-ot>"
-                 "<col class=c-up><col class=c-sp></colgroup><tr><th>Library</th><th>Formats</th><th>Profiles</th>"
-                 "<th>Other</th><th>The search may upgrade</th><th>Space</th></tr>" + "".join(rows) + "</table>")
+                 + ("" if part1 else "<col class=c-up><col class=c-sp>") + "</colgroup><tr><th>Library</th><th>Formats</th>"
+                 "<th>Profiles</th><th>Other</th>" + ("" if part1 else "<th>The search may upgrade</th><th>Space</th>")
+                 + "</tr>" + "".join(rows) + "</table>")
         n_rows = len(rows) - n_note
         if n_rows > APPLY_TABLE_OPEN_MAX:
             out.append(f"<details class='hfold applyfold'{' open' if n_note else ''}><summary>What Apply changes, "
@@ -2920,7 +2938,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
     if dels:
         out.append(render_format_deletes(dels))
     if dmo:
-        out.append(render_demotions(dmo))
+        out.append(render_demotions(dmo, first=plan_all_first(pd)))
     if ap.get("running") or ap.get("queued"):
         # Apply is working: the bar says so (no ⚠ count, no button), the steps are in step 3
         out.append("<div class=applygo>" + job_running_html(
@@ -3120,6 +3138,13 @@ def demotion_rank_words(name):
     return re.sub(r"\s*\((?!-?[\d,]+\)\Z)[^()]*\)\Z", "", str(name or "")) or "?"
 
 
+def plan_all_first(pd):
+    """1.2.3 (U1-5): each library whose files this plan demotes has never had a full Apply: nobody moved a rank there"""
+    setup = {x.get("instance") for x in (pd or {}).get("libraries") or [] if isinstance(x, dict) and x.get("setup")}
+    names = set((plan_demotions(pd) or {}).get("instances") or {})
+    return bool(names) and names <= setup
+
+
 def demotions_follow_html(dm):
     """1.1.3 (CHG-3): what may replace the demoted files, by who holds them: the upgrade search leaves a file its guards
     hold, Radarr's and Sonarr's own RSS has no such guard"""
@@ -3154,8 +3179,8 @@ def demotion_example_words(x):
             + f": {_int(x.get('score_from')):,} → {_int(x.get('score_to')):,}")
 
 
-def render_demotions(dm, short=False):
-    """the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read: one row per example (a
+def render_demotions(dm, short=False, first=False):
+    """first: plan_all_first, so no advice about things the owner never did. the plan's FILES DEMOTED, before the Apply whose red confirm asks they were read: one row per example (a
     cause's count on its first). short: the confirm page's copy (one example per cause)"""
     total = _int(dm.get("total"))
     out = [f"<div class=bad id=demoted><p>⚠ <b>FILES DEMOTED: {plural(total, 'file')}</b>. Read every line before "
@@ -3166,8 +3191,10 @@ def render_demotions(dm, short=False):
                                                                if up else "") +
                    ", so more releases count as an upgrade for them.</p>"
                    + demotions_follow_html(dm) +
-                   "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
-                   "then run plan again.</p>")
+                   ("<p>This is the first full setup here: the ranks put these files lower than your app did. Want to keep "
+                    "one? Don't apply yet: press <b>Stage: Keep this copy</b> on its title, then run plan again.</p>" if first else
+                    "<p>Not what you want? Don't apply: keep the titles (Keep), change the score or undo the rank move, "
+                    "then run plan again.</p>"))
     for u in dm.get("unchecked") or []:
         out.append(f"<p><b>Not checked{': ' + _e(u['instance']) if u.get('instance') else ''}</b>: "
                    f"{_e(u.get('why'))}.</p>")
@@ -3798,7 +3825,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
             if dels:
                 out.append(render_format_deletes(dels))
             if plan_demotions(pd):
-                out.append(render_demotions(plan_demotions(pd)))
+                out.append(render_demotions(plan_demotions(pd), first=plan_all_first(pd)))
         plibs = [x for x in pd.get("libraries") or [] if isinstance(x, dict)]
         # B17: the libraries that change first; 1.1.2 (R13-F14): open when only a few change, and the ones with no
         # change (and no note of the plan's) one line of names, not a fold each
@@ -5926,6 +5953,28 @@ def undo_apply_buttons(name, libs, protected=(), label="Undo this Apply"):
             f"<span class=mut>({len(libs)} libraries: you pick one)</span>")
 
 
+def later_applies(backups, name, libs):
+    """1.2.3 (F4-4): the Applies and Restores after the one that took this backup that changed one of these libraries,
+    as (ISO time, is it an Apply's), oldest first: putting the backup back takes their changes there back too"""
+    at, out = _stamp_iso(name), []
+    for x in backups or []:
+        got = undo_backup_libs(x) if isinstance(x, dict) else None
+        if got and _stamp_iso(str(x.get("name"))) > at and set(got[0]) & set(libs) and x["detail"].get("changes") != 0:
+            out.append((_stamp_iso(str(x["name"])), got[1]))
+    return sorted(out)
+
+
+def later_applies_words(later, where):
+    """"Also takes back the 2 later Applies in radarr (Dec 20 21:05, Dec 21 03:00)."; "" when there is none"""
+    if not later:
+        return ""
+    word = "Apply" if all(a for _t, a in later) else "Restore" if not any(a for _t, a in later) else "Apply or Restore"
+    many = {"Apply": "Applies", "Restore": "Restores"}.get(word, "Applies and Restores")
+    days = ", ".join(f"{_e(day_text(d))} {d:%H:%M}" for d in (local_dt(t) for t, _a in later[-5:]) if d)
+    return (f"Also takes back {'the later ' + word if len(later) == 1 else f'the {len(later)} later {many}'} in "
+            f"{_e(where)} ({'' if len(later) <= 5 else 'the last 5: '}{days}).")
+
+
 def undo_backup_libs(x):
     """a pre-apply or pre-restore backup (Service.activity_backups' row) -> (its libraries the run changed, else every
     library it holds; is it an Apply's). None for any other backup or one with no run detail"""
@@ -5956,7 +6005,8 @@ def render_undo_apply_pick(backups, name, protected=()):
     open_ = [n for n in libs if n not in protected]
     shut = [n for n in libs if n in protected]
     radios = "".join(f"<label class=upick><input type=radio name=instance value='{_e(n)}' required"
-                     + (" checked" if len(open_) == 1 else "") + f"> {_e(n)}</label>" for n in open_)
+                     + (" checked" if len(open_) == 1 else "") + f"> {_e(n)}" + (f" <span class=mut>{w}</span>" if w else "") + "</label>"
+                     for n in open_ for w in [later_applies_words(later_applies(backups, name, [n]), n)])
     body = [help_list([Html(f"This {word} changed {plural(len(libs), 'library', 'libraries')}. Each one is "
                             "put back on its own, from the backup taken just before it."),
                        Html("The next page shows the dry run for the library you pick: what goes back. Nothing "
@@ -6135,9 +6185,12 @@ def undo_list_rows(svc):
         what = (f"{'Apply' if apply_ else 'Restore'}: {plural(_int(det.get('changes')), 'change')}"
                 + (f" in {where}" if where else ""))
         btn = undo_apply_buttons(name, libs, prot, "Undo this Apply" if apply_ else "Undo this Restore")
+        back = [n for n in libs if n not in prot]
+        also = later_applies_words(later_applies(backups, name, back), back[0] if len(back) == 1 else "the library you pick")
         out.append({"at": _stamp_iso(name), "kind": "Apply" if apply_ else "Restore", "what": what,
                     "undo": (btn + f" <a class=nw href='/backups?show={_e(urllib.parse.quote(name))}#b-"
-                             f"{_e(urllib.parse.quote(name))}'>its backup →</a>") if btn else
+                             f"{_e(urllib.parse.quote(name))}'>its backup →</a>"
+                             + (f" <span class='ln mut'>{also}</span>" if also else "")) if btn else
                     "<span class=mut>No undo: its backup holds no library.</span>", "has": bool(btn)})
     # 2. the jobs' and buttons' run journals (the page buttons' day files are the rows below, by press)
     try:

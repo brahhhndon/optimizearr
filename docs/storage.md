@@ -203,8 +203,9 @@ red confirm with a tick box (**Turn off…** is a plain save). Turning quarantin
 **Storage → Quarantine**, **Empty expired…** permanently deletes quarantined files whose dated folder is older than
 `quarantine.expire_days` (30; never less than 7). A red confirm page lists each file and says it can't be undone; you
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:
-still inside a dated quarantine folder of a media root, no symlink, not in a Usenet folder, past its expiry. Never
-scheduled. Move back… can't bring these back.
+still inside a dated quarantine folder of a media root, no symlink, not in a Usenet folder, past its expiry, and the copy
+your library kept is still on the disk. When that copy is gone, or isn't known (orphans, a removed torrent's files, files
+moved by 1.2.2 or older), the file stays and the page lists it: delete it by hand when you're sure. Never scheduled. Move back… can't bring these back.
 
 ## Integrity scan
 

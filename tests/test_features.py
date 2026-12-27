@@ -29,6 +29,11 @@ def qrec(i, title, **kw):
     return r
 
 
+def moving(i):
+    """a download that is coming in: it shows that the internet is up"""
+    return qrec(i, "Movie.2020.1080p.BluRay.x264-GRP", timeleft="00:10:00", sizeleft=1e9)
+
+
 def blocked(i, msg, **kw):
     return qrec(i, f"Movie.{i}.2020.1080p.BluRay.x264-GRP", status="completed", trackedDownloadStatus="warning",
                 trackedDownloadState="importBlocked", statusMessages=[{"title": "x", "messages": [msg]}], **kw)
@@ -233,7 +238,7 @@ class QueueClean(RV.Base):
                              blocked(2, "Not an upgrade for existing movie file(s)", protocol="usenet"),
                              qrec(3, "Movie.2020.1080p.BluRay.x264-GRP", status="warning",
                                   errorMessage="The download is stalled with no connections"),
-                             qrec(4, "Movie.2020.1080p.BluRay.x264-GRP")]
+                             moving(4)]
         rc, out = self.run_clean()
         self.assertEqual(rc, 0, out)
         self.assertEqual([w for w in self.radarr.writes if w[0] == "DELETE"], [])
@@ -279,7 +284,7 @@ class QueueClean(RV.Base):
     def test_a_damaged_strikes_file_counts_as_none(self):
         p = os.path.join(self.model.state_dir, "queue-strikes.json")
         self.radarr.queue = [qrec(3, "Movie.2020.1080p.BluRay.x264-GRP", status="warning",
-                                  errorMessage="The download is stalled with no connections")]
+                                  errorMessage="The download is stalled with no connections"), moving(4)]
         for bad in ([], "x", {"radarr:D3:stalled": 2}):
             T.write_json_atomic(p, bad)
             rc, out = self.run_clean()
@@ -317,7 +322,7 @@ class QueueClean(RV.Base):
     def test_strikes_reset_when_a_stalled_download_moves(self):
         r = qrec(3, "Movie.2020.1080p.BluRay.x264-GRP", status="warning", sizeleft=5e9,
                  errorMessage="The download is stalled with no connections")
-        self.radarr.queue = [r]
+        self.radarr.queue = [r, moving(4)]
         self.run_clean()
         self.run_clean()
         self.radarr.queue[0]["sizeleft"] = 4e9                        # progress

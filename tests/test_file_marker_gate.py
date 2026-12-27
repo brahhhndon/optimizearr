@@ -165,7 +165,7 @@ class TwoRounds(Base):
         self.assertTrue(ops["rollout"]["held"])
         self.assertGreaterEqual(ops["rollout"]["held_formats"], 2)        # the kept format and Large's marker
         self.assertGreaterEqual(ops["rollout"]["held_profiles"], 1)       # the re-scored x264 Tier 2
-        self.assertIn("held until round 2", out)
+        self.assertIn("held until part 2", out)
         self.assertIn("the file marker must be proven first", out)
         rc, out = self.run_cmd(T.cmd_apply, planfile=self.plan_file(out))
         self.assertEqual(rc, 0, out)
