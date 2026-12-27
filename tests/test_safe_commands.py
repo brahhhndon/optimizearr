@@ -455,7 +455,7 @@ class ActConfirmed(Act):
                              ("POST", "/command", {"name": "MoviesSearch", "movieIds": [12]})])
         c.sent.clear()
         # Delete this copy…: another library has the title with a file
-        other = self.lib("/hd/Parasite/Parasite.mkv", 9)
+        other = self.lib("/hd/Parasite/Parasite.2019.mkv", 9)
         self.model.c["instances"]["b"] = {"app": "radarr", "mode": "protect"}
         recs["/movie/12"].update(tmdbId=496243, path="/kr/Parasite")
         self.run_act({"kr": (c, "radarr", "5.0"), "b": (other, "radarr", "5.0")}, do="delete-file", file=7,
@@ -580,10 +580,12 @@ class ActConfirmed(Act):
                 ("one of the two lists kr's file now", d, "/m/s/p-s.mkv", {"path": "/m/kr/p-kr.mkv", "size": 9}, "lists this same file"),
                 ("a library can't be read", d, "/m/s/p-s.mkv", {"fails": True}, "couldn't be read"),
                 ("same name and size, no folders", None, "/z/p-kr.mkv", {"path": "/z/p-kr.mkv", "size": 9}, "can't be told from here"),
+                # 1.2.6: an app can list a size from before a replace, so the name alone is enough when nobody can look
+                ("same name and another size, no folders", None, "/z/p-kr.mkv", {"path": "/z/p-kr.mkv", "size": 5}, "can't be told from here"),
                 ("listed, gone from the disk, no folders", None, "/m/s/gone.mkv", {}, None)):
             self.model.c["storage"] = {"path_map": {"/m": conf}} if conf else None
             a = self.lib("/m/kr/p-kr.mkv", 9)
-            libs = self.two(a, self.lib(shared, 9 if "same name" in case else 8, fid=70, item=30))
+            libs = self.two(a, self.lib(shared, third["size"] if "same name" in case else 8, fid=70, item=30))
             self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
             libs["c"] = (self.lib(**dict({"path": shared, "size": 8, "fid": 80, "item": 40}, **third)), "radarr", "5.0")
             pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]

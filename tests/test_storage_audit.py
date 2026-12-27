@@ -662,6 +662,28 @@ class FileSystem(StorageBase):
         self.assertTrue(os.path.exists(os.path.join(rb, "new.mkv")))      # never emptied
         self.assertIn("RECYCLE BIN radarr: 0.0 GB in 2 file(s), oldest 30 d", out)
 
+    def test_a_recycle_bin_inside_a_library_folder_is_not_a_list_of_strays(self):
+        """1.2.6 (F8-2): what an app deleted or replaced waits there; it is counted as the bin's, once"""
+        rb = os.path.join(self.md, "media", "movies", ".recycle")
+        mk(os.path.join(rb, "Gone (2001)", "Gone.2001.1080p.mkv"), 70 * MB)
+        stray = mk(os.path.join(self.md, "media", "movies", "Stray (1999)", "Stray.1999.1080p.mkv"), 60 * MB)
+        _rc, _out, rep = self.audit()
+        self.assertEqual(len(rep["fs"]["untracked"]), 2)                                  # no app calls it a bin yet
+        self.radarr.mm["recycleBin"] = "/data/media/movies/.recycle/"
+        _rc, _out, rep = self.audit()
+        self.assertEqual([r["path"] for r in rep["fs"]["untracked"]], [stray])
+        self.assertEqual(rep["fs"]["recycle_bins"]["radarr"]["files"], 1)
+        # a bin that is the library folder, or holds it, hides nothing
+        for b in ("/data/media/movies", "/data/media"):
+            self.radarr.mm["recycleBin"] = b
+            _rc, _out, rep = self.audit()
+            self.assertEqual(len(rep["fs"]["untracked"]), 2, b)
+        # nor one that is another library's folder inside this one's
+        self.radarr.rootfolder, self.sonarr.rootfolder = [{"path": "/data/media"}], [{"path": "/data/media/movies"}]
+        self.radarr.mm["recycleBin"] = "/data/media/movies"
+        _rc, _out, rep = self.audit()
+        self.assertIn(stray, [r["path"] for r in rep["fs"]["untracked"]])
+
     def test_parity_check_skips_every_walk(self):
         T.host_guards = lambda model, sw: [{"guard": "parity", "state": "wait", "detail": "parity check 12%"}]
         listed = []

@@ -3353,7 +3353,10 @@ def cmd_ls_delete(model, args):
             die("leaving-soon is running now; try again in a minute (nothing was deleted)")
         if seerr_only:
             return _ls_seerr_only(model, args, conf, sels[0], jpath, out)
-        return _ls_delete_run(model, args, conf, sels, names, jpath, out)
+        if getattr(args, "preview", False):
+            return _ls_delete_run(model, args, conf, sels, names, jpath, out)
+        with delete_lock(model):
+            return _ls_delete_run(model, args, conf, sels, names, jpath, out)
 
 
 def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):

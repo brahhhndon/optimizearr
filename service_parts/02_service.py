@@ -17392,7 +17392,12 @@ class Service:
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
             no_whole = shared or (many and not full) or bool(own and len(own) == len(cps))
-            for c in cps:
+            # 1.2.6: which copy goes is the check's own rule (arrtool.copies_rule), the one Copies side by side has; a
+            # report from before it, or one whose copy to keep was deleted since, names none
+            kept = [x for x in _strs(d.get("kept")) if x in {str(c.get("instance")) for c in cps}]
+            ruled = bool(kept) and all("back_gb" in c for c in cps)
+            goes = [c for c in cps if c.get("goes") is True] if ruled and not d.get("doubt") else []
+            for c in goes + [c for c in cps if not any(c is g for g in goes)]:        # the first button is for that copy
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
                     continue
@@ -17403,9 +17408,19 @@ class Service:
                                      label=f"Delete {ci}'s copy…"))
                 elif not no_whole:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
-            add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
-                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
-                + (f"; {only}" if only else ""),
+            back = round(sum(_num(c.get("back_gb")) for c in cps), 2) if ruled else None
+            said = "" if not ruled or d.get("app") != "radarr" else \
+                f"; {arrtool.copies_doubt_words(d['doubt'])}" if isinstance(d.get("doubt"), str) and d["doubt"] else \
+                "".join(f"; {c.get('instance')}'s copy is the one to go"
+                        + (" (the lower score)" if all(c.get("score") != k.get("score") for k in cps if str(k.get("instance")) in kept)
+                           else " (the same score, but smaller)") + f": {gb_words(c.get('back_gb'))} back"
+                        for c in goes if any(a["do"] == "delete-file" for a in acts)) or ""
+            fid = f"cp-{d.get('app')}-{_int(d.get('id'))}"
+            it_ = add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
+                "in " + ", ".join(f"{c.get('instance')} ("
+                                  + ", ".join([gb_words(c.get("gb"))] + [str(c[k])[:60] for k in ("quality", "codec") if c.get(k)]
+                                              + ([f"score {c['score']:,}"] if _is_int(c.get("score")) else [])) + ")" for c in cps)
+                + (f"; {only}" if only else "") + said,
                 # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it. First,
                 # because a phone folds a long sentence after three lines
                 (f"Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder is set "
@@ -17423,11 +17438,21 @@ class Service:
                  len(own) == len(cps) else
                  f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it may have episodes the other doesn't. "
                  "Delete the other in its app (the title → Delete, with its files)." if only else
+                 "Keep the better copy: Compare the copies, then delete the other one here (asks first), or in its app (the "
+                 "title → Delete, with its files). Deleting it here also unmonitors it in its app."
+                 if ruled and any(a["do"] == "delete-file" for a in acts) else
                  "Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else
-                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
+                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts,
+                link=page_url("/storage", view="copies", q=str(d.get("title") or "")[:80] or None,
+                              show4k="1" if d.get("doubt") == "uhd" else None, open=fid) + "#" + fid if ruled else None,
+                go="Compare the copies" if ruled else None)
+            if ruled:
+                it_["free_gb"] = back
+                if not goes and any(a["do"] == "delete-file" for a in acts):
+                    it_["link_first"] = True             # no copy is named: look first, the deletes are under More
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "", ""),                 # UNTRACKED_WHY: by what the check found of each file

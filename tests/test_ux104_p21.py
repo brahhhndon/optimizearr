@@ -507,6 +507,18 @@ class QuarantinePage(unittest.TestCase):
 
 
 class QuarantineConfirmsAndCard(unittest.TestCase):
+    def test_the_page_says_one_thing_about_empty_expired(self):
+        """1.2.6 (F8-7): one page said both "turn it on on Settings" and "only the config file turns it on\""""
+        d = {"quarantine": {"folders": [{"root": "/media", "date": "20260101", "age_days": 90, "expired": True, "files": 1, "bytes": 5e9,
+                                         "rows": [{"id": "a" * 16, "rel": "movies/x.mkv", "size": 5e9}]}],
+                            "conf": {"enabled": True, "expire_days": 30, "max_per_confirm": 20, "roots": ["/media"]}}}
+        h = S._storage_quarantine(d, {})
+        w = S.html.unescape(words(h))
+        self.assertIn("The Empty expired… button is off: turn it on on Settings → Rules → Quarantine rules", w)
+        self.assertNotIn("no switch for it", w)
+        self.assertNotIn("only the config file", w)
+        self.assertEqual(h.count("href='/settings?tab=rules&amp;open=quarantine#int-quarantine'"), 3)
+
     def test_turn_on_confirm(self):
         c = S.quarantine_confirm_text("on", {"roots": ["/media"], "max_per_confirm": 20, "expire_days": 30})
         w = S.html.unescape(words(c + "".join(c.slots.values()) if hasattr(c, "slots") else c))
@@ -514,7 +526,9 @@ class QuarantineConfirmsAndCard(unittest.TestCase):
         self.assertIn("href='/fix?tab=storage'", c)
         self.assertNotIn("Undo on Storage → Quarantine", w)
         self.assertNotIn("a switch of its own", w)
-        self.assertIn("only the config file turns it on", w)
+        # 1.2.6 (F8-7): it has a switch; every place says where, and none says the opposite
+        self.assertIn("is off until you turn it on on Settings → Rules → Quarantine rules", w)
+        self.assertNotIn("config file", w)
         self.assertIn("a holding folder for files no Radarr or Sonarr title uses", w)
 
     def test_no_media_folder_links_folders_no_key(self):

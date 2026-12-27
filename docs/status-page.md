@@ -537,7 +537,8 @@ Dictionarry differences, and titles that never find anything.
   gets **Add to** *library*… (the arr's lookup of the folder's name, then the match, quality profile and monitored
   you pick on the confirm page; nothing is searched, and the undo is removing it in the arr without ticking Delete
   files). Each untracked file says **second copy**, **not matched** or **not in any app** (1.1.3). Only a proven second
-  copy counts as space to free and can have **Quarantine**; the others may be your only copy
+  copy counts as space to free and can have **Quarantine**.
+  What waits in an app's Recycle Bin inside a library folder isn't listed; the others may be your only copy
   ([storage.md](storage.md)). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
@@ -1116,8 +1117,8 @@ backups, where Optimizearr's own settings are kept.
   numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and
   links each way to its page ([how](storage.md#the-storage-page)). **Copies side by side** puts a title kept in more
   than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
-  where a series is deleted); the smaller copy is marked with a blue *smaller: N GB back* and only its button has the red
-  outline. On a wide screen the summary table is the list and a title's link opens its comparison under it; on a
+  where a series is deleted); the copy that can go is marked with a blue *lower score: N GB back* (or *smaller:*, when the
+  scores are equal). On a wide screen the summary table is the list and a title's link opens its comparison under it; on a
   phone the comparisons are the list. **Integrity scan** shows how much of each library has been checked ("Nothing
   checked yet" after a run that checked nothing). **Quarantine** says whether quarantine is on, then lists each
   dated quarantine folder with **Move back…** beside a recent move (the same button as To fix's); with no media

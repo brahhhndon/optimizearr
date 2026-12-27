@@ -1180,8 +1180,11 @@ These may act on any library in the config, protect mode included, unless noted.
     that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
     the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
-    storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library
+    storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
+    can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
+  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file… and Leaving Soon's delete take one
+    lock (`delete-file.lock`), so two presses in two libraries can't each count on the other's copy. A new delete of a title's file takes it too.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
@@ -1238,7 +1241,8 @@ These may act on any library in the config, protect mode included, unless noted.
   `searchForCutoffUnmetEpisodes`, false; Sonarr's `monitor` all or none; the path inside the root folder), built from
   a fresh lookup of the picked id and held in `Client.add_title`. Refused on a protected library (in the client too),
   for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
-  that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
+  that library holds, a folder in a Recycle Bin (this app's, read then; the others' from the last storage check; 1.2.6),
+  a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
   without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
 - **Allow an upgrade…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
   upgrade-search target the guards hold (a movie, or one season: `<library>:<id>:` / `<library>:<seriesId>:<season>`,
@@ -2409,7 +2413,8 @@ it wrongly.
     again from what Radarr, Sonarr and the disk say now.
   - Right before the move it looks at each kept file once more (`kept_refusal`): it is there, a regular file, not a link,
     not the same file under another name, not empty, and at least 1/20 of the size. A refusal says which of these failed.
-    The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check.
+    The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check:
+    its row in the confirm says that no other copy is known (`no_kept`).
   - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
     it, and only when the owner presses it.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
@@ -2419,7 +2424,7 @@ it wrongly.
     100) a confirm.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
-- **Empty expired…** (off until `quarantine.cleanup_enabled`, set in the config file only; no page switch:
+- **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own on Settings → Rules → Quarantine rules:
   `quarantine.enabled` doesn't turn it on). On Storage → Quarantine, which lists each `<root>/.optimizearr-quarantine/
   <YYYYMMDD>/` folder as a list only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
   files whose dated folder is older than `quarantine.expire_days` (default 30; the code never takes less than 7):
