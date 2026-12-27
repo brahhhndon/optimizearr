@@ -1333,12 +1333,13 @@ class Service:
         if any(x.startswith("LOOK AGAIN: ") for x in lines or []) and self.next.get("fleet") is not None:
             self.next["fleet"] = min(self.next["fleet"], end + datetime.timedelta(seconds=FLEET_LOOK_AGAIN))
 
-    def _verify_away(self, rc, lines, end, before):
+    def _verify_away(self, rc, lines, end, job):
         """a config check that only failed because an app didn't answer runs again by itself (VERIFY_AWAY_AGAIN): one app
-        that restarts at night would hold the upgrade search until the next night. before: the run before's "away" """
-        libs, job = verify_away(rc, lines), self.jobs["verify"]
+        that restarts at night would hold the upgrade search until the next night. job: this run's record, which gets
+        its "away" here, before it goes into self.jobs (save() and the page read that from other threads)"""
+        libs, before = verify_away(rc, lines), (self.jobs.get("verify") or {}).get("away")
+        job.pop("away", None)
         if libs is None:
-            job.pop("away", None)
             return
         n = _int((before if isinstance(before, dict) else {}).get("tries"))
         job["away"] = {"libs": libs, "tries": min(n + 1, len(VERIFY_AWAY_AGAIN))}
@@ -2038,11 +2039,10 @@ class Service:
         if any(NOT_READ_RX.search(ln) for ln in lines[-40:]):
             job["not_read"] = True
         again = job.get("not_read") and not (self.jobs.get(name) or {}).get("not_read")
-        away_before = (self.jobs.get(name) or {}).get("away")
+        if name == "verify":
+            self._verify_away(rc, lines, end, job)
         with self.lock:
             self.jobs[name] = job
-        if name == "verify":
-            self._verify_away(rc, lines, end, away_before)
         if again and hasattr(self, "recheck_due") and self._recheck_on(name):
             # a library that is restarting is back in minutes: the check runs once more, never twice in a row
             with self.lock:
@@ -6467,7 +6467,7 @@ class Service:
             self.recheck_wait[n] = iso(due)
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
-            self.queue_src[n] = "a re-check after a fix, a save or an update"
+            self.queue_src[n] = "a re-check after a fix, a save, an update or an app that was away"
         vw = self.verify_wanted
         if vw is not None and (now - vw).total_seconds() >= RECHECK_DEBOUNCE and self.running != "verify":
             if not self.pending_edits():         # staged changes first: the check runs on the config as it will be
@@ -7325,9 +7325,11 @@ class Service:
         took: its own seconds (1.1.3: the run before it kept its place on Tasks)"""
         summ = summary_of(lines)
         prev = self.jobs.get("verify") or {}
-        self.jobs["verify"] = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
-                                   passed=iso(start) if rc == 0 else prev.get("passed"))
-        self._verify_away(rc, lines, self.clock(), prev.get("away"))
+        job = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
+                   passed=iso(start) if rc == 0 else prev.get("passed"))
+        self._verify_away(rc, lines, self.clock(), job)
+        with self.lock:
+            self.jobs["verify"] = job
         if rc == 0:
             self.sweep["blocked"] = None
             self.resolve("verify failed", "the config check after Apply passed")
@@ -7343,7 +7345,8 @@ class Service:
             else:
                 # 1.1.3 (H-03): the Apply itself worked, so this is the one problem and the one push, and it says so
                 said = applied_down_words(down) if down else f"{APPLIED_CHECK_LEAD}: {verify_reason(lines, summ)}"
-                self.jobs["verify"]["down"] = down
+                with self.lock:
+                    self.jobs["verify"] = dict(self.jobs["verify"], down=down)
                 self.alert("verify failed", f"{said}. The upgrade search waits until it passes.")
 
     def run_apply(self):

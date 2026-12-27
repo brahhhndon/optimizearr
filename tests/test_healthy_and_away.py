@@ -1,6 +1,6 @@
 """1.2.3: a healthy x265 file isn't mis-scored in a library that has no x265 ranks; the config check runs again after an
 app was away; a library with no plain title gives its own reason"""
-import datetime, os, re, sys, unittest
+import datetime, json, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -47,6 +47,46 @@ class NoRanks(RV.Base):
         self.assertIs(T.file_misscored(self.model, tiers, file_())[0], True)
         self.assertIs(T.file_misscored(self.model, tiers, file_(["x265 QxR"]))[0], False)
         self.assertIs(T.file_misscored(self.model, tiers, file_(["x265 QxR", "x264 Tier 1"]))[0], True)
+
+    def ranks(self, app):
+        b = T.Builder(self.model, app)
+        return T.rank_formats(b, b.build())
+
+    def test_only_a_group_the_librarys_own_ranks_name(self):
+        """an own ladder names fewer groups than the full list, and taoe is a rank of both with other names"""
+        with open(os.path.join(os.path.dirname(HERE), "config", "examples", "extra-libraries.json"), encoding="utf-8") as fh:
+            doc = json.load(fh)
+        own = (doc.get("instances") or doc)["sonarr-cartoons"]
+        self.kind("sonarr", {k: v for k, v in own.items() if k in ("mode", "tiers", "scores")})
+        ranks = self.ranks("sonarr")
+        for group, bad in (("NAN0", False), ("SQS", False), ("dkore", False), ("TAoE", True), ("taoe", True),
+                           ("Silence", True), ("Tigole", True)):
+            self.assertIs(T.file_misscored(self.model, ranks, file_(group=group))[0], bad, group)
+            self.assertIs(T.file_misscored(self.model, ranks, file_(["x264 Tier 1"], group))[0], True, group)
+        # the audit's list, for To fix. (An own ladder isn't searched for missing or cutoff at all, ranked files or not)
+        self.sonarr.files = [file_(group=g, id=601 + i) for i, g in enumerate(("NAN0", "TAoE", "dkore"))]
+        self.assertEqual([r["group"] for r in T.misscored_files(self.model, "sonarr", self.sonarr, "sonarr")], ["TAoE"])
+
+    def test_the_two_managed_ladders_differ_only_for_a_rank_they_lack(self):
+        groups = {g for t in self.model.d["x265_tiers"].values() for g in t["names"]}
+        self.assertGreater(len(groups), 80)
+        for app, other in (("radarr", {"MeGusta"}), ("sonarr", set())):
+            ranks, cf = self.ranks(app), sorted(self.ranks(app))[0]
+            odd = set()
+            for g in groups:
+                for src in ("webdl", "bluray", "dvd", ""):
+                    for cfs in ((), (cf,), ("x264 Tier 1",), (cf, "x264 Tier 1")):
+                        f = file_(cfs, g, quality={"quality": {"source": src}})
+                        if T.file_misscored(self.model, ranks, f) != T.file_misscored(self.model, set(ranks), f):
+                            odd.add(g)
+            self.assertEqual(odd, other, app)
+
+    def test_the_searches_take_a_series_of_a_group_no_rank_here_names(self):
+        self.sonarr.files = [file_(group="MeGusta")]
+        for ladder, n in (("tv", 0), ("standard", 1)):              # only the tv ladder has MeGusta's rank
+            self.model.c["instances"]["sonarr"]["ladder"] = ladder
+            for lane in ("missing", "cutoff"):
+                self.assertEqual(len(self.rows(lane)), n, (ladder, lane))
 
     def rows(self, lane):
         """the missing or cutoff search's rows for one series that holds a ranked x265 file and misses an episode"""
@@ -146,6 +186,23 @@ class CheckAgain(C.ServiceBase):
         self.assertEqual(svc.recheck_due["verify"] - self.clock(), datetime.timedelta(minutes=10))
         svc._record_verify(self.clock(), 0, ["VERIFY PASSED"], 3)
         self.assertNotIn("away", svc.jobs["verify"])
+
+
+    def test_a_record_is_whole_before_other_threads_see_it(self):
+        """save() walks self.jobs from the page's threads: a record that gains a key meanwhile stops it"""
+        svc, seen = self.service(jobs={}), []
+
+        class Jobs(dict):
+            def __setitem__(self, k, v):
+                seen.append((v, set(v)))
+                super().__setitem__(k, v)
+        svc.jobs = Jobs(svc.jobs)
+        self.run_(svc, DOWN)
+        self.assertIn("away", seen[0][1])
+        seen.clear()
+        svc._record_verify(self.clock(), 1, DOWN, 3)
+        self.assertEqual([set(v) for v, _keys in seen], [keys for _v, keys in seen])
+        self.assertTrue(svc.jobs["verify"]["away"] and svc.jobs["verify"]["down"])
 
 
 class NoPlainTitle(unittest.TestCase):
