@@ -103,6 +103,9 @@ class PackData(PackBase):
     def test_every_format_names_its_trash_source(self):
         for pk in PACKS:
             for e in self.model.d["packs"][pk]["formats"]:
+                if e["trash"] is None:                       # our own format, not one of TRaSH's
+                    self.assertTrue(e["why"].startswith("POLICY: not in TRaSH"), e["name"])
+                    continue
                 self.assertTrue(e["trash"]["file"].startswith("docs/json/{app}/cf/"), e["name"])
                 self.assertTrue(e["trash"]["trash_id"], e["name"])
                 self.assertIn("score", e["trash"], e["name"])
@@ -132,6 +135,41 @@ class PackData(PackBase):
         self.assertEqual(A["scores"]["Anime BD Tier 01"], 1400)
         self.assertEqual(A["scores"]["Remux Tier 01"], 975)
         self.assertEqual(A["thresholds"], {"minFormatScore": -1000, "cutoffFormatScore": 10000, "minUpgradeFormatScore": 1})
+
+    def score_of(self, app, t, **ctx):
+        R = self.built(app, "uhd")
+        got = T.evaluate(list(R["cfs"].values()), t, app, **ctx)
+        return sum(R["scores"][n] for n in got if n in R["pack_cfs"])
+
+    def test_an_mp4_release_loses_to_the_same_one_in_mkv_only(self):
+        """1.2.6: 125 is HDR10+ Boost and one upgrade step, so MKV wins even without HDR10+, and a release that is worse
+        by more (no Dolby Vision, no listed group) still loses to the MP4"""
+        for app, h in (("radarr", "Movie.2019"), ("sonarr", "Show.S01E01")):
+            step = self.built(app, "uhd")["thresholds"]["minUpgradeFormatScore"]
+            for g in ("GRP", "FLUX"):
+                mp4 = self.score_of(app, f"{h}.2160p.AMZN.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265.MP4-{g}")
+                self.assertEqual(mp4 + 125, self.score_of(app, f"{h}.2160p.AMZN.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265-{g}"))
+                self.assertGreaterEqual(self.score_of(app, f"{h}.2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.Atmos.H265-{g}"), mp4 + step)
+                self.assertGreater(mp4, self.score_of(app, f"{h}.2160p.AMZN.WEB-DL.HDR10+.DDP5.1.Atmos.H265-{g}") + step)
+            self.assertGreater(self.score_of(app, f"{h}.2160p.WEB-DL.DV.HDR.H265.MP4-FLUX"),
+                               self.score_of(app, f"{h}.2160p.WEB-DL.DV.HDR.H265-GRP") + step)
+
+    def test_the_mp4_penalty_refuses_nothing(self):
+        for app, h in (("radarr", "Movie.2019"), ("sonarr", "Show.S01E01")):
+            low = self.built(app, "uhd")["thresholds"]["minFormatScore"]
+            for v in ("", "SDR.", "HLG.", "HDR.HLG.", "HLG.HDR10.", "HDR.", "HDR10.", "HDR10+.", "HDR10Plus.", "PQ.", "DV.HDR.",
+                      "HULU.DV.", "DoVi.HDR10."):
+                for a in ("H.265", "DDP5.1.Atmos.H.265"):
+                    self.assertGreaterEqual(self.score_of(app, f"{h}.2160p.WEB-DL.{v}{a}.MP4-GRP"), low, (app, v, a))
+
+    def test_an_mp4_file_never_scores_under_its_own_release(self):
+        """a file that scored lower than its release would make the app get the same release again"""
+        for app, h, x in (("radarr", "Movie.2019", "Movie (2019) "), ("sonarr", "Show.S01E01", "Show - S01E01 ")):
+            tail = "2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.H265"
+            for rel in (f"{h}.{tail}.MP4-GRP", f"{h}.{tail}-GRP", f"{h}.{tail}.MP4", f"{h}.{tail}.MP4-GRP.mp4", f"{h} {tail} MP4 [GRP]"):
+                for ext in (".mkv", ".mp4"):
+                    for fn in (f"{x}[AMZN WEBDL-2160p][DV HDR10][EAC3 5.1][h265]-GRP{ext}", (rel[:-4] if rel.endswith(".mp4") else rel) + ext):
+                        self.assertGreaterEqual(self.score_of(app, rel, filename=fn), self.score_of(app, rel), (rel, fn))
 
     def test_anime_drops_the_dual_audio_guards(self):
         for app in ("radarr", "sonarr"):
