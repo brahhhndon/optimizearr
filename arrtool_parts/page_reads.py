@@ -211,14 +211,23 @@ WHY_NOT_MAX = 10
 
 
 def _title_key(s):
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    """a title to compare: no accents, case, punctuation or spaces, in any alphabet ("Amélie" is "amelie")"""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c))
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", t).casefold())
 
 
 def match_titles(items, query):
-    """the movies or series a --title names: "Title" or "Title (2011)". Exact title first (any punctuation or case),
-    then every title that contains it"""
+    """the movies or series a --title names: "Title", "Title (2011)" or "Title 2011". Exact title first (any
+    punctuation, accents or case), then every title that contains it"""
     m = re.match(r"^(.*?)\s*\((\d{4})\)\s*\Z", query.strip())
-    name, year = (m.group(1), int(m.group(2))) if m else (query.strip(), None)
+    if m:
+        return _match_titles(items, m.group(1), int(m.group(2)))
+    got = _match_titles(items, query.strip())
+    m = None if got else re.match(r"^(.+?)[\s,]+(\d{4})\Z", query.strip())     # a number in the title itself goes first
+    return _match_titles(items, m.group(1), int(m.group(2))) if m else got
+
+
+def _match_titles(items, name, year=None):
     q = _title_key(name)
     if not q:
         return []

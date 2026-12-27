@@ -2503,7 +2503,8 @@ def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=
     titles = [t for t in res.get("titles") or [] if isinstance(t, dict)] if isinstance(res.get("titles"), list) else []
     if not titles:
         out.append(f"<section class=mut>No movie or series matches “{_e(res.get('query') or title)}”"
-                   f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}.</section>")
+                   f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}. "
+                   f"<a href='{_e(page_url('/find', q=str(title or res.get('query') or '')[:WHY_NOT_MAX]))}'>Find it →</a></section>")
     for t in titles:
         out.append(why_not_card(t, libs, ov, back, idle=idle) + why_not_file_only_html(t))
     if res.get("sweep_waiting"):
