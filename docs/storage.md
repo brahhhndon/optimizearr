@@ -50,11 +50,12 @@ already makes.
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
 - **Free up space:** type how much you need. The page adds up what could come back, surest first: what is in the
-  Recycle Bins, files in the quarantine whose time is over, proven second copies, torrents done seeding, Leaving Soon titles past their date, 4K copies nobody
+  Recycle Bins, files in the quarantine whose time is over, old files no app uses that are proven second copies,
+  torrents done seeding, titles kept in two libraries at the same resolution (the number **Copies side by side** has), Leaving Soon titles past their date, 4K copies nobody
   played, and x264 files the upgrade search could replace. A file counts once, in the first way that has it.
   - It only adds up. Each way links to the page that has its button.
   - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
-    is deleted. Torrents are the exception, because their links are checked.
+    is deleted. Torrents and old files are the exceptions, because their links are checked: a linked one adds nothing.
   - **Already in the quarantine** is listed when you open the page. Only files older than the days you set add space. It
     also says how much still waits. A file that is linked somewhere else, or that may be your only copy, adds nothing. A
     folder that can't be read is named. With the quarantine off and empty there is no such row.

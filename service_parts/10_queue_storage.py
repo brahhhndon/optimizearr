@@ -1019,18 +1019,9 @@ def variant_unavailable(n, want, libs, ov):
 def storage_copies(files, lib=""):
     """titles with files in more than one library (the same TMDB or TVDB id), biggest first -> [{"app", "id", "title",
     "year", "bytes", "copies": {library: [rows]}}]"""
-    groups = collections.OrderedDict()
-    for r in files or []:
-        if r.get("gone"):
-            continue                             # listed, but not on the disk when the check looked: no copy of anything
-        app = r.get("app")
-        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
-        if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
-            continue
-        groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
     out = []
-    for (app, k), by in groups.items():
-        if len(by) < 2 or (lib and lib not in by):
+    for (app, k), by in arrtool.copies_by_title(files).items():
+        if lib and lib not in by:
             continue
         first = next(iter(by.values()))[0]
         out.append({"app": app, "id": k, "title": first.get("title"), "year": first.get("year"),

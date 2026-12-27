@@ -145,7 +145,7 @@ class Pages(unittest.TestCase):
         # LY38, LB34
         def f(lib, size, tmdb, title):
             return {"lib": lib, "app": "radarr", "tmdb": tmdb, "title": title, "year": 2001, "size": size,
-                    "item": 1, "file": 1, "path": "/m/x.mkv"}
+                    "item": 1, "file": 1, "path": "/m/x.mkv", "score": 100, "res": "1920x1080"}
         files = [f("hd", 10e9, 1, "Big Pair"), f("uhd", 60e9, 1, "Big Pair"),       # 10 GB back
                  f("hd", 20e9, 2, "Even Pair"), f("uhd", 25e9, 2, "Even Pair")]     # 20 GB back
         g = [x for x in S.storage_copies(files) if x["id"] == 1][0]

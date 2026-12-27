@@ -465,7 +465,7 @@ class CopiesSeries(unittest.TestCase):
         self.assertNotIn(">Delete the", h)
         self.assertNotIn("· Delete the", h)
         self.assertIn("back if the sonarr-b copy goes (a whole series is deleted in Sonarr)", h)
-        self.assertIn(">Smaller copy</a></th>", h)                                 # a sortable heading
+        self.assertIn(">What can go</a></th>", h)                                 # a sortable heading
         self.assertIn("A series' copy goes in Sonarr", h)
 
 

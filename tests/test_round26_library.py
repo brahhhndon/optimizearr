@@ -22,7 +22,7 @@ def text(h):
 
 def f(lib, i, size, app="radarr", title=None, path=None, season=None, tmdb=None):
     return {"lib": lib, "app": app, "item": i, "file": 1000 + i, "title": title or f"Film {i}", "year": 2020,
-            "size": size, "hours": 2.0, "codec": "x265", "quality": "Bluray-1080p", "season": season,
+            "size": size, "hours": 2.0, "codec": "x265", "quality": "Bluray-1080p", "season": season, "score": 100,
             "tmdb": tmdb, "path": path or f"/media/{lib}/Film {i}.mkv"}
 
 

@@ -338,7 +338,7 @@ class Steps(unittest.TestCase):
     def test_every_file_counts_once_at_its_first_step(self):
         # films 1 is past its date in Leaving Soon and x264: only Leaving Soon has it. Its 4K copy isn't offered: the
         # HD copy wouldn't stay. shows 7: season 1 leaves, season 2 is left for the search (19 swaps: no number)
-        self.assertEqual(self.gb(), {"bins": 100.0, "copies": 8.0, "torrents": 12.0, "leaving": 14.0, "uhd": 70.0, "x264": 18.0})
+        self.assertEqual(self.gb(), {"bins": 100.0, "copies": 8.0, "torrents": 12.0, "twice": 0.0, "leaving": 14.0, "uhd": 70.0, "x264": 18.0})
         s = self.steps()
         self.assertEqual([t["item"] for t in s["uhd"]["titles"]], [2])
         self.assertEqual([(v["lib"], v["files"], v["known"], v["bytes"]) for v in s["x264"]["libs"]],
@@ -351,7 +351,7 @@ class Steps(unittest.TestCase):
         self.conf["covers"] = {"films-4k"}
         self.reps["upgrades"]["instances"]["films-4k"] = self.reps["upgrades"]["instances"]["films"]
         self.reps["leaving"]["libraries"] = [{"instance": "films-4k", "past_grace": [{"id": 1, "ok": True, "size": 1}]}]
-        self.assertEqual(self.gb(), {"bins": 100.0, "copies": 8.0, "torrents": 12.0, "leaving": 60.0, "uhd": 70.0, "x264": 0.0})
+        self.assertEqual(self.gb(), {"bins": 100.0, "copies": 8.0, "torrents": 12.0, "twice": 0.0, "leaving": 60.0, "uhd": 70.0, "x264": 0.0})
 
     def test_a_hardlinked_torrent_adds_nothing(self):
         self.reps["torrents"]["qbit_candidates"]["done_seeding"].pop(0)
@@ -369,7 +369,7 @@ class Steps(unittest.TestCase):
 
     def test_a_missing_old_or_damaged_report_adds_nothing_and_says_so(self):
         whole = self.gb()
-        of = {"storage": ("bins", "copies"), "torrents": ("torrents",), "leaving": ("leaving",), "watch": ("uhd",), "files": ("x264",)}
+        of = {"storage": ("bins", "copies"), "torrents": ("torrents",), "leaving": ("leaving",), "watch": ("uhd",), "files": ("twice", "x264")}
         for k, ids in of.items():
             keep = self.reps[k]
             for bad, state in ((None, "missing"), (dict(keep, at="soon"), "damaged"), (dict(keep, at=iso(8.1)), "old"),
@@ -515,6 +515,92 @@ class TheService(unittest.TestCase):
             self.assertEqual(T.read_storage_files(d)["libs"], {"films": 3})
 
 
+def kept(lib, item, fid, gb, res="1920x1080", app="radarr", tid=7, score=100, season=None, name="", **kw):
+    return dict(row(lib, item, fid, gb, app=app, season=season), res=res, score=score, path=f"/m/{lib}/T/{name or 'T'}.mkv", year=2001,
+                **{"tmdb" if app == "radarr" else "tvdb": tid}, **kw)
+
+
+class KeptTwice(unittest.TestCase):
+    """1.2.6 (F8-1, F8-3): titles kept in two libraries are a way, with Copies' own number; a file linked elsewhere is none"""
+
+    def go(self, files, conf=None, **reps):
+        self.sf = {"at": iso(1), "files": files, "libs": {f["lib"]: 1 for f in files}}
+        r = T.space_steps(dict({"files": self.sf}, **reps), dict({"covers": set(), "gone": set()}, **(conf or {})), NOW)
+        self.assertEqual(r["bytes"], sum(s["bytes"] for s in r["steps"]))
+        self.words = words(S.render_storage({"view": "space", "libs": Page.LIBS, "space": r}, {"view": "space"}))
+        return {s["id"]: s for s in r["steps"]}
+
+    def twice(self, *files):
+        s = self.go(list(files))["twice"]
+        groups = [g for g in S.storage_copies(files) if not S.copies_is_4k_pair(g)]
+        self.assertEqual(s["bytes"], sum(S.copies_back(g) for g in groups))                 # Copies' own number, always
+        self.assertEqual(s["titles"], sum(1 for g in groups if S.copies_same_kind(g)))
+        if s["bytes"]:
+            self.assertIn(f"about {S.size_text(s['bytes'])}".replace("\xa0", " "), words(S._storage_copies({"files": self.sf, "libs": {}}, {})))
+        return round(s["bytes"] / GB, 1), s["n"], s["titles"], s["state"]
+
+    def test_the_same_number_as_copies(self):
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), kept("b", 2, 2, 8)), (8.0, 1, 1, "ok"))
+        self.assertIn("The same title in two libraries, same resolution 1 title, when only the copy to keep stays. Copies side by side →", self.words)
+        self.assertEqual(self.twice(kept("films", 1, 1, 10, score=50), kept("b", 2, 2, 8)), (10.0, 1, 1, "ok"))      # the worse one goes
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), kept("b", 2, 2, 9), kept("c", 3, 3, 8)), (17.0, 2, 1, "ok"))
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), kept("b", 2, 2, 8, tid=9)), (0, 0, 0, "empty"))
+        self.assertIn("No title is kept twice at the same resolution.", self.words)
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), kept("b", 2, 2, 8, gone="gone")), (0, 0, 0, "empty"))
+        self.assertEqual(self.twice(kept("films", 1, 1, 10, score=None), kept("b", 2, 2, 8)), (8.0, 1, 1, "ok"))
+        self.assertIn("For 1 of them Optimizearr can't tell which copy is better, so the smaller number counts.", self.words)
+
+    def test_one_file_in_both_libraries_adds_nothing(self):
+        self.assertEqual(self.twice(kept("films", 1, 1, 10, shared=["b"]), kept("b", 2, 2, 10, shared=["films"])), (0, 0, 0, "empty"))
+
+    def test_a_4k_and_an_hd_copy_are_another_way(self):
+        four = kept("films-4k", 1, 1, 60, res="3840x2160")
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), four), (0, 0, 0, "empty"))
+        self.assertEqual(self.twice(kept("films", 1, 1, 10), kept("b", 2, 2, 8), four), (8.0, 1, 1, "ok"))
+
+    def test_a_series_counts_what_both_hold(self):
+        ep = lambda lib, i, n, gb: kept(lib, i, n, gb, app="sonarr", season=1, name=f"T - S01E0{n}")         # noqa: E731
+        self.assertEqual(self.twice(ep("shows", 1, 1, 4), ep("shows", 1, 2, 4), ep("b", 2, 2, 3), ep("b", 2, 3, 3)), (3.0, 1, 1, "ok"))
+
+    def test_each_file_is_in_the_first_way_that_has_it(self):
+        fs = [kept("films", 1, 1, 10), kept("b", 2, 2, 8), kept("films-4k", 3, 3, 60, res="3840x2160")]
+        for f in fs:
+            f["codec"] = "x264"
+        up = {"at": iso(0), "instances": {n: {"x265_swaps": {"days": 30, "files": 20, "old_bytes": 100, "new_bytes": 40}} for n in ("films", "b")}}
+        leaves = lambda *ks: {"at": iso(0), "libraries": [{"instance": n, "past_grace": [{"id": i, "ok": True, "size": GB}]} for n, i in ks]}   # noqa: E731
+        t = {"app": "radarr", "lib": "films-4k", "item": 3, "hd": "b", "hd_item": 2, "title": "T", "files": [[3, 60 * GB]]}
+        watch = lambda **k: {"at": iso(0), "uhd_unplayed": {"why": "", "since": "2024-01-01", "titles": [dict(t, **k)]}}          # noqa: E731
+        conf = {"covers": {"films", "b"}, "leaving": True}
+        gb = lambda **k: [round(s["bytes"] / GB, 1) for s in self.go(fs, conf, upgrades=up, **k).values()][-4:]                # noqa: E731
+        # twice has b's file; the 4K copy may go because the copy in films stays; the search has what is left
+        self.assertEqual(gb(leaving=leaves(), watch=watch()), [8.0, 0, 60.0, 6.0])
+        self.assertEqual(gb(leaving=leaves(("b", 2)), watch=watch()), [8.0, 0, 60.0, 6.0])
+        self.assertIn("No other title is past its date that may be deleted. 1 title past the date is counted above already.", self.words)
+        # both HD copies go: the 4K copy is the only one left
+        self.assertEqual(gb(leaving=leaves(("films", 1), ("b", 2)), watch=watch()), [8.0, 10.0, 0, 0])
+        self.assertEqual(gb(leaving=leaves(("films", 1)), watch=watch(hd="films", hd_item=1)), [8.0, 10.0, 0, 0])
+        # two 4K copies: one goes as a second copy, and isn't counted again as an unplayed one
+        fs[1] = kept("4k-b", 2, 2, 50, res="3840x2160")
+        self.assertEqual(gb(leaving=leaves(), watch=watch(lib="4k-b", item=2, files=[[2, 50 * GB]], hd="films", hd_item=1)), [50.0, 0, 0, 6.0])
+        self.assertIn("The 4K copies nobody played are counted above already.", self.words)
+
+    def test_a_deleted_title_is_no_copy_any_more(self):
+        fs = [kept("films", 1, 1, 10), kept("b", 2, 2, 8)]
+        self.assertEqual(self.go(fs, {"gone": {("b", 2)}})["twice"]["bytes"], 0)
+
+    def test_an_old_file_that_is_linked_elsewhere_adds_nothing(self):
+        two = lambda p, **k: dict({"path": p, "gb": 10.0, "why": "second", "kept_files": ["/m/k.mkv"]}, **k)          # noqa: E731
+        st = {"at": iso(1), "fs": {"ran": True, "untracked_count": 1, "untracked": [two("/m/a.mkv", linked=True)]}}
+        s = self.go([], storage=st)["copies"]
+        self.assertEqual((s["bytes"], s["n"], s["linked"], s["state"]), (0, 0, 1, "empty"))
+        self.assertIn("No old file in your library folders is sure to free space. 1 old file is also linked somewhere else", self.words)
+        st["fs"].update(untracked=[two("/m/a.mkv", linked=True), two("/m/b.mkv"), two("/m/c.mkv", linked=True)], untracked_count=3)
+        s = self.go([], storage=st)["copies"]
+        self.assertEqual((s["bytes"], s["n"], s["linked"], s["state"]), (10 * GB, 1, 2, "ok"))
+        self.assertIn("2 more old files are also linked somewhere else", self.words)
+        self.assertNotIn("proved no second copy", self.words)
+
+
 class Target(unittest.TestCase):
     def test_what_may_be_typed(self):
         for t, u, n in (("2", "TB", 2e12), ("1.5", "TB", 1.5e12), ("1,5", "GB", 1.5e9), ("500 GB", "TB", 5e11), ("2tb", "GB", 2e12),
@@ -556,7 +642,7 @@ class Page(unittest.TestCase):
     def test_a_target_met_at_once_later_and_not_at_all(self):
         self.assertIn("The first way reaches 90 GB.", words(self.page({"need": "90", "unit": "GB"})))
         w = words(self.page({"need": "200 GB"}))
-        self.assertIn("The first 5 ways together reach 200 GB.", w)
+        self.assertIn("The first 6 ways together reach 200 GB.", w)
         self.assertEqual(w.count("reaches 200 GB"), 1)
         self.assertIn("The last of them is a guess.", words(self.page({"need": "210 GB"})))
         self.assertIn("Everything here adds up to less: 778 GB short of 1 TB.", words(self.page({"need": "1"})))
@@ -723,7 +809,7 @@ class Quarantine(unittest.TestCase):
         self.assertIn("<b>Already in the quarantine</b>", h)
         self.assertIn("href='/storage?view=quarantine'>Quarantine →", h)
         self.assertLess(h.index("Already in the Recycle Bins"), h.index("Already in the quarantine"))
-        self.assertLess(h.index("Already in the quarantine"), h.index("Second copies in your"))
+        self.assertLess(h.index("Already in the quarantine"), h.index("Old files no app uses"))
 
 
 class Bars(unittest.TestCase):

@@ -168,7 +168,7 @@ class SmallItems(unittest.TestCase):
 
 def frow(lib, item, fid, title, size, tmdb, res="1920x1080", quality="Bluray-1080p"):
     return {"lib": lib, "app": "radarr", "item": item, "file": fid, "title": title, "size": size, "tmdb": tmdb,
-            "res": res, "quality": quality, "path": f"/media/{lib}/{title}/{title}.mkv"}
+            "res": res, "quality": quality, "score": 100, "path": f"/media/{lib}/{title}/{title}.mkv"}
 
 
 class Copies(unittest.TestCase):
@@ -187,13 +187,13 @@ class Copies(unittest.TestCase):
 
     def test_only_pairs_no_repeated_column(self):
         t = self.page(self.PAIRS, {"show4k": "1"})
-        self.assertNotIn("Smaller copy", t)
+        self.assertNotIn("What can go", t)
         self.assertNotIn(S.COPIES_PAIR_WORDS, t)
         self.assertEqual(t.count("<td>"), 2 * 2)                            # title and copies, each row
 
     def test_a_same_resolution_copy_keeps_the_column(self):
         t = self.page(self.PAIRS + self.SAME, {"show4k": "1"})
-        self.assertIn("Smaller copy", t)
+        self.assertIn("What can go", t)
         self.assertEqual(t.count(S.COPIES_PAIR_WORDS), 2)
         self.assertIn("The radarr-kids copy", t)
 

@@ -883,6 +883,20 @@ def copies_rule(app, by):
     return out
 
 
+def copies_by_title(files):
+    """the storage check's file rows of the titles with files in more than one library (the same TMDB or TVDB id), for Storage →
+    Copies and Free up space -> {(app, id): {library: [rows]}}"""
+    groups = collections.OrderedDict()
+    for r in files or []:
+        if r.get("gone"):
+            continue                             # listed, but not on the disk when the check looked: no copy of anything
+        app = r.get("app")
+        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
+        if _plain_int(k) and k > 0:
+            groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
+    return collections.OrderedDict((k, by) for k, by in groups.items() if len(by) > 1)
+
+
 def copies_doubt_words(doubt):
     """why no copy of a movie is called the one to go"""
     return {"score": "a copy has no score, so Optimizearr can't tell which one is better",
