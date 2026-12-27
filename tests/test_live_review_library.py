@@ -88,7 +88,7 @@ class WhatTheSearchesBrought(unittest.TestCase):
         self.assertIn("led to an import", early)                        # the older count stays until there is a rate
         full = words(S.render_upgrades(self.report(found(5, 45, coming=2, unknown=1))))
         self.assertIn("5 of 50 searches with a known result brought a better copy or a first one (10%).", full)
-        self.assertIn("Not counted: 2 still downloading, 1 with no known result", full)
+        self.assertIn("Not counted: 2 grabbed, not known yet if it came in, 1 with no known result", full)
         self.assertNotIn("led to an import", full)                      # one table, one rate
         self.assertNotIn("(33%)", early.split("upgrades imported")[1][:9] + full)      # no rate beside "too early"
         for h in (early, full):

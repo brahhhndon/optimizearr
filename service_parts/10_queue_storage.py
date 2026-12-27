@@ -2525,7 +2525,7 @@ def per_search_words(imports, searches):
 
 
 FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "brought a copy that is no better"),
-               ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "still downloading"),
+               ("lost", "grabbed, but it never came in"), ("nothing", "nothing grabbed"), ("coming", "grabbed, not known yet if it came in"),
                ("unknown", "with no known result"))
 
 
