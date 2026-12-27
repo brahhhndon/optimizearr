@@ -3946,6 +3946,22 @@ EXPLAIN_UNSCORED = ("{app} scores a name only for a title that is in the library
                     "have to see its real score.")
 
 
+EXPLAIN_FILE_ONLY = "By quality and score only. Size, language, delays and the blocklist can still stop it."
+
+
+def explain_file_line(r, again=""):
+    """1.2.5 (F9-7): "would this release replace my file?" for the library that holds the title ('' where nothing was read).
+    again: the address that reads it again; an answer kept from a while ago says when its file was read"""
+    f = r.get("file") if isinstance(r.get("file"), dict) else {}
+    if not f.get("words"):
+        return ""
+    at = f.get("read_at")
+    old = int((time.time() - at) // 60) if isinstance(at, int) and not isinstance(at, bool) else 0
+    return (f"<p class=yourfile><b>{_e(f['words'])}</b></p><p class=mut>{EXPLAIN_FILE_ONLY}" + (
+        f" Your file was read {old} min ago" + (f" (<a href='{_e(again)}'>read it again</a>)" if again else "") + "."
+        if old > 0 else "") + "</p>")
+
+
 def explain_app_word(rows):
     """the app the Explain rows come from, by name ("Radarr", "Radarr and Sonarr"); "Radarr/Sonarr" when unsaid"""
     apps = sorted({APP_NAMES.get(r.get("app"), "") for r in rows if isinstance(r, dict)} - {""})
@@ -4100,15 +4116,25 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
         out.append("<section class=warn id=msg role=status><p><b>No library answered for this name.</b> Pick one library "
                    "in the list and try again, or check on <a href='/apps'>Apps</a> that Radarr and Sonarr are "
                    "reachable.</p></section>")
-    out.append(explain_unscored_note((res or {}).get("instances")))
-    for r in (res or {}).get("instances", []):
+    rows = (res or {}).get("instances") or []
+    # 1.2.5 (F9-7): with the title found in a library, the libraries without it are folded under the answer; when you named
+    # the library, or no library has the title, nothing is
+    away = [r for r in rows if isinstance(r.get("live"), dict) and not r["live"].get("matched_title")]
+    away = [] if instance or len(away) == len(rows) else away
+    here = [r for r in rows if not any(r is a for a in away)]
+    out.append(explain_unscored_note(here))
+    again = page_url("/explain", title=title, fresh="1", **({"instance": instance} if instance else {"app": app} if app else {}))
+    for r in here + away:
+        if away and r is away[0]:
+            out.append(f"<details class=hfold id=elsewhere><summary>{len(away)} other librar{'y' if len(away) == 1 else 'ies'}: "
+                       f"the title isn't there</summary>{explain_unscored_note(away)}")
         # a row without "live" is this tool's own scoring only (the offline shape): say the arr wasn't asked
         live = r.get("live") if isinstance(r.get("live"), dict) else None
         pills = " ".join(format_pill(f) for f in _strs((live or {}).get("formats"))) or \
             "<span class=mut>(none)</span>"
         said = (f"<td class=num>{_e(int_text((live or {}).get('score', '')))}</td><td>{pills}</td>" if live else
                 "<td class=num></td><td><span class=mut>not asked</span></td>")
-        out.append(f"<section><h2>{_e(r.get('instance', ''))}</h2>{explain_verdict(r) if live else ''}<p>Parsed "
+        out.append(f"<section><h2>{_e(r.get('instance', ''))}</h2>{explain_file_line(r, again)}{explain_verdict(r) if live else ''}<p>Parsed "
                    f"group: <b>{_e(r.get('parsed_group') or '(none)')}</b></p><table><tr><th><span class=sr>Select</span></th><th class=num>"
                    f"score</th><th>formats</th></tr><tr><td>Radarr/Sonarr says</td>{said}</tr>")
         if isinstance(r.get("expected"), dict):
@@ -4141,6 +4167,8 @@ def render_explain(res, title, instance, libs, err="", batch=None, titles="", of
                        "tier data and config describe: plan the changes. <a class='btn small' href='/changes'>"
                        "Changes to apply →</a></p>")
         out.append("</section>")
+    if away:
+        out.append("</details>")
     if (res or {}).get("instances"):
         out.append(f"<p class=mut>{EXPLAIN_NAME_ONLY}</p>")
     if title and not titles and ((res or {}).get("instances") or (batch and fallback)):

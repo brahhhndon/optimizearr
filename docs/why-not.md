@@ -69,6 +69,13 @@ makes of it next to what the formats expect: the formats that matched and the sc
 (`/explain?sandbox=1`) scores names with this tool's formats alone, without asking an arr, and tests a regex of your
 own against the same names. From a terminal: `arrtool.py explain --title A --title B [--offline]`.
 
+**Would it replace your file?** For one release name, the library that holds the title answers first, in a sentence:
+"Your file scores 1,895. This release scores 4,860, so it counts as an upgrade." It compares in the app's own order:
+what the profile refuses, Upgrades Allowed, the goal, quality, proper or repack, then score. For a season pack it says
+for how many episodes. It goes by quality and score only: size, language, delays and the blocklist can still stop a
+release. An answer is kept for up to 10 minutes; the page then says when your file was read, with a link to read it
+again. The libraries that don't hold the title are folded under it. `--json` has the answer as `file`.
+
 When a release matched a format it shouldn't, that is a regex bug: [diagnostics.md](diagnostics.md#why-did-it-grab-that).
 
 ## The naming trap
