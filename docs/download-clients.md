@@ -89,6 +89,7 @@ files are not shared with another torrent**. They count as shared when:
 
 - another torrent has the same content path, or one torrent's path is inside the other's;
 - the same torrent is in two clients;
+- another client reaches the same folder here under a second path (a folder mounted twice);
 - one of its files is hardlinked to a file somewhere else in the torrent folders. Optimizearr walks the folders the
   clients save to (through `path_map`) and `torrent_roots`. It never walks the Usenet folders.
 - a symlink anywhere in those torrent folders points into its files, or its files sit inside a symlinked folder
@@ -99,9 +100,20 @@ files are not shared with another torrent**. They count as shared when:
 A hardlink outside the torrent folders, such as the arr's import into the library, doesn't count.
 
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
-path outside the `path_map`, files that aren't readable here, a torrent folder that couldn't be walked, any torrent
+path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
+Readarr that couldn't be read, a torrent folder that couldn't be walked, any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue.
+
+**A torrent client Optimizearr isn't told about.** When one of those apps lists a torrent client that isn't set up here,
+every torrent stays in its client, because a torrent in the other one may use the same files. A client you turned off in the
+app counts too: it may still seed. To let files go again, set that client up under Integrations, or delete it from the app's
+Settings → Download Clients if you no longer use it. Give one client the same address (host, port and URL base) in every
+app: at two addresses it looks like two clients.
+
+**Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
+folders `sab.path_map` and `nzbget.path_map` point at. When one of those maps names the whole share that holds the
+torrents too, only the name counts.
 
 **cross-seed itself** (optional `cross_seed` block: `url`, `api_key_env`, `config_path`): `doctor` pings it and,
 with `config_path` pointing at its `config.js`, takes only `linkType` and `linkDirs` from that file (never its

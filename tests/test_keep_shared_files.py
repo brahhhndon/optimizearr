@@ -1,0 +1,258 @@
+"""1.2.2 (S4): Remove… on Queue and queue cleaning keep a torrent's files that sit in a Usenet folder, that a torrent
+client this tool isn't told about may seed, or that another client reaches under a second path"""
+import os
+import shutil
+import sys
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+
+A, B = "a" * 40, "b" * 40
+GOES = ""
+
+
+class Qb:
+    def __init__(self, *ts):
+        self.ts = list(ts)
+
+    def get(self, path, **kw):
+        return {"app/version": "v5.1", "transfer/info": {"connection_status": "connected"}, "torrents/info": self.ts,
+                "torrents/categories": {}, "transfer/speedLimitsMode": "0"}.get(path, {})
+
+    def preferences(self):
+        return {}
+
+
+class Arr:
+    def __init__(self, *dcs):
+        self.dcs = list(dcs)
+
+    def get(self, path, **kw):
+        if isinstance(self.dcs[0] if self.dcs else None, Exception):
+            raise self.dcs[0]
+        return self.dcs if path == "/downloadclient" else []
+
+
+def dc(name, impl="QBittorrent", host="qb", port=8080, **kw):
+    return dict({"name": name, "implementation": impl, "enable": True, "protocol": "torrent",
+                 "fields": [{"name": "host", "value": host}, {"name": "port", "value": port}]}, **kw)
+
+
+def tor(h, path, **kw):
+    folder, name = path.rsplit("/", 1)
+    return dict({"hash": h, "name": name, "state": "stalledUP", "progress": 1.0, "private": False, "save_path": folder,
+                 "content_path": path, "size": 9, "ratio": 9, "seeding_time": 9e9}, **kw)
+
+
+class KeepSharedFiles(unittest.TestCase):
+    def setUp(self):
+        self.root = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.film = self.put("torrents/Film/a.mkv")
+
+    def put(self, rel, text="x" * 9):
+        p = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+        return p
+
+    def both(self, conf, readers, arrs=None, client="qb"):
+        """why Remove… keeps torrent A, asked the way the page and queue cleaning ask it (both must say the same)"""
+        arrs = arrs or {"radarr": Arr(dc("qb"))}
+        allc = {n: (a, "radarr", "5") for n, a in arrs.items()}
+        m = types.SimpleNamespace(c=conf, state_dir=self.root)
+        real = T.qbit_snapshot
+        q = {"id": 1, "downloadId": A.upper(), "protocol": "torrent", "downloadClient": client}
+        one = {"radarr": allc["radarr"]}                      # Remove… connects to the one library it was pressed for
+        with mock.patch.object(T, "qbit_snapshot", lambda mo, cl: real(mo, cl, readers=readers)), \
+                mock.patch.object(T, "every_arr_client", lambda mo, cl: None if "down" in arrs else allc), \
+                mock.patch.object(T, "queue_id_owners", lambda mo, cl: {A: {"radarr"}}):
+            _torrent, keep, goes = T.queue_remove_keep(m, one, q, "radarr")
+            snap = T.qbit_snapshot(m, one)
+            why = T.torrent_keep_reason("i", snap["torrents"][A], snap, {"private_indexers": {}, "queue_owners": {A: {"radarr"}}},
+                                        dict, "radarr", client)
+        self.assertEqual((goes, why), (not keep, keep))
+        row = {"queue_id": 1, "category": "stalled", "protocol": "torrent", "indexer": "i", "client": client,
+               "keep_in_client": why}
+        path = T.queue_delete_path(row, dict(T.QUEUE_CLEAN_DEFAULTS, remove_from_client=True), {client: True})
+        self.assertIn(f"removeFromClient={'true' if goes else 'false'}", path)
+        if keep:
+            self.assertIn("blocklist=false", path)                   # Remove Failed would delete the files all the same
+        return keep
+
+    def one(self, **kw):
+        return dict({"qbit": {"url": "http://qb:8080", "path_map": {"/data": self.root}}}, **kw)
+
+    def two(self, second):
+        return {"qbit": [{"name": "qbit", "url": "http://qb:8080", "path_map": {"/data": self.root}},
+                         {"name": "qbit2", "url": "http://qb2:8080", "path_map": second}]}
+
+    def test_a_torrent_of_its_own_still_goes(self):
+        self.assertEqual(self.both(self.one(), {"qbit": Qb(tor(A, "/data/torrents/Film"))}), GOES)
+
+    # ------------------------------------------------------------- 1. a Usenet folder
+    def test_files_in_a_usenet_folder_stay(self):
+        self.put("usenet/complete/Rel/a.mkv")
+        self.put("UseNet2/USENET/Rel/a.mkv")
+        self.put("nzbdone/Rel/a.mkv")
+        os.symlink(os.path.join(self.root, "usenet", "complete"), os.path.join(self.root, "torrents", "link"))
+        os.symlink(os.path.join(self.root, "nzbdone"), os.path.join(self.root, "torrents", "link2"))
+        sab = {"sab": {"url": "http://s", "path_map": {"/s": os.path.join(self.root, "nzbdone")}}}
+        for path, more in (("usenet/complete/Rel", {}), ("UseNet2/USENET/Rel", {}), ("nzbdone/Rel", sab),
+                           ("torrents/link/Rel", {}), ("torrents/link2/Rel", sab), ("nzbdone", sab)):
+            with self.subTest(path=path):
+                self.assertEqual(self.both(self.one(**more), {"qbit": Qb(tor(A, "/data/" + path))}),
+                                 "its files are in a Usenet folder")
+
+    def test_the_clients_own_name_for_a_usenet_folder_counts(self):
+        """path_map gives the folder another name here: the client's own path still says what it is"""
+        conf = {"qbit": {"url": "http://qb:8080", "path_map": {"/data/usenet": os.path.join(self.root, "torrents")}}}
+        self.assertEqual(self.both(conf, {"qbit": Qb(tor(A, "/data/usenet/Film"))}), "its files are in a Usenet folder")
+
+    def test_a_payload_that_holds_or_links_a_usenet_folder_stays(self):
+        self.put("torrents/Pack/usenet/b.mkv")
+        self.put("usenet/complete/Rel/a.mkv")
+        self.put("torrents/Linked/a.mkv")
+        os.symlink(os.path.join(self.root, "usenet", "complete", "Rel"), os.path.join(self.root, "torrents", "Linked", "sub"))
+        for name in ("Pack", "Linked"):
+            with self.subTest(name=name):
+                self.assertEqual(self.both(self.one(), {"qbit": Qb(tor(A, "/data/torrents/" + name))}),
+                                 "some of its files are in a Usenet folder")
+
+    def test_a_payload_around_a_usenet_clients_folder_stays(self):
+        self.put("torrents/Box/nzbdone/a.mkv")
+        sab = {"sab": {"url": "http://s", "path_map": {"/s": os.path.join(self.root, "torrents", "Box", "nzbdone")}}}
+        self.assertEqual(self.both(self.one(**sab), {"qbit": Qb(tor(A, "/data/torrents/Box"))}),
+                         "its files are in a Usenet folder")
+
+    def test_one_share_for_both_clients_keeps_only_the_usenet_folder(self):
+        """sab.path_map and qbit.path_map both name the whole share: that says nothing about one folder"""
+        sab = {"sab": {"url": "http://s", "path_map": {"/data": self.root}}}
+        self.assertEqual(self.both(self.one(**sab), {"qbit": Qb(tor(A, "/data/torrents/Film"))}), GOES)
+
+    def test_the_category_change_leaves_a_usenet_folder_alone(self):
+        self.put("usenet/complete/Rel/a.mkv")
+        m = types.SimpleNamespace(c=self.one(), state_dir=self.root)
+        snap = T.qbit_snapshot(m, {}, readers={"qbit": Qb(tor(A, "/data/usenet/complete/Rel", auto_tmm=False))})
+        with mock.patch.object(T, "every_arr_client", lambda mo, cl: {}):
+            self.assertEqual(T.category_move_block(snap["torrents"][A], snap, "done"), "its files are in a Usenet folder")
+
+    def test_a_torrent_in_a_usenet_folder_that_links_to_these_files_keeps_them(self):
+        os.makedirs(os.path.join(self.root, "usenet", "seed", "B"))
+        os.symlink(self.film, os.path.join(self.root, "usenet", "seed", "B", "z.mkv"))
+        why = self.both(self.one(), {"qbit": Qb(tor(A, "/data/torrents/Film"), tor(B, "/data/usenet/seed/B"))})
+        self.assertEqual(why, "cross-seeded: symlinked from B")
+
+    # ------------------------------------------------------------- 2. a client this tool isn't told about
+    def test_a_client_only_the_apps_name_keeps_the_files(self):
+        mine = {"qbit": Qb(tor(A, "/data/torrents/Film"))}
+        qb = dc("qb")
+        for label, arrs, client, says in (
+                ("another kind", {"radarr": Arr(qb, dc("tr", "Transmission", "tr", 9091))}, "qb", "'tr' isn't set up"),
+                ("no reader for it", {"radarr": Arr(qb, dc("ut", "UTorrent", "ut", 80))}, "qb", "'ut' isn't set up"),
+                ("turned off there", {"radarr": Arr(qb, dc("old", "Deluge", "de", 8112, enable=False))}, "qb", "'old' isn't"),
+                ("a second qBittorrent", {"radarr": Arr(qb, dc("qb2", host="qb2"))}, "qb", "'qb2' is at another address"),
+                ("the record is that one's", {"radarr": Arr(qb, dc("qb2", host="qb2"))}, "qb2", "'qb2' is at another"),
+                ("another port", {"radarr": Arr(qb, dc("qb2", port=8081))}, "qb", "'qb2' is at another address"),
+                ("only another library", {"radarr": Arr(qb), "sonarr": Arr(qb, dc("tr", "Transmission"))}, "qb",
+                 "sonarr's download client 'tr' isn't"),
+                ("no protocol given", {"radarr": Arr(qb, dc("x", "NewThing", protocol=None))}, "qb", "'x' isn't set up")):
+            with self.subTest(label=label):
+                why = self.both(self.one(), mine, arrs, client)
+                self.assertIn(says, why)
+                self.assertTrue(why.endswith(", so a cross-seed can't be ruled out"), why)
+                self.assertTrue(S.keep_in_client_words(why).startswith(
+                    "can't check whether another torrent shares its files ("), why)
+
+    def test_a_list_that_cannot_be_read_keeps_the_files(self):
+        mine = {"qbit": Qb(tor(A, "/data/torrents/Film"))}
+        for arrs in ({"radarr": Arr(dc("qb")), "sonarr": Arr(OSError("down"))}, {"radarr": Arr(dc("qb")), "down": Arr()}):
+            self.assertIn("list of download clients couldn't be read", self.both(self.one(), mine, arrs))
+
+    def test_the_clients_it_knows_change_nothing(self):
+        mine = {"qbit": Qb(tor(A, "/data/torrents/Film"))}
+        sab = dc("sab", "Sabnzbd", "sab", 8085, protocol="usenet")
+        for label, conf, arrs in (
+                ("the same address in both libraries, and Usenet", self.one(),
+                 {"radarr": Arr(dc("qb"), sab), "sonarr": Arr(dc("other name"), dict(sab, protocol=None))}),
+                ("one address, written another way here", {"qbit": dict(self.one()["qbit"], url="http://10.0.0.5:18080")},
+                 {"radarr": Arr(dc("qb")), "sonarr": Arr(dc("qb"))}),
+                ("no list at all", self.one(), {"radarr": Arr()})):
+            with self.subTest(label=label):
+                self.assertEqual(self.both(conf, mine, arrs), GOES)
+        both = {"qbit": Qb(tor(A, "/data/torrents/Film")), "qbit2": Qb()}
+        self.assertEqual(self.both(self.two({"/x": self.root}), both, {"radarr": Arr(dc("qb"), dc("qb2", host="QB2"))}), GOES)
+
+    def test_the_apps_are_asked_once_and_last(self):
+        asked = []
+        snap = T.qbit_snapshot(types.SimpleNamespace(c=self.one(), state_dir=self.root), {},
+                               readers={"qbit": Qb(tor(A, "/data/torrents/Film"), tor(B, "/data/torrents"))})
+        snap["untold"] = lambda: asked.append(1) or []
+        self.assertIn("cross-seeded", T.removal_shared_reason(snap["torrents"][A], snap))
+        self.assertEqual(asked, [])
+        del snap["torrents"][B], snap["_xseed"]
+        self.assertEqual([T.removal_shared_reason(snap["torrents"][A], snap) for _ in range(3)], [""] * 3)
+        self.assertEqual(asked, [1])
+
+    # ------------------------------------------------------------- 3. one folder under two paths
+    def stat_as(self, twin, dev=None):
+        """os.stat and os.lstat as a second mount of self.root at `twin` answers: the same inodes, or another file
+        system's (dev) with its own"""
+        real, lreal = os.stat, os.lstat
+
+        def through(f):
+            def ask(p, *a, **kw):
+                s = f(p, *a, **kw)
+                if dev and isinstance(p, str) and (p + "/").startswith(twin + "/"):
+                    return types.SimpleNamespace(st_mode=s.st_mode, st_nlink=s.st_nlink, st_size=s.st_size,
+                                                 st_mtime_ns=s.st_mtime_ns, st_mtime=s.st_mtime, st_dev=dev, st_ino=s.st_ino + 7)
+                if isinstance(p, str) and (p + "/").startswith(twin + "/"):
+                    return f(self.root + p[len(twin):], *a, **kw)
+                return s
+            return ask
+        return mock.patch.object(os, "stat", through(real)), mock.patch.object(os, "lstat", through(lreal))
+
+    def twin(self):
+        t = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, t, True)
+        shutil.copytree(os.path.join(self.root, "torrents"), os.path.join(t, "torrents"))    # copy2: the same times
+        return t
+
+    def test_one_folder_mounted_at_two_paths_is_one_folder(self):
+        arrs = {"radarr": Arr(dc("qb"), dc("qb2", host="qb2"))}
+        for mine, theirs in (("Film", "Film"), ("Film", "Film/a.mkv"), ("Film/a.mkv", "Film")):
+            t = self.twin()
+            readers = {"qbit": Qb(tor(A, "/data/torrents/" + mine)), "qbit2": Qb(tor(B, "/x/torrents/" + theirs))}
+            a, b = self.stat_as(t)
+            with self.subTest(mine=mine, theirs=theirs), a, b:
+                self.assertIn("the same files here", self.both(self.two({"/x": t}), readers, arrs))
+
+    def test_two_file_systems_over_one_folder(self):
+        """/mnt/user and /mnt/cache on Unraid: other inodes, but the same names, sizes and times"""
+        t = self.twin()
+        arrs = {"radarr": Arr(dc("qb"), dc("qb2", host="qb2"))}
+        readers = {"qbit": Qb(tor(A, "/data/torrents/Film")), "qbit2": Qb(tor(B, "/x/torrents/Film"))}
+        a, b = self.stat_as(t, dev=99)
+        with a, b:
+            self.assertIn("the same files here", self.both(self.two({"/x": t}), readers, arrs))
+            with open(os.path.join(t, "torrents", "Film", "a.mkv"), "w") as f:
+                f.write("another film of the same name")
+            self.assertEqual(self.both(self.two({"/x": t}), readers, arrs), GOES)
+
+    def test_a_copy_of_its_own_on_the_same_disk_is_not_the_same_files(self):
+        t = self.twin()
+        readers = {"qbit": Qb(tor(A, "/data/torrents/Film")), "qbit2": Qb(tor(B, "/x/torrents/Film"))}
+        self.assertEqual(self.both(self.two({"/x": t}), readers, {"radarr": Arr(dc("qb"), dc("qb2", host="qb2"))}), GOES)
+
+
+if __name__ == "__main__":
+    unittest.main()

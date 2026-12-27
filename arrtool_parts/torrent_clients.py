@@ -1845,7 +1845,15 @@ def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
 
 def _xseed_index(st):
     if st["index"] is None:
-        st["index"] = _hardlink_index(st["roots"])
+        idx, why = st["index"] = _hardlink_index(st["roots"])
+        if idx is not None:
+            # the walk leaves the Usenet folders out, but a torrent saved there may symlink into another's files
+            for lp in [p for p in st["by_local"] if usenet_forbidden(p)]:
+                for d, dirs, files in os.walk(lp):
+                    idx.links += [(p, os.path.realpath(p)) for p in (os.path.join(d, x) for x in dirs + files)
+                                  if os.path.islink(p)]
+                if os.path.islink(lp):
+                    idx.links.append((lp, os.path.realpath(lp)))
     return st["index"]
 
 
@@ -1899,6 +1907,55 @@ def _local_sharers(h, lp, st):
     return out
 
 
+def _place(path, seen):
+    """(device, inode) of a path here, or None; seen: what was looked up already"""
+    if path not in seen:
+        try:
+            s = os.stat(path)
+            seen[path] = (s.st_dev, s.st_ino)
+        except OSError:
+            seen[path] = None
+    return seen[path]
+
+
+def _same_place_sharers(h, lp, st):
+    """1.2.2 (S4): _local_sharers by what the folders are, not what they are called: one folder mounted here at two
+    paths (or written in other case on a disk that ignores case) has two real paths and one inode. Two mounts of one
+    folder through different file systems (Unraid's /mnt/user and /mnt/cache) differ in the inode too: there, a payload
+    of the same name that holds a file of the same name, size and time counts as the same"""
+    if "places" not in st:
+        at, below, names, seen = {}, {}, {}, {}
+        for p, hs in st["by_local"].items():
+            if _place(p, seen):
+                at.setdefault(seen[p], set()).update(hs)
+                names.setdefault(os.path.basename(p).lower(), {})[p] = hs
+                for a in _ancestors(p):
+                    if _place(a, seen):
+                        below.setdefault(seen[a], set()).update(hs)
+        st["places"] = at, below, names, seen
+    at, below, names, seen = st["places"]
+    me = _place(lp, seen)
+    if me is None:
+        return set()
+    out = at.get(me, set()) | below.get(me, set())
+    for a in _ancestors(lp):
+        out |= at.get(_place(a, seen), set())
+    mine = None
+    for p, hs in names.get(os.path.basename(lp).lower(), {}).items():
+        if hs <= out | {h} or seen[p][0] == me[0]:
+            continue
+        mine = _file_marks(lp) if mine is None else mine
+        if mine & _file_marks(p):
+            out |= hs
+    out.discard(h)
+    return out
+
+
+def _file_marks(lp):
+    """{(name inside the payload, size, time)} of a payload's files here"""
+    return {(os.path.relpath(p, lp).lower(), s.st_size, s.st_mtime_ns) for p, s in _payload_files(lp) or () if s.st_size}
+
+
 def _xs_names(hashes, snap):
     names = [str((snap.get("torrents") or {}).get(h, {}).get("name") or h) for h in sorted(hashes)]
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
@@ -1922,19 +1979,29 @@ def _partial_payload(t, snap):
     return fp if os.path.isfile(fp) and not os.path.islink(fp) else None
 
 
+def _usenet_roots_here(snap):
+    """a Usenet client's own folders (sab.path_map, nzbget.path_map), as given and with symlinks resolved, unless the
+    torrents' path_map points at the same mount: then it is the whole share and says nothing about one folder (a usenet
+    folder inside it is refused by its name all the same)"""
+    maps = [os.path.normpath(str(v)) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
+    forbid = [x for x in (os.path.normpath(str(r)) for r in snap.get("usenet_roots") or [])
+              if not any(_path_under(m, x) for m in maps)]
+    return forbid + [os.path.realpath(x) for x in forbid]
+
+
+def _in_usenet(paths, snap, forbid=None):
+    """whether one of these paths here, as given or with symlinks resolved, is in a Usenet download folder or holds one"""
+    forbid = _usenet_roots_here(snap) if forbid is None else forbid
+    return any(usenet_forbidden(p, forbid) or any(_path_under(x, p) for x in forbid)
+               for lp in paths for p in (lp, os.path.realpath(lp)))
+
+
 def _partial_place_reason(lp, fp, snap):
     """why an unfinished file (fp, its finished name lp) may not go with its torrent because of where it is: a Usenet
     download folder, or a folder that isn't a known torrent folder (qBittorrent's save paths, torrent_roots), both with
     symlinks resolved. "" when its place is fine"""
-    # a Usenet client's own folders too, unless the torrents' path_map points at the same mount (then it is the whole
-    # share, and says nothing about one folder; a usenet folder inside it is refused by its name all the same)
-    maps = [os.path.normpath(str(v)) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
-    forbid = [x for x in (os.path.normpath(str(r)) for r in snap.get("usenet_roots") or [])
-              if not any(_path_under(m, x) for m in maps)]
-    forbid += [os.path.realpath(x) for x in forbid]
-    for p in (lp, fp, os.path.realpath(lp), os.path.realpath(fp)):
-        if usenet_forbidden(p, forbid):
-            return "its unfinished file is in a Usenet folder"
+    if _in_usenet((lp, fp), snap):
+        return "its unfinished file is in a Usenet folder"
     roots = _xseed_state(snap)["roots"]
     if not any(_path_under(fp, r) for r in roots) or \
             not any(_path_under(os.path.realpath(fp), os.path.realpath(r)) for r in roots):
@@ -1955,13 +2022,17 @@ def removal_shared_reason(t, snap):
 
 def shared_payload_reason(t, snap, partial=None):
     """"" when the torrent's payload is known not to be shared with another torrent; else why it stays in the
-    client. Fails closed: a path the client doesn't give, no path_map for its client, files not readable here, a
-    torrent folder that couldn't be walked or a torrent outside the path_map all mean "can't tell", so it stays.
+    client. Files in a Usenet folder always stay (AGENTS.md), whoever put them there. Fails closed: a path the client
+    doesn't give, no path_map for its client, files not readable here, a torrent folder that couldn't be walked, a
+    torrent outside the path_map or a torrent client of the arrs' that isn't read here all mean "can't tell", so it stays.
     partial: removal_shared_reason's unfinished file, checked in place of the finished one that isn't here yet; both
     names are looked for in the other torrents' paths and in every symlink"""
     st = _xseed_state(snap)
     h = str(t.get("hash") or "").lower()
     kind = t.get("client_kind") or "qbit"
+    here = st["local"].get(h)
+    if any(usenet_forbidden(p) for p in _payload_paths(t)) or (here and _in_usenet((here,), snap)):
+        return "its files are in a Usenet folder"
     if t.get("also_in"):
         return "cross-seeded: also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
     if not _payload_paths(t):
@@ -1993,6 +2064,8 @@ def shared_payload_reason(t, snap, partial=None):
     files = _payload_files(partial or lp)
     if files is None:
         return "its files could not all be read, so a hardlinked cross-seed can't be ruled out"
+    if any(usenet_forbidden(p) for p, _ in files):
+        return "some of its files are in a Usenet folder"
     for p, s in files:
         if s.st_nlink < 2:
             continue
@@ -2002,14 +2075,35 @@ def shared_payload_reason(t, snap, partial=None):
                 return "cross-seeded: hardlinked with " + (_xs_names({owner}, snap) if owner and owner != h else o)
         if partial:                             # no arr imports an unfinished file: its other link is somebody's
             return "its unfinished file has a second hardlink outside the torrent folders"
+    others = _same_place_sharers(h, partial or lp, st)
+    if others:
+        return f"cross-seeded: {_xs_names(others, snap)} use{'s' if len(others) == 1 else ''} the same files here"
     reals = [os.path.realpath(x) for x in (lp, partial) if x]
+    forbid = _usenet_roots_here(snap)
     for link, target in getattr(idx, "links", ()):
         if _path_under(link, lp):
+            if _in_usenet((target,), snap, forbid):
+                return "some of its files are in a Usenet folder"
             continue                            # a link inside this payload itself
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
-    return _deluge_files_reason(t, snap, st, partial or lp, files)
+    return _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
+
+
+def _untold_client_reason(snap, st):
+    """1.2.2 (S4): "" when every torrent client Radarr, Sonarr, Lidarr and Readarr name is one this tool reads; else why
+    the torrent stays: a torrent in the other client may use the same files, and nothing here would show it. Asked last
+    and once a snapshot (qbit_snapshot's "untold": a call that reads the apps' lists)"""
+    if "untold" not in st:
+        ask = snap.get("untold")
+        st["untold"] = ask() if callable(ask) else []
+    if st["untold"] is None:
+        return "an app's list of download clients couldn't be read, so a cross-seed can't be ruled out"
+    if not st["untold"]:
+        return ""
+    more = len(st["untold"]) - 1
+    return f"{st['untold'][0]}{f' (and {more} more)' if more else ''}, so a cross-seed can't be ruled out"
 
 
 def _deluge_files_reason(t, snap, st, lp, here):

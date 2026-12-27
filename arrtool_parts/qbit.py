@@ -234,6 +234,52 @@ def arr_qb_clients(clients, kinds=("qbit",), servers=None):
     return out
 
 
+# the arrs' Usenet download clients (their "implementation"), for a list that doesn't say each one's protocol
+USENET_IMPLS = ("Sabnzbd", "Nzbget", "NzbVortex", "Pneumatic", "UsenetBlackhole", "UsenetDownloadStation")
+
+
+def untold_torrent_clients(model, clients):
+    """1.2.2 (S4): the torrent clients that Radarr, Sonarr, Lidarr and Readarr name and this tool doesn't read, each in a
+    few words ([] when it reads them all), or None when an app or its list couldn't be read. A client turned off in the
+    app counts: it may still seed. One of a kind here and one address of that kind in the apps are the same client,
+    whatever each calls it (a container name, an IP address); of several addresses only the one written the same is"""
+    allc = every_arr_client(model, clients)
+    if allc is None:
+        return None
+    kinds, named = {v: k for k, v in ARR_DL_IMPL.items() if k != "nzbget"}, {}
+    for n, (cli, _app, _ver) in sorted(allc.items()):
+        got = _safe_get(cli, "/downloadclient")
+        if not isinstance(got, list):
+            return None
+        for dc in got:
+            if not isinstance(dc, dict) or str(dc.get("protocol") or "").lower() == "usenet" or \
+                    dc.get("implementation") in USENET_IMPLS:
+                continue
+            f = {x.get("name"): x.get("value") for x in dc.get("fields") or [] if isinstance(x, dict)
+                 and x.get("name") in ("host", "port", "urlBase")}
+            at = (str(f.get("host") or "").strip().lower().strip("[]"), str(f.get("port") or ""),
+                  str(f.get("urlBase") or "").strip("/"))
+            who = f"{n}'s download client {str(dc.get('name') or '?')[:40]!r}"
+            named.setdefault(kinds.get(dc.get("implementation"), ""), []).append((at, who))
+    out = []
+    for kind, rows in sorted(named.items()):
+        confs = block_confs(model, "qbit") if kind == "qbit" else [model.c[kind]] if isinstance(
+            model.c.get(kind), dict) else []
+        if not confs:
+            out += [f"{who} isn't set up in Optimizearr" for _, who in rows]
+            continue
+        if len(confs) == 1 and len({at for at, _ in rows}) == 1:
+            continue
+        ours = set()
+        for c in confs:
+            hp = _host_port(c.get("url"))
+            if hp:
+                ours.add((hp[0], str(hp[1]), urllib.parse.urlsplit(str(c["url"])).path.strip("/")))
+        out += [f"{who} is at another address than the {DL_CLIENT_LABELS[kind]} set up in Optimizearr"
+                for at, who in rows if at not in ours]
+    return out
+
+
 def wrong_client_reason(snap, t, instance, dc_name):
     """several qBittorrents: "" when the torrent is in the qBittorrent server the arr's download client (dc_name, the
     queue record's downloadClient) points at; else why it stays in the client (the queue record alone may go). Fails
@@ -298,7 +344,8 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
     snap = {"configured": bool(ids), "ok": False, "why": "", "version": None,
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
-            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c)}
+            "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_dirs(model.c),
+            "untold": lambda: untold_torrent_clients(model, clients)}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)
     if not snap["configured"]:
