@@ -135,6 +135,8 @@ A target that gives no answer, is rate-limiting (429) or has an error of its own
 5, 15 and 60 minutes, then every hour, for up to 24 hours. This holds for every kind: alerts, "fixed" messages, the
 digest and the weekly report.
 
+- Messages that wait for the same target are tried together. An urgent alert starts the times again, so it is tried after a
+  minute even when older messages are at an hour.
 - Only the target that failed gets it again, and its text starts with "Sent late: this is from …".
 - A refusal (401, 403, 404, 400) or a login page in the way means that a setting is wrong. It isn't sent again: fix what
   the Delivery log says, then press **Send test**.

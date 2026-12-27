@@ -127,11 +127,16 @@ class PushRetry:
             waits.append(tid)
 
     def _push_add(self, tid, key, level, title, msg, now, tries=0, held=False, unsure=0):
-        # a target others wait for already: this one goes with them, so a dead target costs one send at a time
-        mates = [parse_iso(x["next"]) for x in self.push_wait if x["id"] == tid and x["tries"]] if tries else []
+        # a target others wait for already: all go together, so a dead target costs one send at a time. A high alert starts
+        # the times between the tries again, for the others too; anything else joins them
+        mates, soon = [x for x in self.push_wait if x["id"] == tid and x["tries"]] if tries else [], now + \
+            datetime.timedelta(minutes=PUSH_AGAIN[0] if tries else 0)
+        if level == "high":
+            for x in mates:
+                x["next"], x["tries"] = iso(soon), 1
         w = {"id": tid, "key": str(key or ""), "level": level, "title": arrtool.redact(str(title))[:300],
              "msg": cut_message(arrtool.redact(str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
-             "unsure": unsure, "next": iso(max(mates) if mates else now + datetime.timedelta(minutes=PUSH_AGAIN[0] if tries else 0)),
+             "unsure": unsure, "next": iso(max([parse_iso(x["next"]) for x in mates], default=soon)),
              "until": iso(now + PUSH_AGAIN_FOR) if tries else None}
         self.push_wait.append(w)
         mine = [x for x in self.push_wait if x["id"] == tid]

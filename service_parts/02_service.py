@@ -1513,7 +1513,8 @@ class Service(PushRetry):
                 return True
             # sent_to: the targets that took a push of it (_push_done), so its resolved message goes to exactly those
             self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400], "sent_to": []}
-            self._push_forget({key, part}, "resolved")          # an older "fixed" that still waits would be wrong now
+            # an older "fixed" that still waits would be wrong now, under any of its names
+            self._push_forget(problem_parts(key, self.problems[key]) | {part}, "resolved")
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:

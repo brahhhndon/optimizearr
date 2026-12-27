@@ -365,6 +365,58 @@ class FixedAndOpenAgain(Base):
         self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["high", "high"])
 
 
+    def test_a_disk_problem_has_two_names(self):
+        """the "fixed" of "Disk nearly full" waits, and the same problem opens again as "disk running out" """
+        self.svc.alert(S.DISK_ALERT, "disk1 is 97% full", part=S.DISK_LOW_ALERT)
+        self.svc.problems[S.DISK_ALERT].update(part=S.DISK_LOW_ALERT, days_told=False)              # as the disk check keeps it
+        self.down["pr_two"] = 500
+        self.svc.resolve(S.DISK_ALERT)
+        self.assertEqual([(w["key"], w["level"]) for w in self.svc.push_wait], [(S.DISK_LOW_ALERT, "resolved")])
+        self.svc.alert(S.DISK_ALERT, "disk1 is full in 3 days")
+        self.down.clear()
+        self.later(HOUR)
+        self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["high", "high"])
+
+
+class UrgentFirst(Base):
+    """an urgent alert doesn't wait for the hour that older messages are at"""
+    def setUp(self):
+        super().setUp()
+        self.down["pr_two"] = 500
+        self.svc.alert("low 1", "x", level="low")
+        for _ in range(120):                        # its tries are an hour apart by now
+            self.later(MIN)
+
+    def test_it_starts_the_times_again_for_all_that_wait(self):
+        self.svc.alert(KEY, "urgent")
+        t0, tries = self.clock.t, []
+        self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)
+        for _ in range(150):
+            n = len(self.asked)
+            self.later(MIN)
+            if len(self.asked) > n:
+                self.assertEqual(len(self.asked) - n, 1)                       # one failed send a try, for both
+                tries.append(round((self.clock.t - t0) / MIN))
+        self.assertEqual(tries, [1, 6, 21, 81, 141])
+
+    def test_it_arrives_after_a_minute(self):
+        self.svc.alert(KEY, "urgent")
+        self.down.clear()
+        self.later(MIN)
+        self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["low", "high"])
+
+    def test_a_low_one_joins_the_others(self):
+        was = self.svc.push_wait[0]["next"]
+        self.svc.alert("low 2", "x", level="low")
+        self.assertEqual([w["next"] for w in self.svc.push_wait], [was, was])
+        self.assertGreater(self.svc.push_wait[0]["tries"], 3)
+
+    def test_the_24_hours_of_the_others_go_on(self):
+        until = self.svc.push_wait[0]["until"]
+        self.svc.alert(KEY, "urgent")
+        self.assertEqual(self.svc.push_wait[0]["until"], until)
+
+
 class SmallPoints(Base):
     def test_an_address_that_cant_be_read_for_a_moment(self):
         self.down["pr_two"] = 500
