@@ -2219,6 +2219,21 @@ def _demo_holds(release, lib):
                for lb, _i, t in DEMO_TITLES)
 
 
+def _demo_your_file(app, live):
+    """1.2.5: the real explain_file over a made-up file: an x264 one of the same quality, under the profile's goal"""
+    q = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1, "real": 0}}
+    prof = {"id": 1, "upgradeAllowed": True, "cutoff": 7, "minFormatScore": 0, "cutoffFormatScore": 5200, "minUpgradeFormatScore": 1,
+            "items": [{"quality": q["quality"], "allowed": True}]}
+
+    class Cli:
+        def get(self, path):
+            return [prof] if path == "/qualityprofile" else [{"id": 70, "quality": q, "customFormatScore": 1895}]
+    who = {"movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}} if app == "radarr" else {
+        "series": {"id": 1, "qualityProfileId": 1}, "episodes": [{"episodeFileId": 70}]}
+    return T.explain_file(Cli(), app, dict(who, customFormatScore=live["score"], **{
+        "parsedMovieInfo" if app == "radarr" else "parsedEpisodeInfo": {"quality": q}}))
+
+
 def demo_explain(args):
     """the read-only lookups: explain (this tool's own formats, worked out here), why-not, title-info, wanted..."""
     cmd, rest, _ = _cmd(args)
@@ -2239,6 +2254,8 @@ def demo_explain(args):
                     r.update(parsed_group=one["title"].rsplit("-", 1)[-1] if "-" in one["title"] else "",
                              live={"formats": list(e["formats"]), "score": e["score"] if held else 0,
                                    "matched_title": held}, mismatch=[])
+                    if held and len(res) == 1:
+                        r["file"] = _demo_your_file(r["app"], r["live"])
                     if e.get("tier") == "(no rank)":
                         e["tier"] = ""
                 one["instances"].sort(key=lambda r: not r["live"]["matched_title"])

@@ -21,8 +21,8 @@ The [README](../README.md#install) has the short version. This page has the deta
    `Optimizearr: the page has no password yet. Setup code`; it is also in
    `/mnt/user/appdata/optimizearr/state/setup-code.txt`; [Login](status-page.md#login) has the other choices). Then
    follow the [setup wizard](status-page.md#setup-wizard). It asks which libraries to manage, what you want (a new setup can
-   start from one of three presets: **Smallest good files**, **Keep big x264 / lossless** or **Anime / foreign
-   originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
+   start from one of four presets: **Best encoders, still small**, **Smallest files**, **Keep big x264 / lossless** or
+   **Anime / foreign originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
    server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
    Libraries** (which
@@ -239,7 +239,7 @@ command is in [commands.md](commands.md).
 | [`data/tiers.json`](../data/tiers.json) | The shipped policy: tiers, group lists, regexes, scores |
 | `secrets.json` | Keys saved from the page's Settings (mode 0600). Environment variables win. |
 | `state/setup-code.txt` | The one-time code that sets the first page password (mode 0600; also printed in the container log at start). Deleted once used. |
-| [`config/examples/`](../config/examples/) | Ready-made blocks: extra libraries, media servers, download clients, Leaving Soon delete |
+| [`config/examples/`](../config/examples/) | Ready-made blocks: extra libraries, media servers, download clients, Leaving Soon delete, the Smallest files order |
 | [`config/schema/`](../config/schema/) | JSON Schemas for `instances.json` and `overlay.json`, for your editor |
 
 Each library has a mode. The page and the docs use the page's names; the config file uses the key:

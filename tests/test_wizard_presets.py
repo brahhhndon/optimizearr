@@ -1,4 +1,4 @@
-"""1.1.1 (backlog 37): the setup wizard's three presets (the owner's: Smallest good files, Keep big x264 / lossless,
+"""1.1.1 (backlog 37): the setup wizard's presets (the owner's: Best encoders, still small, Smallest files (1.2.5), Keep big x264 / lossless,
 Anime / foreign originals). A preset only fills step 3's starting choices for a new setup (the first start's config,
 or one with no Radarr/Sonarr yet), says what it sets before it is used, never touches an existing config's choices,
 and nothing is saved until Review's Save and its confirm page.
@@ -34,7 +34,7 @@ class Offered(unittest.TestCase):
         cfg = seeded()
         h = S._wiz_taste(S.wizard_draft_from_config(cfg), W.ctx(cfg))
         self.assertIn("Start from a preset", h)
-        self.assertEqual([k for k, _n, _w in S.WIZ_PRESETS], ["small", "keep", "originals"])
+        self.assertEqual([k for k, _n, _w in S.WIZ_PRESETS], ["small", "smallest", "keep", "originals"])
         for _k, n, ws in S.WIZ_PRESETS:
             self.assertIn(S._e(n), h)
             for w in ws:
@@ -51,6 +51,45 @@ class Fill(unittest.TestCase):
         d = S.wizard_apply_preset(d0, cfg, "small")
         self.assertEqual((d["files"], d["lossless"], d["originals"], d["preset"]), ("small", True, "no", "small"))
         self.assertEqual(d["libs"], d0["libs"])                 # no library's pick changes
+
+    def test_the_old_preset_keeps_its_key_under_its_honest_name(self):
+        self.assertEqual(S.WIZ_PRESETS[0][:2], ("small", "Best encoders, still small"))
+        for _k, n, ws in S.WIZ_PRESETS:
+            self.assertNotIn("Smallest good files", n + " ".join(ws))
+
+    def test_smallest_files_goes_only_to_the_libraries_picked(self):
+        cfg = seeded()
+        d = S.wizard_apply_preset(S.wizard_draft_from_config(cfg), cfg, "smallest")
+        self.assertEqual((d["files"], d["lossless"], d["preset"]), ("smallest", False, "smallest"))
+        h = S._wiz_taste(d, W.ctx(cfg))
+        self.assertIn("<input type=checkbox name='sm~radarr' value=on checked>", h)
+        self.assertNotIn("sm~radarr-4k", h)
+        form = {"files": "smallest", "originals": "no", "mode~radarr": "tiered", "mode~sonarr": "tiered", "llshown": "1",
+                "smshown~radarr": "1", "smshown~sonarr": "1", "sm~sonarr": "on", "smshown~sonarr-anime": "1",
+                "sm~sonarr-anime": "on"}
+        d = S.wizard_clean({"draft": S.wizard_update(3, form, d, W.ctx(cfg))})["draft"]
+        self.assertEqual(S.wiz_small_libs(d, cfg), ["sonarr"])       # radarr unticked, the anime one stays Read only
+        new, _f, err = S.wizard_preview(d, cfg)
+        self.assertIsNone(err)
+        self.assertTrue(S.small_files_on(new["instances"]["sonarr"]))
+        for n in ("radarr", "radarr-4k", "sonarr-anime"):
+            self.assertFalse(S.small_files_on(new["instances"][n]), n)
+            self.assertNotIn("large264", new["instances"][n])
+        words = [w for w in S.wizard_words(d, cfg) if "Smallest files" in w]
+        self.assertTrue(any(w.startswith("sonarr: Smallest files. The smallest x265 encodes win") for w in words), words)
+        self.assertFalse(any(w.startswith("radarr:") for w in words), words)
+        # the old preset gives what it gave: no library gets a key of it
+        d1 = S.wizard_update(3, dict(form, files="small"), S.wizard_apply_preset(S.wizard_draft_from_config(cfg), cfg, "small"), W.ctx(cfg))
+        new, _f, _e = S.wizard_preview(d1, cfg)
+        self.assertFalse(any(S.small_files_on(i) for i in new["instances"].values()))
+
+    def test_an_existing_setup_never_gets_it_from_here(self):
+        cfg = W.local()
+        with self.assertRaises(ValueError):
+            S.wizard_update(3, {"files": "smallest", "originals": "no"}, S.wizard_draft_from_config(cfg), W.ctx(cfg))
+        libs = {"radarr": {"mode": "tiered", "small": True}}
+        self.assertEqual(S.wiz_small_libs({"files": "smallest", "libs": libs}, seeded()), ["radarr"])
+        self.assertEqual(S.wiz_small_libs({"files": "smallest", "libs": libs}, cfg), [])
 
     def test_keep_offers_keep_on_managed_libraries_only_when_new(self):
         cfg = seeded()

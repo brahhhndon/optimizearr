@@ -3467,6 +3467,28 @@ def variants_settable(n, i):
     return ""
 
 
+def small_files_select(n, m):
+    """a Libraries row's "Files:" select (staged on Changes, never saved at once), or "" """
+    s = m.get("small_files")
+    if not s:
+        return ""
+    cur = s.get("staged") or s["value"]
+    off = bool(s["why"]) and cur != "smallest"
+    opts = "".join(f"<option value={k}{' selected' if k == cur else ''}{' disabled' if k == 'smallest' and off else ''}>"
+                   f"{_e(w)}</option>" for k, w in SMALL_FILES_NAMES.items())
+    out = (f"<div class=vkrow><label>Files: <select name='files_{_e(n)}' aria-label='{_e(n)} files'>{opts}</select>"
+           "</label></div>")
+    if s.get("staged"):
+        out += ("<div><a class='pill p-run' href='/changes'>staged on Changes</a> <span class=mut>now "
+                f"{_e(SMALL_FILES_NAMES[s['value']])}</span></div>")
+    elif off:
+        out += f"<div class='mut fhelp'>{_e(s['why'])}</div>"
+    elif cur == "smallest":
+        out += ("<div class='mut fhelp'>" + _e(small_files_floor_words()) + " See it on <a class=nw href='/profiles'>Profiles</a>, "
+                "and the order on the <a class=nw href='/ladder'>Ladder</a>.</div>")
+    return out
+
+
 def variant_boxes(n, m):
     """a Libraries row's "Per-title copies: [ ] Keep [ ] Efficient" (saved into features.variants, used at the next
     plan), or why it has none"""
@@ -3484,6 +3506,7 @@ def variant_boxes(n, m):
     # 1.1.2 (backlog 45): which titles sit in each copy, and moving them, is on Titles by style
     which = (f" <a class=nw href='{_e(page_url(STYLES_PATH, lib=n))}'>Which titles are in each</a>"
              if have else "")
-    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Per-title copies:</span> {boxes}{ll}{which}</div>")
+    return (f"<div class=vkrow><input type=hidden name='vkshown~{_e(n)}' value=1><span>Per-title copies:</span> {boxes}{ll}{which}</div>"
+            + small_files_select(n, m))
 
 

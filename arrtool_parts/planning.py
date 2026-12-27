@@ -1373,7 +1373,8 @@ CF_NAME_LISTS = frozenset({"Group", "Not an x265-tier name", "Not an x265-tier e
                            "Not a higher tier", "Not a tier that keeps UTR re-uploads"})
 # these name the same groups again (a re-post of one of them): said only when nothing else changed
 CF_UTR_LIST_RX = re.compile(r"Not UTR(?: \(\d+\))?\Z|Not an encoder's UTR re-post\Z")
-_CF_RISKY_LIST = r"(?<=[\s.\-_\[(])(?:"                     # how names_regex opens its end-anchored names
+# how names_regex opens its end-anchored names, up to 1.2.4 and since
+_CF_RISKY_LIST = re.compile("|".join(re.escape(x) for x in (r"(?<=[\s.\-_\[(])(?:", r"(?<=[\s._[(-])(?:")))
 CHANGE_NAMES_MAX = 40                                       # group names one line of a format's change holds
 
 
@@ -1407,8 +1408,9 @@ def cf_group_names(sp, aliases=None):
         return None
     v = v.replace("(?-i:Kira)", "Kira")
     if impl == "ReleaseTitleSpecification" and sp.get("name") in CF_NAME_LISTS:
-        head, risky, rest = v.partition(_CF_RISKY_LIST)
-        parts = rest.partition(r")[\])\s]*")[0].split("|") if risky else []
+        head, *rest = _CF_RISKY_LIST.split(v, maxsplit=1)
+        ends = rest[0].partition(r")[\])\s]*")[0].replace(f"(?:{UTR_FORM})?", "") if rest else ""
+        parts = re.sub(r"\(\?:|\)", "", ends).split("|")
         for m in re.finditer(r"\\b\(\?:((?:[^()\\]|\\.)*)\)\\b", head):
             parts += m.group(1).split("|")
         head = re.sub(r"\\b\(\?:(?:[^()\\]|\\.)*\)\\b", "", head)
@@ -1431,15 +1433,26 @@ def cf_group_names(sp, aliases=None):
     return {re.sub(r"\\(\W)", r"\1", p) for p in parts}
 
 
+def cf_only_groups(specs, aliases=None):
+    """the release groups a format is for: {name} when its one group condition is a required list, set() when any group
+    will do (none, or only "has a group name"), None when it can't be said that simply"""
+    pos = [s for s in specs if not s.get("negate") and sval(s) != "." and
+           (s.get("implementation") == "ReleaseGroupSpecification" or s.get("name") in CF_NAME_LISTS)]
+    return set() if not pos else cf_group_names(pos[0], aliases) if len(pos) == 1 and pos[0].get("required") else None
+
+
 def cf_change_lines(old, new, aliases=None):
     """what an update does to a format's conditions, in short lines: the release groups added to and removed from what
-    it matches ("adds group A") and from what it leaves out, then any other condition by its name. [] when its
-    conditions stay as they are"""
+    it matches ("adds group A") and from what it leaves out, then any other condition by its name. From any group to a
+    list (or back) is said as that: "adds groups" would sound like more get in when fewer do. [] when its conditions
+    stay as they are"""
     a = [s for s in (old or {}).get("specifications") or [] if isinstance(s, dict)]
     b = [s for s in (new or {}).get("specifications") or [] if isinstance(s, dict)]
     ka, kb = collections.Counter(norm_spec(s) for s in a), collections.Counter(norm_spec(s) for s in b)
     if ka == kb:
         return []
+    was, now_ = cf_only_groups(a, aliases), cf_only_groups(b, aliases)
+    flip = "to" if was == set() and now_ else "from" if was and now_ == set() else ""
     sets = {(side, neg): set() for side in "ab" for neg in (False, True)}
     rest, lists = {"a": [], "b": []}, {"a": {}, "b": {}}
     for side, specs, only in (("a", a, ka - kb), ("b", b, kb - ka)):
@@ -1450,7 +1463,8 @@ def cf_change_lines(old, new, aliases=None):
                 if norm_spec(s) in only:
                     lists[side][label] = ({n.lower() for n in names}, bool(s.get("negate")), bool(s.get("required")),
                                           sorted(re.split(r"[|()]+", str(sval(s)))))
-            elif norm_spec(s) in only:
+            elif norm_spec(s) in only and not (flip and sval(s) == "." and not s.get("negate") and
+                                               s.get("implementation") == "ReleaseGroupSpecification"):
                 rest[side].append(label)
     order = [k for k, x in lists["a"].items() if lists["b"].get(k) == x]        # the same names, in another order
     for side, other in (("a", "b"), ("b", "a")):
@@ -1463,16 +1477,22 @@ def cf_change_lines(old, new, aliases=None):
                 rest[side].append(label)
     lines = []
 
-    def said(verb, names, tail=""):
+    def said(verb, names, tail="", noun="group", plural="groups"):
         if names:
             ns = sorted(names, key=lambda x: (x.lower(), x))
             more = len(ns) - CHANGE_NAMES_MAX
-            lines.append(f"{verb} group{'s' if len(ns) > 1 else ''} {', '.join(ns[:CHANGE_NAMES_MAX])}"
+            lines.append(f"{verb} {noun if len(ns) == 1 else plural} {', '.join(ns[:CHANGE_NAMES_MAX])}"
                          + (f" and {more} more" if more > 0 else "") + tail)
+    if flip:
+        said("now only for" if flip == "to" else "no longer only for", now_ or was,
+             f" ({'before' if flip == 'to' else 'now'}: any group not left out)", "this group:", "these groups:")
     # a group whose capital letters alone changed is the same group to the arr
     for neg, add, rem in ((False, "", ""), (True, " to the ones it leaves out", " from the ones it leaves out")):
         x, y = sets["a", neg], sets["b", neg]
         lx, ly = {n.lower() for n in x}, {n.lower() for n in y}
+        if flip:                             # the line above says it; left out is news only for a group on the list
+            listed = {n.lower() for n in now_ or was}
+            x, y = ({n for n in s if neg and n.lower() in listed} for s in (x, y))
         said("adds", {n for n in y if n.lower() not in lx}, add)
         said("removes", {n for n in x if n.lower() not in ly}, rem)
     gone, come = (list(dict.fromkeys(n for n in rest[k] if not (lines and CF_UTR_LIST_RX.match(n)))) for k in "ab")

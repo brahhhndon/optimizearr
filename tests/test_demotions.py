@@ -22,6 +22,64 @@ TIGOLE_CF = "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"
 FALLBACK_CF = "x265 fallback"
 
 
+class SmallestFilesSwitch(RV.Base):
+    """1.2.5: an existing library given the "Smallest files" ranking changes only by the plan, its FILES DEMOTED and Apply;
+    going back gives the old plan"""
+    def setUp(self):
+        super().setUp()
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.snapshot()
+
+    def row(self, item, name, group, codec="x265", profile="1080p", gib=8):
+        return {"item": item, "title": f"Made Up {item}", "year": 2019, "season": None, "name": name, "file": name + ".mkv",
+                "scene": False, "group": group, "size": gib * 1024 ** 3, "res": 1080, "codec": codec, "profile": profile,
+                "monitored": True, "src": "bluray"}
+
+    def snapshot(self):
+        T.write_snapshot(self.model, "snapshot-files.json.gz", {
+            "radarr": {"app": "radarr", "files": [
+                self.row(2, "Made.Up.2.2019.1080p.BluRay.x265-Ghost", "Ghost"),
+                self.row(4, "Made.Up.4.2019.1080p.BluRay.x265-LEGACY265", "LEGACY265"),
+                self.row(5, "Made.Up.5.2019.1080p.BluRay.x265-Vyndros", "Vyndros", gib=3),
+                self.row(6, "Made.Up.6.2019.1080p.BluRay.x264-CtrlHD", "CtrlHD", codec="x264", gib=6)]},
+            "sonarr": {"app": "sonarr", "files": [
+                dict(self.row(1, "Made.Up.1.S01E01.1080p.BluRay.x265-Ghost", "Ghost", profile=RV.KEEP), season=1)]}})
+
+    def scores(self):
+        return {a: {p["name"]: ({f["name"]: f["score"] for f in p["formatItems"] if f["score"]}, p["cutoffFormatScore"],
+                                p["upgradeAllowed"]) for p in arr.profiles}
+                for a, arr in (("radarr", self.radarr), ("sonarr", self.sonarr))}
+
+    def test_there_and_back(self):
+        before = self.scores()
+        for n in ("radarr", "sonarr"):
+            S.set_small_files(self.model.c, n, "smallest")
+        path, plan, out = self.plan()
+        dem = plan["demotions"]
+        self.assertIn("FILES DEMOTED: read every line before applying", out)
+        self.assertEqual((dem["instances"]["radarr"]["demoted"], dem["needed"]), (2, True), out)      # the QxR file and the x264 one
+        self.assertIn("Made Up 6", out)                   # an x265 encode of the short list replaces it now
+        self.assertIn("Made Up 2", out)
+        self.assertNotIn("Made Up 4", out.split("FILES DEMOTED")[1])          # LEGACY265 stays at the stop
+        self.assertNotIn("Made Up 1", out.split("FILES DEMOTED")[1])          # a Keep title doesn't move
+        with self.assertRaises(T.Abort):
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertEqual(self.scores(), before)                                # nothing before the owner's yes
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
+        self.assertEqual(rc, 0, out)
+        now = self.scores()
+        self.assertEqual((now["radarr"]["1080p"][1], now["sonarr"]["1080p"][1]), (5200, 4700))
+        self.assertFalse([k for k in now["radarr"]["1080p"][0] if k.startswith("Large x264")], now["radarr"]["1080p"][0])
+        self.assertFalse(now["sonarr"].get(RV.KEEP, (0, 0, False))[2])         # Keep never upgrades
+        for n in ("radarr", "sonarr"):
+            S.set_small_files(self.model.c, n, "best")
+        path, plan, out = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.scores(), before)
+
+
 class Demotions(RV.Base):
     def setUp(self):
         super().setUp()

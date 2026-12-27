@@ -596,7 +596,7 @@ class Step3Help(unittest.TestCase):
 
     def test_files_words(self):
         html = self.html()
-        self.assertIn("<b>Smallest good files.</b>", html)
+        self.assertIn("<b>Best encoders, still small.</b>", html)
         self.assertIn("<b>Keep lossless audio where you have it</b>", html)
         self.assertIn("Unticked, they&#x27;re upgraded like everything else", html)
         self.assertIn("press <b>Stage: Keep this copy</b> on that title", html)   # the button's own label

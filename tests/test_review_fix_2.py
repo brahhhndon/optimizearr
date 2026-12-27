@@ -119,6 +119,10 @@ class TrendsChart(unittest.TestCase):
         for part in ('"tcplot"', '"tcy mut"', '"tcx mut"', '"tccap"', '"tcsw"', "sameLines(shown)", "chartRange("):
             self.assertIn(part, mod)
         self.assertNotIn("Range ${", mod)                          # the old caption
+        # 1.2.5 (F1-7): the x265 share is the first series, so its button is first and the chart opens on it
+        for name in ("SERIES_WORDS", "SERIES_TITLE"):
+            self.assertRegex(mod, rf'const {name} = [^{{]*\{{ ?[^{{]*?\(\{{\n  x265: "x265 share"')
+        self.assertIn("let kind = kinds[0];", mod)
         c = css("22-review-features.css")
         for i in range(1, 6):
             self.assertRegex(c, rf"html\.js \.tchart \.tcl\.c{i}\{{stroke-dasharray:[0-9 ]+\}}")

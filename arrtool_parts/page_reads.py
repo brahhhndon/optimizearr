@@ -2537,13 +2537,13 @@ def _restore_val(x):
             cf_cut(x if isinstance(x, str) else json.dumps(x), 600))
 
 
-def restore_lines(d, a, b):
-    """restore_compare's differences, a line each: what it is, then "now -> backup" """
+def restore_lines(d, a, b, aliases=None):
+    """restore_compare's differences, a line each: what it is, then "now -> backup". aliases: as cf_change_lines"""
     L, f = [], d["formats"]
     ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
     L += [f"custom format '{n}': made again" for n in f["added"]]
     L += [f"custom format '{n}': deleted (it isn't in the backup)" for n in f["removed"]]
-    L += [f"custom format '{n}': {'; '.join(cf_change_lines(ca[n], cb[n]))}" for n in f["changed"]]
+    L += [f"custom format '{n}': {'; '.join(cf_change_lines(ca[n], cb[n], aliases))}" for n in f["changed"]]
     L += [f"custom format '{o}': renamed to '{n}'" for o, n in f["renamed"]]
     left = d["formats_total"] - len(L)
     if left > 0:
@@ -2589,7 +2589,7 @@ def restore_sizes_ok(cli):
     return "/qualitydefinition/update" not in (getattr(cli, "blocked_paths", None) or {})
 
 
-def restore_left(cli, app, s, ver, titles=True):
+def restore_left(cli, app, s, ver, titles=True, aliases=None):
     """after a restore's last write: the library read again and laid beside the backup -> a line for each thing that is
     still different, [] when none is. Read again a few seconds apart while something is (an app may still answer the
     quality sizes it had), never written again. titles False: not the titles' profiles (the caller lists those already)"""
@@ -2599,7 +2599,7 @@ def restore_left(cli, app, s, ver, titles=True):
     def look():
         d, a, b, _ = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli), done=True)
         k = restore_title_moves(cli, app, known) if titles else 0
-        return restore_lines(d, a, b) + (
+        return restore_lines(d, a, b, aliases) + (
             [f"{plural_n(k, 'title')} not in the profile {'it' if k == 1 else 'they'} had then"] if k else [])
     return read_until(look, lambda left: not left)[0]
 
@@ -2734,7 +2734,7 @@ def cmd_restore(model, args):
             print(f"  WARNING: {why}")
         if not args.apply:
             d, was, will, notes = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli))
-            rows = restore_lines(d, was, will)
+            rows = restore_lines(d, was, will, model.d.get("group_aliases"))
             print(f"  {RESTORE_LIST_HEAD}" if rows else f"  {RESTORE_SAME}")
             for x in rows:
                 print(f"    - {x}")
@@ -2764,7 +2764,8 @@ def cmd_restore(model, args):
             raise
         # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
         try:
-            off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure)), ""
+            off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure),
+                                       aliases=model.d.get("group_aliases")), ""
         except Exception as e:             # noqa: BLE001  any of them: written, and not known to be right
             off, unread = [], redact(str(e))[:160] or type(e).__name__
         except BaseException as e:             # a stop signal while it was read back

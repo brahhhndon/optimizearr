@@ -59,10 +59,12 @@ Welcome's sentence and links back to the steps before it.
    127.0.0.1, and steps 4 and 5 say to set it here first. Save writes it as `connection.host`. Folders named
    `_archive…`, `archive-…` or `_old-…` (set-aside copies) are left out. Taking a library out is Settings → Libraries' **Remove…**.
 3. **What you want:** on a new setup (the config is still the first start's, or has no Radarr or Sonarr yet) the
-   step opens with **Start from a preset**: three presets, each with the lines it sets listed under its name, and
+   step opens with **Start from a preset**: four presets, each with the lines it sets listed under its name, and
    **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
-   until Save on Review, behind its confirm page). **Smallest good files** is the default below: the best encoders'
-   x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Keep big x264 /
+   until Save on Review, behind its confirm page). **Best encoders, still small** is the default below: the best encoders'
+   x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Smallest files** ranks
+   the smallest x265 encodes first ([tiers.md](tiers.md#smallest-files-125)) in the libraries you tick, so picture
+   quality goes down there. **Keep big x264 /
    lossless** keeps lossless audio and also adds **Keep this copy** to every Managed library that lacks it (not 4K),
    so a big x264 file you want is kept by staging it there (any other x264 file, big ones too, is still replaced by
    x265 QxR or better); new grabs still follow the ladder. **Anime / foreign
@@ -70,7 +72,7 @@ Welcome's sentence and links back to the steps before it.
    (anime)** for each library whose name says anime (dual audio allowed there; in the other Managed libraries a
    dual-audio release still scores under one with only the original language). A config that already has libraries
    is not offered the presets, and Review names the preset it started from. Then the choices:
-   smallest good files (the best encoders' x265 wins; a big x264 file stays until something
+   best encoders, still small (the best encoders' x265 wins; a big x264 file stays until something
    better comes, and one particular file is kept with **Keep this copy** on Upgrades once its library is Managed),
    **Keep lossless audio where you have it** (ticked: in Managed Radarr libraries, not 4K, a movie whose file is x264
    with a TrueHD, DTS-HD MA, DTS:X, FLAC or PCM track moves to a Lossless copy of its profile, where most x265 groups

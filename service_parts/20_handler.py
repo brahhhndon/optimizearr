@@ -4362,7 +4362,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 pk = wiz_preset_picked(i, f, draft, svc.cfg or {})
                 filled = wizard_apply_preset(draft, svc.cfg or {}, pk) if pk else draft
                 undid, again = wiz_preset_undid(before, draft, filled)
-                if pk and said3 and not again:
+                if pk and said3 and not again and pk != "smallest":      # its library ticks have to be seen
                     draft = filled
                     said3 += f" The rest is filled in from {dict((k, n) for k, n, _w in WIZ_PRESETS)[pk]}" + \
                         (f": {undid}." if undid else ".")
@@ -4531,13 +4531,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 stage_modes = f.get("section") == "general" and any(str(k).startswith("mode_") for k in f) and \
                     not (svc.cfg or {}).get("_seeded_by")
                 mode_edits = library_mode_edits(f, svc.cfg) if stage_modes else []
+                # what a library's files are ranked for: staged the same way, and written only by a first-start save
+                stage_files = f.get("section") == "general" and any(str(k).startswith("files_") for k in f) and \
+                    not (svc.cfg or {}).get("_seeded_by")
+                file_edits = small_files_edits(f, svc.cfg) if stage_files else []
                 # managed → Read only is saved at once like any setting (nothing to plan: the arr keeps its
                 # formats, and the writers stop using the library at their next run); read only → managed stays
                 # staged on Changes
                 ro_now = [e["instance"] for e in mode_edits if e["mode"] == "protect"]
                 mode_edits = [e for e in mode_edits if e["instance"] not in ro_now]
                 mform = {k: v for k, v in f.items() if not (
-                    stage_modes and k.startswith("mode_") and k[5:] not in ro_now)}
+                    stage_modes and k.startswith("mode_") and k[5:] not in ro_now or
+                    stage_files and k.startswith("files_"))}
                 if f.get("section") == "general" and f.get("tab") != "libraries" and "width" in mform:
                     # C20 (1.0.8): the General card's Page width is a cookie for this browser, never config: taken
                     # out of the save, and set with its answer only when it changed (a refusal sets nothing)
@@ -4725,6 +4730,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                  "taken out." if svc.mode_staged(n) else "")
                             for n in ro_now]
                     lead += [x for e in mode_edits for x in [svc.mode_edit_words(e)] if x]
+                    lead += [x for e in file_edits for x in [svc.files_edit_words(e)] if x]
                     if f.get("section") == "general" and any(k.startswith(("spshown~", "sp_")) for k in f):
                         # 1.1.3 (F-01): "profiles to score: none" alone isn't true while one already carries scores
                         try:
@@ -4754,7 +4760,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             + "".join(f"<li>{made_name_words(x, typed_names)}</li>" for x in words or []) + "</ul>")
                     nothing = ch is not None and not ch and not lead and not keys_going and \
                         f.get("section") != "job_on"
-                    sbody, slots = save_confirm_page(f, what, diff, ch, keys_going, mode_edits, svc.cfg)
+                    sbody, slots = save_confirm_page(f, what, diff, ch, keys_going, mode_edits + file_edits, svc.cfg)
                     if nothing and f.get("section") == "general" and f.get("tab") == "libraries":
                         # K1b: the Libraries Save with no edits answers as every card Save does: a blue note on its
                         # tab, not a page headed Confirm that asks nothing
@@ -4851,12 +4857,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # a pick back to the live mode takes a staged one out only from a form drawn with that staged pick
                 # on it (its cfg_stamp checked above): a form without one never unstages
                 staged = [e for e in mode_edits if e["mode"] is not None or drawn_now and svc.mode_staged(e["instance"])]
+                staged += [e for e in file_edits if e["value"] or drawn_now and svc.files_staged(e["instance"])]
                 for e in staged:
                     svc.stage(e)
-                if any(e["mode"] is not None for e in staged):
+                if any(e.get("mode") or e.get("value") for e in staged):
                     fix_key = "changes"
                     msg = ("Staged on Changes: " + "; ".join(describe_edit(e).split(" (")[0] for e in staged
-                                                              if e["mode"] is not None) +
+                                                              if e.get("mode") or e.get("value")) +
                            (". The rest is saved" if saved else "") + ". Next: Run plan on Changes, then Apply."
                            + ("".join(f" {n} is Read only now." for n in ro_now) if ro_now and saved else ""))
                     # 5.14: what the save changed for each library, beside the staged picks

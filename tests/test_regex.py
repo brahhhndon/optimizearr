@@ -381,6 +381,32 @@ class EfficientRefusesPenalties(unittest.TestCase):
 
 
 
+class ScoreNames(unittest.TestCase):
+    """tests/score_names.json: good and bad release names with their scores, so a changed pattern shows every score it moves"""
+    def test_each_name_has_its_score(self):
+        with open(os.path.join(HERE, "score_names.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+        m = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        built = {a: T.Builder(m, INST[a]).build() for a in ("radarr", "sonarr")}
+        ready = {a: T.prepare_cfs(list(R["cfs"].values())) for a, R in built.items()}
+        fails, scores, seen = [], {"radarr": set(), "sonarr": set()}, set()
+        for row in d["names"]:
+            app, ctx = row["app"], row.get("ctx") or {"languages": ["English"], "original": "English"}
+            got = T.evaluate(ready[app], row["t"], app, **ctx)
+            s = sum(built[app]["scores"].get(n, 0) for n in got)
+            scores[app].add(s < 0)
+            if s != row["score"]:
+                fails.append(f"{s} (want {row['score']}) for {row['t']!r} {ctx} (got {sorted(got)})")
+            if "was" in row:                              # a move says why
+                self.assertNotEqual(row["was"], row["score"], row["t"])
+                self.assertIn(row["why"], d["reasons"])
+                seen.add(row["why"])
+        self.assertFalse(fails, "\n" + "\n".join(fails))
+        self.assertEqual(seen, set(d["reasons"]))
+        self.assertGreater(len(d["names"]), 400)
+        self.assertEqual(scores, {"radarr": {True, False}, "sonarr": {True, False}})
+
+
 class LosslessZeroesEveryLowerTier(unittest.TestCase):
     """Lossless keeps the top x265 tiers and zeroes the rest; a tier left out of zero_tiers (MeGusta was) would keep
     its score and outrank every zeroed tier above it"""

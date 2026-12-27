@@ -3011,7 +3011,7 @@ def settings_view(svc):
                  if isinstance(i.get("features") or {}, dict) else False,
                  "lang_any": i.get("app") == "radarr" and isinstance(i.get("features"), dict)
                  and bool(i["features"].get("profile_language_any")),
-                 "variants": _wiz_variants(i.get("features")),
+                 "variants": _wiz_variants(i.get("features")), "small_files": small_files_view(n, i),
                  "features_ok": isinstance(i.get("features", {}), dict),
                  # 3.8: Leaving Soon is on and lists it: Read only would make the settings stop loading
                  "ls_listed": ls_blocks_read_only(cfg, n),
@@ -3021,6 +3021,8 @@ def settings_view(svc):
     for e in svc.pending_edits() if hasattr(svc, "pending_edits") else []:
         if e.get("kind") == "mode" and e.get("instance") in modes:       # the pick staged on Changes
             modes[e["instance"]]["staged"] = (e.get("mode"), e.get("ladder"), e.get("pack"))
+        if e.get("kind") == "files" and (modes.get(e.get("instance")) or {}).get("small_files"):
+            modes[e["instance"]]["small_files"]["staged"] = e.get("value")
     live = live_quality_profiles(svc)
     targets = []
     nt = cfg.get("notify") if isinstance(cfg.get("notify"), dict) else {}

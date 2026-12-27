@@ -21,6 +21,39 @@ def release_rank(model, title):
     return 1
 
 
+def own_order_over(model, n, app, title, size, f, held, pname, kept):
+    """1.2.5: by library n's own scores or places, the release replaces the x265 file f it is for (held: the file's rank): its
+    whole score, penalties too, is over the file's by the minimum upgrade step (a "Smallest files" library: Tier 8 compact over
+    QxR). Then the ranks' shipped order doesn't speak for it. False where neither rank is one the owner scored or placed, so
+    every other library is judged as before. A file counts at least its rank's score: its name may not say what the app
+    knows. size: the release's, 0 when not known. kept: a dict that holds the library's formats between calls"""
+    cfg = model.inst(n) or {}
+    own = {k for b in ("score_overrides", "rank_places") for k in (cfg.get(b) if isinstance(cfg.get(b), dict) else ())}
+    tr = tier_rank_of_group(model, _parse_ctx(title).get("group"))
+    if not tr or not own & {tr[0], held}:
+        return False
+    if not kept:
+        b = Builder(model, n)
+        kept.update(b=b, R=b.build())
+        kept["cfs"] = prepare_cfs(kept["R"]["cfs"].values())
+    b, R = kept["b"], kept["R"]
+    new = _whatif_score(b, R, evaluate(kept["cfs"], title, app, size_gib=size / 1024 ** 3 if size else None), pname)
+    rank = R["tier_cf"].get(held)
+    old = max(_whatif_score(b, R, _predicted_file_formats(kept["cfs"], f, app), pname), _whatif_score(b, R, {rank} if rank else (), pname))
+    v = variant_of(pname or "")
+    th = dict(R.get("thresholds") or {}, **(b.variant_scores(R, v)[1] or {} if v else {}))
+    return new - old >= th.get("minUpgradeFormatScore", 1)
+
+
+def size_first(model, n):
+    """1.2.5: this Managed library's own scores put the compact x265 encodes over QxR (a "Smallest files" library)"""
+    cfg = model.inst(n) or {}
+    if cfg.get("mode") != "tiered" or not isinstance(cfg.get("score_overrides"), dict):
+        return False
+    sc = Builder(model, n).scores()
+    return _cf_int(sc.get("compact")) and _cf_int(sc.get("qxr")) and sc["compact"] > sc["qxr"]
+
+
 def queue_review(model, n, cli, app, episode_files=None):
     """episode_files: {seriesId: [files]} already read (the audit's misscored_files pass); others are read here"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
@@ -55,7 +88,7 @@ def queue_review(model, n, cli, app, episode_files=None):
         for f in scored_movie_files(cli, [r["movieId"] for rs in by_dl.values() for r in rs[:1]
                                           if r.get("movieId") is not None]).values():
             movie_files.setdefault(f.get("movieId"), f)
-    out = []
+    out, own_order = [], {}
     # only the guards this library has: language_blocks (code tags, Polish voice-over, AI dubs), language_guards (RU/UA dubs)
     lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover"), model.ai_dub_re()]
                   if model.feat(n, "language_blocks") else []) + \
@@ -97,7 +130,8 @@ def queue_review(model, n, cli, app, episode_files=None):
                     own_repack = bool(g) and bool(re.search(r"\b(repack|proper|rerip)\d?\b", title, re.I)) and \
                         bool(re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", title,
                                        0 if g == "Kira" else re.I))
-                    if tr and tr[1] >= 3 and nr <= tr[1] and not (own_repack and nr == tr[1]):
+                    if tr and tr[1] >= 3 and nr <= tr[1] and not (own_repack and nr == tr[1]) and \
+                            not own_order_over(model, n, app, title, size, f, tr[0], pname, own_order):
                         why.append(f"would replace top-tier x265 ({f.get('releaseGroup')})")
                         break
             if pol == "Keep" and not missing:
@@ -2638,9 +2672,325 @@ def pack_first_searches(model, r):
     return 1 + max(1, len(r["pack_first"].get("episodes") or [])) if r.get("pack_first") else 1
 
 
-def explain_title(model, n, cli, app, title):
+def release_over_file(prof, new, old, propers):
+    """1.2.5: does a release count as an upgrade over a file, by quality and score only? The app's own order
+    (UpgradableSpecification and the specifications that use it, the same in Radarr and Sonarr): what the profile refuses,
+    Upgrades Allowed, the goal, quality, proper or repack, score. new, old: _explain_side's; old None: no file. propers: a function that gives the app's propers setting ("" when it can't be read),
+    asked only when it decides. -> (True, False or None for can't tell, why)"""
+    allowed, cut = profile_quality_ranks(prof)
+    place = profile_quality_ranks(dict(prof, items=[dict(i, allowed=True) if isinstance(i, dict) else i
+                                                    for i in prof.get("items") or []]))[0]
+    least, until = (prof.get(k) if _cf_int(prof.get(k)) else None for k in ("minFormatScore", "cutoffFormatScore"))
+    if not _cf_int(new["score"]) or new["quality"] not in place:
+        return None, "release"
+    if new["quality"] not in allowed:
+        return False, "not allowed"
+    if new["score"] < (least or 0):
+        return False, "minimum"
+    if old is None:
+        return True, "no file"
+    if not _cf_int(old["score"]) or old["quality"] not in place:
+        return None, "file"
+    if cut is None or until is None:
+        return None, "profile"
+    better = place[new["quality"]] - place[old["quality"]]
+    newer = (new["revision"] > old["revision"]) - (new["revision"] < old["revision"])
+    fixed = newer > 0 and new["quality"] == old["quality"]
+    how = propers() if fixed else ""
+    if fixed and not how:
+        return None, "propers"
+    if how and how != "doNotPrefer":           # a newer proper or repack of the very same quality
+        if how == "doNotUpgrade":
+            return False, "propers off"
+        return (False, "repack") if new["repack"] and (
+            not new["group"] or new["group"].lower() != old["group"].lower()) else (True, "proper")
+    if prof.get("upgradeAllowed") is False:
+        return False, "off"
+    under = place[old["quality"]] < cut
+    if not under and not fixed and old["score"] >= until:
+        return False, "goal"
+    if better > 0 and under:
+        return True, "quality"
+    if better < 0:
+        return False, "quality"
+    if newer:
+        how = propers()
+        if not how:
+            return None, "propers"
+        if how != "doNotPrefer":
+            return newer > 0, "proper"
+    if better > 0:
+        return False, "quality goal"
+    if new["score"] <= old["score"]:
+        return False, "score"
+    if old["score"] >= until:
+        return False, "score goal"
+    return (True, "score") if new["score"] >= old["score"] + profile_upgrade_step(prof) else (False, "step")
+
+
+def _explain_side(quality, score, group):
+    """a release's or a file's quality, revision (real, version), score and group, as release_over_file compares them"""
+    q = quality if isinstance(quality, dict) else {}
+    one, rev = (q.get(k) if isinstance(q.get(k), dict) else {} for k in ("quality", "revision"))
+    real, version = rev.get("real"), rev.get("version")
+    return {"quality": one.get("id"), "name": str(one.get("name") or ""), "score": score,
+            "revision": (real if _cf_int(real) else 0, version if _cf_int(version) else 1), "repack": bool(rev.get("isRepack")),
+            "group": str(group or "")}
+
+
+def _explain_part(s, app, title, info, size):
+    """does one condition of a format hold for a release, by what the app's /parse answer says of it (info): True, False,
+    or None when that can't be told here (a language, an indexer flag, a pattern Python can't read)"""
+    impl, v = s.get("implementation"), sval(s)
+    q = info.get("quality") if isinstance(info.get("quality"), dict) else {}
+    q = q.get("quality") if isinstance(q.get("quality"), dict) else {}
+    ctx = {"title": title, "group": info.get("releaseGroup") or "", "size_gib": size, "resolution": q.get("resolution")}
+    if impl in ("ReleaseTitleSpecification", "ReleaseGroupSpecification"):
+        known = isinstance(v, str) and not regex_unreadable([s])
+    elif impl == "SourceSpecification":
+        src = str(q.get("source") or "").lower()
+        ctx["source"] = {"web": "webdl", "blurayraw": "bluray"}.get(src, src)
+        ctx["modifier"] = 5 if src == "blurayraw" else 0
+        # one of the sources the evaluator names on either side is enough: two others could be the same one
+        known = bool(src) and (ctx["source"] in SRC_NAME[app].values() or v in SRC_NAME[app])
+    elif impl == "ResolutionSpecification":
+        known = _cf_int(ctx["resolution"])
+    elif impl == "QualityModifierSpecification":
+        ctx["modifier"] = {"none": 0, "regional": 1, "screener": 2, "rawhd": 3, "brdisk": 4, "remux": 5}.get(
+            str(q.get("modifier") or "").lower())
+        known = ctx["modifier"] is not None
+    elif impl == "ReleaseTypeSpecification":
+        ctx["release_type"] = {"singleepisode": 1, "multiepisode": 2, "seasonpack": 3}.get(str(info.get("releaseType") or "").lower())
+        known = ctx["release_type"] is not None
+    else:
+        known = impl == "SizeSpecification"
+    return spec_matches(s, ctx, app) if known else None
+
+
+def _explain_holds(specs, app, title, info, size=0):
+    """cf_matches's rule over _explain_part: True, False or None for can't tell"""
+    kinds = collections.defaultdict(list)
+    for s in specs:
+        kinds[s.get("implementation")].append((bool(s.get("required")), _explain_part(s, app, title, info, size)))
+    out = True
+    for got in kinds.values():
+        if any(need and ok is False for need, ok in got) or all(ok is False for _n, ok in got):
+            return False
+        if any(need and ok is None for need, ok in got) or not any(ok for _n, ok in got):
+            out = None
+    return out
+
+
+def explain_size_span(cli, app, prof, live, info, title):
+    """1.2.5: /parse scores a name as if the release had no size. -> (lowest, highest) score it can have once its size is
+    known, by the app's own formats that ask for a size and have points in this profile; None when the formats can't be
+    read. A format whose other conditions can't be told here counts both ways"""
+    base = live["customFormatScore"]
+    points = {f.get("name"): f["score"] for f in prof.get("formatItems") or []
+              if isinstance(f, dict) and _cf_int(f.get("score")) and f["score"]}
+    if not points:
+        return base, base
+    try:
+        cfs = cli.get("/customformat")
+    except Exception:                                    # noqa: BLE001  only an Explain line
+        cfs = None
+    if not isinstance(cfs, list):
+        return None
+    title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
+    had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
+    sized, edges = [], {0}
+    for c in cfs:
+        pts = points.get(c.get("name")) if isinstance(c, dict) else None
+        specs = [s for s in (c.get("specifications") or [] if pts else []) if isinstance(s, dict)]
+        size = [s for s in specs if s.get("implementation") == "SizeSpecification"]
+        if not size:
+            continue
+        if c["name"] in had:
+            base, rest = base - pts, True                # it holds without a size (a "not" condition): so does the rest
+        elif _explain_holds(size, app, title, info):
+            rest = False                                 # the size of nothing fits it, so the app left it out for the rest
+        else:
+            rest = _explain_holds([s for s in specs if s not in size], app, title, info)
+        if rest is not False:
+            sized.append((pts, size, rest))
+            edges.update(x for s in size for x in (fval(s, "min"), fval(s, "max"))
+                         if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0)
+    edges = sorted(edges)
+    low, high = [], []
+    for size in [(a + b) / 2 for a, b in zip(edges, edges[1:])] + [edges[-1] + 1]:       # one size of every stretch
+        fit = [(pts, rest) for pts, spec, rest in sized if _explain_holds(spec, app, title, info, size)]
+        low.append(base + sum(p for p, sure in fit if sure or p < 0))
+        high.append(base + sum(p for p, sure in fit if sure or p > 0))
+    return min(low), max(high)
+
+
+def _explain_size_words(prof, new, old):
+    """why the answer hangs on the release's size: new has "span" (explain_size_span)"""
+    lo, hi = new["span"]
+    can = (f"its size can bring that up to {hi:,}" if lo == new["score"] else
+           f"its size can take that down to {lo:,}" if hi == new["score"] else f"with its size that can be {lo:,} to {hi:,}")
+    least = prof.get("minFormatScore") or 0
+    than = [f"your file scores {old['score']:,}"] if new["by_file"] else []
+    than += [f"this profile's minimum is {least:,}"] if lo < least <= hi else []
+    than = " and ".join(than)
+    return f"Can't tell without the release's size: by its name it scores {new['score']:,}, and {can}. {than[:1].upper()}{than[1:]}."
+
+
+def _explain_file_words(who, prof, new, old, up, why):
+    """release_over_file's answer in one or two sentences"""
+    if why == "size":
+        return _explain_size_words(prof, new, old)
+    if why == "formats":
+        return (f"Can't tell: {who}'s custom formats couldn't be read, and points for the release's size could change the "
+                "answer.")
+    nq, oq = new["name"] or "another quality", (old or {}).get("name") or "another quality"
+    if up is None:
+        return "Can't tell: " + {
+            "release": f"{who} didn't give this release's quality and score.",
+            "file": f"{who} didn't give the file's quality and score.",
+            "profile": f"{who} didn't give the profile's goal.",
+            "propers": f"{who}'s setting for propers and repacks couldn't be read."}[why]
+    if why == "not allowed":
+        return f"This is {nq}, which the profile doesn't allow, so {who} refuses it."
+    if why == "minimum":
+        return f"It scores {new['score']:,}, under this profile's minimum ({prof.get('minFormatScore') or 0:,}), so {who} refuses it."
+    if why == "no file":
+        return "You have no file for this yet."
+    if why == "off":
+        return "Upgrades Allowed is off in this profile, so your file stays."
+    if why == "goal":
+        return "Your file is already at the profile's goal, so nothing replaces it by itself."
+    if why == "score goal":
+        return (f"Your file scores {old['score']:,}, and this profile's goal is {prof['cutoffFormatScore']:,}: only a better "
+                "quality replaces it by itself.")
+    if why == "quality goal":
+        return f"Your file ({oq}) already has the quality this profile stops at: {nq} isn't an upgrade."
+    if why == "quality":
+        so = "counts as" if up else "isn't"
+        return f"Your file is {oq}, this is {nq}: it {so} an upgrade. The better quality counts first, whatever the scores."
+    if why == "proper":
+        if not up:
+            return "Your file is the newer proper or repack: this isn't an upgrade."
+        return "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores."
+    if why == "propers off":
+        return f"This is a newer proper or repack of what you have, but {who} is set not to upgrade to those by itself."
+    if why == "repack":
+        return (f"This is a repack from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
+                f"{who} takes a repack only from the same group.")
+    if why == "step":
+        return (f"Your file scores {old['score']:,}, this one {new['score']:,}: less than the profile's smallest step "
+                f"({profile_upgrade_step(prof):,}) apart, so it isn't an upgrade.")
+    if up:
+        return f"Your file scores {old['score']:,}. This release scores {new['score']:,}, so it counts as an upgrade."
+    if old["score"] == new["score"]:
+        return f"Your file and this release both score {old['score']:,}: it isn't an upgrade."
+    return f"Your file scores {old['score']:,}, this one {new['score']:,}: it isn't an upgrade."
+
+
+def explain_file(cli, app, live, title=""):
+    """1.2.5 (F9-7): would this release replace the file you have? live: the /parse answer that names the title. Reads its
+    file(s) and the profiles, and the propers setting and the formats (for points by size) only when they decide. -> {"upgrade": True, False or None, "why",
+    "words", "read_at"} and for several episodes {"episodes", "upgrades", "missing"}"""
+    who, it = app.capitalize(), live.get("movie") or live.get("series") or {}
+    info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
+    out = {"read_at": int(time.time())}
+    held, spans = [], []
+
+    def cant(words):
+        return dict(out, upgrade=None, why="unread", words=f"Can't tell: {words}")
+
+    def propers():
+        if not held:
+            try:
+                mm = cli.get("/config/mediamanagement")
+                held.append(str(mm.get("downloadPropersAndRepacks") or "") if isinstance(mm, dict) else "")
+            except Exception:                            # noqa: BLE001  only an Explain line
+                held.append("")
+        return held[0]
+
+    prof = next((p for p in _explain_profiles(cli) if p.get("id") == it.get("qualityProfileId")), None)
+    if prof is None:
+        return cant(f"{who} didn't give the title's quality profile.")
+    new = _explain_side(info.get("quality"), live.get("customFormatScore"), info.get("releaseGroup"))
+    if app == "radarr":
+        eps, path = [None], f"/moviefile?movieId={it.get('id')}"
+    else:
+        eps = [e.get("episodeFileId") or 0 for e in live.get("episodes") or [] if isinstance(e, dict)]
+        ids = sorted({i for i in eps if _cf_int(i) and i > 0})
+        if not eps:
+            return cant("Sonarr didn't say which episodes this is.")
+        path = "/episodefile?" + "&".join(f"episodeFileIds={i}" for i in ids) if ids else ""
+    try:
+        files = cli.get(path) if path else []
+    except Exception:                                    # noqa: BLE001  the rest of the answer stays
+        files = None
+    if not isinstance(files, list):
+        return cant(f"{who} didn't give the file.")
+    files = {f.get("id"): f for f in files if isinstance(f, dict)}
+    if app == "radarr":
+        if not files and it.get("hasFile"):
+            return cant("Radarr didn't give the file.")
+        eps = [next(iter(files), 0)]
+
+    def answer(old):
+        """(new, up, why) for one file: the app's answer for every score the release's size can give it"""
+        def at(score, **own):
+            return release_over_file(dict(prof, **own), dict(new, score=score), old, propers)
+        up, why = at(new["score"])
+        if why in ("release", "file", "profile"):
+            return new, up, why
+        worst, best = at(-10 ** 9), at(10 ** 9)
+        if worst[0] is best[0]:                          # no score changes it: never the minimum's doing
+            return new, up, best[1] if why == "minimum" else why
+        if not spans:
+            spans.append(explain_size_span(cli, app, prof, live, info, title))
+        if spans[0] is None:
+            return new, None, "formats"
+        lo, hi = min(spans[0][0], new["score"]), max(spans[0][1], new["score"])
+        if at(lo)[0] is at(hi)[0]:
+            return new, up, why
+        by_file = old is not None and at(lo, minFormatScore=lo)[0] is not at(hi, minFormatScore=lo)[0]
+        return dict(new, span=(lo, hi), by_file=by_file), None, "size"
+    rows = []
+    for i in eps:
+        f = files.get(i)
+        old = _explain_side(f.get("quality"), f.get("customFormatScore"), f.get("releaseGroup")) if f else None
+        # a file Sonarr names but didn't give: nothing is known of it, and that isn't "no file"
+        rows.append((old, *(answer(old) if f or not i else (new, None, "file"))))
+    # what the app refuses for the whole release, whatever its other episodes: said once
+    whole = ("release", "not allowed", "minimum", "propers off", "repack", "formats")
+    old, new, up, why = next((r for r in rows if r[3] in whole), rows[0])
+    if len(rows) == 1 or why in whole:
+        return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why))
+    ups, unsure, none = (sum(1 for r in rows if t(r)) for t in (
+        lambda r: r[2] is True, lambda r: r[2] is None, lambda r: r[3] == "no file"))
+    out.update(episodes=len(rows), upgrades=ups, missing=none)
+    sized = sum(1 for r in rows if r[3] == "size")
+    if sized == len(rows):
+        return dict(out, upgrade=None, why="size", words=(
+            f"Can't tell without the release's size: for each of its {sized} episodes the points for size can change the answer."))
+    tell = f" Can't tell for {unsure} of them{", as its size is not known" if sized == unsure else ""}." if unsure else ""
+    gone = f" You have no file for {none} of those." if none else ""
+    if none == len(rows):
+        return dict(out, upgrade=True, why="no file", words=f"You have no file for any of its {none} episodes yet.")
+    if ups == len(rows):
+        return dict(out, upgrade=True, why="episodes", words=f"Counts as an upgrade for all {ups} episodes.{gone}")
+    if not ups and not unsure:
+        return dict(out, upgrade=False, why="episodes", words=f"It isn't an upgrade for any of its {len(rows)} episodes.")
+    if info.get("fullSeason"):                           # 4.0.20 refuses the pack for one such episode; later ones have a setting
+        return dict(out, upgrade=None, why="episodes", words=(
+            f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell} Because of the others Sonarr may refuse the "
+            "whole pack: that depends on its version and settings."))
+    if ups + unsure == len(rows):
+        return dict(out, upgrade=None, why="episodes", words=f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
+    return dict(out, upgrade=False, why="episodes", words=(
+        f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}"))
+
+
+def explain_title(model, n, cli, app, title, file=True):
     """what the arr itself says about a release title (GET /parse, its own parser and scores) next to what arrtool's
-    formats expect. A difference means the live formats are not what the data/config describe (run plan)."""
+    formats expect. A difference means the live formats are not what the data/config describe (run plan). file: also
+    whether it would replace the file of the title the arr tied it to (explain_file)"""
     live = cli.get("/parse?title=" + urllib.parse.quote(title)) or {}
     info = live.get("parsedMovieInfo") or live.get("parsedEpisodeInfo") or {}
     got = sorted(cf["name"] for cf in (live.get("customFormats") or []))
@@ -2648,6 +2998,8 @@ def explain_title(model, n, cli, app, title):
     out = {"instance": n, "app": app, "parsed_group": info.get("releaseGroup") or "",
            "live": {"formats": got, "score": live.get("customFormatScore"),
                     "matched_title": bool(live.get("movie") or live.get("series"))}}
+    if file and out["live"]["matched_title"]:
+        out["file"] = explain_file(cli, app, live, title)
     cfg = model.inst(n)
     if cfg and cfg["mode"] in ("tiered", "addon"):
         b = Builder(model, n)
@@ -2670,10 +3022,9 @@ def explain_title(model, n, cli, app, title):
     return out
 
 
-def explain_kept_scores(cli, cfg, names):
-    """{format: score} of the formats named in the library's first scored profile (score_profiles, else the profile
-    scoring the most formats), non-zero only; {} when the profiles can't be read. The profiles are read once per
-    client (an Explain of many titles reads them once)"""
+def _explain_profiles(cli):
+    """the app's quality profiles, [] when they can't be read; read once per client (an Explain of many titles reads
+    them once)"""
     profs = getattr(cli, "_explain_profiles", None)
     if profs is None:
         try:
@@ -2685,6 +3036,13 @@ def explain_kept_scores(cli, cfg, names):
             cli._explain_profiles = profs
         except AttributeError:
             pass
+    return profs
+
+
+def explain_kept_scores(cli, cfg, names):
+    """{format: score} of the formats named in the library's first scored profile (score_profiles, else the profile
+    scoring the most formats), non-zero only; {} when the profiles can't be read"""
+    profs = _explain_profiles(cli)
     if not profs:
         return {}
     want = [x for x in (cfg or {}).get("score_profiles") or [] if isinstance(x, str)]
@@ -2716,9 +3074,10 @@ def cmd_explain(model, args):
         results = bench_titles(model, titles, args.only)
     else:
         clients = connect(model, args.only)
+        one = {} if len(titles) == 1 else {"file": False}       # many names at once: no read of each title's file
         # the library that holds the title (the arr tied the name to one of its titles) first
         results = [{"title": t, "instances": sorted(
-            [explain_title(model, n, cli, app, t) for n, (cli, app, ver) in clients.items()
+            [explain_title(model, n, cli, app, t, **one) for n, (cli, app, ver) in clients.items()
              if model.inst(n) is not None], key=lambda r: not r["live"]["matched_title"])} for t in titles]
     if getattr(args, "fixtures", False):
         print(json.dumps(fixture_entries(model, results), indent=1))
@@ -2742,6 +3101,8 @@ def _print_explain(res):
             print(f"  {r['instance']:24} expected {e['score']:>6}  [{e['tier']}]  {', '.join(e['formats'])}")
             continue
         print(f"\n## {r['instance']}  group: {r['parsed_group'] or '(none parsed)'}")
+        if r.get("file"):
+            print(f"  your file {r['file']['words']} (By quality and score only.)")
         print(f"  live      {r['live']['score']!s:>6}  {', '.join(r['live']['formats']) or '(no formats)'}")
         if "expected" in r:
             e = r["expected"]
@@ -3220,6 +3581,7 @@ def cmd_groups_report(model, args):
         seen.setdefault(g.lower(), now().isoformat(timespec="seconds"))
     known = who_is(model)
     norms = read_rank_norms(model)
+    small_first = [n for n in model.c["instances"] if size_first(model, n)]
     rows = []
     for g, v in sorted(found.items(), key=lambda kv: (-kv[1]["grabs"], kv[0])):
         s = suggest_rank(known.get(g.lower(), [])) or {}
@@ -3227,6 +3589,9 @@ def cmd_groups_report(model, args):
         ev = v.pop("ev", None)
         # a guide's verdict (the watchers) comes first; with none, an estimate from the grabs themselves (1.0.8)
         est = None if s else estimate_rank(model.d, g, ev, norms)
+        if est and est["tier"] == "compact" and small_first:
+            # 1.2.5: an estimate never suggests a top rank, and compact is the top one in a "Smallest files" library
+            est.update(tier=None, strong=False, label="", why=f"small x265 encodes, the top rank in {small_first[0]}: pick it yourself")
         rows.append(dict(group=g, new=g in new, known=known.get(g.lower(), [])[:4], suggest=s.get("tier"),
                          suggest_from=s.get("source"), suggest_second=s.get("second"), **v,
                          **({"estimate": est} if est else {})))

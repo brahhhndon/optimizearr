@@ -14,7 +14,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\b(?:VVC|H[ ._-]?266)\\b"
+        "value": "\\b(?:VVC\\d*|x266|H[ ._-]?266)\\b"
       }
     }
   ]

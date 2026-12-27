@@ -72,7 +72,7 @@ KIND_CAVEAT_SONARR_ANIME = ("In Sonarr, set each anime series' type to Anime (Se
 WIZ_MODES = ("protect", "tiered", "addon", "uhd", "anime")      # LIB_KINDS: Managed (4K) and (anime) are packs
 # a step's fields that are kept and shown again when the server refuses the step (addresses, picks, profile and
 # tracker names). Never a key: step 2's key~ fields and step 5's key forms are not among them
-WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|pk|ptext|pshown|mode|lib|job)~[A-Za-z0-9_.~-]{1,130}\Z|"
+WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|pk|ptext|pshown|mode|lib|job|sm|smshown)~[A-Za-z0-9_.~-]{1,130}\Z|"
                           r"(?:host|files|originals|lossless|llshown|trackers|tracker_list)\Z")
 # the apps step 5 offers a login for (user name and password slots, under these default variable names): a login is
 # written to the config only once one is saved there
@@ -149,6 +149,8 @@ def wizard_clean(raw, cfg=None):
                    "profiles": list(dict.fromkeys(profs)), "profiles_set": v.get("profiles_set") is True}
         if isinstance(v.get("url"), str) and _url_ok(v["url"]) and len(v["url"]) <= 200:
             libs[n]["url"] = v["url"].rstrip("/")
+        if isinstance(v.get("small"), bool):
+            libs[n]["small"] = v["small"]             # Smallest files' tick for this library (step 3)
     if libs:
         dr["libs"] = libs
     manual, dropped = [], []
@@ -178,7 +180,7 @@ def wizard_clean(raw, cfg=None):
             keep.append(x)
     if keep and out["step"] <= 2:
         dr["dropped"] = keep[:WIZARD_MANUAL_MAX]
-    if d.get("files") in ("small", "keep"):
+    if d.get("files") in WIZ_FILES:
         dr["files"] = d["files"]
     if d.get("preset") in WIZ_PRESET_KEYS:
         dr["preset"] = d["preset"]
@@ -466,6 +468,10 @@ def wizard_forms(draft, cfg):
                     for k, v in enumerate(VARIANT_BOXES):
                         if v in have or v == "Keep":
                             more[f"vk~{n}~{k}"] = v
+            # 1.2.5: Smallest files, only for the libraries it is ticked for, and only on a new setup
+            if n in wiz_small_libs(draft, cfg) and ai is not None and not small_files_on(ai) \
+                    and not small_files_refusal(n, dict(ai, mode="tiered")):
+                more[f"files_{n}"] = "smallest"
         v = libs.get(n) or {}
         if not v.get("profiles_set"):
             continue
@@ -589,7 +595,7 @@ def wizard_form_step(f):
         return 5
     if s == "job_on":
         return 6
-    if any(k.startswith(("lgshown~", "llshown~", "mode_")) for k in f):
+    if any(k.startswith(("lgshown~", "llshown~", "mode_", "files_")) for k in f):
         return 3
     if any(k.startswith("spshown~") for k in f):
         return 4
@@ -656,6 +662,11 @@ def wizard_word_items(draft, cfg, noted=False):
                     vs = [v2 for k2, v2 in sorted(f.items()) if k2.startswith(f"vk~{n}~")]
                     add("lib", f"{n}: Keep this copy is offered (per-title copies: {', '.join(vs)}). A title moves "
                                "only when you stage it.")
+                elif k.startswith("files_"):
+                    n = k[6:]
+                    app = (insts.get(n) or {}).get("app") or next(
+                        (a for x, a, _h in wizard_libraries(draft, cfg) if x == n), "radarr")
+                    add("lib", f"{n}: Smallest files. " + " ".join(small_files_what(app)))
                 elif k.startswith("llshown~") and not f.get(f"ll~{k.split('~', 1)[1]}"):
                     add("lib", f"{k.split('~', 1)[1]}: titles with lossless audio stay in their profile (no "
                                "Lossless copy).")
@@ -1064,7 +1075,7 @@ def wizard_update(step, f, draft, ctx):
                 elif n in libs and libs[n].get("add"):
                     libs[n]["add"] = False
     elif step == 3:
-        if f.get("files") not in ("small", "keep"):
+        if f.get("files") not in WIZ_FILES or (f["files"] == "smallest" and not wiz_presets_offered(cfg)):
             raise ValueError("pick what kind of files you want")
         if f.get("originals") not in ("yes", "no") + (("mixed",) if draft.get("originals") == "mixed" else ()):
             raise ValueError("say whether non-English originals matter")
@@ -1087,6 +1098,8 @@ def wizard_update(step, f, draft, ctx):
             if m in ("addon", "uhd", "anime") and not _wiz_ladder(app, cfg):
                 raise ValueError(f"{n}: the config has no ladder to build the language guards from")
             libs.setdefault(n, {"app": app, "add": False, "profiles": [], "profiles_set": False})["mode"] = m
+            if f.get(f"smshown~{n}") == "1":         # 1.2.5: Smallest files, picked library by library
+                libs[n]["small"] = f.get(f"sm~{n}") == "on"
     elif step == 4:
         for n, app, here in wizard_libraries(d, cfg):
             if f.get(f"pshown~{n}") != "1":
@@ -1761,8 +1774,9 @@ def wiz_example_url(u):
 
 # step 3's Files: the one way, and the Lossless copy (arrtool plan_moves / is_lossless_x264: Radarr, an x264 file
 # with a lossless track anywhere in it; the copy scores data/tiers.json variants.Lossless.zero_tiers at 0)
-WIZ_FILES_LEAD = ("Smallest good files.", "The best encoders' x265 files win. A big x264 file stays until something "
-                                          "better comes.")
+WIZ_FILES = ("small", "keep", "smallest")         # "small" is the first preset's key from before 1.2.5: it stays
+WIZ_FILES_LEAD = ("Best encoders, still small.", "The best encoders' x265 files win. A big x264 file stays until "
+                                                 "something better comes.")
 WIZ_LOSSLESS = ("Keep lossless audio where you have it",
                 "Movies whose file is x264 with a lossless audio track (TrueHD, DTS-HD MA, DTS:X, FLAC or PCM: "
                 "usually from a Blu-ray) move to a copy of their quality profile, e.g. '1080p · Lossless', where most "
@@ -1794,12 +1808,19 @@ WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u20
 # still the first start's (_seeded_by) or holds no Radarr/Sonarr yet. It never overwrites an existing config's
 # choices, and nothing is saved until Review's Save (its confirm page stays). (key, name, what it sets: lines)
 WIZ_PRESETS = (
-    ("small", "Smallest good files", (
+    ("small", "Best encoders, still small", (
         "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
         "replaced.",
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
         "Lossless copy).",
         "Language guards on: a title's own language first, dubbed releases refused.")),
+    ("smallest", "Smallest files", (
+        "The smallest x265 encodes win, not the best ones: x265 Tier 8 compact first (then MeGusta for TV). Picture quality "
+        "goes down.",
+        "It goes by release group, not by the size of the file: now and then the new file is bigger.",
+        "A good, bigger file you have now can be replaced by a small one, and only the app's Recycle Bin can bring it back.",
+        "You pick which Managed libraries get it below. The others keep Best encoders, still small.",
+        "No Lossless copies: big files with lossless audio are replaced too. Language guards on.")),
     ("keep", "Keep big x264 / lossless", (
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up: lower "
         "x265 ranks never replace it (their Lossless copy).",
@@ -1818,6 +1839,36 @@ WIZ_FILES_KEEP = ("Keep big x264 and lossless audio.", "Lossless audio stays unt
                   "keep it: Keep this copy is offered on every Managed library for any title you want to keep as it is.")
 
 
+WIZ_FILES_SMALLEST = ("Smallest files.", "The smallest x265 encodes win in the libraries ticked here, so picture quality goes "
+                      "down there. Any other Managed library keeps the best encoders, still small.")
+
+
+def wiz_small_libs(draft, cfg):
+    """the libraries step 3's Smallest files is for: [name]. A new setup's, Managed there, not 4K, and sent
+    with its tick on: one step 3 never showed a tick for never gets it"""
+    d = draft or {}
+    if d.get("files") != "smallest" or not wiz_presets_offered(cfg):
+        return []
+    insts, libs = _wiz_insts(cfg), d.get("libs") or {}
+    return [n for n, app, here in wizard_libraries(d, cfg or {})
+            if (libs.get(n) or {}).get("mode", _wiz_cur(insts, n, here)) == "tiered"
+            and (libs.get(n) or {}).get("small") is True and app in SMALL_FILES_STOP
+            and not library_is_4k(n, insts.get(n) or {"app": app})]
+
+
+def wiz_small_ticks(draft, cfg, ctx=None):
+    """step 3's tick per library for Smallest files. It works without a script: every library that could be Managed has one,
+    and it counts only for one that is"""
+    insts, libs = _wiz_insts(cfg), draft.get("libs") or {}
+    rows = [n for n, app, here in wizard_libraries(draft, cfg) if _wiz_cur(insts, n, here) in WIZ_MODES
+            and app in SMALL_FILES_STOP and not library_is_4k(n, insts.get(n) or {"app": app})]
+    return ("<p>Use it for:</p>" + "".join(
+        f"<input type=hidden name='smshown~{_e(n)}' value=1><label class=wchoice><input type=checkbox name='sm~{_e(n)}' value=on"
+        f"{' checked' if _wc(ctx, f'sm~{n}', (libs.get(n) or {}).get('small') is not False) else ''}> <b>{_e(n)}</b></label>" for n in rows)
+        + "<p class=help>A tick counts only when the library is Managed above. " + _e(small_files_floor_words())
+        + " <a href='/profiles'>Profiles</a> shows it.</p>") if rows else ""
+
+
 def wiz_presets_offered(cfg):
     """step 3 offers the presets only to a new setup: the first start's config, or one with no Radarr/Sonarr yet"""
     cfg = cfg or {}
@@ -1833,7 +1884,7 @@ def wizard_apply_preset(draft, cfg, key):
     if not wiz_presets_offered(cfg):
         raise ValueError("the presets are for a new setup: your config's choices stay as they are")
     d = copy.deepcopy(draft or {})
-    d.update(preset=key, files="keep" if key == "keep" else "small", lossless=True, originals="no", started=True)
+    d.update(preset=key, files=key if key in WIZ_FILES else "small", lossless=key != "smallest", originals="no", started=True)
     if key == "originals":
         libs = d.setdefault("libs", {})
         for n, app in wiz_anime_libs(d, cfg):
@@ -1845,7 +1896,8 @@ def wiz_preset_undid(before, typed, after):
     """what a preset changed of the answers sent with it, in words, and whether step 3 has to be shown again for it: with
     an answer about originals or lossless, or one the owner had just changed. before, typed, after: the draft as it was,
     with the form's answers, and with the preset filled in"""
-    now_ = {"files": {"small": "small files", "keep": "big files kept"}, "originals": {"yes": "yes", "no": "no", "mixed": "mixed"},
+    now_ = {"files": {"small": "the best encoders, still small", "keep": "big files kept",
+                      "smallest": "the smallest files"}, "originals": {"yes": "yes", "no": "no", "mixed": "mixed"},
             "lossless": {True: "on", False: "off"}}
     names = {"files": "what kind of files", "originals": "non-English originals", "lossless": "keep lossless audio"}
     ks = [k for k in names if after.get(k) != typed.get(k)]
@@ -1855,7 +1907,7 @@ def wiz_preset_undid(before, typed, after):
 
 def wiz_anime_libs(draft, cfg):
     """the libraries step 3 suggests Managed (anime) for (by their name): [(name, app)]. The anime preset sets them;
-    with none, that preset is the same as Smallest good files and step 3 says so (1.1.1)"""
+    with none, that preset is the same as Best encoders, still small and step 3 says so (1.1.1)"""
     out = []
     try:
         for n, app, here in wizard_libraries(draft or {}, cfg or {}):
@@ -1868,13 +1920,13 @@ def wiz_anime_libs(draft, cfg):
 
 
 # the anime preset's line when no library here is named anime (wiz_anime_libs found none)
-WIZ_NO_ANIME = ("No library here is named anime, so this preset is the same as Smallest good files. To rank anime "
+WIZ_NO_ANIME = ("No library here is named anime, so this preset is the same as Best encoders, still small. To rank anime "
                 "groups, pick Managed (anime) for that library below.")
 
 
 def wiz_preset_picked(step, f, draft, cfg):
     """1.1.1: the preset step 3's form picked when Next was pressed, when it isn't the one step 3 holds now (the
-    draft's preset), else None: Next then fills it in instead of dropping it. 1.1.3 (B3): Smallest good files, the one
+    draft's preset), else None: Next then fills it in instead of dropping it. 1.1.3 (B3): Best encoders, still small, the one
     ticked at first, counts as picked too while nothing else on the step was: with a library or another answer picked,
     Next goes on with the owner's picks"""
     if step != 3 or not wiz_presets_offered(cfg):
@@ -1897,7 +1949,7 @@ def wiz_libs_picked(draft, cfg):
 
 
 def wiz_first_preset_as_is(draft):
-    """step 3's other answers are what Smallest good files sets (nothing the owner changed would be lost)"""
+    """step 3's other answers are what Best encoders, still small sets (nothing the owner changed would be lost)"""
     d = draft or {}
     return d.get("files") in (None, "", "small") and d.get("lossless") is not False and \
         d.get("originals") in (None, "", "no")
@@ -1933,8 +1985,11 @@ def _wiz_taste(draft, ctx):
     libs = draft.get("libs") or {}
     # small, or (1.1.1: the Keep big x264 / lossless preset) keep: Lossless copies, and Keep offered on every Managed
     # library (a file itself is kept per title, the note below)
-    files = draft.get("files") if draft.get("files") in ("small", "keep") else "small"
-    lead = WIZ_FILES_KEEP if files == "keep" else WIZ_FILES_LEAD
+    # 1.2.5: smallest: the size-first ranking, for the libraries ticked beside it
+    files = draft.get("files") if draft.get("files") in WIZ_FILES else "small"
+    if files == "smallest" and not wiz_presets_offered(cfg):
+        files = "small"
+    lead = {"keep": WIZ_FILES_KEEP, "smallest": WIZ_FILES_SMALLEST}.get(files, WIZ_FILES_LEAD)
     orig = _wt(ctx, "originals", draft.get("originals") or "no")
     radio = lambda name, val, cur, label, why: (  # noqa: E731
         f"<label class=wchoice><input type=radio name={name} value={val}{' checked' if cur == val else ''}> "
@@ -2002,6 +2057,7 @@ def _wiz_taste(draft, ctx):
     out += [f"<fieldset><legend>Files</legend><p class=mut>For Managed libraries.</p>"
             f"<input type=hidden name=files value={files}>"
             f"<p><b>{_e(lead[0])}</b> <span class=mut>{_e(lead[1])}</span></p>"
+            f"{wiz_small_ticks(draft, cfg, ctx) if files == 'smallest' else ''}"
             # the Lossless copy is the owner's call, here
             "<input type=hidden name=llshown value=1><label class=wchoice><input type=checkbox name=lossless value=on"
             f"{' checked' if _wc(ctx, 'lossless', draft.get('lossless') is not False) else ''}> "
