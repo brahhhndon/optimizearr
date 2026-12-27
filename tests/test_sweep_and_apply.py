@@ -449,6 +449,15 @@ class ApplyChecks(RV.Base):
                          ["lists the same groups in another order"])
         self.assertTrue(T.cf_change_lines(cf("a.*b"), cf("a.+b"))[0].startswith("changes condition"))
 
+    def test_the_end_anchored_names_read_as_groups_in_both_forms(self):
+        """1.2.5 writes them another way (a UTR re-post names its encoder too); a library has the old way until Apply"""
+        old = r"(?:\bAAA\b|(?<=[\s.\-_\[(])(?:BBB|(?-i:Kira)|CCC)[\])\s]*(?:x)?$)"
+        b = T.Builder(self.model, "radarr")
+        new = b.names_regex(["Tigole", "SEV", "Kira", "Sartre", "Ghost"])
+        self.assertIn(T.UTR_FORM, new)
+        for rx, want in ((old, {"AAA", "BBB", "Kira", "CCC"}), (new, {"Tigole", "SEV", "Kira", "Sartre", "Ghost"})):
+            self.assertEqual(T.cf_group_names(T.spec("Group", "ReleaseTitleSpecification", rx)), want)
+
     def test_from_any_group_to_a_list_is_said_as_that(self):
         """1.2.5: the x264 season packs went from any group to listed groups only, and the plan said "adds groups" """
         def rg(name, rx, neg=False, req=True):

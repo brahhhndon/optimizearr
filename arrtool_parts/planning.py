@@ -1373,7 +1373,8 @@ CF_NAME_LISTS = frozenset({"Group", "Not an x265-tier name", "Not an x265-tier e
                            "Not a higher tier", "Not a tier that keeps UTR re-uploads"})
 # these name the same groups again (a re-post of one of them): said only when nothing else changed
 CF_UTR_LIST_RX = re.compile(r"Not UTR(?: \(\d+\))?\Z|Not an encoder's UTR re-post\Z")
-_CF_RISKY_LIST = r"(?<=[\s.\-_\[(])(?:"                     # how names_regex opens its end-anchored names
+# how names_regex opens its end-anchored names, up to 1.2.4 and since
+_CF_RISKY_LIST = re.compile("|".join(re.escape(x) for x in (r"(?<=[\s.\-_\[(])(?:", r"(?<=[\s._[(-])(?:")))
 CHANGE_NAMES_MAX = 40                                       # group names one line of a format's change holds
 
 
@@ -1407,8 +1408,9 @@ def cf_group_names(sp, aliases=None):
         return None
     v = v.replace("(?-i:Kira)", "Kira")
     if impl == "ReleaseTitleSpecification" and sp.get("name") in CF_NAME_LISTS:
-        head, risky, rest = v.partition(_CF_RISKY_LIST)
-        parts = rest.partition(r")[\])\s]*")[0].split("|") if risky else []
+        head, *rest = _CF_RISKY_LIST.split(v, maxsplit=1)
+        ends = rest[0].partition(r")[\])\s]*")[0].replace(f"(?:{UTR_FORM})?", "") if rest else ""
+        parts = re.sub(r"\(\?:|\)", "", ends).split("|")
         for m in re.finditer(r"\\b\(\?:((?:[^()\\]|\\.)*)\)\\b", head):
             parts += m.group(1).split("|")
         head = re.sub(r"\\b\(\?:(?:[^()\\]|\\.)*\)\\b", "", head)

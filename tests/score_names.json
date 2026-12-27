@@ -5,7 +5,7 @@
    "hdr": "HDR and Dolby Vision names a 1080p library refuses",
    "codec": "AV1 and H.266 from an x264 group are a last resort",
    "ai": "AI upscale names",
-   "repost": "a Usenet re-post keeps its encoder's rank",
+   "repost": "a re-post tag after the name (Usenet, or a tracker tag twice) keeps the encoder's rank",
    "utr": "a UTR re-post in QxR's form keeps its encoder's rank",
    "qxr": "a QxR release of a moved name has QxR's rank",
    "title": "an encoder name that isn't at the end is a word of the title"
@@ -466,5 +466,6 @@
   {"app": "radarr", "t": "Quiet Harbor (2018) (1080p BluRay x265 HEVC 10bit AAC 5.1 Prof) [UTR]", "score": 5370, "was": 660, "why": "utr"},
   {"app": "radarr", "t": "Quiet Harbor (2018) (1080p BluRay x265 HEVC 10bit AAC 5.1 Kira) [UTR]", "score": 4870, "was": 660, "why": "utr"},
   {"app": "radarr", "t": "Quiet Harbor (2018) (1080p BluRay x265 HEVC 10bit AAC 5.1 Sartre) [UTR]", "score": 660},
-  {"app": "sonarr", "t": "Harbor.Lights.S02E05.1080p.WEB.x265-HONE[EZTV.re].mkv", "score": 2700}
+  {"app": "sonarr", "t": "Harbor.Lights.S02E05.1080p.WEB.x265-HONE[EZTV.re].mkv", "score": 2700},
+  {"app": "sonarr", "t": "Harbor.Lights.S02E05.1080p.DSNP.WEB-DL.H265.SDR.DDP.5.1.English-HONE[EZTVx.to].mkv[eztvx.to]", "score": 2770, "was": 70, "why": "repost"}
  ]}
