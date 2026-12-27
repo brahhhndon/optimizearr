@@ -388,20 +388,35 @@ class QueueReview(Base):
         """1.2.5: in a library whose own scores put the compact encodes first, the queue check doesn't call one worse than the
         QxR file it replaces. The shipped order, and a release its scores put lower, are judged as before"""
         self.sonarr.files = [{"id": 101, "seriesId": 3, "seasonNumber": 1, "size": 1.6e9, "releaseGroup": "Silence",
+                              "relativePath": "Silo (2023) S01E02 (1080p BluRay x265 10bit EAC3 5.1 Silence).mkv",
                               "mediaInfo": I.mi("x265", "EAC3", "0:50:00")}]
         rec = {"seriesId": 3, "size": 0.7e9, "series": {"title": "Silo", "qualityProfileId": 1, "runtime": 50},
                "episode": {"hasFile": True, "episodeFileId": 101}}
         self.sonarr.queue = [dict(rec, id=k, downloadId=str(k), title=f"Silo.S01E02.1080p.BluRay.x265-{g}")
                              for k, g in enumerate(("Vyndros", "TAoE", "Nobody"))]
+        self.sonarr.queue.append(dict(rec, id=3, downloadId="3", title="Silo.S01E02.1080p.AI.Upscale.BluRay.x265-Vyndros"))
 
         def flagged():
             return [any("top-tier x265" in w for w in r["why"])
                     for r in T.queue_review(self.model, self.sonarr_name(), self.sonarr, "sonarr")]
-        self.assertEqual(flagged(), [True, True, True])
+        self.assertEqual(flagged(), [True] * 4)
         with open(os.path.join(os.path.dirname(HERE), "config", "examples", "smallest-files.json"), encoding="utf-8") as fh:
             ex = json.load(fh)["instances"]["sonarr"]
         self.model.c["instances"]["sonarr"].update({k: ex[k] for k in ("score_overrides", "large264", "thresholds")})
-        self.assertEqual(flagged(), [False, True, True])
+        self.assertEqual(flagged(), [False, True, True, True])       # an AI upscale scores 2,000 less: no better than the file
+        self.model.c["instances"]["sonarr"]["thresholds"] = dict(ex["thresholds"], minUpgradeFormatScore=2500)
+        self.assertEqual(flagged(), [True] * 4)                      # under the minimum upgrade step nothing replaces it
+
+    def test_a_score_for_a_rank_the_app_does_not_have_saves_no_download(self):
+        """1.2.5: MeGusta has no rank in Radarr, so a score of the owner's for it gives a release nothing there"""
+        m = self.radarr.items[0]
+        self.radarr.files = [{"id": 901, "movieId": m["id"], "size": 5e9, "releaseGroup": "Silence",
+                              "relativePath": "Film (2019) (1080p BluRay x265 Silence).mkv", "mediaInfo": I.mi("x265", "EAC3", "1:40:00")}]
+        self.radarr.queue = [{"id": 1, "downloadId": "A", "title": "Film.2019.1080p.BluRay.x265-MeGusta", "movieId": m["id"],
+                              "size": 1.2e9, "movie": dict(m, movieFile=self.radarr.files[0])}]
+        self.model.c["instances"][self.radarr_name()]["score_overrides"] = {"megusta": 4000}
+        why = T.queue_review(self.model, self.radarr_name(), self.radarr, "radarr")[0]["why"]
+        self.assertTrue(any("top-tier x265" in w for w in why), why)
 
     def test_larger_x264_is_an_upgrade_same_size_is_not(self):
         self.sonarr.files = [{"id": 102, "seriesId": 1, "seasonNumber": 1, "size": 2.0e9, "releaseGroup": "NTb",

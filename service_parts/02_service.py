@@ -23,8 +23,9 @@ SMALL_FILES_SCORES = collections.OrderedDict([
     ("compact", 5200), ("compact2", 5200), ("megusta", 4700), ("mid", 4200), ("midweb", 4200), ("trusted265", 4200),
     ("tigole", 3700), ("qxr", 3200), ("taoe", 2700), ("sartre", 2700), ("sev", 2700), ("prof", 2700), ("lq_soft", 1000),
     ("t1", 700), ("t2", 650), ("t3", 600)])
-# where upgrades stop. An old x265 file from an unknown group (legacy265) keeps this tool's own score, 5,600, over both
-# stops with room for every small penalty: never replaced, never a target (the owner's decision). Radarr stops a rank higher: its
+# where upgrades stop. An old x265 file with no group name (labeled LEGACY265) keeps this tool's own score, 5,600, over both
+# stops with room for every small penalty, so it is left alone (the owner's decision); only an AI upscale (-2,000) isn't. One
+# that names an unknown group scores 0, as in the shipped ranking. Radarr stops a rank higher: its
 # Tier 7 files aren't clearly smaller than QxR's
 SMALL_FILES_STOP = {"radarr": 5200, "sonarr": 4700}
 SMALL_FILES_NAMES = {"best": "Best encoders, still small", "smallest": "Smallest files"}
@@ -41,20 +42,21 @@ def _small_dict(i, k):
 
 
 def small_files_on(i):
-    """library block i has the "Smallest files" ranking: all its keys are there. A score of it changed since on the Ladder still
-    counts as this ranking (small_files_changed names it)"""
+    """library block i has the "Smallest files" ranking: Large x264 is off and at least half of its scores are as it sets them.
+    Scores of it changed, placed or put back since on the Ladder, or its stop on Profiles, leave it this ranking, so going
+    back can still take the rest out"""
     if not isinstance(i, dict) or i.get("app") not in SMALL_FILES_STOP:
         return False
     ov = _small_dict(i, "score_overrides")
-    return i.get("large264") is False and "cutoffFormatScore" in _small_dict(i, "thresholds") and \
-        all(k in ov for k in small_files_scores(i["app"]))
+    want = small_files_scores(i["app"])
+    return i.get("large264") is False and sum(ov.get(k) == v for k, v in want.items()) * 2 >= len(want)
 
 
 def small_files_changed(i):
     """the scores of a "Smallest files" library the owner changed since, in words: going back takes these out too"""
     ov = _small_dict(i, "score_overrides")
-    out = [score_key_word(k) for k, v in small_files_scores(i["app"]).items() if ov.get(k) != v]
-    if _small_dict(i, "thresholds").get("cutoffFormatScore") != SMALL_FILES_STOP[i["app"]]:
+    out = [score_key_word(k) for k, v in small_files_scores(i["app"]).items() if k in ov and ov[k] != v]
+    if _small_dict(i, "thresholds").get("cutoffFormatScore", SMALL_FILES_STOP[i["app"]]) != SMALL_FILES_STOP[i["app"]]:
         out.append("the score where upgrades stop")
     return out
 
@@ -101,10 +103,11 @@ def set_small_files(c, n, value):
                                                   cutoffFormatScore=SMALL_FILES_STOP[i["app"]])
     elif on:
         for block, keys in (("score_overrides", small_files_scores(i["app"])), ("thresholds", ("cutoffFormatScore",))):
-            left = collections.OrderedDict((k, v) for k, v in i[block].items() if k not in keys)
+            had = _small_dict(i, block)
+            left = collections.OrderedDict((k, v) for k, v in had.items() if k not in keys)
             if left:
                 i[block] = left
-            else:
+            elif had:
                 i.pop(block)
         i.pop("large264")
 
@@ -116,7 +119,8 @@ def small_files_what(app):
             f"{fmt_n(SMALL_FILES_STOP[app])} points.",
             "Picture quality goes down. A good, bigger file you have now can be replaced by a small one, and only the "
             "app's Recycle Bin can bring it back.",
-            "Titles on Keep stay as they are. So does an old x265 file from a group no rank lists."]
+            "Titles on Keep stay as they are. An old x265 file with no group name (labeled LEGACY265) stays too, unless its "
+            "name says AI upscale. One that names a group no rank lists can be replaced, whichever ranking you pick."]
 
 
 def small_files_floor_words():

@@ -571,8 +571,9 @@ library where space matters more than picture quality. Nothing uses it until you
 
 - **Upgrades stop** at 4,700 in Sonarr and 5,200 in Radarr. Radarr stops a rank higher because its Tier 7 files aren't
   clearly smaller than QxR's.
-- **An old x265 file from a group no rank lists** (`LEGACY265`) keeps its 5,600, over the
-  stop: never replaced, never a target.
+- **An old x265 file with no group name** (labeled `LEGACY265`) keeps its 5,600, over the stop, so it is left alone. Two
+  kinds are not: one whose name says AI upscale (2,000 less, under the stop), and one that names a group no rank lists: it
+  scores 0 and can be replaced, as in the shipped ranking.
 - **Large x264 is off** (`large264: false`), so a big x264 file gets no points for its size.
 - **Picture quality goes down.** A good, bigger file can be replaced by a small one, and only the app's Recycle Bin can
   bring it back. Titles on Keep stay as they are.

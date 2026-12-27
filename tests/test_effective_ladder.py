@@ -171,6 +171,22 @@ class SmallestFiles(Base):
                 self.assertLess(down, -200)
                 self.assertGreaterEqual(sc["Legacy import x265"] + down, stop, (app, key))
 
+    def test_which_old_x265_files_are_not_left_alone(self):
+        """what docs/tiers.md and Settings say: a LEGACY265 file whose name says AI upscale is under the stop, and a file
+        that names a group no rank lists scores next to nothing, as in the shipped ranking"""
+        for app in ("radarr", "sonarr"):
+            m = self.lib(app)
+            b = T.Builder(m, app)
+            R = b.build()
+            stop, cfs = T.upgrades_stop_at(b, R, "1080p"), list(R["cfs"].values())
+
+            def pts(name, group):
+                return T._whatif_score(b, R, T.evaluate(cfs, name, app, group=group, resolution=1080, size_gib=3.0, release_type=1,
+                                                        filename=name + ".mkv"), "1080p")
+            self.assertGreaterEqual(pts("Made.Up.2019.S01E01.1080p.BluRay.x265", "LEGACY265"), stop)
+            self.assertLess(pts("Made.Up.2019.S01E01.1080p.AI.Upscale.BluRay.x265", "LEGACY265"), stop)
+            self.assertLess(pts("Made.Up.2019.S01E01.1080p.BluRay.x265-Nobody", "Nobody"), 300)
+
     def test_no_failure_and_no_note(self):
         for app in ("radarr", "sonarr"):
             for key in ("instances", "_for_single_titles"):

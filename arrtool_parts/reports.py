@@ -21,18 +21,28 @@ def release_rank(model, title):
     return 1
 
 
-def own_order_over(model, n, title, held):
-    """1.2.5: library n's own scores or places put the release's x265 rank over `held`, the rank key of the file it would
-    replace (a "Smallest files" library: Tier 8 compact over QxR). Then the ranks' shipped order doesn't speak for it. False
-    where neither rank is one the owner scored or placed, so every other library is judged as before"""
+def own_order_over(model, n, app, title, size, f, held, pname, kept):
+    """1.2.5: by library n's own scores or places, the release replaces the x265 file f it is for (held: the file's rank): its
+    whole score, penalties too, is over the file's by the minimum upgrade step (a "Smallest files" library: Tier 8 compact over
+    QxR). Then the ranks' shipped order doesn't speak for it. False where neither rank is one the owner scored or placed, so
+    every other library is judged as before. A file counts at least its rank's score: its name may not say what the app
+    knows. size: the release's, 0 when not known. kept: a dict that holds the library's formats between calls"""
     cfg = model.inst(n) or {}
     own = {k for b in ("score_overrides", "rank_places") for k in (cfg.get(b) if isinstance(cfg.get(b), dict) else ())}
     tr = tier_rank_of_group(model, _parse_ctx(title).get("group"))
     if not tr or not own & {tr[0], held}:
         return False
-    sc = Builder(model, n).scores()
-    new, old = sc.get(tr[0]), sc.get(held)
-    return _cf_int(new) and _cf_int(old) and new > old
+    if not kept:
+        b = Builder(model, n)
+        kept.update(b=b, R=b.build())
+        kept["cfs"] = prepare_cfs(kept["R"]["cfs"].values())
+    b, R = kept["b"], kept["R"]
+    new = _whatif_score(b, R, evaluate(kept["cfs"], title, app, size_gib=size / 1024 ** 3 if size else None), pname)
+    rank = R["tier_cf"].get(held)
+    old = max(_whatif_score(b, R, _predicted_file_formats(kept["cfs"], f, app), pname), _whatif_score(b, R, {rank} if rank else (), pname))
+    v = variant_of(pname or "")
+    th = dict(R.get("thresholds") or {}, **(b.variant_scores(R, v)[1] or {} if v else {}))
+    return new - old >= th.get("minUpgradeFormatScore", 1)
 
 
 def size_first(model, n):
@@ -78,7 +88,7 @@ def queue_review(model, n, cli, app, episode_files=None):
         for f in scored_movie_files(cli, [r["movieId"] for rs in by_dl.values() for r in rs[:1]
                                           if r.get("movieId") is not None]).values():
             movie_files.setdefault(f.get("movieId"), f)
-    out = []
+    out, own_order = [], {}
     # only the guards this library has: language_blocks (code tags, Polish voice-over, AI dubs), language_guards (RU/UA dubs)
     lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover"), model.ai_dub_re()]
                   if model.feat(n, "language_blocks") else []) + \
@@ -121,7 +131,7 @@ def queue_review(model, n, cli, app, episode_files=None):
                         bool(re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", title,
                                        0 if g == "Kira" else re.I))
                     if tr and tr[1] >= 3 and nr <= tr[1] and not (own_repack and nr == tr[1]) and \
-                            not own_order_over(model, n, title, tr[0]):
+                            not own_order_over(model, n, app, title, size, f, tr[0], pname, own_order):
                         why.append(f"would replace top-tier x265 ({f.get('releaseGroup')})")
                         break
             if pol == "Keep" and not missing:
