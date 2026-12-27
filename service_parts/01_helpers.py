@@ -2119,7 +2119,7 @@ def public_body(title, msg, level, key=None, base_url=None):
     never the message) when the kind is one the page knows"""
     k = str(key or "")
     tail = ". Details are on the status page."
-    base = str(base_url or "").rstrip("/")
+    base = arrtool.link_base(base_url)
     if k == "weekly":
         head = str(msg or "").split("\n", 1)[0].strip()
         link = f"\n{base}/report/weekly" if base.startswith(("http://", "https://")) else ""
@@ -2206,7 +2206,7 @@ def alert_page(t, key):
 
 def target_request(t, url, title, body, level, key=None, base_url=None):
     kind = (t.get("type") or "ntfy").lower()
-    click = (str(base_url).rstrip("/") + alert_page(t, key)) if base_url else None
+    click = (arrtool.link_base(base_url) + alert_page(t, key)) if base_url else None
     link = click if click and click.startswith(("http://", "https://")) else None
     one_line = " ".join(str(title).split())
     if kind == "gotify":
@@ -3287,7 +3287,7 @@ def summary_of(lines):
     # a command's own summary line starts the line; queue rows and release names never do (they are indented)
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
-            return SECRET_RX.sub("[redacted]", line.strip())[:200]
+            return no_names(SECRET_RX.sub("[redacted]", line.strip()))[:200]
     marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "VERIFY NOT NEEDED", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
@@ -3298,8 +3298,8 @@ def summary_of(lines):
             if out.endswith(":"):        # "DRIFT:" alone heads its list: show what follows, not just the heading
                 rest = [x.strip() for x in lines[i + 1:i + 4] if x.startswith((" ", "\t")) and x.strip()]
                 out = (out + " " + "; ".join(rest)) if rest else out
-            return SECRET_RX.sub("[redacted]", out)[:200]
-    return SECRET_RX.sub("[redacted]", next((x.strip() for x in reversed(lines) if x.strip()), ""))[:200]
+            return no_names(SECRET_RX.sub("[redacted]", out))[:200]
+    return no_names(SECRET_RX.sub("[redacted]", next((x.strip() for x in reversed(lines) if x.strip()), "")))[:200]
 
 
 def only_unreachable(summary):

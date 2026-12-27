@@ -134,6 +134,12 @@ class Names(Base):
                 ("requested recently", "requested recently"), ("", "")):
             self.assertEqual(S.no_names(was), now)
 
+    def test_a_jobs_one_line_result_has_no_hash(self):
+        h = "e2c2d360fde2e6e4"
+        for lines in ([f"LEAVING SOON FOR {h}: 1 title(s) you asked for: Film"], ["x", f"requester notice {h}"]):
+            self.assertNotIn(h, S.summary_of(lines))
+            self.assertTrue(S.summary_of(lines))
+
     def test_no_page_shows_the_hash_of_a_name(self):
         """a guessed name hashes to the same 16 characters, so the hash says who asked for what"""
         self.start()
@@ -345,6 +351,52 @@ class Reads(Home):
         self.assertIn("Or now", own)                    # the owner's notice keeps its steps
         self.assertIn("this button", own)
 
+    def test_an_old_address_with_a_key_never_reaches_a_link(self):
+        """review of 1.2.4: "Open in Seerr" on To fix held the whole saved address, also in /api/fix"""
+        self.start()
+        self.seed()
+        key = "0123456789abcdefmadeup"
+        bad = f"http://bob:{key}@app.local:7878/base?apikey={key}#{key}"
+        for b in ("seerr", "tautulli", "plex", "prowlarr", "bazarr", "sab", "jellyfin"):
+            old = self.svc.cfg.get(b)
+            self.svc.cfg[b] = dict(old if isinstance(old, dict) else {}, url=bad)
+        self.svc.cfg.setdefault("notify", {})["base_url"] = bad
+        for i in self.svc.cfg["instances"].values():
+            i["url"] = bad
+        row = {"app": "radarr", "version": "6", "ui": bad, "health": [{"source": "IndexerStatusCheck", "type": "warning",
+               "message": "Indexers unavailable due to failures: Made up"}], "findings": [], "settings": {}}
+        self.wj(os.path.join(self.svc.state_dir, "fleet.json"), {
+            "at": S.iso(S.datetime.datetime.now()), "instances": {n: dict(row) for n in self.svc.cfg["instances"]},
+            "unreachable": [], "connect_errors": {}, "unreachable_ui": {"radarr": bad},
+            "prowlarr": {"name": "prowlarr", "ui": bad, "health": row["health"], "findings": [], "sync": []}})
+        self.svc.page_changed()
+        for p in self.pages():
+            if not p.startswith("/settings"):
+                self.assertNotIn(key, self.req("GET", p, self.html())[1].decode("utf-8", "replace"), p)
+        links = self.req("GET", "/fix?area=requests", self.home)[1].decode()
+        self.assertIn("href='http://app.local:7878/base/requests'", links)      # the link itself stays
+
+    def test_link_base(self):
+        for was, now in (("http://a:1/x/?k=1", "http://a:1/x"), ("https://b:c@a/#k", "https://a"), ("http://a/x/", "http://a/x"),
+                         ("HTTP://b@a?k", "HTTP://a"), ("http://a/@b", "http://a/@b"), (None, ""), ("scgi://a:1", "scgi://a:1")):
+            self.assertEqual(S.arrtool.link_base(was), now)
+
+    def test_no_button_is_left_whose_form_is_gone(self):
+        body = ("<div class=content><form id=a method=post action='/x'><button>1</button></form><button form=a>dead</button>"
+                "<button class=q form='a' name=go>dead</button><form id=b method=get action='/y'></form><button form=b>kept"
+                "</button><button>plain</button></div>")
+        got = S.viewer_html(body, "/")
+        self.assertNotIn("dead", got)
+        self.assertIn("<button form=b>kept</button><button>plain</button>", got)
+        self.start()
+        self.seed()
+        self.svc.page_changed()
+        for p in self.pages():
+            h = self.req("GET", p, self.home)[1].decode("utf-8", "replace")
+            ids = set(re.findall(r"<form[^>]*\sid=['\"]?([^\s'\">]+)", h))
+            for m in re.finditer(r"<button[^>]*\sform=['\"]?([^\s'\">]+)", h):
+                self.assertIn(m[1], ids, f"{p}: {m[0]}")
+
     def test_the_note_offers_the_login_and_no_log_out(self):
         self.start()
         b = self.req("GET", "/fix?area=requests", self.home)[1].decode()
@@ -466,6 +518,7 @@ class Who(Home):
         host = "Host: 192.168.1.10"
         self.assertEqual(self.raw(["GET /api/status HTTP/1.0", host])[0], 401)
         self.assertEqual(self.raw(["GET /api/status HTTP/1.1", host, "Foo : bar", "Connection: close"])[0], 401)
+        self.assertEqual(self.raw(["GET /api/status HTTP/1.1", host, "Connection: keep-alive", "Connection: close"])[0], 401)
 
     def test_a_listed_proxy(self):
         self.start(trusted_proxy={"nets": (ipaddress.ip_network("192.168.1.50/32"),), "header": None})

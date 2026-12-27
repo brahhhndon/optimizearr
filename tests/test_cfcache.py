@@ -1,5 +1,6 @@
 """cfcache.py, the optional Cloudflare cookie cache, against a fake solver and a fake Cloudflare-protected site.
 Offline: everything listens on 127.0.0.1. Run: python3 -m unittest discover -s tests -v"""
+import contextlib
 import email.message, gzip, http.server, io, json, os, shutil, socket, struct, sys, tempfile, threading, time, unittest
 import urllib.error, urllib.request, zlib
 from unittest import mock
@@ -134,9 +135,47 @@ class CallersThatMisbehave(CacheBase):
             with self.subTest(e=type(e).__name__):
                 self.assertEqual(self.fail(cache, e), ("", []))
                 self.assertEqual(self.fail(page, e), ("", []))
-        self.assertEqual(self.fail(cache, RuntimeError("a-made-up-secret")), ("", ["a request failed: RuntimeError"]))
+        self.assertEqual(self.fail(cache, RuntimeError("a-made-up-secret")), ("", [mock.ANY]))
+        self.assertRegex(self.fail(cache, RuntimeError("a-made-up-secret"))[1][0],
+                         r"\Aa request failed: RuntimeError at test_cfcache\.py:\d+\Z")
         said, _ = self.fail(page, RuntimeError("a-made-up-secret"))
         self.assertRegex(said, r"\Aa request failed: RuntimeError at test_cfcache\.py:\d+\n\Z")
+
+    def test_a_failure_inside_a_request_names_no_text_in_the_log_or_the_answer(self):
+        """review of 1.2.4: do_POST wrote the traceback and sent the error's text back"""
+        srv, key = self.serve(), "a-made-up-secret"
+        for how, body in (("made up", {"cmd": "request.get", "url": "http://10.0.0.5/"}),
+                          ("a broken address", {"cmd": "request.get", "url": f"http://[{key}"})):
+            boom = mock.patch.object(CF.Service, "handle_v1", side_effect=RuntimeError(key)) if how == "made up" \
+                else contextlib.nullcontext()
+            with self.subTest(how=how), boom, self.assertLogs(CF.log, "DEBUG") as got:
+                req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/v1", data=json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json"})
+                with self.assertRaises(urllib.error.HTTPError) as c:
+                    urllib.request.urlopen(req, timeout=20)
+                with c.exception as e:
+                    self.assertEqual((e.code, json.loads(e.read())["message"]), (500, "cf-cache: the cache failed"))
+                warn = [r for r in got.records if r.levelname == "WARNING"]
+                self.assertEqual(len(warn), 1)
+                self.assertRegex(warn[0].getMessage(), r"\Aa request failed: \w+ at \w+\.py:\d+\Z")
+                self.assertFalse([r for r in got.records if r.exc_info or key in r.getMessage()])
+
+    def test_a_sites_key_never_reaches_the_log(self):
+        key, svc = "a-made-up-secret", CF.Service(CF.Config.from_dict(
+            {"solver_url": self.fake.solver_url, "port": 0, "allow_private_targets": True}, self.tmp))
+        entry = CF.CacheEntry(cookies=[], user_agent="x", created=CF.now(), expires=CF.now() + 999)
+        svc.state.put_entry("127.0.0.1", entry)
+        with self.assertLogs(CF.log, "DEBUG") as got:
+            self.assertIsNone(svc._try_cache("127.0.0.1", f"http://127.0.0.1:9/a b?apikey={key}", "request.get", CF.now()))
+        self.assertIn("cache check failed (", "".join(got.output))
+        self.assertNotIn(key, "".join(got.output))
+        for text in (f"net::ERR_FAILED at http://x.example/?apikey={key}", f"can't contain control characters. '/a b?apikey={key}'",
+                     f"first line\n{key}"):
+            with mock.patch.object(CF, "call_solver", return_value=(500, {"status": "error", "message": text})), \
+                    self.assertLogs(CF.log, "DEBUG") as got:
+                svc._solve("x.example", {}, CF.now(), CF.now() + 60)
+            self.assertIn("solve failed", "".join(got.output))
+            self.assertNotIn(key, "".join(got.output))
 
     def test_a_hung_up_visitor_leaves_nothing_on_the_page_servers_stderr(self):
         class H(S.Handler):

@@ -2018,6 +2018,7 @@ def key_pill(r, now=None):
 # to one (the HTML form attribute). GET forms (Find, filters) stay.
 VIEWER_FORM_RX = re.compile(r"<form\b[^>]*\bmethod=['\"]?post\b[^>]*>.*?</form>", re.S | re.I)
 VIEWER_INPUT_RX = re.compile(r"<input\b[^>]*\sform=[^>]*>", re.I)
+VIEWER_BUTTON_RX = re.compile(r"<button\b[^>]*\sform=['\"]?([^\s'\">]+)[^>]*>.*?</button>", re.S | re.I)
 VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Viewer login.</b> You can look at every page except "
                "Settings. Buttons that change anything are hidden, and the page refuses them.</p>"
                "<form class=inline method=post action='/logout'><button>Log out</button></form></section>")
@@ -2083,11 +2084,13 @@ def _viewer_form(m):
 
 
 def viewer_html(body, login=None):
-    """a page as a read-only viewer sees it: no POST form or form-bound input, and a note saying so. The forms kept
+    """a page as a read-only viewer sees it: no POST form, no input or button bound to one, and a note saying so. The forms kept
     are Log out (added back; for a viewer it only clears its own cookie) and the header's theme switch and Full
     width (VIEWER_OWN_POSTS: this browser's own cookie). login: for a home reader (1.2.4), who has no login to log
     out of: the page to come back to after Log in, which the note links instead."""
     body = VIEWER_INPUT_RX.sub("", VIEWER_FORM_RX.sub(_viewer_form, body))
+    ids = set(re.findall(r"<form\b[^>]*\sid=['\"]?([^\s'\">]+)", body))
+    body = VIEWER_BUTTON_RX.sub(lambda m: m.group(0) if m.group(1) in ids else "", body)   # its form is gone: it does nothing
     if login is not None:
         body = body.replace(_e(access_note()), "You are looking without a login.")
     note = VIEWER_NOTE if login is None else (
@@ -4681,14 +4684,17 @@ def _url_ok(u):
     return p.scheme in ("http", "https") and bool(p.hostname) and not p.username and not p.password
 
 
-def typed_url_check(label, u):
+def typed_url_check(label, u, saved=None):
     """an address somebody types into a form (1.2.4): ValueError names the fault, never what was typed. Only for forms:
     _url_ok also sifts addresses that were saved or found before. None of the refused ones ever worked: the app's own
-    path is added at the end, so it lands behind a ? or a #"""
+    path is added at the end, so it lands behind a ? or a #. saved: the address the config holds now: one that came back
+    as it is passes, so an old one never blocks saving the form's other fields"""
     u = str(u or "")
+    if u and re.sub(r"[\r\n]", "", u).strip().rstrip("/") == re.sub(r"[\r\n]", "", str(saved or "")).strip().rstrip("/"):
+        return
     say = None
-    if re.search(r"\s", u):
-        say = "there is a space in it"
+    if re.search(r"\s", u) or not u.isprintable():
+        say = "there is a space or a character that doesn't show in it"
     elif "?" in u or "#" in u:
         say = "leave out the part from the ? or # on. A key doesn't go in an address: it has its own field on Settings → Keys"
     else:
@@ -5122,7 +5128,7 @@ def _edit_value(kind, raw, label, lim, cur=None):
     if not raw:
         return None
     if kind in ("url", "rpc_url"):
-        typed_url_check(label, raw)
+        typed_url_check(label, raw, cur)
     if kind == "url":
         if not _url_ok(raw) or len(raw) > 500:
             raise ValueError(f"{label}: an http(s) address with no user name or password in it")
@@ -5187,7 +5193,7 @@ def integration_many_mutation(f, cfg):
     urls = [str(f[k]).strip().rstrip("/") for k in sorted((k for k in f if re.fullmatch(r"url~\d", str(k))),
                                                           key=lambda k: int(k[4:]))]
     for u in urls:
-        typed_url_check(title, u)
+        typed_url_check(f"{title}'s address", u)
     if not 1 <= len(urls) <= INTEGRATION_MANY_MAX or len(set(urls)) != len(urls) or \
             not all(_url_ok(u) and len(u) <= 200 for u in urls):
         raise ValueError(f"{title}: 1 to {INTEGRATION_MANY_MAX} different http(s) addresses")

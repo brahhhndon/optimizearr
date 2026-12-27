@@ -1181,7 +1181,7 @@ class Service:
 
     def _post_target(self, t, url, title, msg, level, key):
         n = self.cfg.get("notify") or {}
-        base = str(n.get("base_url") or "").rstrip("/")
+        base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
         kind = str(t.get("type") or "ntfy").lower()
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
@@ -8602,7 +8602,7 @@ class Service:
         for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})()):
             if isinstance(b, dict) and lib in arrtool.bazarr_serves(self.cfg or {}, b)[0] and \
                     str(b.get("url") or "").startswith(("http://", "https://")):
-                out.append((f"Open in {b.get('name') or 'Bazarr'}", str(b["url"]).rstrip("/") +
+                out.append((f"Open in {b.get('name') or 'Bazarr'}", arrtool.link_base(b["url"]) +
                             (f"/movies/{_int(res.get('id'))}" if res.get("app") == "radarr" else
                              f"/series/{_int(res.get('id'))}")))
         return out
@@ -14987,9 +14987,9 @@ class Service:
         body = d["headline"] + (f"\n{tabs}" if tabs else "") + \
             ("\n" + "\n".join("- " + x for x in needs[:8]) if needs else "") + \
             (f"\n… and {len(needs) - 8} more on To fix" if len(needs) > 8 else "")
-        base = (self.cfg.get("notify") or {}).get("base_url")
+        base = arrtool.link_base((self.cfg.get("notify") or {}).get("base_url"))
         if base:
-            body += f"\n{str(base).rstrip('/')}/report/weekly"
+            body += f"\n{base}/report/weekly"
         return f"Optimizearr: weekly report {d['week']}", body[:4000]
 
     def notify_preview(self):
@@ -16799,7 +16799,7 @@ class Service:
     def _side_fix_items(self, add):
         """sub-audit, requests-audit and usenet-audit rows for the To fix page"""
         sa = self.report("subs") or {}
-        bz_url = {b.get("name"): b.get("url") for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
+        bz_url = {b.get("name"): arrtool.link_base(b.get("url")) for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
                   if isinstance(b, dict)}
         realow = self.realow_rows()            # the real-group low score's rows (relabel-real)
         idle_bz = bazarr_idle_words(self.cfg)
@@ -16920,7 +16920,7 @@ class Service:
             # A29: a request waiting for approval is decided in Seerr: the row says so and opens Seerr's requests
             unread = r.get("note") == "unread"
             approval = "approval in Seerr" in str(r.get("blocker") or "")
-            seerr_url = str(((self.cfg or {}).get("seerr") or {}).get("url") or "") \
+            seerr_url = arrtool.link_base(((self.cfg or {}).get("seerr") or {}).get("url")) \
                 if isinstance((self.cfg or {}).get("seerr"), dict) else ""
             it = add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
                 # last in the row, and without the name: with_requesters adds it for the owner's login only

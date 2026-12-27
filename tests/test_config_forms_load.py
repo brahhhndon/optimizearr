@@ -233,7 +233,7 @@ class TypedAddresses(Base):
     """1.2.4: a key inside an address was saved in plain text and shown again; an impossible address was saved too"""
     BAD = {"http://10.0.0.5:5055/?apikey=0123456789abcdef": "leave out the part from the ? or # on",
            "http://10.0.0.5:5055/#/requests": "leave out the part from the ? or # on",
-           "http://10.0.0.5 :5055": "a space in it", "http://10.0.0.5:abc": "number from 1 to 65535",
+           "http://10.0.0.5 :5055": "there is a space", "http://10.0.0.5\u200b:5055": "doesn't show in it", "http://10.0.0.5:abc": "number from 1 to 65535",
            "http://10.0.0.5:99999": "number from 1 to 65535", "http://10.0.0.5:0": "number from 1 to 65535",
            "http://[::1": "the host or the port isn't valid"}
     GOOD = ("http://10.0.0.5:5055", "https://seerr.example", "http://10.0.0.5/seerr", "http://[fd00::5]:5055")
@@ -264,6 +264,46 @@ class TypedAddresses(Base):
             for u in self.GOOD:
                 with self.subTest(form=name, u=u):
                     save(u)
+
+    def test_an_old_address_nobody_touched_never_blocks_the_rest_of_the_form(self):
+        """review of 1.2.4: Settings → Libraries sends every library's address each time"""
+        for old in ("http://10.0.0.5:7878/?apikey=0123456789abcdef", "http://10.0.0.5:7878/#/x", "http://10.0.0.5:7878/a b",
+                    "http://10.0.0.5:abc"):
+            new = old.replace("10.0.0.5", "10.0.0.6")
+            cfg = self.base()
+            lib, other = list(cfg["instances"])[:2]
+            cfg["instances"][lib]["url"] = old
+            cfg["notify"] = {"base_url": old}
+            for b in ("seerr", "prowlarr", "sab", "qbit", "plex"):
+                cfg[b] = dict(cfg[b] if isinstance(cfg.get(b), dict) else {}, url=old)
+            good = "http://10.0.0.7:8989"
+            with self.subTest(old=old, form="libraries"):
+                c = json.loads(json.dumps(cfg))
+                S.config_mutation({"section": "general", f"url_{lib}": old, f"url_{other}": good}, cfg)[0](c)
+                self.assertEqual((c["instances"][lib]["url"], c["instances"][other]["url"]), (old, good))
+                with self.assertRaises(ValueError) as e:
+                    S.config_mutation({"section": "general", f"url_{lib}": new}, cfg)
+                self.assertTrue(str(e.exception).startswith(f"{lib}'s address: "), e.exception)
+            with self.subTest(old=old, form="status page"):
+                c = json.loads(json.dumps(cfg))
+                S.config_mutation({"section": "notify", "base_url": old, "digest_at": "09:00"}, cfg)[0](c)
+                self.assertEqual((c["notify"]["base_url"], c["notify"]["digest_at"]), (old, "09:00"))
+                self.assertRaises(ValueError, S.config_mutation, {"section": "notify", "base_url": new}, cfg)
+            for b in ("seerr", "prowlarr", "sab", "qbit", "plex"):
+                with self.subTest(old=old, form=b):
+                    f = {"section": "integration", "block": b, "url": old, "timeout": "77"}
+                    if "timeout" not in [x[0] for x in S.INTEGRATION_EDITORS[b][1]]:
+                        f.pop("timeout")
+                        self.assertRaises(S.NothingToSave, S.config_mutation, f, dict(cfg, **{b: dict(
+                            cfg[b], **{k: "MADE_UP_KEY" for k in ("api_key_env", "token_env") if k in cfg[b] or
+                                       k in [x[0] for x in S.INTEGRATION_EDITORS[b][1]]})}))
+                    else:
+                        c = json.loads(json.dumps(cfg))
+                        S.config_mutation(f, cfg)[0](c)
+                        self.assertEqual((c[b]["url"], c[b]["timeout"]), (old, 77))
+                    with self.assertRaises(ValueError) as e:
+                        S.config_mutation(dict(f, url=new), cfg)
+                    self.assertIn("ddress: ", str(e.exception))
 
 
 class Seeds(Base):

@@ -725,7 +725,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if str(peer) in gates or peer.packed[-1] in HOME_ROUTER_ENDS:
             return "gateway"
         # how nginx before 1.29.7 asks by itself. Newer ones, and HAProxy, ask as a browser does: not seen here
-        if self.request_version != "HTTP/1.1" or "close" in str(self.headers.get("Connection") or "").lower():
+        if self.request_version != "HTTP/1.1" or \
+                "close" in ",".join(self.headers.get_all("Connection") or []).lower():
             return "outside"
         host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]").lower().rstrip(".")
         try:

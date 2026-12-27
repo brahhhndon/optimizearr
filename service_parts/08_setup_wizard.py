@@ -1039,7 +1039,7 @@ def wizard_update(step, f, draft, ctx):
                 if not u or u == str(i.get("url") or "").rstrip("/"):
                     libs[n].pop("url", None)
                     continue
-                typed_url_check(n, u)
+                typed_url_check(f"{n}'s address", u)
                 if not _url_ok(u) or len(u) > 200:
                     raise ValueError(f"{n}: an http(s) address such as http://192.168.1.10:7878")
                 libs[n]["url"] = u
@@ -1208,7 +1208,7 @@ def wiz_app_url_check(b, typed):
     a download client's address also by arrtool's own rules. Save checks it again with the Settings card's own
     validator (integration_mutation)"""
     name = INTEGRATION_EDITORS[b][0]
-    typed_url_check(name, typed)
+    typed_url_check(f"{name}'s address", typed)
     if not (block_url_ok(b, typed) or b == "rtorrent" and _scgi_url_ok(typed, need_port=False)) or \
             len(typed) > 200 or not (arrtool.WIZARD_URL_RX.match(typed) or
                                      b == "rtorrent" and typed.lower().startswith("scgi://")):
