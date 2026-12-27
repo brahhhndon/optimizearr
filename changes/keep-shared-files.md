@@ -1,8 +1,9 @@
 **Queue**
 
 - **Remove… and queue cleaning never delete files in a Usenet folder,** also when a torrent client saved them there. The
-  download only leaves the queue. If SABnzbd's or NZBGet's Folders setting covers your torrents too and no
-  Usenet folder is found beside them, they all stay, and the page says how to set it right.
+  download only leaves the queue.
+- **A Usenet Folders setting that covers your torrents too** keeps them all in their client when no Usenet folder is found
+  beside them. The page says how to set it right.
 - **Files another client may seed stay.** If Radarr, Sonarr, Lidarr or Readarr lists a torrent client that isn't set up
   here, torrents stay in their client. Set it up under Integrations, or delete it in the app if you no longer use it.
 - **One qBittorrent under two addresses counts as two.** If Radarr, Sonarr and Optimizearr reach it at different addresses,
