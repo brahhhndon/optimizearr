@@ -178,6 +178,17 @@ class SmallestFiles(Base):
             for key, there in (("instances", True), ("_for_single_titles", False)):
                 self.assertIs(T.SMALL265_CF in T.Builder(self.lib(app, key), app).build()["cfs"], there, (app, key))
             self.assertNotIn(T.SMALL265_CF, T.Builder(self.model(), app).build()["cfs"])
+            # nothing for them on the Lossless copy either: there no small x265 file replaces a good x264 one
+            b = T.Builder(self.lib(app), app)
+            R = b.build()
+            name = ("Made.Up.Show.S01E01" if app == "sonarr" else "Made.Up.Movie.2019") + ".1080p.BluRay.%s-%s"
+            pts = lambda g, codec, sc: sum(sc[n] for n in T.evaluate(list(R["cfs"].values()), name % (codec, g), app,  # noqa: E731
+                                                                     group=g, resolution=1080, size_gib=6.0, release_type=1))
+            copy_ = dict(R["scores"], **b.variant_scores(R, "Lossless")[0])
+            for g in b.d["small265_groups"]:
+                self.assertGreater(pts(g, "x265", R["scores"]), pts("CtrlHD", "x264", R["scores"]), (app, g))
+                self.assertLess(pts(g, "x265", copy_), pts("CtrlHD", "x264", copy_), (app, g))
+            self.assertNotIn(T.SMALL265_CF, T.Builder(self.model(), app).variant_scores(T.Builder(self.model(), app).build(), "Lossless")[0])
             m = self.lib(app)                            # a group its owner blocks or ranks has that score alone
             m.d["lq_soft"] = [g for g in m.d["lq_soft"] if g != "PSA"]
             self.assertNotIn("PSA", [s["name"] for s in T.Builder(m, app).build()["cfs"][T.SMALL265_CF]["specifications"]])

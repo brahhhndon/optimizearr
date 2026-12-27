@@ -14,7 +14,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|(?<![ ._-]\\d\\d[ ._-])(?<![ ._-]\\d{3}[ ._-])\\b(?-i:AD)\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)"
+        "value": "\\b(with[ ._-]+)?audio[ ._-]?description\\b|\\bdescriptive[ ._-]?(audio|video)\\b|(?:\\b[12]\\d{3}\\b|\\bS\\d{2}(?:E\\d{2,3})?\\b).*\\bDVS\\b|(?:(?<=\\b[12]\\d{3}[ ._-]\\d\\d[ ._-]\\d\\d[ ._-])|(?<![ ._-]\\d\\d[ ._-])(?<![ ._-]\\d{3}[ ._-]))\\b(?-i:AD)\\b(?=[ ._-]+(?:REPACK\\d?[ ._-]+|PROPER\\d?[ ._-]+)?\\d{3,4}p\\b)"
       }
     },
     {

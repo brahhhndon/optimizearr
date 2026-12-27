@@ -581,7 +581,8 @@ library where space matters more than picture quality. Nothing uses it until you
   whole title.
 - **Large x264 is off** (`large264: false`), so a big x264 file gets no points for its size.
 - **The four x265 groups** are `small265_groups` in `data/tiers.json`. RARBG, iVy and PSA were measured on real files (PSA on
-  two only); Pahe is there by plan, not measured. Their format is built only for a library with this order.
+  two only); Pahe is there by plan, not measured. Their format is built only for a library with this order. On a
+  Lossless copy it scores 0.
 - **It goes by release group, not by file size.** Now and then the new file is bigger.
 - **The upgrade search holds many x264 files.** Their score falls by more than 500 points, and its score-drift guard holds
   such files. New releases can still replace them, so the library shrinks slowly. **To fix → Held** lets the search look for them too.

@@ -611,14 +611,17 @@ def small265_list():
         return json.load(fh)["small265_groups"]
 
 
-def tier_name_regex(d, n):
-    """the regex a tier's Group condition uses for one name"""
+UTR_FORM = r"\).?\[UTR]"        # after an encoder's name: QxR's form of a UTR re-post, "(... Tigole) [UTR]"
+
+
+def tier_name_regex(d, n, utr=True):
+    """the regex a tier's Group condition uses for one name. utr: an end-anchored name may be followed by UTR_FORM"""
     if n in d["risky_names"]:
         core = "(?-i:Kira)" if n == "Kira" else re.escape(n)
         # end of the release title, or of a FILE NAME (extension tolerated), or followed only by a public
         # tracker's tag ("-PiRaTeS[TGx]", "-Ghost[EZTVx.to].mkv", "-PiRaTeS EZTV"): those suffixes are common on
         # 1337x/EZTV/TGx titles and made end-anchored names miss real releases
-        return r"(?<=[\s.\-_\[(])" + core + r"[\])\s]*" + d["regex"]["tracker_suffix"] + \
+        return r"(?<=[\s._[(-])" + core + (f"(?:{UTR_FORM})?" if utr else "") + r"[\])\s]*" + d["regex"]["tracker_suffix"] + \
             d["regex"]["ext"] + r"[\])\s.]*$"
     return r"\b" + re.escape(n) + r"\b"
 
@@ -652,7 +655,7 @@ class Builder:
 
     # -- regex helpers
     def name_regex(self, n):
-        return tier_name_regex(self.d, n)
+        return tier_name_regex(self.d, n, n.lower() in self.utr_named())
 
     def names_regex(self, names, compact=False):
         """one alternation for a tier's names. The end-anchored (risky) names share ONE anchor + tracker-suffix tail,
@@ -663,15 +666,19 @@ class Builder:
         plain = [r"\b" + re.escape(n) + r"\b" for n in names if n not in self.d["risky_names"]]
         if compact and plain:
             plain = [r"\b(?:" + "|".join(re.escape(n) for n in names if n not in self.d["risky_names"]) + r")\b"]
-        risky = ["(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names if n in self.d["risky_names"]]
-        alts = plain + ([r"(?<=[\s.\-_\[(])(?:" + "|".join(risky) + r")[\])\s]*" + self.d["regex"]["tracker_suffix"] +
+        risky = [n for n in names if n in self.d["risky_names"]]
+        # 1.2.5: "(... Ghost) [UTR]" names its encoder too, for the encoders whose rank keeps such re-posts
+        keep = self.utr_named() if risky else ()
+        utr, other = [n for n in risky if n.lower() in keep], [n for n in risky if n.lower() not in keep]
+        core = "|".join(([self._utr_names(utr) + f"(?:{UTR_FORM})?"] if utr else []) + ([self._utr_names(other)[3:-1]] if other else []))
+        alts = plain + ([r"(?<=[\s._[(-])(?:" + core + r")[\])\s]*" + self.d["regex"]["tracker_suffix"] +
                          self.d["regex"]["ext"] + r"[\])\s.]*$"] if risky else [])
         return "(?:" + "|".join(alts) + ")"
 
     def utr_repost_regex(self, names):
         """a UTR re-post naming one of `names` as its encoder, QxR's way: the name closes the quality brackets and the
         [UTR] tag follows ("21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]")"""
-        return r"\b" + self._utr_names(names) + r"\)[ ._]?\[UTR\]"
+        return r"\b" + self._utr_names(names) + UTR_FORM
 
     @staticmethod
     def _utr_names(names):
@@ -959,6 +966,13 @@ class Builder:
             else:
                 drop |= {n.lower() for n in self.tier_names_of(t)} if t != "trusted265" else set()
         return [n for n in dict.fromkeys(keep) if n.lower() not in drop]
+
+    def utr_named(self):
+        """the names (lowercase) whose "(... Name) [UTR]" is the encoder's own: utr_encoder_names, and the tiers of any
+        source that never refuse UTR (Prof, SEV)"""
+        return {n.lower() for n in self.utr_encoder_names()} | {
+            n.lower() for t in self.ladder() if t not in ("fallback", "trusted265") and not self.tier_def(t).get("source")
+            and "UTR" not in self.tier_def(t).get("exclude", ()) for n in self.tier_names_of(t)}
 
     def x265br_names(self):
         """the x265 tier names whose Bluray encode earns the "x265 Bluray source" bonus, matched in the title as the
@@ -1586,6 +1600,8 @@ class Builder:
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:
                 sc[R["tier_cf"][t]] = 0
+        if variant == "Lossless" and SMALL265_CF in R["cfs"]:
+            sc[SMALL265_CF] = 0                # "Smallest files" has points for four x265 groups: none on this copy
         th = dict(vd.get("thresholds", {}))
         if variant == "Efficient" and self.cfg.get("mode") == "tiered":
             sc, th = self.efficient_own(R, sc, th)
