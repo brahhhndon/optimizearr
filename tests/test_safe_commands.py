@@ -733,6 +733,8 @@ class ActConfirmed(Act):
         for x in ("kr/" + one, "kr/P.mkv"):
             with open(d + "/" + x, "w") as fh:
                 fh.write("x" * 9)
+        if not os.path.exists(f"{d}/kr/{two}"):        # Linux keeps the two spellings apart: the other mount shows this one
+            os.link(f"{d}/kr/{one}", f"{d}/kr/{two}")
         os.symlink(d + "/kr/P.mkv", d + "/b/link.mkv")
         far = other_mount(d, d + "-disk1")
         none, m, films, both = None, {"/m": d}, {"/films": d}, {"/m": d, "/films": d + "-disk1"}
