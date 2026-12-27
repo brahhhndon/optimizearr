@@ -1,4 +1,7 @@
 **Queue**
 
-- **Stuck, partly finished torrents in qBittorrent's incomplete folder can be removed,** only when you set a limit: Settings →
-  Rules → Queue cleaning rules → Leave alone past. Those at or above it stay, in every stuck category.
+- **Your limit "Leave alone past" now also decides about unfinished torrents in qBittorrent's incomplete folder.** With no
+  limit they all stay, season folders too, which could go before. With one, stuck ones below it are deleted with the part they
+  have.
+- **If you already set `never_above_percent`, that deleting starts with this update.** Set it to 0 (Settings → Rules → Queue
+  cleaning rules → Leave alone past) if you don't want it.

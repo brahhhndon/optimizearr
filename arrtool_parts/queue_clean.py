@@ -329,6 +329,15 @@ def queue_stays_too(row, t, cfg, cli, ctx):
 QUEUE_STAYS_WORDS = "stays in the queue until it finishes, because its torrent has to stay in the client"
 
 
+def queue_hold_staying(rows):
+    """1.2.6: hold each row whose torrent stays in the queue too (queue_stays_too), as the run's other holds do: never
+    removed, and never listed as about to go. One that something else holds keeps that reason"""
+    for r in rows:
+        if r.get("stays") and not r.get("held"):
+            r.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
+    return rows
+
+
 def queue_strikes(cfg, cat):
     """the strikes a download in this category needs (queue_clean.strikes, per category where set)"""
     return (cfg.get("strikes_by_category") or {}).get(cat, cfg["strikes"])
@@ -1386,12 +1395,10 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 row["keep_in_client"] = why
             s.pop("stays", None)
             if enabled and queue_stays_too(row, t, cfg, cli, ctx):
-                row["stays"] = True
-                if s["count"] >= n_str:
-                    s["stays"] = n_str
-                if not held:
-                    row["stays_over"] = bool(ripe)   # its strikes ran out: the upgrade search doesn't wait for it
-                    row.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
+                # queue_hold_staying holds it. stays_over: its strikes ran out, so the upgrade search doesn't wait for it
+                row.update(stays=True, stays_over=row["act"])
+                if row["act"]:
+                    s["stays"] = s["count"]
         # stop re-searching a title that keeps failing
         lk = row_loop_key(app, rs)
         if lk and lk in loops and loops[lk]["failed"] >= cfg.get("grab_loop_max", 3):
@@ -1519,9 +1526,9 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         if t.get("also_in"):
             return "also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
         return other_queue_reason(ctx, t.get("hash"), instance)
-    shared = removal_shared_reason(t, snap) if clean is None else \
-        queue_clean_shared_reason(t, snap, clean.get("limit") or 0, clean)
-    return shared or other_queue_reason(ctx, t.get("hash"), instance)
+    # clean only where it is given: no other caller can get the exceptions
+    return (removal_shared_reason(t, snap) if clean is None else removal_shared_reason(t, snap, clean=clean)) or \
+        other_queue_reason(ctx, t.get("hash"), instance)
 
 
 def metadata_only_torrent(t):
@@ -2169,7 +2176,7 @@ def _cmd_queue_clean(model, args):
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
             try:
-                rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+                rows = queue_hold_staying(queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx))
             except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
                 if not look:
                     raise
@@ -2568,6 +2575,65 @@ SEARCH_UNDO_GRAB_SOURCES = ("InteractiveSearch",)         # what the run's own P
 SEARCH_UNDO_UNTICKED = ("undo-search-run --apply needs --understood (the confirm page's tick box): nothing was "
                         "removed")
 SEARCH_UNDO_JOURNAL_READ_MAX = 8 << 20
+
+
+def imported_by_hand(t, was, app, recs, imports):
+    """1.2.6: was this torrent imported after it was taken off (was: torrents_we_left's)? Radarr and Sonarr often write a
+    Manual Import without the download's id. imports: the library's imports since. One counts that came from the torrent's
+    own file or folder, by its name in droppedPath (a Move takes it away, so the disk can't say). So do later imports of
+    all it was grabbed for (recs: its own history): the movie, or every episode of it"""
+    off, key = _local_iso_ts(was["at"]), "movieId" if app == "radarr" else "episodeId"
+    save = str(t.get("save_path") or "").rstrip("/") + "/"
+    at = str(t.get("content_path") or "")
+    names = {str(t.get("name") or ""), at[len(save):].split("/")[0] if at.startswith(save) else ""} - {"", ".", ".."}
+    later = [r for r in imports if (parse_utc(r.get("date")) or 0) > (off or 0)]
+    for r in later:
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        if names & set(re.split(r"[\\/]", str(d.get("droppedPath") or ""))):
+            return True
+    want = {r.get(key) for r in recs} - {None, 0}
+    return bool(want) and want <= {r.get(key) for r in later}
+
+
+LEFT_LOOKUPS = 60                   # history reads a run for torrents that finished after they were taken off
+
+
+def left_finished(model, snap, seen, clients):
+    """1.2.6: {hash: (row, took_off, kind)}: the torrents queue cleaning took off a queue as stuck and left in their client,
+    and that are complete there now, though no app waits for them. kind: "finished" (never imported: the library's history
+    has no import of that download, none from its folder and none of its movie or episodes since), "nofile" (complete with nothing on disk: a fake) or "unread" (its library's history couldn't be
+    read). One that was imported since, or came back into a queue, is none. Reads only"""
+    done = {h: t for h, t in (snap.get("torrents") or {}).items()
+            if isinstance(t.get("progress"), (int, float)) and t["progress"] >= 1 and h not in seen}
+    out, asked, since, ours = {}, 0, {}, torrents_we_left(model, done)
+    for h, was in sorted(ours.items()):
+        t = done.get(h.lower())
+        if t is None or was["by"] != "queue-clean" or not was["left"] or was.get("category") not in QUEUE_SPEED_CATEGORIES:
+            continue
+        cli, app = (clients.get(was.get("instance")) or (None, None))[:2]
+        kind = "unread"
+        if cli is not None and app in ("radarr", "sonarr") and asked < LEFT_LOOKUPS:
+            asked += 1
+            try:
+                r = cli.get(f"/history?page=1&pageSize=200&downloadId={urllib.parse.quote(h)}")
+                recs = r["records"]
+                num = HISTORY_TYPES[app]["downloadFolderImported"]
+                if any(x.get("eventType") in ("downloadFolderImported", num, str(num)) for x in recs):
+                    continue
+                if was["instance"] not in since:       # one read a library, back to the oldest removal
+                    first = min(_local_iso_ts(w["at"]) for w in ours.values() if w.get("instance") == was["instance"])
+                    since[was["instance"]] = history_since(cli, utc_from_ts(first).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                                           ["downloadFolderImported"])
+                if imported_by_hand(t, was, app, recs, since[was["instance"]]):
+                    continue
+                kind = "finished"
+            except Exception:                       # noqa: BLE001  not read: said as that, never as "not imported"
+                kind = "unread"
+        lp = _xseed_state(snap)["local"].get(h.lower())
+        if kind == "finished" and lp and os.path.isdir(os.path.dirname(lp)) and not os.path.lexists(lp):
+            kind = "nofile"
+        out[h.lower()] = (t, was, kind)
+    return out
 
 
 def _local_iso_ts(v):

@@ -69,7 +69,7 @@ def strike_stays(r, sets=None):
     if r.get("stays") and r.get("removed") is not True:
         limit = " Queue cleaning takes such a torrent out only when you set a limit for how far along it may be (Settings → " \
                 "Rules → Queue cleaning rules → Leave alone past), and only below it." \
-            if arrtool.NOT_TORRENT_FOLDER_WORDS in why and not (sets or {}).get("never_above_percent") else ""
+            if any(w in why for w in (arrtool.NOT_TORRENT_FOLDER_WORDS, arrtool.UNFINISHED_WORDS)) and not (sets or {}).get("never_above_percent") else ""
         return f"Stays in the queue too until it finishes: its torrent has to stay in the client ({why}).{limit}"
     return f"Only leaves the queue: the torrent stays in the client ({why})." if why else ""
 

@@ -15554,7 +15554,7 @@ class Service:
                     "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
-        done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and qb_only_group(x) == "done"] \
+        done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
             if isinstance(q.get("qb_only"), list) else []
         for x in q.get("early_imports") or [] if isinstance(q.get("early_imports"), list) else []:
             if not isinstance(x, dict) or not x.get("file"):

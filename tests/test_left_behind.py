@@ -11,6 +11,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_container as C  # noqa: E402
 import test_dl_clients as DC  # noqa: E402
 import test_features as F  # noqa: E402
 import test_qbit_queue as Q  # noqa: E402
@@ -27,10 +28,10 @@ class Base(RV.Base):
         p = mock.patch.object(T.time, "time", lambda: self.t)
         p.start()
         self.addCleanup(p.stop)
-        self.clients([{"name": "c", "removeFailedDownloads": True}])
+        self.dcs([{"name": "c", "removeFailedDownloads": True}])
         self.radarr.queue = [self.stalled(1)]
 
-    def clients(self, dcs):
+    def dcs(self, dcs):
         self.radarr.download_clients = dcs
 
     def stalled(self, i, **kw):
@@ -40,14 +41,15 @@ class Base(RV.Base):
     def qb(self, **kw):
         # another torrent of this client moves: the line is up, and a stall counts
         return Q.FakeQb([Q.torrent("h1", **dict({"state": "stalledDL", "private": True}, **kw)),
-                         Q.torrent("h99", category="other")])
+                         Q.torrent("h99", category="other")], prefs={"temp_path_enabled": False})
 
     def run_qc(self, qb, strikes, cfg=None, **ctx):
         self.t += 3600
         snap = T.qbit_snapshot(self.model, {"radarr": (self.radarr, "radarr", "6.4.4")}, qb)
+        ctx = dict({"snap": snap, "private_indexers": {}, "queue_owners": {}, "clients": {"radarr": 1}}, **ctx)
         rows = T.queue_clean(self.model, "radarr", self.radarr, "radarr", dict(T.queue_clean_settings(self.model), **(cfg or {})),
-                             strikes, self.t, dict({"snap": snap, "private_indexers": {}}, **ctx))
-        return {r["queue_id"]: r for r in rows}
+                             strikes, self.t, ctx)
+        return {r["queue_id"]: r for r in T.queue_hold_staying(rows)}        # as a run does
 
     def row(self, runs=3, cfg=None, **kw):
         st = {}
@@ -84,12 +86,12 @@ class StaysInTheQueue(Base):
         with NONE_SHARED:
             r, _ = self.row(private=False)                               # it may leave its client: gone from both
         self.assertEqual((r["act"], r.get("held"), r.get("stays")), (True, None, None))
-        self.clients([{"name": "c", "removeFailedDownloads": False}])         # blocklisted all the same: another is searched
+        self.dcs([{"name": "c", "removeFailedDownloads": False}])         # blocklisted all the same: another is searched
         r, _ = self.row()
         self.assertEqual((r["act"], r["keep_in_client"], r.get("stays")), (True, "private torrent", None))
         self.assertIn("removeFromClient=false&blocklist=true", T.queue_delete_path(
             dict(r), T.queue_clean_settings(self.model), {"c": False}))
-        self.clients([{"name": "c", "removeFailedDownloads": True}])
+        self.dcs([{"name": "c", "removeFailedDownloads": True}])
         for cfg in ({"remove_from_client": False}, {"keep_in_client_indexers": ["PublicIdx"]}):
             r, _ = self.row(cfg=cfg)                                     # the owner's choice: they only leave the queue
             self.assertEqual((r["act"], r.get("stays")), (True, None), cfg)
@@ -162,7 +164,7 @@ class WholeRun(Base):
 
     def test_nothing_is_sent_and_nobody_is_told(self):
         self.model.c["queue_clean"].update(change_category=True, max_removals=1)
-        self.clients([{"name": "c", "removeFailedDownloads": True, "fields": [
+        self.dcs([{"name": "c", "removeFailedDownloads": True, "fields": [
             {"name": "movieCategory", "value": "movies"}, {"name": "movieImportedCategory", "value": "movies-done"}]}])
         self.radarr.queue = [self.stalled(i) for i in (1, 2, 3)]
         qb = Q.FakeQb([Q.torrent(f"h{i}", state="stalledDL", private=True) for i in (1, 2, 3)] + [Q.torrent("h99")])
@@ -180,7 +182,7 @@ class WholeRun(Base):
         self.assertIn('"preview": []', str(self.go(apply=False, preview=True)))
         r = self.report()["rows"][0]
         acts = S.queue_acts(r, {"radarr": {"app": "radarr"}}, {})
-        self.assertIn("Remove…", acts)
+        self.assertIn("Remove…", [a["label"] for a in acts])
 
     def test_it_blocks_neither_the_search_nor_a_better_release(self):
         clients = {"radarr": (self.radarr, "radarr", "6.4.4")}
@@ -349,7 +351,7 @@ class NeverGotAByte(Folders):
 
     def test_a_number_that_is_missing_or_odd_stays(self):
         for k in ("completed", "downloaded", "uploaded", "progress"):
-            for v in (None, "0", False, 1, -1):
+            for v in (None, False, 1, -1) + (("0",) if k != "progress" else ()):
                 self.add(**{k: v})
                 why, used = self.ask()
                 self.assertTrue(why and used is None, (k, v))
@@ -411,7 +413,13 @@ class NeverGotAByte(Folders):
             why = T.torrent_keep_reason("I", s["torrents"]["e1"], s, ctx, dict, clean={"limit": 0})
             self.assertTrue(why)
             self.assertIn(words, why)
-        self.stays("library", snap=self.snap(library_roots=lambda: (set(), {os.path.join(self.t, "movies")})))
+        for at in ("incomplete", "movies"):                                  # where it is now, and its save folder
+            self.stays("library", snap=self.snap(library_roots=lambda at=at: (set(), {os.path.join(self.t, at)})))
+            self.stays("library", snap=self.snap(library_roots=lambda at=at: ({"/data/" + at}, set())))
+        self.stays("couldn't be read", snap=self.snap(library_roots=lambda: None))
+        self.torrents["e1"]["content_path"] = ""                             # its name alone says too little
+        self.stays()
+        self.add()
         os.symlink(os.path.join(self.t, "incomplete", "Film.mkv"), os.path.join(self.t, "movies", "link.mkv"))
         self.assertIsNone(self.ask()[1])                                     # somebody points at where it would be
 
@@ -445,8 +453,8 @@ class UnfinishedFolder(Folders):
                 self.assertIn("isn't in a known torrent download folder", why)
 
     def test_progress_that_is_not_known_stays(self):
-        for v in (None, "0.2", True):
-            self.part(progress=v)
+        for v in (None, True):
+            self.part()["progress"] = v
             self.assertIsNone(self.ask(limit=50)[1], v)
 
     def test_a_folder_that_is_off_unread_unmapped_or_usenet_stays(self):
@@ -468,6 +476,36 @@ class UnfinishedFolder(Folders):
         why, used = self.ask(limit=50)
         self.assertIn("Usenet folder", why)
         self.assertIsNone(used)
+
+    def test_without_a_limit_everything_unfinished_in_that_folder_stays(self):
+        """live, 2026-12-27: a season's folder at 99.97 % went with no limit set; so did a single file with no .!qB"""
+        self.file("incomplete/Season/S01E01.mkv")
+        for name, pct in (("Season", 0.9997), ("Plain.mkv", 0.2)):
+            if name == "Plain.mkv":
+                self.file("incomplete/Plain.mkv")
+            self.add(name=name, completed=5, downloaded=5)["progress"] = pct
+            self.assertEqual(self.ask(), (T.UNFINISHED_WORDS, None))
+            self.assertEqual(self.ask(limit=pct * 100), (T.UNFINISHED_WORDS, None))
+            self.assertEqual(T.removal_shared_reason(self.torrents["e1"], self.snap()), "")       # Remove… is as before
+            self.assertEqual(self.ask_plain(limit=99.99), ("", "unfinished"))
+            self.stays_in_library()
+            del self.torrents["e1"]["download_path"]
+            self.prefs, was = {}, self.prefs                                 # which folder it is can't be told
+            self.assertEqual(self.ask(), (T.UNFINISHED_WORDS, None))
+            self.prefs = was
+
+    def stays_in_library(self):
+        s = self.snap(library_roots=lambda: (set(), {os.path.join(self.t, "movies")}))
+        self.assertIn("library", T.queue_clean_shared_reason(self.torrents["e1"], s, 99.99, {}))
+
+    def ask_plain(self, limit):
+        s, used = self.snap(), {}
+        return T.queue_clean_shared_reason(self.torrents["e1"], s, limit, used), used.get("exception")
+
+    def test_one_in_its_own_save_folder_goes_as_before(self):
+        self.file("movies/Season/S01E01.mkv")
+        self.add(name="Season", at="movies", completed=5, downloaded=5)["progress"] = 0.4
+        self.assertEqual(self.ask(), ("", None))
 
     def test_a_shared_file_stays(self):
         self.part()
@@ -500,7 +538,8 @@ class Goes(Base):
         kw = {"private": False, "state": "downloading", "availability": 0.4, "progress": 0.99}
         with NONE_SHARED:
             r, _ = self.row(cfg=dict(on, never_above_percent=50), **kw)
-            self.assertEqual((r["category"], r["act"], r["keep_in_client"]), ("low_availability", False, "99% done, at or over your 50% limit"))
+            self.assertEqual((r["category"], r["act"], r["keep_in_client"]),
+                             ("low_availability", False, "99% done, at or over your 50% limit"))
             r, _ = self.row(cfg=on, **kw)                    # no limit: as it was
             self.assertEqual((r["category"], r["act"], r.get("keep_in_client")), ("low_availability", True, None))
 
@@ -542,11 +581,15 @@ class AskedAgain(WholeRun):
 
         def still(*a):
             return "its files aren't readable here"
+        owners = mock.patch.object(T, "queue_owners_ctx", lambda *a, **k: {"queue_owners": {}, "queue_why": []})
+        owners.start()
+        self.addCleanup(owners.stop)
         with mock.patch.object(T, "queue_clean_shared_reason", why), mock.patch.object(T, "queue_still_goes", still), \
                 mock.patch.object(self.radarr, "delete", side_effect=AssertionError("removed")):
             self.runs(4, qb=self.qb(private=False, progress=0))
         r = self.report()["rows"][0]
-        self.assertEqual((r["act"], r["stays"], r["held"], r.get("removed")), (False, True, T.QUEUE_STAYS_WORDS, None))
+        self.assertEqual((r["act"], r["stays"], r["held"], r["keep_in_client"], r.get("removed")),
+                         (False, True, T.QUEUE_STAYS_WORDS, "its files aren't readable here", None))
         with mock.patch.object(T, "queue_clean_shared_reason", why), mock.patch.object(T, "queue_still_goes", lambda *a: ""):
             self.go(qb=self.qb(private=False, progress=0))
         self.assertTrue(self.report()["rows"][0]["removed"])
@@ -586,6 +629,42 @@ class FinishedSince(Base):
         self.assertEqual(self.kinds(clients={}), {"h1": "unread"})
         with mock.patch.object(self.radarr, "get", side_effect=OSError("down")):
             self.assertEqual(self.kinds(), {"h1": "unread"})
+
+    def by_hand(self, app, grabbed, imports):
+        """left_finished, where the app's history has these grabs of the download, and these imports with no id of it"""
+        key, asked = "movieId" if app == "radarr" else "episodeId", []
+
+        class Cli:
+            def get(self, path):
+                asked.append(path)
+                if "/history/since" in path:
+                    return [{"id": i, "eventType": "downloadFolderImported", key: x, "data": {"droppedPath": p},
+                             "date": T.utc_from_ts(at).strftime("%Y-%m-%dT%H:%M:%SZ")} for i, (x, p, at) in enumerate(imports)]
+                return {"records": [{"id": 90 + i, "eventType": "grabbed", key: x} for i, x in enumerate(grabbed)]}
+        d = "/data/complete/tv"
+        got = self.kinds(clients={"radarr": (Cli(), app, "6")}, name="Quiet Pines Season 1 S01 (1080p GRP)", save_path=d,
+                         content_path=d + "/Quiet Pines Season 1 S01 (1080p GRP)")
+        self.assertEqual(len(asked), 2)
+        return got
+
+    def test_a_manual_import_with_no_download_id_ends_it(self):
+        """as his Sonarr and Radarr wrote three of them on 2026-12-27: no id, droppedPath under the torrent's folder"""
+        now, gone = self.t - 3600, {"h1": "finished"}
+        folder = "/media/torrents/complete/tv/Quiet Pines Season 1 S01 (1080p GRP)/"
+        self.assertEqual(self.by_hand("sonarr", (1, 2, 3), [(1, folder + "Quiet Pines - S01E01.mkv", now)]), {})
+        self.assertEqual(self.by_hand("radarr", (7,), [(7, "/elsewhere/other.mkv", now)]), {})       # its movie came since
+        self.assertEqual(self.by_hand("sonarr", (1, 2), [(1, "/x/a.mkv", now), (2, "/x/b.mkv", now)]), {})
+        self.assertEqual(self.by_hand("sonarr", (1, 2), [(1, "/x/a.mkv", now)]), gone)               # not all of it
+        self.assertEqual(self.by_hand("sonarr", (1,), [(1, folder + "a.mkv", self.t - 5 * 86400)]), gone)     # before
+        self.assertEqual(self.by_hand("radarr", (), [(8, "/x/a.mkv", now)]), gone)
+        self.assertEqual(self.by_hand("radarr", (7,), []), gone)
+
+    def test_a_single_file_by_its_own_name(self):
+        t = dict(self.done, name="Rain.2024.mkv", content_path="/data/complete/movies/Rain.2024.mkv")
+        was = {"at": T.datetime.datetime.fromtimestamp(self.t - 86400).isoformat(timespec="seconds")}
+        r = {"date": T.utc_from_ts(self.t).strftime("%Y-%m-%dT%H:%M:%SZ"), "movieId": 5}
+        for p, yes in (("/m/movies/Rain.2024.mkv", True), ("/m/movies/Rain.mkv", False), ("", False)):
+            self.assertIs(T.imported_by_hand(t, was, "radarr", [], [dict(r, data={"droppedPath": p})]), yes, p)
 
     def test_what_seeds_on_purpose_is_none(self):
         shutil.rmtree(T.state_path(self.model, "journals"))
@@ -656,6 +735,42 @@ class EarlyImport(unittest.TestCase):
         early = []
         T.grab_loops(Cli(), "sonarr", now_ts=now, early=early)
         self.assertEqual(early, [])                                          # replaced since
+        for at, left in (("2026-12-20T09:00:00Z", 0), ("2026-12-20T01:00:00Z", 1)):     # at the import: the older file's
+            Cli.recs = [grab, imp, {"id": 4, "eventType": "episodeFileDeleted", "episodeId": 7, "date": at}]
+            Cli.get = lambda self, path: [r for r in self.recs if f"eventType={r['eventType']}" in path]
+            early = []
+            T.grab_loops(Cli(), "sonarr", now_ts=now, early=early)
+            self.assertEqual(len(early), left)
+
+
+class ToFix(C.ServiceBase):
+    OFF = {"at": "2026-12-26T10:00:00", "by": "queue-clean", "left": True, "why": "", "category": "stalled", "instance": "radarr"}
+
+    def rows(self, **rep):
+        svc = self.service(jobs={})
+        with open(os.path.join(svc.state_dir, "queue-clean.json"), "w") as fh:
+            json.dump(dict({"at": "2026-12-27T10:00:00", "rows": []}, **rep), fh)
+        return [i for i in svc.fix_items() if i["area"] == "queue"]
+
+    def test_one_row_for_all_that_finished(self):
+        x = {"name": "Quiet.Pines", "progress": 1, "took_off": self.OFF, "left_kind": "finished", "library": "radarr"}
+        got = self.rows(qb_only=[x, dict(x, name="Slow.Hills"), dict(x, name="A.Fake", left_kind="nofile"),
+                                 dict(x, name="Not.Read", left_kind="unread"), {"name": "Lost"}])
+        self.assertEqual([(i["what"], i["detail"]) for i in got],
+                         [("2 downloads finished in qBittorrent but were never imported", "Quiet.Pines, Slow.Hills")])
+        self.assertEqual(got[0]["link"], "/queue#q-qb_only")
+        for bad in (None, {}, "x", [None, 3]):
+            self.assertEqual(self.rows(qb_only=bad, early_imports=bad), [])
+
+    def test_one_row_for_each_early_import(self):
+        got = self.rows(early_imports=[{"title": "Quiet Pines", "seriesId": 3, "episodeId": 7, "season": 6, "episode": 6,
+                                        "file": "readme.mkv", "release": "Quiet.Pines.S06E06-GRP", "days": 9.6,
+                                        "instance": "sonarr"}])
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["what"], "Quiet Pines S06E06")
+        self.assertIn("before it airs, from a file called readme.mkv", got[0]["detail"])
+        self.assertIn("Play it before you trust it", got[0]["fix"])
+        self.assertIn("/title?", got[0]["link"])
 
 
 if __name__ == "__main__":

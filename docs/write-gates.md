@@ -2307,14 +2307,16 @@ it wrongly.
     - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
     - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
       all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too;
-    - nothing has its name, with or without `.!qB`, in its save folder and qBittorrent's folder for unfinished files. Both
+    - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB`, in its save folder and qBittorrent's folder for unfinished files. Both
       can be read here; a broken symlink counts as something.
   - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
     `download_path`; 1.2.6, the owner's yes of 2026-12-27) counts as in a torrent folder for queue cleaning only while
     `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
-    folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. 0, the default, changes nothing.
+    folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. With 0, the default, or at or over the
+    limit, every unfinished torrent in that folder stays, a season's folder and a file without `.!qB` too (before 1.2.6
+    those could go), and so does one of which that folder can't be told.
   - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed guard
-    still runs first and wins, `Remove…`, Undo this search run, the category move and the torrent buttons never use them,
+    still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search run, the category move and the torrent buttons never use them,
     and right before the `DELETE` the client and the disk are read again (`queue_still_goes`). The request is the same
     `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
   - **A stuck, unfinished torrent that must stay in its client stays in the queue too** (`queue_stays_too`, 1.2.6: it

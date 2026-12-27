@@ -2089,12 +2089,15 @@ def _partial_place_reason(lp, fp, snap):
     return ""
 
 
-def removal_shared_reason(t, snap):
+def removal_shared_reason(t, snap, clean=None):
     """shared_payload_reason for the two removals that may take a torrent's files with it (Remove… on Queue, and queue
     cleaning): the same, and one saved in the library itself stays (library_place_reason). An unfinished single-file
     torrent with only its .!qB file on disk is checked by that file (_partial_payload), with every check of the finished
     one and its place (_partial_place_reason). The category
-    change and the torrent buttons (qbit_files_ok) keep using shared_payload_reason: nothing changes for them"""
+    change and the torrent buttons (qbit_files_ok) keep using shared_payload_reason: nothing changes for them. clean: only queue cleaning gives it
+    ({"limit": never_above_percent}), for queue_clean_shared_reason"""
+    if clean is not None:
+        return queue_clean_shared_reason(t, snap, clean.get("limit") or 0, clean)
     fp = _partial_payload(t, snap)
     if not fp:
         return shared_payload_reason(t, snap) or library_place_reason(t, snap)
@@ -2107,11 +2110,12 @@ def _unread_app(snap):
     return snap["unread"][0][0] if snap.get("unread") else "an app"
 
 
-def library_place_reason(t, snap):
+def library_place_reason(t, snap, save=False):
     """1.2.1: "" when the torrent isn't saved in the library itself; else why it stays (Remove…, queue cleaning and Undo
     this search run, as qbit_library_refusal does for the torrent buttons): deleting its files would delete the title's
     own. Reads each app's root folders only, once a snapshot, and only for a torrent that would otherwise go. Without
-    storage.path_map the client's own path is compared with the app's"""
+    storage.path_map the client's own path is compared with the app's. save (queue_clean_shared_reason): nor may its save
+    folder be in the library, where an unfinished torrent lies somewhere else for now"""
     st = _xseed_state(snap)
     if "library_roots" not in st:
         ask = snap.get("library_roots")
@@ -2123,13 +2127,20 @@ def library_place_reason(t, snap):
     pairs = [(p.replace("\\", "/"), r) for p in _payload_paths(t) for r in told]
     pairs += [(p, r) for p in ((lp, os.path.realpath(lp)) if lp else ()) for x in here for r in (x, os.path.realpath(x))]
     inside = {_place(p, seen) for p in (lp, *_ancestors(lp))} - {None} if lp else set()     # one folder at two paths
-    if any(_path_under(p, r) or _path_under(r, p) for p, r in pairs) or inside & {_place(r, seen) for r in here}:
+    into = False
+    if save:
+        sp = os.path.normpath(str(t.get("save_path") or "").replace("\\", "/"))
+        sl = os.path.normpath(_map_path(sp, (snap.get("path_maps") or {}).get(tid(t)) or {}) or "")
+        into = any(_path_under(sp, r) for r in told) or any(
+            _path_under(p, q) for p in {sl, os.path.realpath(sl)} for r in here for q in (r, os.path.realpath(r)))
+    if into or any(_path_under(p, r) or _path_under(r, p) for p, r in pairs) or inside & {_place(r, seen) for r in here}:
         return "it is in (or holds) an app's root folder: library files are never deleted with a torrent"
     return ""
 
 
 NOT_HERE_WORDS = "its files aren't readable here, so a hardlinked cross-seed can't be ruled out"
 NOT_TORRENT_FOLDER_WORDS = "its unfinished file isn't in a known torrent download folder"
+UNFINISHED_WORDS = "it is unfinished, with data in its client's folder for incomplete torrents"
 # not checking or waiting for a check, moving, in error or stopped halfway
 EMPTY_STATES = ("downloading", "stalledDL", "forcedDL", "queuedDL")
 # "finished" at 0 bytes: a torrent whose every file qBittorrent skipped (its excluded file names: an .exe). Its size, which
@@ -2222,7 +2233,7 @@ def never_downloaded(t, snap):
         return False
     pm = (snap.get("path_maps") or {}).get(tid(t))
     temp, save = _unfinished_folders(t, snap), t.get("save_path")
-    if not pm or temp is None or not isinstance(save, str) or not save or not t.get("name"):
+    if not pm or temp is None or not isinstance(save, str) or not save or not t.get("name") or not t.get("content_path"):
         return False
     bases = [os.path.normpath(_map_path(p, pm) or "") for p in (save, *temp)]
     if not all(b.startswith("/") for b in bases):
@@ -2249,7 +2260,9 @@ def queue_clean_shared_reason(t, snap, limit=0, used=None):
     docs/write-gates.md). Every other check still runs, and wins:
     - a torrent that never got a byte (never_downloaded) has no file that could be shared;
     - an unfinished file in qBittorrent's own folder for unfinished files counts as in a torrent folder, only for a
-      torrent known to be below limit (queue_clean.never_above_percent; 0: no limit is set, so it stays).
+      torrent known to be below limit (queue_clean.never_above_percent).
+    With no limit set, or not below it, every unfinished torrent with data in that folder stays, a season's folder too,
+    and one of which that folder can't be told.
     used: a dict that gets which one it was, so it is asked again right before the removal"""
     why = removal_shared_reason(t, snap)
     if id_kind(tid(t)) != "qbit" or why not in ("", NOT_HERE_WORDS, NOT_TORRENT_FOLDER_WORDS):
@@ -2257,20 +2270,26 @@ def queue_clean_shared_reason(t, snap, limit=0, used=None):
     if why == NOT_HERE_WORDS:
         if not never_downloaded(t, snap):
             return why
-        out = shared_payload_reason(t, _with_unfinished(t, snap)[0] or snap, empty=True) or library_place_reason(t, snap)
+        out = shared_payload_reason(t, _with_unfinished(t, snap)[0] or snap, empty=True) or \
+            library_place_reason(t, snap, save=True)
         if not out and used is not None:
             used["exception"] = "empty"
         return out
     prog = t.get("progress")
     known = isinstance(prog, (int, float)) and not isinstance(prog, bool)
-    if not limit or not known or prog * 100 >= limit:
+    if known and prog >= 1:
         return why
+    folders = _unfinished_folders(t, snap)
+    if folders is not None and not any(_path_under(p, os.path.normpath(f)) for p in _payload_paths(t) for f in folders):
+        return why                                  # it is in its own place, as before 1.2.6
+    if not limit or not known or prog * 100 >= limit:
+        return why or UNFINISHED_WORDS
     more, here = _with_unfinished(t, snap)
     at = _xseed_state(snap)["local"].get(str(t.get("hash") or "").lower())
     if not more or not at or not any(_path_under(at, p) and at != p for p in here):
-        return why
-    out = removal_shared_reason(t, more)
-    if why and not out and used is not None:
+        return why or UNFINISHED_WORDS
+    out = removal_shared_reason(t, more) or library_place_reason(t, more, save=True)
+    if not out and used is not None:
         used["exception"] = "unfinished"
     return out
 
@@ -2938,6 +2957,12 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
             x = early_import(r, (by_dl.get(str(r.get("downloadId") or "").upper()) or {}).get("src"))
             if x:
                 early.append(x)
+    if early:                                 # a file that was deleted since needs nobody
+        try:
+            dead = [(r.get("episodeId"), str(r.get("date") or "")) for r in history_since(cli, since, ["episodeFileDeleted"])]
+        except Exception:                     # noqa: BLE001  not read: the rows stay
+            dead = []
+        early[:] = [x for x in early if not any(e == x["episodeId"] and d[:19] > x["at"] for e, d in dead)]
     q = {str(x).upper() for x in queued}
     gone = {} if gone is None else gone
     known = q | imported | set(failed) | set(ours)
@@ -3039,41 +3064,6 @@ def torrents_we_left(model, torrents):
         add(r, "queue-clean", r.get("left_in_client"), r.get("kept_why"))
     for e in page_queue_removals(model):
         add(e, "page", "removeFromClient=false" in str(e.get("path") or ""), "")
-    return out
-
-
-LEFT_LOOKUPS = 60                   # history reads a run for torrents that finished after they were taken off
-
-
-def left_finished(model, snap, seen, clients):
-    """1.2.6: {hash: (row, took_off, kind)}: the torrents queue cleaning took off a queue as stuck and left in their client,
-    and that are complete there now, though no app waits for them. kind: "finished" (the library's history has no import
-    of that download), "nofile" (complete with nothing on disk: a fake) or "unread" (its library's history couldn't be
-    read). One that was imported since, or came back into a queue, is none. Reads only"""
-    done = {h: t for h, t in (snap.get("torrents") or {}).items()
-            if isinstance(t.get("progress"), (int, float)) and t["progress"] >= 1 and h not in seen}
-    out, asked = {}, 0
-    for h, was in sorted(torrents_we_left(model, done).items()):
-        t = done.get(h.lower())
-        if t is None or was["by"] != "queue-clean" or not was["left"] or was.get("category") not in QUEUE_SPEED_CATEGORIES:
-            continue
-        cli, app = (clients.get(was.get("instance")) or (None, None))[:2]
-        kind = "unread"
-        if cli is not None and app in ("radarr", "sonarr") and asked < LEFT_LOOKUPS:
-            asked += 1
-            try:
-                r = cli.get(f"/history?page=1&pageSize=200&downloadId={urllib.parse.quote(h)}")
-                recs = r["records"]
-                num = HISTORY_TYPES[app]["downloadFolderImported"]
-                if any(x.get("eventType") in ("downloadFolderImported", num, str(num)) for x in recs):
-                    continue
-                kind = "finished"
-            except Exception:                       # noqa: BLE001  not read: said as that, never as "not imported"
-                kind = "unread"
-        lp = _xseed_state(snap)["local"].get(h.lower())
-        if kind == "finished" and lp and os.path.isdir(os.path.dirname(lp)) and not os.path.lexists(lp):
-            kind = "nofile"
-        out[h.lower()] = (t, was, kind)
     return out
 
 

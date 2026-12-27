@@ -94,7 +94,7 @@ slow rules on, look at **Queue** once after updating: they work now.
     finished torrent of the same folder must be found here first, which shows that `path_map` is right.
   - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
     (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
-    such a torrent stays.
+    such a torrent stays, a season's folder too.
 - **A stuck torrent that has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
   finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
   is gone it is removed. The upgrade search doesn't wait for it.
