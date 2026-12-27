@@ -13,7 +13,22 @@ EXTRA = os.path.join(ROOT, "config", "examples", "extra-libraries.json")
 MEDIA = os.path.join(ROOT, "config", "examples", "media-servers.json")
 
 
+# what 1.2.0 knows of the example's "service" block. An older version opens in safe mode on a job or a service setting it
+# doesn't know, and a new install's config is a copy of the example: a later job's defaults stay out of the file
+KNOWN_JOBS = {"audit", "blocklist-report", "dict-watch", "drift", "fleet", "group-audit", "groups-report", "hdr-audit",
+              "import-check", "load-report", "queue-clean", "removal-regret", "repair-imports", "scorecard", "search-report",
+              "sweep", "trash-watch", "upgrade-report", "verify"}
+KNOWN_SERVICE = {"port", "allowed_hosts", "retention", "jobs"}
+
+
 class ExampleConfig(unittest.TestCase):
+    def test_an_older_version_opens_a_new_installs_config(self):
+        import json
+        with open(EXAMPLE) as fh:
+            svc = json.load(fh)["service"]
+        self.assertEqual(set(svc["jobs"]) - KNOWN_JOBS, set())
+        self.assertEqual({k for k in svc if not k.startswith("_")} - KNOWN_SERVICE, set())
+
     def test_example_is_one_radarr_and_one_sonarr(self):
         m = T.Model(config_path=EXAMPLE, need_overlay=False)
         self.assertEqual(sorted(m.c["instances"]), ["radarr", "sonarr"])

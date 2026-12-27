@@ -132,9 +132,9 @@ class JobCounts(unittest.TestCase):
 
     def test_tasks(self):
         t = text(page("/system/tasks?show=all"))          # 1.1.2 (F1-08): every job (no show= is Needs a look)
-        self.assertIn("Writers: they change things 8 Off", t)
-        self.assertIn("Writers: they change things · 3 jobs on · 5 more off below · the upgrade search has its own card above", t)
-        self.assertIn("Writers: they change things · 5 jobs", t)
+        self.assertIn("Writers: they change things 9 Off", t)
+        self.assertIn("Writers: they change things · 3 jobs on · 6 more off below · the upgrade search has its own card above", t)
+        self.assertIn("Writers: they change things · 6 jobs", t)
         self.assertIn("The upgrade search isn't counted in these: it has its own card. Settings → Schedule lists it "
                       "with the writers.", t)
 
@@ -148,7 +148,7 @@ class JobCounts(unittest.TestCase):
         self.assertEqual(on.group(1), on.group(2))
         self.assertIn(f"data-count-on='{on.group(1)}'><span>Tasks</span>", page("/"))
         sched = page("/settings?tab=schedule")
-        self.assertIn("<span class='mut scnt' data-count-on='4' data-count-jobs='9'>4 of 9 on", sched)
+        self.assertIn("<span class='mut scnt' data-count-on='4' data-count-jobs='10'>4 of 10 on", sched)
 
 
 class QueueCounts(unittest.TestCase):

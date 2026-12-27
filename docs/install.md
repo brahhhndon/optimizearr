@@ -293,7 +293,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.1`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.2`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -332,8 +332,8 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.0 | none |
-| 1.1.10 | `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
+| 1.2.1, 1.2.0 | `service.jobs.indexer-retest` (testing indexers again) |
+| 1.1.10 | that one, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
 | 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
 | 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |
 | 1.1.0 | all of those, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |

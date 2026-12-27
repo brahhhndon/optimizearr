@@ -710,7 +710,16 @@ JOB_ARGS["space-pause"] = ["space-pause", "--apply"]
 JOB_ORDER.append("space-pause")
 CONFIG_HELD_WRITERS += ("space-pause",)
 JOB_TIMEOUT_MIN["space-pause"] = 10
-APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category")   # the jobs that take service.jobs.<name>.apply
+# indexer-retest (1.2.2): asks Radarr or Sonarr to test a library's indexers again (POST /indexer/testall, nothing else)
+# when their failures hold up the upgrade search and Prowlarr is ready. Off, and report-only until its apply is true
+# (indexer_retest_apply_hold). Never Run now, a webhook or Turn on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["indexer-retest"] = {"enabled": False, "apply": False, "every_hours": 0.25}
+JOB_ARGS["indexer-retest"] = ["indexer-retest"]
+JOB_ORDER.append("indexer-retest")
+CONFIG_HELD_WRITERS += ("indexer-retest",)
+JOB_TIMEOUT_MIN["indexer-retest"] = 30
+REPORTS["indexer-retest"] = arrtool.INDEXER_RETEST_REPORT
+APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category", "indexer-retest")   # the jobs that take service.jobs.<name>.apply
 REPORTS["detect"] = arrtool.DETECT_DELETIONS_REPORT
 REPORTS["hygiene"] = arrtool.HYGIENE_REPORT
 # arr-settings, read-only: a nightly snapshot of each arr's settings (no secret kept) and what changed since the last
@@ -1383,6 +1392,37 @@ def update_html(enabled, info):
                 f"{ext_link(info.get('url') or RELEASES_PAGE, 'what changed')}. "
                 f"Checked {when}.")
     return f"<span class=ok>Up to date</span> (latest v{_e(info.get('latest'))}, checked {when})."
+
+
+def _retest_rows(rep):
+    """the indexer-retest report's libraries, only the shapes the page reads: [(name, row)]"""
+    libs = rep.get("libraries") if isinstance(rep, dict) else None
+    return sorted((str(n), r) for n, r in libs.items() if isinstance(r, dict)) if isinstance(libs, dict) else []
+
+
+def indexer_retest_result_words(last, now=None):
+    """a library's last automatic indexer test: "tested again at 14:05: 3 passed, 1 still failing" ("" without one)"""
+    at = local_dt(last.get("at")) if isinstance(last, dict) else None
+    if not at or not last.get("words"):
+        return ""
+    day = "" if at.date() == (local_dt(iso(now)) if now else datetime.datetime.now()).date() else f"{at:%b} {at.day}, "
+    return f"tested again at {day}{at:%H:%M}: {str(last['words'])[:200]}"
+
+
+def indexer_retest_lines(rep, now=None):
+    """Status' lines on the automatic indexer test, from the last 24 hours: each library it holds back from a test while
+    failing indexers hold up its search, with why, and each library tested, with its result"""
+    out, day = [], datetime.timedelta(days=1)
+    seen = local_dt(rep.get("at")) if isinstance(rep, dict) else None
+    fresh = seen and (local_dt(iso(now)) if now else datetime.datetime.now()) - seen < day
+    for n, r in _retest_rows(rep):
+        if fresh and r.get("state") == "held" and isinstance(r.get("off"), list) and r["off"] and isinstance(r.get("words"), str):
+            out.append(f"{n}: not tested again: {r['words'][:240]}")
+        last = r.get("last") if isinstance(r.get("last"), dict) else {}
+        at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
+        if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:
+            out.append(f"{n}: {w}")
+    return out
 
 
 def parse_iso(s):
@@ -3186,7 +3226,8 @@ def tail(path, n=30, size=64 * 1024):
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
-                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:")
+                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:",
+                  "INDEXER TEST:")
 
 
 def summary_of(lines):

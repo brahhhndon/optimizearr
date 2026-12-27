@@ -68,7 +68,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
-- [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule.
+- [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
+  [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;
@@ -617,9 +618,10 @@ everywhere.
   a value the file set (2000, 0.5) sent back unchanged stays. Not a writer: it only stops a run sooner or later.
   Apply and page writes have no row, so their limit stays file-only. Undo: save the old value, or blank.
 - **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
-  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`) and sets `service.jobs.queue-clean.apply`
-  (the "let it remove what it flags" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals` and
-  `qbit-category` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
+  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`, `indexer-retest`) and sets
+  `service.jobs.queue-clean.apply`
+  (the "let it remove what it flags" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals`,
+  `qbit-category` and `indexer-retest` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
   one is a writer turned on, listed by `writers_turned_on`'s key (`qbit_tag_apply`, …). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
   `qbit-category` while its `apply` is already true counts the same (it writes from the next run), on Schedule and
   in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
@@ -956,8 +958,11 @@ everywhere.
   torrent client's switch, `qbit_writes.space_pause.enabled` and `service.jobs.space-pause.enabled`). A torrent
   client's switch is any one of `qbit_writes.enabled` (qBittorrent), `transmission.writes`, `deluge.writes` and
   `rtorrent.writes` (`qbit_writes_conf(...)["any"]`); each job writes only to the clients whose switch is on.
-  `apply` is taken by queue-clean, qbit-tag, qbit-signals and qbit-category only (`APPLY_JOBS`); the service adds
-  `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`), never `JOB_ARGS`.
+  `indexer-retest` is off, and only reports until `service.jobs.indexer-retest.apply`
+  ([below](#the-automatic-indexer-test-indexer-retest-122)).
+  `apply` is taken by queue-clean, qbit-tag, qbit-signals, qbit-category and indexer-retest only (`APPLY_JOBS`); the
+  service adds `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`,
+  `indexer_retest_apply_hold`), never `JOB_ARGS`.
 - **Run now** takes only the jobs in `RUN_NOW` in service (`service_parts/01_helpers.py`), a fixed list in code that a test checks. Adding a
   job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
@@ -1001,6 +1006,47 @@ everywhere.
   - LAN only: never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse
     proxy. The service refuses
     calls with proxy or browser headers.
+
+### The automatic indexer test (`indexer-retest`, 1.2.2)
+
+Approved by the owner on 2026-12-26. The one write that lets the upgrade search go on by itself after its indexers
+failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not settings.
+
+- **What is sent:** `POST /api/v3/indexer/testall`, no body, to one Radarr or Sonarr. It changes no file and no setting.
+  It costs one request at each of that library's enabled indexers. An indexer that passes is used again at once. One
+  that fails again counts as one more failure in the app, which may leave it alone for longer (seen in Radarr: 1 hour
+  became 3).
+- **When:** so many of the library's indexers are backing off that the upgrade search waits
+  (`sweep.indexer_backoff_share`, the count `indexer_guard` itself uses), seen in two runs at least 10 minutes apart. Prowlarr
+  must answer, have every enabled indexer of the library, and back off none of them. With the Cloudflare cache in use, it
+  must answer too and back off none of their sites.
+- **Held (nothing is sent):** no Prowlarr set up; an indexer Prowlarr doesn't have or has turned off; an answer that
+  can't be read; the upgrade search off; `sweep.indexer_guard` false; Report only; safe mode; a config that can't be
+  read; an app version this release wasn't tested with; the upgrade search's quiet hours, or its searches of the last
+  24 hours or of the last hour used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`,
+  `sweep.max_searches_per_hour`); an indexer whose name isn't the one Prowlarr has under its number (renamed there and
+  not synced since, or from another Prowlarr). With two Prowlarrs, only the one in the `prowlarr` block is asked, so
+  indexers of the other are held. Status and Indexers say which library is held, and why.
+- **Limits:** one test an hour a library. After 3 in a row that didn't help, 24 hours' rest. A test didn't help when, by
+  its own answer or at the next look, enough indexers still fail to hold the search. A refused test, or one with no
+  clear answer, didn't help either. Only a test that helped starts the count over. A state file that can't be read, or
+  is gone while the journal or the last report knows a test of the last 24 hours, means 24 hours' rest for every
+  library, saved before anything else.
+- **Which libraries:** the ones the upgrade search searches: Managed, and a Read only one only when it is in
+  `sweep.protected_libraries` (its **Upgrade search** tick). Never Lidarr, Readarr or Whisparr.
+- **Gate:** `Client._indexer_retest_write` in `gates.py`: this path, no body, once for each library a run. While the job
+  holds the client, every other write is refused. It is no row of `MANAGED_WRITES` and doesn't use `arr-retest`'s
+  gate (Apps fix buttons), so neither is wider for it.
+- **Confirm:** turning on the job, or its own tick, is a red danger confirm with a tick box. After that, none. Turned on
+  while its tick is still on, the confirm (and Roll back…'s) says that it sends, and the limits.
+- **Schedule:** every 15 minutes (`every_hours` 0.25). `service.jobs.indexer-retest.enabled` lets it look and report;
+  `service.jobs.indexer-retest.apply` lets it send. Both are off. The command typed by hand is the same:
+  `indexer-retest --apply` is refused unless both are on. Never in `RUN_NOW`, a webhook, `JS_POSTS`, or a
+  To fix or Status row's **Turn on and run now**.
+- **Journal:** `journals/actions-*.jsonl`, before each test (the library and the indexers backing off) and after (how
+  many passed, which still fail, or no clear answer). No message from the app is kept: it can hold a key. An unclear
+  answer is never sent again by itself.
+- **Undo:** none is needed. To stop it, untick it and save.
 
 ## Safe commands (one click) and confirmed commands
 
@@ -1552,9 +1598,10 @@ only with the `slow` category on, which is off by default). A test compares this
 - **A job turned on** (`SCHEDULE_WRITERS`, service_parts/17_media_servers.py): `service.jobs.sweep.enabled`,
   `service.jobs.repair-imports.enabled`, `service.jobs.plex-addedat.enabled`, `service.jobs.leaving-soon.enabled`,
   `service.jobs.media-addedat.enabled`, `service.jobs.detect-deletions.enabled`, `service.jobs.mover-pause.enabled`,
-  `service.jobs.space-pause.enabled`.
+  `service.jobs.space-pause.enabled`, `service.jobs.indexer-retest.enabled`.
 - **A job allowed to write** (`APPLY_JOBS`, service_parts/01_helpers.py): `service.jobs.queue-clean.apply`,
-  `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`.
+  `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
+  `service.jobs.indexer-retest.apply`.
 - **The upgrade search's fix lanes and own_score**, from 0 to above 0 (`SWEEP_SET_LANES`,
   service_parts/10_queue_storage.py): `sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`,
   `sweep.lanes.own_score`; and a new or raised number in `sweep.own_score_under`.
