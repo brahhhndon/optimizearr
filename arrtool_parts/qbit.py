@@ -1107,8 +1107,8 @@ def usenet_own_folders(roots, folders, known=()):
     for x in (os.path.normpath(str(r)) for r in roots):
         inside = [k for k in known if k != x and _path_under(k, x)]
         if any(_path_under(os.path.normpath(str(m)), x) for m in folders) and \
-                not any(_path_under(x, k) for k in known) and (inside or _holds_usenet(x)):
-            continue
+                (inside or _holds_usenet(x)):
+            continue                            # (one that SABnzbd itself saves right into is in `known`: refused all the same)
         out.append(x)
     return out + [os.path.realpath(x) for x in out]
 
