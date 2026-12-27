@@ -1126,12 +1126,12 @@ These may act on any library in the config, protect mode included, unless noted.
     is refused for a file in a Usenet folder (as Replace corrupt file…, by the app's path, the path here and with links
     followed), and when another library of that app lists this same file (compared through `storage.path_map` with links
     followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
-    nothing proves to be another file (the same size on another file system, or no storage folder for one of the two: it may
-    be this one, seen through a second mount), or can't be read. **Delete this
-    copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
+    nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
+    mount), has no storage folder while this library has one, or the other way around (Replace file…: only
+    for the same name), or can't be read. **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
     the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
-    storage folder covers a kept copy's path, nobody looked whether it is on the disk: the confirm names that library
+    storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the

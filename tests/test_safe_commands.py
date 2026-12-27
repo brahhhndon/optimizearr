@@ -538,11 +538,10 @@ class ActConfirmed(Act):
         lib = lambda x, size, fid: self.lib(f"/m/{x}/p-{x}.mkv", size, fid=fid, item=12 if fid == 7 else fid)   # noqa: E731
         os.truncate(d + "/b/p-b.mkv", 8)
         os.truncate(d + "/c/p-c.mkv", 7)
-        for path_map, unsure, seen in ((None, "b", ""), ({"/elsewhere": d}, "b", ""), ({"/m/kr": d + "/kr"}, "b", ""),
-                                       ({"/m": d}, "", ""), ({"/m/c": d + "/c"}, "b", "c"), ({"/x": d}, "b, c", "")):
+        for path_map, unsure in ((None, "b"), ({"/elsewhere": d}, "b"), ({"/m": d}, ""), ({"/x": d}, "b, c")):
             for rb in ("/bin", ""):
                 self.model.c["storage"] = {"path_map": path_map} if path_map else None
-                third = seen or "," in unsure
+                third = "," in unsure
                 libs = self.two(lib("kr", 9, 7), lib("b", 8, 70))
                 if third:
                     self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
@@ -556,11 +555,10 @@ class ActConfirmed(Act):
                 self.assertIsNone(pv["refused"])
                 w, case = pv["unchecked_words"], (path_map, rb)
                 self.assertEqual(f" in {unsure} {'are' if ',' in unsure else 'is'} really" in w if unsure else not w, True, case)
-                self.assertEqual("checked on the disk" in w, bool(seen), case)
                 h = S.act_confirm_text({"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite",
                                         "after": "unmonitor"}, pv)
                 self.assertEqual("check that the other cop" in S.confirm_flat(h), bool(unsure), case)
-                self.assertEqual("href='/settings?tab=general#folders'>set the storage folders" in h, bool(unsure and not seen), case)
+                self.assertEqual("href='/settings?tab=general#folders'>set the storage folders" in h, bool(unsure), case)
                 self.assertEqual("gone for good" in h, not rb, case)
                 res = self.run_act(libs, do="delete-file", file=7, after="unmonitor", **({} if rb else {"understood": True}))
                 self.assertEqual("Not checked on the disk" in res["message"], bool(unsure), case)
@@ -738,15 +736,17 @@ class ActConfirmed(Act):
         os.symlink(d + "/kr/P.mkv", d + "/b/link.mkv")
         far = other_mount(d, d + "-disk1")
         none, m, films, both = None, {"/m": d}, {"/films": d}, {"/m": d, "/films": d + "-disk1"}
+        words, half = "b has a file of the same name", "Settings → General → Folders"
         for case, folders, a, asize, b, bsize, patch, want in (
-                ("only the other library's folder, this size is old", films, "/m/kr/P.mkv", 8, "/films/kr/P.mkv", 9, none, True),
-                ("only this library's folder, the other size is old", m, "/m/kr/P.mkv", 9, "/films/kr/P.mkv", 8, none, True),
-                ("no size at all, no folders", none, "/m/kr/P.mkv", None, "/films/kr/P.mkv", 9, none, True),
-                ("the other library's name is a symlink to this file", films, "/m/kr/P.mkv", 8, "/films/b/link.mkv", 9, none, True),
-                ("a Windows app", films, "D:\\Films\\P\\p.mkv", 8, "/films/kr/P.mkv", 9, none, True),
-                ("the accent in two ways, two file systems", both, f"/m/kr/{one}", 9, f"/films/kr/{two}", 9, far, True),
-                ("the accent in two ways, one folder", films, f"/m/kr/{one}", 8, f"/films/kr/{two}", 9, none, True),
-                ("another name, only one folder", films, "/m/kr/P.mkv", 8, "/films/b/p-b.mkv", 9, none, False),
+                ("only the other library's folder, this size is old", films, "/m/kr/P.mkv", 8, "/films/kr/P.mkv", 9, none, "kr has no storage folder"),
+                ("only this library's folder, the other size is old", m, "/m/kr/P.mkv", 9, "/films/kr/P.mkv", 8, none, "b has no storage folder"),
+                ("only this library's folder, the other name is old", m, "/m/kr/P.mkv", 9, "/films/kr/Old.mkv", 8, none, "b has no storage folder"),
+                ("only the other library's folder, this name is old", films, "/m/kr/Old.mkv", 8, "/films/kr/P.mkv", 9, none, "kr has no storage folder"),
+                ("no size at all, no folders", none, "/m/kr/P.mkv", None, "/films/kr/P.mkv", 9, none, words),
+                ("a Windows app, no folders", none, "D:\\Films\\P\\p.mkv", 9, "/films/kr/P.mkv", 9, none, words),
+                ("no folders, another name: the warning of 1.2.1", none, "/m/kr/P.mkv", 8, "/films/b/p-b.mkv", 9, none, False),
+                ("the accent in two ways, two file systems", both, f"/m/kr/{one}", 9, f"/films/kr/{two}", 9, far, words),
+                ("a symlink of another name, two file systems", both, "/m/b/link.mkv", 9, "/films/kr/P.mkv", 9, far, words),
                 ("two file systems, another size on the disk", both, "/m/kr/P.mkv", 9, "/films/b/P.mkv", 5, far, False)):
             if case.startswith("two file systems"):
                 with open(d + "/b/P.mkv", "w") as fh:
@@ -755,13 +755,20 @@ class ActConfirmed(Act):
             x, y = self.lib(a, asize), self.lib(b, bsize, fid=70, item=30)
             with patch or mock.patch.object(os, "getpid", os.getpid):
                 pv = self.run_act(self.two(x, y), do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
-                self.assertEqual("b has a file of the same name" in (pv["refused"] or ""), want, (case, pv["refused"]))
                 if want:
+                    self.assertIn(want, pv["refused"] or "", case)
+                    self.assertEqual(half in pv["refused"], "no storage folder" in want, case)
                     with self.assertRaises(T.Abort):
                         self.run_act(self.two(x, y), do="delete-file", file=7, after="unmonitor")
                     self.assertTrue(x.file, case)
                 else:
                     self.assertIsNone(pv["refused"], case)
+        # Replace file… looks for a new one: another library without a folder stops it only by the same name
+        self.model.c["storage"] = {"path_map": m}
+        for name, want in (("P", True), ("Other", False)):
+            libs = self.two(self.lib("/m/kr/P.mkv", 9), self.lib(f"/films/kr/{name}.mkv", 8, fid=70, item=30))
+            pv = self.run_act(libs, do="delete-file", file=7, after="search", preview=True)["preview"]
+            self.assertEqual("b has no storage folder" in (pv["refused"] or ""), want, name)
 
     def test_the_same_file_under_another_title_through_a_second_mount(self):
         """b lists kr's file for another title id, c has a real copy: deleting it would take b's file"""

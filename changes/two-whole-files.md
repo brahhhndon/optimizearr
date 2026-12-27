@@ -1,7 +1,9 @@
 **Buttons and confirms**
 
 - **Delete this copy… needs proof of a second, whole file.** With storage folders set, it is refused when the other copy is
-  empty, cut short or can't be read, or when it may be this same file seen through a second mount. The page says why.
+  empty, cut short or can't be read, or when it may be this same file. The page says why.
+- **Folders set for only one of two libraries are not enough for that.** The page asks for the other library's folder:
+  Settings → General → Folders. With none set, it warns, as before.
 - **Storage, Copies and To fix no longer call such a file a second copy.** Copies says in one line how many files it left
   out, and why.
 - **Replace file… and Delete this copy… refuse a file in a Usenet folder**, also when a library's own folder lies in one.

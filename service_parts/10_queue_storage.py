@@ -1236,6 +1236,7 @@ def _storage_copies(d, q):
                  f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
                  ) if one else ""
     one_words = " ".join(x for x in (one_words, copies_left_out_words(sf["files"])) if x)
+    one_words = _e(one_words).replace("Settings → General → Folders", "<a href='/settings?tab=general#folders'>Settings → General → Folders</a>")
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
@@ -1283,8 +1284,8 @@ def _storage_copies(d, q):
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
                                     f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>")
-                + (f"<p>{_e(one_words)}</p>" if one_words else "") + "</section>")
-    out = [lead + (f"<p class=mut>{_e(one_words)}</p>" if one_words else ""),
+                + (f"<p>{one_words}</p>" if one_words else "") + "</section>")
+    out = [lead + (f"<p class=mut>{one_words}</p>" if one_words else ""),
            "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
            + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
