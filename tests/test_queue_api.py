@@ -282,5 +282,82 @@ class Addresses(unittest.TestCase):
         self.assertEqual(T.url_host("tower.lan"), "tower.lan")
 
 
+class EmptyAnswers(unittest.TestCase):
+    """1.2.2: a check that decides on a removal, a search or a write stops when an app answers with nothing (an empty body,
+    null, {} or another shape). Only a real empty list means that there is nothing"""
+    ODD = (None, {}, "", {"message": "x"}, ["x"], [None])
+
+    def app(self, **recs):
+        """an app that answers these pages; /health is health, and so on"""
+        pages = {"/" + k.replace("__", "/"): v for k, v in recs.items()}
+        return types.SimpleNamespace(get=lambda p: pages[p.split("?")[0]])
+
+    def each(self, check, page, empty_is_fine=True, **rest):
+        """check(app) for each odd answer of the page -> asserts that it gives a reason, and none for []"""
+        for bad in self.ODD:
+            with self.subTest(page=page, answer=bad):
+                self.assertTrue(check(self.app(**dict(rest, **{page: bad}))))
+        if empty_is_fine:
+            self.assertFalse(check(self.app(**dict(rest, **{page: []}))))
+
+    def test_the_upgrade_searchs_guards_wait(self):
+        lib = lambda a: {"radarr": (a, "radarr", "5")}               # noqa: E731
+        self.each(lambda a: T.health_guard(lib(a)), "health")
+        self.each(lambda a: T.command_guard(lib(a)), "command")
+        mm = {"minimumFreeSpaceWhenImporting": 100}
+        self.each(lambda a: T.root_free_guard(lib(a)), "rootfolder", config__mediamanagement=mm)
+        for bad in (None, {}, [], ""):
+            with self.subTest(settings=bad):
+                self.assertIn("cannot read radarr root folders", T.root_free_guard(lib(self.app(
+                    rootfolder=[{"path": "/m", "freeSpace": 9e12}], config__mediamanagement=bad))))
+
+    def test_queue_cleaning_pauses_its_removals(self):
+        self.each(T.dl_unhealthy, "health")
+
+    def test_the_usenet_clients_answer_must_say_whether_it_is_paused(self):
+        side = lambda d: lambda c: types.SimpleNamespace(get=lambda *a, **k: d)           # noqa: E731
+        m = types.SimpleNamespace(c={"sab": {"url": "http://s"}})
+        self.assertIsNone(T.sab_guard(m, {}, side({"queue": {"paused": False}})))
+        for bad in (None, {}, {"queue": {}}, {"queue": None}, {"queue": []}):
+            with self.subTest(sab=bad):
+                self.assertIn("can't be read", T.sab_guard(m, {}, side(bad)))
+        m = types.SimpleNamespace(c={"nzbget": {"url": "http://n"}})
+        ng = lambda st: lambda c: types.SimpleNamespace(call=lambda x: st)                # noqa: E731
+        self.assertIsNone(T.sab_guard(m, {}, make_nzbget=ng({"DownloadPaused": False})))
+        for bad in (None, {}, [], ""):
+            with self.subTest(nzbget=bad):
+                self.assertIn("can't be read", T.sab_guard(m, {}, make_nzbget=ng(bad)))
+
+    def test_the_library_check_before_files_are_deleted(self):
+        """Remove with files, Tag obsolete and the quarantine: a library that reads as empty would own no file"""
+        m = types.SimpleNamespace(c={"instances": {}, "storage": {"path_map": {"/m": "/here"}}})
+        one = {"movie": [{"id": 1, "hasFile": True, "path": "/m/a"}], "moviefile": [{"id": 2, "movieId": 1, "path": "/m/a/a.mkv"}],
+               "rootfolder": [{"path": "/m"}], "qualityprofile": [], "config__mediamanagement": {}}
+        tv = {"series": [{"id": 1, "path": "/m/s"}], "episodefile": [{"id": 2, "path": "/m/s/e.mkv"}],
+              "rootfolder": [{"path": "/m"}], "qualityprofile": [], "config__mediamanagement": {}}
+
+        def why(app, full=True):
+            return lambda a: T.qbit_library_guard(m, {"lib": (a, app, "5")}, {}, full)["why"]
+        self.assertEqual((why("radarr")(self.app(**one)), why("sonarr")(self.app(**tv))), ("", ""))
+        self.each(why("radarr"), "movie", **{k: v for k, v in one.items() if k != "movie"})
+        self.each(why("radarr"), "moviefile", **{k: v for k, v in one.items() if k != "moviefile"})
+        self.each(why("sonarr"), "episodefile", **{k: v for k, v in tv.items() if k != "episodefile"})
+        two = {"a": (self.app(**one), "radarr", "5")}                # another library's root folder is known
+        for app, full in (("radarr", True), ("radarr", False), ("lidarr", True)):
+            for bad in self.ODD:
+                b = self.app(**dict(one, rootfolder=bad))
+                with self.subTest(app=app, full=full, roots=bad):
+                    self.assertIn("b could not be read", T.qbit_library_guard(m, dict(two, b=(b, app, "5")), {}, full)["why"])
+
+    def test_an_indexer_is_deleted_only_when_prowlarrs_definitions_were_read(self):
+        ix = {"id": 7, "name": "Old", "definitionName": "old"}
+        health = [{"source": "IndexerNoDefinitionCheck", "type": "warning",
+                   "message": "Indexers have no definition and will not work: Old. Please remove"}]
+        ask = lambda a: T._nodef_delete_ok(a, 7)[1]                  # noqa: E731
+        self.assertEqual(ask(self.app(indexer=[ix], health=health, indexer__schema=[{"definitionName": "x"}])), "")
+        self.each(ask, "indexer__schema", empty_is_fine=False, indexer=[ix], health=health)
+        self.assertIn("came back empty", ask(self.app(indexer=[ix], health=health, indexer__schema=[])))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1813,7 +1813,7 @@ def dl_unhealthy(cli):
     """why removals pause on this library (its download client check is in error: import failures then aren't the
     release's fault), or None. A /health that can't be read pauses them too."""
     try:
-        b = health_blockers(cli.get("/health") or [], ("DownloadClient",))
+        b = health_blockers(get_list(cli, "/health"), ("DownloadClient",))
     except Exception as e:
         return f"cannot read health ({str(e)[:80]})"
     return f"{b[0].get('source')}: {str(b[0].get('message') or '')[:100]}" if b else None

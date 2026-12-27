@@ -1092,7 +1092,9 @@ def _nodef_delete_ok(cli, target):
     if not dn:
         return rec, f"{_fix_name(rec, target)}: Prowlarr gives no definition name for it, so it can't be checked"
     try:
-        schema = cli.get("/indexer/schema") or []
+        schema = get_list(cli, "/indexer/schema")
+        if not schema:                          # Prowlarr always has some: an empty list would call each one gone
+            return rec, "Prowlarr's list of indexer definitions came back empty, so it can't be checked"
     except RuntimeError as e:
         return rec, f"Prowlarr's indexer definitions could not be read ({fix_refused('Prowlarr', e)})"
     have = {str(x.get(k) or "").strip().lower() for x in schema if isinstance(x, dict)
@@ -1345,8 +1347,11 @@ def act_prowlarr_app(model, args, jpath, out):
     if why:
         die(f"{_fix_name(rec, target)}: {why}. Nothing was sent")
     before, name = fix_get(rec, field)[1], f"{_fix_name(rec, target)} (Settings → Apps)"
-    if any(isinstance(c, dict) and c.get("name") == "ApplicationIndexerSync" and c.get("status") in ("queued", "started")
-           for c in cli.get("/command") or []):
+    try:
+        running = get_list(cli, "/command")
+    except RuntimeError as e:
+        die(f"Prowlarr's running tasks could not be read ({fix_refused('Prowlarr', e)}). Nothing was sent")
+    if any(c.get("name") == "ApplicationIndexerSync" and c.get("status") in ("queued", "started") for c in running):
         die("Prowlarr is syncing now. Try again in a minute. Nothing was sent")
     if preview:
         return out(ok=True, preview={"title": f"Change {words} in Prowlarr?", "field": field, "rows": [

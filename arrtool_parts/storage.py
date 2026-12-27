@@ -596,8 +596,9 @@ def _storage_slim(rec, drop, mi_drop=()):
 
 def storage_read(cli, app, chunk=200):
     """-> (items, [(item, file)], {profileId: name}, root folder paths, recycle bin or None). GET only. Records are
-    slimmed as they are read (_storage_slim)."""
-    raw = cli.get("/movie" if app == "radarr" else "/series") or []
+    slimmed as they are read (_storage_slim). An answer that is no list raises (get_list): a library that reads as empty
+    would make every file of it look like nobody's."""
+    raw = get_list(cli, "/movie" if app == "radarr" else "/series")
     # which movies have a file, before movieFile is dropped
     with_file = {it.get("id") for it in raw if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
     items = [_storage_slim(it, STORAGE_ITEM_DROP) for it in raw]
@@ -609,15 +610,15 @@ def storage_read(cli, app, chunk=200):
         ids = [it["id"] for it in items if it.get("id") is not None and it.get("id") in with_file]
         for i in range(0, len(ids), chunk):
             part = ids[i:i + chunk]
-            for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in part)) or []:
+            for f in get_list(cli, "/moviefile?" + "&".join(f"movieId={x}" for x in part)):
                 files.append((by_id.get(f.get("movieId")), _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
     else:
         for it in items:
             if (it.get("statistics") or {}).get("episodeFileCount", 1) == 0:
                 continue                         # no files: one request per empty series saved
-            for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+            for f in get_list(cli, f"/episodefile?seriesId={it['id']}"):
                 files.append((it, _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
-    roots = [r.get("path") for r in cli.get("/rootfolder") or [] if r.get("path")]
+    roots = [r.get("path") for r in get_list(cli, "/rootfolder") if r.get("path")]
     rb = (cli.get("/config/mediamanagement") or {}).get("recycleBin") or None
     return items, files, profs, roots, rb
 
