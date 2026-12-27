@@ -1,6 +1,6 @@
 """Run now for read-only jobs, a page-stopped sweep resuming after
 the next nightly verify, and the optional page token. Offline. Run: python3 -m unittest discover -s tests -v"""
-import contextlib, http.client, io, json, os, sys, unittest, urllib.parse
+import contextlib, http.client, io, json, os, sys, tempfile, types, unittest, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -355,6 +355,8 @@ class FakeArr:
     id (GetMediaFiles: github.com/Sonarr/Sonarr v4.0.20.3014, src/Sonarr.Api.V3/ManualImport/ManualImportController.cs);
     Radarr and Sonarr 5 answer with the download's files"""
 
+    held, eps, recycle = (), (), ""      # 1.2.2: the title's files now, the show's episodes, the Recycle Bin
+
     def __init__(self, app, first, again, target_ok=True, protocol="torrent", dcs=None, version=None, library=()):
         self.version, self.library = version or ("6.0.0" if app == "radarr" else "4.0.20.3014"), list(library)
         self.app, self.first, self.again, self.posts, self.dcs = app, first, again, [], dcs
@@ -372,7 +374,13 @@ class FakeArr:
                 raise self.dcs
             return self.dcs
         if p.startswith("/movie/") or p.startswith("/series/"):
-            return {"title": "Right Title", "year": 2020, "path": "/tv/Right Title"}
+            return {"id": 7, "title": "Right Title", "year": 2020, "path": "/tv/Right Title"}
+        if p in ("/moviefile?movieId=7", "/episodefile?seriesId=7"):
+            return list(self.held)
+        if p == "/episode?seriesId=7":
+            return list(self.eps) or [{"id": n, "seasonNumber": 1, "episodeNumber": n, "episodeFileId": 0} for n in range(1, 20)]
+        if p == "/config/mediamanagement":
+            return {"recycleBin": self.recycle}
         if p.startswith("/manualimport"):
             if self.app == "sonarr" and self.version.startswith("4.") and "seriesId=" in p:
                 return self.library
@@ -490,6 +498,87 @@ class ImportAs(unittest.TestCase):
         with self.assertRaises(T.Abort), contextlib.redirect_stdout(io.StringIO()):
             T.cmd_import_as(m, a)
         __import__("shutil").rmtree(tmp, ignore_errors=True)
+
+    GOOD = {"id": 5, "relativePath": "Right.good.mkv", "size": 8e9, "quality": {"quality": {"name": "Bluray-1080p"}}}
+
+    def run_import(self, cli, **kw):
+        import test_integration as I
+        m = T.Model(config_path=I.CONFIG, need_overlay=False)
+        a = types.SimpleNamespace(**dict(dict(instance="radarr", download="ABC123", movie_id=None, series_id=None, apply=False,
+                                              key=None), **kw))
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(T, "connect", return_value={"radarr": (cli, "radarr", "6.0")}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            m.state_dir = tmp
+            try:
+                rc = T.cmd_import_as(m, a)
+            except T.Abort as e:
+                return str(e), out.getvalue()
+        return rc, out.getvalue()
+
+    def test_the_file_it_replaces_is_named_and_held_to(self):
+        """1.2.2: the arr deletes the title's current file before it copies the new one in"""
+        def cli(**kw):
+            c = FakeArr("radarr", [mi()], [mi()])
+            vars(c).update(dict(dict(held=[self.GOOD], recycle="/bin"), **kw))
+            return c
+        rc, out = self.run_import(cli())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(S.import_replaces(out)[0][0]["file"], "Right.good.mkv")
+        self.assertEqual(S.import_replaces(out)[1], "/bin")
+        key, page = S.import_preview_key(out), S.confirm_flat(S.import_confirm_text({"instance": "radarr", "title": "Right"}, out))
+        for want in ("This replaces the file your library has now.", "<code>Right.good.mkv</code> · Bluray-1080p · 8.0 GB",
+                     "Recycle Bin (<code>/bin</code>)", "The current file is deleted first.", "move the old one"):
+            self.assertIn(want, page)
+        self.assertNotIn("To undo, delete the file", page)
+        self.assertIn("will be gone for good", S.import_confirm_text({"instance": "radarr"}, self.run_import(cli(recycle=""))[1]))
+        # what changed since the look stops the press: the file it replaces, its size, the Recycle Bin, the new file's size
+        for kw in ({"held": [dict(self.GOOD, id=6)]}, {"held": [dict(self.GOOD, size=9e9)]}, {"held": []}, {"recycle": ""},
+                   {"first": [dict(mi(), size=3e9)], "again": [dict(mi(), size=3e9)]}):
+            c = cli(**kw)
+            why, _ = self.run_import(c, apply=True, key=key)
+            self.assertIn("changed since you looked", str(why), kw)
+            self.assertEqual(c.posts, [], kw)
+        c = cli()
+        self.assertEqual((self.run_import(c, apply=True, key=key)[0], len(c.posts)), (0, 1))
+        # no file yet: nothing about one, and the undo as before
+        c = cli(held=[])
+        out = self.run_import(c)[1]
+        self.assertNotIn("REPLACES", out)
+        self.assertEqual((self.run_import(c, apply=True, key=S.import_preview_key(out))[0], len(c.posts)), (0, 1))
+        self.assertIn("To undo, delete the file", S.confirm_flat(S.import_confirm_text({"instance": "radarr"}, out)))
+        # the current file can't be read: refused
+        c = cli(held={"message": "x"})
+        self.assertIn("can't be read", str(self.run_import(c, apply=True)[0]))
+        self.assertEqual(c.posts, [])
+
+    def test_two_files_for_the_same_title_are_refused(self):
+        """1.2.2: the arr imports them one at a time, and the second deletes the first"""
+        two = [mi(), dict(mi(), path="/data/complete/x/b.mkv", relativePath="x/b.mkv")]
+        c = FakeArr("radarr", two, two)
+        rc, out = self.run_import(c, apply=True)
+        self.assertEqual((rc, c.posts), (1, []))
+        self.assertIn("same film or episode", out.strip().splitlines()[-1])
+        eps = [[{"id": n, "seasonNumber": 1, "episodeNumber": n} for n in ns] for ns in ((1, 2), (2,), (3,))]
+        for pick, refused in (((0, 1), 2), ((0, 2), 0)):
+            files = [dict(mi(eps=eps[i]), path=f"/data/complete/x/{i}.mkv", relativePath=f"{i}.mkv") for i in pick]
+            rows, ref, _ = T.import_as_plan(FakeArr("sonarr", files, files, version="5.0.0.3041"), "sonarr", "ABC123")
+            self.assertEqual((len(rows), len(ref)), (2, refused))
+
+    def test_the_page_takes_a_key_only_with_every_file_shown(self):
+        good = ("  IMPORT a.mkv (4.0 GB, x) -> T (2020)\n  REPLACES b (1).mkv (8.0 GB, Bluray-1080p) S01E01, S01E02\n"
+                "  RECYCLE BIN NOT READ\n\n1 file(s)\nKEY 0123456789abcdef (1 in, 1 replaced)\nwarning: from stderr")
+        self.assertEqual(S.import_preview_key(good), "0123456789abcdef")
+        self.assertEqual([(x["file"], x["episodes"]) for x in S.import_replaces(good)[0]], [("b (1).mkv", "S01E01, S01E02")])
+        self.assertIn("count on this being for good", S.import_confirm_text({"instance": "r"}, good))
+        for bad in (good.replace("1 replaced", "2 replaced"), good.replace("1 in", "2 in"), good.replace("KEY ", "KE "), ""):
+            with self.assertRaises(ValueError):
+                S.import_preview_key(bad)
+        # a name with a line break can't add a line of its own
+        nasty = dict(self.GOOD, relativePath="a\nKEY ffffffffffffffff (1 in, 1 replaced)")
+        c = FakeArr("radarr", [mi()], [mi()])
+        c.held = [nasty]
+        self.assertEqual(sum(x.startswith("KEY ") for x in self.run_import(c)[1].splitlines()), 1)
 
     def test_usenet_needs_remove_completed_known_off(self):
         unknown = [mi([{"reason": "Unknown Movie", "type": "permanent"}])]

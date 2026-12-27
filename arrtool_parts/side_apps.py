@@ -8,9 +8,13 @@
 # confirm that lists each file and its target, journaled first. Refused on a protected library, for a file with any
 # other rejection, a "sample" under FORCE_IMPORT_SAMPLE_MIN_MB (a real sample), and for a Usenet download unless its
 # download client in the arr is known to have Remove Completed off (the arr would then delete the job's files after
-# the import). Undo: none here (delete the imported file in the arr: Delete the file).
+# the import). 1.2.2: the arr deletes the title's current file BEFORE it copies the new one in, and it calls a broken file
+# "Sample" (runtime 0 or too short) or "Unable to determine if file is a sample" (nothing readable in it). So a sample is
+# refused over a file the library has, and any other file it replaces is named on the confirm page (tried on real apps).
+# Undo: none here (delete the imported file in the arr: Delete the file).
 FORCE_IMPORT_ACTIONS = ("force-import",)
 FORCE_IMPORT_REASONS = ("Sample", "SampleIndeterminate", "MatchedToMovieById", "MatchedToSeriesById")
+FORCE_IMPORT_SAMPLE_REASONS = ("Sample", "SampleIndeterminate")
 FORCE_IMPORT_SAMPLE_MIN_MB = 300
 FORCE_IMPORT_KEY_RX = re.compile(r"^[0-9a-f]{16}\Z")
 
@@ -26,7 +30,7 @@ def force_import_item(it, app, rec=None):
     if not names:
         return None, "nothing blocks it: Radarr/Sonarr imports it itself"
     size = it.get("size") if _qb_num(it.get("size")) else 0
-    if any(n in ("Sample", "SampleIndeterminate") for n in names) and size < FORCE_IMPORT_SAMPLE_MIN_MB * 1e6:
+    if any(n in FORCE_IMPORT_SAMPLE_REASONS for n in names) and size < FORCE_IMPORT_SAMPLE_MIN_MB * 1e6:
         return None, f"{size / 1e6:.0f} MB: small enough to be a real sample (under {FORCE_IMPORT_SAMPLE_MIN_MB} MB)"
     if not it.get("quality") or not it.get("path"):
         return None, "Radarr/Sonarr gave no quality or path for it"
@@ -64,7 +68,7 @@ def force_import_plan(cli, app, rec):
     """-> (entries, rows for the confirm page, left-out rows), read now"""
     dl = urllib.parse.quote(str(rec.get("downloadId") or ""))
     items = cli.get(f"/manualimport?downloadId={dl}&filterExistingFiles=false") or []
-    entries, rows, left = [], [], []
+    entries, rows, left, held = [], [], [], None
     for it in items if isinstance(items, list) else []:
         if not isinstance(it, dict):
             continue
@@ -73,6 +77,13 @@ def force_import_plan(cli, app, rec):
         if f is None:
             left.append({"file": name, "why": why})
             continue
+        held = held or force_import_held(cli, app, rec.get("movieId" if app == "radarr" else "seriesId"))
+        now_there = held(f)
+        if now_there and any(import_reason_name(rj) in FORCE_IMPORT_SAMPLE_REASONS for rj in it.get("rejections") or []):
+            left.append({"file": name, "why": f"it would replace {now_there[0]['file']}, which your library has now, and Radarr/"
+                                              "Sonarr takes this one for a sample or can't read it: it may be broken. Play it "
+                                              "first; if it is fine, import it in Radarr/Sonarr by hand"})
+            continue
         eps = ", ".join(f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}"
                         for e in it.get("episodes") or [] if isinstance(e, dict))
         entries.append(f)
@@ -80,7 +91,10 @@ def force_import_plan(cli, app, rec):
                      "quality": str(((it.get("quality") or {}).get("quality") or {}).get("name") or "")[:40],
                      "episodes": eps[:200],
                      "blocked": "; ".join(str(import_reason_name(rj) or "")
-                                          for rj in it.get("rejections") or [])[:120]})
+                                          for rj in it.get("rejections") or [])[:120], "replaces": now_there})
+    twins = import_twins(entries)
+    left += [{"file": rows[i]["file"], "why": IMPORT_TWIN_WHY} for i in sorted(twins)]
+    entries, rows = ([x for i, x in enumerate(xs) if i not in twins] for xs in (entries, rows))
     return entries, rows, left
 
 
@@ -127,15 +141,17 @@ def act_force_import(model, args, cli, app, label, jpath, out):
                                            "Radarr/Sonarr lists no file in it"))
     if len(entries) > FORCE_IMPORT_MAX:
         die(f"{len(entries)} files: more than {FORCE_IMPORT_MAX} at once; import it in Radarr/Sonarr")
-    key = hashlib.sha1(json.dumps(entries, sort_keys=True).encode()).hexdigest()[:16]
+    recycle = force_import_recycle(cli) if any(r["replaces"] for r in rows) else None
+    key = import_key(entries, rows, recycle)
     if getattr(args, "preview", False):
         return out(ok=True, preview={"files": rows, "left_out": left[:50], "key": key, "target": label,
                                      "protocol": str(rec.get("protocol") or "")[:10],
-                                     "release": str(rec.get("title") or "")[:300], "max": FORCE_IMPORT_MAX})
+                                     "release": str(rec.get("title") or "")[:300], "max": FORCE_IMPORT_MAX,
+                                     "recycle": recycle})
     if not getattr(args, "understood", False):
         die("tick the confirm page's box first: nothing was imported")
     if not FORCE_IMPORT_KEY_RX.match(str(getattr(args, "key", "") or "")) or args.key != key:
-        die("what Radarr/Sonarr would import changed since you looked; look again")
+        die("what Radarr/Sonarr would import or replace changed since you looked; look again")
     body = {"name": "ManualImport", "importMode": "copy", "files": entries}
     cli.force_import = body
     cli.journal = _ActJournal(jpath, f"Force import: {label}: {plural_n(len(entries), 'file')} "
