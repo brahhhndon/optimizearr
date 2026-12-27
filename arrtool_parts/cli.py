@@ -60,6 +60,8 @@ def cli_parser():
     sp.add_argument("--preview", action="store_true",
                     help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
                          "the downloads a run would remove now (the page's bulk confirm)")
+    sp.add_argument("--look", action="store_true",
+                    help="read every queue once and save the report alone: removes nothing and gives no strike")
     sp.add_argument("--only-ids", metavar="IDS", default=None,
                     help="with --apply, --understood and --max: remove only these downloads (library|download id|"
                          "category, comma separated, at most 25), each only if a fresh run still flags it for that "

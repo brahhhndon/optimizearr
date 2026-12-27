@@ -233,7 +233,7 @@ def render_queue_strikes(rep, hold, libs=None):
         return page("Strikes", intro + all_clear("No strikes.", f"No download has a strike at the last check "
                                                                 f"({when_text(rep.get('at'))})."))
     # APPS-5: what is still in the queue first, then what that check already removed, under a heading of its own
-    trs, done = [], []
+    trs, done, kept = [], [], queue_kept(rep)
     nd = local_dt(time.time())
     for ts, r, log in ents:
         times = "".join(f"<li><span class=nw title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span> "
@@ -248,7 +248,7 @@ def render_queue_strikes(rep, hold, libs=None):
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
-                   f"<td>{_e(strike_when(r, hold, rep.get('at')))}"
+                   f"<td>{_e(strike_when(r, hold, kept.get(str(r.get('instance'))) or rep.get('at')))}"
                    + (f"<div class=mut>{_e(stays)}</div>" if (stays := strike_stays(r, rep.get("settings"))) else "")
                    + "</td></tr>")
     head = ("<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
@@ -256,6 +256,7 @@ def render_queue_strikes(rep, hold, libs=None):
     if str(hold or "").startswith("removals paused"):
         intro += f"<section class=warn id=strikes-paused><p>{_e(paused_sentence(hold))}</p><p><a class='btn small' href='/queue'>Queue →</a></p></section>"
     return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
+                + (f"<p class=mut>{queue_kept_html(rep)}</p>" if kept else "")
                 + (head + "".join(trs) + "</table>" if trs else
                    all_clear("No strikes left.", "Every download with a strike was removed by that check."))
                 + (fold_section("strikes-removed", f"Removed{_e(queue_at_words(rep.get('at')))}",

@@ -1245,8 +1245,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 if not s["count"]:
                     s["first"] = run_at              # its hours start with its first strike
             s["left"] = left
-            s["count"] += 1
-            strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
+            if not ctx.get("look"):                  # a look (Check now) shows the strikes the runs gave, and gives none
+                s["count"] += 1
+                strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
         needs = QUEUE_CATEGORIES[cat][2]
@@ -1985,16 +1986,46 @@ def not_upgrade_lib_hold(n, general, per_lib, verify_hold):
     return drift or verify_hold or ""
 
 
+def queue_look_keep(prev, rep, missed, failed):
+    """1.2.6, --look: the report with what the one before it (prev) said of the libraries that didn't answer now (missed),
+    and "kept": {library: when it was read}. failed: one of them broke off while its queue was read, so which torrents
+    only one side knows can't be told either: those lists stay as they were"""
+    prev = prev if isinstance(prev, dict) else {}
+    lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
+    was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
+    kept = {}
+    for k in ("rows", "delayed", "normal", "queued", "grab_loops"):
+        old = [x for x in lists(prev, k) if x.get("instance") in missed]
+        rep[k] = [x for x in lists(rep, k) if x.get("instance") not in missed] + old
+        kept.update({x["instance"]: str(was.get(x["instance"]) or prev.get("at") or "") for x in old})
+    for n in prev.get("queued_libs") or [] if isinstance(prev.get("queued_libs"), list) else []:
+        if n in missed and n not in rep["queued_libs"]:
+            rep["queued_libs"] = sorted(rep["queued_libs"] + [n])
+    held = prev.get("not_upgrade_held") if isinstance(prev.get("not_upgrade_held"), dict) else {}
+    rep["not_upgrade_held"] = dict({n: w for n, w in held.items() if n in missed}, **rep["not_upgrade_held"])
+    stops = prev.get("safety_stop") if isinstance(prev.get("safety_stop"), list) else []
+    rep["safety_stop"] = rep["safety_stop"] + [x for x in stops if str(x).split(": ", 1)[0] in missed]
+    if failed:
+        for k in ("qb_only", "arr_only"):
+            rep[k] = lists(prev, k)
+    rep["kept"] = kept
+    return rep
+
+
 def cmd_queue_clean(model, args):
     """one run at a time (a CLI run beside the container's): two at once would each send the same removals, each
     count their own max_removals, and the last to write queue-strikes.json would lose the other's strikes. A run
     without --apply counts strikes too (so its list shows what would go when the strikes are reached).
-    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it."""
+    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it.
+    --look (1.2.6, Check now): reads every queue once and saves the report alone. It gives no strike and saves none, so
+    the next run counts as if nobody had looked; under the same lock, so never beside a run"""
     if getattr(args, "preview", False):
-        if args.apply or getattr(args, "only_ids", None) is not None:
-            die("--preview only reads: not with --apply or --only-ids")
+        if args.apply or getattr(args, "look", False) or getattr(args, "only_ids", None) is not None:
+            die("--preview only reads: not with --apply, --look or --only-ids")
         not_upgrade_libs(args)
         return _cmd_queue_clean(model, args)
+    if getattr(args, "look", False) and (args.apply or getattr(args, "only_ids", None) is not None):
+        die("--look only reads: not with --apply or --only-ids")
     if getattr(args, "only_ids", None) is None and (getattr(args, "max", None) is not None or
                                                     getattr(args, "understood", False)):
         die("--max and --understood belong to --only-ids (the page's bulk removal)")
@@ -2007,13 +2038,18 @@ def cmd_queue_clean(model, args):
 
 
 def _cmd_queue_clean(model, args):
-    preview = bool(getattr(args, "preview", False))
+    preview, look = bool(getattr(args, "preview", False)), bool(getattr(args, "look", False))
     only = queue_bulk_ids(args)
     banner(model, "queue-clean")
     cfg = queue_clean_settings(model)
     clients = connect(model, args.only, queue_clean=True)
+    missed, failed = [], []                          # Lidarrs that didn't answer; libraries whose own read broke off
     if cfg.get("lidarr", True):
-        clients.update(connect_lidarr(model, args.only))
+        clients.update(connect_lidarr(model, args.only, missed))
+    if look:
+        need_an_answer(model, clients)
+        for cli, *_ in clients.values():
+            cli.write_block = "queue-clean --look only reads"
     sp = state_path(model, "queue-strikes.json")
     try:
         with open(sp) as fh:
@@ -2022,7 +2058,7 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     # another shape (a hand edit, a bad restore) counts as none, as the strike log below does
     strikes = {k: v for k, v in strikes.items() if isinstance(v, dict)} if isinstance(strikes, dict) else {}
-    if preview:
+    if preview or look:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
     slp = state_path(model, QUEUE_STRIKE_LOG)
     try:
@@ -2032,7 +2068,7 @@ def _cmd_queue_clean(model, args):
     except (OSError, ValueError):
         slog = {}
     run_at = time.time()
-    journal = None if preview else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
+    journal = None if preview or look else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
     out, removed, stopped = [], 0, []
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
@@ -2053,9 +2089,18 @@ def _cmd_queue_clean(model, args):
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
     ctx["strike_log"] = slog
+    if look:
+        ctx.update(look=True, content_path=None, block_path=None)
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
-            rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+            try:
+                rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+            except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                if not look:
+                    raise
+                print(f"  {n}: not read ({redact(str(e))[:120]}): its last rows stay")
+                failed.append(n)
+                continue
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
                 if n in was_empty else ""))
@@ -2148,7 +2193,7 @@ def _cmd_queue_clean(model, args):
     except BaseException:
         # a library that couldn't be read, or a stop: keep every strike counted so far (unfiltered: the
         # libraries not reached this run keep theirs), so the next run doesn't start them over
-        if not preview:
+        if not preview and not look:
             for k, v in strikes.items():        # the time until a run reads them again is not time seen stuck
                 if v.get("seen") != run_at and k.split(":", 1)[0] not in (ctx.get("read") or ()):
                     v["unread"] = True
@@ -2159,20 +2204,30 @@ def _cmd_queue_clean(model, args):
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
                           "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX}))
         return 0
-    # forget strikes for downloads that are gone or fine now
-    strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
-    write_json_atomic(sp, strikes)
-    if "slow_searched" in ctx:
-        write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
-    slog = strikes_kept(slog, run_at, ctx.get("read") or ())
-    write_json_atomic(slp, slog)
+    if not look:
+        # forget strikes for downloads that are gone or fine now
+        strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
+        write_json_atomic(sp, strikes)
+        if "slow_searched" in ctx:
+            write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
+        slog = strikes_kept(slog, run_at, ctx.get("read") or ())
+        write_json_atomic(slp, slog)
     extra = queue_clean_extras(model, ctx, args)
-    write_json_atomic(state_path(model, "queue-clean.json"),
-                      dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
-                            # without the malware list: the owner's own patterns are compiled in it
-                            "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                            "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
-                            "not_upgrade_held": nu_held}, **extra))
+    report = dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
+                   # without the malware list: the owner's own patterns are compiled in it
+                   "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
+                   "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
+                   "not_upgrade_held": nu_held}, **extra)
+    if look:
+        rp = state_path(model, "queue-clean.json")
+        prev, unread = read_json_quiet(rp), {*model.c["instances"], *missed} - set(clients) | set(failed)
+        if "?" in missed and isinstance(prev, dict):         # no Lidarr could be looked for: what isn't in the config stays
+            unread |= {str(x.get("instance")) for x in prev.get("rows") or [] if isinstance(x, dict)} - set(clients)
+        report = dict(queue_look_keep(prev, report, unread, failed), look=True)
+        write_json_atomic(rp, report)
+        print(json.dumps({"ok": True, "look": True, "kept": report["kept"]}))
+        return 0
+    write_json_atomic(state_path(model, "queue-clean.json"), report)
     acts = sum(1 for r in out if r["act"])
     for n, why in sorted(nu_held.items()):
         if any(r.get("held") == why and r.get("category") == "not_upgrade" and r.get("instance") == n for r in out):
@@ -2363,8 +2418,9 @@ def queue_clean_extras(model, ctx, args):
     for n, L in (ctx.get("loops") or {}).items():
         for k, v in L.items():
             loops.append(dict(v, instance=n, key=k))
-    old = update_grab_loops_seen(state_path(model, "grab-loops-seen.json"),
-                                 {f"{x['instance']}|{x['key']}" for x in loops})
+    # a look tells nobody: a new loop stays new, for the run that alerts about it
+    old = {f"{x['instance']}|{x['key']}" for x in loops} if ctx.get("look") else update_grab_loops_seen(
+        state_path(model, "grab-loops-seen.json"), {f"{x['instance']}|{x['key']}" for x in loops})
     new = [x for x in loops if f"{x['instance']}|{x['key']}" not in old]
     out["gone"] = {n: m for n, m in (ctx.get("gone") or {}).items() if m}
     n_at = collections.Counter(at for m in out["gone"].values() for at in m.values())

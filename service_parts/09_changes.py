@@ -5389,9 +5389,23 @@ def queue_run_counts(rows):
             "waiting": sum(1 for r in rows if r.get("waiting"))}
 
 
-def queue_run_words(applied, n):
+def queue_kept(rep):
+    """1.2.6: {library: when its rows were read} for the libraries that didn't answer the last look (Check now)"""
+    k = rep.get("kept") if isinstance(rep, dict) else None
+    return {str(n): at for n, at in k.items() if local_dt(at)} if isinstance(k, dict) else {}
+
+
+def queue_kept_html(rep):
+    """which libraries' rows are older than the check they stand under, "" when none"""
+    return "<br>".join(f"{_e(n)} didn't answer the last check. Its downloads here are from {when_text(at)}."
+                       for n, at in sorted(queue_kept(rep).items()))
+
+
+def queue_run_words(applied, n, look=False):
     """"That run removed none. 23 are waiting." from queue_run_counts: a run that was allowed to remove may well have
-    removed nothing"""
+    removed nothing. look: Check now, which only reads"""
+    if look:
+        return "That check only looked: it removed nothing and gave no strike."
     if not applied:
         return "That run removed nothing."
     out = "That run removed " + (plural(n["removed"], "download") if n["removed"] else "none") + "."
@@ -5441,7 +5455,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         stale_report_html("queue-clean", rep.get("at")), ""]
     about.append(
         f"<p class=mut>Checked {when_text(rep.get('at'))}. " +
-           queue_run_words(applied, rep.get("run_counts") or queue_run_counts(rep["rows"])) +
+           queue_run_words(applied, rep.get("run_counts") or queue_run_counts(rep["rows"]), rep.get("look") is True) +
            (f" Next runs: removals are on ({sched})." if hold is None else
             " Next runs: removals are paused (why is below)." if paused else
             # the answer above already says it only reports: here only where removals turn on
@@ -5473,6 +5487,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
+    if queue_kept(rep):
+        notes.append(("warn", queue_kept_html(rep)))
     if trackers and not usenet_only:        # private trackers are about torrents: not on the Usenet-only view
         # the sentence, then its two ways on a row of their own (a phone never splits "or answer on Setup")
         notes.append(("warn", f"<b>Private trackers?</b> List them so their torrents keep seeding.<div class=btnrow>"
