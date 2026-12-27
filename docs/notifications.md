@@ -8,7 +8,8 @@ pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, T
 (and through it Matrix, email and the rest) and plain webhooks.
 
 **On this page:** [Your first target](#your-first-target) · [Targets](#targets) · [Levels](#levels) ·
-[When a message can't be delivered](#when-a-message-cant-be-delivered) · [Quiet hours, digest and the weekly report](#quiet-hours-digest-and-the-weekly-report) ·
+[When a message can't be delivered](#when-a-message-cant-be-delivered) ·
+[Quiet hours, digest and the weekly report](#quiet-hours-digest-and-the-weekly-report) ·
 [Leaving Soon for the household](#leaving-soon-for-the-household) · [Delivery log and mutes](#delivery-log-and-mutes)
 
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
