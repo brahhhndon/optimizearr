@@ -486,6 +486,58 @@ TITLE_STATES = {"not_out": "Not out yet", "missing": "Missing", "at_target": "At
 
 
 RO_NO_SEARCH = "Its library is Read only, so this tool does not search here."
+LADDER_NO_SEARCH = "Its library has a ladder of its own, so this tool does not search here."
+
+
+def search_off_words(res, lanes):
+    """1.2.7: "The upgrade search isn't looking: its “Missing” search is off …" when every kind of search that could
+    look for this title is off (res: title_info's lanes_off), else "" """
+    off = set(_strs(res.get("lanes_off")))
+    if not lanes or not set(lanes) <= off:
+        return ""
+    names = [f"“{sweep_lane_words(x)}”" for x in lanes]
+    return (f"The upgrade search isn't looking: its {' and '.join(names)} {'search is' if len(names) == 1 else 'searches are'} "
+            "off (Settings → Schedule).")
+
+
+def missing_held_words(res, rows):
+    """1.2.7: a title with no file that the upgrade search leaves alone now (skipped, resting, given up) ->
+    (a sentence, only some of its seasons); ("", False) when it may search it. rows: title_context's search rows"""
+    movie = res.get("app") != "sonarr"
+    by = {}
+    for r in rows or []:
+        if isinstance(r, dict) and r.get("list") in ("snoozed", "give_up"):
+            k = str(r.get("key"))
+            s = k.split(":")[2] if k.count(":") >= 2 else ""
+            if s not in by or r["list"] == "snoozed":              # a skip says more than "stopped trying"
+                by[s] = r
+    if not by:
+        return "", False
+    whole = by.get(arrtool.SERIES_SKIP_SEASON) or by.get("")
+    if not movie and not whole:
+        need = {str(_int(e.get("season"))) for e in res.get("episodes") or [] if isinstance(e, dict)
+                and episode_state(e)[0] == "missing"}
+        if not need & set(by):
+            return "", False
+        if need - set(by):
+            return ("The upgrade search looks for them too, except for "
+                    f"season{'' if len(need & set(by)) == 1 else 's'} {', '.join(sorted(need & set(by), key=_int))}, which it "
+                    "skips for now (see Diagnostics)."), True
+        if len({(r.get("list"), bool(r.get("loop_rest")), _int(r.get("next"))) for s, r in by.items() if s in need}) > 1:
+            return "The upgrade search skips all its missing seasons for now (see Diagnostics).", False
+        whole = by[sorted(need, key=_int)[0]]
+    it = "it" if movie else "them"
+    if whole["list"] == "give_up":
+        return f"The upgrade search has stopped trying {it} for now (see Diagnostics).", False
+    nxt = _int(whole.get("next"))
+    if whole.get("loop_rest"):
+        return (f"The upgrade search rests {it}" + (f" until {_date(nxt)}" if nxt else "") + ", because "
+                f"{'it' if movie else 'they'} went back and forth. " + REST_NEXT), False
+    if not nxt or nxt >= arrtool.SNOOZE_FOREVER:
+        return f"The upgrade search skips {it} until you press Stop skipping.", False
+    return f"The upgrade search skips {it} until {_date(nxt)}. To search again now, press Stop skipping.", False
+
+
 REST_LABEL = "Resting: it went back and forth"
 REST_NEXT = "Pick a release yourself, or press Stop skipping."
 
@@ -535,7 +587,14 @@ def title_state(res, ctx=None):
                          if isinstance(r, dict)):
         lists.discard("snoozed")
     # 1.1.3 (LIB-5): the upgrade search never looks in a Read only library (unless the owner let it)
-    ro = res.get("protected") is True and not ctx.get("sweep_protected")
+    ro = RO_NO_SEARCH if res.get("protected") is True and not ctx.get("sweep_protected") else ""
+    if not ro and res.get("protected") is not True and res.get("mode") == "ladder":
+        ro = LADDER_NO_SEARCH                       # 1.2.7: nor in a library with a ladder of its own
+    # 1.2.7: where it looks only at the app's own Missing and Cutoff unmet lists (and under the owner's number)
+    own = _score_int(res.get("own_under"))
+    few = ("" if ro or not (res.get("mode") == "addon" or res.get("protected") is True) else
+           "The upgrade search looks here only for missing titles and ones under the quality cutoff"
+           + (f", and for files that score under your number ({own:,})." if own is not None else "."))
     stopped = ("is skipped in the upgrade search, so it stays as it is until you stop skipping it" if "snoozed" in lists
                else "has stopped trying it for now (see Diagnostics)" if "give_up" in lists else "")
     # 1.1.1: a guard of the upgrade search holds it (the last plan), and the owner hasn't let it through
@@ -547,19 +606,46 @@ def title_state(res, ctx=None):
     movie = res.get("app") != "sonarr"
 
     def rest_words(at, n):
-        return (f"{at} of {n} {aired}episodes are at their target. Sonarr still grabs better releases of the rest. {idle}"
-                if idle else f"{at} of {n} {aired}episodes are at their target; the upgrade search works on the rest.")
+        said = f"{at} of {n} {aired}episodes are at their target"
+        kinds = ([x for x, on in (("missing", miss), ("cutoff", any(e.get("cutoff_unmet") for e in eps))) if on] +
+                 (["x264", "cf_score"] if not few and any(not e.get("cutoff_unmet") and not ep_at_target(e, sc_cut)
+                                                          for e in eps) else []))
+        no = idle or (search_off_words(res, kinds) if not few else "")
+        if no:
+            return f"{said}. Sonarr still grabs better releases of the rest. {no}"
+        if few:
+            return f"{said}. Sonarr upgrades the rest on its own. {few}"
+        part = [x for x in kinds if x in _strs(res.get("lanes_off"))]
+        return f"{said}; the upgrade search works on the rest." + (
+            f" Its {' and '.join(f'“{sweep_lane_words(x)}”' for x in part)} "
+            f"{'search is' if len(part) == 1 else 'searches are'} off (Settings → Schedule)." if part else "")
     if movie:
         scores = [_score_int(f.get("score")) for f in res.get("files") or [] if isinstance(f, dict)
                   and _score_int(f.get("score")) is not None]
         has = any(isinstance(f, dict) for f in res.get("files") or [])
         score = max(scores) if scores else None
+        # 1.2.7: under the quality cutoff a better quality still replaces it, whatever it scores
+        low_q = any(f.get("cutoff_unmet") is True for f in res.get("files") or [] if isinstance(f, dict))
+        old = any(f.get("codec") == "x264" for f in res.get("files") or [] if isinstance(f, dict))
+        at_best = score is not None and best is not None and score >= best and not old
+        lead = "" if not cut or score is None else (
+            f"Score {score:,} reaches its target ({cut:,}), but its quality is under "
+            f"{res.get('cutoff') or 'the cutoff'}" if score >= cut and low_q else f"Score {score:,} (target {cut:,})")
+        if has and not idle:
+            idle = search_off_words(res, (["own_score"] if few and own is not None and score is not None and score < own
+                                          else []) + (["cutoff"] if low_q else []) +
+                                    ([] if few or not cut or score is None or score >= cut or at_best else
+                                     ["x264" if old else "cf_score"]))
     else:
         eps = _eps_with_files(res)
         has = bool(eps)
         scored = [_score_int(e.get("score")) for e in eps if _score_int(e.get("score")) is not None]
         score = min(scored) if scored else None
     s_eps = [e for e in res.get("episodes") or [] if isinstance(e, dict)] if not movie else []
+    gone, some = missing_held_words(res, ctx.get("search"))
+    off = search_off_words(res, ["missing"])
+    waits = bool(gone or (off and not idle))         # its own next step is said, or nothing here is the owner's to do
+    gone = (idle or off or gone) if some else (gone or idle or off)
     if title_not_out(res):
         exp = title_expected(res)
         key = "not_out"
@@ -579,8 +665,7 @@ def title_state(res, ctx=None):
     elif movie and not has:
         key = "missing"
         words.append("No file on disk, and it isn't monitored: nothing looks for it until you monitor it." if unmon
-                     else "No file on disk: Radarr looks for it on its own. " + RO_NO_SEARCH if ro
-                     else f"No file on disk: Radarr looks for it on its own. {idle}" if idle
+                     else f"No file on disk: Radarr looks for it on its own. {ro or gone}" if ro or gone
                      else "No file on disk: Radarr and the upgrade search look for it.")
     elif not movie and s_eps and not has and not any(isinstance(f, dict) for f in res.get("files") or []):
         key = "missing"
@@ -589,10 +674,8 @@ def title_state(res, ctx=None):
             words.append("No episode has aired yet.")
         elif unmon:
             words.append("No episode file yet, and it isn't monitored: nothing looks for them until you monitor it.")
-        elif ro:
-            words.append("No episode file yet: Sonarr looks for them on its own. " + RO_NO_SEARCH)
-        elif idle:
-            words.append(f"No episode file yet: Sonarr looks for them on its own. {idle}")
+        elif ro or gone:
+            words.append(f"No episode file yet: Sonarr looks for them on its own. {ro or gone}")
         else:
             words.append("No episode file yet: Sonarr and the upgrade search look for them.")
     elif (movie and unmon) or (not movie and (unmon or (_eps_with_files(res) and all(
@@ -613,29 +696,31 @@ def title_state(res, ctx=None):
         label = "Upgrades off: kept as it is"
         words.append("Upgrades are off for its profile, so it stays as it is.")
     elif movie:
-        if cut and score is not None and score >= cut:
+        if cut and score is not None and score >= cut and not low_q:
             key = "at_target"
             words.append(f"Score {score:,} reaches its target ({cut:,})" + ("." if ro else ": the upgrade search leaves it."))
         elif cut and top is not None and cut > top:
             key = "unreachable"
             words.append(f"Score {score:,} (target {cut:,})." if score is not None else f"Target {cut:,}.")
             words.append(f"The most its profile can give a release is {top:,}, so no release reaches the target"
-                         + ("." if ro or idle else " and the upgrade search keeps looking."))
+                         + ("." if ro or idle or few else " and the upgrade search keeps looking."))
         elif cut and ro and score is not None:
             key = "below"
-            words.append(f"Score {score:,} (target {cut:,}): Radarr upgrades it on its own. " + RO_NO_SEARCH)
+            words.append(f"{lead}: Radarr upgrades it on its own. {ro}")
         elif cut and rests:
             key, label = "held", REST_LABEL
-            words.append((f"Score {score:,} (target {cut:,}): the" if score is not None else "The")
+            words.append((f"{lead}: the" if score is not None else "The")
                          + f" upgrade search rests it until {_date(max(rests.values()))}, because it went back and "
                          "forth. " + REST_NEXT)
         elif cut and stopped:
             key = "held"
-            words.append(f"Score {score:,} (target {cut:,}): it {stopped}." if "snoozed" in lists else
-                         f"Score {score:,} (target {cut:,}): the upgrade search {stopped}." if score is not None
-                         else f"The upgrade search {stopped}.")
-        elif cut and score is not None and best is not None and score >= best and not any(
-                f.get("codec") == "x264" for f in res.get("files") or [] if isinstance(f, dict)):
+            words.append(f"{lead}: it {stopped}." if "snoozed" in lists and lead else
+                         f"{lead}: the upgrade search {stopped}." if lead else
+                         f"It {stopped}." if "snoozed" in lists else f"The upgrade search {stopped}.")
+        elif cut and few and score is not None and not low_q and not (own is not None and score < own):
+            key = "below"                  # 1.2.7: Radarr's own upgrades only: no search of this tool looks for one
+            words.append(f"{lead}: Radarr upgrades it on its own. {few}")
+        elif cut and at_best and not low_q:
             # IMP-TITLE-4b: the search's own rule: at its profile's best rank there is nothing to search for
             key, hint = "below", True
             words.append(f"Score {score:,} (target {cut:,}): that is at or above its profile's best rank ({best:,}), so "
@@ -643,13 +728,13 @@ def title_state(res, ctx=None):
                          "replace it.")
         elif cut and score is not None and idle:
             key = "below"
-            words.append(f"Score {score:,} (target {cut:,}): Radarr still grabs better releases. {idle}")
+            words.append(f"{lead}: Radarr still grabs better releases. {idle}")
             if soft:
                 words.append(soft)
                 hint = True
         elif cut and score is not None:
             key = "below"
-            words.append(f"Score {score:,} (target {cut:,}): the upgrade search still looks for a better release.")
+            words.append(f"{lead}: the upgrade search still looks for a better release.")
             if soft:
                 words.append(soft)
                 hint = True
@@ -675,7 +760,7 @@ def title_state(res, ctx=None):
             elif ro:
                 key = "below"
                 words.append(f"{at} of {n} {aired}episodes are at their target. Sonarr upgrades the rest on its own. "
-                             + RO_NO_SEARCH)
+                             + ro)
             elif rests and not stopped:
                 # the seasons still to upgrade that rest, and whether others are left for the search
                 low_ = {str(_int(e.get("season"))) for e in eps if not ep_at_target(e, sc_cut)}
@@ -691,7 +776,7 @@ def title_state(res, ctx=None):
                     words.append(f"{at} of {n} {aired}episodes are at their target; {who} until "
                                  f"{_date(max(rests[s] for s in mine))}, because "
                                  f"{'it' if len(mine) == 1 else 'they'} went back and forth. " + REST_NEXT
-                                 + (f" {idle}" if idle else " It works on the other seasons." if rest_ else ""))
+                                 + (f" {idle}" if idle else " It works on the other seasons." if rest_ and not few else ""))
                 else:
                     key = "below"
                     words.append(rest_words(at, n))
@@ -722,6 +807,7 @@ def title_state(res, ctx=None):
         key = "needs_you"
         label = f"Needs you ({label[:1].lower() + label[1:]})"
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
+            "held": base == "missing" and waits and not ro and not unmon,
             "suggests": len(asks) - len(firm), "eps_missing": sum(episode_state(e)[0] == "missing" for e in s_eps)
             if not unmon else 0}
 
@@ -751,7 +837,7 @@ def title_state_tail(st, lib="", queue=None):
     if st.get("hint"):
         return ("Check the target on <a href='"
                 + _e(page_url("/profiles", lib=lib or None) + (f"#lib-{lib}" if lib else "")) + "'>Profiles</a>.")
-    if any(REST_NEXT in w for w in st["words"]):
+    if st.get("held") or any(REST_NEXT in w for w in st["words"]):
         return title_queue_words(queue) or ""      # the rest's own next step is said; never "Nothing to do." after it
     if st.get("suggests"):
         return title_queue_words(queue) or (f"Nothing urgent: {plural(st['suggests'], 'suggestion')} in "

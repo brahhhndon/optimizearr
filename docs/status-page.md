@@ -1154,7 +1154,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   up) or needs you. A row under Suggestions never makes a title *needs you*: the page says *Nothing urgent: 1
   suggestion in Diagnostics* (1.1.3). A target above the most the profile can give a release (its best rank plus every other
   positive format) says so and links **Profiles**; a target above the best rank's own score, but within reach of
-  bonus formats, says a release reaches it only with bonus formats and links Profiles too. A missing title that
+  bonus formats, says a release reaches it only with bonus formats and links Profiles too. From 1.2.7 it goes by what
+  Why not goes by: it promises no search that is skipped, resting, off on Settings → Schedule, or not done in that kind of
+  library, and a file under the quality cutoff is never *at target*, whatever it scores. A missing title that
   isn't monitored says nothing looks for it; a series with no aired episode says so; a file whose score isn't known,
   and a profile with no upgrade-until score, each get a sentence. A recent import reads **Upgraded** only for the
   same movie or the same episode scoring higher; otherwise *New episode S03E02 added*, *Replaced by a lower-scoring

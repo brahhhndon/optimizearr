@@ -683,6 +683,7 @@ def title_file_row(f):
     res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
     ac, ch = str(mi.get("audioCodec") or ""), mi.get("audioChannels")
     return {"id": f.get("id") if _plain_int(f.get("id")) else None,
+            "cutoff_unmet": f.get("qualityCutoffNotMet") is True,
             "name": os.path.basename(path.replace("\\", "/"))[:300], "relative": rel[:400], "path": path[:600],
             "scene": str(f.get("sceneName") or "")[:300],
             "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
@@ -906,6 +907,13 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                                                            ("cinemas", "inCinemas")) if it.get(f)}
         if isinstance(it.get("isAvailable"), bool):
             out["available"] = it["isAvailable"]
+    # 1.2.7: which kinds of search are off, and the owner's own number for this library: the page promises no search
+    # that Why not says won't happen
+    sw = dict(model.c.get("sweep") or {})
+    lanes = sweep_lanes(sw)
+    out["lanes_off"] = [x for x in LANE_ORDER if lanes.get(x) == 0]
+    if lanes.get(OWN_SCORE) != 0 and own_score_ok(model, n, sw) and n in own_score_numbers(sw):
+        out["own_under"] = own_score_numbers(sw)[n]
     best = title_profile_best(model, n, prof)
     if best:
         out["profile_best"], out["profile_top"] = best

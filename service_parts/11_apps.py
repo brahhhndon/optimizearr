@@ -2369,6 +2369,9 @@ def why_off_list_words(t):
     if m:
         return (f"the upgrade search only searches Managed and Language guards only libraries, and this one is "
                 f"{_e(MODE_WORDS.get(m.group(1), m.group(1)))}")
+    if v == "not a sweep target: nothing to upgrade or fetch under the current rules" and t.get("mode") == "addon":
+        return (f"its library is {_e(MODE_WORDS['addon'])}, where the upgrade search looks only for missing titles and "
+                "ones under the quality cutoff, and it is neither. Radarr/Sonarr upgrades it on its own")
     if v == "not a sweep target: nothing to upgrade or fetch under the current rules":
         return "its file already meets your rules and nothing is missing, so there is nothing to search for"
     if v.startswith("not a sweep target: "):
@@ -2475,6 +2478,8 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                         "fix</a> first.")
     if unmon:
         bits.append(unmon)
+    elif held and state and any("Stop skipping" in w for w in state["words"]):
+        pass                               # the title page's own words name the button
     elif held:
         bits.append(held)
     if close:
