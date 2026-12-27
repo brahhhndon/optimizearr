@@ -3992,9 +3992,37 @@ class Service:
                 raise ValueError("a password is already set: log in with it")       # a first password won the race
             d["schema"] = 1
             d["login"] = {"choice": "open", "at": iso(self.clock())}
+            d.pop("home_look", None)
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} no login on this network was chosen\n")
         self._drop_setup_code()             # used once: Set a password on Settings → Login needs a new one
+
+    def home_look(self):
+        """1.2.4: the owner chose "Password for me, home can look": a visitor from home with no login reads as a viewer
+        (Handler._role). Off by default, and off whenever that can't be told: no login set, secrets.json unreadable,
+        safe mode (the config that lists the proxies was refused)"""
+        if getattr(self, "safe_mode", None) or not self.auth_on():
+            return False
+        try:
+            c = self._store().get("home_look")
+        except ValueError:
+            return False
+        return isinstance(c, dict) and c.get("on") is True
+
+    def set_home_look(self, on):
+        """turn it on or off (Handler._ops_post: the owner's login and, to turn it on, its confirm and tick): one entry
+        in secrets.json"""
+        if on and not self.auth_on():
+            raise ValueError("set a password first")
+        with self.secrets_lock:
+            d = self._store()
+            d["schema"] = 1
+            d.pop("home_look", None)
+            if on:
+                d["home_look"] = {"on": True, "at": iso(self.clock())}
+            self._save_store(d)
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} home can look without a password was turned "
+                                  f"{'on' if on else 'off'} on Settings\n")
 
     def session_secret(self):
         if self.token:
@@ -4126,6 +4154,8 @@ class Service:
             d["page"] = {"salt": salt.hex(), "hash": h.hex(), "rounds": PASSWORD_ROUNDS}
             d["session"] = secrets.token_hex(32)
             d.pop("login", None)            # a password ends No login on this network
+            if first:
+                d.pop("home_look", None)    # left from an older password: a new first one starts with it off
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} the page password was set on Settings\n")
         self._drop_setup_code()             # used once: a later first password needs a new code

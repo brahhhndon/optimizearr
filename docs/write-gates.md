@@ -2913,6 +2913,27 @@ rule at the top of this file.
   - Its limit: `Host` is the caller's own word. A caller Docker shows as its gateway (Docker Desktop, OrbStack,
     rootless Docker) counts as home once it writes a home address there. Refusing the gateway would lock out every
     caller where Docker shows them all that way, so the pages say it instead (`NOT_SEEN_WORDS`).
+- **Password for me, home can look (1.2.4, the owner's choice; off until they turn it on)**: `POST /settings/home-look`,
+  exactly `on=1` or `on=0`. The owner's login, same-origin form only, never script, never a bearer token.
+  - Changes one entry in `secrets.json` (`home_look: {"on": true, "at": …}`). No app, no config.
+  - Risk: a page security setting. Only the owner presses it; an agent never does, and never writes the entry.
+  - Confirm: turning it on takes the red confirm page, its tick (`understood=1`) and that page's own single-use token.
+    Turning it off takes none. Refused with no password or token set, with `token_for` `"post"`, and where
+    `home_never` says it can't work.
+  - Journal: one line in the service log each time. Undo: **Turn it off**. On a schedule: never.
+  - What it opens: a GET or HEAD with no login, from home, is answered as a viewer's (`Handler._role`), never more.
+    Settings, and every POST but `/ui/width` and `/ui/theme`, ask for the login. Never let it reach anything a viewer
+    can't.
+  - Who counts as home (`Handler._home_no`): what `_direct` accepts, less every address that can stand for somebody
+    else: any gateway in the route table, the first address of an attached network, loopback, the server's own
+    address, `192.168.65.0/24`, and IPv6. Also refused: HTTP/1.0, `Connection: close`, and a page opened by a name that
+    isn't a home name, also one in `allowed_hosts`. Nobody is home on Docker Desktop, OrbStack, WSL, rootless Docker or
+    Podman, Kubernetes, or where the route can't be read (`home_never`). Every doubt is the login page: never loosen one.
+  - Off by itself: safe mode, no login set, `secrets.json` unreadable. A new first password and No login on this network
+    remove the entry.
+- **Names of people who requested something (1.2.4)** show only to the owner's login (`Handler._owner`): never to a
+  viewer, a home reader, an open page or No login on this network, and never in a log or an alert (`no_names`). A new
+  page or export that could carry one leaves it out unless `_owner` is true.
 - **First password**: `POST /settings/password` while the page has no login needs the one-time setup code
   (`setup-code.txt` in the state folder, 0600, printed to the container log at every start until a login choice exists,
   never to service.log, the status API or the support bundle; compared with `compare_digest`, deleted once used). An

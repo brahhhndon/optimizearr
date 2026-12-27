@@ -1729,7 +1729,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 - **Login:** the page password (set it, change it; with **No login on this network** it says so and asks for a new
   setup code; a change says *Password changed. Every other browser is logged
   out.*), **Forgot it?** (the steps below, folded), a **Sessions** section with **Log out everywhere…** (an amber confirm
-  page first; it ends every session, this browser's too) and the viewer login.
+  page first; it ends every session, this browser's too), [Password for me, home can
+  look](#password-for-me-home-can-look) and the viewer login.
 - **Libraries:** library addresses and, per library:
   - its **Address**: with a static connection the address field; with discovery the address the last Apps check
     read the library at, as text (**Found: http://… (at the last Apps check)**: the address the check's client read
@@ -2251,6 +2252,28 @@ links the docs. A viewer sees every page and API except Settings, with the butto
 refused, except the page-width and theme switches, which change only that browser's own cookie
 ([integrations.md](integrations.md#viewer-login)). **Remove…** uses the red confirm; **Rotate…** the amber
 one (a new token is there at once). Either one stops every dashboard that uses the old token at once.
+
+### Password for me, home can look
+
+Off until you turn it on: Settings → Login → **Let home look…**, then the red confirm and its tick. Anyone who opens the
+page straight from your home network can then look at every page except Settings, without a password. They see the
+titles of every library, the logs and the addresses of your apps, but not who requested what: those names show only to
+your login. Changing anything still needs your password: **Log in** is at the top of each page. **Turn it off** is in the
+same place.
+
+The section says whether it can work here, and how the connection you are on would count. When the page can't be sure
+that a visitor is at home, it asks for the login:
+
+- a public or Tailscale address, IPv6, or anything that shows a proxy or a tunnel;
+- the router's or Docker's own address, and the server itself;
+- a page opened by a name such as `arr.example.com`. Use the server's address, or a home name such as `tower` or
+  `tower.local`.
+
+It does nothing on Docker Desktop, OrbStack, WSL, rootless Docker or Podman, and Kubernetes. They hide who calls, so
+nobody would count as home.
+
+**Leave it off** if strangers can reach the page in a way it can't see: a proxy that adds no header, a VPN with a home
+address, other containers on the server, Docker Swarm's shared ports, or guests on the same Wi-Fi.
 
 ### Behind a reverse proxy or a host name
 

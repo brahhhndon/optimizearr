@@ -2023,6 +2023,51 @@ VIEWER_NOTE = ("<section class=warn id=viewer-note><p><b>Viewer login.</b> You c
                "<form class=inline method=post action='/logout'><button>Log out</button></form></section>")
 
 
+# ---- 1.2.4: "Password for me, home can look" (Handler._home_no says who counts as home)
+HOME_POST = "/settings/home-look"        # on (its confirm, with a tick) or off: one of OPS_POSTS
+HOME_DOES = ("Anyone who opens this page straight from your home network can look at every page except Settings, without a "
+             "password. They see the titles of every library, the logs and the addresses of your apps.")
+HOME_KEEPS = ("Every change, Settings and your keys still need your password. Names of people who requested something show only "
+              "to your login. From outside, or where the page can't tell who is at home, it asks for the login as now.")
+HOME_CANT_TELL = ("Some callers can't be told apart from home: a proxy that adds no header, a VPN with a home address, "
+                  "other containers on this server, Docker Swarm's shared ports, and guests on the same network. "
+                  "If one of these can bring strangers here, leave this off.")
+HOME_TICK = "I understand: anyone on my home network, guests too, can look without a password"
+HOME_NEVER_WORDS = {
+    "desktop": "it does nothing here. Docker Desktop, OrbStack and WSL hide who calls, so nobody would count as home.",
+    "rootless": "it does nothing here. Rootless Docker and Podman hide who calls, so nobody would count as home.",
+    "kubernetes": "it isn't offered on Kubernetes, which can hide who calls.",
+    "unread": "it does nothing here. The page can't read its own network route, so it can't tell who is at home.",
+    "post": "service.token_for is \"post\" in the config, so anyone who can reach the pages reads them already."}
+HOME_HERE_WORDS = {
+    "": "This connection counts as home.",
+    "outside": "This connection doesn't count as home: it came from another network, or through a proxy or a tunnel.",
+    "gateway": "This connection doesn't count as home: it came in through the router's or Docker's own address, which can "
+               "stand for anyone.",
+    "self": "This connection doesn't count as home: it came from the server itself, as a proxy on it would.",
+    "ipv6": "This connection doesn't count as home: it came over IPv6. Open the page by the server's IPv4 address.",
+    "name": "This connection doesn't count as home: the page was opened by a name that isn't a home name. Open it by the "
+            "server's own address."}
+
+
+def render_home(h, token_post):
+    """Settings → Login: "Password for me, home can look", on or off, and how this very connection counts"""
+    never = h.get("never") or ("post" if token_post else "")
+    out = ["<section id=home-look><h2>Password for me, home can look</h2>" + help_list(
+        [HOME_DOES, HOME_KEEPS, HOME_CANT_TELL],
+        lead="Your family looks without a password. Changes still need yours. Off until you turn it on."),
+        f"<p>Now: <b>{'on' if h.get('on') else 'off'}</b>.</p>"]
+    if never:
+        out.append(f"<p class=mut>{_e(HOME_NEVER_WORDS[never][:1].upper() + HOME_NEVER_WORDS[never][1:])}</p>")
+    else:
+        out.append(f"<p class=mut>{_e(HOME_HERE_WORDS.get(h.get('here') or '', HOME_HERE_WORDS['outside']))}</p>")
+    if h.get("on"):
+        out.append(post_form(HOME_POST, {"on": "0"}, "Turn it off"))
+    elif not never:
+        out.append(post_form(HOME_POST, {"on": "1"}, "Let home look…"))
+    return "".join(out) + "</section>"
+
+
 # the POSTs a read-only viewer may send (the owner's answer of 2026-12-18): its own browser's page width and theme,
 # a cookie each, never the config, an app or anyone else's session
 VIEWER_OWN_POSTS = (WIDTH_POST, THEME_POST)
@@ -2034,12 +2079,19 @@ def _viewer_form(m):
                                                 f"<form class=wdt method=post action='{WIDTH_POST}'>")) else ""
 
 
-def viewer_html(body):
+def viewer_html(body, login=None):
     """a page as a read-only viewer sees it: no POST form or form-bound input, and a note saying so. The forms kept
     are Log out (added back; for a viewer it only clears its own cookie) and the header's theme switch and Full
-    width (VIEWER_OWN_POSTS: this browser's own cookie)."""
+    width (VIEWER_OWN_POSTS: this browser's own cookie). login: for a home reader (1.2.4), who has no login to log
+    out of: the page to come back to after Log in, which the note links instead."""
     body = VIEWER_INPUT_RX.sub("", VIEWER_FORM_RX.sub(_viewer_form, body))
-    return body.replace("<div class=content>", "<div class=content>" + VIEWER_NOTE, 1)
+    if login is not None:
+        body = body.replace(_e(access_note()), "You are looking without a login.")
+    note = VIEWER_NOTE if login is None else (
+        "<section class=warn id=viewer-note><p><b>You are looking without a login.</b> At home you can look at every page "
+        "except Settings. Buttons that change anything are hidden until you log in.</p><a class=btn href='/login?next="
+        f"{_e(urllib.parse.quote(login, safe='/'))}'>Log in</a></section>")
+    return body.replace("<div class=content>", "<div class=content>" + note, 1)
 
 
 # the two headers a token may come in (Authorization: Bearer, or this one), said the same on Login and the token page

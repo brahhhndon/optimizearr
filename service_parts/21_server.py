@@ -266,21 +266,6 @@ HOST_PROBE_TIMEOUT = 2          # seconds per GET /ping
 HOST_PROBE_PORTS = 3            # arr ports tried per candidate
 
 
-def default_gateway(route="/proc/net/route"):
-    """the container's default gateway (on Docker's bridge network, the host) from /proc/net/route: the row whose
-    destination is 00000000, its gateway in little-endian hex -> "172.17.0.1", or None"""
-    try:
-        with open(route, encoding="ascii", errors="replace") as fh:
-            lines = fh.read(65536).splitlines()[1:]
-    except OSError:
-        return None
-    for ln in lines:
-        f = ln.split()
-        if len(f) >= 3 and f[1] == "00000000" and re.fullmatch(r"[0-9A-Fa-f]{8}", f[2]) and int(f[2], 16):
-            return socket.inet_ntoa(int(f[2], 16).to_bytes(4, "little"))
-    return None
-
-
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """a redirect is answered as it is (its 3xx status), never followed"""
     def redirect_request(self, req, fp, code, msg, headers, newurl):

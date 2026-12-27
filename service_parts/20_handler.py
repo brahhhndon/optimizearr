@@ -90,12 +90,74 @@ def own_network(addr):
 
 
 
+# ---- 1.2.4: "Password for me, home can look" (Service.home_look): who counts as home. Every doubt is a no: the login page
+# host names a direct visitor at home uses; a public-looking name in service.allowed_hosts means a proxy is in front
+HOME_NAME_RX = re.compile(r"[a-z0-9-]+|[a-z0-9.-]+\.(?:local|lan|home|home\.arpa|internal|intranet|private|localdomain|box)\Z")
+# Docker Desktop's own network: it shows every caller as an address in it
+HOME_VM_NET = (ipaddress.ip_network("192.168.65.0/24"),)
+HOME_KERNEL_RX = re.compile(r"linuxkit|orbstack|microsoft|wsl", re.I)
+
+
+def home_never(route="/proc/net/route", uid_map="/proc/self/uid_map"):
+    """why nobody can count as home on this install, or "": a system that hides who calls (Docker Desktop, OrbStack, WSL,
+    rootless Docker or Podman, Kubernetes), or one whose routes can't be read"""
+    if os.environ.get("KUBERNETES_SERVICE_HOST") or os.path.exists("/var/run/secrets/kubernetes.io"):
+        return "kubernetes"
+    if HOME_KERNEL_RX.search(os.uname().release):
+        return "desktop"
+    try:
+        with open(uid_map, encoding="ascii") as fh:
+            ids = [ln.split() for ln in fh.read(4096).splitlines()]
+    except (OSError, ValueError):
+        return "unread"
+    if ids != [["0", "0", "4294967295"]]:
+        return "rootless"
+    return "" if home_gateways(route) else "unread"
+
+
+def default_gateway(route="/proc/net/route"):
+    """the container's default gateway (on Docker's bridge network, the host) from /proc/net/route: the row whose
+    destination is 00000000, its gateway in little-endian hex -> "172.17.0.1", or None"""
+    try:
+        with open(route, encoding="ascii", errors="replace") as fh:
+            lines = fh.read(65536).splitlines()[1:]
+    except OSError:
+        return None
+    for ln in lines:
+        f = ln.split()
+        if len(f) >= 3 and f[1] == "00000000" and re.fullmatch(r"[0-9A-Fa-f]{8}", f[2]) and int(f[2], 16):
+            return socket.inet_ntoa(int(f[2], 16).to_bytes(4, "little"))
+    return None
+
+
+def home_gateways(route="/proc/net/route"):
+    """the addresses that can stand for somebody else here: every gateway in the route table, and the first address of
+    each network this container is on (Docker's own address there, when it isn't the default gateway). None when there is
+    no default gateway or the table can't be read"""
+    if not default_gateway(route):
+        return None
+    out = set()
+    try:
+        with open(route, encoding="ascii") as fh:
+            rows = [ln.split() for ln in fh.read(65536).splitlines()[1:]]
+        for f in rows:
+            dest, gate, mask = (int.from_bytes(int(f[i], 16).to_bytes(4, "big"), "little") for i in (1, 2, 7))
+            if gate:
+                out.add(str(ipaddress.IPv4Address(gate)))
+            elif 0 < mask < 0xfffffffe:
+                out.add(str(ipaddress.IPv4Address((dest & mask) + 1)))
+    except (OSError, ValueError, IndexError, OverflowError):
+        return None
+    return out
+
+
 CHOICE_TICK = "I understand: anyone on my network can read this page without a password"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     _locked = ""            # this request's _lock()
+    _home = False           # this request is a home reader's: no login, let in to look by _role
     _owner = False          # this GET comes with the owner's own login (never "No login on this network"): _get sets it
     server_version = "optimizearr"
     timeout = 30            # a client that opens a connection and sends nothing no longer holds a thread forever
@@ -285,7 +347,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = page_prefs_html(body, self.headers.get("Cookie") or "",
                                    bool(getattr(self.service, "report_only_on", lambda: False)()), back)
             if getattr(self, "_viewer", False):
-                body = viewer_html(body)            # a read-only viewer gets no form that writes
+                # a read-only viewer gets no form that writes; a home reader's note offers the login
+                body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
             if getattr(self, "_readable", False):
                 body = lib_names_html(body, ((getattr(self.service, "cfg", None) or {}).get("instances") or {}))
         base = self._url_base()
@@ -376,7 +439,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         hdrs = sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in PAGE_ETAG_SKIP_HEADERS)
         peer = self.client_address[0] if self.client_address else ""
-        return hashlib.sha256(repr((path, q, role, bool(self._viewer), self._owner, peer, self._url_base(), hdrs))
+        return hashlib.sha256(repr((path, q, role, bool(self._viewer), self._owner, self._home, peer, self._url_base(), hdrs))
                               .encode("utf-8", "replace")).hexdigest()
 
     def _send_not_modified(self, etag, csp):
@@ -619,7 +682,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
         items = self.service.fix_items()
         return self.service.with_requesters(items) if self._owner else items
 
+    def _sock_addr(self):
+        """the server's own address, as this connection reached it"""
+        return self.connection.getsockname()[0]
+
+    def _home_no(self):
+        """why this request doesn't count as home for "Password for me, home can look", or "" when it does. Stricter
+        than _direct (which No login on this network keeps): an address that can stand for somebody else is refused too.
+        What it can't see: a proxy that adds no header, a VPN with a home address, guests on the same network"""
+        never = home_never()
+        if never:
+            return never
+        if not self._direct():
+            return "outside"
+        try:
+            peer = ipaddress.ip_address(self.client_address[0])
+            peer = getattr(peer, "ipv4_mapped", None) or peer
+            here = ipaddress.ip_address(self._sock_addr())
+            here = getattr(here, "ipv4_mapped", None) or here
+        except (ValueError, OSError, AttributeError, IndexError, TypeError):
+            return "outside"
+        if peer.version != 4:
+            return "ipv6"
+        if peer.is_loopback or peer == here:
+            return "self"
+        if peer_in(str(peer), HOME_VM_NET):
+            return "desktop"
+        gates = home_gateways()
+        if not gates:
+            return "unread"
+        if str(peer) in gates:
+            return "gateway"
+        # a plain reverse proxy asks this way (nginx's own defaults); a browser never does
+        if self.request_version != "HTTP/1.1" or "close" in str(self.headers.get("Connection") or "").lower():
+            return "outside"
+        host = re.sub(r":\d*\Z", "", str(self.headers.get("Host") or "").strip()).strip("[]").lower().rstrip(".")
+        try:
+            return "name" if ipaddress.ip_address(host).is_loopback else ""       # _direct refused a public one
+        except ValueError:
+            return "" if HOME_NAME_RX.fullmatch(host) and host != "localhost" else "name"
+
     def _role(self):
+        """_login_role, and for a request with no login "viewer" when the owner chose "Password for me, home can look"
+        and it comes from home (_home_no). Never more than a viewer"""
+        role = self._login_role()
+        self._home = role is None and self.service.home_look() is True and not self._home_no()
+        return "viewer" if self._home else role
+
+    def _login_role(self):
         """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
         (the viewer token in a header, or a viewer's session cookie: reads only) or None"""
         svc = self.service
@@ -957,7 +1067,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
-        self._owner = False
+        self._owner = self._home = False
         self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1337,6 +1447,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps(self.service.weekly_data(), indent=1), "application/json")
         if path == "/settings":
             svc = self.service
+            if self._home:
+                return self._need_login()
             if self._viewer:
                 return self._send(403, page("Settings", "<section class=warn><p>Settings is for the owner's login: a "
                                                         "viewer login can't open it. Log out, then log in with "
@@ -1439,6 +1551,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["always_push"] = sorted(ALWAYS_PUSH)
             setup = None
             view["token_post"] = svc.svc.get("token_for") == "post"
+            if qtab == "login" and svc.auth_on():
+                view["home"] = {"on": svc.home_look(), "never": home_never(), "here": self._home_no()}
             if not svc.auth_on():
                 try:
                     svc.setup_code()              # made (and printed to the container log) if it is missing
@@ -2478,7 +2592,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _post(self):
         self._readable = False
-        self._viewer = False
+        self._viewer = self._owner = self._home = False
         PAGE_FLASH.v = None
         PAGE_FLASH.info = ""
         PAGE_PREFS.wide = cookie_wide(self.headers.get("Cookie"))
@@ -2573,6 +2687,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self._press_gate(path) or self._script_shape_gate(path):
                 return None
             return self._width_post() if path == WIDTH_POST else self._theme_post()
+        if self._home:
+            return self._need_login()             # nothing was sent: a home reader logs in first
         if role == "viewer":
             if path == "/logout":
                 # a viewer's Log out clears its own cookie only: it never ends anyone else's session
@@ -4969,13 +5085,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
         extra.pop("_anchor", None)
         return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json", extra=extra)
 
+    def _home_look_form(self, f, tok, sure, html_, back):
+        """Password for me, home can look, on or off (_ops_post asked for the owner's login) -> the words for the page,
+        or None when the answer went out already: the confirm page, or a refusal. ValueError: nothing was changed"""
+        svc = self.service
+        on = f.get("on")
+        if on not in ("0", "1") or set(f) - {"on", "confirmed", "understood"}:
+            raise ValueError(STALE_FORM)
+        if on == "1":
+            why = home_never() or ("post" if svc.svc.get("token_for") == "post" else "")
+            if why:
+                raise ValueError("home can look wasn't turned on: " + HOME_NEVER_WORDS[why])
+            if sure and f.get("understood") != "1":
+                raise ValueError("tick the box on the confirm page: it says who can look without a password")
+            # as the viewer login: only the confirm page's own form, good once
+            if sure and not self._ctok_take(HOME_POST, f, tok, ("understood",)):
+                if not html_:
+                    self._send(403, CONFIRM_TOKEN_REFUSAL)
+                    return None
+                sure = False
+            if not sure:
+                if not html_:
+                    raise ValueError(CONFIRM_PAGE_FIRST)
+                self._readable = True
+                self._send(200, render_confirm(
+                    "Confirm", f"<h2>Let home look without a password?</h2><p>{_e(HOME_CANT_TELL)}</p>",
+                    HOME_POST, self._ctok(HOME_POST, {"on": "1"}, ("understood",)), "Let home look", back, danger=True,
+                    check=HOME_TICK, does=_e(HOME_DOES), keeps=_e(HOME_KEEPS), risk="what someone has already read stays read.",
+                    undo="turn it off on Settings → Login."),
+                    "text/html; charset=utf-8")
+                return None
+        svc.set_home_look(on == "1")
+        return ("Home can look now, without a password. Changes still need yours." if on == "1" else
+               "Every page asks for a login again, at home too.")
+
     def _ops_post(self, path):
         """Settings: the read-only viewer's token and password, Roll back… a config backup and Mute… an
         alert key. Logged in as the owner, same origin, a page login set, and a confirm page every time.
         The viewer token is shown once, in this answer only; its hash is saved."""
         svc = self.service
         html_ = "text/html" in (self.headers.get("Accept") or "")
-        tab = {VIEWER_POST: "login", ROLLBACK_POST: "general", MOVES_ROLLBACK_POST: "general",
+        tab = {VIEWER_POST: "login", HOME_POST: "login", ROLLBACK_POST: "general", MOVES_ROLLBACK_POST: "general",
                MUTE_POST: "notifications"}[path]
         back = "/settings" + ("" if tab == SETTINGS_FIRST else f"?tab={tab}")
 
@@ -4993,7 +5143,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not svc.auth_on():
                 raise ValueError("set a password first: this is only offered on a page that has a login")
             sure = f.get("confirmed") == "1"
-            if path == VIEWER_POST:
+            if path == HOME_POST:
+                msg = self._home_look_form(f, tok, sure, html_, back)
+                if msg is None:
+                    return None
+            elif path == VIEWER_POST:
                 act = f.get("action", "")
                 if act not in VIEWER_ACTIONS:
                     raise ValueError("action must be " + ", ".join(VIEWER_ACTIONS))

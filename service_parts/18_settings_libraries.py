@@ -1500,6 +1500,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     elif auth == "token":
         out.append(f"<section class=mut><p>The page's login is {TOKEN_ENV}, set on the container.</p></section>"
                    + sessions)
+    if auth and (view or {}).get("home"):
+        out.append(render_home(view["home"], view.get("token_post")))
     if viewer is not None:
         out.append(render_viewer(viewer, auth))
     return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)

@@ -2504,7 +2504,7 @@ VIEWER_POST = "/settings/viewer"
 ROLLBACK_POST = "/settings/rollback"
 MOVES_ROLLBACK_POST = "/settings/rollback-moves"     # a rank-moves.json copy Apply kept
 MUTE_POST = "/settings/notify-mute"
-OPS_POSTS = (VIEWER_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
+OPS_POSTS = (VIEWER_POST, HOME_POST, ROLLBACK_POST, MOVES_ROLLBACK_POST, MUTE_POST)
 VIEWER_ACTIONS = {"token-create": "Make a viewer token", "token-rotate": "Rotate the viewer token",
                   "token-remove": "Remove the viewer token", "password-set": "Set the viewer password",
                   "password-remove": "Remove the viewer password"}
@@ -3660,6 +3660,7 @@ RECHECK_POSTS = {
     "/settings/remove": ((), "no finding is fixed by taking a key out"), "/settings/test": ((), "a test only reads"),
     "/settings/password": ((), "the page login"), "/settings/notify-test": ((), "a test message only"),
     "/settings/bundle": ((), "a download"), "/settings/viewer": ((), "the page login"),
+    "/settings/home-look": ((), "the page login"),
     "/settings/notify-mute": ((), "it mutes a push. Nothing changed in an app"),
     "/settings/rollback-moves": ((), "rank moves: Changes says to plan again"),
     "/settings/webhook": ((), "it sets up incoming webhooks"),

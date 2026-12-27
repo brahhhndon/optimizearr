@@ -311,7 +311,8 @@ A block widget with the headline numbers. The icon is the app's own: the contain
 
 `/api/*` and `/metrics` need a token, or they answer 401: make a **viewer token** ([Viewer login](#viewer-login)) and put
 it where the examples say `<viewer token>`. With **No login on this network** a dashboard at home that asks the page
-directly needs none: leave those lines out.
+directly needs none: leave those lines out. With [home can look](status-page.md#password-for-me-home-can-look) use the
+token: a dashboard on the same server often doesn't count as home.
 
 ```yaml
 - optimizearr:

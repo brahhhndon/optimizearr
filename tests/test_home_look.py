@@ -5,10 +5,14 @@ The routes are walked from the handler's own code (tests/test_login_choice.py), 
 written. Every name and address here is made up. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
 import copy
+import ipaddress
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
+import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -62,7 +66,10 @@ class Base(L.Base):
             fh.write(json.dumps({"at": "2026-12-24T07:00:00", "instance": "plex", "instance_name": "radarr", "phase": "ok",
                                  "ls_op": "remove", "key": "tmdb:1", "title": "Made Up Film", "why": why,
                                  "reason": why}) + "\n")
-        more = {"leaving_soon": {"enabled": True, "libraries": {"radarr": copy.deepcopy(LS_LIB)}},
+        more = {"seerr": {"url": "http://seerr.local", "api_key_env": "SEERR_KEY"},
+                "tautulli": {"url": "http://tautulli.local", "api_key_env": "TAUTULLI_KEY"},
+                "plex": {"url": "http://plex.local:32400", "token_env": "PLEX_TOKEN"},
+                "leaving_soon": {"enabled": True, "libraries": {"radarr": copy.deepcopy(LS_LIB)}},
                 "notify": {"targets": [{"type": "ntfy", "url": "http://ntfy.local/x", "requester": NAMES["alert"]}]}}
         self.svc.cfg.update(copy.deepcopy(more))
         with open(self.svc.config_path) as fh:
@@ -132,6 +139,15 @@ class Names(Base):
         self.assertIn("Made Up Film", repr(lines))
         self.assertNotIn(MARK, repr(lines).lower())
 
+    def test_a_saved_target_is_not_named_in_the_log(self):
+        self.start()
+        self.svc.save_config(lambda c: c.setdefault("sweep", {}).update(batch=3),
+                             "the " + S.target_words({"type": "ntfy", "requester": NAMES["alert"]}))
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
+            log = fh.read()
+        self.assertIn("only the Leaving Soon notice for one requester (old copy in", log)
+        self.assertNotIn(MARK, log.lower())
+
     def test_no_answer_kept_for_the_owner_reaches_another(self):
         """the page cache and an ETag: the same address, the owner first, then a viewer with the owner's ETag"""
         self.start()
@@ -171,6 +187,344 @@ class Names(Base):
         self.svc.set_password(PW, PW, first=True)
         self.seed()
         got = self.named(self.cookie(PW))
+        self.assertEqual(self.req("GET", "/changes", self.cookie(PW))[0], 200)      # the made-up config is a good one
         for p in ("/fix?area=requests", "/fix/review?area=requests", "/api/fix", "/fix/export?fmt=json"):
             self.assertIn("zelda-marker", got.get(p, []), p)
         self.assertIn("rulo-marker", got["/leaving-soon"])
+
+
+GATES = frozenset({"192.168.1.1", "172.18.0.1"})
+
+
+class Home(Base):
+    """Password for me, home can look"""
+    maxDiff = None
+
+    def start(self, *a, on=True, **service):
+        super().start(*a, **service)
+        for name, val in (("home_never", ""), ("home_gateways", GATES)):
+            p = mock.patch.object(S, name, lambda *a, _v=val: _v)
+            p.start()
+            self.addCleanup(p.stop)
+        if not a:
+            self.svc.set_password(PW, PW, first=True)
+        if on:
+            self.svc.set_home_look(True)
+        self.peer = HOME
+        self.home = {"Host": "192.168.1.10:8090", "Accept": "text/html", "Origin": "http://192.168.1.10:8090"}
+
+    @staticmethod
+    def to(h):
+        return re.sub(r"error=[0-9a-f]+", "error=", h.get("Location") or "")
+
+    def status(self, headers=None, path="/api/status"):
+        return self.req("GET", path, dict(self.home, **(headers or {})))[0]
+
+    def locked(self, headers=None, words=""):
+        h = dict(self.home, **(headers or {}))
+        c, _, a = self.req("GET", "/queue", h)
+        self.assertEqual((c, a.get("Location")), (303, "/login?next=/queue"), words or headers)
+        self.assertEqual(self.req("GET", "/api/status", dict(h, Accept="*/*"))[0], 401, words or headers)
+
+    def confirm(self, own, **over):
+        body = self.req("POST", S.HOME_POST, own, {"on": "1"})[1]
+        return self.req("POST", S.HOME_POST, own, dict({"on": "1", "confirmed": "1", "understood": "1",
+                                                        "ctok": _testenv.ctok(body)}, **over))
+
+
+class Off(Home):
+    def test_every_answer_is_the_one_without_a_login(self):
+        self.start(on=False)
+        self.seed()
+        for p in self.pages():
+            c, b, h = self.req("GET", p, self.home)
+            with mock.patch.object(S.Service, "home_look", lambda s: False):
+                c2, b2, h2 = self.req("GET", p, self.home)
+            self.assertEqual((c, self.to(h)), (c2, self.to(h2)), p)
+            self.assertNotIn(b"looking without a login", b)
+        self.locked()
+
+    def test_off_unless_the_entry_says_exactly_on(self):
+        self.start(on=False)
+        good = self.store()
+        for v in (None, {}, True, "on", {"on": 1}, {"on": "true"}, {"at": "x"}, [True]):
+            self.write_store(json.dumps(dict(good, home_look=v)))
+            self.assertFalse(self.svc.home_look(), v)
+            self.locked(words=repr(v))
+        self.write_store(json.dumps(dict(good, home_look={"on": True})))
+        self.assertEqual(self.status(), 200)
+
+    def test_an_unreadable_store_and_safe_mode_lock_it(self):
+        self.start()
+        good = json.dumps(self.store())
+        self.svc.safe_mode = {"why": "x"}
+        self.assertFalse(self.svc.home_look())
+        self.svc.safe_mode = None
+        self.assertEqual(self.status(), 200)
+        self.write_store(good[:-2])
+        self.locked()
+
+    def test_a_new_first_password_and_no_login_end_it(self):
+        self.start()
+        d = self.store()
+        d.pop("page")
+        self.write_store(json.dumps(d))
+        self.assertFalse(self.svc.home_look())
+        self.svc.set_password(PW, PW, first=True)
+        self.assertNotIn("home_look", self.store())
+        self.svc.set_home_look(True)
+        d = self.store()
+        d.pop("page")
+        self.write_store(json.dumps(d))
+        self.svc.set_open()
+        self.assertNotIn("home_look", self.store())
+
+    def test_a_changed_password_keeps_it(self):
+        self.start()
+        self.svc.set_password(PW + "2", PW + "2")
+        self.assertTrue(self.svc.home_look())
+
+
+class Reads(Home):
+    def test_the_viewers_pages_and_nothing_more(self):
+        self.start()
+        self.svc.set_viewer_password(VPW, VPW)
+        self.seed()
+        view = self.cookie(VPW)
+        for p in self.pages():
+            c, b, h = self.req("GET", p, self.home)
+            c2, _, h2 = self.req("GET", p, dict(view, Host=self.home["Host"]))
+            if p.split("?")[0] == "/settings":
+                self.assertEqual((c, h["Location"].split("?")[0]), (303, "/login"), p)
+                continue
+            if p.split("?")[0] == "/login":
+                continue
+            self.assertEqual((c, self.to(h)), (c2, self.to(h2)), p)
+            for form in re.findall(rb"<form[^>]*method=.?post[^>]*>", b, re.I):
+                self.assertRegex(form, rb"action='/ui/(?:theme|width)'", p)
+        self.none(self.named(self.home))
+
+    def test_the_note_offers_the_login_and_no_log_out(self):
+        self.start()
+        b = self.req("GET", "/fix?area=requests", self.home)[1].decode()
+        self.assertIn("You are looking without a login.", b)
+        self.assertIn("href='/login?next=/fix%3Farea%3Drequests'", b)
+        self.assertNotIn("/logout", b)
+        self.assertNotIn("logged in with", b)
+        self.assertEqual(self.req("GET", "/login?next=/fix&r=1", self.home)[0], 200)
+
+    def test_every_post_but_theme_and_width_needs_the_login(self):
+        self.start()
+        before = self.store()
+        for p in L.post_paths() + ["/settings/password", S.HOME_POST]:
+            if p == "/login" or p.startswith(S.WEBHOOK_PREFIX):
+                continue
+            c, _, h = self.req("POST", p, self.home, {"confirmed": "1", "understood": "1", "on": "1"})
+            if p in S.VIEWER_OWN_POSTS:
+                self.assertNotIn("/login", h.get("Location") or "", p)
+                continue
+            if c != 404:
+                self.assertEqual((c, h.get("Location")), (303, "/login"), p)
+            c, _, _ = self.req("POST", p, dict(self.home, Accept="*/*"), {"confirmed": "1"})
+            self.assertIn(c, (401, 404), p)
+        self.assertEqual(self.store(), before)
+
+    def test_a_false_login_neither_locks_out_nor_raises(self):
+        self.start()
+        for h in ({"Cookie": f"{S.SESSION_COOKIE}=1.2.3"}, {"Authorization": "Bearer nope"},
+                  {"X-Optimizearr-Token": "nope"}):
+            self.assertEqual(self.status(h), 200, h)
+            self.assertEqual(self.req("GET", "/settings", dict(self.home, **h))[0], 303, h)
+            self.assertIn(self.req("POST", "/jobs/run", dict(self.home, **h), {"job": "audit"})[0], (303, 401, 403), h)
+
+    def test_the_owners_login_works_beside_it(self):
+        self.start()
+        self.seed()
+        own = dict(self.cookie(PW), **self.home)
+        self.assertEqual(self.req("GET", "/settings?tab=login", own)[0], 200)
+        _, b, h = self.req("GET", "/fix?area=requests", own)
+        self.assertIn(MARK, b.decode().lower())
+        c, b, _ = self.req("GET", "/fix?area=requests", dict(self.home, **{"If-None-Match": h.get("ETag") or "x"}))
+        self.assertEqual(c, 200)
+        self.assertNotIn(MARK, b.decode().lower())
+        # and the other way: a home reader's kept page is no answer for the owner, nor for somebody outside
+        _, _, h = self.req("GET", "/fix?area=requests", self.home)
+        tag = {"If-None-Match": h.get("ETag") or "x"}
+        self.assertEqual(self.req("GET", "/fix?area=requests", dict(own, **tag))[0], 200)
+        self.peer = "8.8.8.8"
+        self.locked(tag)
+
+    def test_with_the_token(self):
+        self.start(L.TOKEN)
+        self.assertEqual(self.status(), 200)
+        self.assertEqual(self.req("GET", "/settings", self.home)[0], 303)
+
+
+class Who(Home):
+    """who counts as home: every doubt is the login page"""
+
+    def test_addresses(self):
+        self.start()
+        for peer in (HOME, "10.1.2.3", "172.20.0.9", "::ffff:192.168.1.50"):
+            self.peer = peer
+            self.assertEqual(self.status(), 200, peer)
+        for peer in ("8.8.8.8", "100.64.0.9", "fd7a:115c:a1e0::9", "fd00::9", "fe80::9", "::1", "2001:4860:4860::8888",
+                     "::ffff:8.8.8.8", "127.0.0.1", "::ffff:127.0.0.1", "192.168.1.1", "172.18.0.1",
+                     "::ffff:172.18.0.1", "192.168.65.1", "192.168.65.3", "0.0.0.0", "", "x"):
+            self.peer = peer or " "
+            self.locked(words=peer)
+
+    def test_the_servers_own_address(self):
+        self.start()
+        self.peer = "192.168.1.10"
+        self.assertEqual(self.status(), 200)
+        with mock.patch.object(self.srv.RequestHandlerClass, "_sock_addr", lambda h: "192.168.1.10"):
+            self.locked()
+            self.peer = "127.0.0.1"
+            self.locked()
+
+    def test_a_proxy(self):
+        self.start()
+        names = S.PROXY_HEADERS + ("X-Forwarded-Server", "Via", "CF-Ray", "Remote-User", "Tailscale-User-Login")
+        for n in names:
+            for v in ("192.168.1.50", ""):
+                self.locked({n: v})
+        self.locked({"Connection": "close"})
+        host = "Host: 192.168.1.10"
+        self.assertEqual(self.raw(["GET /api/status HTTP/1.0", host])[0], 401)
+        self.assertEqual(self.raw(["GET /api/status HTTP/1.1", host, "Foo : bar", "Connection: close"])[0], 401)
+
+    def test_a_listed_proxy(self):
+        self.start(trusted_proxy={"nets": (ipaddress.ip_network("192.168.1.50/32"),), "header": None})
+        self.locked()
+        self.peer = "192.168.1.51"
+        self.assertEqual(self.status(), 200)
+
+    def test_the_address_it_was_opened_at(self):
+        self.start()
+        self.svc.allowed_hosts = {"arr.example.com", "optimizearr.local", "tower", "tail.ts.net", "localhost"}
+        for h in ("192.168.1.10", "192.168.1.10:8090", "optimizearr.local", "tower:8090", "TOWER"):
+            self.assertEqual(self.status({"Host": h}), 200, h)
+        for h in ("arr.example.com", "tail.ts.net", "8.8.8.8", "127.0.0.1", "localhost", "[::1]:8090"):
+            self.locked({"Host": h})
+        self.assertEqual(self.status({"Host": "evil.example"}), 421)
+
+    def test_a_system_that_hides_who_calls(self):
+        self.start()
+        for why in ("desktop", "rootless", "kubernetes", "unread"):
+            with mock.patch.object(S, "home_never", lambda *a, _w=why: _w):
+                self.locked(words=why)
+        for gates in (None, set()):
+            with mock.patch.object(S, "home_gateways", lambda *a, _g=gates: _g):
+                self.locked(words=repr(gates))
+
+
+class System(unittest.TestCase):
+    ROUTE = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+             "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+             "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+             "eth1\t0005A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n")
+    ROOT = "         0          0 4294967295\n"
+
+    def files(self, route=ROUTE, uid=ROOT):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        out = []
+        for n, t in (("route", route), ("uid", uid)):
+            out.append(os.path.join(d, n))
+            if t is not None:
+                with open(out[-1], "w") as fh:
+                    fh.write(t)
+        return out
+
+    def never(self, release="6.12.24-Unraid", env=(), **files):
+        with mock.patch.object(S.os, "uname", lambda: mock.Mock(release=release)), \
+                mock.patch.dict(os.environ, dict(env)):
+            return S.home_never(*self.files(**files))
+
+    def test_which_system(self):
+        self.assertEqual(self.never(), "")
+        for rel in ("6.10.14-linuxkit", "6.17.8-orbstack-00308", "5.15.167.4-microsoft-standard-WSL2"):
+            self.assertEqual(self.never(rel), "desktop", rel)
+        self.assertEqual(self.never(env={"KUBERNETES_SERVICE_HOST": "10.0.0.1"}), "kubernetes")
+        for uid in ("0 1000 1\n1 100000 65536\n", "0 100000 65536\n", ""):
+            self.assertEqual(self.never(uid=uid), "rootless", uid)
+        self.assertEqual(self.never(uid=None), "unread")
+        for route in (None, "", self.ROUTE.split("eth0")[0], self.ROUTE.replace("00000000\t010012AC", "000014AC\t010012AC"),
+                      self.ROUTE + "eth2\tzz\tzz\t0\t0\t0\t0\tzz\n"):
+            self.assertEqual(self.never(route=route), "unread", route)
+
+    def test_gateways(self):
+        self.assertEqual(S.home_gateways(self.files()[0]), {"172.18.0.1", "192.168.5.1"})
+
+
+class Turn(Home):
+    def test_on_needs_the_confirm_its_tick_and_its_token(self):
+        self.start(on=False)
+        own = dict(self.cookie(PW), **self.home)
+        page_ = self.req("GET", "/settings?tab=login", own)[1].decode()
+        self.assertIn("Let home look", page_)
+        self.assertIn("This connection counts as home.", page_)
+        c, b, _ = self.req("POST", S.HOME_POST, own, {"on": "1"})
+        self.assertEqual(c, 200)
+        for words in (S.HOME_TICK, S.HOME_DOES, S.HOME_KEEPS, S.HOME_CANT_TELL):
+            self.assertIn(S._e(words), b.decode())
+        for over in ({"understood": ""}, {"ctok": "x" * 32}, {"on": "yes"}, {"extra": "1"}):
+            self.confirm(own, **over)
+            self.assertFalse(self.svc.home_look(), over)
+        self.req("POST", S.HOME_POST, dict(own, Accept="*/*"), {"on": "1", "confirmed": "1", "understood": "1"})
+        self.assertFalse(self.svc.home_look())
+        self.assertEqual(self.confirm(own)[0], 303)
+        self.assertTrue(self.svc.home_look())
+        self.assertEqual(self.status(), 200)
+        self.assertIn("Turn it off", self.req("GET", "/settings?tab=login", own)[1].decode())
+        self.req("POST", S.HOME_POST, own, {"on": "0", "extra": "1"})
+        self.assertTrue(self.svc.home_look())
+        self.assertEqual(self.req("POST", S.HOME_POST, own, {"on": "0"})[0], 303)
+        self.assertFalse(self.svc.home_look())
+        self.locked()
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log")) as fh:
+            log = fh.read()
+        self.assertIn("home can look without a password was turned on on Settings", log)
+        self.assertIn("home can look without a password was turned off on Settings", log)
+
+    def test_never_by_another(self):
+        self.start(on=False)
+        self.svc.set_viewer_password(VPW, VPW)
+        form = {"on": "1", "confirmed": "1", "understood": "1"}
+        own = dict(self.cookie(PW), **self.home)
+        for h in (self.home, dict(self.cookie(VPW), **self.home), dict(own, Origin="http://evil.example"),
+                  dict(own, **{"X-Optimizearr-Fetch": "1"})):
+            tok = _testenv.ctok(self.req("POST", S.HOME_POST, own, {"on": "1"})[1])
+            self.assertIn(self.req("POST", S.HOME_POST, h, dict(form, ctok=tok))[0], (303, 401, 403))
+            self.assertFalse(self.svc.home_look())
+        self.assertNotIn(S.HOME_POST, S.JS_POSTS)
+
+    def test_the_token_in_a_header_is_not_enough(self):
+        self.start(L.TOKEN, on=False)
+        h = {"Host": self.home["Host"], "Authorization": "Bearer " + L.TOKEN}
+        self.assertEqual(self.req("POST", S.HOME_POST, h, {"on": "1", "confirmed": "1", "understood": "1"})[0], 403)
+        self.assertFalse(self.svc.home_look())
+
+    def test_not_offered_where_it_does_nothing(self):
+        self.start(on=False)
+        own = dict(self.cookie(PW), **self.home)
+        for why in ("desktop", "rootless", "kubernetes", "unread"):
+            with mock.patch.object(S, "home_never", lambda *a, _w=why: _w):
+                b = self.req("GET", "/settings?tab=login", own)[1].decode()
+                self.assertNotIn("Let home look…", b)
+                self.assertIn(S._e(S.HOME_NEVER_WORDS[why][3:]), b)
+                self.assertNotEqual(self.req("POST", S.HOME_POST, own, {"on": "1"})[0], 200)
+
+    def test_not_with_open_pages_or_without_a_password(self):
+        self.start(L.TOKEN, on=False, token_for="post")
+        own = dict(self.cookie(L.TOKEN), **self.home)
+        self.assertNotIn("Let home look…", self.req("GET", "/settings?tab=login", own)[1].decode())
+        self.assertNotEqual(self.req("POST", S.HOME_POST, own, {"on": "1"})[0], 200)
+
+    def test_needs_a_password(self):
+        Base.start(self)
+        self.svc.set_open()
+        with self.assertRaises(ValueError):
+            self.svc.set_home_look(True)
+        self.assertNotIn("home-look", self.req("GET", "/settings?tab=login", self.html())[1].decode())

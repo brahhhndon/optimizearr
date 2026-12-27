@@ -46,6 +46,14 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
     person at home from another.
 
   Set a password if any of these is possible.
+- **Password for me, home can look** (off until you turn it on, Settings → Login) lets anyone at home read what a viewer
+  login reads, with no password. Settings and every change still need yours. It is stricter than the rule above: a
+  request from a gateway (the router's or Docker's own address), from the server itself, over IPv6, or to a name that
+  isn't a home name gets the login page. It does nothing on Docker Desktop, OrbStack, WSL, rootless Docker or Podman, and
+  Kubernetes, which hide who calls. It can't tell these from home: a proxy that adds no header, a VPN with a home address,
+  other containers on the server, Docker Swarm's shared ports, and guests on the same network. Leave it off if one of
+  them can bring strangers.
+- The names of people who requested something show only to the owner's login.
 - Webhooks don't use that rule. They refuse a public address and any proxy header, but they can't see a forwarded port
   that Docker shows as its own address: there only the secret in the URL protects them. They can be made only on a page
   with a login.
