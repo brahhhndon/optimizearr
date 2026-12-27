@@ -5,6 +5,7 @@ server behind its own switch, journaled with its id, Undo back to it), mover-pau
 Add another / per-server switch. An old config (one qbit object) behaves exactly as before. Offline.
 Run: python3 -m unittest discover -s tests"""
 import collections, json, os, shutil, sys, tempfile, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("OPTIMIZEARR_ROOT") or os.path.dirname(HERE)
@@ -203,7 +204,8 @@ class CrossSeedAcrossServers(unittest.TestCase):
         s = snap_of({"qbit": two_qbits(self.one, self.two)},
                     FakeQb([tor(H1, name="Lone.mkv", content_path="/data/Lone.mkv")]),
                     FakeQb([tor(H2, name="Other.mkv", content_path="/data/Other.mkv")]))
-        self.assertEqual(T.shared_payload_reason(s["torrents"][H1], s), "")
+        with mock.patch.object(T, "every_arr_client", lambda m, c: {}):
+            self.assertEqual(T.shared_payload_reason(s["torrents"][H1], s), "")
         # each server's path_map is its own: qbit2's /data is not qbit's
         self.assertEqual(T._xseed_state(s)["local"][H2], os.path.join(self.two, "Other.mkv"))
 
@@ -261,7 +263,6 @@ class WrongServerGuard(unittest.TestCase):
         self.assertNotIn("qbit", why)               # the next guard's words (the payload check), not this one's
 
     def test_queue_page_remove_keeps_another_servers_torrent(self):
-        from unittest import mock
         s = self.snap([arr_dc("Main", "qb1", 8080), arr_dc("Private", "qb2", 8081)], qb2=[tor(H1)])
         with mock.patch.object(T, "qbit_snapshot", return_value=s):
             why = T.act_cross_seed_keep(model({"qbit": two_qbits()}), {}, {"downloadId": H1.upper(),

@@ -1,7 +1,7 @@
 """The arr queue as Radarr and Sonarr really serve it: no GET /queue/{id}, unmatched downloads only with the
 includeUnknown flags, and a paged list. Every check that asks "is it still queued?" reads all of it, and fails
 closed when it can't."""
-import contextlib, io, os, sys, unittest
+import contextlib, io, os, sys, time, types, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -48,6 +48,105 @@ class QueueRead(unittest.TestCase):
         q = T.queue_read(a, "radarr")
         self.assertEqual(len(q["records"]), 2500)
         self.assertFalse(T.queue_truncated(q))
+
+    def test_only_a_queue_with_nothing_in_it_is_empty(self):
+        """1.2.2 (S10): a 200 with an empty body, null, {} or [] was read as "nothing is queued", and a download another
+        library still waited for could go with its files"""
+        class Odd:
+            def __init__(self, answer):
+                self.answer = answer
+
+            def get(self, path):
+                return self.answer
+        self.assertEqual(T.queue_read(Odd({"totalRecords": 0, "records": []}), "radarr"), {"totalRecords": 0, "records": []})
+        for answer in (None, "", {}, [], {"records": []}, {"totalRecords": 0}, {"totalRecords": "0", "records": []},
+                       {"totalRecords": 0, "records": None}, {"totalRecords": True, "records": []},
+                       {"totalRecords": 3, "records": [{"id": 1}]}):
+            cl = {"radarr": (Odd(answer), "radarr", "5.0")}
+            with self.subTest(answer=answer):
+                self.assertRaises(RuntimeError, T.queue_read, Odd(answer), "radarr")
+                self.assertIsNone(T.arr_queue_ids(cl))                    # Remove done seeding asks this
+                with mock.patch.object(T, "every_arr_client", lambda m, c: c):
+                    self.assertIsNone(T.queue_id_owners(None, cl))        # Remove… and queue cleaning ask this
+                self.assertIn("could not be read", T.other_queue_reason({"queue_owners": None}, "a", "x"))
+                failed = set()
+                T.queued_targets(cl, failed)
+                self.assertEqual(failed, {"radarr"})
+
+    def test_a_long_queue_that_moves_is_read_whole(self):
+        """Radarr sorts it by time left: a download that moves up between two pages was never read"""
+        recs = [{"id": i, "downloadId": f"D{i}"} for i in range(1, 1501)]
+
+        class Moving:
+            def __init__(self, change):
+                self.change, self.asked = change, 0
+
+            def get(self, path):
+                self.asked += 1
+                if self.asked > 1:
+                    self.change(recs_now)
+                q = dict(x.split("=") for x in path.split("?")[1].split("&"))
+                page, size = int(q["page"]), int(q["pageSize"])
+                return {"totalRecords": len(recs_now), "records": recs_now[(page - 1) * size:page * size]}
+        for change in (lambda r: r.append(r.pop(0)), lambda r: r.pop(0), lambda r: r.append(dict(r.pop(0), id=9999)),
+                       lambda r: r.extend({"id": 5000 + i, "downloadId": f"N{i}"} for i in range(400))):
+            recs_now = list(recs)
+            got = T.queue_read(Moving(change), "radarr")
+            self.assertEqual({r["id"] for r in got["records"]}, {r["id"] for r in recs_now})
+            self.assertFalse(T.queue_truncated(got))
+
+    def test_an_app_that_just_started_or_lost_a_client_is_not_empty(self):
+        """1.2.2: the queue is in the app's memory: a correct, empty list until its first refresh, and without the
+        downloads of a client that doesn't answer"""
+        def ago(s):
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - s))
+
+        def health(source, kind):
+            return [{"source": source, "type": kind, "message": "m"}]
+        for at, checks, counts in (
+                (ago(3600), [], True), (ago(3600), health("DownloadClientSortingCheck", "warning"), True),
+                (ago(3600), health("IndexerStatusCheck", "error"), True), (ago(10), [], False), (ago(280), [], False),
+                (ago(-3600), [], False), (None, [], False), ("soon", [], False), (ago(3600), None, False),
+                (ago(3600), health("DownloadClientCheck", "error"), False),
+                (ago(3600), health("DownloadClientStatusCheck", "error"), False),
+                (ago(3600), health("DownloadClientStatusCheck", "warning"), False)):    # one of several is down
+            a = arr(queue=[])
+            real = a.get
+            a.get = lambda p, at=at, checks=checks, real=real: {"appName": "Radarr", "startTime": at} \
+                if p == "/system/status" else checks if p == "/health" else real(p)
+            cl = {"radarr": (a, "radarr", "5.0")}
+            with self.subTest(at=at, checks=checks), mock.patch.object(T, "every_arr_client", lambda m, c: c):
+                self.assertEqual(T.arr_queue_ids(cl), set() if counts else None)
+                self.assertEqual(T.queue_id_owners(None, cl), {} if counts else None)
+        self.assertIn("started less than 5 minutes ago", T.other_queue_reason({"queue_owners": None}, "a", "x"))
+
+    def test_a_long_queue_gets_longer_to_answer(self):
+        """a slow app that answers 1,000 in 5 s needs 25 s for 5,000 in one answer: over the page's 20 s"""
+        for n, start, want in ((10, 20, [20]), (1500, 20, [20, 60]), (5000, 20, [20, 120]), (1500, 300, [300, 300])):
+            seen = []
+
+            class Slow:
+                timeout = start
+
+                def get(self, path):
+                    seen.append(self.timeout)
+                    size = int(path.split("pageSize=")[1].split("&")[0])
+                    return {"totalRecords": n, "records": [{"id": i} for i in range(min(n, size))]}
+            cli = Slow()
+            self.assertEqual(len(T.queue_read(cli, "radarr")["records"]), n)
+            self.assertEqual((seen, cli.timeout), (want, start))
+
+    def test_the_searchs_own_count_of_the_queue(self):
+        """an empty answer from /queue/status is no "0 queued" either: the search waits"""
+        for st, held in (({"totalCount": 0}, False), (None, True), ({}, True), ([], True)):
+            a = arr(queue=[])
+            real = a.get
+            a.get = lambda p, st=st, real=real: st if p == "/queue/status" else real(p)
+            with mock.patch.multiple(T, sab_guard=lambda *x: None, host_guards=lambda *x: [], budget_guard=lambda *x: None,
+                                     cloudflare_guard=lambda *x: None):
+                why = T.sweep_guards(types.SimpleNamespace(c={}), {"radarr": (a, "radarr", "5.0")}, {
+                    "max_queue": 5, "health_guard": False, "command_guard": False, "root_free_guard": False, "pool_guard": False})
+            self.assertEqual("cannot read radarr queue" in str(why), held, (st, why))
 
     def test_the_page_cap_reads_as_truncated(self):
         a = arr(queue=[F.qrec(i, f"M{i}") for i in range(1, 2501)])

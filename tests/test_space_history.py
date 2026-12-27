@@ -606,7 +606,7 @@ class PoolGuard(unittest.TestCase):
             self.recs = recs
 
         def get(self, p):
-            return {"records": self.recs}
+            return {"totalRecords": len(self.recs), "records": self.recs}
 
     def test_waits_when_the_queue_and_next_batch_do_not_fit(self):
         pack = [{"downloadId": "P", "sizeleft": 60e9, "size": 80e9}] * 10          # one pack, ten episode records
@@ -625,7 +625,7 @@ class PoolGuard(unittest.TestCase):
                 mock.patch.object(T, "budget_guard", lambda m, sw, clients=None: None), \
                 mock.patch.object(T, "cloudflare_guard", lambda m, sw: None):
             cli = self.Cli([])
-            cli.get = lambda p: {"totalCount": 0} if p == "/queue/status" else {"records": []}
+            cli.get = lambda p: {"totalCount": 0} if p == "/queue/status" else {"totalRecords": 0, "records": []}
             sw = {"batch": 1, "max_queue": 25, "indexer_guard": False, "health_guard": False, "command_guard": False,
                   "root_free_guard": False}
             self.assertIn("download pool", T.sweep_guards(None, {"r": (cli, "radarr", "7")}, sw))
@@ -640,7 +640,7 @@ class LidarrReadOnly(F.RV.Base):
         def get(self, p):
             self.paths.append(p)
             if p.startswith("/queue?"):
-                return {"records": self.recs}
+                return {"totalRecords": len(self.recs), "records": self.recs}
             return []
 
     def rec(self, i, title, **kw):
@@ -769,7 +769,7 @@ class Early(unittest.TestCase):
     def test_early_is_never_acted_on(self):
         class Cli:
             def get(s, p):
-                return {"records": [self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", F.utc(days=0), F.utc(days=30))]}
+                return {"totalRecords": 1, "records": [self.mv(1, "Movie.2026.1080p.WEB-DL.x264-GRP", F.utc(days=0), F.utc(days=30))]}
         rows = T.queue_clean(self.m, "radarr", Cli(), "radarr", self.cfg, {}, 1_800_000_000)
         self.assertEqual([(r["category"], r["act"]) for r in rows], [("early", False)])
 

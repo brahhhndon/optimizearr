@@ -67,6 +67,15 @@ class EveryArrClient(unittest.TestCase):
         self.assertEqual(sorted(got), ["binhex-sonarr"])
         self.assertTrue(got["binhex-sonarr"][0].protect)
 
+    def test_an_answer_that_names_no_app_is_unknown(self):
+        """a 200 with nothing in it: that library's queue isn't read, so it can't be ruled out either"""
+        disc = dict(self.base_disc(), **{"radarr-4k": ("http://h:7979/api/v3", "k3")})
+        for st in ({}, {"version": "5"}):
+            self.answers[("http://h:7979/api/v3", "k3")] = st
+            self.assertIsNone(self.run_it(disc), st)
+        self.answers[("http://h:7979/api/v3", "k3")] = {"appName": "Radarr", "version": "5"}
+        self.assertIn("radarr-4k", self.run_it(disc))
+
     def test_nothing_at_an_address_answers_is_unknown(self):
         self.clients = {}
         self.m.c["instances"] = {}

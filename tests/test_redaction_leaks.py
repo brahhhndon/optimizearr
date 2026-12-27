@@ -49,6 +49,8 @@ class QueueIds(unittest.TestCase):
     def test_unreachable_arr_fails_closed(self):
         class Cli:
             def get(self, path):
+                if not path.startswith("/queue"):
+                    return [] if path == "/health" else {"startTime": "2020-01-01T00:00:00Z"}
                 return {"records": [{"downloadId": "ABC"}], "totalRecords": 1}
         m = argparse.Namespace(c={"instances": {"radarr": {"app": "radarr"}, "sonarr": {"app": "sonarr"}}})
         cl = {"radarr": (Cli(), "radarr", "6")}

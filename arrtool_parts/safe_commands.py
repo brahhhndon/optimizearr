@@ -685,7 +685,7 @@ def rename_preview(cli, app, item, season):
 def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
     """why the page's Remove from queue keeps this torrent in its client ("" = it may go): another torrent shares its
     files (same content path, save path + name, one inside the other, another client, hardlinked or symlinked
-    files), another library's queue still has it, it is in another qBittorrent than the one the arr's download client
+    files), it is saved in a library folder, another library's queue still has it, it is in another qBittorrent than the one the arr's download client
     points at (several qBittorrents), or the torrent clients or a queue can't be read (fail safe).
     Reads only."""
     try:
@@ -702,7 +702,7 @@ def act_cross_seed_keep(model, clients, q, instance=None, partial=True):
         return f"not found in {snap.get('label') or 'qBittorrent'}, so a cross-seed can't be ruled out"
     # several qBittorrents: only the server the arr's download client points at may lose it
     why = wrong_client_reason(snap, t, instance, q.get("downloadClient")) or \
-        (removal_shared_reason if partial else shared_payload_reason)(t, snap)
+        (removal_shared_reason(t, snap) if partial else shared_payload_reason(t, snap) or library_place_reason(t, snap))
     if why:
         return why
     return other_queue_reason({"queue_owners": queue_id_owners(model, clients)}, t.get("hash"), instance)

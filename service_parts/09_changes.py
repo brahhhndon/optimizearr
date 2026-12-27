@@ -5444,6 +5444,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
                               + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
+    # 1.2.2: the one cause that keeps every torrent, and its way out, once and not on every row
+    for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
+        notes.append(("warn", f"<b>Torrents stay in their client.</b> {_e(said)}. Another torrent there may use the same "
+                              f"files. {_e(todo)} <a class='btn small' href='/settings?tab=integrations'>Integrations →</a>"))
     for x in _lst(rep.get("safety_stop")):
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "

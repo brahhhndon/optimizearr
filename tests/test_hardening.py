@@ -99,6 +99,8 @@ class TorrentKeepFailsClosed(unittest.TestCase):
             def get(self, path):
                 if self.fail:
                     raise RuntimeError("HTTP 500")
+                if not path.startswith("/queue"):
+                    return [] if path == "/health" else {"startTime": "2020-01-01T00:00:00Z"}
                 return {"totalRecords": len(self.ids), "records": [{"downloadId": i} for i in self.ids]}
         m = T.Model(config_path=I.CONFIG, need_overlay=False)
         m.c["instances"] = {k: v for k, v in m.c["instances"].items() if k in ("radarr", "sonarr")}
@@ -443,7 +445,8 @@ class QueueScale(RV.Base):
     def test_pool_guard_holds_on_a_truncated_queue(self):
         recs = [{"id": i, "downloadId": f"D{i}", "sizeleft": 0, "size": 1} for i in range(3)]
         self.assertIsNone(T.pool_guard({"r": (self.Q(3, recs), "radarr", "6")}, {"batch": 1}, 1e15))
-        self.assertIn("cannot size", T.pool_guard({"r": (self.Q(5000, recs), "radarr", "6")}, {"batch": 1}, 1e15))
+        self.assertIn("cannot size", T.pool_guard({"r": (self.Q(50000, recs), "radarr", "6")}, {"batch": 1}, 1e15))
+        self.assertIn("cannot read", T.pool_guard({"r": (self.Q(5000, recs), "radarr", "6")}, {"batch": 1}, 1e15))
 
     def test_failed_reads_never_snooze(self):
         meta = {"r:1:": {"pending": time.time() - 7200, "streak": 2}}
