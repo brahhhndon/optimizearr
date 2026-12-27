@@ -461,7 +461,8 @@ class IdTagAfterTheGroup(unittest.TestCase):
             titles = [f["t"] for f in fx[app]]
             for g in names:
                 titles += [f"{head} (1080p BluRay x265 HEVC {g}) [UTR]", f"{head} 1080p BluRay x265 {g}-UTR",
-                           f"The {g} (2019) 1080p BluRay x265-NTb", f"{head} 1080p BluRay x265 UTR-{g}"]
+                           f"The {g} (2019) 1080p BluRay x265-NTb", f"{head} 1080p BluRay x265 UTR-{g}",
+                           f"{head} 1080p BluRay x265 eSev UTR-{g}"]
                 titles += [f"{head} 1080p BluRay x265{sep}{g}{tail}" for sep in ("-", " ") for tail in ("", ".mkv", "[TGx]", *self.IDS)]
                 titles += [f"{head} (1080p BluRay x265 {g}{x}{o})" for o in ("TAoE", "SEV", "NTb", "HONE") for x in ("-", " ")]
             for t in titles:
