@@ -4684,30 +4684,6 @@ def _url_ok(u):
     return p.scheme in ("http", "https") and bool(p.hostname) and not p.username and not p.password
 
 
-def typed_url_check(label, u, saved=None):
-    """an address somebody types into a form (1.2.4): ValueError names the fault, never what was typed. Only for forms:
-    _url_ok also sifts addresses that were saved or found before. None of the refused ones ever worked: the app's own
-    path is added at the end, so it lands behind a ? or a #. saved: the address the config holds now: one that came back
-    as it is passes, so an old one never blocks saving the form's other fields"""
-    u = str(u or "")
-    if u and re.sub(r"[\r\n]", "", u).strip().rstrip("/") == re.sub(r"[\r\n]", "", str(saved or "")).strip().rstrip("/"):
-        return
-    say = None
-    if re.search(r"\s", u) or not u.isprintable():
-        say = "there is a space or a character that doesn't show in it"
-    elif "?" in u or "#" in u:
-        say = "leave out the part from the ? or # on. A key doesn't go in an address: it has its own field on Settings → Keys"
-    else:
-        try:
-            port = urllib.parse.urlsplit(u).port
-        except ValueError:
-            port = 0
-        if port == 0:
-            say = "the host or the port isn't valid. A port is a number from 1 to 65535"
-    if say:
-        raise ValueError(f"{label}: {say}")
-
-
 def _scgi_url_ok(u, need_port=True):
     """rTorrent's scgi://host:port: a host and a port, nothing else (no login, no path). need_port=False: the shape
     only, so the card can say "needs a port" in arrtool's own words"""
