@@ -220,7 +220,9 @@ class Guides(B1.Base):
         self.assertIn("but Optimizearr lists it as", self.by(svc, "dict")["BothTop"]["detail"])
         svc._stage({"kind": "move", "group": "BothLow", "tier": "lq"})
         self.assertIn("but you rank it", self.by(svc, "dict")["BothLow"]["detail"])
-        with mock.patch.object(svc, "placed_groups", return_value={"bothtop": "LQ"}):
+        ours = next(r["ours"] for r in DICT_ROWS if r["group"] == "BothTop")
+        with mock.patch.object(svc, "placed_groups", return_value={"bothtop": "LQ"}), \
+                mock.patch.object(S.arrtool, "group_position", return_value=ours):
             d = self.by(svc, "dict")
             self.assertIn("but you list it as", d["BothTop"]["detail"])
             self.assertIn("both guides differ from you", d["BothTop"]["detail"])

@@ -3556,7 +3556,7 @@ GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don
 # 1.2.3 (FIRST-4): a rank the owner never moved is Optimizearr's own, never put down to them
 GUIDE_OURS_WORDS = ((", but your tiers rank it", ", but Optimizearr ranks it"), (", but yours: ", ", but Optimizearr lists it as "),
                     ("both guides differ from you", "both guides differ from Optimizearr"),
-                    ("as you do", "as Optimizearr does"))
+                    ("as you do", "as Optimizearr does"), ("Keep yours unless", "Leave it unless"))
 GUIDE_YOU_WORDS = ((", but your tiers rank it", ", but you rank it"), (", but yours: ", ", but you list it as "))
 
 

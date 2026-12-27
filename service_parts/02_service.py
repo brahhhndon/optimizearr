@@ -16204,9 +16204,11 @@ class Service:
         waits for its second part. Fail closed: never one with a full Apply or a passed config check on record, and only
         one that arrtool itself found never set up (the plan's "setup", or the waiting line of a config check or a check
         for edits). Reads this service's own files only"""
+        insts = (getattr(self, "cfg", None) or {}).get("instances")
+        if not insts:
+            return {}
         ver = self.read_verified()
         done = set(self.setup_done()) | (set(_strs(ver.get("instances"))) - set(_strs(ver.get("rollout_pending"))))
-        insts = (self.cfg or {}).get("instances")
         left = {n for n, i in (insts.items() if isinstance(insts, dict) else ())
                 if isinstance(i, dict) and i.get("mode") in ("tiered", "addon") and n not in done}
         if not left:
