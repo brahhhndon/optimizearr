@@ -68,6 +68,17 @@ class Look(RV.Base):
         self.assertEqual(self.row()["strikes"], 3)                       # the next run counts one
         self.assertNotIn("look", self.report())
 
+    def test_a_read_only_library_is_read_and_nothing_else(self):
+        self.model.inst("radarr")["mode"] = "protect"
+        self.assertTrue(self.model.protected("radarr"))
+        for _ in range(2):
+            self.go(apply=True)
+        before = self.bytes()
+        with mock.patch.object(self.radarr, "delete", side_effect=AssertionError("a look removed a download")):
+            for _ in range(3):
+                self.assertEqual(self.go(look=True)[0], 0)
+        self.assertEqual((self.row()["strikes"], self.row()["report_only"], self.bytes()), (2, True, before))
+
     def test_a_download_that_left_leaves_the_page(self):
         self.go()
         self.radarr.queue = self.radarr.queue[1:]
