@@ -211,8 +211,8 @@ class ExplainAnswer(unittest.TestCase):
         self.assertFalse(T.explain_unscored({"live": base["live"]}))         # a library this tool doesn't score
 
 
-def side(quality, score, real=0, version=1):
-    return {"quality": quality, "score": score, "revision": (real, version)}
+def side(quality, score, real=0, version=1, group="A", repack=False):
+    return {"quality": quality, "name": "", "score": score, "revision": (real, version), "group": group, "repack": repack}
 
 
 class ReleaseOverFile(unittest.TestCase):
@@ -275,7 +275,16 @@ class ReleaseOverFile(unittest.TestCase):
         self.assertEqual(self.ask(new, old, ""), (None, "propers"))
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2), "preferAndUpgrade"), (False, "proper"))
         self.assertEqual(self.ask(side(7, 4000), side(7, 10, version=2)), (True, "score"))
-        self.assertEqual(self.ask(side(7, 0, real=1), side(7, 10, version=3), "doNotUpgrade"), (True, "proper"))
+        self.assertEqual(self.ask(side(7, 0, real=1), side(7, 10, version=3), "preferAndUpgrade"), (True, "proper"))
+        self.assertEqual(self.ask(new, side(7, 10), "doNotUpgrade"), (False, "propers off"))
+        # another quality of the same group isn't "the same release again": the setting doesn't stop it
+        self.assertEqual(self.ask(side(3, 0, version=2), side(15, 10), "doNotUpgrade"), (True, "proper"))
+        # seen on a real Radarr 7.1.2: a repack counts only from the file's own group
+        for mine, theirs, want in (("NOVA", "nova", (True, "proper")), ("NOVA", "ORBIT", (False, "repack")), ("", "", (False, "repack")),
+                                   ("NOVA", "", (False, "repack"))):
+            got = self.ask(side(7, 9000, version=2, group=mine, repack=True), side(7, 10, group=theirs), "preferAndUpgrade")
+            self.assertEqual(got, want, (mine, theirs))
+        self.assertEqual(self.ask(side(7, 4000, version=2, group="X", repack=True), side(7, 10)), (True, "score"))
 
 
 class YourFile(unittest.TestCase):
@@ -349,7 +358,10 @@ class YourFile(unittest.TestCase):
         self.assertIs(got["upgrade"], True)
         self.assertNotIn("is set not to", got["words"])
         got = self.movie(7, 0, 7, 4000, version=2, mm={"downloadPropersAndRepacks": "doNotUpgrade"})
-        self.assertIn("Radarr is set not to download those by itself.", got["words"])
+        self.assertEqual((got["upgrade"], got["words"]), (
+            False, "This is a newer proper or repack of what you have, but Radarr is set not to upgrade to those by itself."))
+        self.assertIn("This is a repack from A, your file is from an unknown group: Radarr takes a repack only from the same group.",
+                      T._explain_file_words("Radarr", {}, side(7, 1), side(7, 1, group=""), False, "repack"))
         got = self.movie(7, 0, 7, 4000, version=2, mm=RuntimeError("500"))
         self.assertEqual(got["words"], "Can't tell: Radarr's setting for propers and repacks couldn't be read.")
 
@@ -366,10 +378,10 @@ class YourFile(unittest.TestCase):
 
     def test_a_season_pack(self):
         got = self.show(3000, {90: 100, 91: 4000, 92: 100}, [90, 91, 92, 0], True)
-        self.assertEqual(got["words"], "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. How many a "
-                                       "season pack needs is a setting in Sonarr.")
+        self.assertEqual(got["words"], "Counts as an upgrade for 3 of 4 episodes. You have no file for 1 of those. Because of the "
+                         "others Sonarr may refuse the whole pack: that depends on its version and settings.")
         self.assertEqual((got["upgrade"], got["episodes"], got["upgrades"], got["missing"]), (None, 4, 3, 1))
-        self.assertEqual(self.show(3000, {90: 4000, 91: 4000}, [90, 91], True)["words"], "Counts as an upgrade for 0 of 2 episodes.")
+        self.assertEqual(self.show(3000, {90: 4000, 91: 4000}, [90, 91], True)["words"], "It isn't an upgrade for any of its 2 episodes.")
         self.assertIs(self.show(3000, {90: 4000, 91: 4000}, [90, 91], True)["upgrade"], False)
         self.assertEqual(self.show(3000, {}, [0, 0], True)["words"], "You have no file for any of its 2 episodes yet.")
         self.assertEqual(self.show(3000, {90: 1, 91: 1}, [90, 91], True)["words"], "Counts as an upgrade for all 2 episodes.")
@@ -382,6 +394,8 @@ class YourFile(unittest.TestCase):
         got = self.show(3000, {90: 1, 91: 4000}, [90, 91])
         self.assertEqual((got["upgrade"], got["words"]), (
             False, "Counts as an upgrade for only 1 of its 2 episodes, so Sonarr refuses it."))
+
+        self.assertEqual(self.show(3000, {91: 4000}, [91, 91])["words"], "It isn't an upgrade for any of its 2 episodes.")
 
     def test_many_names_read_no_files(self):
         import argparse

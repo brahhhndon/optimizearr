@@ -2581,8 +2581,7 @@ def pack_first_searches(model, r):
 def release_over_file(prof, new, old, propers):
     """1.2.5: does a release count as an upgrade over a file, by quality and score only? The app's own order
     (UpgradableSpecification and the specifications that use it, the same in Radarr and Sonarr): what the profile refuses,
-    Upgrades Allowed, the goal, quality, proper or repack, score. new, old: {"quality": id, "revision": (real, version),
-    "score"}; old None: no file. propers: a function that gives the app's propers setting ("" when it can't be read),
+    Upgrades Allowed, the goal, quality, proper or repack, score. new, old: _explain_side's; old None: no file. propers: a function that gives the app's propers setting ("" when it can't be read),
     asked only when it decides. -> (True, False or None for can't tell, why)"""
     allowed, cut = profile_quality_ranks(prof)
     place = profile_quality_ranks(dict(prof, items=[dict(i, allowed=True) if isinstance(i, dict) else i
@@ -2603,9 +2602,16 @@ def release_over_file(prof, new, old, propers):
     better = place[new["quality"]] - place[old["quality"]]
     newer = (new["revision"] > old["revision"]) - (new["revision"] < old["revision"])
     fixed = newer > 0 and new["quality"] == old["quality"]
+    how = propers() if fixed else ""
+    if fixed and not how:
+        return None, "propers"
+    if how and how != "doNotPrefer":           # a newer proper or repack of the very same quality
+        if how == "doNotUpgrade":
+            return False, "propers off"
+        return (False, "repack") if new["repack"] and (
+            not new["group"] or new["group"].lower() != old["group"].lower()) else (True, "proper")
     if prof.get("upgradeAllowed") is False:
-        how = propers() if fixed else "doNotPrefer"
-        return (None, "propers") if not how else (False, "off") if how == "doNotPrefer" else (True, "proper")
+        return False, "off"
     under = place[old["quality"]] < cut
     if not under and not fixed and old["score"] >= until:
         return False, "goal"
@@ -2628,16 +2634,17 @@ def release_over_file(prof, new, old, propers):
     return (True, "score") if new["score"] >= old["score"] + profile_upgrade_step(prof) else (False, "step")
 
 
-def _explain_side(quality, score):
-    """a release's or a file's quality, revision and score, as release_over_file compares them"""
+def _explain_side(quality, score, group):
+    """a release's or a file's quality, revision (real, version), score and group, as release_over_file compares them"""
     q = quality if isinstance(quality, dict) else {}
     one, rev = (q.get(k) if isinstance(q.get(k), dict) else {} for k in ("quality", "revision"))
     real, version = rev.get("real"), rev.get("version")
     return {"quality": one.get("id"), "name": str(one.get("name") or ""), "score": score,
-            "revision": (real if _cf_int(real) else 0, version if _cf_int(version) else 1)}
+            "revision": (real if _cf_int(real) else 0, version if _cf_int(version) else 1), "repack": bool(rev.get("isRepack")),
+            "group": str(group or "")}
 
 
-def _explain_file_words(who, prof, new, old, up, why, propers):
+def _explain_file_words(who, prof, new, old, up, why):
     """release_over_file's answer in one or two sentences"""
     nq, oq = new["name"] or "another quality", (old or {}).get("name") or "another quality"
     if up is None:
@@ -2667,8 +2674,12 @@ def _explain_file_words(who, prof, new, old, up, why, propers):
     if why == "proper":
         if not up:
             return "Your file is the newer proper or repack: this isn't an upgrade."
-        return "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores." + (
-            f" {who} is set not to download those by itself." if propers == "doNotUpgrade" else "")
+        return "This is a newer proper or repack of what you have, so it counts as an upgrade, whatever the scores."
+    if why == "propers off":
+        return f"This is a newer proper or repack of what you have, but {who} is set not to upgrade to those by itself."
+    if why == "repack":
+        return (f"This is a repack from {new['group'] or 'an unknown group'}, your file is from {old['group'] or 'an unknown group'}: "
+                f"{who} takes a repack only from the same group.")
     if why == "step":
         return (f"Your file scores {old['score']:,}, this one {new['score']:,}: less than the profile's smallest step "
                 f"({profile_upgrade_step(prof):,}) apart, so it isn't an upgrade.")
@@ -2703,7 +2714,7 @@ def explain_file(cli, app, live):
     prof = next((p for p in _explain_profiles(cli) if p.get("id") == it.get("qualityProfileId")), None)
     if prof is None:
         return cant(f"{who} didn't give the title's quality profile.")
-    new = _explain_side(info.get("quality"), live.get("customFormatScore"))
+    new = _explain_side(info.get("quality"), live.get("customFormatScore"), info.get("releaseGroup"))
     if app == "radarr":
         eps, path = [None], f"/moviefile?movieId={it.get('id')}"
     else:
@@ -2726,12 +2737,14 @@ def explain_file(cli, app, live):
     rows = []
     for i in eps:
         f = files.get(i)
-        old = _explain_side(f.get("quality"), f.get("customFormatScore")) if f else None
+        old = _explain_side(f.get("quality"), f.get("customFormatScore"), f.get("releaseGroup")) if f else None
         # a file Sonarr names but didn't give: nothing is known of it, and that isn't "no file"
         rows.append((old, *(release_over_file(prof, new, old, propers) if f or not i else (None, "file"))))
-    old, up, why = rows[0]
-    if len(rows) == 1 or why in ("release", "not allowed", "minimum"):
-        return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why, "".join(held)))
+    # what the app refuses for the whole release, whatever its other episodes: said once
+    whole = ("release", "not allowed", "minimum", "propers off", "repack")
+    old, up, why = next((r for r in rows if r[2] in whole), rows[0])
+    if len(rows) == 1 or why in whole:
+        return dict(out, upgrade=up, why=why, words=_explain_file_words(who, prof, new, old, up, why))
     ups, unsure, none = (sum(1 for r in rows if t(r)) for t in (
         lambda r: r[1] is True, lambda r: r[1] is None, lambda r: r[2] == "no file"))
     out.update(episodes=len(rows), upgrades=ups, missing=none)
@@ -2741,10 +2754,12 @@ def explain_file(cli, app, live):
         return dict(out, upgrade=True, why="no file", words=f"You have no file for any of its {none} episodes yet.")
     if ups == len(rows):
         return dict(out, upgrade=True, why="episodes", words=f"Counts as an upgrade for all {ups} episodes.{gone}")
-    if info.get("fullSeason"):
-        return dict(out, upgrade=None if ups or unsure else False, why="episodes", words=(
-            f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}" + (
-                " How many a season pack needs is a setting in Sonarr." if ups else "")))
+    if not ups and not unsure:
+        return dict(out, upgrade=False, why="episodes", words=f"It isn't an upgrade for any of its {len(rows)} episodes.")
+    if info.get("fullSeason"):                           # 4.0.20 refuses the pack for one such episode; later ones have a setting
+        return dict(out, upgrade=None, why="episodes", words=(
+            f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell} Because of the others Sonarr may refuse the "
+            "whole pack: that depends on its version and settings."))
     if ups + unsure == len(rows):
         return dict(out, upgrade=None, why="episodes", words=f"Counts as an upgrade for {ups} of {len(rows)} episodes.{gone}{tell}")
     return dict(out, upgrade=False, why="episodes", words=(
