@@ -2418,6 +2418,8 @@ def camel_words(k):
 RESTORE_LIST_HEAD = "goes back to the backup's (now -> backup):"       # the dry run's list (service.py reads it back)
 RESTORE_SAME = "formats, profiles, sizes, naming and settings are as in the backup already"
 RESTORE_LEFT_HEAD = "not as in the backup (now -> backup):"
+RESTORE_AGAIN = "monitored again: "        # what a restore turns on again (1.2.6): the count, then the names under
+RESTORE_AGAIN_HEAD = "the ones monitored again:"                       # this line (service.py reads both back)
 
 
 def _shared(a, b):
@@ -2612,15 +2614,56 @@ def restore_stopped(names, n, how, back):
             + f". To undo it, go back to the backup it took first: {back}")
 
 
-def restore_unmonitored(folder, n):
-    """1.2.3 (F4-1): (titles, series with seasons) that the Apply that took this backup, or a later one, unmonitored in
-    library n (Leaving Soon): a backup holds no monitored state, so a restore leaves them. From the Applies' own
-    journals, which keep a long list of ids as its length: a count, never whether they are monitored again since"""
-    folder, titles, seasons = os.path.abspath(folder), 0, set()
+def restore_applies(folder):
+    """the folders whose Applies a restore of this backup goes back over, oldest first: its own, and each later one"""
+    folder = os.path.abspath(folder)
     stamp = lambda x: (re.findall(r"\d{8}-\d{6}", os.path.basename(x)) or [""])[-1]  # noqa: E731
     later = [x for x in glob.glob(os.path.join(glob.escape(os.path.dirname(folder)), "pre-apply-*"))
              if stamp(x) > (stamp(folder) or "~")]
-    for d in {folder, *later}:
+    return sorted({folder, *later}, key=lambda x: (stamp(x), x))
+
+
+def restore_saved(d, n):
+    """an Apply's UnmonitorList for library n -> ({(id, key, season or None): [title, its phase]}, damaged lines), or
+    None: it has none (an Apply before 1.2.6, or one that unmonitored nothing), or it can't be read. A last line that a
+    crash cut off isn't damage: nothing was sent before a whole "planned" row was there"""
+    try:
+        with open(os.path.join(d, UNMONITORED_FILE), encoding="utf-8", errors="replace") as fh:
+            lines = [x for x in fh if x.strip()]
+    except OSError:
+        return None
+    out, bad = {}, 0
+    for i, x in enumerate(lines):
+        try:
+            r = json.loads(x)
+        except ValueError:
+            r = None
+        s = r.get("seasons") if isinstance(r, dict) else None
+        if not isinstance(r, dict) or not _plain_int(r.get("id")) or not isinstance(r.get("key"), str) or \
+                r.get("phase") not in ("planned", "done", "back") or \
+                not (s is None or isinstance(s, list) and s and all(_plain_int(y) for y in s)):
+            bad += not (i == len(lines) - 1 and not x.endswith("\n"))
+            continue
+        if r.get("library") != n:
+            continue
+        for part in [None] if s is None else s:
+            k = (r["id"], r["key"], part)
+            if r["phase"] == "planned":
+                out[k] = [str(r.get("title") or r["key"]), "planned"]
+            elif k in out:
+                out[k][1] = r["phase"]
+    return out, bad
+
+
+def restore_unmonitored(folder, n):
+    """1.2.3 (F4-1): (titles, series with seasons) that the Apply that took this backup, or a later one, unmonitored in
+    library n (Leaving Soon): a backup holds no monitored state, so a restore leaves them. From the Applies' own
+    journals, which keep a long list of ids as its length: a count, never whether they are monitored again since.
+    Only Applies without a list of their own (restore_saved): the others' titles are restore_again's"""
+    titles, seasons = 0, set()
+    for d in restore_applies(folder):
+        if restore_saved(d, n) is not None:
+            continue
         try:
             with open(os.path.join(d, "journal.jsonl"), encoding="utf-8", errors="replace") as fh:
                 lines = fh.readlines()
@@ -2653,6 +2696,105 @@ def restore_unmonitored_words(folder, app, n):
     what = [plural_n(titles, "title")] * bool(titles) + [f"seasons of {series} series"] * bool(series)
     return "" if not what else (f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in "
                                 f"{app.capitalize()} where you want it")
+
+
+def restore_again(cli, app, folder, n):
+    """1.2.6 (F4-1): what a restore of this backup monitors again in library n: what the Applies' own lists say they
+    unmonitored, and only while the app still has that title under that number and still has it off -> {"titles":
+    {id: title}, "seasons": {series id: (title, [numbers])}, "rows": {folder: [UnmonitorList rows]}, "notes": why others
+    stay as they are}. Reads only; no list, no request"""
+    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "notes": []}, 0, []
+    for d in restore_applies(folder):
+        got, k = restore_saved(d, n) or ({}, 0)
+        bad += k
+        seen += [(d, key, title, phase) for key, (title, phase) in got.items() if phase != "back"]
+    live = {it.get("id"): it for it in get_list(cli, "/movie" if app == "radarr" else "/series")} if seen else {}
+    gone, other, unsure, sure = set(), set(), {}, {k for _d, k, _t, phase in seen if phase == "done"}
+    for d, (i, key, part), title, phase in seen:
+        it = live.get(i)
+        if it is None or ls_key(app, it) != key:
+            (gone if it is None else other).add((i, key))
+            continue
+        name = " ".join(str(it.get("title") or title).split())[:200]
+        if part is None:
+            off = it.get("monitored") is False
+        else:
+            off = any(isinstance(s, dict) and s.get("seasonNumber") == part and s.get("monitored") is False
+                      for s in it.get("seasons") or [])
+        if not off:
+            continue                                # monitored again since: nothing to do
+        if (i, key, part) not in sure:
+            unsure[i] = name
+            continue
+        if part is None:
+            out["titles"][i] = name
+        elif part not in out["seasons"].setdefault(i, (name, []))[1]:
+            out["seasons"][i][1].append(part)
+        if phase == "done":
+            out["rows"].setdefault(d, []).append((i, key, name, None if part is None else [part]))
+    ap = app.capitalize()
+    if gone:
+        out["notes"].append(f"monitoring of {plural_n(len(gone), 'title')} no longer in {ap}")
+    if other:
+        out["notes"].append(f"monitoring of {plural_n(len(other), 'title')}: {ap} has another title under "
+                            f"{'its' if len(other) == 1 else 'their'} number now")
+    if unsure:
+        out["notes"].append(f"monitoring of {plural_n(len(unsure), 'title')}: that Apply was cut off, so whether it "
+                            f"turned {'it' if len(unsure) == 1 else 'them'} off is not known. Look in {ap}: "
+                            + ", ".join(sorted(unsure.values())[:10]) + (" and more" if len(unsure) > 10 else ""))
+    if bad:
+        out["notes"].append(f"monitoring in {plural_n(bad, 'line')} of the Apply's list that can't be read. Look in {ap}")
+    return out
+
+
+def restore_again_words(again):
+    """"3 titles and seasons of 1 series", or "" when nothing is monitored again"""
+    t, s = len(again["titles"]), len(again["seasons"])
+    return " and ".join([plural_n(t, "title")] * bool(t) + [f"seasons of {s} series"] * bool(s))
+
+
+def restore_monitor(cli, app, again, n):
+    """the restore's last write in library n, and only once the library read back right: monitoring on again for what
+    restore_again found. Nothing more is sent after a send that failed. Read back, then noted in the lists it came from
+    -> "" or what isn't right"""
+    path, key = ("/movie/editor", "movieIds") if app == "radarr" else ("/series/editor", "seriesIds")
+    ids, seasons, err = sorted(again["titles"]), again["seasons"], ""
+    cli.monitor_again = {"titles": set(ids), "seasons": {i: set(s) for i, (_t, s) in seasons.items()}}
+    try:
+        for i, (_title, want) in sorted(seasons.items()):
+            rec = cli.get(f"/series/{i}") or {}
+            rec.pop("statistics", None)
+            rec["seasons"] = [dict(s, monitored=True) if s.get("seasonNumber") in want else s for s in rec.get("seasons") or []]
+            cli.put(f"/series/{i}", rec)
+        for i in range(0, len(ids), 200):
+            cli.put(path, {key: ids[i:i + 200], "monitored": True})
+    except Exception as e:                          # noqa: BLE001  read back all the same: some may be on
+        err = redact(str(e))[:200] or type(e).__name__
+    finally:
+        cli.monitor_again = None
+
+    def look():
+        live = {it.get("id"): it for it in get_list(cli, "/movie" if app == "radarr" else "/series")}
+        return {(i, None) for i in ids if (live.get(i) or {}).get("monitored") is True} | {
+            (i, s) for i, (_t, want) in seasons.items() for s in ls_monitored_seasons(live.get(i) or {}, want)}
+    todo = {(i, None) for i in ids} | {(i, s) for i, (_t, want) in seasons.items() for s in want}
+    try:
+        on = read_until(look, lambda got: got == todo)[0]
+    except Exception as e:                          # noqa: BLE001
+        print(f"  could not read {n}'s monitoring back: {redact(str(e))[:160] or type(e).__name__}")
+        return "but its monitoring couldn't be read back to check"
+    for d, rows in again["rows"].items():
+        try:
+            UnmonitorList(d, n, app).write("back", [r for r in rows if (r[0], r[3][0] if r[3] else None) in on])
+        except OSError as e:
+            print(f"  note: not noted in {os.path.basename(d)} ({e.strerror or e}): another restore from it would turn "
+                  "these on again if you turn them off")
+    left = sorted({again["titles"].get(i) or seasons[i][0] for i, _s in todo - on})
+    if err:
+        print(f"  turning monitoring on again stopped: {err}")
+    if left:
+        print("  still not monitored: " + ", ".join(left[:20]) + (" and more" if len(left) > 20 else ""))
+    return f"but {plural_n(len(left), 'title')} {'is' if len(left) == 1 else 'are'} not monitored again" if left else ""
 
 
 def cmd_restore(model, args):
@@ -2701,8 +2843,8 @@ def cmd_restore(model, args):
         for s in snaps:
             clients[s["instance"]][0].journal = journal
         back = f"python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
-        again = f"part-way through the restore: run the same restore again, or go back with: {back}"
-        PART_WAY["words"] = again
+        again_ = f"part-way through the restore: run the same restore again, or go back with: {back}"
+        PART_WAY["words"] = again_
         mine = [s["instance"] for s in snaps if not model.protected(s["instance"])]
     for s in snaps:
         n = s["instance"]
@@ -2721,7 +2863,7 @@ def cmd_restore(model, args):
         except BaseException as e:             # a stop signal between two libraries
             if args.apply:
                 print(stopped_at(mine, n, "part way"))
-                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again_}", flush=True)
             raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
@@ -2735,15 +2877,26 @@ def cmd_restore(model, args):
         if not args.apply:
             d, was, will, notes = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli))
             rows = restore_lines(d, was, will, model.d.get("group_aliases"))
+            again = restore_again(cli, app, args.dir, n)
+            if restore_again_words(again):           # first: the confirm shows it even when the rest is cut short
+                print(f"  {RESTORE_AGAIN}{restore_again_words(again)} an Apply unmonitored (Leaving Soon). "
+                      f"{app.capitalize()} looks for them again and may download")
             print(f"  {RESTORE_LIST_HEAD}" if rows else f"  {RESTORE_SAME}")
             for x in rows:
                 print(f"    - {x}")
             for x in notes:
                 print(f"  {x}")
             un = restore_unmonitored_words(args.dir, app, n)
-            if un:
-                print(f"  not restored: {un}")
+            for x in [un] * bool(un) + again["notes"]:
+                print(f"  not restored: {x}")
             print("  " + restore_titles_line(cli, app, s))
+            if restore_again_words(again):
+                print(f"  {RESTORE_AGAIN_HEAD}")
+                for x in sorted(again["titles"].values(), key=str.lower):
+                    print(f"    + {x}")
+                for t, nums in sorted(again["seasons"].values(), key=lambda v: v[0].lower()):
+                    print(f"    + {t}: season{'' if len(nums) == 1 else 's'} {', '.join(str(x) for x in sorted(nums))}, "
+                          "every episode")
             continue
         try:
             # the record stays as it is until everything is back, so a restore cut off or refused loses no score of the
@@ -2760,7 +2913,7 @@ def cmd_restore(model, args):
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
             print(stopped_at(mine, n, "part way"))
-            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again_}", flush=True)
             raise
         # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
         try:
@@ -2770,7 +2923,7 @@ def cmd_restore(model, args):
             off, unread = [], redact(str(e))[:160] or type(e).__name__
         except BaseException as e:             # a stop signal while it was read back
             print(stopped_at(mine, n, "sent, not checked"))
-            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again_}", flush=True)
             raise
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
@@ -2786,12 +2939,29 @@ def cmd_restore(model, args):
         if unread:
             print(f"  could not read {n} back: {unread}")
             why.append("but it couldn't be read back to check")
+        again, on = None, ""
+        if not why:                            # the last write, and only when the library is as in the backup
+            try:
+                again = restore_again(cli, app, args.dir, n)
+                on = restore_again_words(again)
+                wrong = restore_monitor(cli, app, again, n) if on else ""
+            except Exception as e:             # noqa: BLE001  nothing was sent: the titles couldn't be read
+                print(f"  could not look for titles to monitor again: {redact(str(e))[:160] or type(e).__name__}")
+                wrong = "but its titles couldn't be read to turn monitoring on again"
+            except BaseException as e:         # a stop signal
+                print(stopped_at(mine, n, "part way"))
+                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again_}", flush=True)
+                raise
+            why += [wrong] if wrong else []
+            unread = unread or ("yes" if "couldn't be read" in wrong else "")
         if why:
             # as Apply: what went wrong here may go wrong in the next library too, so nothing more is written
             print(restore_stopped(mine, n, "sent, not checked" if unread else "failed its check", back))
         un = "" if why else restore_unmonitored_words(args.dir, app, n)
-        if un:
-            print(f"  not restored: {un}")
+        for x in [un] * bool(un) + (again["notes"] if again and not why else []):
+            print(f"  not restored: {x}")
+        if on and not why:
+            print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
         print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
         if why:
             return 1
