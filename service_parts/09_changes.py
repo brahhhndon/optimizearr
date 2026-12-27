@@ -4379,15 +4379,10 @@ MISMATCH_SORTS = {"file": lambda x: (str(x.get("title") or "").lower(), str(x.ge
                   "group": lambda x: (str(x.get("group") or "").lower(), str(x.get("title") or "").lower(),
                                       str(x.get("season") or "")),
                   "tier": lambda x: str(x.get("tier") or "")}
-MISMATCH_CODEC_RX = re.compile(r"(?<![A-Za-z0-9])(?:x\.?265|h\.?265|hevc)(?![A-Za-z0-9])", re.I)
-
-
 def name_has_group_codec(x):
     """a mis-scored row whose name already carries the x265 codec and its release group: renaming it changes nothing
     the arr scores, so it gets no Rename… (a page choice only; the rename gate is the same)"""
-    name, g = str(x.get("name") or ""), str(x.get("group") or "").strip()
-    return bool(g and name and MISMATCH_CODEC_RX.search(name) and
-                re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", name, re.I))
+    return arrtool.name_says_codec_group(x.get("name"), x.get("group"))
 
 
 def rename_key(n, x, libs):

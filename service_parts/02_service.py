@@ -58,6 +58,12 @@ def failed_while_down(problems, jobs, fl):
     return out
 
 
+def naming_pick_key(t):
+    """1.2.6: the pilot's confirm carries which title it showed (library and id), not only its place in the list: a new
+    preview in between may put another title there"""
+    return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -7704,7 +7710,13 @@ class Service:
         pilots = pilots if isinstance(pilots, dict) else {}
         checked = arrtool.read_json_quiet(os.path.join(self.state_dir, RENAME_CHECKED))
         checked = checked if isinstance(checked, dict) else {}
-        order = [t for t in (rp or {}).get("order") or [] if isinstance(t, dict)][:NAMING_ORDER_MAX]
+        # 1.2.6: the menu's cap is for each library: over all, the first library's titles left the next one no pilot
+        order, order_n = [], collections.Counter()
+        for t in (rp or {}).get("order") or []:
+            if isinstance(t, dict):
+                order_n[str(t.get("instance"))] += 1
+                if order_n[str(t.get("instance"))] <= NAMING_ORDER_MAX:
+                    order.append(t)
         ok = {n for n, p_ in pilots.items() if isinstance(p_, dict) and p_.get("hash") and checked.get(n) == p_["hash"]}
         pend = {n: d for n, d in ((rp or {}).get("naming") or {}).items() if d}
         # the format step, kept on disk by arrtool (rename-format.json): a library whose format was set under the
@@ -7722,7 +7734,7 @@ class Service:
             return bool(made and at and at >= made)
         fset = sorted(n for n in pend if hashes.get(n) and (fr.get(n) or {}).get("hash") == hashes.get(n)
                       and set_since(n))
-        return {"plan": rp, "order": order, "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
+        return {"plan": rp, "order": order, "order_n": dict(order_n), "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
                 "pending_format": pend, "format_set": fset,
                 "format_old": {n: {k: v for k, v in (r.get("old") or {}).items()
                                    if isinstance(v, (str, bool))}
@@ -7762,6 +7774,8 @@ class Service:
             i = meta.get("i")
             if not isinstance(i, int) or not 0 <= i < len(st["order"]):
                 return "pick a title from the list"
+            if "t" in meta and meta["t"] != naming_pick_key(st["order"][i]):
+                return "the list of titles changed since that page: pick the title again. Nothing was renamed"
         if kind == "rename-batch":
             if meta.get("limit") not in NAMING_BATCHES:
                 return f"a batch is {', '.join(map(str, NAMING_BATCHES))} titles"
@@ -7792,7 +7806,10 @@ class Service:
         st = self.naming_state()
         if kind == "rename-pilot":
             t = st["order"][meta["i"]]
-            return ["rename-apply", f"--pilot={t['title']}", "--only", t["instance"], "--apply"]
+            if meta.get("t") != naming_pick_key(t):       # the title the confirm page showed, and no other
+                raise ValueError("the list of titles changed since that page: pick the title again. Nothing was renamed")
+            return ["rename-apply", f"--pilot={t['title']}", f"--pilot-id={_int(t.get('id'))}", "--only", t["instance"],
+                    "--apply"]
         if kind == "rename-batch":
             return ["rename-apply", "--affected", "--limit", str(meta["limit"]), "--only"] + st["pilot_ok"] + \
                 ["--apply", "--understood"]

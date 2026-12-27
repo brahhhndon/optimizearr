@@ -5258,6 +5258,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not re.match(r"^\d{1,4}\Z", f.get("i", "")):
                     raise ValueError("pick a title from the list")
                 meta["i"] = int(f["i"])
+                if f.get("confirmed") == "1":
+                    meta["t"] = f.get("t", "")[:200]
             if do == "batch":
                 if f.get("limit") not in {str(b) for b in NAMING_BATCHES}:
                     raise ValueError(f"a batch is {', '.join(map(str, NAMING_BATCHES))} titles")
@@ -5269,6 +5271,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._readable = True
                 fields = {"do": do, **{k: str(v) for k, v in meta.items()}}
                 if do == "pilot":
+                    fields["t"] = naming_pick_key(svc.naming_state()["order"][meta["i"]])
                     # the pilot's confirm shows the arr's own rename preview, as the title page's Rename… does
                     # (read-only; the page shows no table when it can't be read)
                     meta = dict(meta, files=svc.naming_pilot_files(meta["i"]))

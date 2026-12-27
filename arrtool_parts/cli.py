@@ -278,6 +278,7 @@ def cli_parser():
     sp.add_argument("--key", help="the KEY the look without --apply printed: stops when anything changed since")
     sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
     sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
+    sp.add_argument("--pilot-id", type=int, metavar="ID", help="with --pilot TITLE: that title's id in the --only library, when two have its name")
     sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)
     sp.add_argument("--every-title", action="store_true",
                     help="rename every title of the --only libraries (for rename-only libraries such as 4K)")
@@ -366,6 +367,8 @@ def main(argv=None):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
         ap.error("rename-apply needs --set-format, --pilot TITLE, --affected or --every-title")
+    if a.cmd == "rename-apply" and a.pilot_id is not None and not (a.pilot and len(a.only or ()) == 1):
+        ap.error("--pilot-id needs --pilot TITLE and --only with one library")
     if a.cmd == "lookup-worker":
         return lookup_worker(a)              # no Model and no saved key here: each request reads them afresh
     return run_parsed(a)

@@ -457,9 +457,21 @@ class NamingPage(A.PageBase):
         self.svc.pw_req = None
         self.assertIn("error=", self.act(h, do="pilot", i="7", confirmed="1")[2]["Location"])
         self.assertIn("error=", self.act(h, do="pilot", i="x", confirmed="1")[2]["Location"])
-        self.assertIn("Rename Silo?", self.act(h, do="pilot", i="0")[1].decode())
-        self.act(h, do="pilot", i="0", confirmed="1")
-        self.assertEqual(self.svc.pw_req["args"], ["rename-apply", "--pilot=Silo", "--only", "sonarr", "--apply"])
+        body = self.act(h, do="pilot", i="0")[1].decode()
+        self.assertIn("Rename Silo?", body)
+        self.assertRegex(body, "name=['\"]?t['\"]? value=['\"]?sonarr:1['\" >]")
+        self.act(h, do="pilot", i="0", t="sonarr:1", confirmed="1")
+        self.assertEqual(self.svc.pw_req["args"], ["rename-apply", "--pilot=Silo", "--pilot-id=1", "--only", "sonarr",
+                                                   "--apply"])
+
+    def test_the_pilot_is_the_title_the_confirm_showed(self):
+        """1.2.6: the list was made again in between, and another title has that place"""
+        h = self.ready()
+        for t in ("radarr:2", "sonarr:9", ""):
+            hd = self.act(h, do="pilot", i="0", t=t, confirmed="1")[2]
+            self.assertIn("error=", hd["Location"], t)
+            self.assertNotIn("page-write", self.svc.queue)
+        self.assertIn("the list of titles changed", self.req("GET", hd["Location"], h)[1].decode())
 
     def test_batch_only_after_the_pilot_was_checked(self):
         h = self.ready()

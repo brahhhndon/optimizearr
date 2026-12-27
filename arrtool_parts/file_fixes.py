@@ -266,11 +266,29 @@ def rename_held_rows(model, seen):
             for r in seen if isinstance(r, dict) and rename_held_label(model, r.get("group"))]
 
 
+NAME_CODEC_RX = re.compile(r"(?<![A-Za-z0-9])(?:x\.?265|h\.?265|hevc)(?![A-Za-z0-9])", re.I)
+
+
+def name_says_codec_group(name, group):
+    """whether a file's or a release's name already carries the x265 codec and its release group: then a rename changes
+    nothing the arr scores"""
+    name, g = str(name or ""), str(group or "").strip()
+    return bool(g and name and NAME_CODEC_RX.search(name) and
+                re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", name, re.I))
+
+
+def rename_helps(m):
+    """whether a rename can help this mis-scored file (a misscored_files row): neither its release name nor its own
+    file name, the two the arr scores it by, carries the codec and the group yet"""
+    return not any(name_says_codec_group(x, m.get("group"))
+                   for x in (m.get("sceneName"), os.path.basename(str(m.get("path") or ""))))
+
+
 def cmd_rename_plan(model, args):
     banner(model, "rename-plan")
     clients = connect(model, args.only)
     report = {"made": now().isoformat(), "naming": {}, "folders": {}, "affected": [], "hash": {}, "skipped": {},
-              "tool_labels": {}}
+              "tool_labels": {}, "named": {}}
     for n, (cli, app, ver) in clients.items():
         if not model.rename_ok(n):
             report["skipped"][n] = "read_only"           # the Naming fix page says why each library is left out
@@ -300,7 +318,8 @@ def cmd_rename_plan(model, args):
                   f"rename-apply --every-title --only {n}")
         elif model.inst(n)["mode"] == "tiered":
             seen = []
-            mis = misscored_files(model, n, cli, app, collect=seen)
+            every = misscored_files(model, n, cli, app, collect=seen)
+            mis = [m for m in every if rename_helps(m)]
             report["affected"] += mis
             # N15: files the tool gave the low score on purpose (LEGACYREPLACE): the naming format carries
             # {Release Group}, so a rename would write the label into the file name. rename-apply keeps their names
@@ -310,10 +329,14 @@ def cmd_rename_plan(model, args):
                 print(f"  {len(held)} file(s) labeled {replace_label(model)[1]} keep their names: "
                       f"{RENAME_HELD_WHY}")
             by = collections.Counter((m["title"], bool(m["monitored"])) for m in mis)
-            print(f"  {len(mis)} mis-scored x265 files in {len(by)} titles "
+            print(f"  {len(mis)} mis-scored x265 files a rename can help, in {len(by)} titles "
                   f"({sum(1 for (t, mo) in by if mo)} monitored)")
             for (t, mo), k in sorted(by.items(), key=lambda x: (-x[0][1], -x[1]))[:15]:
                 print(f"     {'M' if mo else ' '} {k:4}  {t}")
+            if len(every) > len(mis):
+                report["named"][n] = len(every) - len(mis)
+                print(f"  {len(every) - len(mis)} more already have the codec and the group in their names: a rename "
+                      "won't change their score, so they are left out (audit lists them)")
     order = sorted({(m["instance"], m["item_id"], m["title"], bool(m["monitored"])) for m in report["affected"]},
                    key=lambda x: (not x[3], (model.inst(x[0]) or {}).get("app") != "sonarr", x[2]))
     report["order"] = [{"instance": a, "id": b2, "title": c, "monitored": d} for a, b2, c, d in order]
@@ -471,6 +494,7 @@ def wait_command(cli, cmd, timeout=900):
     die(f"command {cmd.get('name')} did not finish in {timeout}s")
 
 
+PILOT_EMPTY = "Nothing was renamed for"
 RENAME_BATCHES = (10, 25, 50)               # the Naming fix's batch sizes: the cap per confirm (service NAMING_BATCHES)
 
 
@@ -529,20 +553,28 @@ def cmd_rename_apply(model, args):
     rp = {"order": []} if every else load_json(state_path(model, "rename-plan.json"), "rename plan (run rename-plan first)")
     if args.pilot:
         # only the libraries connected (--only): "pick one with --only NAME" below could not pick one before
-        targets = [t for t in rp["order"] if t["title"].lower() == args.pilot.lower() and t["instance"] in clients]
+        # (1.2.6: and only the id the page's confirm named; two titles may share a name)
+        pid = getattr(args, "pilot_id", None)
+
+        def picked(title, i):
+            return str(title or "").lower() == args.pilot.lower() and pid in (None, i)
+        targets = [t for t in rp["order"] if picked(t["title"], t["id"]) and t["instance"] in clients]
         if not targets:
             # pilot may be any title, not only an affected one
             for n, (cli, app, ver) in clients.items():
                 if not model.rename_ok(n):
                     continue
                 for it in cli.get("/movie" if app == "radarr" else "/series"):
-                    if it["title"].lower() == args.pilot.lower():
+                    if picked(it["title"], it["id"]):
                         targets.append({"instance": n, "id": it["id"], "title": it["title"], "monitored": it.get("monitored")})
         if not targets:
-            die(f"no title named '{args.pilot}'")
+            die(f"no title named '{args.pilot}'" + (f" with the id {pid}" if pid is not None else ""))
         hits = sorted({t["instance"] for t in targets})
         if len(hits) > 1:      # a pilot is one title in one library; the same name in Movies and Movies-4K renamed both
             die(f"'{args.pilot}' is in {', '.join(hits)}; pick one with --only NAME")
+        if len(targets) > 1:
+            die(f"{hits[0]} has {len(targets)} titles named '{args.pilot}' (ids {', '.join(str(t['id']) for t in targets)}); "
+                f"nothing was renamed: pick one with --only {hits[0]} --pilot-id ID")
     elif every:
         # every title of the named libraries (rename-only 4K libraries have no "mis-scored" list), monitored first
         if not args.only:
@@ -574,7 +606,7 @@ def cmd_rename_apply(model, args):
                 missing.append(why)
         if missing:
             die("rename a pilot first; nothing was renamed: " + "; ".join(missing))
-    done_titles = 0
+    done_titles = renamed = 0
     for t in targets:
         if not args.pilot and args.limit and done_titles >= args.limit:
             break
@@ -627,6 +659,7 @@ def cmd_rename_apply(model, args):
         body["seriesId" if app == "sonarr" else "movieId"] = t["id"]
         wait_command(cli, journaled_write(cli, journal, n, "POST", "/command", body, journal_summary(body),
                                           title=t["title"]))
+        renamed += len(ids)
         if not tiers:                  # rename-only library: its own formats, nothing of ours to score against
             print(f"     renamed {len(ids)}")
         else:
@@ -636,7 +669,10 @@ def cmd_rename_apply(model, args):
                   f"{sum(1 for v in after.values() if v[1])}/{len(after)} (newly fixed {fixed})")
         if args.pause and t is not targets[-1] and not (args.limit and done_titles >= args.limit):
             time.sleep(args.pause)
-    if args.apply and args.pilot and targets:
+    if args.apply and args.pilot and targets and not renamed:
+        # 1.2.6: a pilot is the one check of a change with no undo; one that renamed nothing checked nothing
+        print(f"\n{PILOT_EMPTY} {targets[0]['title']} in {targets[0]['instance']}, so it is no pilot: pick another title")
+    elif args.apply and args.pilot and targets:
         n = targets[0]["instance"]
         cli, app, ver = clients[n]
         rename_pilot_record(model, n, naming_target(model, app, cli.get("/config/naming"), n), targets[0])

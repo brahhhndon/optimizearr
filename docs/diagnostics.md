@@ -171,7 +171,9 @@ Radarr and Sonarr re-score an existing file from its stored scene name, *or* its
 
 So with a bare naming format like `{Movie Title} ({Release Year})`, a Prof x265 file scores 0, and the app happily replaces it. (The page's version of this section, with the Naming fix steps: [why-not.md](why-not.md#the-naming-trap).)
 
-`audit` and `rename-plan` count these "mis-scored" files. The fix is a naming format that carries `{Quality Full}`, `{MediaInfo VideoCodec}` and `{-Release Group}` (see `decisions.naming`), applied in three steps:
+`audit` counts these "mis-scored" files, and `rename-plan` lists the ones a rename can help: files whose release name and
+file name both miss the codec or the group. It counts the rest (`named` in `rename-plan.json`). Name a pilot that two
+titles share with `--pilot TITLE --pilot-id ID --only NAME`. The fix is a naming format that carries `{Quality Full}`, `{MediaInfo VideoCodec}` and `{-Release Group}` (see `decisions.naming`), applied in three steps:
 
 1. `rename-apply --set-format --apply` (instances marked `"primary"` or `"rename": true`; add `--only NAME` or `--all-instances` for the rest)
 2. `--pilot TITLE --apply`, then check the file in your media server
