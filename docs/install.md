@@ -332,8 +332,9 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.1, 1.2.0 | `service.jobs.indexer-retest` (testing indexers again) |
-| 1.1.10 | that one, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
+| 1.2.4 to 1.2.2 | `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
+| 1.2.1, 1.2.0 | that one and `service.jobs.indexer-retest` (testing indexers again) |
+| 1.1.10 | both, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
 | 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
 | 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |
 | 1.1.0 | all of those, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |
