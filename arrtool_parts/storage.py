@@ -834,14 +834,34 @@ def _copy_res(r):
     return measured_res({"resolution": r.get("res")}, 480 if 0 < label < 720 else label)
 
 
+def copies_points(cli, app, items):
+    """1.2.6: how each movie's score is made up, as a short mark on its item ("points"): the same mark in two libraries means
+    that their profiles give the same points to the same conditions, so the two scores can be compared. "": the profile gives
+    no points at all. None: not known. GET only"""
+    if app != "radarr":
+        return
+    try:
+        cfs = {c["id"]: norm(c)[1] for c in get_list(cli, "/customformat")}
+        marks = {}
+        for p in get_list(cli, "/qualityprofile"):
+            pts = [(cfs[fi["format"]], fi["score"]) for fi in p["formatItems"] if fi["score"]]
+            marks[p["id"]] = stable_hash(sorted(pts, key=repr)) if pts else ""
+    except Exception as e:                               # noqa: BLE001  not known: then no copy is called the worse one
+        print(f"  note: custom formats not read ({redact(str(e))[:80]}): copies in two libraries aren't compared by score")
+        return
+    for it in items:
+        it["points"] = marks.get(it.get("qualityProfileId"))
+
+
 def copies_rule(app, by):
     """1.2.6: the one rule for which copy of a title can go, for To fix, Storage → Copies and the audit's own report. by:
     {library: [its file rows (storage_file_row, with "shared" and "lib_4k")]}. HD and 4K copies are never compared.
     A movie: the copy with the lower score goes; equal scores: the smaller one. Nothing is named ("doubt") when a score
-    or a resolution isn't known ("score", "res") or when the copy with the best score has the lower resolution ("less"): the
+    or a resolution isn't known ("score", "res"), when the libraries don't give the same points (copies_points: "points", none
+    at all: "none", not known: "unread") or when the copy with the best score has the lower resolution ("less"): the
     space is then what keeping the biggest would give back, the least there is. A series: the biggest is kept, and only
     a file it holds too can go. A file another library lists too (shared) is no copy of its own: nothing comes back.
-    -> {"kept": [libraries], "goes": [libraries, the one to go first in front], "doubt": "", "score", "res" or "less", "twice": {library:
+    -> {"kept": [libraries], "goes": [libraries, the one to go first in front], "doubt": "" or one of those words, "twice": {library:
     (its files that can go, its files no other copy at its resolution holds)}}"""
     marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
     size = {n: sum(_num(r.get("size")) or 0 for r in rs) for n, rs in by.items()}
@@ -853,8 +873,15 @@ def copies_rule(app, by):
         doubt = ""
         if app != "sonarr" and len(ns) > 1:
             top = {n: max(by[n], key=lambda r: _num(r.get("size")) or 0) for n in ns}
-            if not all(_plain_int(r.get("score")) for r in top.values()):
+            points = {r.get("points") for r in top.values()}
+            if not all(_cf_int(r.get("score")) for r in top.values()):       # one below 0 is a score as any other
                 doubt = "score"
+            elif None in points:
+                doubt = "unread"
+            elif len(points) > 1:
+                doubt = "points"
+            elif "" in points:
+                doubt = "none"
             elif not all(_copy_res(r) for r in top.values()):
                 doubt = "res"
             else:
@@ -900,6 +927,9 @@ def copies_by_title(files):
 def copies_doubt_words(doubt):
     """why no copy of a movie is called the one to go"""
     return {"score": "a copy has no score, so Optimizearr can't tell which one is better",
+            "points": "the libraries don't give the same points, so their scores can't be compared",
+            "none": "the libraries give no points, so Optimizearr can't tell which one is better",
+            "unread": "this check didn't read how the libraries give points, so their scores can't be compared",
             "res": "the resolution of a copy isn't known, so Optimizearr can't tell which one is better",
             "less": "the copy with the best score has the lower resolution, so Optimizearr can't tell which one is better",
             "uhd": "one is 4K and the other isn't: often kept on purpose"}.get(doubt, "")
@@ -1582,6 +1612,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
                and re.match(r"^[a-z0-9-]{1,200}\Z", it["titleSlug"]) else {})}
@@ -1853,6 +1884,7 @@ def cmd_storage_audit(model, args):
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             items, files, profs, roots, rb = storage_read(cli, app)
+            copies_points(cli, app, items)
         except Exception as e:
             print(f"  note: {n} not read ({redact(str(e))[:80]}): left out")
             per[n] = {"app": app, "items": [], "files": [], "profiles": {}, "roots": [], "recycle_bin": None,
@@ -2624,7 +2656,10 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
     """Quarantine (move untracked/orphaned files into the quarantine folder) or its Undo. --preview reads only"""
     do = args.do
     if do == "quarantine-expire":
-        return act_quarantine_expire(model, args, jpath, out)
+        if getattr(args, "preview", False):
+            return act_quarantine_expire(model, args, jpath, out)
+        with delete_lock(model):                       # else a Replace could take the kept copy after it was looked for
+            return act_quarantine_expire(model, args, jpath, out)
     preview = bool(getattr(args, "preview", False))
     conf = quarantine_conf(model)
     if not conf["enabled"]:

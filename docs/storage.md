@@ -76,7 +76,8 @@ already makes.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
   Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. No copy is named when a score or a
-  resolution isn't known, or when the copy with the best score has the lower resolution. To fix → Storage ideas has the same
+  resolution isn't known, when the copy with the best score has the lower resolution, or when the libraries don't give the same points:
+  scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
   rule and the same GB, and its first button is for that copy.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
@@ -213,7 +214,8 @@ red confirm with a tick box (**Turn off…** is a plain save). Turning quarantin
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:
 still inside a dated quarantine folder of a media root, no symlink, not in a Usenet folder, past its expiry, and the copy
 your library kept is still on the disk. When that copy is gone, or isn't known (orphans, a removed torrent's files, files
-moved by 1.2.2 or older), the file stays and the page lists it: delete it by hand when you're sure. Never scheduled. Move back… can't bring these back.
+moved by 1.2.2 or older), the file stays and the page lists it: delete it by hand when you're sure. It waits for a Delete or
+Replace that is running, so the kept copy can't go at the same moment. Never scheduled. Move back… can't bring these back.
 
 ## Integrity scan
 

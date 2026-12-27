@@ -1184,8 +1184,8 @@ These may act on any library in the config, protect mode included, unless noted.
     storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
     can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
-  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file… and Leaving Soon's delete take one
-    lock (`delete-file.lock`), so two presses in two libraries can't each count on the other's copy. A new delete of a title's file takes it too.
+  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file…, Leaving Soon's delete and
+    Empty expired… take one lock (`delete-file.lock`), so two presses can't each count on the other's copy. A new delete of a title's file takes it too.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and

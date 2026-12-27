@@ -150,6 +150,21 @@ class Expire(unittest.TestCase):
         return mock.patch.object(T, "quarantine_expire_refusal", lambda p, *a, **k: (
             (None, None, "changed since") if p in paths else real(p, *a, **k)))
 
+    def test_it_waits_for_another_delete(self):
+        """1.2.6: else a Replace beside it could take the kept copy right after it was looked for, and both files are gone"""
+        real, ids = T._run_lock, self.ids(self.old)
+        with real(T.state_path(self.m, "delete-file.lock")) as held, mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
+            self.assertTrue(held)
+            with self.assertRaisesRegex(T.Abort, "another file is being deleted right now"):
+                self.act(ids, understood=True)
+            self.assertTrue(os.path.exists(self.old))
+            T.act_quarantine(self.m, argparse.Namespace(do="quarantine-expire", target=ids[0], preview=True, understood=False),
+                             self.jpath, lambda **r: self.out.append(r))                                  # only a look
+        os.unlink(self.kept)                                                    # what the other press deleted meanwhile
+        with self.assertRaisesRegex(T.Abort, "none of them may be deleted"):
+            self.act(ids, understood=True)
+        self.assertTrue(os.path.exists(self.old))
+
     def test_a_refused_row_is_kept_and_the_others_go(self):
         with self.refuse({self.old2}):
             self.go(self.ids(self.old, self.old2), understood=True)
@@ -363,7 +378,7 @@ class AuditWritesTheFileList(SA.StorageBase):
 def row(lib, app, item, file, title, size, codec="x264", hours=2.0, **kw):
     return dict({"lib": lib, "app": app, "item": item, "file": file, "title": title, "year": 2020, "season": None,
                  "tmdb": kw.pop("tmdb", None), "tvdb": None, "size": size, "hours": hours, "codec": codec,
-                 "video": codec, "res": "1920x1080", "hdr": "", "audio": "AC3 6", "score": 10, "quality": "Bluray-1080p",
+                 "video": codec, "res": "1920x1080", "hdr": "", "audio": "AC3 6", "score": 10, "points": "same", "quality": "Bluray-1080p",
                  "path": f"/data/{lib}/{title}/{title}.mkv"}, **kw)
 
 

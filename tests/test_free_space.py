@@ -516,7 +516,7 @@ class TheService(unittest.TestCase):
 
 
 def kept(lib, item, fid, gb, res="1920x1080", app="radarr", tid=7, score=100, season=None, name="", **kw):
-    return dict(row(lib, item, fid, gb, app=app, season=season), res=res, score=score, path=f"/m/{lib}/T/{name or 'T'}.mkv", year=2001,
+    return dict(row(lib, item, fid, gb, app=app, season=season), res=res, score=score, points="same", path=f"/m/{lib}/T/{name or 'T'}.mkv", year=2001,
                 **{"tmdb" if app == "radarr" else "tvdb": tid}, **kw)
 
 

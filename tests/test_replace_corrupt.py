@@ -129,13 +129,13 @@ class ReplaceCorrupt(unittest.TestCase):
 
     def test_it_waits_for_another_delete(self):
         """1.2.6 (S3-6): one lock for every button that deletes a title's file"""
-        real = T._run_lock
+        real, app = T._run_lock, self.c["instances"]["rad"]["app"]
         with real(T.state_path(self.model, "delete-file.lock")) as held, \
                 mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
             self.assertTrue(held)
             self.refused("another file is being deleted right now")
-            self.assertTrue(self.run_act(fake_client("radarr", self.recs), preview=True, understood=False)["ok"])     # only a look
-        self.assertTrue(self.run_act(fake_client("radarr", self.recs))["ok"])
+            self.assertTrue(self.run_act(fake_client(app, self.recs), preview=True, understood=False)["ok"])     # only a look
+        self.assertTrue(self.run_act(fake_client(app, self.recs))["ok"])
 
     def test_a_file_another_library_lists_or_may_list_is_not_replaced(self):
         self.kr = fake_client("radarr", {"/movie": [{"id": 3, "title": "CleanTree", "path": "/data/movies/CleanTree (2020)",

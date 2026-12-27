@@ -23,11 +23,12 @@ def movie(size, score=100, q="Bluray-1080p", res="1920x1080", fid=1):
             "quality": {"quality": {"name": q, "resolution": 1080}}, "mediaInfo": {"resolution": res, "videoCodec": "x264"}}
 
 
-def per(app="radarr", **libs):
-    """{library: [files]} as the storage check reads them"""
+def per(app="radarr", _points=None, **libs):
+    """{library: [files]} as the storage check reads them. _points: {library: its copies_points mark}, else all alike"""
     key = "tmdbId" if app == "radarr" else "tvdbId"
     return {n.replace("_", "-"): {"app": app, "error": None, "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, key: 77}],
-                                  "files": [({"id": 1, "title": "Quarry Lane", "year": 2015, key: 77, "path": "/media/" + n}, f) for f in fs]}
+                                  "files": [({"id": 1, "title": "Quarry Lane", "year": 2015, key: 77, "path": "/media/" + n,
+                                              "points": (_points or {}).get(n.replace("_", "-"), "same")}, f) for f in fs]}
             for n, fs in libs.items()}
 
 
@@ -111,6 +112,52 @@ class Rule(FH.Hub):
             out = self.buttons(row)                      # no red button beside the row: Compare the copies, the rest under More
             self.assertTrue(out.startswith("<a class=btn href='/storage?view=copies"), out[:200])
             self.assertIn("class=rmenu", out[:out.index("delete-file")])
+
+    def test_scores_by_other_points_name_no_copy(self):
+        """after the review: the very same release has 2,860 on Best and 3,860 on Smallest files, and a library without this tool's
+        formats lists every file at 0"""
+        for points, a, b, why in (({"radarr": "best", "radarr-classics": "small"}, movie(10, 2860), movie(4, 3860), "don't give the same points"),
+                                  ({"radarr": "best", "radarr-classics": ""}, movie(4, 2860), movie(10, 0), "don't give the same points"),
+                                  ({"radarr": "", "radarr-classics": ""}, movie(10, 0), movie(4, 0), "give no points"),
+                                  ({"radarr": None}, movie(10, 900), movie(4, 100), "didn't read how the libraries give points")):
+            p = per(radarr=[a], radarr_classics=[b], _points=points)
+            dups, row, page, head = self.both(p)
+            self.assertNotIn("the one to go", row["detail"], why)
+            self.assertIn(why, row["detail"])
+            self.assertEqual(self.named(page), [], why)
+            self.assertIn("At least 4.0 GB back, but ", page)
+            self.assertIn("up to about 4 GB to free", head)
+            self.assertFalse(any(c.get("goes") for c in dups[0]["copies"]), why)
+            out = self.buttons(row)                      # no red button on the row: Compare the copies, the rest under More
+            self.assertTrue(out.startswith("<a class=btn href='/storage?view=copies"), out[:200])
+            self.assertIn("class=rmenu", out[:out.index("delete-file")])
+            rule = T.copies_rule("radarr", next(iter(T.copies_by_title(T.storage_files_rows(p)).values())))
+            self.assertEqual([r["size"] for rs, _own in rule["twice"].values() for r in rs], [4 * GB], why)   # Free up space's number
+
+    def test_a_score_below_zero_is_a_score(self):
+        _d, row, page, _h = self.both(per(radarr=[movie(10, -25)], radarr_classics=[movie(4, 4860)]))
+        self.assertEqual(self.deletes(row)[0], "radarr")
+        self.assertIn("score -25", row["detail"])
+        self.assertEqual(self.named(page), [("radarr", "lower score: 10.0 GB back")])
+
+    def test_the_mark_says_if_two_profiles_give_the_same_points(self):
+        spec = {"name": "x", "implementation": "ReleaseTitleSpecification", "negate": False, "required": True, "fields": [{"name": "value", "value": "x265"}]}
+        other = dict(spec, fields=[{"name": "value", "value": "x264"}])
+
+        def mark(score, spec=spec, cid=5, name="A", cfs=None):
+            got = {"/customformat": [{"id": cid, "name": name, "specifications": [spec]}] if cfs is None else cfs,
+                   "/qualityprofile": [{"id": 2, "formatItems": [{"format": cid, "name": name, "score": score},
+                                                                 {"format": 99, "name": "not scored", "score": 0}]}]}
+            it = {"id": 1, "qualityProfileId": 2}
+            T.copies_points(type("Cli", (), {"get": staticmethod(got.get)})(), "radarr", [it])
+            return it.get("points")
+        self.assertTrue(mark(100))
+        self.assertEqual(mark(100), mark(100, cid=8, name="B"))          # the same condition under another number and name
+        self.assertNotEqual(mark(100), mark(200))
+        self.assertNotEqual(mark(100), mark(100, other))                 # the same name for something else
+        self.assertEqual(mark(0), "")
+        self.assertIsNone(mark(100, cfs=[]))                             # its format isn't in the list: not known
+        self.assertIsNone(mark(100, cfs={"message": "no list"}))
 
     def test_a_named_copy_has_the_compare_link_and_its_delete_on_the_row(self):
         _d, row, page, _h = self.both(per(radarr=[movie(10, 900)], radarr_classics=[movie(4, 100)]))
