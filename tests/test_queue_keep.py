@@ -340,7 +340,7 @@ class Page(SC.Page):
         self.assertIn("the torrent stays", self.req("GET", "/queue", ck)[1].decode())
 
     def test_one_client_at_two_addresses_says_what_to_do(self):
-        """1.2.2"""
+        """1.2.1"""
         two = "radarr reaches qBittorrent at qb2:8080, Optimizearr at qb:8080, so a cross-seed can't be ruled out"
         _, page, _ = self.confirm({"keep": two, "from_client": False})
         self.assertIn("If that is one qBittorrent, use the same address", page)

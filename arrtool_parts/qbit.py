@@ -245,7 +245,7 @@ USENET_IMPLS = ("Sabnzbd", "Nzbget", "NzbVortex", "Pneumatic", "UsenetBlackhole"
 
 
 def library_root_paths(model, allc, unread=None):
-    """1.2.2: the root folders of every app in allc (every_arr_client) -> (as the apps write them, where storage.path_map
+    """1.2.1: the root folders of every app in allc (every_arr_client) -> (as the apps write them, where storage.path_map
     doesn't say what they are here; here: through storage.path_map, else through a torrent client's path_map), or None
     when an app or its list couldn't be read"""
     if allc is None:
@@ -266,7 +266,7 @@ def library_root_paths(model, allc, unread=None):
 
 
 def untold_torrent_clients(model, clients, unread=None):
-    """1.2.2 (S4): the torrent clients that Radarr, Sonarr, Lidarr and Readarr name and this tool doesn't read, each in a
+    """1.2.1 (S4): the torrent clients that Radarr, Sonarr, Lidarr and Readarr name and this tool doesn't read, each in a
     few words ([] when it reads them all), or None when an app or its list couldn't be read. A client turned off in the
     app counts: it may still seed. One of a kind here and one address of that kind in the apps are the same client,
     whatever each calls it (a container name, an IP address); of several addresses only the one written the same is"""
@@ -1102,7 +1102,7 @@ def usenet_known_dirs(model):
 
 
 def usenet_own_folders(roots, folders, known=()):
-    """1.2.2: THE rule for which of the Usenet clients' folders (roots: usenet_client_groups) are theirs, so that nothing in
+    """1.2.1: THE rule for which of the Usenet clients' folders (roots: usenet_client_groups) are theirs, so that nothing in
     them is ever touched (AGENTS.md): every one, also when a storage or torrent folder points there or lies in it. Only
     one kind is left out: a shared folder that holds one of `folders` (the mapped library or torrent folders here) and,
     apart from it, the real Usenet folder: one named usenet (up to two levels down; its name refuses it), or one of

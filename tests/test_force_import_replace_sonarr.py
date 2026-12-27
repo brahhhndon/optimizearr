@@ -75,7 +75,7 @@ class ForceImportSonarr(BT.ForceImport):
         self.assertEqual([x["path"] for x in cli.posts[0][1]["files"]], ["/d/c.mkv"])
 
     def test_only_a_file_of_the_same_episodes_counts(self):
-        """1.2.2: Sonarr deletes the files of the episodes it imports, whole: S01E02's file here holds S01E03 too"""
+        """1.2.1: Sonarr deletes the files of the episodes it imports, whole: S01E02's file here holds S01E03 too"""
         held = {"id": 5, "relativePath": "Season 1/show.good.mkv", "size": 3e9}
         cli = FakeSonarrCli(held=[held])
         cli.shows[2]["episodeFileId"] = 5                          # only S01E03 has a file: nothing is replaced

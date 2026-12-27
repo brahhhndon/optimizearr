@@ -303,7 +303,7 @@ def force_import_recycle(cli):
 
 def import_as_plan(cli, app, download_id, target_id=None):
     """-> (rows, refusals, target title). A row is one file, the ManualImport entry it would send and the files the arr
-    deletes from the library for it (1.2.2: "replaces", force_import_held)"""
+    deletes from the library for it (1.2.1: "replaces", force_import_held)"""
     dl = urllib.parse.quote(str(download_id))
     # a download matched to no title (the usual reason for import-as) is listed only with the includeUnknown flags
     q = queue_read(cli, app, "&includeMovie=true&includeSeries=true&includeEpisode=true")

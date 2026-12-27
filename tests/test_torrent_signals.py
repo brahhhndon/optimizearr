@@ -394,7 +394,7 @@ class ForceImport(unittest.TestCase):
     BY_ID = [{"reason": "Found matching movie via grab history, but release was matched to movie by ID"}]
 
     def test_a_sample_never_replaces_a_file(self):
-        """1.2.2: a real Radarr deletes the current file, then copies the new one in, and says "Unable to determine if file is
+        """1.2.1: a real Radarr deletes the current file, then copies the new one in, and says "Unable to determine if file is
         a sample" of a broken download of any size, "Sample" of one that is too short"""
         for reason in ("Sample", "Unable to determine if file is a sample"):
             cli = FakeArrCli(protocol="torrent", rejections=[{"reason": reason}], held=[self.HELD], recycle="/bin")
@@ -426,7 +426,7 @@ class ForceImport(unittest.TestCase):
         self.assertEqual(len(cli.posts), 1)
 
     def test_two_files_for_the_same_film_are_left_out(self):
-        """1.2.2: Radarr imports them one at a time, and the second deletes the first"""
+        """1.2.1: Radarr imports them one at a time, and the second deletes the first"""
         cli = FakeArrCli(protocol="torrent")
         cli.items.append(dict(cli.items[0], path="/data/b.mkv", relativePath="b.mkv"))
         with self.assertRaisesRegex(T.Abort, "same film or episode"):

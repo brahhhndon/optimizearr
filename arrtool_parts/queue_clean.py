@@ -1526,7 +1526,7 @@ QUEUE_NOT_WHOLE = ("queue could not be read in full (the app is down, started le
 
 
 def queue_unsettled(cli, now_ts=None):
-    """1.2.2: why this app's queue may lack downloads it still waits for, or "". Radarr, Sonarr, Lidarr and Readarr keep
+    """1.2.1: why this app's queue may lack downloads it still waits for, or "". Radarr, Sonarr, Lidarr and Readarr keep
     the queue in memory: right after a start it is a correct, empty list, and while a download client doesn't answer
     that client's downloads are gone from it. One client of several down is only a warning there (their
     DownloadClientStatusCheck), so that one counts too; their other warnings (a sorting setting) don't.
