@@ -438,6 +438,8 @@ profile's quality order, not by these scores), **then audio and repacks** as tie
   of the same kind wins, also one without HDR10+; Dolby Vision or a listed group still counts for more. An MP4 from a
   first-tier WEB group ranks just under an MKV from the third tier. SDR and HLG-only releases don't get it: they would
   fall under the minimum of 0 and be refused. The `.mp4` extension of a file doesn't count, only the release's name.
+  If the app doesn't rename files, and a release has no MP4 in its title but the file inside does, the imported file
+  scores 125 lower than its release, so the same release can look like an upgrade. Renaming on import avoids that.
 - **IMAX Enhanced** +800, plain **IMAX** +800 (Radarr only; TRaSH has no Sonarr version).
 - **Remux vs WEB-DL tiers.** TRaSH's Remux Tier 01-03 (Sonarr 01-02), UHD Bluray Tier 01-03 (Radarr only) and WEB
   Tier 01-03 (+ Sonarr `WEB Scene`), unchanged.
