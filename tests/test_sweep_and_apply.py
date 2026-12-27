@@ -718,8 +718,10 @@ class RestoreMonitorsAgain(RV.Base):
         cli, app, _v = T.connect(self.model)[n]
         folder = folder or self.bdir
         cli.journal = T.SummaryJournal(os.path.join(folder, "journal.jsonl"))
+        key = lambda i: f"tmdb:{500 + i}" if app == "radarr" else f"tvdb:{700 + i}"  # noqa: E731  as plan's rows have it
         ops = {"instance": n, "app": app, "unmonitor": [
-            {"id": r[0], "title": "t", "seasons": r[1]} if isinstance(r, tuple) else {"id": r, "title": "t"} for r in rows]}
+            {"id": r[0], "key": key(r[0]), "title": "t", "seasons": r[1]} if isinstance(r, tuple) else
+            {"id": r, "key": key(r), "title": "t"} for r in rows]}
         saved = T.UnmonitorList(folder, n, app)
         try:
             T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
@@ -870,7 +872,7 @@ class RestoreMonitorsAgain(RV.Base):
 
     def test_the_list_is_on_the_disk_before_the_write(self):
         saved = T.UnmonitorList(self.bdir, "radarr", "radarr")
-        cli, ops = T.connect(self.model)["radarr"][0], {"instance": "radarr", "app": "radarr", "unmonitor": [{"id": 1}]}
+        cli, ops = T.connect(self.model)["radarr"][0], {"instance": "radarr", "app": "radarr", "unmonitor": [{"id": 1, "key": "tmdb:501"}]}
         with mock.patch.object(T, "append_line", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
             T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
         self.assertEqual((self.sent, self.on(self.radarr)[1]), ([], True))

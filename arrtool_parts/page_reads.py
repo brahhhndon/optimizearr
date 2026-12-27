@@ -2709,10 +2709,11 @@ def restore_again(cli, app, folder, n):
         bad += k
         seen += [(d, key, title, phase) for key, (title, phase) in got.items() if phase != "back"]
     live = {it.get("id"): it for it in get_list(cli, "/movie" if app == "radarr" else "/series")} if seen else {}
+    db = "tmdb" if app == "radarr" else "tvdb"      # a key is Leaving Soon's: "tmdb:603"
     gone, other, unsure, sure = set(), set(), {}, {k for _d, k, _t, phase in seen if phase == "done"}
     for d, (i, key, part), title, phase in seen:
         it = live.get(i)
-        if it is None or ls_key(app, it) != key:
+        if it is None or f"{db}:{it.get(db + 'Id')}" != key:
             (gone if it is None else other).add((i, key))
             continue
         name = " ".join(str(it.get("title") or title).split())[:200]
@@ -2776,7 +2777,8 @@ def restore_monitor(cli, app, again, n):
     def look():
         live = {it.get("id"): it for it in get_list(cli, "/movie" if app == "radarr" else "/series")}
         return {(i, None) for i in ids if (live.get(i) or {}).get("monitored") is True} | {
-            (i, s) for i, (_t, want) in seasons.items() for s in ls_monitored_seasons(live.get(i) or {}, want)}
+            (i, s.get("seasonNumber")) for i, (_t, want) in seasons.items() for s in (live.get(i) or {}).get("seasons") or []
+            if s.get("monitored") is True and s.get("seasonNumber") in want}
     todo = {(i, None) for i in ids} | {(i, s) for i, (_t, want) in seasons.items() for s in want}
     try:
         on = read_until(look, lambda got: got == todo)[0]

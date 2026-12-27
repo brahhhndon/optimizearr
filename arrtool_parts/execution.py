@@ -1603,7 +1603,7 @@ class UnmonitorList:
         self.path, self.name, self.app = os.path.join(folder, UNMONITORED_FILE), name, app
 
     def write(self, phase, rows):
-        """rows: (id, the title's external id as ls_key has it, title, its seasons or None for the whole title)"""
+        """rows: (id, the title's external id as the plan's row has it, title, its seasons or None for the whole title)"""
         if not rows:
             return
         new = not os.path.exists(self.path)
@@ -1623,12 +1623,14 @@ def execute_unmonitor(cli, ops, log, readback=True, saved=None):
     cur = {it["id"]: it for it in cli.get("/movie" if app == "radarr" else "/series")}
     seasonal = [u for u in ops["unmonitor"] if app == "sonarr" and u.get("seasons")]
     whole = [u for u in ops["unmonitor"] if u not in seasonal]
+    keys = {u["id"]: u.get("key") for u in ops["unmonitor"]}
     ids = [u["id"] for u in whole if (cur.get(u["id"]) or {}).get("monitored")]
 
     def row(i, seasons=None):
-        return i, ls_key(app, cur[i]), cur[i].get("title"), seasons
+        return i, keys[i], cur[i].get("title"), seasons
     if saved:
-        on = {u["id"]: ls_monitored_seasons(cur.get(u["id"]) or {}, u["seasons"]) for u in seasonal}
+        on = {u["id"]: [s.get("seasonNumber") for s in (cur.get(u["id"]) or {}).get("seasons") or []
+                        if s.get("monitored") and s.get("seasonNumber") in u["seasons"]] for u in seasonal}
         saved.write("planned", [row(i, s) for i, s in on.items() if s] + [row(i) for i in ids])
 
     def one_by_one():                  # the loop below asks for the next series only once this one is written and read back
