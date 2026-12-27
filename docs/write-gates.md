@@ -85,7 +85,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [Fix the label…](#fix-a-remux-label-from-to-fix-the-pages-fix-the-label) ·
   [Set to 1080p…](#set-the-quality-label-from-to-fix-the-pages-set-to-1080p)
 - [Download clients](#download-clients): torrents and Usenet;
-  [bulk queue removal](#queue-removal-the-pages-bulk-button) · [Undo this search run…](#undo-this-search-run-112)
+  [Queue: Check now](#queue-check-now) · [bulk queue removal](#queue-removal-the-pages-bulk-button) ·
+  [Undo this search run…](#undo-this-search-run-112)
 - [Files on disk](#files-on-disk): quarantine and its emptying;
   [Let the upgrade search replace…](#give-files-a-low-score-from-to-fix-the-pages-let-the-upgrade-search-replace) ·
   [the same for a real release group](#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-foreign-language-and-audio-language-108)
@@ -2317,6 +2318,14 @@ it wrongly.
 - **Only read:** Unpackerr (`unpackerr.url`: `GET /metrics`, or `unpackerr.log_path`: its log file) and cross-seed's
   `GET /api/ping`, and with `cross_seed.config_path` its `config.js`, from which only `linkType` and `linkDirs` are
   taken (never `apiKey` or a tracker URL).
+
+### Queue: Check now
+
+- **Check now on Queue and Strikes** (`QUEUE_LOOK_POST` = `/queue/look`) only reads. It runs `queue-clean --look` with the
+  job's own "not an upgrade" holds and no other argument: nothing from the form reaches the command, and arrtool refuses
+  `--look` with `--apply`, `--only-ids` or `--preview`. No removal, no search, no strike, also while the job may remove.
+  Same origin and the owner's login (never a viewer, a bearer token or a GET), once in `QUEUE_LOOK_EVERY` (120)
+  seconds, never beside the job (the same lock). The queue cleaning job itself stays out of `RUN_NOW`.
 
 ### Queue removal: the page's bulk button
 

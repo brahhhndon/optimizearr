@@ -398,6 +398,7 @@ class Service:
         self.manual = set()              # queued from the page's Run now
         self.queued_at = {}              # job -> when the schedule queued it
         self.run_now_at = {}
+        self.queue_looking = False       # Check now is reading the queues (queue_look)
         self.queue_src = {}              # job -> what queued it ("Run now", "Run all out of date", a webhook...)
         self.running_src = None
         self.running_at = None           # when the running job started
@@ -2666,6 +2667,8 @@ class Service:
                     self.queued_at[n] = now
                     self.next[n] = None              # set again when it has run
             job = self.queue[0] if self.queue else None
+            if job == "queue-clean" and self.queue_looking:
+                job = None               # Check now holds the job's lock for a moment: it would only fail on it
             if job == "verify" and self.sweep_alive():
                 if not self.sweep["stopping_for_verify"]:
                     self.sweep["stopping_for_verify"] = True
@@ -13115,10 +13118,50 @@ class Service:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["queue-clean"] + extra, QUEUE_BULK_TIMEOUT)
         finally:
             self.act_slots.release()
-        res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
+        try:
+            res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
+        except RuntimeError:
+            if not r.returncode:
+                raise
+            res = None                   # it stopped: its STOP line says why, never "an answer it couldn't read"
         if not isinstance(res, dict) or not res.get("ok"):
-            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote=True))
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote="--apply" in extra))
         return res
+
+    def queue_look(self):
+        """Queue and Strikes → Check now: queue-clean --look, which reads the queues and renews the report, and nothing
+        else (no removal, no search, no strike), also where the job may remove. Never beside the job or another look,
+        and once in QUEUE_LOOK_EVERY seconds -> {"ok", "message"}"""
+        if getattr(self, "safe_mode", None):
+            raise ValueError(SAFE_MODE_REFUSAL)
+        if self.job_waits_setup("queue-clean"):
+            raise ValueError("Checking the queue waits for setup: finish the setup wizard (or press Start the jobs on "
+                             "Settings → Libraries) first.")
+        now = self.clock()
+        with self.lock:
+            if self.queue_looking or self.running == "queue-clean" or "queue-clean" in self.queue:
+                raise BlockingIOError(QUEUE_LOOK_BUSY)
+            last = self.act_at.get(("queue-look",))
+            left = QUEUE_LOOK_EVERY - (now - last).total_seconds() if last is not None else 0
+            if left > 0:
+                raise BlockingIOError(f"The queue was checked from this page at {last:%H:%M:%S}: wait "
+                                      f"{max(1, round(left))} seconds before pressing it again.")
+            self.act_at[("queue-look",)] = now
+            self.queue_looking = True
+        try:
+            res = self._queue_bulk_exec(["--look"] + self.not_upgrade_args())
+        except ValueError as e:
+            if "is running now" in str(e):           # a run from the command line holds the lock
+                raise BlockingIOError(QUEUE_LOOK_BUSY) from e
+            raise
+        finally:
+            with self.lock:
+                self.queue_looking = False
+        self.log("service").write(f"{now:%m-%d %H:%M} the queue was checked from the page (Check now): only read\n")
+        kept = sorted(map(str, res["kept"])) if isinstance(res.get("kept"), dict) else []
+        return {"ok": True, "message": "Checked the queue. It only looked: nothing was removed." + (
+            f" {', '.join(kept)} didn't answer: the downloads shown for {'it' if len(kept) == 1 else 'them'} are from "
+            "an earlier check." if kept else "")}
 
     def mover_pause_preview(self):
         """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the

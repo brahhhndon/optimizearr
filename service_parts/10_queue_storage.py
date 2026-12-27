@@ -231,7 +231,8 @@ def render_queue_strikes(rep, hold, libs=None):
                                                    "runs.", "queue-clean", "/queue/strikes"))
     if not ents:
         return page("Strikes", intro + all_clear("No strikes.", f"No download has a strike at the last check "
-                                                                f"({when_text(rep.get('at'))})."))
+                                                                f"({when_text(rep.get('at'))}).")
+                    + queue_look_html(rep, "/queue/strikes", when=False))
     # APPS-5: what is still in the queue first, then what that check already removed, under a heading of its own
     trs, done, kept = [], [], queue_kept(rep)
     nd = local_dt(time.time())
@@ -255,7 +256,7 @@ def render_queue_strikes(rep, hold, libs=None):
             "<th>last strike</th><th>removed when</th></tr>")
     if str(hold or "").startswith("removals paused"):
         intro += f"<section class=warn id=strikes-paused><p>{_e(paused_sentence(hold))}</p><p><a class='btn small' href='/queue'>Queue →</a></p></section>"
-    return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
+    return page("Strikes", intro + queue_look_html(rep, "/queue/strikes")
                 + (f"<p class=mut>{queue_kept_html(rep)}</p>" if kept else "")
                 + (head + "".join(trs) + "</table>" if trs else
                    all_clear("No strikes left.", "Every download with a strike was removed by that check."))

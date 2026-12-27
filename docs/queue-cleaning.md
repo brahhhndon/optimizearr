@@ -136,6 +136,9 @@ removed. Queue and Strikes say why, and no download is given a removal time.
    are private, suggesting the indexer names it sees. Their torrents then keep seeding after a removal.
 3. **Watch the report for a week.** The job runs every 30 minutes and only reports: the **Queue** page lists every
    download it flags, why, and how many strikes it has. Check it doesn't flag something you want.
+   Fixed something and don't want to wait for the next run? **Check now** on Queue and Strikes reads the queues once. It
+   only looks: nothing is removed and no strike is given, also when the job removes on its own. Once in 2 minutes, and
+   not while the job runs. A library that doesn't answer keeps its last downloads, with their age.
 4. **Remove by hand, if you like.** **Remove the N flagged downloads…** on the Queue page checks the queue again and
    removes the ones it still flags, after a danger confirm (at most 25 a press). It needs a page password and a
    `queue_clean` block in the config (saving Settings → Rules → Queue cleaning rules writes one), and it is hidden

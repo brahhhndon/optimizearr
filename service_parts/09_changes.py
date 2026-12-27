@@ -5430,6 +5430,15 @@ def queue_kept_html(rep):
                        for n, at in sorted(queue_kept(rep).items()))
 
 
+def queue_look_html(rep, back="/queue", when=True):
+    """"Checked 12 min ago · Check now", and what a press does. when: False where the page says the time itself. All but
+    the time is in the form, so a viewer sees only that"""
+    return ("<div class='mut qlook'>" + (f"Checked {when_text(rep.get('at'))}" if when else "")
+            + f"<form class=inline method=post action='{QUEUE_LOOK_POST}'>{' · ' if when else ''}"
+              f"<input type=hidden name=back value='{_e(back)}'><button class=small>Check now</button> "
+              "Only looks. Nothing is removed.</form></div>")
+
+
 def queue_run_words(applied, n, look=False):
     """"That run removed none. 23 are waiting." from queue_run_counts: a run that was allowed to remove may well have
     removed nothing. look: Check now, which only reads"""
@@ -5623,6 +5632,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                   if isinstance(v, dict))
     out[answer_at] = queue_summary_html(dict(rep, blocked_n=bl_good), by, hold, paused, acts, filt, marks) + (
         "<details class='hfold qabout'><summary>About queue cleaning</summary>" + "".join(about) + "</details>")
+    out.insert(answer_at + 1, queue_look_html(rep, queue_back_base(q)))
     on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories")
     on = on if isinstance(on, dict) else {}
     left_n = {c: sum(1 for r in rs if not queue_gone(r, marks)) for c, rs in by.items()}      # APPS-5

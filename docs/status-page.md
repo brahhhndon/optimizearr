@@ -700,6 +700,8 @@ starts its strikes again (a slow one only once it is fast enough); when that kee
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
+- **Checked 12 min ago · Check now**, on Queue and Strikes, reads the queues once and shows what it found. It only looks:
+  it removes nothing, searches for nothing and gives no strike.
 - **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
   why, what happens next and where the torrents stay; the fold under it has each download with its own buttons.
   The row has no **Remove…** of its own: press it on the download you mean. The counts still count downloads.

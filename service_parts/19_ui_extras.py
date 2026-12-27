@@ -3751,6 +3751,7 @@ RECHECK_ACTS = {
     # the slow buttons act_start runs: the dry runs change nothing
     "undo-preview": ((), "a dry run"), "relabel-preview": ((), "a dry run"), "reslabel-preview": ((), "a dry run"),
     "replabel-preview": ((), "a dry run"), "queue-bulk-preview": ((), "a dry run"),
+    "queue-look": ((), "it only reads the queue, and renews its report itself"),
     "undo": (("group-audit", "hdr-audit", "import-check"), ""), "relabel": (("group-audit",), ""),
     "reslabel": (("hdr-audit",), ""), "replabel": (("import-check", "group-audit"), ""),
     "realow-preview": ((), "a dry run"), "realow": (("sub-audit", "import-check"), ""),
@@ -3809,7 +3810,7 @@ RECHECK_POSTS = {
     "/backups/restore": ("page-write", ""), "/naming/act": ("page-write", ""),
     "/relabel/run": ("act", ""), "/fix/res-label": ("act", ""), "/fix/replace-label": ("act", ""), "/fix/replace-real": ("act", ""),
     "/fix/bulk-act": ("act", ""),
-    "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""), "/undo/search-run": ("act", ""),
+    "/queue/look": ("act", ""), "/undo/run": ("act", ""), "/queue/remove-flagged": ("act", ""), "/undo/search-run": ("act", ""),
     "/leaving-soon/delete": ((), "Leaving Soon is a writer. Its page re-reads each title before a delete"),
     "/settings/rollback": (("verify",), ""), "/wizard": (("verify",), ""),
     "/settings/key": ((), "a key that tests OK re-runs every check a missing key stopped (after_key_ok)"),

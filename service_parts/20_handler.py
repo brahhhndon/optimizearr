@@ -2654,7 +2654,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path not in ("/api/stop-sweep", "/fix/ignore", SETUP_HIDE_POST, "/jobs/run", "/login", "/logout", APPLY_POST,
                         ACT_POST, SEARCH_NOW_POST, WIZARD_POST,
                         WEBHOOK_POST, BUNDLE_POST, LS_DELETE_POST, BULK_HIDE_POST, BULK_RENAME_POST, RESTORE_POST,
-                        NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST, RESLABEL_POST,
+                        NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH, RELABEL_POST,
+                        RESLABEL_POST,
                         REPLABEL_POST, REMUX_POST, REALLOW_POST, FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST, REC_POST,
                         PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + \
                 BULK_SETUP_POSTS + CHANGE_POSTS + \
@@ -2670,7 +2671,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self._same_origin() and not (path not in ("/login", "/logout", BULK_HIDE_POST, APPLY_POST, ACT_POST, SEARCH_NOW_POST, WEBHOOK_POST,
                                                           BUNDLE_POST, WIZARD_POST, REC_POST,
                                                           CONFIG_POST, LS_DELETE_POST, BULK_RENAME_POST, RESTORE_POST,
-                                                          NAMING_POST, QUEUE_BULK_POST, UNDO_POST, SEARCH_UNDO_PATH,
+                                                          NAMING_POST, QUEUE_LOOK_POST, QUEUE_BULK_POST, UNDO_POST,
+                                                          SEARCH_UNDO_PATH,
                                                           RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
@@ -2786,6 +2788,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._ls_delete_post()
         if path == PROBLEM_RECHECK_POST:
             return self._recheck_post()
+        if path == QUEUE_LOOK_POST:
+            return self._queue_look_post()
         if path == QUEUE_BULK_POST:
             return self._queue_bulk_post()
         if path == SEARCH_UNDO_PATH:
@@ -3287,7 +3291,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if job["f"].get("do") == "realow-preview":
             self._readable = True
             return self._send(200, render_realow_confirm(res), "text/html; charset=utf-8")
-        if job["f"].get("do") in ("queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
+        if job["f"].get("do") in ("queue-look", "queue-bulk", "search-undo", "undo", "relabel", "reslabel", "replabel", "remuxlabel", "realow",
                                   "fix-bulk"):
             return self._send(303, "ok", extra={"Location": flash_to(back, "msg" if res.get("ok") else "error",
                                                                      svc.flash_error(str(res.get("message"))))})
@@ -3904,6 +3908,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_recommend_result(res), "text/html; charset=utf-8")
         return None
+
+    def _queue_look_post(self):
+        """Queue and Strikes → Check now: same origin, the owner's login. The form says only which page to come back to"""
+        svc = self.service
+        try:
+            back = self._form().get("back") or ""
+        except ValueError as e:
+            return self._send(400, f"{arrtool.redact(e)}\n")
+        back = back if back == "/queue/strikes" or QUEUE_BACK_RX.match(back) else "/queue"
+        try:
+            if "text/html" not in (self.headers.get("Accept") or ""):
+                return self._send(200, json.dumps(svc.queue_look()), "application/json")
+            tok, done = svc.act_start({"do": "queue-look"}, back, svc.queue_look)
+        except (ValueError, RuntimeError, BlockingIOError, subprocess.TimeoutExpired) as e:
+            why = act_error_words({"do": "queue-look"}, e)
+            if "text/html" in (self.headers.get("Accept") or ""):
+                return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(why))})
+            return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
+        if not done:
+            return self._send(303, "working", extra={"Location": f"{ACT_WAIT_PATH}?t={tok}"})
+        return self._act_result(svc.act_take(tok))
 
     def _queue_bulk_post(self):
         """Queue → Remove the N flagged downloads…: logged in, same origin, a page password set. Without confirmed=1:
