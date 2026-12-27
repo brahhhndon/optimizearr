@@ -1913,6 +1913,23 @@ def replace_corrupt_confirm_text(f, p):
                                                               if p.get("error") else ""))
 
 
+def force_import_replaces_html(files, recycle):
+    """Force import…'s warning: the files the library has now that go first, and whether they can come back; "" for none.
+    recycle: the app's Recycle Bin folder, "" for none, None when it couldn't be read"""
+    gone = list({x.get("id"): x for r in files for x in r.get("replaces") or [] if isinstance(x, dict)}.values())
+    if not gone:
+        return ""
+    names = "".join(f"<li><code>{_e(str(x.get('file') or ''))}</code>" + "".join(
+        f" · {_e(w)}" for w in (str(x.get("quality") or ""), fmt_gb(x.get("size")), str(x.get("episodes") or "")) if w) + "</li>"
+        for x in gone)
+    one = len(gone) == 1
+    where = (f"{'It goes' if one else 'They go'} to Radarr/Sonarr's Recycle Bin (<code>{_e(recycle)}</code>)." if recycle else
+             f"{'It' if one else 'They'} will be gone for good: this app has no Recycle Bin (Settings → Media Management)."
+             if recycle == "" else "Its Recycle Bin setting couldn't be read, so count on this being for good.")
+    return (f"<div class='banner bad' role=alert><b>This replaces {'the file' if one else plural(len(gone), 'file')} your library has "
+            f"now.</b> Radarr/Sonarr deletes {'it' if one else 'them'} before it brings the new one in. {where}<ul>{names}</ul></div>")
+
+
 def force_import_confirm_text(f, p):
     """Force import…'s danger confirm: each file the arr would import and the title it matched, what was left out,
     copy mode, and that there is no undo here. Worded like Import…'s confirm for the same download (heading, undo);
@@ -1928,6 +1945,7 @@ def force_import_confirm_text(f, p):
                    for x in p.get("left_out") or [] if isinstance(x, dict))
     title = str(f.get("title") or p.get("target") or "")
     target = str(p.get("target") or "")
+    warn = force_import_replaces_html(files, p.get("recycle"))
     return confirm_text(
         (f"<h2>Force import {_e(title)} into {lib}?</h2>" if title else
          f"<h2>Force import this download into {lib}?</h2>")
@@ -1936,10 +1954,13 @@ def force_import_confirm_text(f, p):
         + (f", as <b>{_e(target)}</b>" if target else "") + (" and the episodes below" if eps else "") + ":</p>"
         "<table><tr><th>File</th><th>Quality</th><th>Size</th>" + ("<th>Episodes</th>" if eps else "")
         + f"<th>Blocked as</th></tr>{rows}</table>"
-        + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
-        does="Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
+        + warn + (f"<p class=mut>Left out:</p><ul>{left}</ul>" if left else ""),
+        does=("The current file is deleted first. " if warn else "") + "Each file listed below is copied into the title's folder, or linked so it takes no extra space.",
         keeps="The download itself, in the download client. A torrent keeps seeding.",
-        undo=import_undo_words(f.get("instance")),
+        undo=import_undo_words(f.get("instance")) if not warn else
+        "none from this page. To get the old file back, move it from the Recycle Bin into the title's folder, then Refresh the "
+        "title in Radarr/Sonarr." if p.get("recycle") else "none: without a Recycle Bin the old file can't be brought back."
+        if p.get("recycle") == "" else "none from this page, and maybe none at all: look for the old file in the app's Recycle Bin.",
         detail="Copy mode: the download itself is never moved or deleted. A Usenet download is refused unless its "
                "download client has Remove Completed off in Radarr/Sonarr. The last column is the reason Radarr/Sonarr gave "
                "for blocking it (Sample, MatchedToMovieById).")

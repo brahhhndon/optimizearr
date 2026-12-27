@@ -1147,17 +1147,20 @@ These may act on any library in the config, protect mode included, unless noted.
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
   matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
-  file, its quality, size, episodes and what blocked it, and the files left out. The one write is `POST /command`
+  file, its quality, size, episodes and what blocked it, the files left out, and in a warning each file the library has
+  now that the app deletes first, with whether its Recycle Bin keeps it. The one write is `POST /command`
   `{"name": "ManualImport", "importMode": "copy", "files": [...]}` with the arr's own match only (the queue record's
   movie, or its series and the episodes the arr matched: never another title, that is `import`), each entry exactly
   `FORCE_IMPORT_ENTRY_KEYS`, one download id, at most `FORCE_IMPORT_MAX` (20) files (`force_import_body_ok`),
   held in `Client.force_import` by `act_force_import` alone and checked again in `Client._force_import_ok`. Copy
   mode: the arr hardlinks or copies; the download is never moved or deleted. Refused: a protected library (in the
-  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), and a Usenet
+  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), a "sample" of any
+  size where the library has a file already (1.2.2: the app deletes that file first, and it calls a broken download a
+  sample too), any import when the current file can't be read, and a Usenet
   download unless its download client in the arr is known to have Remove Completed off (on, unknown or unreadable:
   the arr could delete the job's files after the import; AGENTS.md: Usenet downloads). A danger confirm with a tick
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
-  would import changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
+  would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
