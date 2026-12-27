@@ -1709,7 +1709,10 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                 elif not why and not torrent_label_ok(kind, back, row["category_back_raw"]):
                     why = (f"its old {'category' if kind == 'qbit' else 'label'} {back[:64]!r} isn't one this tool "
                            f"writes: set it in {DL_CLIENT_LABELS.get(kind, kind)} by hand")
-                why = why or torrent_category_block(t, snap, back)
+                # rTorrent has a label only while a torrent has it: the move's own row may bring the old one back
+                why = why or torrent_category_block(t, snap, back, own_move=r)
+                if not why and torrent_category_block(t, snap, back):
+                    row["label_gone"] = True
                 if why and row["ok"]:
                     row.update(ok=False, why=why)
         else:
@@ -1763,6 +1766,9 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                         dict(summ, part=True) if more or k < len(parts) - 1 else summ)
         elif row["undo"] == "qbit-unlimit-seed":
             w.write("torrents/setShareLimits", row["params"], dict(summ, limits=row["params"]))
+        elif row.get("label_gone"):
+            move = next(r for r in done if r["hash"] == row["hash"] and r.get("do") == "qbit-category-move")
+            tw.undo_label(move, dict(summ, category_to=row["category_back"]))
         elif row["undo"] == "qbit-category-move":
             w.write("torrents/setCategory", {"hashes": row["hash"],
                                              "category": row.get("category_back_raw") or row["category_back"]},
@@ -3641,6 +3647,33 @@ def category_rule_for(t, rules):
     return None
 
 
+def category_moves_circle(rules):
+    """"" or the circle these rules send a torrent round in ("radarr → seed → radarr"): it would move again at every
+    run, for ever. Followed with category_rule_for itself, for each tracker the rules name and for any other. A saved
+    circle isn't a config error (every page and job would stop on it): the job moves nothing and says why"""
+    rules = [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
+    hosts = {""} | {x.lower() for r in rules for x in (r.get("trackers") if isinstance(r.get("trackers"), list) else ())
+                    if isinstance(x, str)}
+    for host in sorted(hosts):
+        for start in sorted({r["from"] for r in rules if isinstance(r.get("from"), str)}):
+            way = [start]
+            while True:
+                r = category_rule_for({"category": way[-1], "tracker": host}, rules)
+                if r is None or not isinstance(r.get("to"), str):
+                    break
+                way.append(r["to"])
+                if way[-1] in way[:-1]:
+                    return " → ".join(way[way.index(way[-1]):])
+    return ""
+
+
+def category_moves_circle_words(rules):
+    """the same as a sentence, or an empty string"""
+    way = category_moves_circle(rules)
+    return (f"the rules go in a circle ({way}): each run would move the same torrents again. Take one of them out of "
+            "qbit_writes.category_moves.rules") if way else ""
+
+
 def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",), tracked_why=()):
     """-> rows [qbit_summary + ok, why, frm, to] for every torrent a rule matches, each checked now. cats:
     the qBittorrent named qbit's categories; labels: {id: [label]} for Deluge and rTorrent, and {id: categories} for
@@ -3699,6 +3732,10 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
             "sent")
     if not conf["rules"]:
         print("qbit-category: no rules (qbit_writes.category_moves.rules): nothing to do")
+        return 0
+    why = category_moves_circle_words(conf["rules"])
+    if why:
+        print(f"qbit-category: nothing was moved: {why}")
         return 0
     if snap is None:
         if clients is None:

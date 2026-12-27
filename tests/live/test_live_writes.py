@@ -284,6 +284,30 @@ class CategoryAndUndo(_Live):
             self.assertEqual(self.rows()[k][hs[k]].get("category_raw"), raw_before, k)
 
 
+class LabelGoneUndo(_Live):
+    def test_rtorrent_gets_its_old_label_back_when_nobody_has_it(self):
+        h = self.scratch(kinds=("rtorrent",))["rtorrent"]
+        for stored in ("only-me-%28x%29", "only me"):             # as ruTorrent stores a label, and as the arrs do
+            H.Rt(self.c).p.d.custom1.set(h.upper(), stored)
+            label = urllib.parse.unquote(stored)
+            snap, batch = self.snap(), f"qb20261227120000{os.urandom(2).hex()}"
+            tw = T.TorrentWriters(snap, T._ActJournal(self.jpath, "live"), 5, kinds=KINDS, category_ok=True)
+            move = dict(T.qbit_summary(snap["torrents"][h]), do="qbit-category-move", batch=batch,
+                        category_before=label, category_to="sonarr")
+            if stored != label:
+                move["category_before_raw"] = stored
+            tw.write("rtorrent", "torrents/setCategory", {"hashes": h, "category": "sonarr"}, move)
+            self.wait(lambda r: r["rtorrent"][h]["category"] == "sonarr", "the move", 15)
+            self.assertNotIn(label, self.readers["rtorrent"].labels())        # gone with its last torrent
+            with self.assertRaises(T.QbitError):                              # the usual gate still never makes one
+                tw.write("rtorrent", "torrents/setCategory", {"hashes": h, "category": label}, {})
+            got = {}
+            T._qbit_undo(self.snap(), None, self.jpath, batch, False, lambda **k: got.update(k),
+                         f"qb20261227120001{os.urandom(2).hex()}", kinds=KINDS)
+            self.assertTrue(got["ok"], got)
+            self.assertEqual(self.rows()["rtorrent"][h]["category_raw"], stored, got)
+
+
 class RemoveUnregistered(_Live):
     def test_each_client(self):
         hs = self.scratch(announce=H.UNREG_URL)

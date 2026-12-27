@@ -1742,7 +1742,8 @@ def writer_setup_state(cfg):
         try:
             c = conf(cfg)
             out[n] = bool(c.get("enabled")) and (need is None or bool(c.get(need))) and \
-                not (n == "space-pause" and arrtool.space_pause_blind(cfg))
+                not (n == "space-pause" and arrtool.space_pause_blind(cfg)) and \
+                not (n == "qbit-category" and category_circle_words(cfg))
         except (TypeError, ValueError, AttributeError):
             out[n] = False
     return out
@@ -1788,6 +1789,8 @@ def writer_setup_parts(cfg):
         if n == "space-pause" and blk[0]:
             blind = space_pause_blind_words(cfg)
             out[n].append((not blind, blind or "A way to tell how much space is free."))
+        elif n == "qbit-category" and blk[0] and category_circle_words(cfg):
+            out[n].append((False, f"It moves nothing: {_e(category_circle_words(cfg))}."))
     return out
 
 

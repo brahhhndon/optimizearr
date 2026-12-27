@@ -320,6 +320,14 @@ def page_switch_on(cfg, switch):
     return _switch_on(cfg or {}, blk, key)
 
 
+def category_circle_words(cfg):
+    """why the category rules move nothing (they go in a circle), or "" """
+    try:
+        return arrtool.category_moves_circle_words(arrtool.category_moves_conf(cfg or {})["rules"])
+    except (TypeError, ValueError, AttributeError):
+        return ""
+
+
 def writer_switch_mutation(f, cfg):
     """Settings → Integrations / Rules: Turn … on… / Turn off… for one PAGE_SWITCHES switch. Only that one key; the
     confirm, backup and model check are the usual config save's. -> (mutate, what)"""
@@ -337,6 +345,9 @@ def writer_switch_mutation(f, cfg):
     if sub and isinstance((cfg or {}).get(blk), dict) and cfg[blk].get(sub) is not None and \
             not isinstance(cfg[blk].get(sub), dict):
         raise ValueError(f"{blk}.{sub} is not a block in the config: edit it in instances.json")
+    circle = category_circle_words(cfg) if sub == "category_moves" and want == "on" else ""
+    if circle:
+        raise ValueError(f"category moves stay off: {circle}")
 
     def mutate(c):
         b = c.get(blk) if isinstance(c.get(blk), dict) else {}
@@ -834,7 +845,8 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
                           "files.",
-                    undo="turn it off here. To fix offers Undo for each move (the old category back).",
+                    undo="turn it off here first, or the next run moves them again. To fix offers Undo for each run "
+                         "(the old categories back).",
                     detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
     if not clients:
         body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "

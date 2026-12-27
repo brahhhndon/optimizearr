@@ -679,6 +679,9 @@ class DelugeClient(_TorrentReader):
             return None
         return [x for x in v if isinstance(x, str)] if isinstance(v, list) else None
 
+    def label_comes_back(self, move, label):
+        return False                                       # Deluge keeps its own list of labels: never made here
+
     def label_options(self, label):
         try:
             v = self.call("label.get_options", label)
@@ -951,6 +954,10 @@ class RTorrentClient(_TorrentReader):
     def labels(self):
         """the labels (custom1, as ruTorrent keeps them) some torrent has now: rTorrent keeps no list of its own"""
         return sorted({str(t.get("category")) for t in self.torrents() if t.get("category")})
+
+    def label_comes_back(self, move, label):
+        """whether the Undo of this journaled move may write the label though no torrent has it (RTorrentLabelUndo)"""
+        return rt_label_undo_want(move)[0] is not None and move["category_before"] == label
 
     def label_raws(self):
         """{label: custom1 as most torrents with that label store it} (the arrs write it as is, ruTorrent encoded)"""
@@ -1586,6 +1593,64 @@ class RTorrentWriter(_DlWriterMixin, RTorrentClient):
         raise PermissionError(f"{path} is not one of the rTorrent writes this tool may send")
 
 
+def rt_label_undo_want(row):
+    """(what the Undo of one category move in rTorrent may write: (HASH, label), ""), or (None, why). Only from this
+    tool's own journal row of that move: the label the torrent had, as rTorrent stored it"""
+    row = row if isinstance(row, dict) else {}
+    h, before, raw = str(row.get("hash") or ""), row.get("category_before"), row.get("category_before_raw")
+    if row.get("do") != "qbit-category-move" or row.get("undo_of") or row.get("client") != "rtorrent" or \
+            not _QB_HASH.match(h) or not (isinstance(row.get("category_to"), str) and row["category_to"]):
+        return None, "not a category move of rTorrent this tool journaled"
+    if not (isinstance(before, str) and before):
+        return None, "it had no label before"
+    if raw is not None and not (isinstance(raw, str) and urllib.parse.unquote(raw) == before):
+        return None, "its journaled label doesn't fit together"
+    label = raw if raw is not None else before
+    return ((h.upper(), label), "") if _RT_LABEL.match(label) else (None, "its old label isn't one this tool writes")
+
+
+def rt_label_undo_refusal(method, params, want):
+    """"" when (method, params) is d.custom1.set of exactly the hash and label in want (rt_label_undo_want); else why"""
+    if want is None or method != "d.custom1.set" or not isinstance(params, (list, tuple)) or \
+            tuple(params) != tuple(want) or not _RT_HASH.match(want[0]) or not _RT_LABEL.match(want[1]):
+        return "only the old label of the one torrent in the journal's move"
+    return ""
+
+
+class RTorrentLabelUndo(_DlWriterMixin, RTorrentClient):
+    """the Undo of one category move in rTorrent whose old label no torrent has any more (owner-approved 2026-12-27):
+    a gate of its own, beside RTorrentWriter's, which still takes an existing label only. Made for one journal row; it
+    writes that row's label to that row's torrent, only while it has the label the move gave it, and nothing else"""
+    KIND = "rtorrent"
+
+    def __init__(self, read_client, journal, row):
+        self._writer_init(read_client, journal, 1)
+        self.want, self.want_why = rt_label_undo_want(row)
+        self.moved_to = row.get("category_to") if self.want else None
+
+    def refusal(self, method, params, cap=None):
+        return rt_label_undo_refusal(method, params, self.want)
+
+    def send(self, method, params):
+        self._send(method, tuple(params))
+
+    def native(self, path, p):
+        if path != "torrents/undoCategory":
+            raise PermissionError(f"{path} is not the one rTorrent write a label's Undo may send")
+        self._keys(path, p, ("hashes",))                   # the label is never the caller's: the journal's row holds it
+        if self.want is None:
+            raise PermissionError(self.want_why)
+        if self._one(p).upper() != self.want[0]:
+            raise PermissionError("not the torrent of that move")
+        t = next((x for x in self.torrents() if str(x.get("hash") or "").upper() == self.want[0]), None)
+        if t is None:                                      # read again right before
+            raise TorrentClientError("the torrent isn't in rTorrent now")
+        if str(t.get("category") or "") != self.moved_to:
+            raise TorrentClientError(f"its label is {str(t.get('category') or 'none')!r} now, not {self.moved_to!r}: "
+                                     "left alone")
+        return [("d.custom1.set", list(self.want))]
+
+
 TORRENT_WRITERS = {"transmission": TransmissionWriter, "deluge": DelugeWriter, "rtorrent": RTorrentWriter}
 
 # what may run when rTorrent erases a torrent without touching its files: these commands exactly, and ruTorrent's
@@ -1651,6 +1716,12 @@ class TorrentWriters:
 
     def write(self, kind, path, params, summary):
         self.get(kind).write(path, params, summary)
+
+    def undo_label(self, move, summary):
+        """the Undo of one rTorrent category move whose old label is gone (move: its journal row), while its switch is on"""
+        self.get("rtorrent")                               # refused while its switch is off, or it isn't read
+        RTorrentLabelUndo(self.clients["rtorrent"], self.journal, move).write(
+            "torrents/undoCategory", {"hashes": move["hash"]}, summary)
 
     @property
     def sent(self):
