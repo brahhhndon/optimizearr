@@ -2822,7 +2822,8 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             continue
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
-            f"<td>{_e(c)}</td>" if c else "<td class='mut nil'>–</td>" for c in cells) + "</tr>")
+            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{_e(c)}</td>" if c else
+            "<td class='mut nil'>–</td>" for i, c in enumerate(cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
             n_note += 1

@@ -9,3 +9,4 @@
   that differs says "Optimizearr ranks it" until you move that group yourself.
 - **Status is quieter on the first day.** The checks that run by themselves are one closed line, and reading the plan is named
   once.
+- **Fixed: on a desktop, two columns of "What Apply changes" ran into each other** when a plan turned Upgrades Allowed on.

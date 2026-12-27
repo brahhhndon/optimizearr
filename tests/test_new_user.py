@@ -464,6 +464,17 @@ class FirstDayPages(unittest.TestCase):
         self.assertIn("The changes in b don't come from what you staged", note)
         self.assertNotIn("back to your saved config", S.unstaged_change_note(["a"], staged, ["a"]))
 
+    def test_a_long_cell_wraps_in_what_apply_changes(self):
+        """"Upgrades Allowed turns on for HD-1080p" ran into the next column of the first plan's table; a short count
+        keeps its one line"""
+        lib = {"instance": "a", "changes": 2, "summary": {"profiles": 1, "other": 1}, "other_words": ["1 delay profile"],
+               "upgrades_on": ["HD-1080p"]}
+        h = S.render_apply_summary({}, {"libraries": [lib]}, {"at": "2026-01-01T00:00:00", "rc": 0}, ("current", "", ""))
+        self.assertIn("<td class=long>Upgrades Allowed turns on for HD-1080p</td>", h)
+        self.assertIn("<td>1 delay profile</td>", h)
+        with open(os.path.join(S.HERE, "ui", "css", "86-fix113-look.css"), encoding="utf-8") as fh:
+            self.assertIn("table.applytab td.long:is(:nth-child(3),:nth-child(4)){white-space:normal}", fh.read())
+
     def test_checks_that_never_ran_are_one_closed_line(self):
         new = list(S.RUN_NOW)[:6]
         au = {"version": "9.9.9", "plan": False, "old": 0, "new": new, "old_jobs": [], "due": [], "writers": []}
