@@ -519,7 +519,8 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows.
+  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
+  last card the review says it is done.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first

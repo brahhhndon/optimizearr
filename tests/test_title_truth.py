@@ -53,5 +53,42 @@ class Names(unittest.TestCase):
         self.assertRegex(h, r"href='/find\?q=Oak(\+|%20)%26(\+|%20)Ash'>Find it →</a>")
 
 
+def rows(n):
+    return [{"id": f"hdr:T{k}", "area": "hdr", "what": f"T{k}", "library": "radarr", "detail": "", "fix": "x", "ignored": None,
+             "link": None, "cmd": None, "new": False} for k in range(n)]
+
+
+class Review(unittest.TestCase):
+    """F2-2: Next goes on from the card it is on, though the list got shorter"""
+
+    def link(self, h, word):
+        m = [x for x in h.split("<a class=") if word in x.split("</a>")[0]]
+        q = m[0].split("href='")[1].split("'")[0].replace("&amp;", "&").split("?")[1]
+        return dict(p.split("=") for p in q.split("&"))
+
+    def card(self, items, q):
+        h = S.render_fix_review(items, "hdr", int(q.get("i", 0)), done=q.get("done") == "1", after=q.get("after", ""),
+                                before=q.get("before", ""))
+        return h.split("<h3>")[1].split("</h3>")[0].strip() if "<h3>" in h else "end"
+
+    def test_hide_then_next(self):
+        items = rows(4)
+        for at, stay, hid in ((0, "T1", "T1"), (1, "T2", "T2"), (3, "end", "end")):
+            nxt = self.link(S.render_fix_review(items, "hdr", at), "Done" if at == 3 else "Next")
+            self.assertIn(stay, self.card(items, nxt))                         # nothing hidden: one on
+            self.assertIn(hid, self.card(items[:at] + items[at + 1:], nxt))    # it left the list: still the next one
+        nxt = self.link(S.render_fix_review(items, "hdr", 2), "Next")
+        self.assertIn("T3", self.card(items[1:], nxt))                         # a card before it left
+
+    def test_previous(self):
+        items = rows(4)
+        prev = self.link(S.render_fix_review(items, "hdr", 2), "Previous")
+        self.assertIn("T1", self.card(items, prev))
+        self.assertIn("T1", self.card(items[1:], prev))
+
+    def test_no_title_in_the_address(self):
+        self.assertNotIn("T1", str(self.link(S.render_fix_review(rows(3), "hdr", 1), "Next")))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -692,7 +692,7 @@ class Http(D.HttpBase):
         page = self.req("GET", "/fix/review?area=import&i=0", ck)[1].decode()
         self.assertIn("1 of 2", page)
         self.assertIn("Replace file…", page)
-        self.assertIn("href='/fix/review?area=import&amp;i=1'", page)
+        self.assertIn("href='/fix/review?area=import&amp;i=1&amp;after=", page)
         self.assertIn("name=back value='/fix/review?area=import&amp;i=0'", page)
         self.assertIn("href='/title?lib=radarr&amp;id=", page)
         # two rows: no "Review one by one" link (it starts at three); the card route works all the same

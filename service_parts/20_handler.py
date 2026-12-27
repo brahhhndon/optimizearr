@@ -2040,7 +2040,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             i = _int(q.get("i", 0)) if re.match(r"^\d{1,5}\Z", q.get("i", "0") or "0") else 0
             return self._send(200, render_fix_review(self._fix_rows(), area, i, svc.safe_overlay_choices(),
                                                      svc.arr_links(), svc.libs(), svc.flash.get(q.get("msg", ""), ""),
-                                                     svc.flash.get(q.get("error", ""), ""), q.get("done") == "1"),
+                                                     svc.flash.get(q.get("error", ""), ""), q.get("done") == "1",
+                                                     *(q[k] if re.match(r"^[0-9a-f]{12}\Z", q.get(k) or "") else ""
+                                                       for k in ("after", "before"))),
                               "text/html; charset=utf-8")
         if path == "/what-if" and q.get("group") and not q.get("tier"):    # a Rank ladder chip: the form, filled in
             g_ = q["group"].strip()[:40]
@@ -2928,6 +2930,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                      "changed in qBittorrent. Undo below, or later on Apps → Download clients.")
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
+            # 1.2.7: the hidden row's place holds the next one; past the list's end the review is done
+            left = len(fix_review_rows(self._fix_rows(), f["review"])) if review else 0
+            on = f"/fix/review?area={f['review']}&i={int(f['i'])}{'&done=1' if 0 < left <= int(f['i']) else ''}" if review else ""
             if self._script() and f["id"] == PHONE_ALERTS_ID:
                 # 1.1.0: Setup's "No thanks" in place: the same words, and Setup shown again to see the step done
                 return self._js_reply(True, PHONE_ALERTS_NOTED, hidden=True,
@@ -2935,8 +2940,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self._script() and review:
                 # 1.1.0: a review card's Hide in place: the same words as its page; the next card is one press away
                 return self._js_reply(True, ignore_words(f["days"], False, self.service.hide_tied([f["id"]])), hidden=True,
-                                      link={"href": f"/fix/review?area={f['review']}&i={int(f['i'])}",
-                                            "label": "Next card"})
+                                      link={"href": on, "label": "Finish" if on.endswith("&done=1") else "Next card"})
             if self._script():
                 # 1.1.0: Hide / Show again in place: the same words, and the same Undo (Show again) as the page's
                 undo = ({"path": "/fix/ignore", "label": "Undo: show it again",
@@ -2951,8 +2955,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
             if review:                                  # back to the review card
-                back = f"/fix/review?area={f['review']}&i={int(f['i'])}"
-                return self._send(303, "ok", extra={"Location": back_with(back, "msg", self.service.flash_error(
+                return self._send(303, "ok", extra={"Location": back_with(on, "msg", self.service.flash_error(
                     ignore_words(f["days"], False, self.service.hide_tied([f["id"]]))))})
             # back to the page it was pressed on; the result (with Undo) inside the row's area section, where the
             # browser lands (#msg), not at the top of a long page

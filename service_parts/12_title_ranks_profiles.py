@@ -3658,7 +3658,23 @@ def fix_review_rows(items, area):
 REVIEW_H1 = "Review one by one"
 
 
-def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False):
+def review_row_id(it):
+    """a review card's row in its Next and Previous links: a short digest, so no title is in an address"""
+    return hashlib.sha256(str(it.get("id")).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def review_at(rows, i, after="", before=""):
+    """1.2.7: which card a review link opens. after / before: the row it was pressed on (review_row_id). While that row
+    is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row"""
+    for k, r in enumerate(rows):
+        if after and review_row_id(r) == after:
+            return k + 1
+        if before and review_row_id(r) == before:
+            return max(0, k - 1)
+    return max(0, i - 1) if after else i
+
+
+def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before=""):
     """/fix/review: one To fix row at a time, as a full card with all its buttons, and Previous / Hide / Next with a
     progress bar. Writes nothing itself (Hide is the usual /fix/ignore: the service's own state). area "all": every
     open problem, one after another"""
@@ -3667,8 +3683,9 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     lbl = FIX_REVIEW_TAB_WORDS[FIX_REVIEW_TABS[area]] if every else FIX_AREAS.get(area, area)
     back_list = f"/fix?tab={FIX_REVIEW_TABS[area]}" if every else f"/fix?area={area}"
     out = [flash_html(note, err)]
-    if not rows or (done and i >= len(rows) - 1):
-        said = (f"All {plural(len(rows), 'row')} reviewed." if done and rows else "Nothing left to review here.")
+    i = review_at(rows, i, after, before)
+    if not rows or (i >= len(rows) if after else done and i >= len(rows) - 1):
+        said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after) and rows else "Nothing left to review here.")
         out.append(f"<section class=ok><h2>{_e(lbl)}</h2><p>{_e(said)}</p><p>"
                    f"<a class=btn href='{_e(back_list)}'>Back to the list</a></p></section>")
         return page("Review", "".join(out), h1=REVIEW_H1, current="/fix")
@@ -3686,10 +3703,11 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    nxt = f"/fix/review?area={area}&i={i}&done=1" if last else f"/fix/review?area={area}&i={i + 1}"
+    me = review_row_id(it)
+    nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     nav = []
     if i > 0:
-        nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}'>‹ Previous</a>")
+        nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}'>‹ Previous</a>")
     if it["area"] != "problem":
         for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
                                                                "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
