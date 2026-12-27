@@ -26,7 +26,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   after 10 minutes without a lookup. `service.lookup_worker: false` makes each lookup a run of its own instead.
 - Keys are redacted from logs, plans, journals, error messages and the support bundle.
 - An app's address never holds a login (`http://name:password@host`): such an address is refused, and pages, logs and the
-  support bundle show it without the login. Up to 1.2.1, a key variable ending in a line break, or such an address, could
+  support bundle show it without the login. Up to 1.2.0, a key variable ending in a line break, or such an address, could
   put the key or the password in an error's text. If you shared logs or a support bundle, search them for `Invalid header
   value` and `nonnumeric port`, and change what you find there in that app.
 

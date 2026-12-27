@@ -8,7 +8,7 @@
 # confirm that lists each file and its target, journaled first. Refused on a protected library, for a file with any
 # other rejection, a "sample" under FORCE_IMPORT_SAMPLE_MIN_MB (a real sample), and for a Usenet download unless its
 # download client in the arr is known to have Remove Completed off (the arr would then delete the job's files after
-# the import). 1.2.2: the arr deletes the title's current file BEFORE it copies the new one in, and it calls a broken file
+# the import). 1.2.1: the arr deletes the title's current file BEFORE it copies the new one in, and it calls a broken file
 # "Sample" (runtime 0 or too short) or "Unable to determine if file is a sample" (nothing readable in it). So a sample is
 # refused over a file the library has, and any other file it replaces is named on the confirm page (tried on real apps).
 # Undo: none here (delete the imported file in the arr: Delete the file).

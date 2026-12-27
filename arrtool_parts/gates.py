@@ -460,7 +460,7 @@ def queue_record(cli, qid, app=None, item=None):
 
 
 def get_list(cli, path):
-    """1.2.2: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
+    """1.2.1: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
     another shape (an empty body, null, {}) raises, as an app that didn't answer does: only [] means that nothing is there"""
     got = cli.get(path)
     if not isinstance(got, list) or not all(isinstance(x, dict) for x in got):

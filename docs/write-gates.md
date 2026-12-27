@@ -1196,7 +1196,7 @@ These may act on any library in the config, protect mode included, unless noted.
   again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library). Every file
   must be in the app's list for that download and outside the title's own folder. Sonarr 4 is never asked with a
   series id (it would list the show's library files, and importing those deletes them): only the show it matched.
-  1.2.2: the confirm page names each file the library has now that the app deletes first, and says if its Recycle Bin keeps
+  1.2.1: the confirm page names each file the library has now that the app deletes first, and says if its Recycle Bin keeps
   it. Refused when the current file can't be read, and when two files of the download are for the same film or episode
   (the second would delete the first). The look's fingerprint goes with the press (`--key`): if a file, its size, a file
   it replaces or the Recycle Bin changed, nothing is sent.
@@ -1211,7 +1211,7 @@ These may act on any library in the config, protect mode included, unless noted.
   held in `Client.force_import` by `act_force_import` alone and checked again in `Client._force_import_ok`. Copy
   mode: the arr hardlinks or copies; the download is never moved or deleted. Refused: a protected library (in the
   client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), a "sample" of any
-  size where the library has a file already (1.2.2: the app deletes that file first, and it calls a broken download a
+  size where the library has a file already (1.2.1: the app deletes that file first, and it calls a broken download a
   sample too), any import when the current file can't be read, two
   files for the same film or episode (both left out), and a Usenet
   download unless its download client in the arr is known to have Remove Completed off (on, unknown or unreadable:

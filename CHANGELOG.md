@@ -5,16 +5,25 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Version 1.2.2 (2026-12-27)
 
+One new job, off: when failing indexers hold up the upgrade search, it can ask Radarr or Sonarr to test them again. Nothing
+else changes, and there is nothing to do after the update. The scoring data didn't change, so there is nothing to Apply: if
+the page shows "1 step to do", run plan, and it finds no changes.
+
+- **The upgrade search can get going again by itself.** A new job, off: when failing indexers hold up a library's
+  search, it asks Radarr or Sonarr to test them again, at most once an hour. It needs Prowlarr. Turn it on in
+  Settings → Schedule; it only reports until you tick its box.
+
+## Version 1.2.1 (2026-12-27)
+
 This release fixes older faults: a delete, a queue removal or an import could take the last good file in rare setups, and a
-key or password could show in an error's text. When Optimizearr can't be sure, the file now stays, so more torrents may stay
-in their client than before; the Queue page says why. One new job, off, can ask for a new test of failing indexers. The
-scoring data didn't change, so there is nothing to Apply: if the page shows "1 step to do", run plan. The reports run again by
-themselves, and only read.
+key or password could show in an error's text. When Optimizearr can't be sure, the file stays, so Storage may list fewer
+copies and more torrents may stay in their client; the pages say why. The scoring data didn't change, so there is nothing to
+Apply: if the page shows "1 step to do", run plan. The reports run again by themselves, and only read.
 
 - **A key or password no longer shows in an error's text.** In every version before this one, a key variable ending in a
   line break, or a login typed into an app's address, could stand readable in logs, on pages and in the support bundle.
-- **An app's error text shows no tracker or indexer key.** A tracker's passkey could show in
-  a refused Grab or indexer test. An address in such a text is now cut down to its host.
+- **An app's error text shows no tracker or indexer key.** A tracker's passkey could show in a refused Grab or indexer test.
+  An address in such a text is now cut down to its host.
 - **Shared a support bundle or logs from an earlier version?** Search them for `Invalid header value` and
   `nonnumeric port`. If a key or password stands there, replace it in that app, and delete what you posted.
 - **An address with a login in it is refused** with a plain message, and the service log names the setting. It never
@@ -47,37 +56,6 @@ themselves, and only read.
   and the quarantine took an empty answer about health, running tasks, free space or the library as "all is well".
 - **A long queue gets more time to answer,** up to 2 minutes.
 
-**Upgrades and the upgrade search**
-
-- **The upgrade search can get going again by itself.** A new job, off: when failing indexers hold up a library's
-  search, it asks Radarr or Sonarr to test them again, at most once an hour. It needs Prowlarr. Turn it on in
-  Settings → Schedule; it only reports until you tick its box.
-
-**Buttons and confirms**
-
-- **Delete this copy… needs proof of a second, whole file.** With storage folders set, it is refused when the other copy is
-  empty, cut short or can't be read, or when it may be this same file. The page says why.
-- **Set the storage folders of both libraries, or of none.** With only one set, Delete this copy… and Replace file… are
-  refused for a title both have, also for an HD and a 4K library. The page names the folder to set: Settings → General →
-  Folders. With none set, Delete this copy… warns, as before.
-- **Storage, Copies and To fix no longer call such a file a second copy.** Copies says in one line how many files it left
-  out, and why.
-- **Replace file… and Delete this copy… refuse a file in a Usenet folder**, also when a library's own folder lies in one.
-- **Replace file… is refused when the file may be another library's too**: at another path, or still listed there under
-  an old name. Press Refresh & Scan on the title in that library, then try again.
-- **Leaving Soon keeps a title when another library may use the same folder** at another path, or still lists its file
-  there under an old name.
-- **When another library's app gives an empty or odd answer, nothing is deleted.** It counted as "no files" before.
-- **The Leaving Soon job stops on such an answer.** It took every title out of the collection, and the next run put them
-  back with a new deadline and new alerts. It could also add titles in a Keep profile.
-
-## Version 1.2.1 (2026-12-26)
-
-This release makes the advice about copies kept twice safer. A file that may hold one more episode, or a copy that is gone
-from the disk, no longer counts as the second one. Where Optimizearr can't look on the disk, the page now says so. Storage may
-list fewer copies than before. The reports run again by themselves, and only read. The scoring data didn't change, so there
-is nothing to Apply: if the page shows "1 step to do" after the update, run plan, and it finds no changes.
-
 **Storage**
 
 - **A file that is gone from the disk no longer counts as the other copy.** An app can still list it, so the advice could
@@ -96,6 +74,21 @@ is nothing to Apply: if the page shows "1 step to do" after the update, run plan
 
 **Buttons and confirms**
 
+- **Delete this copy… needs proof of a second, whole file.** With storage folders set, it is refused when the other copy is
+  empty, cut short or can't be read, or when it may be this same file. The page says why.
+- **Set the storage folders of both libraries, or of none.** With only one set, Delete this copy… and Replace file… are
+  refused for a title both have, also for an HD and a 4K library. The page names the folder to set: Settings → General →
+  Folders. With none set, Delete this copy… only warns.
+- **Storage, Copies and To fix no longer call such a file a second copy.** Copies says in one line how many files it left
+  out, and why.
+- **Replace file… and Delete this copy… refuse a file in a Usenet folder**, also when a library's own folder lies in one.
+- **Replace file… is refused when the file may be another library's too**: at another path, or still listed there under
+  an old name. Press Refresh & Scan on the title in that library, then try again.
+- **Leaving Soon keeps a title when another library may use the same folder** at another path, or still lists its file
+  there under an old name.
+- **When another library's app gives an empty or odd answer, nothing is deleted.** It counted as "no files" before.
+- **The Leaving Soon job stops on such an answer.** It took every title out of the collection, and the next run put them
+  back with a new deadline and new alerts. It could also add titles in a Keep profile.
 - **Delete this copy… says when it can't look for the other copy on the disk**, because no storage folder is set for it.
   Open the title there first, or set the folders. On To fix, a movie with one shared file and a separate copy now says
   that only the separate one can be deleted.
