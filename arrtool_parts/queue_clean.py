@@ -102,7 +102,7 @@ _RX_PART_IMPORTED = re.compile(r"episodes? expected in this release w(as|ere) no
 _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import required|unknown (series|movie)|"
                            # setup or passing trouble, not a bad release (CompletedDownloadService texts)
                            r"not a valid local path|remote path mapping|unable to parse download|"
-                           r"automatic import is not possible|not enough free space|file is locked|access .*denied|"
+                           r"automatic import is not possible|not enough free space|file is locked|locked file|access .*denied|"
                            r"permission|"
                            # Radarr 7 / Sonarr 5 score the renamed file too: losing the formats on rename is a naming
                            # problem, not a worse release (ImportRejectionReason.NotCustomFormatUpgradeAfterRename)
@@ -114,6 +114,7 @@ _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import requi
                            r"failed to import", re.I)
 _RX_JUNK = re.compile(r"no files found are eligible|\bsample\b|no video files|no audio tracks|"
                       r"password|encrypted|archive|rar file|unpack|not a valid video file|0 bytes|corrupt", re.I)
+_RX_SAMPLE_NAME = re.compile(r"(\A|[-._])sample\.\w{2,4}\Z", re.I)       # sample.mkv, x-sample.mkv: never "The.Sample.2022.mkv"
 _RX_STALLED = re.compile(r"stalled|no connections|downloading metadata|metadata", re.I)
 # 6: downloads waiting on extraction. The arr's own text for a download that is still archives ("Found archive file,
 # might need to be extracted"), Unpackerr's and SABnzbd's post-processing words. Never for an archive that can't be
@@ -131,7 +132,7 @@ _RX_VIDEO_NAME = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|iso|flac|m
 def unpack_wait(r):
     """one queue record -> why it is waiting to be unpacked, or "" (not waiting, or an archive that can't be)"""
     msgs = queue_messages(r)
-    if _RX_UNPACK_FAILED.search(msgs):
+    if _RX_UNPACK_FAILED.search(queue_said(r)):
         return ""
     m = _RX_UNPACK_WAIT.search(msgs)
     if m:
@@ -427,11 +428,17 @@ def parse_timeleft(s):
 
 def _all_junk(r):
     """every file the arr reported on was rejected as junk (a rejected sample next to a good file is not junk)"""
-    per_file = [" | ".join([sm.get("title") or ""] + (sm.get("messages") or [])) for sm in r.get("statusMessages") or []
-                if sm.get("messages")]
+    per_file = [sm for sm in r.get("statusMessages") or [] if sm.get("messages")]
     if not per_file:
-        return bool(_RX_JUNK.search(queue_messages(r)))
-    return all(_RX_JUNK.search(x) for x in per_file)
+        return bool(_RX_JUNK.search(queue_said(r)))
+    return all(_junk_file(r, sm) for sm in per_file)
+
+
+def _junk_file(r, sm):
+    """is this file junk, by what the arr says about it or by a sample's file name? Not by any other word in its name: a
+    film called Password isn't locked"""
+    said = _without_names(r, " | ".join(str(x) for x in sm.get("messages") or []))
+    return bool(_RX_JUNK.search(said) or _RX_SAMPLE_NAME.search(str(sm.get("title") or "").strip()))
 
 
 def _not_an_upgrade(app, rs):
@@ -445,7 +452,7 @@ def _not_an_upgrade(app, rs):
         said = sm.get("messages") or []
         left = [x for x in said if not _RX_PART_IMPORTED.search(x)]
         about = " | ".join([sm.get("title") or ""] + left)
-        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _RX_JUNK.search(about):
+        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _junk_file(rs[0], dict(sm, messages=left)):
             return False
     return True
 
@@ -460,6 +467,26 @@ def queue_messages(r):
         out.append(sm.get("title") or "")
         out += sm.get("messages") or []
     return " | ".join(x for x in out if x)
+
+
+def _without_names(r, text):
+    """an arr's text without the names it can quote: the release, its files, the last part of its folder"""
+    names = [r.get("title"), str(r.get("outputPath") or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]]
+    names += [sm.get("title") for sm in r.get("statusMessages") or [] if sm.get("messages")]
+    for x in sorted({str(x) for x in names if len(str(x or "")) > 3}, key=len, reverse=True):
+        text = text.replace(x, " ")
+    return text
+
+
+def queue_said(r):
+    """queue_messages in the arr's (and the client's) own words alone: without the names of the release and its files,
+    which can hold any word. A line without messages under it is the arr's own text, unless it is a name"""
+    out = [r.get("errorMessage") or ""]
+    for sm in r.get("statusMessages") or []:
+        t = str(sm.get("title") or "")
+        out += sm.get("messages") or ([t] if " " in t and not (_RX_VIDEO_NAME.search(t) or _RX_ARCHIVE_NAME.search(t))
+                                      else [])
+    return _without_names(r, " | ".join(str(x) for x in out if x))
 
 
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
@@ -1093,7 +1120,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 vc, vd, fs = import_verdict(items)
                 if app in ("radarr", "sonarr") and force_import_candidates(items):
                     extra["force_import"] = True
-                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_messages(r)):
+                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_said(r)):
                     if unpack_over:
                         extra["unpack_waited"] = f"waited {waited:.0f} h to be unpacked"
                     else:

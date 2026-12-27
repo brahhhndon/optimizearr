@@ -2509,6 +2509,7 @@ IMPORT_REASON_TEXTS = [(re.compile(rx, re.I), name) for rx, name in (
     (r"^Unable to parse file", "UnableToParse"),
     (r"^Invalid season or episode", "InvalidSeasonOrEpisode"),
     (r"^Not enough free space", "MinimumFreeSpace"),
+    (r"^Locked file, try again later", "FileLocked"),
     (r"^Episodes? .* (was|were) not found in the grabbed release", "EpisodeNotFoundInRelease"),
     (r"does not have an absolute episode number and recently aired", "MissingAbsoluteEpisodeNumber"),
     (r"^Single episode file contains all episodes", "FullSeason"),
