@@ -328,7 +328,8 @@ the page picks up an edit within a minute, with no restart):
 
 ## What a search brought
 
-Since 1.2.4 a title's page, **Why hasn't this title upgraded?** and Status' last searches say how each search ended:
+Since 1.2.4 a title's page, **Why hasn't this title upgraded?** and **Upgrade search**'s last
+searches say how each search ended:
 
 - *better copy, 6.1 GB became 2.4 GB*, or *a better or first copy came in, 2.4 GB* when no old size is known. A season's
   sizes are all its files that came and all they replaced.
