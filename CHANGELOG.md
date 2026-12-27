@@ -71,13 +71,15 @@ Apply. The reports run again by themselves, and only read.
 
 ## Version 1.2.2 (2026-12-27)
 
-One new job, off: when failing indexers hold up the upgrade search, it can ask Radarr or Sonarr to test them again. Nothing
-else changes, and there is nothing to do after the update. The scoring data didn't change, so there is nothing to Apply: if
-the page shows "1 step to do", run plan, and it finds no changes.
+One new job, off: when failing indexers hold up the upgrade search, it can ask Radarr or Sonarr to test them again. There is
+nothing to do after the update. The scoring data didn't change, so there is nothing to Apply: if the page shows "1 step to
+do", run plan, and it finds no changes.
 
 - **The upgrade search can get going again by itself.** A new job, off: when failing indexers hold up a library's
   search, it asks Radarr or Sonarr to test them again, at most once an hour. It needs Prowlarr. Turn it on in
   Settings → Schedule; it only reports until you tick its box.
+- **The Activity log says that an indexer test needs no undo,** also for the tests your own Retest buttons send: it changed
+  no file and no setting.
 
 ## Version 1.2.1 (2026-12-27)
 
