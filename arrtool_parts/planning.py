@@ -1369,8 +1369,8 @@ def cf_spec_diff(mine, ladder, app=None):
 
 
 # the title conditions this tool builds from a list of group names (Builder.names_regex), by their name
-CF_NAME_LISTS = frozenset({"Group", "Not an x265-tier name", "Not an x265-tier encoder", "Not another tier's encoder",
-                           "Not a higher tier", "Not a tier that keeps UTR re-uploads"})
+CF_NAME_LISTS = frozenset({"Group", "Not an x265-tier name", "Not an x265-tier name (at the end)", "Not a name of the other format",
+                           "Not an x265-tier encoder", "Not another tier's encoder", "Not a higher tier", "Not a tier that keeps UTR re-uploads"})
 # these name the same groups again (a re-post of one of them): said only when nothing else changed
 CF_UTR_LIST_RX = re.compile(r"Not UTR(?: \(\d+\))?\Z|Not an encoder's UTR re-post\Z")
 # how names_regex opens its end-anchored names, up to 1.2.4 and since

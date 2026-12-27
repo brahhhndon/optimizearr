@@ -120,10 +120,25 @@ class NoBlurayNames(Base):
         b = T.Builder(m, "radarr")
         with mock.patch.object(T.Builder, "x265br_names", lambda self: []):
             R = b.build()
-        self.assertNotIn("x265 Bluray source", R["cfs"])
+        self.assertFalse(set(T.X265_BLURAY_CFS[:2]) & set(R["cfs"]))
         tg = R["cfs"].get("x265 Bluray source (trusted group)")
         if tg is not None:                 # the trusted-group bonus still matches, by group
-            self.assertNotIn("Not an x265-tier name", [s["name"] for s in tg["specifications"]])
+            self.assertFalse([s["name"] for s in tg["specifications"] if s["name"].startswith("Not an x265-tier name")])
+
+    def test_with_names_of_one_kind_only_the_other_format_is_left_out(self):
+        """1.2.5: an empty name list is a regex that matches every title, in either of the two formats"""
+        b = T.Builder(self.model(self.cfg()), "radarr")
+        for kept, left_out, gone, conds in (
+                (["TAoE"], T.X265_BLURAY_CFS[0], T.X265_BLURAY_CFS[1], ["Not an x265-tier name"]),
+                (["SEV"], T.X265_BLURAY_CFS[1], T.X265_BLURAY_CFS[0], ["Not an x265-tier name (at the end)"])):
+            with mock.patch.object(T.Builder, "x265br_names", lambda self, k=kept: list(k)):
+                R = b.build()
+            self.assertIn(left_out, R["cfs"])
+            self.assertNotIn(gone, R["cfs"])
+            self.assertNotIn("(?:)", json.dumps([R["cfs"][n] for n in T.X265_BLURAY_CFS if n in R["cfs"]]))
+            self.assertEqual([s["name"] for s in R["cfs"][T.X265_BLURAY_CFS[2]]["specifications"]
+                              if s["name"].startswith("Not an x265-tier name")], conds)
+            self.assertEqual(T.bonus_stack(R), T.bonus_stack(b.build()))
 
     def test_the_usual_ladder_keeps_the_bonus(self):
         R = T.Builder(self.model(self.cfg()), "radarr").build()

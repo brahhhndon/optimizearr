@@ -154,7 +154,7 @@ def bonus_stack(R, season_pack=True):
     streaming service), lossless and surround audio, the Criterion Collection and the season-pack bonus"""
     S = R["scores"]
     g = lambda *ns: max([S.get(n, 0) for n in ns] + [0])
-    bluray = g("x265 Bluray source", "x265 Bluray source (trusted group)") + g("Audio lossless")
+    bluray = g(*X265_BLURAY_CFS) + g("Audio lossless")
     web = g("Streaming service (top)", "Streaming service (good)", "Streaming service") + \
         g("Streaming service: MA (below 2160p)")
     # the owner's custom_formats count as bonuses too: together they must stay under the tier gap like the others
@@ -892,7 +892,7 @@ def x264_size_invariants(model, name, R, eff, step):
         compact = [S[R["tier_cf"][t]] for t in ("compact", "compact2") if R["tier_cf"].get(t) in S
                    and not (t in placed and S[R["tier_cf"][t]] > d["scores"][t])]
         if compact and not own & {"compact", "compact2"}:
-            c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+            c = max(compact) + g(*X265_BLURAY_CFS)
             if lift + x264br <= c:
                 fails.append(f"{name}: an unknown group's big x264 Bluray release ({lift + x264br}) is not over Tier 8 "
                              f"compact x265 Bluray ({c})")
@@ -910,7 +910,7 @@ def x264_size_invariants(model, name, R, eff, step):
         # I5 for the WEB-DL lift (1.1.0, owner's call 24): over Tier 8 compact x265, Bluray bonus included, like the
         # Bluray lift
         if X264_WEB_LIFT_CF in R["cfs"] and X264_WEB_LIFT_CF in S and compact and not own & {"compact", "compact2"}:
-            c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+            c = max(compact) + g(*X265_BLURAY_CFS)
             if S[X264_WEB_LIFT_CF] <= c:
                 fails.append(f"{name}: an unknown group's big x264 WEB-DL release ({S[X264_WEB_LIFT_CF]}) is not over "
                              f"Tier 8 compact x265 ({c})")
@@ -918,7 +918,7 @@ def x264_size_invariants(model, name, R, eff, step):
         if X264_WEBRIP_LIFT_CF in R["cfs"] and X264_WEBRIP_LIFT_CF in S:
             wr = S[X264_WEBRIP_LIFT_CF]
             if compact and not own & {"compact", "compact2"}:
-                c = max(compact) + g("x265 Bluray source", "x265 Bluray source (trusted group)")
+                c = max(compact) + g(*X265_BLURAY_CFS)
                 if wr <= c:
                     fails.append(f"{name}: an unknown group's big x264 WEBRip release ({wr}) is not over Tier 8 "
                                  f"compact x265 ({c})")
