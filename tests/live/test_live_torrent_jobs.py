@@ -4,6 +4,8 @@ written: an rTorrent label stored in two forms put back exactly, a torrent in tw
 count as in use, rTorrent's erase check on the confirm page, Transmission's own idle limit read as the arrs read it,
 and space-pause starting what it can while one held client can't be read."""
 import base64
+import contextlib
+import io
 import os
 import shutil
 import sys
@@ -11,6 +13,7 @@ import time
 import unittest
 import urllib.parse
 import xmlrpc.client
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -103,6 +106,53 @@ class TransmissionSeedRule(LW._Live):
         t = dict(r["transmission"][h], client_kind="transmission")
         self.assertIs(T.arr_seed_limit_reached(t, prefs, time.time()),
                       True if prefs["max_inactive_seeding_time_enabled"] else False)
+
+
+class FinishTimes(LW._Live):
+    """when a torrent finished, and the category moves that wait on it, with the default settings"""
+
+    def run_moves(self, now_ts=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            T.qbit_category_run(self.m, True, snap=self.snap(), tracked=set(), now_ts=now_ts)
+        return out.getvalue()
+
+    def test_each_client_says_when(self):
+        t0 = time.time()
+        hs = self.scratch()
+        rows = self.rows()
+        for k, h in hs.items():
+            self.assertTrue(t0 - 5 <= rows[k][h]["completion_on"] <= time.time() + 5, (k, rows[k][h]["completion_on"]))
+        hs = self.downloading()
+        rows = self.rows()
+        for k, h in hs.items():
+            self.assertIsNone(rows[k][h]["completion_on"], k)
+
+    def test_deluge_and_rtorrent_move_after_the_hour(self):
+        self.m.c["qbit_writes"]["category_moves"] = {"enabled": True, "rules": [{"from": "radarr", "to": "live-seeding"}]}
+        self.m.c["transmission"]["writes"] = False
+        dg, rt = H.Dg(self.c), H.Rt(self.c).p
+        dg.login()
+        if "live-seeding" not in dg("label.get_labels"):
+            dg("label.add", "live-seeding")
+        self.addCleanup(dg, "label.remove", "live-seeding")
+        holder = self.scratch(kinds=("rtorrent",))["rtorrent"]       # rTorrent knows a label only from a torrent
+        rt.d.custom1.set(holder.upper(), "live-seeding")
+        hs = self.scratch(kinds=("deluge", "rtorrent"))
+        snap = self.snap()
+        for h in list(snap["torrents"]):                             # the harness's own torrents are never written
+            if h not in set(hs.values()) | {holder}:
+                snap["torrents"][h]["ignored"] = True
+        with mock.patch.object(self, "snap", lambda: snap):
+            self.assertIn("finished less than 1 h ago", self.run_moves())
+            self.assertEqual({self.rows()[k][h]["category"] for k, h in hs.items()}, {"radarr"})
+            out = self.run_moves(time.time() + 2 * 3600)
+        self.assertIn("moved 2 torrents", out)
+        rows = self.wait(lambda r: all(r[k][h]["category"] == "live-seeding" for k, h in hs.items()),
+                         "both clients to show the new label", 20)
+        for k, h in hs.items():                                      # the label alone changed: same place, still there
+            self.assertEqual((rows[k][h]["save_path"], rows[k][h]["progress"]),
+                             (snap["torrents"][h]["save_path"], 1), k)
 
 
 class SpacePauseOneClientUnreadable(LW._Live):

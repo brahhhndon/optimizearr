@@ -3640,7 +3640,7 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
             continue
         row = dict(qbit_summary(t), frm=r["from"], to=r["to"], ok=False, why="")
         mh = r.get("min_hours") if _plain_int(r.get("min_hours")) else conf["min_hours"]
-        done_at = _qb_float(t.get("completion_on"))
+        ago = hours_since_finished(t, now_ts)
         kind, cid = t.get("client_kind") or "qbit", tid(t)
         have = cats if cid == "qbit" else (labels or {}).get(cid)
         if t.get("also_in"):
@@ -3660,8 +3660,10 @@ def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("
         elif r["to"] not in have:
             row["why"] = (f"{DL_CLIENT_LABELS[kind]} has no {'category' if kind == 'qbit' else 'label'} {r['to']!r} "
                           "(this tool never makes one)")
-        elif mh and (not done_at or done_at <= 0 or (now_ts - done_at) / 3600 < mh):
-            row["why"] = f"finished less than {mh} h ago (or when is unknown)"
+        elif mh and ago is None:
+            row["why"] = f"when it finished is unknown (min_hours is {mh}; 0 moves without that wait)"
+        elif mh and ago < mh:
+            row["why"] = f"finished less than {mh} h ago"
         else:
             row["why"] = torrent_category_block(t, snap, r["to"])
             row["ok"] = not row["why"]

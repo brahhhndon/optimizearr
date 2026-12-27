@@ -294,7 +294,9 @@ out. Each run is one Undo on To fix.
 `trackers`) moves a finished torrent that no arr still has in its queue to another category, so it keeps seeding
 outside the arr's, in qBittorrent, Deluge or rTorrent (their labels; Transmission has no categories). Never a torrent
 whose files another torrent shares (or isn't known not to), never one whose Automatic Torrent Management would move
-its files, never into a category (or label) the client doesn't have. A new category
+its files, never into a category (or label) the client doesn't have. rTorrent keeps no list of labels: it has one once
+some torrent carries it. A torrent waits `min_hours` (1) after it finished; when the client doesn't say when that was, it
+stays, and the job's log says so (`min_hours: 0` moves without the wait). A new category
 can bring that category's share limits (qBittorrent 5.2+). Report only until `category_moves.enabled`,
 a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`
 (Settings → Schedule: its write tick, behind the danger confirm); each run is one Undo on To fix.

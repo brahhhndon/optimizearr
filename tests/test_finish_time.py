@@ -138,5 +138,47 @@ class NoHardlinkWaits(unittest.TestCase):
                 self.assertEqual([r["signal"] for r in self.scan(kind, None, nohl_min_hours=0)[0]], ["nohl"])
 
 
+class CategoryMovesWait(unittest.TestCase):
+    """with the default wait of an hour no torrent of Deluge or rTorrent was ever moved: their finish time wasn't read"""
+
+    def plan(self, kind, done, **conf):
+        t = read(kind, done)
+        c = T.category_moves_conf({"qbit_writes": {"category_moves": dict(
+            {"enabled": True, "rules": [{"from": "radarr", "to": "radarr-seeding"}]}, **conf)}})
+        off = {"apply_move_completed": False, "move_completed": False, "apply_queue": False}
+        labels = mock.Mock(labels=lambda: ["radarr", "radarr-seeding"], label_options=lambda x: off)
+        snap = {"ok": True, "torrents": {HASH: t}, "clients": {kind: labels}}
+        with mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
+                mock.patch.object(T, "category_move_block", lambda t, s, to: ""):
+            return T.category_moves_plan(snap, c, set(), {"radarr-seeding": {}}, NOW,
+                                         labels={kind: ["radarr", "radarr-seeding"]}, kinds=(kind,))[0]
+
+    def test_default_settings(self):
+        for kind in ("qbit", "deluge", "rtorrent"):
+            for hours, ok in ((0, False), (0.9, False), (1.1, True), (23, True), (25, True)):
+                with self.subTest(kind=kind, hours=hours):
+                    r = self.plan(kind, NOW - hours * HOUR)
+                    self.assertEqual((r["ok"], r["why"]), (ok, "" if ok else "finished less than 1 h ago"))
+
+    def test_a_longer_wait(self):
+        for kind in ("qbit", "deluge", "rtorrent"):
+            self.assertFalse(self.plan(kind, NOW - 23 * HOUR, min_hours=24)["ok"])
+            self.assertTrue(self.plan(kind, NOW - 25 * HOUR, min_hours=24)["ok"])
+
+    def test_unknown_stays_and_says_so(self):
+        for kind in ("qbit", "deluge", "rtorrent"):
+            with self.subTest(kind=kind):
+                r = self.plan(kind, None)
+                self.assertFalse(r["ok"])
+                self.assertIn("when it finished is unknown", r["why"])
+                self.assertIn("min_hours is 1; 0 moves without that wait", r["why"])
+                self.assertTrue(self.plan(kind, None, min_hours=0)["ok"])
+
+    def test_transmission_has_no_categories(self):
+        r = self.plan("transmission", NOW - 25 * HOUR)
+        self.assertFalse(r["ok"])
+        self.assertNotIn("finished", r["why"])
+
+
 if __name__ == "__main__":
     unittest.main()

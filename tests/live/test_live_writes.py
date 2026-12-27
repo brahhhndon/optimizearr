@@ -15,6 +15,7 @@ import time
 import unittest
 import urllib.parse
 import xmlrpc.client
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -45,6 +46,8 @@ class FakeArr:
             return {"records": [], "totalRecords": 0}
         if path == "/rootfolder":
             return [{"path": "/downloads/media/movies"}]
+        if path == "/system/status":
+            return {"startTime": "2026-01-01T00:00:00Z"}
         return {} if path.startswith("/config") else []
 
 
@@ -121,6 +124,9 @@ class _Live(unittest.TestCase):
         self.jpath = os.path.join(self.m.state_dir, "journals", f"actions-{time.strftime('%Y%m%d')}.jsonl")
         self.readers = {k: v for k, v in L.readers().items() if k in KINDS}
         self.arrs = {"radarr": (FakeArr(), "radarr", "6")}
+        only = mock.patch.object(T, "every_arr_client", lambda model, clients, why=None: dict(self.arrs))
+        only.start()                             # no discovery: this one Radarr is all there is
+        self.addCleanup(only.stop)
         self.out = []
         self.added = {}
 

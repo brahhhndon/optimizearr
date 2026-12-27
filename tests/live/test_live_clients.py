@@ -221,6 +221,7 @@ class Commands(unittest.TestCase):
         for kind in ("transmission", "deluge", "rtorrent", "qbit"):
             with self.subTest(client=kind):
                 snap = T.qbit_snapshot(self.model(kind), {})
+                snap["untold"] = list                      # no app is asked here which clients it names
                 self.assertTrue(snap["ok"], snap["why"])
                 self.assertTrue(str(snap["version"]).startswith(VERSIONS[kind]))
                 ts = snap["torrents"]
