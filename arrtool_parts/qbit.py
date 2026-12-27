@@ -3641,6 +3641,33 @@ def category_rule_for(t, rules):
     return None
 
 
+def category_moves_circle(rules):
+    """"" or the circle these rules send a torrent round in ("radarr → seed → radarr"): it would move again at every
+    run, for ever. Followed with category_rule_for itself, for each tracker the rules name and for any other. A saved
+    circle isn't a config error (every page and job would stop on it): the job moves nothing and says why"""
+    rules = [r for r in rules if isinstance(r, dict)] if isinstance(rules, list) else []
+    hosts = {""} | {x.lower() for r in rules for x in (r.get("trackers") if isinstance(r.get("trackers"), list) else ())
+                    if isinstance(x, str)}
+    for host in sorted(hosts):
+        for start in sorted({r["from"] for r in rules if isinstance(r.get("from"), str)}):
+            way = [start]
+            while True:
+                r = category_rule_for({"category": way[-1], "tracker": host}, rules)
+                if r is None or not isinstance(r.get("to"), str):
+                    break
+                way.append(r["to"])
+                if way[-1] in way[:-1]:
+                    return " → ".join(way[way.index(way[-1]):])
+    return ""
+
+
+def category_moves_circle_words(rules):
+    """the same as a sentence, or an empty string"""
+    way = category_moves_circle(rules)
+    return (f"the rules go in a circle ({way}): each run would move the same torrents again. Take one of them out of "
+            "qbit_writes.category_moves.rules") if way else ""
+
+
 def category_moves_plan(snap, conf, tracked, cats, now_ts, labels=None, kinds=("qbit",), tracked_why=()):
     """-> rows [qbit_summary + ok, why, frm, to] for every torrent a rule matches, each checked now. cats:
     the qBittorrent named qbit's categories; labels: {id: [label]} for Deluge and rTorrent, and {id: categories} for
@@ -3699,6 +3726,10 @@ def qbit_category_run(model, apply, snap=None, clients=None, tracked=None, now_t
             "sent")
     if not conf["rules"]:
         print("qbit-category: no rules (qbit_writes.category_moves.rules): nothing to do")
+        return 0
+    why = category_moves_circle_words(conf["rules"])
+    if why:
+        print(f"qbit-category: nothing was moved: {why}")
         return 0
     if snap is None:
         if clients is None:

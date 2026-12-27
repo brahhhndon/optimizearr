@@ -78,6 +78,25 @@ class Switches(unittest.TestCase):
             S.writer_switch_mutation({"switch": "qbit_writes.mover_pause.enabled", "enabled": "on"},
                                      {"qbit_writes": {"mover_pause": "yes"}})
 
+    def test_rules_in_a_circle_cant_be_turned_on(self):
+        """1.2.6; saved already, Settings still opens and Schedule says why nothing moves"""
+        sw = {"switch": "qbit_writes.category_moves.enabled", "enabled": "on"}
+        rules = [{"from": "radarr", "to": "seed"}, {"from": "seed", "to": "radarr"}]
+        c = {"qbit": {"url": "u"}, "qbit_writes": {"enabled": True, "category_moves": {"rules": rules}}}
+        with self.assertRaises(ValueError) as e:
+            S.writer_switch_mutation(sw, c)
+        self.assertIn("category moves stay off: the rules go in a circle (radarr → seed → radarr)", str(e.exception))
+        S.writer_switch_mutation(dict(sw, enabled="off"), c)                          # off always works
+        c["qbit_writes"]["category_moves"]["enabled"] = True
+        self.assertFalse(S.writer_setup_state(c)["qbit-category"])
+        parts = S.writer_setup_parts(c)["qbit-category"]
+        self.assertEqual([ok for ok, _ in parts], [True, True, False])
+        self.assertIn("It moves nothing: the rules go in a circle (radarr → seed → radarr)", parts[2][1])
+        rules.pop()
+        S.writer_switch_mutation(sw, c)
+        self.assertTrue(S.writer_setup_state(c)["qbit-category"])
+        self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["qbit-category"]], [True, True])
+
     def test_confirm_words_and_dry_run(self):
         c = {"qbit_writes": {"mover_pause": {}}}
         on = S.writer_switch_confirm_text("qbit_writes.mover_pause.enabled", "on", c,

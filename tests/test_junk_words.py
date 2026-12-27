@@ -73,7 +73,7 @@ class RealJunkStaysJunk(unittest.TestCase):
     def test_a_samples_file_name(self):
         for f in ("film-sample.mkv", "sample.mkv", "Film.2022-G.sample.mp4"):
             self.assertEqual(category(rec("Film.2022-G", (f, "Unable to parse file"))), "failed_import", f)
-        for f in ("The.Sample.2022-G.mkv", "sampler.mkv"):
+        for f in ("The.Sample.2022-G.mkv", "sampler.mkv", "x_sample.mkv"):     # after a _ it never counted: it stays
             self.assertEqual(category(rec("Film.2022-G", (f, "Unable to parse file"))), "needs_you", f)
 
     def test_the_clients_own_error(self):

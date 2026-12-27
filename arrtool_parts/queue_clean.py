@@ -114,7 +114,7 @@ _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import requi
                            r"failed to import", re.I)
 _RX_JUNK = re.compile(r"no files found are eligible|\bsample\b|no video files|no audio tracks|"
                       r"password|encrypted|archive|rar file|unpack|not a valid video file|0 bytes|corrupt", re.I)
-_RX_SAMPLE_NAME = re.compile(r"(\A|[-._])sample\.\w{2,4}\Z", re.I)       # sample.mkv, x-sample.mkv: never "The.Sample.2022.mkv"
+_RX_SAMPLE_NAME = re.compile(r"(\A|[-.])sample\.\w{2,4}\Z", re.I)       # sample.mkv, x-sample.mkv: never "The.Sample.2022.mkv"
 _RX_STALLED = re.compile(r"stalled|no connections|downloading metadata|metadata", re.I)
 # 6: downloads waiting on extraction. The arr's own text for a download that is still archives ("Found archive file,
 # might need to be extracted"), Unpackerr's and SABnzbd's post-processing words. Never for an archive that can't be
