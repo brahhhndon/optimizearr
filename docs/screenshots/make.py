@@ -1288,6 +1288,35 @@ def write_sweep(sd, files):
     with open(os.path.join(sd, "sweep-history.jsonl"), "w") as fh:
         for h in sorted(hist, key=lambda h: h["at"]):
             fh.write(json.dumps(h) + "\n")
+    write_search_results(sd, hist)
+
+
+def write_search_results(sd, hist):
+    """search-results.jsonl: how the searches ended, as many of each kind as the upgrade report counted, so the lists
+    behind What the searches brought hold what the numbers say"""
+    pick, rows = random.Random(124), []
+    for lib, r in (T.read_json_quiet(os.path.join(sd, "upgrades.json")) or {}).get("instances", {}).items():
+        want = [(lane, w) for lane, v in ((r.get("results") or {}).get("kinds") or {}).items()
+                for w in T.RESULT_WORDS for _ in range(v[w])]
+        pick.shuffle(want)
+        mine = sorted((h for h in hist if h.get("instance") == lib and h.get("result")), key=lambda h: h["at"], reverse=True)
+        for h, (lane, w) in zip(mine, want):
+            x = {"at": h["at"], "instance": lib, "app": h["app"], "id": h["id"], "season": h["season"], "title": h["title"],
+                 "lane": lane, "result": w}
+            new = round(pick.uniform(1.8, 4.6), 2)
+            if w in ("better", "other", "lost", "coming"):
+                x["release"] = f"{dotted(h['title'])}.1080p.BluRay.x265-SEV"
+            if w in ("better", "other"):
+                x.update(files=1, gb=new)
+                if lane != "missing":
+                    x["gb_was"] = round(new * pick.uniform(1.4, 2.8), 2)
+            if w == "lost" and pick.random() < 0.5:
+                x["failed"] = 1
+            if w == "unknown":
+                x["why"] = "the library wasn't reached"
+            rows.append(x)
+    with open(os.path.join(sd, T.RESULTS_FILE), "w") as fh:
+        fh.writelines(json.dumps(x) + "\n" for x in sorted(rows, key=lambda x: x["at"]))
 
 
 JOB_RESULTS = {      # name: (hours ago, rc, seconds, summary)
@@ -1451,7 +1480,12 @@ def why_not_for(res, season=None):
     def target(lane, sn, reason, **kw):
         t = {"lane": lane, "season": sn if series else "", "reason": reason, "skip": "searched in the last 30 days",
              "queued": False, "streak": 3, "last_search": utc(2),
-             "history": [{"at": utc(2), "result": "nothing", "release": ""}], "near_miss": None,
+             # how each search ended (state/search-results.jsonl); the oldest is from before that was kept
+             "history": [{"at": utc(75), "result": "searched", "release": None},
+                         {"at": utc(40), "result": "searched", "release": None, "ended": {
+                             "result": "lost", "failed": 1, "release": f"{dotted(res['title'])}.1080p.BluRay.x265-SEV"}},
+                         {"at": utc(2), "result": "searched", "release": None, "ended": {"result": "nothing"}}],
+             "near_miss": None,
              "plan": {"at": utc(0, 1), "position": 41, "eligible": 300}, "lane_today": 4, "lane_per_day": 20}
         t.update(kw)
         targets.append(t)
@@ -4030,6 +4064,7 @@ def big_search(svc, sd):
     with open(os.path.join(sd, "sweep-history.jsonl"), "w") as fh:
         for h in sorted(hist, key=lambda h: h["at"]):
             fh.write(json.dumps(h) + "\n")
+    write_search_results(sd, hist)
     ans = _big_prowlarr_answers(time.time())
     for ix in ans["/indexer"]:
         if ix["name"] in ("UsenetPrime", "NZBVault"):

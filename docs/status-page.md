@@ -1029,8 +1029,8 @@ backups, where Optimizearr's own settings are kept.
     paused, off, stopping, stopped by you or a check that isn't set up show no hit rate and no time estimate; held says
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
-    **The exact line**. Last searches say what came of each:
-    asked the arr to search, grabbed a better copy, nothing good enough found. The bar and the days left count only
+    **The exact line**. Last searches say
+    [how each ended](upgrade-search.md#what-a-search-brought). The bar and the days left count only
     titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
     guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,

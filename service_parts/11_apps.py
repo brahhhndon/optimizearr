@@ -2241,8 +2241,7 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
             if hist:
                 srch += "<details><summary>history</summary><ul>" + "".join(
                     f"<li>{_e(when_plain(h.get('at'))[:10])} "
-                    f"{_e(SEARCH_RESULT_WORDS.get(str(h.get('result')), h.get('result')))}"
-                    + (f": {_e(h.get('release'))}" if h.get("release") else "") + "</li>" for h in hist[:20]) + \
+                    f"{search_result_html(h)}</li>" for h in hist[:20]) + \
                     "</ul></details>"
             nm = x.get("near_miss") if isinstance(x.get("near_miss"), dict) else None
             near = "<span class=mut>none</span>"

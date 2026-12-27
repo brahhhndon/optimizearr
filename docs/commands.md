@@ -236,6 +236,9 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
     Upgrades, Upgrade search and the Estimate. A rate shows only from 50 searches with a known result (`better`, `other`,
     `lost`, `nothing`). Beside it, `x265_swaps`: the x264 files x265 replaced in 30 days, with their sizes before and after
     (`unsized`: those left out because a size isn't known).
+  - `why-not --json` and `title-info --why-not` give it beside each search of a title's `history` as `ended` (`result`, and
+    `why`, `release`, `gb`, `gb_was`, `failed` where known), and `/api/status` in `recent_searches` (1.2.4). No `ended`: no
+    row for that search.
   - The newest row of a search counts (`at`, `instance`, `id` and `season` name it). Rows are kept 400 days, at most
     100,000. Searches from before 1.1.8 have none.
 - The `cf_score` lane ranks x265 files by how far they sit below their profile's best tier, whether or not the arr lists them under Wanted → Cutoff Unmet, and searches the biggest gains first (after the titles it never searched: every title gets a turn before a second one) at a few a day.
