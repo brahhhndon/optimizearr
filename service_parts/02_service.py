@@ -1181,7 +1181,7 @@ class Service:
 
     def _post_target(self, t, url, title, msg, level, key):
         n = self.cfg.get("notify") or {}
-        base = str(n.get("base_url") or "").rstrip("/")
+        base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
         kind = str(t.get("type") or "ntfy").lower()
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
@@ -4141,9 +4141,37 @@ class Service:
                 raise ValueError("a password is already set: log in with it")       # a first password won the race
             d["schema"] = 1
             d["login"] = {"choice": "open", "at": iso(self.clock())}
+            d.pop("home_look", None)
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} no login on this network was chosen\n")
         self._drop_setup_code()             # used once: Set a password on Settings → Login needs a new one
+
+    def home_look(self):
+        """1.2.4: the owner chose "Password for me, home can look": a visitor from home with no login reads as a viewer
+        (Handler._role). Off by default, and off whenever that can't be told: no login set, secrets.json unreadable,
+        safe mode (the config that lists the proxies was refused)"""
+        if getattr(self, "safe_mode", None) or not self.auth_on():
+            return False
+        try:
+            c = self._store().get("home_look")
+        except ValueError:
+            return False
+        return isinstance(c, dict) and c.get("on") is True
+
+    def set_home_look(self, on):
+        """turn it on or off (Handler._ops_post: the owner's login and, to turn it on, its confirm and tick): one entry
+        in secrets.json"""
+        if on and not self.auth_on():
+            raise ValueError("set a password first")
+        with self.secrets_lock:
+            d = self._store()
+            d["schema"] = 1
+            d.pop("home_look", None)
+            if on:
+                d["home_look"] = {"on": True, "at": iso(self.clock())}
+            self._save_store(d)
+        self.log("service").write(f"{self.clock():%m-%d %H:%M} home can look without a password was turned "
+                                  f"{'on' if on else 'off'} on Settings\n")
 
     def session_secret(self):
         if self.token:
@@ -4275,6 +4303,8 @@ class Service:
             d["page"] = {"salt": salt.hex(), "hash": h.hex(), "rounds": PASSWORD_ROUNDS}
             d["session"] = secrets.token_hex(32)
             d.pop("login", None)            # a password ends No login on this network
+            if first:
+                d.pop("home_look", None)    # left from an older password: a new first one starts with it off
             self._save_store(d)
         self.log("service").write(f"{self.clock():%m-%d %H:%M} the page password was set on Settings\n")
         self._drop_setup_code()             # used once: a later first password needs a new code
@@ -4878,7 +4908,7 @@ class Service:
                         "rolled back to") else "Before a save: ") + config_save_summary(cur, new))
             if edits:
                 self._restage_after_save(edits)
-        self.log("service").write(f"{now:%m-%d %H:%M} config saved from Settings: {what} (old copy in "
+        self.log("service").write(f"{now:%m-%d %H:%M} config saved from Settings: {no_names(what)} (old copy in "
                                   "state/config-backups)\n")
         with self._quiet_lock():            # tick reads cfg, next and the upgrade search under this lock
             self._maybe_reload(now, force=True)
@@ -8572,7 +8602,7 @@ class Service:
         for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})()):
             if isinstance(b, dict) and lib in arrtool.bazarr_serves(self.cfg or {}, b)[0] and \
                     str(b.get("url") or "").startswith(("http://", "https://")):
-                out.append((f"Open in {b.get('name') or 'Bazarr'}", str(b["url"]).rstrip("/") +
+                out.append((f"Open in {b.get('name') or 'Bazarr'}", arrtool.link_base(b["url"]) +
                             (f"/movies/{_int(res.get('id'))}" if res.get("app") == "radarr" else
                              f"/series/{_int(res.get('id'))}")))
         return out
@@ -11779,15 +11809,17 @@ class Service:
             else None
         return out
 
-    def leaving_soon_page(self):
+    def leaving_soon_page(self, names=False):
         """/leaving-soon and /api/leaving-soon: the last leaving-soon run (dry or applied) from the state folder, and
-        the job. No Plex or arr call."""
+        the job. No Plex or arr call. names: the people the rules name, for the owner's login only"""
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         out = {"now": iso(self.clock()), "enabled": bool(conf.get("enabled")), "collection": str(conf["collection"]),
                "grace_days": conf.get("grace_days"), "unmonitor": bool(conf.get("unmonitor")),
                "libraries": sorted(conf["libraries"]),
                "rules": {n: {k: v for k, v in lib.items() if not str(k).startswith("_")}
                          for n, lib in conf["libraries"].items() if isinstance(lib, dict)}}
+        if not names:
+            out["rules"] = ls_rules_unnamed(out["rules"])
         with self.lock:
             j = dict(self.jobs.get("leaving-soon") or {})
             out["job"] = {"enabled": self.job_spec("leaving-soon").get("enabled") is not False, "last": j.get("last"),
@@ -14955,9 +14987,9 @@ class Service:
         body = d["headline"] + (f"\n{tabs}" if tabs else "") + \
             ("\n" + "\n".join("- " + x for x in needs[:8]) if needs else "") + \
             (f"\n… and {len(needs) - 8} more on To fix" if len(needs) > 8 else "")
-        base = (self.cfg.get("notify") or {}).get("base_url")
+        base = arrtool.link_base((self.cfg.get("notify") or {}).get("base_url"))
         if base:
-            body += f"\n{str(base).rstrip('/')}/report/weekly"
+            body += f"\n{base}/report/weekly"
         return f"Optimizearr: weekly report {d['week']}", body[:4000]
 
     def notify_preview(self):
@@ -15022,6 +15054,18 @@ class Service:
         """every open thing to fix (_fix_items_build), once per change of what it reads when the page cache is on; each
         caller gets its own copy"""
         return self.page_memo("fix_items", self._fix_items_build, _page_copy)
+
+    def with_requesters(self, items):
+        """fix_items' rows with who requested each title, for the owner's login only (Handler._fix_rows). Everything
+        else that reads fix_items gets no name (1.2.4)"""
+        rq = (self.report("requests") or {}).get("requests")
+        by = {str(r.get("id")): str(r["requested_by"]) for r in rq if isinstance(r, dict) and r.get("requested_by")} \
+            if isinstance(rq, list) else {}
+        for i in items:
+            who = by.get(str(i.get("id")).rsplit(":", 1)[-1]) if i.get("area") == "requests" else None
+            if who and re.search(r" · requested \S+\Z", str(i.get("detail") or "")):
+                i["detail"] += f" by {who}"
+        return items
 
     def _fix_items_build(self):
         """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
@@ -16755,7 +16799,7 @@ class Service:
     def _side_fix_items(self, add):
         """sub-audit, requests-audit and usenet-audit rows for the To fix page"""
         sa = self.report("subs") or {}
-        bz_url = {b.get("name"): b.get("url") for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
+        bz_url = {b.get("name"): arrtool.link_base(b.get("url")) for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})())
                   if isinstance(b, dict)}
         realow = self.realow_rows()            # the real-group low score's rows (relabel-real)
         idle_bz = bazarr_idle_words(self.cfg)
@@ -16876,11 +16920,11 @@ class Service:
             # A29: a request waiting for approval is decided in Seerr: the row says so and opens Seerr's requests
             unread = r.get("note") == "unread"
             approval = "approval in Seerr" in str(r.get("blocker") or "")
-            seerr_url = str(((self.cfg or {}).get("seerr") or {}).get("url") or "") \
+            seerr_url = arrtool.link_base(((self.cfg or {}).get("seerr") or {}).get("url")) \
                 if isinstance((self.cfg or {}).get("seerr"), dict) else ""
             it = add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
-                blocker + f" · requested {r.get('created') or '?'}"
-                + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
+                # last in the row, and without the name: with_requesters adds it for the owner's login only
+                blocker + f" · requested {r.get('created') or '?'}",
                 REQUEST_APPROVAL_FIX if approval else
                 "Nothing to do yet: check again once that library answers." if unread else
                 ("Press Why not for the upgrade search's detail, then act on the reason shown." if ins else

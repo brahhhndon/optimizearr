@@ -92,8 +92,8 @@ class WriteGatesComplete(unittest.TestCase):
 
     def test_the_writer_switch_section_and_the_code_lists_agree(self):
         """docs/write-gates.md, "Writer switches", names every switch in the code's lists by its dotted name, and
-        names nothing the code doesn't list but the five with their own checks. Roll back's words cover the same ones"""
-        named = set(re.findall(r"`((?:[a-z_]+\.)[a-z0-9_.-]+|report_only)`",
+        names nothing the code doesn't list but the six with their own checks. Roll back's words cover the same ones"""
+        named = set(re.findall(r"`((?:[a-z_]+\.)[a-z0-9_.-]+|report_only|home_look)`",
                                self.gates.split("\n## Writer switches\n", 1)[1].split("\n## ", 1)[0]))
         code = {f"{b}.{k}" for b, k in S.WRITER_SWITCH_KEYS} | \
             {f"service.jobs.{j}.enabled" for j in S.SCHEDULE_WRITERS} | \
@@ -109,8 +109,8 @@ class WriteGatesComplete(unittest.TestCase):
             self.assertIn(f"sweep.lanes.{k}", S.SCHEDULE_WRITER_DOES)
 
     # switches in none of the code's lists: sweep.skip_file_only is no writer (it only skips titles), the two
-    # service.* ones are the page's security settings, and Roll back's confirm reads the other two on their own
-    OWN_CHECKS = ("report_only", "service.confirm_dialog", "service.fetch_metadata_gate", "sweep.repair_quality",
+    # service.* ones and home_look (kept in secrets.json) are the page's security settings, and Roll back's confirm reads the other two on their own
+    OWN_CHECKS = ("home_look", "report_only", "service.confirm_dialog", "service.fetch_metadata_gate", "sweep.repair_quality",
                   "sweep.skip_file_only")
 
     def test_agents_rule8_points_at_every_list_and_names_the_rest(self):

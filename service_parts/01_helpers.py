@@ -2119,7 +2119,7 @@ def public_body(title, msg, level, key=None, base_url=None):
     never the message) when the kind is one the page knows"""
     k = str(key or "")
     tail = ". Details are on the status page."
-    base = str(base_url or "").rstrip("/")
+    base = arrtool.link_base(base_url)
     if k == "weekly":
         head = str(msg or "").split("\n", 1)[0].strip()
         link = f"\n{base}/report/weekly" if base.startswith(("http://", "https://")) else ""
@@ -2206,7 +2206,7 @@ def alert_page(t, key):
 
 def target_request(t, url, title, body, level, key=None, base_url=None):
     kind = (t.get("type") or "ntfy").lower()
-    click = (str(base_url).rstrip("/") + alert_page(t, key)) if base_url else None
+    click = (arrtool.link_base(base_url) + alert_page(t, key)) if base_url else None
     link = click if click and click.startswith(("http://", "https://")) else None
     one_line = " ".join(str(title).split())
     if kind == "gotify":
@@ -3233,8 +3233,40 @@ class RotatingLog:
             note_write(self.path)
 
 
+# who requested a title, as a log line, a report or a saved note from before 1.2.4 names them
+_NAMED_RXS = ((re.compile(r"(\brequested (?:\d{4}-\d\d-\d\d|\?)?) by .*(?=; Seerr: )"), r"\1"),
+              (re.compile(r"\brequested by (?!someone whose requests stay(?:$|[;,)]))[^\n]+"),
+               "requested by someone whose requests stay"),
+              (re.compile(r"(\bthat gets only )[^\n]+('s Leaving Soon notice)"), r"\1one requester\2"),
+              (re.compile(r"(\bonly the Leaving Soon notice for )[^\n]+?(?= \(old copy in |$)", re.M), r"\1one requester"),
+              # the hash of a name is as good as the name to someone who can guess it
+              (re.compile(r"(\bLEAVING SOON FOR )[0-9a-f]{16}(?=:)"), r"\1one requester"),
+              (re.compile(r"(\brequester notice )[0-9a-f]{16}\b"), r"\1sent"))
+
+
+def no_names(t):
+    """a line without the name of who requested a title (1.2.4): names show only to the owner's login, and a log, a
+    report and a saved note are read by others too"""
+    t = str(t)
+    if "request" in t or "Leaving Soon notice" in t or "LEAVING SOON FOR" in t:
+        for rx, to in _NAMED_RXS:
+            t = rx.sub(to, t)
+    return t
+
+
+# the Leaving Soon rules that hold people's names
+LS_PEOPLE_RULES = ("keep_requested_by", "skip_requesters", "favorites_users", "require_all_users_watched")
+LS_SOMEONE = "someone the owner named"
+
+
+def ls_rules_unnamed(rules):
+    """{library: its Leaving Soon rules}, the people a rule names left out: that there is such a rule still shows"""
+    return {n: {k: [LS_SOMEONE] if k in LS_PEOPLE_RULES and v and v != "all" else v for k, v in lib.items()}
+            for n, lib in rules.items()}
+
+
 def tail(path, n=30, size=64 * 1024):
-    """the last n lines of a file (from its last `size` bytes), secrets blanked"""
+    """the last n lines of a file (from its last `size` bytes), secrets blanked and requesters' names left out"""
     try:
         with open(path, "rb") as fh:
             fh.seek(0, 2)
@@ -3242,7 +3274,7 @@ def tail(path, n=30, size=64 * 1024):
             lines = fh.read().decode("utf-8", errors="replace").splitlines()
     except OSError:
         return []
-    return [SECRET_RX.sub("[redacted]", x) for x in lines[-n:]]
+    return [SECRET_RX.sub("[redacted]", no_names(x)) for x in lines[-n:]]
 
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
@@ -3255,7 +3287,7 @@ def summary_of(lines):
     # a command's own summary line starts the line; queue rows and release names never do (they are indented)
     for line in reversed(lines):
         if line.startswith(SUMMARY_STARTS):
-            return SECRET_RX.sub("[redacted]", line.strip())[:200]
+            return no_names(SECRET_RX.sub("[redacted]", line.strip()))[:200]
     marks = ("VERIFY PASSED", "VERIFY FAILED", "VERIFY WAITING", "VERIFY NOT NEEDED", "DRIFT WAITING", "DRIFT:", "no drift", "POST-APPLY CHECKS FAILED", "GROUPS REPORT:", "STOP:", "DOCTOR",
              "report:", "repaired", "sweep run finished")
     lines = list(lines)
@@ -3266,8 +3298,8 @@ def summary_of(lines):
             if out.endswith(":"):        # "DRIFT:" alone heads its list: show what follows, not just the heading
                 rest = [x.strip() for x in lines[i + 1:i + 4] if x.startswith((" ", "\t")) and x.strip()]
                 out = (out + " " + "; ".join(rest)) if rest else out
-            return SECRET_RX.sub("[redacted]", out)[:200]
-    return SECRET_RX.sub("[redacted]", next((x.strip() for x in reversed(lines) if x.strip()), ""))[:200]
+            return no_names(SECRET_RX.sub("[redacted]", out))[:200]
+    return no_names(SECRET_RX.sub("[redacted]", next((x.strip() for x in reversed(lines) if x.strip()), "")))[:200]
 
 
 def only_unreachable(summary):

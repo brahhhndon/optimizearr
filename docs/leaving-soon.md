@@ -337,7 +337,8 @@ only") is a household target: it gets these Leaving Soon lines when the job runs
 "For one requester only"; a Seerr display name, user name, Plex user name or email) gets only that person's notice:
 when the job's run puts a title they requested in Seerr into the collection, or it reaches a warning, one push lists
 how many and which titles, and when they leave. No other target and not the digest gets it, and that target gets
-nothing else. Needs the `seerr` block; the job prints the line under the name's hash, never the name. The **Leaving Soon** page (Media server) lists the titles with their reason and grace deadline,
+nothing else. Needs the `seerr` block; the job's log file has the name's hash, never the name, and the pages show
+neither. The **Leaving Soon** page (Media server) lists the titles with their reason and grace deadline,
 the last run's adds and removals, and the dry-run commands. There is no Run now for the job (it writes to the media server).
 
 ## Plex API

@@ -131,6 +131,12 @@ def without_url_logins(text):
     return text
 
 
+def link_base(url):
+    """an address as a link may hold it (1.2.4): without a login and without what follows a ? or a #, where an old one
+    can have a key, and no / at its end. Such an address never worked, but a visitor could read it in the link"""
+    return re.split(r"[?#]", re.sub(r"^(https?://)[^/?#@]*@", r"\1", str(url or "").strip(), flags=re.I), maxsplit=1)[0].rstrip("/")
+
+
 def shown(text, written=False):
     """text as a page or an answer may show it, also when a report or a state file of an older version holds it: no login
     in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped"""

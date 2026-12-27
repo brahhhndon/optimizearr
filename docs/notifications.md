@@ -156,8 +156,9 @@ details for that target, whatever the details box says, and the page's confirm s
 only"; a Seerr user name) gets only that person's Leaving Soon notice: when a title they requested in Seerr enters
 the collection or reaches a warning, one push ("Leaving soon: titles you requested") lists which titles and when
 they leave. No other target and not the
-digest gets it, and that target gets nothing else. It needs the `seerr` block; the log names the requester by a hash,
-never by name. It sends titles too (details on). With both "Leaving Soon only" and a requester set, the requester
+digest gets it, and that target gets nothing else. It needs the `seerr` block; the log file names the requester by a hash,
+never by name, and the pages show neither.
+It sends titles too (details on). With both "Leaving Soon only" and a requester set, the requester
 choice applies and the confirm says that the target won't get the household notice. More in [leaving-soon.md](leaving-soon.md#notifications).
 
 ## Delivery log and mutes

@@ -1872,7 +1872,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
                              "tags": [tags.get(t, t) for t in ix.get("tags") or []]} for ix in ixs],
                "apps": [{k: r[k] for k in ("name", "impl", "syncLevel", "tags")} for r in app_rows],
                "sync": sync,
-               "ui": re.sub(r"/api/v\d+$", "", getattr(pcli, "base", "") or "")}   # the page's Open links
+               "ui": link_base(re.sub(r"/api/v\d+$", "", getattr(pcli, "base", "") or ""))}   # the page's Open links
     return F, summary
 
 
@@ -1929,7 +1929,7 @@ def cmd_fleet(model, args):
                               for n, e in (getattr(model, "connect_errors", None) or {}).items()},
            # the address each of those was tried at (as "ui" for the ones that answered): Apps' "Open <name>'s
            # logs" for one that answered with an error, where the config has no url (an Unraid connection)
-           "unreachable_ui": {str(n): str(u).rstrip("/") for n, u in (getattr(model, "connect_urls", None) or {}).items()
+           "unreachable_ui": {str(n): link_base(u) for n, u in (getattr(model, "connect_urls", None) or {}).items()
                               if n in (getattr(model, "connect_errors", None) or {})
                               and str(u).startswith(("http://", "https://"))}}
     arr_bases = {}
@@ -1948,7 +1948,7 @@ def cmd_fleet(model, args):
             r["settings"] = s
         except Exception as e:
             r["findings"].append(finding("warn", "lint", f"settings not checked: {str(e)[:120]}"))
-        r["ui"] = re.sub(r"/api/v\d+$", "", getattr(cli, "base", "") or "")
+        r["ui"] = link_base(re.sub(r"/api/v\d+$", "", getattr(cli, "base", "") or ""))
         # which download clients the arr itself uses (kinds only: no address, no login), for the setup wizard
         r["dl_kinds"] = sorted({k for dc in _safe_get(cli, "/downloadclient", []) or [] if isinstance(dc, dict)
                                 and dc.get("enable") is not False

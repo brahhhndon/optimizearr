@@ -3819,7 +3819,7 @@ def plex_refresh_acts(rk, title):
 def plex_web_item_url(url, machine):
     """1.1.3 (MEDIA-12): Plex's own web page for one item -> a function of its ratingKey, or None (no address, or a report
     without the server's id)"""
-    url = str(url or "").rstrip("/")
+    url = arrtool.link_base(url)
     if not re.match(r"^https?://[^/\s'\"<>]+", url) or not re.match(r"^[A-Za-z0-9-]{8,80}\Z", str(machine or "")):
         return None
     return lambda rk: f"{url}/web/index.html#!/server/{machine}/details?key=%2Flibrary%2Fmetadata%2F{urllib.parse.quote(str(rk))}"
@@ -4228,7 +4228,7 @@ def act_form(a, back, cls=""):
 
 def ms_web_item_url(kind, url):
     """Jellyfin's or Emby's own web page for one item -> a function of the item id, or None (http(s) only)"""
-    url = str(url or "").rstrip("/")
+    url = arrtool.link_base(url)
     if not re.match(r"^https?://[^/\s'\"<>]+", url):
         return None
     if kind == "emby":

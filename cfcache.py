@@ -36,6 +36,7 @@ import sys
 import threading
 from collections import deque
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -704,6 +705,17 @@ class SolverUnreachable(Exception):
     pass
 
 
+def failure(exc) -> str:
+    """an error for the log: its type and the file and line, never its text, which can quote an address with a key in it"""
+    at = traceback.extract_tb(exc.__traceback__)[-1:] if exc is not None else []
+    return type(exc).__name__ + (f" at {os.path.basename(at[0].filename)}:{at[0].lineno}" if at else "")
+
+
+def said(message) -> str:
+    """the start of a solver's own error text for the log: up to the first address, path or key=value in it"""
+    return re.split(r"https?:|[/?&=\r\n]", str(message), maxsplit=1)[0].strip()[:200]
+
+
 def call_solver(cfg: Config, body: dict, timeout: float) -> tuple[int, dict]:
     data = json.dumps(body).encode()
     req = urllib.request.Request(
@@ -723,7 +735,8 @@ def call_solver(cfg: Config, body: dict, timeout: float) -> tuple[int, dict]:
     except (TimeoutError, socket.timeout):
         return 408, {"status": "error", "message": "cf-cache: the solver timed out"}
     except (urllib.error.URLError, http.client.HTTPException, ConnectionError, OSError) as exc:
-        raise SolverUnreachable(str(exc)) from exc
+        why = exc.reason if isinstance(getattr(exc, "reason", None), Exception) else exc
+        raise SolverUnreachable(type(why).__name__) from exc
 
 
 def _json_or_error(raw: bytes) -> dict:
@@ -959,7 +972,7 @@ class Service:
             fetched = fetch_with_session(check_url, entry, self.cfg.validate_timeout_seconds,
                                          self.cfg.allow_private_targets)
         except Exception as exc:  # network trouble: fall back to a real solve
-            log.info("%s cache check failed (%s); solving", host, exc)
+            log.info("%s cache check failed (%s); solving", host, failure(exc))
             return None
         if is_cloudflare_protected(fetched.status, fetched.headers, fetched.body):
             if not self.state.drop_entry(host, expected=entry):
@@ -1032,7 +1045,7 @@ class Service:
         self.state.bump("solve_failures")
         cooldown = self.state.record_failure(host)
         msg = data.get("message") or data.get("detail") or "unknown error"
-        log.info("%s solve failed in %.1fs: HTTP %d %s", host, now() - t0, code, msg)
+        log.info("%s solve failed in %.1fs: HTTP %d %s", host, now() - t0, code, said(msg))
         if cooldown:
             log.warning("%s: backing off for %.0f min", host, cooldown / 60)
         return code, data
@@ -1087,6 +1100,7 @@ class Service:
 def make_handler(service: Service):
     class Handler(BaseHTTPRequestHandler):
         server_version = f"cf-cache/{VERSION}"
+        sys_version = ""          # not the Python version: no caller needs it
         timeout = CLIENT_TIMEOUT  # socket timeout while reading the request (not while solving)
 
         def log_message(self, fmt, *args):  # silence default access log
@@ -1113,7 +1127,7 @@ def make_handler(service: Service):
             raw = self.rfile.read(length) if length else b""
             try:
                 body = json.loads(raw or b"{}")
-            except ValueError:
+            except (ValueError, RecursionError):      # RecursionError: nested too deep
                 return 400, None
             return (0, body) if isinstance(body, dict) else (400, None)
 
@@ -1157,8 +1171,8 @@ def make_handler(service: Service):
                 try:
                     code, payload = service.handle_v1(body)
                 except Exception as exc:  # never let one request kill the thread pool
-                    log.exception("unhandled error")
-                    code, payload = 500, {"status": "error", "message": f"cf-cache: {exc}"}
+                    log.warning("a request failed: %s", failure(exc))
+                    code, payload = 500, {"status": "error", "message": "cf-cache: the cache failed"}
                 self._send(code, payload)
             elif path == "/cache/clear":
                 host = (parse_qs(parts.query).get("host") or [None])[0]
@@ -1172,11 +1186,21 @@ def make_handler(service: Service):
     return Handler
 
 
+class CacheServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """a caller that hung up or went silent is nothing to log; anything else is one line, never a traceback (anyone
+        who reaches the port can cause those)"""
+        exc = sys.exception()
+        if not isinstance(exc, (ConnectionError, TimeoutError)):
+            log.warning("a request failed: %s", failure(exc))
+
+
 def serve(cfg: Config | None = None, host: str = "0.0.0.0") -> ThreadingHTTPServer:
     cfg = cfg or Config()
     service = Service(cfg)
-    server = ThreadingHTTPServer((host, cfg.port), make_handler(service))
-    server.daemon_threads = True
+    server = CacheServer((host, cfg.port), make_handler(service))
     server.service = service  # type: ignore[attr-defined]
     return server
 
