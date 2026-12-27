@@ -35,7 +35,8 @@ MORE = ["/fix?area=requests", "/fix?tab=problems", "/fix?tab=suggestions", "/fix
         "/fix/review?area=requests", "/fix/review?area=all", "/fix/export?fmt=json", "/fix/export?fmt=csv&area=requests",
         "/system/logs?job=requests-audit", "/system/logs?job=leaving-soon", "/system/logs?job=service",
         "/system/logs?job=requests-audit&q=marker", "/find?q=Made+Up", "/leaving-soon?why=Made+Up&lib=radarr",
-        "/activity?kind=all", "/activity?q=marker", "/report/weekly?weeks_ago=1", "/ui/api/find?q=marker"]
+        "/activity?kind=all", "/activity?q=marker", "/report/weekly?weeks_ago=1", "/ui/api/find?q=marker",
+        "/upgrades?lib=radarr&found=lost"]
 
 
 class Base(L.Base):
