@@ -1,6 +1,6 @@
 """The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, json, os, signal, subprocess, sys, tempfile, threading, types, unittest
+import datetime, json, os, signal, socket, subprocess, sys, tempfile, threading, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -161,7 +161,10 @@ class StopWhileStarting(C.ServiceBase):
     """1.1.6 (S4-1): a stop at any moment of the start ends the service cleanly, and nothing it would do later runs"""
 
     def start(self, args):
-        self.cfg["service"] = {"bind": "127.0.0.1", "jobs": {}}
+        with socket.socket() as free:          # --port 0 means the config's port: a free one, never 8484 (it may be in use)
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.cfg["service"] = {"bind": "127.0.0.1", "port": port, "jobs": {}}
         I.wjson(self.cpath, self.cfg)
         p = subprocess.Popen([sys.executable] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, env=dict(os.environ, OPTIMIZEARR_TOKEN=""))
