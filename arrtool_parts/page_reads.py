@@ -2036,8 +2036,8 @@ def detect_apps(model, folders=None, get=None, candidates=None):
 
 # 1.0.7: other apps that touch the same libraries, downloads or indexers, looked for by Look for apps the same way
 # (a folder named like it in the appdata share, and an unauthenticated identifying GET on its usual port): they get no
-# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). A tool with
-# no web port (Recyclarr, Configarr, Decluttarr, Unpackerr) is found by its folder only.
+# card, only a line on what Optimizearr does next to them. key: (title, folder-name pattern, usual ports). Recyclarr,
+# Configarr, Decluttarr and Unpackerr are found by their folder only (no port is asked).
 def _id_solver(st, h, b):
     """FlareSolverr and Byparr answer a plain GET with {"msg": "FlareSolverr is ready!", "version": ...}; Byparr's
     FastAPI page names it. Optimizearr's own Cloudflare cache ("cf-cache is working") is not a solver"""

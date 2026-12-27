@@ -144,12 +144,12 @@ Radarr and Sonarr only. Where another tool is the better fit, the table says so 
 | **Rangarr** | Small and quiet: one YAML file, no UI, for Radarr, Sonarr, Lidarr, Readarr and Whisparr, staggered across instances, with a season-pack ratio and a dry run. |
 | **Upgradinatorr** | A small script that searches N titles a run and tags them, with nothing else to run. |
 | **Nudgarr** | A web UI only for searching, with auto-exclusion of titles that never import and Apprise alerts. |
-| **Cleanuparr** | More download clients (µTorrent) and arr types, a download cleaner that removes torrents by seed time on a schedule, orphaned-file moves, and malware lists refreshed from the internet. |
+| **Cleanuparr** | More download clients (µTorrent, aMule, and SABnzbd as a client it cleans) and arr types, a download cleaner that removes torrents by seed time on a schedule, orphaned-file moves, and malware lists refreshed from the internet. |
 | **Decluttarr** | More arr types (Lidarr, Readarr, Whisparr) and message patterns of your own. |
 | **Swaparr** | Tiny: one container per arr, set with a few environment variables. |
 | **qBitrr** | One process for qBittorrent and the arrs: per-tracker seeding limits, Lidarr and Readarr, its own web UI. |
 | **qbit_manage** | Share-limit groups (lowering limits and removing at them), categories from save paths, orphaned-file and recycle-bin clean-up on a schedule, Notifiarr and Apprise. |
-| **Recyclarr**, **Configarr** | TRaSH Guides as written: every format group, any resolution, TRaSH's naming and ready templates. Recyclarr has a web UI with a sync preview; Configarr adds Lidarr, Readarr and Whisparr (experimental). |
+| **Recyclarr**, **Configarr** | TRaSH Guides as written: every format group, any resolution, TRaSH's naming and ready templates. Recyclarr has a web UI with a sync preview; Configarr adds Lidarr, Readarr, Whisparr, Chaptarr and Seerr (experimental). |
 | **Profilarr** | A web UI for profiles and formats from Dictionarry, TRaSH or your own database, any resolution, with upgrade searches, bulk renames, a scoring simulation and OIDC sign-in. |
 | **Maintainerr** | A rule builder with AND/OR groups over many apps, poster overlays, community rules, more actions, and deletes it runs for you. |
 | **Janitorr** | Symlinked "leaving soon" folders for Jellyfin and Emby, scheduled deletes by age and a free-space ladder, and watch dates from Jellystat or Streamystats. |
@@ -207,6 +207,55 @@ server and library on Settings → Rules → Leaving Soon (with only one media s
 own played state counts, for every user the key can see; no Tautulli is needed. Labels are the server's tags, and
 playlists are every user's. The one Plex-only part is pinning the Leaving Soon collection to Home (`plex_promote`):
 Jellyfin and Emby have no pinning this tool can set. See [integrations.md](integrations.md#jellyfin-and-emby).
+
+### How do I update, go back a version, or remove it?
+
+[Updating](install.md#updating), [going back a version](install.md#going-back-a-version) and
+[uninstalling](install.md#undoing-and-uninstalling), with what to undo before you delete the container.
+
+### I lost the password.
+
+Five steps put a new one in place: [Lost the password](status-page.md#lost-the-password).
+
+## When something goes wrong
+
+### Why does Radarr or Sonarr grab the same release again?
+
+Most often the file on disk scores lower than its release did, because its name lost the codec or the group. The
+**Naming fix** (Mis-scored files) ends that, and **Upgrades** lists the titles that loop:
+[upgrade-search.md](upgrade-search.md).
+
+### Why isn't it searching or upgrading this title?
+
+Open the title's page or run `why-not`: it names the rule that holds the title back
+([why-not.md](why-not.md)).
+
+### I get `.exe` files instead of the episode.
+
+**Queue** lists them as *malware* on the next check and, once you let it remove, takes them out
+([queue-cleaning.md](queue-cleaning.md)). If the same fake comes back, turn on **Reject Blocklisted Torrent Hashes** for that
+indexer (a fix on **Apps**).
+
+### Can it take a season pack when I already have some episodes?
+
+Only for a season where some episodes are being skipped: it then tries a [pack first](upgrade-search.md). For old,
+finished seasons Sonarr has its own setting on each indexer, *Maximum Single Episode Age*: past that age it takes only
+packs.
+
+### I deleted a file and it was downloaded again.
+
+The title was still monitored, so Radarr or Sonarr looked for it again. Turn on *Unmonitor Deleted Movies* or *Unmonitor
+Deleted Episodes* there (Settings → Media Management), or unmonitor the title before you delete.
+
+### I deleted a file and got no space back.
+
+A torrent still uses the same data, or the file went to the app's Recycle Bin. Leaving Soon's confirm page says which
+([leaving-soon.md](leaving-soon.md#delete-after-the-grace-period)).
+
+### Can it upgrade only when the new file is really better?
+
+Yes. On the default ladder a new file must score at least 100 points more than yours; another streaming
+service alone doesn't reach that. Change the step per library: [profiles.md](profiles.md).
 
 ## Small things that save you hours
 

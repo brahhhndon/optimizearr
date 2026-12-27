@@ -34,9 +34,10 @@ folder named like it, or an identifying GET on its usual port with no key): Bypa
 Cloudflare cache can sit in front of it), another Cloudflare cookie cache, Recyclarr, Configarr, Profilarr and Notifiarr
 (they sync formats and profiles: keep a library they sync Read only here, or the two undo each other), Cleanuparr,
 Huntarr and Decluttarr (run one upgrade search and one queue cleaner), Unpackerr and cross-seed. They get no card:
-one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr have no web port,
-so only their folder finds them. Since 1.0.9 it also knows NewtArr, NeutArr, Houndarr, Nudgarr, Rangarr,
-Upgradinatorr, Swaparr, qBitrr and qbit_manage, by their folder only (no port is asked). One that would double a job
+one line each says what Optimizearr does next to it. Recyclarr, Configarr, Decluttarr and Unpackerr are
+found by their folder only. (Recyclarr 9 has a web page, on port 7982, but Optimizearr doesn't ask it.) Since 1.0.9 it
+also knows NewtArr, NeutArr, Houndarr, Nudgarr, Rangarr, Upgradinatorr, Swaparr, qBitrr and qbit_manage, by their folder
+only (no port is asked). One that would double a job
 here is a **Recommendation:** line linking **Apps → Recommendations**, and the last answer is kept
 (`state/apps-seen.json`: names, folders and addresses) so Recommendations can name the tool later.
 

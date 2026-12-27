@@ -65,7 +65,8 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Files far smaller than usual: Let the upgrade search replace… |
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
-| `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
+| `relabel-files` | One library's files whose stored group isn't the one in their name | Writes group labels | To fix → Relabel… |
+| `relabel-groups` | A group you gave another name in the config (`group_relabel`) | Writes group labels | Command line only |
 | `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
 | **Upgrade search** | | |
 | `sweep` | The upgrade search | Sends searches | Upgrades → Upgrade search |
@@ -164,8 +165,9 @@ Each one:
   server, needed when there are several).
 - `act --do ACTION …`: one page button (search, refresh, grab, rename, the Apps fixes, the torrent and quarantine
   buttons, …), each behind its own gate in [write-gates.md](write-gates.md). The page shows a preview and a confirm
-  page first; by hand, add `--preview` and it only reads. With several qBittorrents a torrent button may name its server
-  (`--client=qbit2`): a torrent found in another server is then refused.
+  page first; by hand it sends at once, with no dry run. `--preview` only reads, for the buttons that have a preview.
+  With several qBittorrents a torrent button may name its server (`--client=qbit2`): a torrent found in another server
+  is then refused.
 - `ls-delete --sel LIBRARY:KEY … [--preview]`: Leaving Soon's **Delete ticked…** (danger confirm, below). Without the
   page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` only reads.
 

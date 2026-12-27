@@ -4,18 +4,9 @@ The [README](../README.md#install) has the short version. This page has the deta
 
 ## Unraid
 
-1. **Apps** tab → search **Optimizearr** → **Install**. A new app can take a while to appear in
-   the Apps listing. Not listed yet? Install it from its Template URL: open the Unraid terminal (the **>_** icon at
-   the top right of the web UI) and paste this, which downloads the template:
-
-   ```bash
-   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-optimizearr.xml \
-     https://raw.githubusercontent.com/brahhhndon/unraid-templates/main/templates/optimizearr.xml
-   ```
-
-2. With the Template URL: go to **Docker → Add Container**, pick **optimizearr** from the **Template** list, and press
-   **Apply**. Either way, the first start finds every Radarr and Sonarr and writes a config that lists them all as **Read only**, so nothing is written
-   yet.
+1. **Apps** tab → search **Optimizearr** → **Install**.
+2. Press **Apply** on the template's page. The first start finds every Radarr and Sonarr and writes a config that lists
+   them all as **Read only**, so nothing is written yet.
 3. Open `http://<server>:8484`. The first page asks how it is protected: set a password with the one-time setup code
    (on the **Docker** tab click the optimizearr icon → **Logs** and look for the line that starts
    `Optimizearr: the page has no password yet. Setup code`; it is also in
@@ -182,7 +173,6 @@ No container: run `arrtool.py` on any machine with Python 3.14 or newer that can
 
 ```bash
 git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
-python3 -m unittest discover -s tests                     # offline: fake APIs, real release names
 cp config/instances.example.json config/instances.json    # set each url and score_profiles (more: config/examples/)
 cp config/overlay.example.json config/overlay.json        # optional: per-title Keep / Efficient lists
 export RADARR_API_KEY=... SONARR_API_KEY=...              # you type these; never put them in the config or the repo
@@ -227,7 +217,8 @@ Then work in this order:
 3. **The upgrade search** (`sweep`) only after `verify` passes. With a `static` connection the cache, mover and
    parity checks don't run; the rest do (see [upgrade-search.md](upgrade-search.md#when-it-waits)).
 
-Every write command is a dry run without `--apply`, and `--only NAME` limits a command to some libraries. Every
+Every write command is a dry run without `--apply`, but for `act`: it is one of the page's buttons and sends at once.
+`--only NAME` limits a command to some libraries. Every
 command is in [commands.md](commands.md).
 
 ## Configuration files
@@ -293,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.5`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.5`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -375,8 +366,18 @@ and media-management settings. What it doesn't:
 - **Torrent client, Plex, Jellyfin, Emby and Seerr changes** have their own Undo on the page, from the journal; a
   removed torrent can't come back.
 
+**Before you remove the container**, undo what you want undone: the Undo buttons read the journal, which goes with the
+folder.
+
+1. **Undo** (the page's Undo list): torrent tags and categories, dates in the media server, Apps fixes.
+2. **Leaving Soon:** turn it off, then delete its collection and tags in Plex, Jellyfin or Emby if any are left.
+3. **Quarantine** (Storage → Quarantine): press **Move back…** for the files you want. What you leave stays in
+   `<media folder>/.optimizearr-quarantine/` and keeps using space.
+4. **Restore…** as above, if you want your old formats back.
+
 Then remove the container and its folder (`/mnt/user/appdata/optimizearr` on Unraid, `./optimizearr-config` with
-Compose). Nothing else is left on the server: Optimizearr keeps all its state in that folder.
+Compose). Optimizearr keeps its own state only there. Renamed files keep their names, and files the upgrade search
+replaced stay replaced.
 
 ## Next steps
 
