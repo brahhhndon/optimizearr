@@ -1758,15 +1758,6 @@ WRITER_BLOCK_WORDS = {      # (the config block's name in words, what else it ne
 WRITER_BLOCK_KEY = {"mover-pause": "mover_pause", "space-pause": "space_pause", "qbit-category": "category_moves"}
 
 
-def space_pause_blind_words(cfg):
-    """space pause can't tell the free space (html), or "" when it can"""
-    try:
-        why = arrtool.space_pause_blind(cfg)
-    except (TypeError, ValueError, AttributeError):
-        why = "the config can't be read"
-    return f"It can't tell how much space is free, so it stops nothing: {_e(why)}." if why else ""
-
-
 def writer_setup_parts(cfg):
     """1.0.5: each of a torrent writer's two requirements, met or not, from the config: {job: [(ok, html), ...]}.
     (1) a torrent client with its buttons on, named; (2) its qbit_writes block turned on and complete"""

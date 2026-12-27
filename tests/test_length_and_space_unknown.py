@@ -46,8 +46,9 @@ class LengthUnknown(unittest.TestCase):
 
 def borrowed(test, case):
     """another file's set-up case, cleaned up with this test"""
-    case.setUp()
     test.addCleanup(case.doCleanups)
+    test.addCleanup(case.tearDown)
+    case.setUp()
     return case
 
 

@@ -765,6 +765,15 @@ def mover_preview_html(preview):
             "<div class=mpprev>" + "".join(out) + "</div>")
 
 
+def space_pause_blind_words(cfg):
+    """space pause can't tell the free space (html), or "" when it can"""
+    try:
+        why = arrtool.space_pause_blind(cfg)
+    except (TypeError, ValueError, AttributeError):
+        why = "the config can't be read"
+    return f"It can't tell how much space is free, so it stops nothing: {_e(why)}." if why else ""
+
+
 def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
     """1.0.7: Turn mover pause / space pause / category moves on… (red, with the tick box) and their plain Turn off…"""
     job, _on, _off = TORRENT_JOB_SWITCH_WORDS[sw]
