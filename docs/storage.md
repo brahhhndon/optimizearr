@@ -90,7 +90,8 @@ already makes.
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. Without a storage folder for either it can't look whether the
   file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
-  proven to be another file, and a whole one. One file that two libraries list is no second copy: the page
+  proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
+  library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a

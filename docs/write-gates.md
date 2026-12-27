@@ -1128,7 +1128,8 @@ These may act on any library in the config, protect mode included, unless noted.
     followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
-    name in this file's folder that isn't there (it can be this file, renamed), or can't be read. **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
+    name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
+    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
     the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
     storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library

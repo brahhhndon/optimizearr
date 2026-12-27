@@ -785,6 +785,7 @@ class ActConfirmed(Act):
                 ("two file systems, an old name", disk1, "/films/Film/old.mkv", 9, 496243, far, moved),
                 ("only this folder", {"/m": d}, "/films/Film/p-kr.mkv", 8, 496243, same, half),
                 ("only this folder, an old name", {"/m": d}, "/films/Film/old.mkv", 8, 496243, same, half),
+                ("only the other folder, an old name", {"/films": d}, "/films/Film/old.mkv", 8, 496243, same, "kr has no storage folder"),
                 ("a real copy", again, "/films/b/p-b.mkv", 9, 496243, same, None),
                 ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, None),
                 ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, None),
@@ -907,9 +908,10 @@ class ActConfirmed(Act):
         self.addCleanup(os.remove, d + "-again")
         real = os.path.realpath
         same = mock.patch.object(os.path, "realpath", lambda p, **k: p if p.startswith(d + "-again") else real(p, **k))
-        self.model.c["storage"] = {"path_map": {"/m": d, "/films": d + "-again", "/disk1": d + "-disk1"}}
+        self.model.c["storage"] = {"path_map": {"/m": d, "/films": d + "-again", "/disk1": d + "-disk1", "/other": d}}
         far = other_mount(d, d + "-disk1")
         for path, size, patch, want in (("/m/kr/P", 9, same, True), ("/films/kr/P", 9, same, True), ("/films/kr/P", 8, same, True),
+                                        ("/other/kr/P", 8, same, True),              # one mount, another path in the app
                                         ("/disk1/kr/P", 9, far, True), ("/nowhere/P", 9, same, True),
                                         # two apps can each call another folder "/m": no file of that size, so another folder
                                         ("/m/kr/P", 5, same, False), ("/disk1/kr/P", 5, far, False), ("/nowhere/P", 5, same, False),

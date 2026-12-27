@@ -360,7 +360,9 @@ def same_file(sc, a, b):
         return "yes"
     la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
     there = on_disk(sc, pb, sb)
-    if there == "gone" and la and _was_here(la, lb, sb):
+    if there == "gone" and not la:               # this file's own place isn't known: it can be that one, renamed
+        return "half"
+    if there == "gone" and _was_here(la, lb, sb):
         return "moved"
     if there in ("gone", "unread"):
         return there
@@ -546,8 +548,9 @@ def folder_delete_refusal(model, path, others, unread):
             if not o.get("path"):
                 continue
             lo = _map_path(str(o["path"]), sc["path_map"]) if here else None
-            text = _paths_meet(mine, _both_paths(sc, o["path"]))
-            meet = text or bool(lo) and _mounts_meet(lp, lo, places)
+            # text: both apps write the same path, and each can mean another folder by it
+            text = _paths_meet({os.path.normpath(str(path))}, {os.path.normpath(str(o["path"]))})
+            meet = _paths_meet(mine, _both_paths(sc, o["path"])) or bool(lo) and _mounts_meet(lp, lo, places)
             # another file system (a pool and one of its disks) has inodes of its own, and a folder that isn't mapped here
             # has none to read: there the names have to tell, of the folder, one inside it or one around it
             named = here and (_disk_name(lp) in map(_disk_name, str(o["path"]).split("/")) or
