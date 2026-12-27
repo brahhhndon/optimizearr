@@ -1876,7 +1876,7 @@ def _tied_name(key):
     return ALERT_NOUN.get(key) or alert_fix(key)[0]
 
 
-def _also_failing(tied):
+def _also_failing(tied, jobs=None):
     """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
     folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
     names = sorted({_tied_name(p["key"]) for p in tied if p["key"] != "fleet problems"})
@@ -1889,17 +1889,16 @@ def _also_failing(tied):
     n = len(names) - len({_tied_name(p["key"]) for p in later})
     return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
             "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
-                                            "Each runs again at its next time." if not n else
-                                            "Check apps again runs the config check and Check for edits again. The others run "
-                                            "again at their next time.") + "</span>")
+                                            ("Check apps again runs the config check and Check for edits again. " if n else "")
+                                            + _e(again_words([p["key"] for p in later], jobs or {}, n > 0))) + "</span>")
 
 
-def was_down_row(lib, keys):
+def was_down_row(lib, keys, jobs):
     """1.2.3 (U8-2): the checks and jobs that failed while a library was down, once it answers again (failed_while_down)"""
     names = sorted({_tied_name(k) for k in keys})
     return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} was down</b>"
             f"<span class=fixline>{_e(lib)} answers again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
-            "<span class='fixline mut'>Nothing to fix: each runs again at its next time. Or press Run now on Tasks.</span>")
+            f"<span class='fixline mut'>Nothing to fix. {_e(again_words(keys, jobs))} Or press Run now on Tasks.</span>")
 
 
 # a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"): what is wrong is the reading's
@@ -2177,7 +2176,7 @@ def status_lists(st):
         used.update(f"job:{p['key'][len('job failed: '):]}" for p in tied if p["key"].startswith("job failed: "))
         if any(p["key"] == "verify failed" for p in tied):
             used.add("job:verify")
-        also = _also_failing(tied)
+        also = _also_failing(tied, jobs)
         # the plain words lead in bold ("radarr isn't answering"), the fix and the exact error after them
         detail = error_html(error_words(err, lib=lib), strong=True) if err else (
             f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
@@ -2200,7 +2199,7 @@ def status_lists(st):
             ew = ew._replace(head=f"{name} isn't answering", tail=": " + said_mid(ew.said) if err else "")
         broken.append(row("bad", error_html(ew._replace(head=ew.head.replace("It ", f"{name} ", 1) if
                                                          ew.head.startswith("It ") else ew.head), strong=True) +
-                          _also_failing(tied), recheck_form()))
+                          _also_failing(tied, jobs), recheck_form()))
     ap = st.get("apply_failed")
     if not ap and st.get("apply_checked"):
         used.add("apply from the page failed")      # an older version's row for a check that failed (H-03)
@@ -2238,7 +2237,7 @@ def status_lists(st):
     for lib, ks in sorted(failed_while_down(now_failed, jobs, fl).items()):
         used.update(ks)
         used.update("job:verify" if k == "verify failed" else f"job:{k[len('job failed: '):]}" for k in ks)
-        broken.append(row("bad", was_down_row(lib, ks), "<a class='btn small' href='/system/tasks'>Tasks →</a>"))
+        broken.append(row("bad", was_down_row(lib, ks, jobs), "<a class='btn small' href='/system/tasks'>Tasks →</a>"))
     # job failures with the same cause (one arr down) are one card, not ten; each job's own
     # Run again stays on Tasks
     fails = {}
@@ -2276,12 +2275,14 @@ def status_lists(st):
             used.add(f"job:{k[len('job failed: '):]}")
         body, btns = problem_html(lead_k, p.get("msg") or "")
         labels = [job_label(k[len("job failed: "):])[0] for k in others]
+        again = again_words(others, jobs)
         broken.append(row("bad", f"<b>{_e(alert_fix(lead_k)[0])}</b> <span class=mut>since "
                           f"{when_text(p.get('since'))}</span>{_lead_sep(body)}{body}"
                           f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(labels)}</span>"
-                          "<span class='fixline mut'>" + ("It runs again at its" if len(labels) == 1 else
-                                                          "They run again at their")
-                          + " next time once this is fixed.</span>", btns))
+                          "<span class='fixline mut'>" + (_e(again) if "No schedule" in again else
+                                                          ("It runs again at its" if len(labels) == 1 else
+                                                           "They run again at their") + " next time once this is fixed.")
+                          + "</span>", btns))
     for p in problems:
         k = p["key"]
         if k in used or (PROBLEM_AREA.get(k) and _int(tf.get(PROBLEM_AREA[k]))):
