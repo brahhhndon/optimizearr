@@ -1709,7 +1709,10 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                 elif not why and not torrent_label_ok(kind, back, row["category_back_raw"]):
                     why = (f"its old {'category' if kind == 'qbit' else 'label'} {back[:64]!r} isn't one this tool "
                            f"writes: set it in {DL_CLIENT_LABELS.get(kind, kind)} by hand")
-                why = why or torrent_category_block(t, snap, back)
+                # rTorrent has a label only while a torrent has it: the move's own row may bring the old one back
+                why = why or torrent_category_block(t, snap, back, own_move=r)
+                if not why and torrent_category_block(t, snap, back):
+                    row["label_gone"] = True
                 if why and row["ok"]:
                     row.update(ok=False, why=why)
         else:
@@ -1763,6 +1766,9 @@ def _qbit_undo(snap, qb, jpath, b, preview, out, batch, model=None, remove_compl
                         dict(summ, part=True) if more or k < len(parts) - 1 else summ)
         elif row["undo"] == "qbit-unlimit-seed":
             w.write("torrents/setShareLimits", row["params"], dict(summ, limits=row["params"]))
+        elif row.get("label_gone"):
+            move = next(r for r in done if r["hash"] == row["hash"] and r.get("do") == "qbit-category-move")
+            tw.undo_label(move, dict(summ, category_to=row["category_back"]))
         elif row["undo"] == "qbit-category-move":
             w.write("torrents/setCategory", {"hashes": row["hash"],
                                              "category": row.get("category_back_raw") or row["category_back"]},

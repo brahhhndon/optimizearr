@@ -1766,11 +1766,12 @@ def category_move_block(t, snap, target):
     return ""
 
 
-def label_move_block(t, snap, target):
+def label_move_block(t, snap, target, own_move=None):
     """Deluge and rTorrent (qbit-category and its Undo): "" when giving this torrent the label `target` can't move,
     stop or remove it; else why. Fails closed: the client or its labels not read, a label it doesn't have (never
     made), the payload shared or not known to be unshared (shared_payload_reason), a Deluge label that moves
-    completed files or stops or removes at a ratio (its Label plugin options), anything unread."""
+    completed files or stops or removes at a ratio (its Label plugin options), anything unread. own_move: the
+    journal row an Undo puts back; in rTorrent alone no torrent need have that row's label now (RTorrentLabelUndo)"""
     if not isinstance(snap, dict) or not snap.get("ok"):
         return "the torrent client couldn't be read"
     if not isinstance(t, dict):
@@ -1789,7 +1790,7 @@ def label_move_block(t, snap, target):
     if labels is None:
         return f"{DL_CLIENT_LABELS[kind]}'s labels can't be read" + (" (is the Label plugin on?)" if kind == "deluge"
                                                                    else "")
-    if target not in labels:
+    if target not in labels and not (own_move and cl.label_comes_back(own_move, target)):
         return f"{DL_CLIENT_LABELS[kind]} has no label {target!r} (this tool never makes one)"
     if kind == "deluge":
         o = cl.label_options(target)
@@ -1816,14 +1817,14 @@ def torrent_label_ok(kind, label, raw=""):
     return False
 
 
-def torrent_category_block(t, snap, target):
+def torrent_category_block(t, snap, target, own_move=None):
     """qbit-category and its Undo, any client: qBittorrent's category_move_block, Deluge's and rTorrent's
     label_move_block, Transmission refused (no categories)"""
     kind = (t or {}).get("client_kind") or "qbit"
     if kind == "qbit":
         return category_move_block(t, snap, target)
     why = torrent_can(kind, "category")
-    return why or label_move_block(t, snap, target)
+    return why or label_move_block(t, snap, target, own_move=own_move)
 
 
 def with_change_category(path, row, cats, snap=None):

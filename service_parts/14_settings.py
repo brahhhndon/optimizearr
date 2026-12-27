@@ -845,7 +845,8 @@ def torrent_job_switch_confirm_text(sw, want, cfg, preview=None):
                          "only with its own tick on Settings → Schedule.",
                     keeps="A torrent an app still has in its queue, a cross-seed, and anything that would move its "
                           "files.",
-                    undo="turn it off here. To fix offers Undo for each move (the old category back).",
+                    undo="turn it off here first, or the next run moves them again. To fix offers Undo for each run "
+                         "(the old categories back).",
                     detail="<code>qbit_writes.category_moves</code>. " + CONFIG_SAVED_DETAIL))
     if not clients:
         body += ("<p class=warn>No torrent client has its buttons on yet, so it changes nothing until one does "

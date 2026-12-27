@@ -2037,11 +2037,21 @@ it wrongly.
     they are moved; the confirm page runs the same check, so a row it would refuse says why before the press), `d.stop`
     then `d.close` (ruTorrent's Stop) and `d.start` (the pause jobs alone), `d.check_hash`, `d.custom1.set` (an existing
     label only: a form some torrent stores now is written as is, else the label as most torrents with it store it,
-    ruTorrent's URL-encoded or the arrs' plain; so Undo writes the old stored value back exactly), `f.priority.set` (`HASH:fN`, 0-2) followed by
+    ruTorrent's URL-encoded or the arrs' plain; so Undo writes the old stored value back exactly; a label no torrent
+    has any more: the write below), `f.priority.set` (`HASH:fN`, 0-2) followed by
     `d.update_priorities`. Remove with files: with quarantine on, the torrent is erased and its files moved into the
     quarantine (the same checks and Move back… as above); with quarantine off the button removes the torrent only and
     says so. No tags, no per-torrent seed limits, so no Tag by tracker, Tag obsolete, signal tags or Seed without
     limit.
+  - **rTorrent, the Undo of a category move whose old label is gone** (1.2.6; approved by the owner on 2026-12-27): a
+    write of its own, `RTorrentLabelUndo` with `rt_label_undo_refusal`; `RTorrentWriter`'s gate still takes an existing
+    label only. rTorrent has a label only while some torrent has it, so a move can take the last one away. Exact shape:
+    `d.custom1.set` with the hash and the old label (as it was stored) of one `qbit-category-move` row of this tool's
+    own journal (`rt_label_undo_want`); the caller names only the torrent, never a label. One torrent a write, only from
+    Undo on To fix (its usual confirm), never a schedule. Read again right before: the torrent must still have the label
+    the move gave it. Everything else `label_move_block` checks still refuses, and so do rTorrent's switch being off and
+    Report only. Journaled as `torrents/undoCategory` with the undone batch (`undo_of`). Undo: none of its own; category
+    moves, while on, move it again.
   - A write that takes several calls (rTorrent's stop of many torrents, its file priorities, Deluge's remove of
     several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the

@@ -296,7 +296,7 @@ out. Each run is one Undo on To fix.
 outside the arr's, in qBittorrent, Deluge or rTorrent (their labels; Transmission has no categories). Never a torrent
 whose files another torrent shares (or isn't known not to), never one whose Automatic Torrent Management would move
 its files, never into a category (or label) the client doesn't have. rTorrent keeps no list of labels: it has one once
-some torrent carries it. A torrent waits `min_hours` (1) after it finished; when the client doesn't say when that was, it
+some torrent carries it. Undo puts a torrent's old label back there even when no torrent has it any more. A torrent waits `min_hours` (1) after it finished; when the client doesn't say when that was, it
 stays, and the job's log says so (`min_hours: 0` moves without the wait). Rules that go in a circle (`radarr` to `seed`
 and `seed` to `radarr`) move nothing until one of them is gone: the job and Schedule say so, and turning category moves on is refused. A new category
 can bring that category's share limits (qBittorrent 5.2+). Report only until `category_moves.enabled`,
