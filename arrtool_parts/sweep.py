@@ -3770,6 +3770,7 @@ def load_results(model, days=RESULTS_KEEP_DAYS, at=None):
 
 
 RESULT_AT_RX = re.compile(r'"at": ?"([^"]{1,40})"')
+COMING_DAYS = 2 * RESULT_LOST_DAYS + 1      # "coming" is no news after this: a grab held back that long, as long to be "lost", a day's look
 RESULTS_TAIL = 262_144           # a page that shows the newest searches reads this much of the file's end (about 700 rows)
 
 
@@ -3806,8 +3807,15 @@ def search_end(r):
     for f in ("gb", "gb_was"):                          # 0: the arr gave no size
         if isinstance(r.get(f), (int, float)) and not isinstance(r[f], bool) and 0 < r[f] < 1e6:
             out[f] = r[f]
-    if _plain_int(r.get("failed")) and r["failed"] > 0:
-        out["failed"] = r["failed"]
+    for f in ("files", "failed"):
+        if _plain_int(r.get(f)) and r[f] > 0:
+            out[f] = r[f]
+    came = (r["grabs"] if _plain_int(r.get("grabs")) else 1) - out.get("failed", 0)
+    if out.get("files") == 1 and came > 1:              # one file in two steps: what they replaced holds the first of them
+        out.pop("gb_was", None)
+    sent = _iso_ts(r.get("at"))
+    if r["result"] == "coming" and sent and utcnow().timestamp() - sent > COMING_DAYS * 86400:
+        out["old"] = True
     return out
 
 

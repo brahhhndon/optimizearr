@@ -2532,7 +2532,7 @@ FOUND_WORDS = (("better", "brought a better copy or a first one"), ("other", "br
 FOUND_PAGE_ROWS = 50
 FOUND_HEADS = {"better": "Searches that brought a better copy or a first one", "other": "Searches that brought a copy that is no better",
                "lost": "Grabbed, but it never came in", "nothing": "Searches that grabbed nothing",
-               "coming": "Grabbed, still on its way", "unknown": "Searches with no known result"}
+               "coming": "Grabbed, not known yet if it came in", "unknown": "Searches with no known result"}
 
 
 def found_link(lib, word, n, lane=None):
@@ -2551,7 +2551,7 @@ def render_found_list(state_dir, q, libs, rep=None, now=None, bar=""):
     """1.2.4 (I4-4): the searches behind one number of What the searches brought, newest first. A list to read: no button,
     and no row of To fix"""
     lib, word = q["lib"], q["found"]
-    lane = q.get("lane") if q.get("lane") == "?" or q.get("lane") in SWEEP_LANE_WORDS else None
+    lane = str(q["lane"])[:20] if q.get("lane") else None          # also a kind this version doesn't know: never every kind
     rows = [r for r in arrtool.library_ends(state_dir, lib, word) if lane in (None, r["lane"])]
     pages = max(1, -(-len(rows) // FOUND_PAGE_ROWS))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
@@ -2569,19 +2569,20 @@ def render_found_list(state_dir, q, libs, rep=None, now=None, bar=""):
                    f"when they come in within {arrtool.RESULT_LATE_DAYS} days.</p>")
     if not rows:
         return page("Upgrades", "".join(out) + "<p class='mut emptyl'>None now.</p></section>")
-    what = {"better": "size", "other": "size", "lost": "what happened", "unknown": "why"}.get(word)
+    what = {"better": "size", "other": "size", "lost": "what happened", "coming": "what happened", "unknown": "why"}.get(word)
     solved = word in ("lost", "nothing")
 
     def row(r):
         said = search_sizes(r) or "-" if what == "size" else \
             ("the download failed" if r.get("failed") else f"not in after {arrtool.RESULT_LOST_DAYS} days") if word == "lost" else \
+            COMING_WORDS[bool(r.get("old"))].removeprefix("grabbed, ") if word == "coming" else \
             SEARCH_WHY_WORDS.get(str(r.get("why")), r.get("why") or "-")
         return (f"<tr><td>{title_link(r['title'] + season_suffix(r['season']), lib, r['id'], libs, frm='upgrades')}"
                 + (f"<div class=mut>{_e(r['release'])}</div>" if r.get("release") else "") + "</td>"
                 + (f"<td>{_e(said)}</td>" if what else "")
                 + f"<td>{_e(kind(r['lane']))}</td><td>{when_cell(r['at'], now)}</td>"
                 + (("<td><span class=ok>solved since</span><div class=mut>by the search of " + _e(day_text(local_dt(r["solved"]))) + "</div></td>"
-                    if r.get("solved") else "<td class=mut>not yet</td>") if solved else "") + "</tr>")
+                    if r.get("solved") else "<td class=mut>no later search did</td>") if solved else "") + "</tr>")
     out.append("<table><tr><th>title</th>" + (f"<th>{what}</th>" if what else "") + "<th>kind of search</th><th>searched</th>"
                + ("<th>since then</th>" if solved else "") + "</tr>"
                + "".join(map(row, rows[(p - 1) * FOUND_PAGE_ROWS:p * FOUND_PAGE_ROWS])) + "</table>"

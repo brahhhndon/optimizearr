@@ -857,6 +857,13 @@ class HowEachSearchEnded(D.HttpBase):
         (dict(result="better", gb=7.5, gb_was=6.1), "better copy, 6.1 GB became 7.5 GB"),
         (dict(result="better", gb=2.4), "a better or first copy came in, 2.4 GB"),
         (dict(result="better", gb=0.0), "a better or first copy came in"),
+        (dict(result="better", files=1, gb=2.4, gb_was=6.1, grabs=2, failed=1), "better copy, 6.1 GB became 2.4 GB"),
+        # never one step: a season with nine first copies, a movie upgraded twice (two files; one file under one name)
+        (dict(result="better", files=10, gb=20, gb_was=3), "better copies came in: 10 files, 20 GB; they replaced 3 GB"),
+        (dict(result="better", files=2, gb=5.4, gb_was=9.1, grabs=2), "better copies came in: 2 files, 5.4 GB; they replaced 9.1 GB"),
+        (dict(result="better", files=1, gb=2.4, gb_was=9.1, grabs=2), "a better or first copy came in, 2.4 GB"),
+        (dict(result="better", files=9, gb=20), "better or first copies came in: 9 files, 20 GB"),
+        (dict(result="better", files=9), "better or first copies came in: 9 files"),
         (dict(result="other", gb=2.4), "a copy came in, but no better"),
         (dict(result="lost", failed=1), "grabbed, but the download failed"),
         (dict(result="lost"), "grabbed, but nothing came in for 4 days"),
@@ -893,7 +900,7 @@ class HowEachSearchEnded(D.HttpBase):
         return body.decode().replace("\xa0", " ")                       # a size and its unit stay on one line
 
     def test_every_ending_in_the_same_words_everywhere(self):
-        hs = [self.hist(i, 20 - i) for i in range(1, len(self.ENDS) + 1)]
+        hs = [self.hist(i, 8 - i / 10) for i in range(1, len(self.ENDS) + 1)]
         self.put("sweep-history.jsonl", hs)
         self.put(T.RESULTS_FILE, [self.ended(h, **e) for h, (e, _w) in zip(hs, self.ENDS) if e])
         rows = S.recent_searches(self.dir, 50, ended=True)
@@ -910,6 +917,34 @@ class HowEachSearchEnded(D.HttpBase):
         st = self.svc.status()["recent_searches"]
         self.assertEqual(st[0]["result"], "searched")                    # the old fields stay as they were
         self.assertEqual(st[1]["ended"], {"result": "unknown"})
+
+    def test_a_grab_whose_end_is_not_known(self):
+        new, old, own = self.hist(1, 8), self.hist(2, 10), self.hist(3, 1, result="grabbed", release="Rel-GRP")
+        self.put("sweep-history.jsonl", [old, new, own])
+        self.put(T.RESULTS_FILE, [self.ended(old, result="coming"), self.ended(new, result="coming"),
+                                  self.ended(own, result="unknown", why="the library wasn't reached")])
+        h = S.render_recent_searches(S.recent_searches(self.dir, ended=True))
+        for want in ("<td>grabbed, no known result: the library didn&#x27;t answer <span class=mut>Rel-GRP<",
+                     "<td>grabbed, still on its way<", "<td>grabbed, not known if it came in<"):
+            self.assertEqual(h.count(want), 1, want)
+        h = self.page("/upgrades?lib=radarr&found=coming")
+        self.assertLess(h.index(">still on its way<"), h.index(">not known if it came in<"))
+
+    def test_a_season_that_is_no_number(self):
+        self.put("sweep-history.jsonl", [self.hist(1, 1, "\u00b2"), self.hist(2, 1, 3)])
+        h = S.render_recent_searches(S.recent_searches(self.dir, ended=True))
+        self.assertIn("Example 2 S03", h)
+        self.assertNotIn("Example 1 S", h)
+        self.page("/search")
+
+    def test_a_kind_of_search_this_version_does_not_know(self):
+        self.put(T.RESULTS_FILE, [self.ended(self.hist(1, 2, lane="later"), result="lost"), self.ended(self.hist(2, 2), result="lost")])
+        h = self.page("/upgrades?lib=radarr&found=lost&lane=later")
+        self.assertIn("(1)", h)
+        self.assertNotIn("Example 2", h)
+        h = self.page("/upgrades?lib=radarr&found=lost&lane=%3Cb%3E")
+        self.assertIn("None now.", h)
+        self.assertNotIn("<b>", h[h.index("id=found"):])
 
     def test_which_row_belongs_to_which_search(self):
         a, b, c = self.hist(1, 3), self.hist(1, 2.5), self.hist(1, 2)
@@ -995,13 +1030,13 @@ class HowEachSearchEnded(D.HttpBase):
         self.put(T.RESULTS_FILE, [
             self.ended(lost, result="coming"), self.ended(before, result="better"), self.ended(lost, result="lost", release="Rel.<i>-GRP", failed=1),
             self.ended(again, result="lost"), self.ended(other, result="lost"), self.ended(old, result="lost"),
-            self.ended(good, result="better", gb=2.4, gb_was=6.1), self.ended(tv[0], result="lost"),
+            self.ended(good, result="better", files=1, gb=2.4, gb_was=6.1), self.ended(tv[0], result="lost"),
             self.ended(dict(tv[1], at=self.at(1)), result="better")])
         h = self.page("/upgrades?lib=radarr&found=lost")
         self.assertIn("(3)", h)
         self.assertLess(h.index("&lt;b&gt;Odd&lt;/b&gt;"), h.index("Rel.&lt;i&gt;-GRP"))      # newest first
         self.assertIn("href='/title?lib=radarr&amp;id=1", h)
-        self.assertEqual((h.count("solved since"), h.count("not yet")), (2, 1))     # one before it solves nothing
+        self.assertEqual((h.count("solved since"), h.count("no later search did")), (2, 1))     # one before it solves nothing
         self.assertEqual((h.count("the download failed"), h.count("not in after 4 days")), (1, 2))
         self.assertIn("Also holds downloads that take longer than 4 days", h)
         self.assertIn("(1)", self.page("/upgrades?lib=radarr&found=lost&lane=cf_score"))

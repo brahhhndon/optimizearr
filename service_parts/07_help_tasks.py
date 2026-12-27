@@ -3134,7 +3134,7 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
         if len(out) >= n:
             break
     if ended:
-        ends = arrtool.search_ends(state_dir, [dict(r, id=r["item"], season=int(r["season"]) if r["season"].isdigit() else "")
+        ends = arrtool.search_ends(state_dir, [dict(r, id=r["item"], season=int(r["season"]) if r["season"].isdecimal() else "")
                                                for r in out], arrtool.RESULTS_TAIL)
         out = [dict(r, ended=e) if e else r for r, e in zip(out, ends)]
     return out
@@ -3266,12 +3266,16 @@ SEARCH_WHY_WORDS = {
     "a grab in its time that can't be told apart": "something was grabbed then, but not clearly by this search"}
 
 
+COMING_WORDS = ("grabbed, still on its way", "grabbed, not known if it came in")       # the second: nobody looked for days
+
+
 def search_sizes(end):
-    """"6.1 GB became 2.4 GB", "2.4 GB" when nothing is known of an old copy, "" with no size"""
-    if not end.get("gb"):
-        return ""
-    new = size_text(end["gb"] * 1e9)
-    return f"{size_text(end['gb_was'] * 1e9)} became {new}" if end.get("gb_was") else new
+    """"6.1 GB became 2.4 GB", "2.4 GB" when nothing is known of an old copy, "" with no size. More files than one are never
+    one step: "10 files, 20 GB; they replaced 3 GB" """
+    new, was = (size_text(end[k] * 1e9) if end.get(k) else "" for k in ("gb", "gb_was"))
+    if (end.get("files") or 1) > 1:
+        return ", ".join(x for x in (f"{end['files']:,} files", new) if x) + (f"; they replaced {was}" if was else "")
+    return f"{was} became {new}" if was and new else new
 
 
 def search_end_words(end):
@@ -3279,6 +3283,8 @@ def search_end_words(end):
     searches. "" when that isn't known at all: the caller then says what it said before"""
     end = end if isinstance(end, dict) else {}
     word, size = end.get("result"), search_sizes(end)
+    if word == "better" and (end.get("files") or 1) > 1:
+        return f"better {'' if end.get('gb_was') else 'or first '}copies came in: {size}"
     if word == "better":
         return f"better copy, {size}" if end.get("gb_was") and size else \
             "a better or first copy came in" + (f", {size}" if size else "")
@@ -3287,7 +3293,7 @@ def search_end_words(end):
     if word == "unknown":
         why = str(end.get("why") or "")
         return "no known result" + (f": {SEARCH_WHY_WORDS.get(why, why)}" if why else "")
-    return {"other": "a copy came in, but no better", "coming": "grabbed, still on its way",
+    return {"other": "a copy came in, but no better", "coming": COMING_WORDS[bool(end.get("old"))],
             "nothing": "nothing grabbed"}.get(word, "")
 
 
@@ -3295,7 +3301,8 @@ def search_result_html(r):
     """one search of the history as every list says it: how it ended, else what was sent; then the release, in gray"""
     end = r.get("ended") if isinstance(r.get("ended"), dict) else {}
     rel = end.get("release") or r.get("release")
-    return (_e(search_end_words(end) or SEARCH_RESULT_WORDS.get(str(r.get("result")), r.get("result")))
+    grabbed = "grabbed, " if r.get("result") == "grabbed" and end.get("result") == "unknown" else ""     # that much is known
+    return (_e(grabbed + search_end_words(end) or SEARCH_RESULT_WORDS.get(str(r.get("result")), r.get("result")))
             + (f" <span class=mut>{_e(rel)}</span>" if rel else ""))
 
 
@@ -3306,7 +3313,7 @@ def render_recent_searches(rows, now=None, libs=None):
     out = [f"<details><summary id=searches>Last {plural(len(rows), 'search', 'searches')}</summary><table><tr><th>title</th>"
            "<th>result</th><th>when</th></tr>"]
     for r in rows:
-        name = r["title"] + (f" S{_int(r['season']):02d}" if str(r.get("season") or "").isdigit() else "")
+        name = r["title"] + (f" S{_int(r['season']):02d}" if str(r.get("season") or "").isdecimal() else "")
         out.append(f"<tr><td>{title_link(name, r['instance'], r.get('item'), libs)}<div class=mut>"
                    f"{_e(r['instance'])}</div></td><td>{search_result_html(r)}</td>"
                    f"<td{sort_at(r['at'])}>{_e(rel_time(r['at'], now) or when_plain(r['at']))}</td></tr>")
