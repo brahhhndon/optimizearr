@@ -104,13 +104,16 @@ class SpaceUnknown(unittest.TestCase):
                 self.assertEqual(S.writer_setup_state(c)["space-pause"], not why)
                 parts = S.writer_setup_parts(c)["space-pause"]
                 self.assertEqual([ok for ok, _ in parts], [True, True, not why])
+                self.assertIn("It needs all of these", S.writer_not_set_up_html("space-pause", parts))
                 if why:
                     self.assertIn("It can't tell how much space is free, so it stops nothing", parts[2][1])
 
     def test_off_says_only_that(self):
         c = self.conf(qbit=self.QB)
         c["qbit_writes"]["space_pause"]["enabled"] = False
-        self.assertEqual([ok for ok, _ in S.writer_setup_parts(c)["space-pause"]], [True, False])
+        parts = S.writer_setup_parts(c)["space-pause"]
+        self.assertEqual([ok for ok, _ in parts], [True, False])
+        self.assertIn("It needs both of these", S.writer_not_set_up_html("space-pause", parts))
 
     def test_the_confirm_says_it_before_the_press(self):
         for label, c, why in self.cases():

@@ -1810,7 +1810,8 @@ def writer_not_set_up_html(n, parts=None):
     guide = (f"<a href='/settings?tab=rules#{'mover-pause' if n == 'mover-pause' else 'int-torrent_jobs'}'>Settings → "
              f"Rules → Torrent jobs</a> · {guide}")
     if parts:
-        return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs both of these: {guide}"
+        return (f"<div class='mut wsetup'><b>Not set up: does nothing yet.</b> It needs "
+                f"{'both' if len(parts) < 3 else 'all'} of these: {guide}"
                 f"{writer_parts_html(parts)}</div>")
     what = _e(what).replace("Settings → Integrations", "<a href='/settings?tab=integrations'>Settings → "
                                                        "Integrations</a>", 1)
