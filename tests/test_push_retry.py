@@ -1,0 +1,334 @@
+"""1.2.7: a push that couldn't be delivered is tried again for up to 24 hours (F18-1), and a "fixed" of quiet hours reaches
+the targets that got the problem but take no digest (F18-3). A made-up receiver and clock: no network, no waiting.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, json, os, sys, threading, unittest, urllib.error
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+
+KEY = "apply from the page failed"
+MIN, HOUR = datetime.timedelta(minutes=1), datetime.timedelta(hours=1)
+
+
+class Answer:
+    def __init__(self, status=200):
+        self.status = status
+
+    def read(self, _n=None):
+        return b"ok"
+
+    def close(self):
+        pass
+
+
+class Base(C.ServiceBase):
+    HOOKS = ("PR_ONE", "PR_TWO")
+
+    def setUp(self):
+        super().setUp()
+        for v in ("PR_ONE", "PR_TWO", "PR_HIGH", "PR_HOME"):
+            self.addCleanup(os.environ.pop, v, None)
+            os.environ[v] = f"http://{v.lower()}.invalid/secret-path"
+        self.cfg["notify"] = {"targets": [{"type": "webhook", "url_env": v, "details": True} for v in self.HOOKS]}
+        self.down = {}                  # host -> a status, or an exception to raise
+        self.got = []                   # (host, level, title, body) of what a target took
+        self.asked = []                 # every host a send went to
+        self.during = None              # called while a send is on its way
+        p = mock.patch.object(S, "notify_open", self.receive)
+        p.start()
+        self.addCleanup(p.stop)
+        self.svc = self.start()
+
+    def start(self):
+        C.I.wjson(self.cpath, self.cfg)
+        self.svc = S.Service(self.cpath, runner=C.FakeRunner(None), clock=self.clock)
+        return self.svc
+
+    def receive(self, req, timeout=20):
+        host = req.host.split(".")[0]
+        self.asked.append(host)
+        if self.during:
+            self.during()
+        bad = self.down.get(host)
+        if isinstance(bad, Exception):
+            raise bad
+        if bad:
+            raise urllib.error.HTTPError(req.full_url, bad, "no", {}, None)
+        d = json.loads(req.data)
+        self.got.append((host, d["level"], d["title"], d["body"]))
+        return Answer()
+
+    def later(self, delta):
+        self.clock.t += delta
+        self.svc._push_tick(self.clock())
+
+    def hosts(self, level=None):
+        return [g[0] for g in self.got if level in (None, g[1])]
+
+
+class TriedAgain(Base):
+    def test_no_answer_twice_then_taken(self):
+        self.down["pr_two"] = urllib.error.URLError("refused")
+        self.svc.alert(KEY, "1 of 5 changes failed")
+        self.assertEqual(self.hosts(), ["pr_one"])
+        self.assertEqual(len(self.svc.problems[KEY]["sent_to"]), 1)      # only the one that took it
+        self.asked.clear()
+        self.later(MIN / 2)
+        self.assertEqual(self.asked, [])                                  # not yet
+        self.later(MIN / 2)
+        self.assertEqual(self.asked, ["pr_two"])                          # and never the other one again
+        self.down.clear()
+        self.later(4 * MIN)
+        self.assertEqual(self.asked, ["pr_two"])
+        self.later(MIN)
+        self.assertEqual(self.hosts(), ["pr_one", "pr_two"])
+        self.assertTrue(self.got[1][3].startswith("Sent late: this is from Dec "), self.got[1])
+        self.assertIn("1 of 5 changes failed", self.got[1][3])
+        self.assertNotIn("Sent late", self.got[0][3])
+        self.assertEqual((len(self.svc.problems[KEY]["sent_to"]), self.svc.push_wait), (2, []))
+        self.svc.resolve(KEY, "passed")
+        self.assertEqual(sorted(self.hosts("resolved")), ["pr_one", "pr_two"])
+
+    def test_the_times_between_the_tries_and_24_hours(self):
+        self.down["pr_one"] = 503
+        self.svc.alert(KEY, "x")
+        t0, tries = self.clock.t, []
+        for _ in range(26 * 60):
+            n = len(self.asked)
+            self.later(MIN)
+            if len(self.asked) > n:
+                tries.append(round((self.clock.t - t0) / MIN))
+        self.assertEqual(tries[:6], [1, 6, 21, 81, 141, 201])
+        self.assertLess(tries[-1], 24 * 60)
+        self.assertGreater(tries[-1], 22 * 60)
+        self.assertEqual(self.svc.push_wait, [])
+        with open(os.path.join(self.svc.state_dir, "logs", "service.log"), encoding="utf-8") as fh:
+            self.assertIn("not delivered in 24 hours, given up: " + KEY, fh.read())
+
+    def test_what_is_tried_again_and_what_not(self):
+        for bad, again in ((429, True), (500, True), (503, True), (TimeoutError(), True), (401, False), (403, False),
+                           (404, False), (400, False), (ValueError("bad url"), False)):
+            with self.subTest(bad=bad):
+                self.svc.push_wait, self.svc.problems, self.svc.alerts = [], {}, {}
+                self.down = {"pr_one": bad}
+                self.svc.alert(KEY, "x")
+                self.assertEqual(len(self.svc.push_wait), int(again))
+        self.assertFalse(S.delivery_again(S.WEB_PAGE_RESULT) or S.delivery_ok(S.WEB_PAGE_RESULT))
+
+    def test_a_restart_with_something_waiting(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "x")
+        with open(self.svc.state_path, encoding="utf-8") as fh:
+            raw = fh.read()
+        self.assertEqual(len(json.loads(raw)["push_wait"]), 1)
+        self.assertNotIn("secret-path", raw)                              # no address, no key
+        self.assertNotIn("pr_two.invalid", raw)
+        self.down.clear()
+        self.start()
+        self.later(MIN)
+        self.later(HOUR)
+        self.start()
+        self.later(HOUR)
+        self.assertEqual(self.hosts(), ["pr_one", "pr_two"])              # each once
+
+    def test_fixed_while_it_waited(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "x")
+        self.down.clear()
+        self.svc.resolve(KEY, "passed")
+        self.later(HOUR)
+        self.assertEqual([g[:2] for g in self.got], [("pr_one", "high"), ("pr_one", "resolved")])
+
+    def test_fixed_while_the_send_was_on_its_way(self):
+        """another thread fixes it during the 20 s a send can take: no push of a problem that is over waits"""
+        self.down["pr_two"] = 500
+        self.during = lambda: self.asked[-1] == "pr_two" and self.svc.problems and self.fix_elsewhere()
+        self.svc.alert(KEY, "x")
+        self.assertEqual((self.svc.push_wait, self.svc._push_busy), ([], []))
+
+    def fix_elsewhere(self):
+        self.during = None
+        t = threading.Thread(target=self.svc.resolve, args=(KEY,))
+        t.start()
+        t.join(10)
+
+    def test_raised_and_fixed_in_one_go(self):
+        """both held back until the lock is free: the fixed one follows to who took the first, and nothing waits"""
+        self.down["pr_two"] = 500
+        with self.svc._quiet_lock():
+            self.svc.alert(KEY, "x")
+            self.svc.resolve(KEY)
+        self.assertEqual([g[:2] for g in self.got], [("pr_one", "high"), ("pr_one", "resolved")])
+        self.assertEqual(self.svc.push_wait, [])
+
+    def test_a_reminder_takes_the_place_of_what_waits(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "old words")
+        self.clock.t += 25 * HOUR
+        self.svc.alert(KEY, "new words")
+        self.assertEqual([w["msg"].split(".")[0] for w in self.svc.push_wait], ["new words"])
+        self.down.clear()
+        self.later(MIN)
+        self.assertEqual(self.hosts().count("pr_two"), 1)
+
+    def test_a_fixed_that_waits_goes_when_the_problem_is_back(self):
+        self.svc.alert(KEY, "x")
+        self.down["pr_two"] = 500
+        self.svc.resolve(KEY)
+        self.assertEqual([w["level"] for w in self.svc.push_wait], ["resolved"])
+        self.svc.alert(KEY, "x again")
+        self.assertEqual([w["level"] for w in self.svc.push_wait], ["high"])
+
+    def test_digest_and_weekly_report(self):
+        self.down["pr_two"] = 503
+        self.svc._to_digest(self.clock(), "new release groups", "2 new groups")
+        self.svc.send_digest(self.clock())
+        with mock.patch.object(S.Service, "weekly_message", lambda s, d: ("Optimizearr: weekly report", "Quiet week")), \
+                mock.patch.object(S.Service, "weekly_data", lambda s, now=None: {"week": "2026-W52"}), \
+                mock.patch.object(S, "render_weekly", lambda d: "x"):
+            self.svc.weekly_report(self.clock())
+        self.assertEqual(self.svc.digest, [])
+        self.down.clear()
+        self.later(MIN)
+        late = [g for g in self.got if g[0] == "pr_two"]
+        self.assertEqual(len(late), 2)
+        self.assertIn("Release groups" if "Release groups" in late[0][3] else "release groups", late[0][3])
+        self.assertIn("Quiet week", late[1][3])
+
+    def test_quiet_hours_between_the_tries(self):
+        """a low one waits for their end; a high one doesn't"""
+        self.svc.cfg["notify"]["quiet_hours"] = "23:00-07:00"
+        self.clock.t = self.clock.t.replace(hour=22, minute=58)
+        self.down["pr_two"] = 500
+        self.svc.alert("new release groups", "2 new groups", level="low")
+        self.svc.alert(KEY, "x")
+        self.later(MIN)
+        self.down.clear()
+        self.later(6 * MIN)
+        self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["high"])
+        self.later(3 * HOUR)
+        self.assertEqual(len(self.svc.push_wait), 1)
+        self.later(5 * HOUR)
+        self.assertEqual([g[1] for g in self.got if g[0] == "pr_two"], ["high", "low"])
+
+    def test_a_dead_target_costs_one_send_a_tick(self):
+        self.down["pr_two"] = 500
+        for k in ("a", "b", "c"):
+            self.svc.alert(k, "x", level="low")
+        self.asked.clear()
+        self.later(MIN)
+        self.assertEqual(self.asked, ["pr_two"])
+        self.assertEqual({w["tries"] for w in self.svc.push_wait}, {2})
+
+    def test_todays_settings_decide(self):
+        """removed, muted, or high only since: it doesn't go out"""
+        targets = self.svc.cfg["notify"]["targets"]
+        for change in (lambda: targets.pop(), lambda: targets[1].update(min_level="high"),
+                       lambda: targets[1].update(only=["leaving soon"]), lambda: self.svc.set_mute("a", "1")):
+            with self.subTest():
+                targets[:] = [{"type": "webhook", "url_env": v} for v in self.HOOKS]
+                self.svc.push_wait, self.svc.alerts, self.down = [], {}, {"pr_two": 500}
+                self.svc.alert("a", "x", level="low")
+                self.assertEqual(len(self.svc.push_wait), 1)
+                self.down, self.asked[:] = {}, []
+                change()
+                self.later(MIN)
+                self.assertEqual((self.asked, self.svc.push_wait), ([], []))
+
+    def test_a_target_without_details_still_gets_none(self):
+        self.svc.cfg["notify"]["targets"] = [{"type": "webhook", "url_env": "PR_ONE"}]
+        self.down["pr_one"] = 500
+        self.svc.alert(KEY, "Some Film failed")
+        self.down.clear()
+        self.later(MIN)
+        self.assertNotIn("Some Film", self.got[0][3])
+        self.assertIn("Sent late", self.got[0][3])
+
+    def test_not_more_than_50_wait_and_high_ones_stay(self):
+        self.down["pr_one"] = 500
+        self.svc.alert(KEY, "x")
+        for i in range(60):
+            self.svc.alert(f"low {i}", "x", level="low")
+        self.assertEqual(len(self.svc.push_wait), S.PUSH_WAIT_MAX)
+        self.assertEqual((self.svc.push_wait[0]["key"], self.svc.push_wait[1]["key"]), (KEY, "low 11"))
+
+    def test_the_tick_does_it_and_a_damaged_file_is_no_crash(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "x")
+        self.down.clear()
+        self.clock.t += MIN
+        self.svc.tick()
+        self.assertEqual(self.hosts("high"), ["pr_one", "pr_two"])
+        ok = {"id": "a", "key": "k", "level": "low", "title": "t", "msg": "m", "at": "2026-12-01T10:00:00",
+              "next": "2026-12-01T10:00:00", "until": None}
+        for bad in (None, {}, "x", ["x"], [{}], [dict(ok, at="soon")], [dict(ok, level="loud")], [dict(ok, until="x")],
+                    [dict(ok, msg=3)]):
+            self.assertEqual(S.push_wait_load(bad), [], bad)
+        self.assertEqual(S.push_wait_load([ok])[0]["tries"], 0)
+
+    def test_the_clock_goes_back(self):
+        self.down["pr_two"] = 500
+        self.svc.alert(KEY, "x")
+        self.down.clear()
+        prev, self.clock.t = self.clock.t, self.clock.t - 5 * HOUR
+        self.svc._clock_jumped_back(prev, self.clock())
+        self.later(2 * MIN)
+        self.assertEqual(self.hosts("high"), ["pr_one", "pr_two"])
+
+
+class FixedInQuietHours(Base):
+    HOOKS = ("PR_ONE",)
+
+    def setUp(self):
+        super().setUp()
+        self.svc.cfg["notify"]["targets"].append(
+            {"type": "webhook", "url_env": "PR_HIGH", "min_level": "high", "details": True})
+        self.svc.cfg["notify"]["quiet_hours"] = "23:00-07:00"
+        self.clock.t = self.clock.t.replace(hour=22, minute=0)
+        self.svc.alert(KEY, "x")
+        self.assertEqual(sorted(self.hosts()), ["pr_high", "pr_one"])
+        self.got.clear()
+        self.clock.t += 2 * HOUR
+
+    def test_the_high_only_target_hears_it_when_they_end(self):
+        self.svc.resolve(KEY, "passed")
+        self.later(HOUR)
+        self.assertEqual(self.got, [])
+        self.start_again()
+        self.later(6 * HOUR)
+        self.assertEqual([g[:2] for g in self.got], [("pr_high", "resolved")])      # the other one has it in its digest
+        self.assertIn("held back by quiet hours", self.got[0][3])
+        self.svc.send_digest(self.clock())
+        self.assertEqual(self.hosts(), ["pr_high", "pr_one"])
+        self.assertIn("Fixed: ", self.got[1][3])
+
+    def start_again(self):
+        self.cfg["notify"] = self.svc.cfg["notify"]
+        self.start()
+
+    def test_it_is_back_before_they_end(self):
+        self.svc.resolve(KEY)
+        self.svc.alert(KEY, "x again")
+        self.got.clear()
+        self.later(8 * HOUR)
+        self.assertEqual(self.got, [])
+
+    def test_muted_or_a_target_that_never_got_it(self):
+        self.svc.set_mute(KEY, "1") if KEY in {r["key"] for r in self.svc.notify_log()} else self.fail("not in the log")
+        self.svc.resolve(KEY)
+        self.assertEqual(self.svc.push_wait, [])
+        self.svc._save_mutes({})
+        self.down["pr_high"] = 401
+        self.svc.alert(KEY, "x")
+        self.down.clear()
+        self.svc.resolve(KEY)
+        self.assertEqual(self.svc.push_wait, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
