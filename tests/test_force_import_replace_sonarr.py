@@ -61,6 +61,19 @@ class ForceImportSonarr(BT.ForceImport):
     test_a_file_it_replaces_is_named_and_held_to = None
     test_an_unread_current_file_stops_it = None
 
+    test_two_files_for_the_same_film_are_left_out = None
+
+    def test_two_files_for_the_same_episode_are_left_out(self):
+        cli = FakeSonarrCli()
+        ep = [{"id": 12, "seasonNumber": 1, "episodeNumber": 3}]
+        cli.items += [dict(cli.items[0], path="/d/b.mkv", relativePath="b.mkv", episodes=cli.items[0]["episodes"][:1]),
+                      dict(cli.items[0], path="/d/c.mkv", relativePath="c.mkv", episodes=ep)]
+        p = self.act(cli, preview=True)["preview"]                 # S01E01 twice: both stay out, S01E03 goes in
+        self.assertEqual(([x["file"] for x in p["files"]], [x["file"] for x in p["left_out"]]),
+                         (["c.mkv"], ["show.s01e01e02.mkv", "b.mkv"]))
+        self.act(cli, understood=True, key=p["key"])
+        self.assertEqual([x["path"] for x in cli.posts[0][1]["files"]], ["/d/c.mkv"])
+
     def test_only_a_file_of_the_same_episodes_counts(self):
         """1.2.2: Sonarr deletes the files of the episodes it imports, whole: S01E02's file here holds S01E03 too"""
         held = {"id": 5, "relativePath": "Season 1/show.good.mkv", "size": 3e9}

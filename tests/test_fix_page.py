@@ -111,7 +111,7 @@ class ImportConfirms(unittest.TestCase):
         f = {"do": "force-import", "instance": "radarr", "title": "Arrival"}
         row = {"file": "new.mkv", "size": 5e9, "blocked": "MatchedToMovieById",
                "replaces": [{"id": 5, "file": "Arrival.good.mkv", "size": 8_000_000_000, "quality": "Bluray-1080p"}]}
-        for recycle, says, undo in (("/bin", "Recycle Bin (<code>/bin</code>)", "move it from the Recycle Bin"),
+        for recycle, says, undo in (("/bin", "Recycle Bin (<code>/bin</code>)", "move the old one from the Recycle Bin"),
                                     ("", "gone for good", "can't be brought back"),
                                     (None, "couldn't be read", "maybe none at all")):
             t = S.confirm_flat(S.force_import_confirm_text(f, {"files": [row], "recycle": recycle}))

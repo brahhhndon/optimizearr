@@ -2956,7 +2956,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "sweep-allow"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -2965,6 +2965,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
                         raise ValueError("This download can't be imported from here: " + (preview.splitlines() or ["?"])[-1][:300])
+                    f["key"] = import_preview_key(preview)
+                    svc.act_args(f)
                 elif do in arrtool.PREVIEW_ACTIONS:
                     preview, rc = svc.act_preview(f)
                     if rc != 0:

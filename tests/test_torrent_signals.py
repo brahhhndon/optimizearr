@@ -425,6 +425,20 @@ class ForceImport(unittest.TestCase):
         self.act(cli, understood=True, key=p["key"])
         self.assertEqual(len(cli.posts), 1)
 
+    def test_two_files_for_the_same_film_are_left_out(self):
+        """1.2.2: Radarr imports them one at a time, and the second deletes the first"""
+        cli = FakeArrCli(protocol="torrent")
+        cli.items.append(dict(cli.items[0], path="/data/b.mkv", relativePath="b.mkv"))
+        with self.assertRaisesRegex(T.Abort, "same film or episode"):
+            self.act(cli, preview=True)
+        cli.items[1]["size"] = 50e6                                # a real sample beside it: the film goes in as before
+        p = self.act(cli, preview=True)["preview"]
+        self.assertEqual([x["file"] for x in p["files"]], ["movie.mkv"])
+        cli.items[0]["size"] = 3e9                                 # the file grew since
+        with self.assertRaisesRegex(T.Abort, "changed since you looked"):
+            self.act(cli, understood=True, key=p["key"])
+        self.assertEqual(cli.posts, [])
+
     def test_an_unread_current_file_stops_it(self):
         for path, answer in (("/movie/1", []), ("/moviefile?movieId=1", {"message": "x"}), ("/moviefile?movieId=1", None),
                              ("/movie/1", RuntimeError("HTTP 500"))):

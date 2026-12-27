@@ -64,56 +64,6 @@ def force_import_candidates(items):
     return False
 
 
-def force_import_held(cli, app, tid):
-    """-> held(entry): the files the library has now that importing this entry makes the arr delete first, each {"id",
-    "file", "size", "quality", "episodes"}. Radarr: every file of the movie; Sonarr: the files of the entry's episodes (one
-    can hold more episodes than the entry). Stops when the arr's answer doesn't say: no file must be known, not assumed"""
-    def unread(why):
-        die(f"Radarr/Sonarr's current file can't be read, so this import could replace it unseen: nothing was imported ({why})")
-    try:
-        if app == "radarr":
-            item, files, eps = cli.get(f"/movie/{int(tid)}"), cli.get(f"/moviefile?movieId={int(tid)}"), []
-        else:
-            item, files = cli.get(f"/series/{int(tid)}"), cli.get(f"/episodefile?seriesId={int(tid)}")
-            eps = cli.get(f"/episode?seriesId={int(tid)}")
-    except Exception as e:                        # noqa: BLE001  unreadable: refused
-        unread(redact(f"{type(e).__name__}: {e}")[:160])
-    if not isinstance(item, dict) or item.get("id") != tid or not isinstance(files, list) or not isinstance(eps, list) or \
-            not all(isinstance(x, dict) and _plain_int(x.get("id")) for x in files + eps):
-        unread("an answer of another shape")
-    by_id = {x["id"]: x for x in files}
-    if app == "radarr" and _int0(item.get("movieFileId")) > 0:
-        by_id.setdefault(item["movieFileId"], {"id": item["movieFileId"]})
-    known = {e["id"]: e for e in eps}
-
-    def held(entry):
-        if app == "radarr":
-            ids = sorted(by_id)
-        else:
-            if any(i not in known for i in entry["episodeIds"]):
-                unread("an episode of it isn't in the show's list")
-            ids = sorted({_int0(known[i].get("episodeFileId")) for i in entry["episodeIds"]} - {0})
-        out = []
-        for i in ids:
-            x = by_id.get(i) or {}
-            out.append({"id": i, "file": str(x.get("relativePath") or x.get("path") or "its current file")[:300],
-                        "size": x.get("size") if _qb_num(x.get("size")) else 0,
-                        "quality": str(((x.get("quality") or {}).get("quality") or {}).get("name") or "")[:40],
-                        "episodes": ", ".join(f"S{_int0(e.get('seasonNumber')):02d}E{_int0(e.get('episodeNumber')):02d}"
-                                              for e in eps if e.get("episodeFileId") == i)[:200]})
-        return out
-    return held
-
-
-def force_import_recycle(cli):
-    """the arr's Recycle Bin folder, "" when it has none, None when that can't be read"""
-    try:
-        mm = cli.get("/config/mediamanagement")
-    except Exception:                             # noqa: BLE001  the confirm page says it isn't known
-        return None
-    return str(mm.get("recycleBin") or "").strip()[:300] if isinstance(mm, dict) and "recycleBin" in mm else None
-
-
 def force_import_plan(cli, app, rec):
     """-> (entries, rows for the confirm page, left-out rows), read now"""
     dl = urllib.parse.quote(str(rec.get("downloadId") or ""))
@@ -142,6 +92,9 @@ def force_import_plan(cli, app, rec):
                      "episodes": eps[:200],
                      "blocked": "; ".join(str(import_reason_name(rj) or "")
                                           for rj in it.get("rejections") or [])[:120], "replaces": now_there})
+    twins = import_twins(entries)
+    left += [{"file": rows[i]["file"], "why": IMPORT_TWIN_WHY} for i in sorted(twins)]
+    entries, rows = ([x for i, x in enumerate(xs) if i not in twins] for xs in (entries, rows))
     return entries, rows, left
 
 
@@ -188,10 +141,8 @@ def act_force_import(model, args, cli, app, label, jpath, out):
                                            "Radarr/Sonarr lists no file in it"))
     if len(entries) > FORCE_IMPORT_MAX:
         die(f"{len(entries)} files: more than {FORCE_IMPORT_MAX} at once; import it in Radarr/Sonarr")
-    gone = {x["id"]: x["file"] for r in rows for x in r["replaces"]}
-    recycle = force_import_recycle(cli) if gone else None
-    # the files it replaces and the Recycle Bin are in it too: another file there since the preview stops the import
-    key = hashlib.sha1(json.dumps([entries, sorted(gone.items()), recycle], sort_keys=True).encode()).hexdigest()[:16]
+    recycle = force_import_recycle(cli) if any(r["replaces"] for r in rows) else None
+    key = import_key(entries, rows, recycle)
     if getattr(args, "preview", False):
         return out(ok=True, preview={"files": rows, "left_out": left[:50], "key": key, "target": label,
                                      "protocol": str(rec.get("protocol") or "")[:10],
