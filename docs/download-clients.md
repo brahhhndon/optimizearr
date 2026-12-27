@@ -122,8 +122,10 @@ are turned off: its queue is short then. The reason names the app. An app with n
 **Files in a Usenet folder** always stay, also when a torrent client saved them there: any folder named `usenet`, and the
 folders `sab.path_map` and `nzbget.path_map` point at. A map that names the whole share is fine
 when the Usenet folder lies beside the torrents and is named `usenet`, or SABnzbd told `usenet-audit` where it is: then
-only that folder counts. That is for one Usenet client: with two on shared folders, give each its own. Otherwise everything under the map counts as Usenet, and the page says to set it to the
-client's own download folder.
+only that folder counts. That is for one Usenet client: with two on shared folders, give each its own. Otherwise
+everything under the map counts as Usenet, and the page says to set it to the client's own download folder.
+If your client saves in another folder than the one named `usenet`, always set the map to that folder: Optimizearr can't
+tell, and a torrent saved in the client's real folder could be deleted.
 
 **Layouts that keep every torrent:** an app whose root folder is the whole share (`/data` or `/downloads` itself), and a
 Usenet client's map that covers the torrents with no Usenet folder found beside them, or with a second Usenet client.
