@@ -1857,10 +1857,16 @@ def _xseed_index(st):
         idx, why = st["index"] = _hardlink_index(st["roots"])
         if idx is not None:
             # the walk leaves the Usenet folders out, but a torrent saved there may symlink into another's files
+            # (1.2.6: one whose folder isn't here or can't be read may too: then nobody can tell)
             for lp in [p for p in st["by_local"] if usenet_forbidden(p)]:
-                for d, dirs, files in os.walk(lp):
+                errs = []
+                for d, dirs, files in os.walk(lp, onerror=errs.append):
                     idx.links += [(p, os.path.realpath(p)) for p in (os.path.join(d, x) for x in dirs + files)
                                   if os.path.islink(p)]
+                if not os.path.isdir(os.path.dirname(lp)) or any(
+                        not isinstance(e, (FileNotFoundError, NotADirectoryError)) for e in errs):
+                    st["index"] = None, "a torrent's folder under a usenet folder could not be read"
+                    break
                 if os.path.islink(lp):
                     idx.links.append((lp, os.path.realpath(lp)))
     return st["index"]

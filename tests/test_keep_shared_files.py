@@ -210,6 +210,27 @@ class KeepSharedFiles(unittest.TestCase):
         why = self.both(self.one(), {"qbit": Qb(tor(A, "/data/torrents/Film"), tor(B, "/data/usenet/seed/B"))})
         self.assertEqual(why, "cross-seeded: symlinked from B")
 
+    def test_a_torrent_in_a_usenet_folder_that_cant_be_read_keeps_the_others(self):
+        """1.2.6: it may link to these files, and nothing here can tell"""
+        both = {"qbit": Qb(tor(A, "/data/torrents/Film"), tor(B, "/data/usenet/seed/B"))}
+        untold = "cross-seed check incomplete (a torrent's folder under a usenet folder could not be read)"
+        self.assertEqual(self.both(self.one(), both), untold)                     # the folder isn't here (not mounted)
+        b = os.path.join(self.root, "usenet", "seed", "B")
+        os.makedirs(b)
+        self.assertEqual(self.both(self.one(), both), GOES)                       # read, and no link in it
+        real = os.scandir
+
+        def denied(p="."):
+            if str(p) == b:
+                raise PermissionError(13, "denied", b)
+            return real(p)
+        with mock.patch.object(os, "scandir", denied):
+            self.assertEqual(self.both(self.one(), both), untold)
+        os.rmdir(b)
+        self.assertEqual(self.both(self.one(), both), GOES)                       # its files are gone: no link either
+        self.put("usenet/seed/B")                                                 # one file
+        self.assertEqual(self.both(self.one(), both), GOES)
+
     def test_a_windows_clients_usenet_folder_counts(self):
         """C:\\usenet\\complete under a path_map that gives the folder another name here"""
         win = "C:\\usenet\\complete"

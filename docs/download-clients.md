@@ -92,7 +92,7 @@ files are not shared with another torrent**. They count as shared when:
 - another client reaches the same folder here under a second path (a folder mounted twice);
 - one of its files is hardlinked to a file somewhere else in the torrent folders. Optimizearr walks the folders the
   clients save to (through `path_map`) and `torrent_roots`. It never walks the Usenet folders.
-- a symlink anywhere in those torrent folders points into its files, or its files sit inside a symlinked folder
+- a symlink anywhere in those torrent folders points into its files, or its own file or folder there is a symlink
   (cross-seed's `linkType: symlink`). A link that can't be read counts as shared;
 - another library's queue (an HD and a 4K Radarr, say) still tracks the same download. If any library's queue
   can't be read, every torrent counts as shared.
@@ -101,7 +101,8 @@ A hardlink outside the torrent folders, such as the arr's import into the librar
 
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
 path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
-Readarr that couldn't be read, a torrent folder that couldn't be walked, any torrent
+Readarr that couldn't be read, a torrent folder that couldn't be walked, a
+torrent saved under a `usenet` folder that can't be read here, any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue.
 
