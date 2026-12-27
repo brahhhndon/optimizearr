@@ -40,6 +40,12 @@ Neither does the time on either side of a check that couldn't look. So when the 
 check, a stalled download gets strikes but no hours, and it stays until two checks in a row can read the client.
 A download that is gone from a queue that was read loses its strikes.
 
+Time in which nothing shows that the internet was up doesn't count either. After an outage, a lost VPN or a paused qBittorrent
+session every torrent reads as stalled. So a strike about speed or peers counts only while a torrent in the same client,
+one that seeds too, has a peer or a speed. For Usenet, or without a torrent client on Settings, another download of the same
+client must be coming in. When nothing shows it, the download is listed with the reason and never removed. So a dead
+torrent that is all alone in its client stays until something else there downloads or seeds.
+
 ## Slow downloads
 
 Off by default. Turn **slow** on and set at least one of these; a download goes only when it is slow by one of them:

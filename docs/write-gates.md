@@ -2153,7 +2153,8 @@ it wrongly.
   metadata after `metadata_stuck_hours`) and `low_availability` (under one full copy for `low_availability_hours`) are
   off by default; `low_availability` is reported first and while off never takes the category
   from another rule. Their strikes freeze, like stalled ones, while the client is unreadable, firewalled or
-  disconnected. `deleted` is the existing `orphan` rule; it removes nothing: the queue can't tell a title deleted
+  disconnected, and (1.2.3, slow ones too) while nothing shows that the client reaches anyone (`client_quiet`, `arr_quiet`):
+  not clear is never a strike and never a removal. `deleted` is the existing `orphan` rule; it removes nothing: the queue can't tell a title deleted
   from the arr from a download it never matched (a renamed release, a manual download waiting for Import as), so
   a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
   matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
