@@ -5394,14 +5394,20 @@ ADVICE_STEPS_MIN = 3             # sentences: a What to do this long shows its f
 ADVICE_STEPS_LONG = 480          # characters: longer advice is shown as steps even where Read more would fold it
 
 
+# a sentence that warns, names a condition or asks to look before a file goes: every band says it, however often it was said
+# ("asks first" is about the button)
+_BAND_KEEP_RX = re.compile(r"can't|couldn't|\b(?:don't|never|not|nothing|only|(?<!asks )first|before|until|once|unless|if|compare|"
+                           r"check|play|keep|safe|delet\w+|remov\w+)\b", re.I)
+
+
 def band_words(text, said):
     """a To fix band's What to do without a first sentence an earlier band of its section already said (said: those
-    first sentences, added to here). Only when more is left: a band is never left empty"""
+    first sentences, added to here). Only when more is left: a band is never left empty. 1.2.1: and never a warning"""
     parts = [x for x in _ADVICE_SPLIT_RX.split(str(text or "").strip()) if x]
     if not parts:
         return text
     first = parts[0]
-    if first in said and len(parts) > 1:
+    if first in said and len(parts) > 1 and not _BAND_KEEP_RX.search(first):
         return " ".join(parts[1:])
     said.add(first)
     return text

@@ -3,7 +3,7 @@
 file re-checked right before its unlink, journaled, never outside a dated quarantine folder, never Usenet), integrity
 coverage per library, the space-hogs explorer and copies side by side (read-only; the existing Stage: Prefer smaller and
 Delete the file… buttons). Offline, in temp folders. Run: python3 -m unittest discover -s tests -v"""
-import argparse, datetime, errno, json, os, shutil, subprocess, sys, tempfile, unittest
+import argparse, datetime, errno, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -435,6 +435,23 @@ class Page(SC.Page):
             (a, k), = self.fix_rows(dup)
             self.assertEqual(a[5].startswith(said), want, (app, unchecked))       # first: a phone folds the rest; a movie's own Delete says it on its confirm page
             self.assertEqual(any(x["do"] == "delete-file" for x in k["acts"]), app == "radarr")
+
+    def test_every_group_on_to_fix_says_that_a_copy_was_not_looked_for(self):
+        """review of 1.2.1: the second group of one library had lost the warning, because the first had said it"""
+        self.start()
+        self.svc.cfg["instances"] = {x: {"app": "sonarr", "mode": "tiered"} for x in "ab"}
+        dups = [{"app": "sonarr", "id": n, "title": f"Show {n}", "year": 2020, "gb": 18, "copies": [
+            {"instance": "a", "item": n, "gb": 9, "path": "/m/a"},
+            dict({"instance": "b", "item": n, "gb": 9, "path": "/m/b", "unchecked": True}, **({"only": "season 2 (1 file)"} if n > 2 else {}))]}
+                for n in (1, 2, 3, 4)]
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        with open(os.path.join(self.svc.state_dir, "storage-audit.json"), "w") as fh:
+            json.dump({"at": "2026-01-01T00:00:00", "duplicates": dups}, fh)
+        bands = re.findall(r"<div class=bgtx>.*?</td>", self.get("/fix?area=storage"), re.S)
+        self.assertEqual(len(bands), 2)
+        for b in bands:
+            self.assertIn("check that the files of b are on the disk", b)
+        self.assertIn("Keep b: it may have episodes", "".join(bands))
 
     def test_a_name_that_may_hold_one_more_episode_is_not_kept_twice(self):
         """1.2.1: the smaller copy may be the only one with episode 2"""

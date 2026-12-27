@@ -31,6 +31,11 @@ list fewer copies than before. There is nothing to do after the update: the repo
   Open the title there first, or set the folders. On To fix, a movie with one shared file and a separate copy now says
   that only the separate one can be deleted.
 
+**To fix and Activity log**
+
+- **Every group of rows on To fix says its own warning.** Advice such as "Compare it in your player" before a delete was left
+  out of a group when the group above it had said it already.
+
 ## Version 1.2.0 (2026-12-25)
 
 This release answers three questions: where did the space go, what isn't in my language, and what happened last night. Free
