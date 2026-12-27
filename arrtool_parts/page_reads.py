@@ -1217,8 +1217,11 @@ def _wanted_list(cli, app, which, page, sort="newest"):
     d = cli.get(f"/wanted/{which}?page={page}&pageSize={WANTED_PAGE}&monitored=true&sortKey={key}"
                 f"&sortDirection={direction}{extra}") or {}
     recs = d.get("records") if isinstance(d, dict) else d
+    if not isinstance(recs, list):               # an answer without a list isn't an empty one
+        raise ValueError("the answer holds no list")
     total = d.get("totalRecords") if isinstance(d, dict) and _plain_int(d.get("totalRecords")) else None
-    rows = [_wanted_row(app, r) for r in recs or [] if isinstance(r, dict)]
+    recs = [r for r in recs if isinstance(r, dict)]
+    rows = [_wanted_row(app, r) for r in recs]
     return {"total": total if total is not None else len(rows), "rows": rows[:WANTED_PAGE]}
 
 
@@ -1249,7 +1252,8 @@ def collection_gaps(cli, every=False):
 
 def wanted_read(model, n, page=1, sort="newest", collections=True):
     """one library's Wanted answer (the dict cmd_wanted prints): missing and cutoff unmet (one page of each), the next
-    14 days of its calendar and, for Radarr with collections, the collection gaps. Read-only (GETs; write_block set).
+    14 days of its calendar and, for Radarr with collections, the collection gaps. Read-only (GETs; write_block set). A
+    list that couldn't be read has the total None (the calendar: None), never 0, and its error in "errors".
     Abort when the library can't be reached"""
     found = connect(model, only=[n])
     if n not in found:
@@ -1264,7 +1268,7 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
         try:
             out[which] = _wanted_list(cli, app, which, page, sort)
         except Exception as e:               # noqa: BLE001  one list failing still shows the other
-            out[which] = {"total": 0, "rows": []}
+            out[which] = {"total": None, "rows": []}
             out["errors"].append(f"{which}: {redact(str(e))[:160]}")
     start = datetime.date.today()
     end = start + datetime.timedelta(days=CALENDAR_DAYS)
@@ -1275,7 +1279,7 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
         out["calendar"] = sorted([_wanted_row(app, r, win) for r in cal if isinstance(r, dict)],
                                  key=lambda r: r.get("date") or "")[:200]
     except Exception as e:                   # noqa: BLE001
-        out["calendar"] = []
+        out["calendar"] = None
         out["errors"].append(f"calendar: {redact(str(e))[:160]}")
     out["collections"] = None
     if app == "radarr" and collections:

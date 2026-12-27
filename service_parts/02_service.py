@@ -64,6 +64,27 @@ def naming_pick_key(t):
     return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
 
 
+def wanted_total(x, k):
+    """how many titles list k ("missing", "cutoff" or "calendar") of a Wanted read holds, or None when that list
+    couldn't be read: never 0 then (1.2.6)"""
+    part = x.get(k) if isinstance(x, dict) else None
+    if k == "calendar":
+        return len([r for r in part if isinstance(r, dict)]) if isinstance(part, list) else None
+    n = part.get("total") if isinstance(part, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def wanted_keep(new, old):
+    """1.2.6: a new Wanted read (new) in which one list failed keeps that list from the read before (old), so a failed
+    read never replaces a good one. "kept": {list: when it was read}"""
+    kept = {}
+    for k in ("missing", "cutoff", "calendar"):
+        if wanted_total(new, k) is None and wanted_total(old, k) is not None:
+            kept[k] = (old.get("kept") or {}).get(k) or str(old.get("at") or "")
+            new = dict(new, **{k: old[k]})
+    return dict(new, kept=kept) if kept else new
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -8812,14 +8833,18 @@ class Service:
                    if isinstance(v, dict) and v.get("app") in ("radarr", "sonarr") and n not in cfg)
 
     def wanted_forget(self, lib=None):
-        """drop the cached Wanted reads of one library (every library: None), so the next view reads the arr again:
-        its lists, a failed read kept for WANTED_FAIL_TTL and its collection gaps"""
+        """make the cached Wanted reads of one library (every library: None) old, so the next view reads the arr again:
+        its lists and its collection gaps. 1.2.6: aged, never dropped: when that read fails, the last good one is still
+        shown, with its age. A failed read kept for WANTED_FAIL_TTL is dropped"""
+        old = time.monotonic() - max(WANTED_TTL, WANTED_GAPS_TTL)
         with self.lock:
-            for k in [k for k in self.wanted_cache if lib is None or k[0] == lib]:
-                self.wanted_cache.pop(k, None)
-            for d in (getattr(self, "_wanted_fail_cache", None) or {}, getattr(self, "_wanted_gap_cache", None) or {}):
-                for k in [k for k in d if lib is None or k == lib]:
-                    d.pop(k, None)
+            for d in (self.wanted_cache, getattr(self, "_wanted_gap_cache", None) or {}):
+                for k, v in list(d.items()):
+                    if lib is None or (k[0] if isinstance(k, tuple) else k) == lib:
+                        d[k] = (min(v[0], old), v[1])
+            fails = getattr(self, "_wanted_fail_cache", None) or {}
+            for k in [k for k in fails if lib is None or k == lib]:
+                fails.pop(k, None)
             # Check again reads a library the last Apps check found down too, for a minute
             self._wanted_force = (lib, time.monotonic())
 
@@ -8832,6 +8857,20 @@ class Service:
                 self.wanted_cache[(lib, 1, "newest")] = (min(hit[0], time.monotonic() - WANTED_TTL), hit[1])
             self._wanted_fails().pop(lib, None)
             self._wanted_force = (lib, time.monotonic())
+
+    def wanted_last_good(self, lib, page_n=1, sort="newest", err=None):
+        """1.2.6: the last good read of this page of a library's Wanted lists after a read that failed (err: its words),
+        with the failure as a note on its age, or None when there is none"""
+        with self.lock:
+            hit = self.wanted_cache.get((lib, page_n, sort))
+        now = time.monotonic()
+        return self._wanted_noted(hit[1], (now, str(err or "no answer")), now) if hit else None
+
+    def wanted_gaps_last(self, lib):
+        """the last good read of a library's collection gaps, however old, or None (never reads)"""
+        with self.lock:
+            hit = self._wanted_gaps().get(lib)
+        return hit[1] if hit else None
 
     def _wanted_forced(self, lib):
         """Check again was pressed for this library (or every one) in the last minute"""
@@ -8909,6 +8948,7 @@ class Service:
         now = time.monotonic()
         with self.lock:
             if isinstance(res, dict):
+                res = wanted_keep(res, (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1])
                 self.wanted_cache[(lib, 1, "newest")] = (now, res)
                 self._wanted_fails().pop(lib, None)
             else:
@@ -9159,6 +9199,7 @@ class Service:
             raise RuntimeError(tool_garbled_words("wanted"))
         self.note_read(lib, True)
         with self.lock:                        # two page requests may finish at once
+            res = wanted_keep(res, (self.wanted_cache.get((lib, page_n, sort)) or (0, None))[1])
             self.wanted_cache[(lib, page_n, sort)] = (now, res)
             if first:
                 self._wanted_fails().pop(lib, None)
@@ -9201,7 +9242,8 @@ class Service:
             self._wanted_gaps()[lib] = (now, out)
             # the lists came with it: a fresh page 1 for the other tabs too
             if res.get("app") and isinstance(res.get("missing"), dict):
-                self.wanted_cache[(lib, 1, "newest")] = (now, dict(res, collections=None))
+                self.wanted_cache[(lib, 1, "newest")] = (now, wanted_keep(
+                    dict(res, collections=None), (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1]))
         return out
 
     def discover_arrs(self, fresh=False, host=None):

@@ -2020,16 +2020,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             every = svc.wanted_every(fresh)
         if lib:
             try:
-                d = svc.wanted(lib, p, sort)    # after Check again (fresh) it reads even a library Apps found down
+                d = svc.wanted(lib, p, sort, fresh)    # after Check again (fresh) it reads even a library Apps found down
                 if tab == "gaps" and isinstance(d, dict) and d.get("app") == "radarr":
                     try:
                         g = svc.wanted_gaps(lib, fresh)
                         d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
-                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")))
+                                 errors=_strs(d.get("errors")) + _strs(g.get("errors")), gaps_at=g.get("at"))
                     except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired,
                             json.JSONDecodeError) as e:
-                        d = dict(d, errors=_strs(d.get("errors")) + ["collections: " + (
-                            timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
+                        g = svc.wanted_gaps_last(lib) or {}      # the last good list stays, with its age
+                        d = dict(d, collections=g.get("collections"), collections_total=g.get("collections_total"),
+                                 gaps_at=g.get("at"), errors=_strs(d.get("errors")) + ["collections: " + (
+                                     timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e))])
                 elif isinstance(d, dict) and d.get("app") == "radarr":
                     g = svc.wanted_gaps_cached(lib)
                     if g:                      # read before: its count on the tab, without reading again
@@ -2038,6 +2040,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 err = e
             except (ValueError, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
                 err = timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else arrtool.redact(e)
+                d = svc.wanted_last_good(lib, p, sort, err)           # Check again failed: the last good read, saying so
+                err = "" if d else err
         if api:
             return self._send(200 if d else 502, json.dumps(d if d else {"error": str(err) or "no answer"}, indent=1),
                               "application/json")

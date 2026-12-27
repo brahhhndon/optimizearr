@@ -1579,7 +1579,7 @@ def _title_info(lib, item):
             "seasons": season_rows, "episodes": episodes, "files": files, "files_total": len(files), "history": hist}
 
 
-def wanted(lib, page_n=1, sort="newest"):
+def wanted(lib, page_n=1, sort="newest", fresh=False):
     if VARIANT["big"] and lib in ("radarr", "sonarr"):
         return big_wanted_answer(lib, page_n, sort)
     app = APP.get(lib, "radarr")
