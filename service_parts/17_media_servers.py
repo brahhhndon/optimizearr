@@ -1625,7 +1625,7 @@ def instance_remove_mutation(f, cfg):
 REPAIR_IMPORTS_DOES = ("changes Radarr/Sonarr: sets the release group of recent imports that lost it, then renames "
                        "those files, in every library that isn't Read only")
 SCHEDULE_WRITERS = ("sweep", "repair-imports", "plex-addedat", "leaving-soon", "media-addedat", "detect-deletions",
-                    "mover-pause", "space-pause")
+                    "mover-pause", "space-pause", "indexer-retest")
 SCHEDULE_WRITER_DOES = {
     "sweep": ("looks for a better copy of your titles, a few at a time, all day. When it finds one, Radarr or Sonarr "
               "downloads it and replaces the file you have"),
@@ -1636,6 +1636,10 @@ SCHEDULE_WRITER_DOES = {
     "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
+    # both its switches: on, it looks; its own tick (indexer_retest_apply) lets it send. Turned on with that tick on
+    # already, it sends from its next run: both confirms then give it the tick's words, never these
+    "indexer-retest": ("looks whether a library's failing indexers hold up the upgrade search. It sends nothing until its "
+                       "own box is ticked too. Then it asks Radarr or Sonarr to test that library's indexers again"),
     "qc_apply": "removes downloads from the queue (and the download client) when its rules allow, every run. A "
                 "torrent's downloaded files are deleted with it unless it is still seeding or shared",
     # an APPLY_JOBS job turned on while its "apply" is already true starts writing at once
@@ -1663,6 +1667,11 @@ SCHEDULE_WRITER_DOES = {
                               "scores under the number. Radarr or Sonarr may download a release that scores higher "
                               "and replace the file. Only searches: nothing is deleted"),
     # their Schedule write ticks (APPLY_TICK_KEY)
+    "indexer_retest_apply": ("asks Radarr or Sonarr, by itself, to test all indexers of a library again when their failures "
+                             "hold up the upgrade search and Prowlarr is ready. Each test costs one request at each of "
+                             "its indexers. At most once an hour a library, and after 3 tests in a row that didn't "
+                             "help it stops for 24 hours. An indexer that passes is used again at once; one "
+                             "that fails again may be left alone for longer, for example 3 hours instead of 1. No file and no setting changes"),
     "qbit_tag_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_signals_apply": "tags torrents in the torrent clients whose buttons are on, every run",
     "qbit_category_apply": "changes finished torrents' categories in the torrent clients whose buttons are on (with "
@@ -1685,6 +1694,11 @@ APPLY_TICK = {
                       "Unticked, each run lists what it would move in its [[log:qbit-category|log]] and changes "
                       "nothing. Undo: [[fix:torrents|To fix → Torrent clients: torrents to tidy]], one Undo per "
                       "run."),
+    "indexer-retest": ("test the indexers again (unticked: it only says when it would)",
+                       "Unticked, each run says in its [[log:indexer-retest|log]] and on [[indexers|Indexers]] what it "
+                       "would test, and sends nothing. Ticked, a library is tested at most once an hour. After 3 tests "
+                       "in a row that didn't help, it is left alone for 24 hours. It needs Prowlarr. There is nothing "
+                       "to undo: untick it to stop."),
 }
 # what qbit-category's tick also needs, said under it only once its checklist (writer_parts_html) isn't showing
 APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client whose buttons are on ([[integ|Settings "
@@ -1848,10 +1862,11 @@ def schedule_run_line(n, j, on, now=None, shown=None):
 
 # the keys and labels writers_turned_on uses for the same ticks (Roll back… and the Schedule say the same)
 APPLY_TICK_KEY = {"qbit-tag": "qbit_tag_apply", "qbit-signals": "qbit_signals_apply",
-                  "qbit-category": "qbit_category_apply"}
+                  "qbit-category": "qbit_category_apply", "indexer-retest": "indexer_retest_apply"}
 APPLY_TICK_LABEL = {"qbit-tag": "Tag torrents: set the tags",
                     "qbit-signals": "Tag dead and unlinked torrents: set the tags",
-                    "qbit-category": "Move finished torrents' category"}
+                    "qbit-category": "Move finished torrents' category",
+                    "indexer-retest": "Test failing indexers again: send the tests"}
 
 
 def _effective_config(cfg):
@@ -2076,7 +2091,9 @@ def schedule_turning_on(f, cfg):
     out = []
     for n in SCHEDULE_WRITERS:
         if n in cur and f.get(f"en_{n}") == "on" and (cur[n] or {}).get("enabled") is not True:
-            out.append((n, job_label(n)[0]))
+            sends = n == "indexer-retest" and (cur[n] or {}).get("apply") is True and \
+                (f.get(f"apshown_{n}") != "1" or f.get(f"ap_{n}") == "on")       # its tick stays on
+            out.append((APPLY_TICK_KEY[n] if sends else n, job_label(n)[0]))
     if "queue-clean" in cur and f.get("qc_apply") == "on" and (cur["queue-clean"] or {}).get("apply") is not True:
         out.append(("qc_apply", "Queue cleaning: remove downloads"))
     for n in APPLY_TICK:
@@ -2091,6 +2108,8 @@ def schedule_turning_on(f, cfg):
         spec = cur.get(n) or {}
         new_apply = f.get("qc_apply") == "on" if n == "queue-clean" else \
             f.get(f"ap_{n}") == "on" if f.get(f"apshown_{n}") == "1" else spec.get("apply") is True
+        if n in SCHEDULE_WRITERS:               # its own switch is listed above, whatever its tick says
+            continue
         if n in cur and f.get(f"en_{n}") == "on" and spec.get("enabled") is False and new_apply and \
                 spec.get("apply") is True:      # a tick turned on here is listed by its own key above
             out.append((n, job_label(n)[0]))
@@ -2478,18 +2497,23 @@ def writers_turned_on(old, new):
     out = []
     for n in SCHEDULE_WRITERS:
         if (b.get(n) or {}).get("enabled") is True and (a.get(n) or {}).get("enabled") is not True:
-            base, extra = writer_does(n, sweep_repairs_on(new if isinstance(new, dict) else {}))
-            out.append((n, job_label(n)[0], f"{base}. {extra}" if extra else base))
+            sends = n == "indexer-retest" and all((c.get(n) or {}).get("apply") is True for c in (a, b))
+            base, extra = writer_does(APPLY_TICK_KEY[n] if sends else n,
+                                      sweep_repairs_on(new if isinstance(new, dict) else {}))
+            out.append((APPLY_TICK_KEY[n] if sends else n, job_label(n)[0], f"{base}. {extra}" if extra else base))
     for n, k, lbl, does in (("queue-clean", "qc_apply", "Queue cleaning: remove downloads", SCHEDULE_WRITER_DOES["qc_apply"]),
                             ("qbit-tag", "qbit_tag_apply", "Tag torrents: set the tags",
                              SCHEDULE_WRITER_DOES["qbit-tag"]),
                             ("qbit-signals", "qbit_signals_apply", "Tag dead and unlinked torrents: set the tags",
                              SCHEDULE_WRITER_DOES["qbit-signals"]),
                             ("qbit-category", "qbit_category_apply", "Move finished torrents' category",
-                             SCHEDULE_WRITER_DOES["qbit-category"])):
+                             SCHEDULE_WRITER_DOES["qbit-category"]),
+                            ("indexer-retest", "indexer_retest_apply", APPLY_TICK_LABEL["indexer-retest"],
+                             SCHEDULE_WRITER_DOES["indexer_retest_apply"])):
         if (b.get(n) or {}).get("apply") is True and (a.get(n) or {}).get("apply") is not True:
             out.append((k, lbl, does))
-        elif (b.get(n) or {}).get("apply") is True and (b.get(n) or {}).get("enabled") is not False and \
+        elif n not in SCHEDULE_WRITERS and (b.get(n) or {}).get("apply") is True and \
+                (b.get(n) or {}).get("enabled") is not False and \
                 (a.get(n) or {}).get("enabled") is False:
             # apply true on both sides, but the job turns on: it writes from now on
             out.append((n, job_label(n)[0], SCHEDULE_WRITER_DOES[n]))

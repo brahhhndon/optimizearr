@@ -369,6 +369,10 @@ class AfterApplyAndUpdate(Base):
         self.assertTrue(au["plan"])
         self.assertEqual(au["version"], T.VERSION)
         self.assertEqual(svc.changes_badge()[1], "warn")
+        # 1.2.3: the update's own plan comes by itself first; without one, the step is Run plan and Apply
+        self.assertIn(f"<h3>Updated to {T.VERSION}</h3><p>A plan runs by itself after these checks.", S.after_update_html(au))
+        svc.update_plan = None
+        au = svc.after_update()
         html = S.after_update_html(au)
         self.assertIn(f"<h3>Updated to {T.VERSION}</h3><p>Run plan and Apply", html)
         self.assertIn("href='/changes'", html)

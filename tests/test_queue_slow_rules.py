@@ -159,7 +159,7 @@ class WholeRuns(RV.Base):
         real = T.qbit_snapshot
         for tgt, name, v in ((T, "qbit_snapshot", lambda m, c, qb=None: real(m, c, Qb(self.torrents(), **self.qb_kw))),
                              (T, "prowlarr_privacy", lambda m: {"private_indexers": {}}),
-                             (T, "queue_id_owners", lambda m, c: {}), (T.time, "time", lambda: self.at),
+                             (T, "queue_id_owners", lambda m, c, **k: {}), (T.time, "time", lambda: self.at),
                              (self.radarr, "delete", self.gone.append), (self.sonarr, "delete", self.gone.append),
                              (self.disney, "delete", self.gone.append)):
             p = mock.patch.object(tgt, name, v)
@@ -295,7 +295,8 @@ class WholeRuns(RV.Base):
 
     def test_the_guards_still_stop_a_slow_download(self):
         t = "udp://t"
-        many = [F.qrec(i, f"M.{i}.1080p.x264-G", downloadId=f"X{i}", sizeleft=7e9) for i in range(2, 5)]
+        many = [F.qrec(i, f"M.{i}.1080p.x264-G", downloadId=f"X{i}", sizeleft=7e9, timeleft="9.00:00:00")
+                for i in range(2, 5)]
         cases = {"ignored tracker": ({"ignore": {"trackers": ["t"]}}, {"tracker": t}, {}),
                  "ignored client": ({"ignore_clients": ["qb"]}, {}, {}),
                  "client not readable": ({}, {}, {"fail": True}),
@@ -633,7 +634,7 @@ class WholeRuns(RV.Base):
                 with self.subTest(tor=tor, remove_failed=rf):
                     self.answers(remove_failed=rf)
                     self.assertIn(want, self.one(**tor))
-        self.rec["protocol"] = "usenet"                             # never, whatever Remove Failed says
+        self.rec.update(protocol="usenet", timeleft="9.00:00:00")   # never, whatever Remove Failed says
         self.answers()
         self.assertIn(self.LEAVES, self.one())
 

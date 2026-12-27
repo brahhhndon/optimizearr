@@ -1059,8 +1059,9 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         if sec["key"] not in plex_cache:
             plex_cache[sec["key"]] = ls_plex_section(pc, sec)
         plex = plex_cache[sec["key"]]
-        items = cli.get("/movie" if app == "radarr" else "/series") or []
-        profiles = {p["id"]: p["name"] for p in cli.get("/qualityprofile") or []}
+        # an odd answer stops the job: no titles would empty the collection, no profiles would forget a Keep profile
+        items = get_list(cli, "/movie" if app == "radarr" else "/series")
+        profiles = {p["id"]: p["name"] for p in get_list(cli, "/qualityprofile")}
         lib, extra = ls_compute_extra(model, n, cli, app, pc, sec, plex, conf["libraries"][n], now_ts, items)
         for k, v in (opts.get("more") or {}).items():
             if k in ("watchlist", "plays", "people"):

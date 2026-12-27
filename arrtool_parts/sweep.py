@@ -26,49 +26,63 @@ def health_all_indexers(h, idx):
     return str(h.get("type") or "").lower() == "error"
 
 
+def indexers_off(n, cli, when=None):
+    """library n's indexers that take searches, and which of them the arr is backing off, for indexer_guard and
+    indexer-retest -> {"all": [indexer], "off": [indexer], "until": the last one's end or None, "error": "" or why it
+    can't be told}"""
+    when, out = when or utcnow(), {"all": [], "off": [], "until": None, "error": ""}
+    try:
+        idx = out["all"] = [i for i in get_list(cli, "/indexer")
+                            if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
+    except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
+        return dict(out, error=f"cannot read {n} indexers ({e})")
+    if not idx:
+        return out
+    try:
+        st = get_list(cli, "/indexerstatus")
+    except Exception as e:                  # noqa: BLE001
+        if "404" not in str(e):
+            return dict(out, error=f"cannot read {n} indexer status ({e})")
+        # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
+        # indexers that are backing off instead
+        try:
+            health = get_list(cli, "/health")
+        except Exception as e2:             # noqa: BLE001
+            return dict(out, error=f"cannot read {n} health ({e2})")
+        names = set()
+        for h in health:
+            if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
+                                               "IndexerSearchCheck"):
+                if health_all_indexers(h, idx):
+                    names |= {i.get("name") for i in idx}
+                else:                       # "Indexers unavailable due to failures: A, B" (a full-width colon in Chinese)
+                    names |= {x.strip() for x in
+                              "".join(re.split(r"[:\uff1a]", str(h.get("message") or ""), maxsplit=1)[1:]).split(",")}
+        return dict(out, off=[i for i in idx if i.get("name") in names])
+    ids = {i["id"]: i for i in idx}
+    off = [x for x in st if x.get("indexerId") in ids and (_utc(x.get("disabledTill")) or when) > when]
+    return dict(out, off=[ids[x["indexerId"]] for x in off],
+                until=max((_utc(x.get("disabledTill")) for x in off), default=None))
+
+
+def indexers_hold(o, share=0.5):
+    """whether enough of a library's indexers (indexers_off) are backing off to hold the search"""
+    return bool(o["all"]) and len(o["off"]) >= max(1, share * len(o["all"]))
+
+
 def indexer_guard(clients, share=0.5, when=None):
     """-> reason to wait when at least `share` of the indexers a library searches are backing off (the arr disabled
     them after failures or a rate limit), or None. Searching anyway only burns the ones that are left."""
     when = when or utcnow()
     for n, (cli, app, ver) in clients.items():
-        try:
-            idx = [i for i in cli.get("/indexer") or [] if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
-        except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
-            return f"cannot read {n} indexers ({e})"
-        if not idx:
-            continue
-        try:
-            st = cli.get("/indexerstatus") or []
-        except Exception as e:                  # noqa: BLE001
-            if "404" not in str(e):
-                return f"cannot read {n} indexer status ({e})"
-            # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
-            # indexers that are backing off instead
-            try:
-                health = cli.get("/health") or []
-            except Exception as e2:             # noqa: BLE001
-                return f"cannot read {n} health ({e2})"
-            names = set()
-            for h in health:
-                if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
-                                                   "IndexerSearchCheck"):
-                    if health_all_indexers(h, idx):
-                        names |= {i.get("name") for i in idx}
-                    else:                       # "Indexers unavailable due to failures: A, B" (a full-width colon in Chinese)
-                        names |= {x.strip() for x in
-                                  "".join(re.split(r"[:\uff1a]", str(h.get("message") or ""), maxsplit=1)[1:]).split(",")}
-            off = [i for i in idx if i.get("name") in names]
-            if len(off) >= max(1, share * len(idx)):
-                return (f"{n}: {len(off)} of {len(idx)} indexers unavailable after failures "
-                        f"({', '.join(str(i.get('name')) for i in off[:3])})")
-            continue
-        ids = {i["id"] for i in idx}
-        off = [x for x in st if x.get("indexerId") in ids and (_utc(x.get("disabledTill")) or when) > when]
-        if len(off) >= max(1, share * len(idx)):
-            until = max(_utc(x.get("disabledTill")) for x in off)
-            names = {i["id"]: i.get("name") for i in idx}
-            return (f"{n}: {len(off)} of {len(idx)} indexers backing off until {until:%m-%d %H:%M} UTC "
-                    f"({', '.join(str(names.get(x['indexerId'])) for x in off[:3])})")
+        o = indexers_off(n, cli, when)
+        if o["error"]:
+            return o["error"]
+        if indexers_hold(o, share):
+            return (f"{n}: {len(o['off'])} of {len(o['all'])} indexers "
+                    + (f"backing off until {o['until']:%m-%d %H:%M} UTC" if o["until"] else
+                       "unavailable after failures")
+                    + f" ({', '.join(str(i.get('name')) for i in o['off'][:3])})")
     return None
 
 
@@ -118,13 +132,13 @@ def searches_today(state, when=None):
     return sum(1 for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= t)
 
 
-def cap_room(state, sw, cost):
+def cap_room(state, sw, cost, when=None):
     """whether the hourly and daily caps leave room for a target that costs `cost` searches -> ("ok", ""), ("full",
     words) when not even one search fits, ("aside", words) when only this one doesn't, or ("over", words) when it costs
     more than a whole cap: that one goes only when nothing else counts against the cap (it would never fit)"""
     out = ("ok", "")
-    for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state), "24 h"),
-                            (sw.get("max_searches_per_hour") or 0, searches_last_hour(state), "hour")):
+    for cap, used, span in ((sw.get("max_searches_per_day") or 0, searches_today(state, when), "24 h"),
+                            (sw.get("max_searches_per_hour") or 0, searches_last_hour(state, when), "hour")):
         if not cap or used + cost <= cap or (cost > cap and not used):
             continue
         words = f"{used} searches in the last {span} (limit {cap})"
@@ -137,7 +151,52 @@ def cap_room(state, sw, cost):
     return out
 
 
-SWEEP_HOLD_SECS = 3600          # a search that costs several waits this long at the front, then the others wait for it
+SWEEP_HOLD_SECS = 3600          # so long others may take room that frees up before the costly one that waits for it
+
+
+def may_go(state, sw, cost, held=0, since=0, when=None):
+    """whether a target that costs `cost` searches may go now -> cap_room's answer, or ("wait", "") when the costly one
+    that waits for room comes first (held: what that one costs, 0 when none waits; since: when its wait began).
+    Two ways to go before it, and the caps hold as always:
+    - it leaves room for the held one at the moment that one would fit if nothing more were sent;
+    - in the first hour of the wait: what was sent since it began, this one too, and the held one fit a cap together. So
+      the held one goes once the searches from before its wait have aged out. A cap that has room for it now keeps it"""
+    when = when or time.time()
+    room = cap_room(state, sw, cost, when)
+    if room[0] != "ok" or not held:
+        return room
+    caps = [(cap, span) for cap, span in ((sw.get("max_searches_per_day") or 0, 86400),
+                                          (sw.get("max_searches_per_hour") or 0, 3600)) if cap]
+    sent = sorted(v for k, v in state.items() if not k.startswith("_") and isinstance(v, (int, float)) and v >= when - 86400)
+    fits = when                                 # when the held one fits, as things stand
+    for cap, span in caps:
+        inside = [v for v in sent if v >= when - span]
+        over = min(len(inside), len(inside) + held - cap)
+        if over > 0:
+            fits = max(fits, inside[over - 1] + span)
+    if all(sum(v + span > fits for v in sent) + (cost if when + span > fits else 0) + held <= cap for cap, span in caps):
+        return room
+    if when - since < SWEEP_HOLD_SECS:
+        used = [(cap, sum(v >= when - span for v in sent), sum(v >= max(since, when - span) for v in sent)) for cap, span in caps]
+        if all((n if n + held <= cap else new) + cost + held <= cap for cap, n, new in used):
+            return room
+    return "wait", ""
+
+
+SWEEP_WAIT_KEY = "_wait:"       # + a target's key, in sweep-state.json: when it began to wait for room (no search: "_")
+SWEEP_WAIT_KEPT = 3 * 86400     # a daily limit has let it through by then: an older one is from a wait before
+
+
+def wait_began(state, key, when=None):
+    """when the costly target `key` began to wait for room: kept in the state, so a new run goes on with that wait. One
+    in the future (the clock was ahead) or over SWEEP_WAIT_KEPT old begins now"""
+    when = when or time.time()
+    for k in [k for k, v in state.items() if k.startswith(SWEEP_WAIT_KEY) and not 0 <= when - v <= SWEEP_WAIT_KEPT]:
+        del state[k]
+    return state.setdefault(SWEEP_WAIT_KEY + key, when)
+
+
+SWEEP_LOOK_PAST = 100           # targets that wait for room a batch looks past, for ones that may go meanwhile
 SWEEP_HOLD_GUARD = "room for one big search"         # what the search history says held it then
 
 
@@ -188,7 +247,9 @@ def sweep_guards(model, clients, sw, state=None):
     total, exact = 0, False
     for n, (cli, app, ver) in clients.items():
         try:
-            st = cli.get("/queue/status") or {}
+            st = cli.get("/queue/status")
+            if not isinstance(st, dict) or not _plain_int(st.get("totalCount")):
+                raise RuntimeError("its answer to /queue/status has no total")
         except Exception as e:
             return f"cannot read {n} queue ({e})"
         total += int(st.get("totalCount") or 0)
@@ -633,8 +694,9 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
     lanes = sweep_lanes(sw)
     plist = cli.get("/qualityprofile") or []
     pfull = {p["id"]: p for p in plist}
-    R = Builder(model, n).build()
-    tier_names = set(R["tier_cf"].values())
+    b = Builder(model, n)
+    R = b.build()
+    tier_names = rank_formats(b, R)
     best_names = best_tier_names(R)
     ctx = {"R": R, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
            "profs": {p["id"]: p["name"] for p in plist}, "pfull": pfull, "tier_names": tier_names,
@@ -1564,7 +1626,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             # a season search can pull a pack over top-tier x265 episodes that still score as unknown (the Silo
             # case item_targets guards): such a series is skipped here too, and so is one whose files can't be read
             # (a protected library has none of this tool's formats: nothing of ours can score as unknown there)
-            tier_names = set(Builder(model, n).build()["tier_cf"].values()) if by and not prot else set()
+            b_ = Builder(model, n) if by and not prot else None
+            tier_names = rank_formats(b_, b_.build()) if b_ else set()
             unsafe = {}
             for sid in {k[0] for k in by}:
                 fl = _safe_get(cli, f"/episodefile?seriesId={sid}", None)
@@ -1871,8 +1934,9 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
     except Exception:                          # noqa: BLE001  set but not read: every title stays out
         print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags were not read")
         return rows, listed
-    R_ = Builder(model, n).build()
-    tier_names = set(R_["tier_cf"].values())
+    b_ = Builder(model, n)
+    R_ = b_.build()
+    tier_names = rank_formats(b_, R_)
     best = {pid: _tier_best(p, best_tier_names(R_)) for pid, p in pfull.items()}
     if scan_all:
         read = sorted({i for i, it in items.items() if it.get("monitored") and
@@ -2601,6 +2665,7 @@ def cloudflare_conf(model):
 def cloudflare_stats(url, timeout=10):
     """GET <url>/stats -> the parsed snapshot. Raises on anything that is not the Cloudflare cache's stats shape."""
     req = urllib.request.Request(url.rstrip("/") + "/stats", headers={"Accept": "application/json"})
+    _NoUrlLogin().http_request(req)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read(2_000_000)
     st = json.loads(raw)
@@ -2662,7 +2727,7 @@ def cloudflare_check(model, sw):
     try:
         s = cloudflare_summary(cloudflare_stats(bc["url"], bc["timeout"]))
     except Exception as e:
-        why = f"cannot read the Cloudflare cache's stats at {bc['url']} ({str(e)[:80]})"
+        why = f"cannot read the Cloudflare cache's stats at {without_url_logins(bc['url'])} ({str(e)[:80]})"
         return {"guard": "cloudflare", "state": "wait" if bc["fail_closed"] else "ok",
                 "detail": why if bc["fail_closed"] else why + "; cloudflare.fail_closed is false, so the sweep goes on",
                 "summary": None}
@@ -4193,14 +4258,16 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
-    waiting = {}                                # {target key: since when it waits for room for all its searches}
+    told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
         """a search that went out: counted against the caps and its title stamped (the caller saves) -> its time.
         cost is less for a pack-first season that never sent its episode search"""
         t = time.time()
+        out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
+        state.pop(SWEEP_WAIT_KEY + key, None)
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
@@ -4298,10 +4365,14 @@ def _cmd_sweep(model, args):
                 raise
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
-            batch, todo = ready[:sw["batch"]], ready[sw["batch"]:] + parked
-            q_failed, front = set(), []
+            q_failed = set()
             inq = queued_targets(clients, q_failed)
-            for r in batch:
+            left, taken = ready, 0                     # what this batch hasn't looked at; the targets it has dealt with
+            front, held, held_cost, held_at = [], None, 0, 0    # those that wait for room; the first of them, and since when
+            out_now.clear()
+            while left and taken < sw["batch"] and len(front) < SWEEP_LOOK_PAST:
+                r, left = left[0], left[1:]
+                taken += 1
                 if os.path.exists(stop):        # a batch of /release searches can outlast docker's 60 s
                     raise StopRequested("before the next search of the batch")
                 cli, app, _ = clients[r["instance"]]
@@ -4316,32 +4387,12 @@ def _cmd_sweep(model, args):
                     print(f"  {now():%m-%d %H:%M} already downloading: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
                     continue
-                cost = search_cost(model, cli, app, r)
-                room, words = cap_room(state, sw, cost)
+                room, words = cap_room(state, sw, 1)
                 if room == "full":
                     print(f"  {now():%m-%d %H:%M} {words}; the rest of this batch waits", flush=True)
-                    todo = [x for x in batch[batch.index(r):]] + todo
+                    left = [r] + left
                     break
-                if room == "over":                      # left out of this run, and the page says so: it holds up nobody
-                    r["skip"], r["over"] = over_cap_words(cost, words), True
-                    print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
-                          flush=True)
-                    write_sweep_preview(model, plan, now_ts=plan_ts)
-                    continue
-                if room == "aside":                     # first in the next batch; after an hour the others wait for it
-                    if time.time() - waiting.setdefault(key, time.time()) < SWEEP_HOLD_SECS:
-                        print(f"  {now():%m-%d %H:%M} costs {cost} searches, {words}: goes first in the next batch: "
-                              f"{r['instance']} {r['title']} {r['season']}", flush=True)
-                        front.append(r)
-                        continue
-                    print(f"  {now():%m-%d %H:%M} the others wait for {r['instance']} {r['title']} {r['season']}", flush=True)
-                    why = f"room for {cost} searches at once, {words}"
-                    print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
-                    if last_wait != SWEEP_HOLD_GUARD:   # one line per spell, as for a guard
-                        log_sweep(model, {"wait": why[:200], "guard": SWEEP_HOLD_GUARD})
-                        last_wait = SWEEP_HOLD_GUARD
-                    todo = [x for x in batch[batch.index(r):]] + todo
-                    break
+                # whether it may be searched at all comes before its cost: one that may not never makes others wait
                 if r.get("hot") and hot_retries_today(meta) >= recent_retry_conf(sw)["max_per_day"]:
                     continue                            # the retry window's own cap for today is spent
                 if r["instance"] in q_failed:           # its queue wasn't read: it may be downloading already
@@ -4354,8 +4405,35 @@ def _cmd_sweep(model, args):
                                                    own_score_ok(model, r["instance"], sw)):
                     continue                            # never without the owner's number, nor in a Managed library
                 cap = lanes.get(r["lane"])
-                if cap is not None and lane_count_today(meta, r["lane"]) >= cap:
-                    todo.append(r)                      # this lane's share for today is spent: parked, not dropped
+                spent_n = lane_count_today(meta, r["lane"]) if cap is not None else 0
+                if cap is not None and spent_n >= cap:
+                    parked.append(r)                    # this lane's share for today is spent: parked, not dropped
+                    continue
+                cost = search_cost(model, cli, app, r)
+                room, words = may_go(state, sw, cost, held_cost, held_at)
+                if room == "over":                      # left out of this run, and the page says so: it holds up nobody
+                    r["skip"], r["over"] = over_cap_words(cost, words), True
+                    print(f"  {now():%m-%d %H:%M} not searched, {r['skip']}: {r['instance']} {r['title']} {r['season']}",
+                          flush=True)
+                    write_sweep_preview(model, plan, now_ts=plan_ts)
+                    continue
+                # the last search its kind (or the retry limit) has today is the held one's too
+                last_one = held and ((cap is not None and held["lane"] == r["lane"] and spent_n + 1 >= cap) or (
+                    held.get("hot") and r.get("hot") and
+                    hot_retries_today(meta) + 1 >= recent_retry_conf(sw)["max_per_day"]))
+                if room != "ok" or last_one:            # it keeps its place, and the batch looks further
+                    taken -= 1
+                    front.append(r)
+                    if room == "aside" and not held and key not in told:
+                        told.add(key)
+                        print(f"  {now():%m-%d %H:%M} costs {cost} searches, {words}: goes first in the next batch: "
+                              f"{r['instance']} {r['title']} {r['season']}", flush=True)
+                    # one that costs more than a whole limit has its room kept by nobody (cap_room: "over")
+                    if room == "aside" and not held and all(
+                            not c or cost <= c for c in (sw.get("max_searches_per_day"), sw.get("max_searches_per_hour"))):
+                        held, held_cost, held_at = r, cost, wait_began(state, key)
+                    if held and may_go(state, sw, 1, held_cost, held_at)[0] != "ok":
+                        break                           # not even one search fits beside it
                     continue
                 if lpm and r.get("path"):               # the file is gone: let the arr notice, don't search
                     lp = _map_path(r["path"], lpm)
@@ -4433,8 +4511,16 @@ def _cmd_sweep(model, args):
                 write_json_atomic(st_path, state)
                 save_meta(model, meta)
                 last_wait = None
-                waiting.pop(key, None)
-            todo = front + todo
+            todo = front + left + parked
+            room, words = cap_room(state, sw, held_cost) if held else ("ok", "")
+            if room == "aside" and not out_now:         # nothing went out for it: said, on the page too
+                name = f"{held['instance']} {held['title']} {held['season']}".strip()
+                why = f"room for {held_cost} searches at once, {words}, for {name}"
+                print(f"  {now():%m-%d %H:%M} the others wait for {name}", flush=True)
+                print(f"  {now():%m-%d %H:%M} waiting: {why}", flush=True)
+                if last_held != target_key(held):       # one line for each such target, not one per batch
+                    log_sweep(model, {"wait": why[:200], "guard": SWEEP_HOLD_GUARD})
+                    last_held, last_wait = target_key(held), SWEEP_HOLD_GUARD
             write_json_atomic(st_path, state)
             save_meta(model, meta)
             write_json_atomic(near_p, near)

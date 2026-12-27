@@ -92,7 +92,7 @@ if old_python(sys.version_info):
         sys.exit(3)
     raise ImportError(old_python(sys.version_info))
 
-import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, io, json, math, os, re, shlex, sqlite3, \
+import argparse, collections, contextlib, copy, csv, datetime, errno, functools, glob, gzip, hashlib, html, io, json, math, os, re, shlex, sqlite3, \
     socket, ssl, stat, subprocess, tarfile, threading, time, unicodedata, zlib
 import concurrent.futures
 import http.client, urllib.error, urllib.parse, urllib.request
@@ -100,7 +100,7 @@ import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.2.0"
+VERSION = "1.2.2"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -130,11 +130,11 @@ def now():
 # tool_sha256() (tool_info, a plan's fingerprint, the page's "Optimizearr was updated") changes whenever one does.
 PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "execution", "commands", "file_fixes", "reports", "sweep",
          "own_score", "page_reads", "queue_clean", "qbit", "torrent_clients", "language_list", "torrent_reports", "plex",
-         "leaving_soon", "watches", "safe_commands", "side_apps", "storage", "space", "hygiene_media", "keys", "importers",
+         "leaving_soon", "watches", "safe_commands", "indexer_retest", "side_apps", "storage", "space", "hygiene_media", "keys", "importers",
          "extras", "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "3d6a25548933378837b6256be5c9999c8c3a466538fd56c08eba4e6b52042333"
+PARTS_SHA256 = "78c14be8ddf91185a6dcd65c2d88ca62b1e878d4a3acadc3678a3482ad377168"
 
 
 def parts_sha256():

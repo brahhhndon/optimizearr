@@ -567,6 +567,21 @@ class Sync(Base):
         self.assertEqual(len(self.plex.writes), n, out)
         self.assertNotIn("LEAVING SOON NEW:", out)
 
+    def test_an_odd_answer_changes_nothing(self):
+        """an empty or odd answer took every title out of the collection, and the next good run gave each a new deadline"""
+        self.assertEqual(self.run_ls(apply=True)[0], 0)
+        was, n, get = self.state()["instances"], len(self.plex.writes), self.radarr.get
+        for path in ("/movie", "/qualityprofile"):
+            for bad in (None, {}, "", {"message": "x"}, [None]):
+                with mock.patch.object(self.radarr, "get", lambda p, *a, path=path, bad=bad, **k: bad if p == path else get(p, *a, **k)):
+                    rc, out = self.run_ls(apply=True)
+                self.assertEqual(rc, 1, (path, bad, out))
+                self.assertIn("stopped, nothing changed", out)
+                self.assertEqual((self.state()["instances"], len(self.plex.writes)), (was, n), (path, bad))
+        with mock.patch.object(self.radarr, "get", lambda p, *a, **k: [] if p == "/movie" else get(p, *a, **k)):
+            rc, out = self.run_ls(apply=True)                     # a library that really is empty
+        self.assertEqual((rc, self.plex.members("Leaving Soon", "1")), (0, set()), out)
+
     def test_max_per_run(self):
         self.cfg["leaving_soon"]["libraries"]["radarr"]["max_per_run"] = 1
         self.write_cfg()

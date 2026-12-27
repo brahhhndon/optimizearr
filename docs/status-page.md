@@ -279,7 +279,12 @@ A few things work the same on every page:
   that worked fold to one line under them, the off ones to another; **All** shows every job. A link to a folded
   job's row opens its fold. **Logs** lists each log's last result, failed ones first; a log has **Newest line ↓**.
 - Changes to apply counts the planned changes not applied yet. When its *1* is a step, not a count, it says so
-  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). When the last plan is applied and
+  (*1 step to do: updated to 1.1.3, so run plan, then Apply if it finds changes*). After an update the service makes
+  that plan by itself, once, when the update's own checks are done (1.2.3). It only reads and is never applied. With
+  nothing to change and a config check that passed since, the step goes away; else it says *12 changes in the plan made
+  since the update to 1.2.3: read the plan, then Apply*. It never runs in safe mode, with only Read only libraries, or
+  beside a job, an Apply, a restore or the upgrade search, which starts after it (or an hour after the update). When the
+  last plan is applied and
   only Optimizearr changed since, it says that often there is nothing to apply.
 - Status' **Tasks** tile names its jobs: the failing ones under the value (all of them on hover past three), or the
   jobs on (*6 reports on: Library audit, Config check, …*, whole on hover; Tasks says "jobs on" too).
@@ -308,6 +313,8 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
+- On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
+  themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
   worked, then a **Plan and apply** step (under *After that*, or *Next step* when nothing comes first) when changes
   are staged or a plan is waiting to be read and applied. When the plan already holds what is staged, the step says
@@ -351,7 +358,8 @@ A few things work the same on every page:
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
-  formats reach your arrs*, with a link to Changes to apply. It is amber when it is the only warning on Status, and a
+  formats reach your arrs*, with a link to Changes to apply. Once the update's own plan has found changes, it
+  gives their number and says *Read the plan, then Apply* instead. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
   row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
   what is held, and **Run plan** (or read the plan, then Apply). It stays until the next Apply passes (only while a library is Managed).
@@ -400,6 +408,9 @@ Dictionarry differences, and titles that never find anything.
   it. Hide keeps your place: with script the counts are rewritten in place and the focus goes to the next row;
   without it the result shows first with *Back to the row ↓*. Keys: `j`/`k` move, `x` ticks the row, `u` goes to the
   newest message's Undo, Escape closes a row's menu and goes back to the row (`?` lists them all).
+- **Before a library's first full Apply (1.2.3):** mis-scored files that match no rank only because the ranks aren't in
+  Radarr or Sonarr yet are a note, *These wait for your first Apply*, with a link to Changes. They aren't counted here or
+  on Status. Files whose name lacks the codec, and every other problem, show and count as always.
 - **Filed as fine (N):** each section keeps rows that are probably fine in a fold, with the reason, and doesn't count
   them: a season whose episodes all run about the same short length (Sonarr's runtime is probably wrong), an SD file
   from before 2008 with a low bitrate when the upgrade search has noted no better release, audio in the title's original
@@ -599,7 +610,8 @@ Dictionarry differences, and titles that never find anything.
   fix remembers doesn't hide it). Review one by one shows each row as the list does (its file, steps, Command line fold
   and folded list). **Differences from TRaSH** leaves out what Ranks and profiles → TRaSH compare answers "nothing to
   do" for, and *Review on TRaSH* opens its section. Each TRaSH and Dictionarry row also says what the other guide thinks
-  (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A staged group says **Staged**
+  (1.1.3). When one agrees with you, or the two disagree, it is a note with no button. A rank you never moved is called
+  Optimizearr's, not yours (1.2.3). A staged group says **Staged**
   and isn't counted. **Media server** rows carry a library (a Plex library that holds one arr library counts as it), the
   file, and a link to the title when it is known. **Library setup**'s anime fold counts series, each with its title page
   and *Open in Sonarr ↗*. A title never shows its year twice.
@@ -659,7 +671,7 @@ Dictionarry differences, and titles that never find anything.
   together and what is worth turning on. Each row has a pill: **problem** (amber: something you chose isn't used, or
   a guard of the upgrade search is off), **worth a look** (blue) or **new option**, then why in plain words, and where
   you change it: the Settings field (the row's **Settings** button goes there), or *in the config file only* with its
-  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, a
+  key where Settings has no switch for it. A finding that costs nothing if you leave it (left-over template blocks, never the ones Setup wrote, a
   Read only library's variants) is shown but not counted. The rows are
   worked out from the config as it is now, so a fix shows at once; the parts that need the live apps (each library's
   profiles and the apps its connections name) come from the last **Config check** or `doctor`
@@ -692,10 +704,11 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   lists each download it would remove on a danger confirm (at most 25, with a tick box); each is checked once more
   right before it goes, and the banner says how many went or were skipped.
 - **Per download:** **Grab now** for one a delay profile holds; **Import…** for a needs-you download (`import-as`,
-  its dry run on the confirm page, copy mode; not on Read only libraries, and on a Usenet download only when its
+  its dry run on the confirm page with any file it replaces, copy mode; not on Read only libraries, and on a Usenet download only when its
   download client in the arr has Remove Completed off); **Force import…** for a download the arr blocked only
   as a sample or as matched by id (the confirm lists each file and the title it matched, then the arr imports it in
-  copy mode, so the download stays; refused on Read only libraries, and for a Usenet download unless its download
+  copy mode, so the download stays; a file it replaces is named first, and a "sample" never replaces one;
+  refused on Read only libraries, and for a Usenet download unless its download
   client in the arr has Remove Completed off; no undo here: delete the file in the arr); **Remove…**, and for a
   torrent **Remove and blocklist…** (a red confirm with a tick box: the torrent's files are deleted from the client)
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
@@ -783,6 +796,9 @@ Settings' Save buttons are off, with links to review or discard them.
    changes anywhere there is no table. A Managed library whose name suggests concerts, music or sports gets a ⚠ note under its row
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
+   Before a library's first full Apply (1.2.3) its new formats are one closed line in the plan, *Adds 69 formats*, under
+   the rows that change what is there. Upgrades Allowed, sizes, renamed and deleted formats never fold. The three score
+   settings have their names from the glossary with the app's own beside them, and the confirm says *sets up*.
    Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
    are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
    sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
@@ -1009,7 +1025,7 @@ backups, where Optimizearr's own settings are kept.
     stopped until the next nightly config check passes (a container restart included; a Run now config check doesn't
     restart it). Nothing it already grabbed is undone. One state word for the pill, the answer line at the top, Tasks'
     row and Status' tile ([the list](upgrade-search.md#what-the-page-says)); the normal waits (between runs, quiet
-    hours, limit reached) are gray, and a safety check is named only when one holds the search. Held, an error,
+    hours, limit reached, making room, plan first) are gray, and a safety check is named only when one holds the search. Held, an error,
     paused, off, stopping, stopped by you or a check that isn't set up show no hit rate and no time estimate; held says
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
@@ -1063,7 +1079,8 @@ backups, where Optimizearr's own settings are kept.
   library says it is not checked. A name that already carries the codec and the group gets no **Rename…** (renaming
   wouldn't change its score); under *x265 file matches no rank* the page counts the names that lack the codec (the
   cause only says the group is there) and says Rename… adds it to those; each of its rows has **Explain** (how the
-  name scores: a group ranked only for another source or resolution matches no rank). *No stored release name* says the next step
+  name scores: a group ranked only for another source or resolution matches no rank). Before a library's first full
+  Apply it says those files wait for it (1.2.3), and Status and To fix leave them out of their count. *No stored release name* says the next step
   in plain words (Rename… where the name lacks the codec or group; otherwise replace the file from its title page, a
   row's **Open the title**, or leave it: it still plays fine), the scene-name repair in the Command line fold. Every
   cause's table in a library has the same column widths, with the tick-box column in every table of a library when
@@ -1500,7 +1517,9 @@ button at all.
   keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
-  (Settings → Indexers → RSS Sync Interval 0); searches still work.
+  (Settings → Indexers → RSS Sync Interval 0); searches still work. **Automatic indexer test** (1.2.2, once its job
+  has run) lists each library's indexers left alone after failures, what the job's last look decided, and its last
+  test: *Tested again at 14:05: 3 passed, 1 still failing*.
 - **Tasks and logs → Tasks** (`/system/tasks`) starts with how many jobs are on, then one line for each state, naming
   its jobs (eight, then *and N more*) with **Show them** for the filter that shows only those: *2 failing: Library
   audit, Config check. Show them*, *1 with findings: …*, *5 OK*, *7 done, their results
@@ -1618,6 +1637,8 @@ The jobs in detail:
   Refresh reloads it by hand. It only reads.
 - **A library that didn't answer:** the report keeps that library's rows from the last time it was read and says so on
   the page and on the rows, and the check runs once more ten minutes later.
+  A config check that failed only because an app didn't answer runs again after 10, 20, 40 and 80 minutes, and when
+  the Apps check finds the app back.
 - **Re-checks by themselves:** after a button that changes something in an app, or a Settings save, the page queues
   the check that only reads behind it a minute later (several presses in a row queue one run; a check already queued
   isn't queued twice): an Apps fix button the Apps check (and the indexer scorecard for Prowlarr's indexers), a To
@@ -1821,6 +1842,13 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     the block turned on, with a `cache_map` for the mover and a rule for category moves); their keys stay in a
     folded Config file keys block, and they don't count as changing things. A job ticked for an app that isn't set
     up reads "Not running: only needed if you use …" in gray.
+  - **Test failing indexers again** (1.2.2, under Writers, off) helps an upgrade search that waits because too many of a
+    library's indexers failed. Turned on, it looks every 15 minutes and only reports. With its own box ticked too, it
+    asks Radarr or Sonarr to test that library's indexers again, once Prowlarr is ready: at most once an hour, and
+    after 3 tests in a row that didn't help it rests for 24 hours. Each test costs one request at each indexer, and
+    one that fails again may be left alone for longer (3 hours instead of 1, say). It sends none in the upgrade search's
+    quiet hours. It needs Prowlarr. The result is on Status and Upgrade search for a day, and on
+    Activity and Indexers.
   - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
@@ -2351,7 +2379,7 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 - **Low**, sent quietly and at most once a day per kind: a new release group, a newly looping title, TRaSH or
   Dictionarry list changes, a job's first failure (a job that runs every hour and got no answer from an app, or couldn't
   read a library, says so only when it lasts: twice for the same reason, or three failed runs in a row), a safety
-  check holding the upgrade search for over 12 hours.
+  check holding the upgrade search for over 12 hours (48 for a search limit, quiet hours or making room).
 - **Digest**, one notification a day at `notify.digest_at` (08:00): edits in Radarr or Sonarr (drift), plus any low
   alert raised during `notify.quiet_hours`. A time inside quiet hours is sent as they end.
 

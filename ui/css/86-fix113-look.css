@@ -60,3 +60,7 @@ form.bulk.bmbar>span.bmx>*{align-self:center}form.bulk.bmbar>span.bmx>span.mut:n
 /** Queue at 1280-1399: with a scrollbar that takes room (a mouse on a Mac, Windows) Why ran to four small lines; State
     and Library give it 16 px */
 @media (min-width:1280px) and (max-width:1399px){col.qc-st{width:12.5em}col.qc-lib{width:8.6em}}
+/* 1.2.3: Status' closed line of checks that run by themselves keeps its distance from the tiles */
+details#after-update{margin:0 0 14px}
+/* 1.2.3: a long cell of What Apply changes wraps; a short count keeps its one line (33-review5-layout.css) */
+table.applytab td.long:is(:nth-child(3),:nth-child(4)){white-space:normal}

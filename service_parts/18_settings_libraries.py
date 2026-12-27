@@ -3018,6 +3018,7 @@ def render_releases(res, f, back, tok=None, view=None):
 _UNDO_MONITOR = "A monitor change: set it back with Monitor… or Unmonitor… on the title's page."
 _UNDO_TITLE = "A title's settings were changed in Radarr/Sonarr: set them back on the title's page, or in Radarr/Sonarr."
 ACTION_UNDO_WORDS = (
+    ("POST", r"indexer/test(?:all)?\Z", "A test of the indexers needs no undo: it changed no file and no setting."),
     ("", r"indexer(?:/|\Z)", "An indexer was changed (turned off or on): change it back in Prowlarr, or on Indexers."),
     ("POST", r"command(?:/|\Z)", "Searches and refreshes need no undo: they only asked Radarr/Sonarr to look."),
     ("POST", r"release(?:/|\Z)", "A grab: if you didn't want it, remove it from Radarr/Sonarr's queue."),
@@ -3045,7 +3046,7 @@ UNDO_JOURNAL_WORDS = {
     "queue": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
     "queue-clean": "None: a download removed from the queue stays removed. Search for the title again if you want it.",
     "import-as": "None by button: the file is in the library now. If it was the wrong one, delete it in Radarr/Sonarr and "
-                 "search again.",
+                 "search again. A file it replaced is in the app's Recycle Bin, if it has one.",
     "cross-seed": "Nothing to undo: it only asked cross-seed to look for matches.",
     # live review core-19: an upgrade search run's journal holds searches and grabs only
     "sweep": "None for the searches: a search can't be taken back. While a download it started is still in the queue, "

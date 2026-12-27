@@ -68,7 +68,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [searched first](#searched-first-upgrade-search-112) · [Report only](#report-only-settings--general) ·
   [ignored downloads](#ignored-downloads-settings--rules) · [page width](#page-width-settings--general) ·
   [theme](#theme-switch-the-header)
-- [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule.
+- [Jobs, Run now and webhooks](#jobs-run-now-and-webhooks): what runs on a schedule;
+  [the automatic indexer test](#the-automatic-indexer-test-indexer-retest-122).
 - [Safe commands (one click) and confirmed commands](#safe-commands-one-click-and-confirmed-commands): `/act`, title pages, Queue, Indexers;
   [To fix's bulk forms](#to-fixs-bulk-forms-of-the-one-title-commands-fixbulk-act-109)
 - [Apps fix buttons](#apps-fix-buttons): one named field of an app;
@@ -150,7 +151,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **A restart in between** (1.1.9). The service saves a record before it queues an Apply, a restore or a rename, and at
   each phase (waiting, writing, copying, checking): the plan's id, who pressed it, the backup and library. Never a key,
   a title, an argument or an app's record. At the next start an open one becomes its plain result with the next step, a
-  To fix row and a push. It is never run again by itself; only the config check after a finished Apply is (it reads).
+  To fix row and a push. A cut-off Apply says how far it got, from its own `apply.log` (1.2.3): *Done: a. Part way: b. Not
+  touched: c.* With no log, or one whose last line was cut, it says that it can't be told. It is never run again by
+  itself; only the config check after a finished Apply is (it reads).
   When the last Apply or restore on a library didn't finish, the next one's result names the older backup too, with its
   own **Restore…**: the newer one holds the library half written.
   That ends when a config check that read the library passes, or a later Apply or restore leaves it right. A rename
@@ -352,7 +355,7 @@ x264 formats) are ordinary custom-format and profile-score writes through plan �
 everywhere.
 
 - **Round 1.** `plan` finds no `File on disk` (or one whose condition differs) and plans only that format and its
-  0-point profile items. Everything else is held and printed as one note ("held until round 2: N format, M profile
+  0-point profile items. Everything else is held and printed as one note ("held until part 2: N format, M profile
   changes (the file marker must be proven first)"). Applies to a new library too. It changes no score.
 - **Round 2.** With the marker there and the rest missing, `plan` reads the live arr first (GETs it already uses:
   `/customformat`, `/moviefile` or `/episodefile`, `/parse`): up to 3 stored files list `File on disk`, and `/parse` of
@@ -378,7 +381,7 @@ everywhere.
   written and the sweep stays locked exactly as after a failure. It is only said for a library that has no rank format
   and no full Apply or passing verify on record (`library-setup.json` in the state folder), and between the rounds
   only while live is what round 1 left. A hand edit, a failed marker check (X9), a score that breaks a rank rule or an
-  app that doesn't answer is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
+  app that doesn't answer, also one that stops in the middle of the check, is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
 - **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
@@ -617,9 +620,10 @@ everywhere.
   a value the file set (2000, 0.5) sent back unchanged stays. Not a writer: it only stops a run sooner or later.
   Apply and page writes have no row, so their limit stays file-only. Undo: save the old value, or blank.
 - **Schedule** turns the scheduled writers on (`SCHEDULE_WRITERS`: the sweep, `repair-imports`, `plex-addedat`,
-  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`) and sets `service.jobs.queue-clean.apply`
-  (the "let it remove what it flags" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals` and
-  `qbit-category` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
+  `leaving-soon`, `media-addedat`, `detect-deletions`, `mover-pause`, `space-pause`, `indexer-retest`) and sets
+  `service.jobs.queue-clean.apply`
+  (the "let it remove what it flags" tick) and `service.jobs.<job>.apply` for `qbit-tag`, `qbit-signals`,
+  `qbit-category` and `indexer-retest` (their write ticks, `APPLY_TICK`; a tick the form didn't show leaves the value as it is). Ticking
   one is a writer turned on, listed by `writers_turned_on`'s key (`qbit_tag_apply`, …). Turning on `queue-clean`, `qbit-tag`, `qbit-signals` or
   `qbit-category` while its `apply` is already true counts the same (it writes from the next run), on Schedule and
   in Roll back… (`writers_turned_on`). A save that turns any of them **on** shows a red danger confirm
@@ -956,8 +960,11 @@ everywhere.
   torrent client's switch, `qbit_writes.space_pause.enabled` and `service.jobs.space-pause.enabled`). A torrent
   client's switch is any one of `qbit_writes.enabled` (qBittorrent), `transmission.writes`, `deluge.writes` and
   `rtorrent.writes` (`qbit_writes_conf(...)["any"]`); each job writes only to the clients whose switch is on.
-  `apply` is taken by queue-clean, qbit-tag, qbit-signals and qbit-category only (`APPLY_JOBS`); the service adds
-  `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`), never `JOB_ARGS`.
+  `indexer-retest` is off, and only reports until `service.jobs.indexer-retest.apply`
+  ([below](#the-automatic-indexer-test-indexer-retest-122)).
+  `apply` is taken by queue-clean, qbit-tag, qbit-signals, qbit-category and indexer-retest only (`APPLY_JOBS`); the
+  service adds `--apply` itself (`queue_apply_hold`, `qbit_tag_apply_hold`, `qbit_job_apply_hold`,
+  `indexer_retest_apply_hold`), never `JOB_ARGS`.
 - **Run now** takes only the jobs in `RUN_NOW` in service (`service_parts/01_helpers.py`), a fixed list in code that a test checks. Adding a
   job that only reads is fine (`backup`, Undo an apply's **Take a backup now**, is one: GETs only, it writes a state
   folder). Never add `repair-imports`, `queue-clean`, `plex-addedat`, `media-addedat`, `leaving-soon`,
@@ -1001,6 +1008,47 @@ everywhere.
   - LAN only: never publish a webhook URL through a public tunnel (such as Cloudflare Tunnel) or a reverse
     proxy. The service refuses
     calls with proxy or browser headers.
+
+### The automatic indexer test (`indexer-retest`, 1.2.2)
+
+Approved by the owner on 2026-12-26. The one write that lets the upgrade search go on by itself after its indexers
+failed (`arrtool_parts/indexer_retest.py`). The limits are fixed in code, not settings.
+
+- **What is sent:** `POST /api/v3/indexer/testall`, no body, to one Radarr or Sonarr. It changes no file and no setting.
+  It costs one request at each of that library's enabled indexers. An indexer that passes is used again at once. One
+  that fails again counts as one more failure in the app, which may leave it alone for longer (seen in Radarr: 1 hour
+  became 3).
+- **When:** so many of the library's indexers are backing off that the upgrade search waits
+  (`sweep.indexer_backoff_share`, the count `indexer_guard` itself uses), seen in two runs at least 10 minutes apart. Prowlarr
+  must answer, have every enabled indexer of the library, and back off none of them. With the Cloudflare cache in use, it
+  must answer too and back off none of their sites.
+- **Held (nothing is sent):** no Prowlarr set up; an indexer Prowlarr doesn't have or has turned off; an answer that
+  can't be read; the upgrade search off; `sweep.indexer_guard` false; Report only; safe mode; a config that can't be
+  read; an app version this release wasn't tested with; the upgrade search's quiet hours, or its searches of the last
+  24 hours or of the last hour used up (`sweep.quiet_hours`, `sweep.max_searches_per_day`,
+  `sweep.max_searches_per_hour`); an indexer whose name isn't the one Prowlarr has under its number (renamed there and
+  not synced since, or from another Prowlarr). With two Prowlarrs, only the one in the `prowlarr` block is asked, so
+  indexers of the other are held. Status and Indexers say which library is held, and why.
+- **Limits:** one test an hour a library. After 3 in a row that didn't help, 24 hours' rest. A test didn't help when, by
+  its own answer or at the next look, enough indexers still fail to hold the search. A refused test, or one with no
+  clear answer, didn't help either. Only a test that helped starts the count over. A state file that can't be read, or
+  is gone while the journal or the last report knows a test of the last 24 hours, means 24 hours' rest for every
+  library, saved before anything else.
+- **Which libraries:** the ones the upgrade search searches: Managed, and a Read only one only when it is in
+  `sweep.protected_libraries` (its **Upgrade search** tick). Never Lidarr, Readarr or Whisparr.
+- **Gate:** `Client._indexer_retest_write` in `gates.py`: this path, no body, once for each library a run. While the job
+  holds the client, every other write is refused. It is no row of `MANAGED_WRITES` and doesn't use `arr-retest`'s
+  gate (Apps fix buttons), so neither is wider for it.
+- **Confirm:** turning on the job, or its own tick, is a red danger confirm with a tick box. After that, none. Turned on
+  while its tick is still on, the confirm (and Roll back…'s) says that it sends, and the limits.
+- **Schedule:** every 15 minutes (`every_hours` 0.25). `service.jobs.indexer-retest.enabled` lets it look and report;
+  `service.jobs.indexer-retest.apply` lets it send. Both are off. The command typed by hand is the same:
+  `indexer-retest --apply` is refused unless both are on. Never in `RUN_NOW`, a webhook, `JS_POSTS`, or a
+  To fix or Status row's **Turn on and run now**.
+- **Journal:** `journals/actions-*.jsonl`, before each test (the library and the indexers backing off) and after (how
+  many passed, which still fail, or no clear answer). No message from the app is kept: it can hold a key. An unclear
+  answer is never sent again by itself.
+- **Undo:** none is needed. To stop it, untick it and save.
 
 ## Safe commands (one click) and confirmed commands
 
@@ -1123,9 +1171,17 @@ These may act on any library in the config, protect mode included, unless noted.
   aren't monitored, or won't be once the file is gone:
   nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **The other libraries are read right before the delete** (1.1.4, `file_delete_check`, at the confirm page too): it
-    is refused when another library of that app lists this same file (compared through `storage.path_map` with links
-    followed; a hardlink is a file of its own) or can't be read. **Delete this copy…** is also refused when no other
-    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's.
+    is refused for a file in a Usenet folder (as Replace corrupt file…, by the app's path, the path here and with links
+    followed), and when another library of that app lists this same file (compared through `storage.path_map` with links
+    followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
+    nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
+    mount), has no storage folder while this library has one, or the other way around, still lists another
+    name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
+    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
+    the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
+    report's. When no
+    storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library
+    and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
@@ -1142,20 +1198,28 @@ These may act on any library in the config, protect mode included, unless noted.
   again by arrtool with `force_import_usenet_refusal`; `import` is never allowed on a protected library). Every file
   must be in the app's list for that download and outside the title's own folder. Sonarr 4 is never asked with a
   series id (it would list the show's library files, and importing those deletes them): only the show it matched.
+  1.2.2: the confirm page names each file the library has now that the app deletes first, and says if its Recycle Bin keeps
+  it. Refused when the current file can't be read, and when two files of the download are for the same film or episode
+  (the second would delete the first). The look's fingerprint goes with the press (`--key`): if a file, its size, a file
+  it replaces or the Recycle Bin changed, nothing is sent.
 - **Force import…** (`act --do=force-import`), on the Queue page for a download the
   queue report marks `force_import`: one the arr blocked only as a sample (`Sample`, `SampleIndeterminate`) or as
   matched by id (`MatchedToMovieById`, `MatchedToSeriesById`). The confirm page is `--preview` (only reads): each
-  file, its quality, size, episodes and what blocked it, and the files left out. The one write is `POST /command`
+  file, its quality, size, episodes and what blocked it, the files left out, and in a warning each file the library has
+  now that the app deletes first, with whether its Recycle Bin keeps it. The one write is `POST /command`
   `{"name": "ManualImport", "importMode": "copy", "files": [...]}` with the arr's own match only (the queue record's
   movie, or its series and the episodes the arr matched: never another title, that is `import`), each entry exactly
   `FORCE_IMPORT_ENTRY_KEYS`, one download id, at most `FORCE_IMPORT_MAX` (20) files (`force_import_body_ok`),
   held in `Client.force_import` by `act_force_import` alone and checked again in `Client._force_import_ok`. Copy
   mode: the arr hardlinks or copies; the download is never moved or deleted. Refused: a protected library (in the
-  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), and a Usenet
+  client too), a file with any other rejection, a "sample" under `FORCE_IMPORT_SAMPLE_MIN_MB` (300), a "sample" of any
+  size where the library has a file already (1.2.2: the app deletes that file first, and it calls a broken download a
+  sample too), any import when the current file can't be read, two
+  files for the same film or episode (both left out), and a Usenet
   download unless its download client in the arr is known to have Remove Completed off (on, unknown or unreadable:
   the arr could delete the job's files after the import; AGENTS.md: Usenet downloads). A danger confirm with a tick
   box (`understood`, checked by the service and arrtool) and the preview's fingerprint (`--key`): if what the arr
-  would import changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
+  would import or replace changed, nothing is sent. Journaled first (`_ActJournal`, the download id). Undo: none here (Delete
   the file in the arr).
 - **Unblock** one blocklist entry (`DELETE /blocklist/<id>`, the entry found in the title's own blocklist first;
   Unblock or Unblock and search).
@@ -1536,9 +1600,10 @@ only with the `slow` category on, which is off by default). A test compares this
 - **A job turned on** (`SCHEDULE_WRITERS`, service_parts/17_media_servers.py): `service.jobs.sweep.enabled`,
   `service.jobs.repair-imports.enabled`, `service.jobs.plex-addedat.enabled`, `service.jobs.leaving-soon.enabled`,
   `service.jobs.media-addedat.enabled`, `service.jobs.detect-deletions.enabled`, `service.jobs.mover-pause.enabled`,
-  `service.jobs.space-pause.enabled`.
+  `service.jobs.space-pause.enabled`, `service.jobs.indexer-retest.enabled`.
 - **A job allowed to write** (`APPLY_JOBS`, service_parts/01_helpers.py): `service.jobs.queue-clean.apply`,
-  `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`.
+  `service.jobs.qbit-tag.apply`, `service.jobs.qbit-signals.apply`, `service.jobs.qbit-category.apply`,
+  `service.jobs.indexer-retest.apply`.
 - **The upgrade search's fix lanes and own_score**, from 0 to above 0 (`SWEEP_SET_LANES`,
   service_parts/10_queue_storage.py): `sweep.lanes.language`, `sweep.lanes.hdr`, `sweep.lanes.badfile`,
   `sweep.lanes.own_score`; and a new or raised number in `sweep.own_score_under`.
@@ -1593,7 +1658,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
   journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
   scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
-  reads. After its last write the restore reads the library again and compares (restore, below). The report also counts
+  reads. After its last write the restore reads the library again and compares (restore, below). From the command line one
+  restore can hold several libraries: they go one at a time and, as an Apply, it ends at the first that isn't right (a
+  refused write, a difference, titles that didn't return, or no answer to the read-back). Nothing is sent to those after
+  it. `WHERE IT STOPPED:` names those done, that one and those not touched, then how to go on: the same restore again, or
+  the backup it took first. The dry run still shows every library. The report also counts
   the titles that go back to their old profile (only reads: `/qualityprofile` and the title list), which the confirm
   and its tick sentence repeat; the gate, the tick and what the restore sends are unchanged. For a pre-apply backup
   its confirm (and the Status card after the restore) says the config still asks for that Apply's changes
@@ -1688,7 +1757,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
-    around it, or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    around it, also when it is mounted here twice (through another file system: a folder of the same name with a
+    file of the same name, or of the size of one that isn't there under its listed name), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
@@ -2054,7 +2124,7 @@ it wrongly.
     instead. Each file is checked again right before its move. Journaled twice: the `torrents/delete` (attempt → ok)
     and each move as a `quarantine` row under one `qr…` batch id. The confirm says so in its red banner; the tick box
     is the same. Undo: To fix → Storage ideas → Move back… (`quarantine-undo --target qr…`) moves the files back; the
-    torrent can't come back (add it again in qBittorrent). Empty expired… deletes them after `quarantine.expire_days`.
+    torrent can't come back (add it again in qBittorrent). Empty expired… leaves them (no kept copy on record): the owner deletes them by hand.
   - Removing an unregistered torrent waits `unregistered_wait_hours` from first seen and holds a tracker whose share of
     unregistered torrents passes `unregistered_outage_share`; both re-checked at send time.
   - **Seed without limit** (`qbit-unlimit-seed`): sets a torrent's ratio and
@@ -2147,7 +2217,8 @@ it wrongly.
   metadata after `metadata_stuck_hours`) and `low_availability` (under one full copy for `low_availability_hours`) are
   off by default; `low_availability` is reported first and while off never takes the category
   from another rule. Their strikes freeze, like stalled ones, while the client is unreadable, firewalled or
-  disconnected. `deleted` is the existing `orphan` rule; it removes nothing: the queue can't tell a title deleted
+  disconnected, and (1.2.3, slow ones too) while nothing shows that the client reaches anyone (`client_quiet`, `arr_quiet`):
+  not clear is never a strike and never a removal. `deleted` is the existing `orphan` rule; it removes nothing: the queue can't tell a title deleted
   from the arr from a download it never matched (a renamed release, a manual download waiting for Import as), so
   a finished download matched to no title is listed as needs-you and never removed. `queue_clean.ignore` (trackers, categories, tags) holds
   matching torrents out of every rule. `queue_clean.strikes` may be a number or per category. The malware patterns
@@ -2355,6 +2426,11 @@ it wrongly.
     `expire_days`, not in a Usenet (any `usenet` path component, any case) or `sab`/`nzbget` `path_map` folder. The unlink
     goes through the parent folder opened with `O_NOFOLLOW` and only while the file is still the same inode
     (`_unlink_checked`).
+  - 1.2.3: never the last copy (`quarantine_only_copy`, at the confirm page and again right before the unlink). The move's
+    journal row names the kept files it was a second copy of (`kept_files`; a subtitle has its video's). Each must pass
+    `kept_refusal` now: there, a file of its own, not empty, not far smaller. A row without them (an orphan, a removed
+    torrent's files, a move by 1.2.2 or older), no row, or another size or date than the row's is a refusal. The page
+    lists those files apart, and no press takes them.
   - Journaled before each unlink (`quarantine_delete`: batch, path, day, size, mtime; attempt, then ok / error).
   - Afterwards the file's now-empty folders are removed with `os.rmdir` up to and including the dated folder, never
     above it; a folder that isn't empty stays. Nothing outside the quarantine folders is ever deleted.

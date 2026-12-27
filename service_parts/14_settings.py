@@ -2443,6 +2443,8 @@ JOB_NOTES = {"sweep": "the upgrade search: runs continuously while on, paced by 
              "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
              "queue-clean": "removes downloads only when 'remove downloads' is ticked"}
 JOB_NOTES["detect-deletions"] = "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run). It never deletes"
+JOB_NOTES["indexer-retest"] = ("asks Radarr/Sonarr to test a library's indexers again when their failures hold up the "
+                               "upgrade search. Only with service.jobs.indexer-retest.apply. Otherwise a report")
 JOB_NOTES["qbit-tag"] = ("changes the torrent clients: adds missing tracker tags. Only with service.jobs.qbit-tag.apply "
                          "and a client's buttons on (Settings → Integrations, on its card). Only in that client, and "
                          "never in Deluge or rTorrent, which have no tags. Otherwise a report")

@@ -1722,7 +1722,7 @@ class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
 def detect_get(url, timeout=DETECT_TIMEOUT):
     """one unauthenticated GET for detect-apps: no proxy, no cookie, no credential, same-origin redirects only, at
     most DETECT_READ_MAX bytes read. -> (status, headers, body text); a refused or timed-out port raises"""
-    op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginRedirect())
+    op = urllib.request.build_opener(_NoUrlLogin, urllib.request.ProxyHandler({}), _SameOriginRedirect())
     req = urllib.request.Request(url, headers={"User-Agent": f"Optimizearr/{VERSION} detect", "Accept": "*/*"})
     try:
         r = op.open(req, timeout=timeout)
@@ -2596,6 +2596,57 @@ def restore_left(cli, app, s, ver, titles=True):
     return read_until(look, lambda left: not left)[0]
 
 
+def restore_stopped(names, n, how, back):
+    """what a Restore that stopped at library n says: an Apply's line of how far it got, then how to go on"""
+    rest = names[names.index(n) + 1:]
+    return (f"{stopped_at(names, n, how)}\nto go on: run the same restore again"
+            + (f", or only what is left with --only {' '.join(rest)}" if rest else "")
+            + f". To undo it, go back to the backup it took first: {back}")
+
+
+def restore_unmonitored(folder, n):
+    """1.2.3 (F4-1): (titles, series with seasons) that the Apply that took this backup, or a later one, unmonitored in
+    library n (Leaving Soon): a backup holds no monitored state, so a restore leaves them. From the Applies' own
+    journals, which keep a long list of ids as its length: a count, never whether they are monitored again since"""
+    folder, titles, seasons = os.path.abspath(folder), 0, set()
+    stamp = lambda x: (re.findall(r"\d{8}-\d{6}", os.path.basename(x)) or [""])[-1]  # noqa: E731
+    later = [x for x in glob.glob(os.path.join(glob.escape(os.path.dirname(folder)), "pre-apply-*"))
+             if stamp(x) > (stamp(folder) or "~")]
+    for d in {folder, *later}:
+        try:
+            with open(os.path.join(d, "journal.jsonl"), encoding="utf-8", errors="replace") as fh:
+                lines = fh.readlines()
+        except OSError:
+            continue
+        sent = 0
+        for x in lines:
+            try:
+                r = json.loads(x)
+            except ValueError:                   # a line cut off by a crash
+                continue
+            if not isinstance(r, dict) or r.get("instance") != n or r.get("method") != "PUT":
+                continue
+            path, body = str(r.get("path")), r.get("body")
+            if path in ("/movie/editor", "/series/editor"):
+                if r.get("phase") == "attempt":
+                    body = body if isinstance(body, dict) and body.get("monitored") is False else {}
+                    key = "movieIds" if path == "/movie/editor" else "seriesIds"
+                    sent = len(body.get(key) or []) or (body.get("_lists") or {}).get(key) or 0
+                else:
+                    titles, sent = titles + (sent if r.get("phase") != "error" else 0), 0
+            elif re.match(r"/series/\d+\Z", path) and r.get("phase") in ("ok", "unknown"):
+                seasons.add(path)                # an Apply saves a series' own record only for this
+    return titles, len(seasons)
+
+
+def restore_unmonitored_words(folder, app, n):
+    """what a restore says of them, or "" when there are none"""
+    titles, series = restore_unmonitored(folder, n)
+    what = [plural_n(titles, "title")] * bool(titles) + [f"seasons of {series} series"] * bool(series)
+    return "" if not what else (f"{' and '.join(what)} an Apply unmonitored (Leaving Soon): turn monitoring on again in "
+                                f"{app.capitalize()} where you want it")
+
+
 def cmd_restore(model, args):
     banner(model, "restore")
     if args.apply:
@@ -2641,17 +2692,29 @@ def cmd_restore(model, args):
         journal = SummaryJournal(os.path.join(bdir, "journal.jsonl"))    # every restore write, as apply journals its own
         for s in snaps:
             clients[s["instance"]][0].journal = journal
-        again = (f"part-way through the restore: run the same restore again, or go back with: python3 "
-                 f"{os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood")
+        back = f"python3 {os.path.basename(TOOL_PATH)} restore {bdir} --apply --understood"
+        again = f"part-way through the restore: run the same restore again, or go back with: {back}"
         PART_WAY["words"] = again
-    left = 0
+        mine = [s["instance"] for s in snaps if not model.protected(s["instance"])]
     for s in snaps:
         n = s["instance"]
         cli, app, ver = clients[n]
         if model.protected(n):
             print(f"  {n}: protected, skipped")
             continue
-        live = {c["name"]: c for c in cli.get("/customformat")}
+        try:
+            live = {c["name"]: c for c in cli.get("/customformat")}
+        except Exception as e:
+            if not args.apply:
+                raise
+            print(restore_stopped(mine, n, "part way", back))
+            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}")
+            return 1
+        except BaseException as e:             # a stop signal between two libraries
+            if args.apply:
+                print(stopped_at(mine, n, "part way"))
+                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
                [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \
@@ -2669,6 +2732,9 @@ def cmd_restore(model, args):
                 print(f"    - {x}")
             for x in notes:
                 print(f"  {x}")
+            un = restore_unmonitored_words(args.dir, app, n)
+            if un:
+                print(f"  not restored: {un}")
             print("  " + restore_titles_line(cli, app, s))
             continue
         try:
@@ -2680,11 +2746,12 @@ def cmd_restore(model, args):
             stuck, unsure = restore_instance(cli, app, s, acts, ver) or ([], [])
             owners_restored(model, n, s, {"cfs": cli.get("/customformat"), "profiles": cli.get("/qualityprofile")}, bdir)
         except Exception as e:
-            after = [x["instance"] for x in snaps[snaps.index(s) + 1:] if not model.protected(x["instance"])]
-            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}\n  the pre-restore backup printed above holds the state "
-                  f"before this run" + (f"; not touched: {', '.join(after)}" if after else ""))
+            # the last line is what the page shows of this run: the error, not the way back
+            print(restore_stopped(mine, n, "part way", back))
+            print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}")
             return 1
         except BaseException as e:             # a stop signal or Ctrl-C between two writes
+            print(stopped_at(mine, n, "part way"))
             print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
             raise
         # the library read back and laid beside the backup: "restored" is said of what is there, not of what was sent
@@ -2692,7 +2759,10 @@ def cmd_restore(model, args):
             off, unread = restore_left(cli, app, s, ver, titles=not (stuck or unsure)), ""
         except Exception as e:             # noqa: BLE001  any of them: written, and not known to be right
             off, unread = [], redact(str(e))[:160] or type(e).__name__
-        left += len(stuck) + len(unsure) + len(off) + bool(unread)
+        except BaseException as e:             # a stop signal while it was read back
+            print(stopped_at(mine, n, "sent, not checked"))
+            print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         if stuck:
             print("  not back in the profile they had then: " + ", ".join(stuck))
         if unsure:
@@ -2707,9 +2777,15 @@ def cmd_restore(model, args):
         if unread:
             print(f"  could not read {n} back: {unread}")
             why.append("but it couldn't be read back to check")
+        if why:
+            # as Apply: what went wrong here may go wrong in the next library too, so nothing more is written
+            print(restore_stopped(mine, n, "sent, not checked" if unread else "failed its check", back))
+        un = "" if why else restore_unmonitored_words(args.dir, app, n)
+        if un:
+            print(f"  not restored: {un}")
         print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
-    if left:
-        return 1
+        if why:
+            return 1
     if not args.apply:
         print("\ndry run (add --apply). Variant profiles created after the backup are left in place, unused.")
     return 0

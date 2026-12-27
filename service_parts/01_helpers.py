@@ -710,7 +710,16 @@ JOB_ARGS["space-pause"] = ["space-pause", "--apply"]
 JOB_ORDER.append("space-pause")
 CONFIG_HELD_WRITERS += ("space-pause",)
 JOB_TIMEOUT_MIN["space-pause"] = 10
-APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category")   # the jobs that take service.jobs.<name>.apply
+# indexer-retest (1.2.2): asks Radarr or Sonarr to test a library's indexers again (POST /indexer/testall, nothing else)
+# when their failures hold up the upgrade search and Prowlarr is ready. Off, and report-only until its apply is true
+# (indexer_retest_apply_hold). Never Run now, a webhook or Turn on and run now; held while the config can't be read.
+DEFAULTS["jobs"]["indexer-retest"] = {"enabled": False, "apply": False, "every_hours": 0.25}
+JOB_ARGS["indexer-retest"] = ["indexer-retest"]
+JOB_ORDER.append("indexer-retest")
+CONFIG_HELD_WRITERS += ("indexer-retest",)
+JOB_TIMEOUT_MIN["indexer-retest"] = 30
+REPORTS["indexer-retest"] = arrtool.INDEXER_RETEST_REPORT
+APPLY_JOBS = ("queue-clean", "qbit-tag", "qbit-signals", "qbit-category", "indexer-retest")   # the jobs that take service.jobs.<name>.apply
 REPORTS["detect"] = arrtool.DETECT_DELETIONS_REPORT
 REPORTS["hygiene"] = arrtool.HYGIENE_REPORT
 # arr-settings, read-only: a nightly snapshot of each arr's settings (no secret kept) and what changed since the last
@@ -760,6 +769,7 @@ SWEEP_STOPS_FOR_APPLY = "ending its batch for an Apply"
 # the search's reason after a start on a damaged service.json (1.1.4): whether the owner had stopped it is lost
 SWEEP_STATE_LOST = "Optimizearr's saved state was damaged. Resumes after the next nightly config check passes"
 GUARD_WAIT_ALERT = 12 * 3600
+ROOM_WAIT_ALERT = 48 * 3600    # a search limit, quiet hours or room for a costly title: a day is normal, two are not
 VERIFY_SWEEP_WAIT = 15 * 60    # the config check waits this long for it, then the search is ended (1.1.4)
 # why the search is held while the last passing config check is for another version, rank data or config (arrtool's own words)
 CHECK_STALE_BLOCK = "STOP: verify passed for a different tool/data/config. Run plan/apply/verify first."
@@ -776,6 +786,12 @@ CUT_WAITING = "Optimizearr restarted before it began, so nothing was changed. Pr
 CUT_APPLY = "cut off: Optimizearr stopped during the Apply, so some changes may be made and others not"
 CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. Radarr and Sonarr have the changes; the "
                "settings may still be the old ones. Run plan again")
+UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
+SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
+# the upgrade search's waits that need nothing from the owner (its state words, SWEEP_STATE_WORDS): gray on the pages
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
+UPDATE_PLAN_NEAR = 300         # that plan waits for the re-checks due this soon, not for one an import set for later
+UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count
 SHUTDOWN_WAIT = 60
@@ -784,6 +800,9 @@ IDLE_WAIT = 20                 # seconds between two looks of the main loop when
 # the check runs once more: an app that restarts at night is back by then
 NOT_READ_RX = re.compile(r"\b\d+ librar(?:y|ies) not read \(|\bno library answered \(")
 NOT_READ_AGAIN = datetime.timedelta(minutes=10)
+# the config check holds the upgrade search, so one that only failed because an app was away runs again after each of
+# these minutes, then waits for the Apps check to find the app back, or for its own schedule (Service._verify_away)
+VERIFY_AWAY_AGAIN = (10, 20, 40, 80)
 SIDE_RETRY = datetime.timedelta(hours=1)        # a tick side task (digest, weekly report...) that failed: try again
 CLOCK_BACK_SLACK = datetime.timedelta(minutes=5)  # the clock read this much earlier than the last tick: it went back
 GUARDS_TTL = 60          # seconds the status page reuses a guard reading
@@ -1385,6 +1404,37 @@ def update_html(enabled, info):
     return f"<span class=ok>Up to date</span> (latest v{_e(info.get('latest'))}, checked {when})."
 
 
+def _retest_rows(rep):
+    """the indexer-retest report's libraries, only the shapes the page reads: [(name, row)]"""
+    libs = rep.get("libraries") if isinstance(rep, dict) else None
+    return sorted((str(n), r) for n, r in libs.items() if isinstance(r, dict)) if isinstance(libs, dict) else []
+
+
+def indexer_retest_result_words(last, now=None):
+    """a library's last automatic indexer test: "tested again at 14:05: 3 passed, 1 still failing" ("" without one)"""
+    at = local_dt(last.get("at")) if isinstance(last, dict) else None
+    if not at or not last.get("words"):
+        return ""
+    day = "" if at.date() == (local_dt(iso(now)) if now else datetime.datetime.now()).date() else f"{at:%b} {at.day}, "
+    return f"tested again at {day}{at:%H:%M}: {str(last['words'])[:200]}"
+
+
+def indexer_retest_lines(rep, now=None):
+    """Status' lines on the automatic indexer test, from the last 24 hours: each library it holds back from a test while
+    failing indexers hold up its search, with why, and each library tested, with its result"""
+    out, day = [], datetime.timedelta(days=1)
+    seen = local_dt(rep.get("at")) if isinstance(rep, dict) else None
+    fresh = seen and (local_dt(iso(now)) if now else datetime.datetime.now()) - seen < day
+    for n, r in _retest_rows(rep):
+        if fresh and r.get("state") == "held" and isinstance(r.get("off"), list) and r["off"] and isinstance(r.get("words"), str):
+            out.append(f"{n}: not tested again: {r['words'][:240]}")
+        last = r.get("last") if isinstance(r.get("last"), dict) else {}
+        at, w = local_dt(last.get("at")), indexer_retest_result_words(last, now)
+        if w and ((local_dt(iso(now)) if now else datetime.datetime.now()) - at).total_seconds() < 86400:
+            out.append(f"{n}: {w}")
+    return out
+
+
 def parse_iso(s):
     """a stored time as a local naive datetime, or None. Takes what a hand edit or another tool may leave: a trailing
     Z, an offset (turned into local time, so it compares with this clock), or a number (Unix seconds)."""
@@ -1606,6 +1656,17 @@ def setup_waiting_said(summary):
         NOT_APPLIED_YET if w else ""
 
 
+SETUP_LIB_RX = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*) \((not applied yet|part 1 of 2 applied)\)")
+FIRST_APPLY_WAITS = ("These wait for your first Apply: it adds the ranks these files match. Nothing to do here. The audit "
+                     "checks them again after it.")
+
+
+def setup_waiting_libs(summary):
+    """{library: "first" or "part2"} of a waiting config check or check for edits (arrtool's setup_waiting_line)"""
+    return {n: "part2" if w.startswith("part 1") else "first" for n, w in SETUP_LIB_RX.findall(str(summary or ""))} \
+        if setup_waiting(summary) in ("first", "part2") else {}
+
+
 def subs_unchecked(v, r):
     """how many files of one Subtitles row weren't checked for a subtitle file beside the video, for To fix and the
     weekly report. v: its library's block. A report from before 1.1.3 with no Bazarr hadn't looked at any"""
@@ -1777,6 +1838,7 @@ def settings_stamp(file_stamp, edits):
 def register_targets(cfg):
     """every notify target URL and token is a secret from the start, so no log or page ever shows one; so are the
     Plex token and the Tautulli key, which only the arrtool subprocesses use"""
+    arrtool.clean_key_env(cfg)
     for blk, k, default in (("plex", "token_env", arrtool.PLEX_TOKEN_ENV), ("tautulli", "api_key_env", None)):
         b = cfg.get(blk)
         if isinstance(b, dict) and (b.get(k) or default):
@@ -1907,7 +1969,7 @@ def target_url(t):
         return u
     u = None
     if t.get("url_env"):
-        u = os.environ.get(str(t["url_env"])) or None
+        u = (os.environ.get(str(t["url_env"])) or "").strip() or None
         if not u:
             try:
                 u = SAVED_SECRET_FN(str(t["url_env"])) or None
@@ -3158,6 +3220,7 @@ class RotatingLog:
         os.replace(self.path, f"{self.path}.1")
 
     def write(self, text):
+        text = arrtool._redact_known(text)          # no key or password this service knows reaches a log file
         with self.lock:
             try:
                 if os.path.exists(self.path) and os.path.getsize(self.path) >= self.max_bytes:
@@ -3213,7 +3276,8 @@ def tail(path, n=30, size=64 * 1024):
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",
                   "TIMED OUT:", "PLEX CHECK:", "PLEX SNAPSHOT:", "PLEX ADDEDAT:", "SUB AUDIT:", "REQUESTS AUDIT:",
-                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:")
+                  "USENET AUDIT:", "STORAGE AUDIT:", "WATCH AUDIT:", "DICT WATCH:", "AUDIT:", "KEEP IT FIXED:",
+                  "INDEXER TEST:")
 
 
 def summary_of(lines):
@@ -3278,6 +3342,23 @@ def verify_unreachable_only(rc, lines):
     if not fails or len(down) != len(fails):
         return []
     return sorted(set(down))[:20]
+
+
+_NOBODY_ANSWERED_RX = re.compile(r"^\s*FAIL\s+no library answered, so nothing was checked\s*\Z")
+
+
+def verify_away(rc, lines):
+    """None, or the libraries a failed config check failed for only because an app didn't answer ([]: it names none):
+    verify_unreachable_only's (away at the start or in the middle of the check), or no library at all answered"""
+    down = verify_unreachable_only(rc, lines)
+    if down:
+        return down
+    lines = [str(x) for x in lines or []]
+    fails = [x for x in lines if re.match(r"^\s*FAIL\s", x)]
+    if rc in (0, None, 124) or any(x.lstrip().startswith("??") for x in lines) or \
+            not any("VERIFY FAILED" in x for x in lines):
+        return None
+    return [] if fails and all(_NOBODY_ANSWERED_RX.match(x) for x in fails) else None
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
@@ -3794,6 +3875,46 @@ def apply_reached(lines):
     [the one it was on]). One the plan changes nothing in was never at risk"""
     got = [m.groups() for m in (APPLYING_RX.match(str(ln).strip()) for ln in lines or []) if m]
     return [n for n, _ in got[:-1]], [n for n, k in got[-1:] if k != "0"]
+
+
+def cut_apply_where(text, changed):
+    """how far an Apply that was cut off got, from its apply.log (text; None: there is none, or it can't be read) and the
+    libraries its plan changes (None: not known) -> apply_where's fields. "at" is the last library it began, so it is said
+    as part way; None when it began none, or the plan changes nothing in that one. {"unknown": True} when the log doesn't
+    tell: never a guess"""
+    if text is None or changed is None or "\0" in text:
+        return {"unknown": True}
+    lines = text.splitlines()
+    said = apply_where(lines)
+    if said:
+        return said
+    if lines and not text.endswith("\n"):             # its last line was cut: it may be the one that names a library
+        head, tail = "--- applying ", lines[-1]
+        if head.startswith(tail[:len(head)]) and not APPLYING_RX.match(tail):
+            return {"unknown": True}
+    got = [m.groups() for m in (APPLYING_RX.match(ln.strip()) for ln in lines) if m]
+    began, on = {n for n, _ in got}, apply_reached(lines)[1]
+    return {"done": [n for n, k in got[:-1] if k != "0"], "how": "part way", "at": on[0] if on else None,
+            "left": [n for n in changed if n not in began]}
+
+
+def log_text(path):
+    """a small log's text; None when there is none, or it can't be read whole"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read(BACKUP_MAX_BYTES + 1)
+    except OSError:
+        return None
+    return text if len(text) <= BACKUP_MAX_BYTES else None
+
+
+def cut_apply_words(w):
+    """cut_apply_where in a sentence each: "Done: a. Part way: b. Not touched: c." """
+    if not isinstance(w, dict) or w.get("unknown"):
+        return "It can't be told which libraries it did"
+    done, left, at = _strs(w.get("done")), _strs(w.get("left")), w.get("at")
+    return ". ".join(([f"Done: {', '.join(done)}"] if done else []) + ([f"{str(w.get('how')).capitalize()}: {at}"] if at else [])
+                     + ([f"Not touched: {', '.join(left)}"] if left else [])) or "It changed nothing"
 
 
 def read_lines(path):

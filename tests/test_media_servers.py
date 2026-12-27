@@ -1024,7 +1024,7 @@ class CrossSeedAct(SC.Act):
         snap = {"configured": True, "ok": True, "label": "qBittorrent", "torrents": {"abcdef": {"hash": "abcdef"}}}
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                 mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
-                mock.patch.object(T, "queue_id_owners", lambda m, c: {"abcdef": {"kr"}}):
+                mock.patch.object(T, "queue_id_owners", lambda m, c, **k: {"abcdef": {"kr"}}):
             with self.assertRaises(T.Abort) as cm:      # 8a: the red confirm's tick box, checked right before
                 self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, blocklist=True)
             self.assertIn("--understood", str(cm.exception))
@@ -1042,7 +1042,7 @@ class CrossSeedAct(SC.Act):
             c = self.queue()
             with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
                     mock.patch.object(T, "shared_payload_reason", lambda t, s: ""), \
-                    mock.patch.object(T, "queue_id_owners", lambda m, cl, o=owners: o):
+                    mock.patch.object(T, "queue_id_owners", lambda m, cl, o=owners, **k: o):
                 res = self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3)
             self.assertIn(want, res["kept_in_client"])
             self.assertTrue(all("removeFromClient=false" in p for p in self.deletes(c)))

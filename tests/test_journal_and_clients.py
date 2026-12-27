@@ -176,6 +176,9 @@ class LidarrQueueCountsAsTracked(unittest.TestCase):
         def __init__(self, ids):
             self.ids = ids
 
+        def get(self, path):
+            return [] if path == "/health" else {"startTime": "2020-01-01T00:00:00Z"}
+
     def model(self):
         m = mock.Mock()
         m.c = {"instances": {}}
@@ -261,7 +264,7 @@ class QueueCleanNoAnswer(RV.Base):
         sp = T.state_path(self.model, "queue-strikes.json")
         T.write_json_atomic(sp, {"sonarr:OLD:stalled": {"first": 1.0, "count": 2, "seen": 1.0}})
         self.radarr.queue = [FT.qrec(3, "Movie.2020.1080p.BluRay.x264-GRP", status="warning",
-                                     errorMessage="The download is stalled with no connections")]
+                                     errorMessage="The download is stalled with no connections"), FT.moving(4)]
         real = T.queue_clean
 
         def second_fails(model, n, cli, app, *a, **k):

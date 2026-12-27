@@ -85,6 +85,16 @@ class ToFixWhatToDo(unittest.TestCase):
         self.assertEqual(h.count("Radarr/Sonarr counts this smaller video as 4K."), 1)
         self.assertIn("Set to 1080p… isn&#x27;t offered here", h)
 
+    def test_a_band_repeats_a_warning(self):
+        """1.2.1: the look before a delete was left out where an earlier band had asked for it"""
+        for s in ("Compare it in your player.", "Once the torrent stops seeding, remove it in the torrent client.",
+                  "Optimizearr can't check that the files of b are on the disk: open the title there first.",
+                  "Don't delete a whole copy: some of these files are one file.", "If you still watch it, monitor season 2.",
+                  "Keep one copy: delete the other in its app."):
+            said = {s}
+            self.assertEqual(S.band_words(s + " Then the rest.", said), s + " Then the rest.")
+        self.assertEqual(S.band_words("Press Set to… and it asks first. The rest.", {"Press Set to… and it asks first."}), "The rest.")
+
     def test_a_rows_own_box_has_one_right_edge(self):
         self.assertIn("table.fixt :is(div.fxone,div.fxadv){box-sizing:border-box;max-width:min(100%,36rem)}", CSS)
 

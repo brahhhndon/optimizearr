@@ -107,6 +107,27 @@ class ImportConfirms(unittest.TestCase):
         self.assertNotIn("Episodes", fi)
         self.assertIn("as <b>Arrival (2016)</b>:", fi)
 
+    def test_the_file_it_replaces_is_named(self):
+        f = {"do": "force-import", "instance": "radarr", "title": "Arrival"}
+        row = {"file": "new.mkv", "size": 5e9, "blocked": "MatchedToMovieById",
+               "replaces": [{"id": 5, "file": "Arrival.good.mkv", "size": 8_000_000_000, "quality": "Bluray-1080p"}]}
+        for recycle, says, undo in (("/bin", "Recycle Bin (<code>/bin</code>)", "move the old one from the Recycle Bin"),
+                                    ("", "gone for good", "can't be brought back"),
+                                    (None, "couldn't be read", "maybe none at all")):
+            t = S.confirm_flat(S.force_import_confirm_text(f, {"files": [row], "recycle": recycle}))
+            self.assertIn("This replaces the file your library has now.", t)
+            self.assertIn("<code>Arrival.good.mkv</code> · Bluray-1080p · 8.0 GB", t)
+            self.assertIn("The current file is deleted first.", t)
+            self.assertIn(says, t)
+            self.assertIn(undo, t)
+        two = [row, dict(row, replaces=row["replaces"] + [{"id": 6, "file": "b.mkv", "episodes": "S01E02"}])]
+        t = S.confirm_flat(S.force_import_confirm_text(f, {"files": two, "recycle": ""}))
+        self.assertIn("This replaces 2 files your library has now.", t)          # one file named by two rows counts once
+        self.assertIn("<code>b.mkv</code> · S01E02", t)
+        t = S.confirm_flat(S.force_import_confirm_text(f, {"files": [dict(row, replaces=[])], "recycle": None}))
+        self.assertNotIn("replaces", t)
+        self.assertNotIn("deleted first", t)
+
     def test_series_keeps_episodes(self):
         fi = S.confirm_flat(S.force_import_confirm_text({"instance": "sonarr", "title": "Dark"}, {"files": [
             {"file": "Dark.S01E01.mkv", "episodes": "S01E01"}]}))
@@ -526,6 +547,35 @@ class BrokenNowAgrees(C.ServiceBase):
         self.assertTrue(all(i.get("run") == "fleet" and i["fix"].endswith("then press Check apps again.")
                             for i in items))
         self.assertEqual(items[0]["link"], "/settings?tab=libraries#lib-radarr")
+
+    def test_down_and_back_as_on_status(self):
+        """1.2.3 (U8-2, U8-4): a warning that only names the library keeps its row; once the app answers again, what
+        failed meanwhile is one row in the past tense"""
+        svc = self.service(jobs={})
+        why = "ABORT: radarr: <urlopen error [Errno 111] Connection refused>"
+        rep = {"at": "2026-12-14T08:00:00", "instances": {}, "unreachable": ["radarr"],
+               "connect_errors": {"radarr": "connection refused"}}
+        wj(self.cfg["state_dir"], "fleet.json", rep)
+        svc.problems["job failed: audit"] = {"since": "2026-12-14T07:00:00", "msg": why}
+        svc.problems["disk full soon"] = {"since": "2026-12-14T07:00:00", "msg": "radarr: 12 GB left on /media"}
+        svc.jobs["audit"] = {"last": "2026-12-14T07:00:00", "rc": 2, "summary": why}
+        ids = [i["id"] for i in svc.fix_items() if i["area"] == "problem"]
+        self.assertEqual(len(ids), 2, ids)
+        self.assertIn("problem:radarr:down:radarr", ids)
+        self.assertTrue(any(i.endswith("disk full soon") for i in ids), ids)
+        wj(self.cfg["state_dir"], "fleet.json", {"at": "2026-12-14T09:00:00", "unreachable": [], "connect_errors": {},
+                                                 "instances": {"radarr": {"app": "radarr", "health": [], "findings": []}}})
+        got = {i["id"]: i for i in svc.fix_items() if i["area"] == "problem"}
+        self.assertEqual(len(got), 2, got)
+        x = got["problem:radarr:was-down:radarr"]
+        self.assertEqual(x["what"], "1 check or job failed while radarr was down")
+        self.assertIn("radarr answers again.", x["detail"])
+        self.assertIn("It runs again at its next time.", x["fix"])
+        svc.job_spec = lambda n: {"enabled": False}                    # off: nothing says it runs again
+        x = next(i for i in svc.fix_items() if i["id"] == "problem:radarr:was-down:radarr")
+        self.assertIn("No schedule, so not again by itself: ", x["fix"])
+        self.assertNotIn("next time", x["fix"])
+        self.assertNotIn("run", x)
 
     def test_full_disk_goes_to_about_on_both_pages(self):
         # R2: one place on Status and To fix. Review 7 (3): About (it names the State folder), not Storage, which

@@ -82,6 +82,10 @@ def cli_parser():
     sp = p("qbit-signals", help="tag dead, not-hardlinked and tracker-error torrents in qBittorrent (tags only; "
                                 "qbit_writes.signals; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
+    sp = p("indexer-retest", help="ask a library whose indexers hold up the upgrade search to test them again, when Prowlarr "
+                                  "and the Cloudflare cache are ready (prints what it would do without --apply, "
+                                  "which is refused while its switches are off)")
+    sp.add_argument("--apply", action="store_true")
     sp = p("space-pause", help="stop downloading torrents while free space is below a floor and start them again "
                                "above it (qbit_writes.space_pause; prints what it would do without --apply)")
     sp.add_argument("--apply", action="store_true")
@@ -271,6 +275,7 @@ def cli_parser():
     sp.add_argument("--instance", required=True); sp.add_argument("--download", required=True, metavar="DOWNLOAD_ID")
     sp.add_argument("--movie-id", type=int); sp.add_argument("--series-id", type=int)
     sp.add_argument("--apply", action="store_true")
+    sp.add_argument("--key", help="the KEY the look without --apply printed: stops when anything changed since")
     sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
     sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
     sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)
@@ -392,7 +397,7 @@ def run_parsed(a):
               "sweep": cmd_sweep, "groups-report": cmd_groups_report, "scorecard": cmd_scorecard,
               "what-if": cmd_what_if, "simulate": cmd_simulate, "ladder-matches": cmd_ladder_matches, "explain": cmd_explain, "queue-clean": cmd_queue_clean,
               "undo-search-run": cmd_undo_search_run, "mover-pause": cmd_mover_pause, "qbit-tag": cmd_qbit_tag,
-              "qbit-signals": cmd_qbit_signals, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
+              "qbit-signals": cmd_qbit_signals, "indexer-retest": cmd_indexer_retest, "space-pause": cmd_space_pause, "qbit-category": cmd_qbit_category,
               "upgrade-report": cmd_upgrade_report, "import-check": cmd_import_check,
               "group-audit": cmd_group_audit, "hdr-audit": cmd_hdr_audit, "dict-watch": cmd_dict_watch,
               "trash-watch": cmd_trash_watch, "blocklist-report": cmd_blocklist_report,

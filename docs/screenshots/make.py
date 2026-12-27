@@ -2134,9 +2134,14 @@ def demo_act(args, timeout=None, stdin=None):
             return _json_done(args, {"ok": True, "releases": [], "message": "no releases: the demo asks no indexer"})
         return _json_done(args, {"ok": True, "message": f"{do}: done (demo: nothing was sent)"})
     if cmd == "import-as":
+        what = DOWNLOAD_TITLES.get(_opt(rest, "download"), "Prisoners (2013)")
+        name = what.replace(" (", ".").replace(")", "")
         return _done(args, "imported 1 file (demo: nothing was sent)" if "--apply" in rest else
-                     f"would import 1 file: {DOWNLOAD_TITLES.get(_opt(rest, 'download'), 'Prisoners (2013)')} "
-                     "[Bluray-1080p] (demo)")
+                     f"  IMPORT {name}.1080p.BluRay.x265-SEV.mkv (5.4 GB, Bluray-1080p) -> {what}\n"
+                     f"  REPLACES {name}.720p.WEB-DL.x264-OLD.mkv (3.1 GB, WEBDL-720p)\n"
+                     "  The library has this file now, and Radarr/Sonarr deletes it first.\n  RECYCLE BIN /data/recycle\n\n"
+                     f"1 file(s) would be imported as {what}. Check the title, then add --apply.\n"
+                     "KEY 0123456789abcdef (1 in, 1 replaced)")
     if cmd == "mover-pause":
         # its dry run (the turn-on confirm's "What it would do now"), as arrtool prints it
         return _done(args, "mover-pause: off; mover idle; schedule daily at 03:40, next "

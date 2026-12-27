@@ -3555,6 +3555,8 @@ def log_what_to_do(job, lines):
     if looks_like_bug("\n".join(errs)) or any(x.startswith("Traceback") for x in errs) or ew.kind == "bug":
         what = ("It stopped on an error inside Optimizearr itself: a bug, not a setting. <a href='/system/about#support'>"
                 f"Download the support bundle</a> and open an issue. First {again}; it may pass.")
+    elif job == "verify" and _NO_TITLE_RX.search(last) and not any(re.search(r"\bFAIL\b", str(x)) for x in run):
+        what = NO_TITLE_FIX
     elif job == "verify" and ew.kind in ("said", "unknown"):
         what = ("A test release didn't score as expected: usually a format or score was edited in Radarr/Sonarr. Press "
                 "<a href='/system/tasks#job-drift'>Check for edits</a>, then <a href='/changes#plan'>Run plan and "

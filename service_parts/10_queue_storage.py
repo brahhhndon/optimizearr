@@ -1020,6 +1020,8 @@ def storage_copies(files, lib=""):
     "year", "bytes", "copies": {library: [rows]}}]"""
     groups = collections.OrderedDict()
     for r in files or []:
+        if r.get("gone"):
+            continue                             # listed, but not on the disk when the check looked: no copy of anything
         app = r.get("app")
         k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
         if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
@@ -1035,6 +1037,15 @@ def storage_copies(files, lib=""):
                     "copies": collections.OrderedDict(sorted(by.items()))})
     out.sort(key=lambda g: -g["bytes"])
     return out
+
+
+def copies_left_out_words(files):
+    """one line on the files storage_copies leaves out: how many, and why (arrtool.storage_disk)"""
+    n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
+    if not n:
+        return ""
+    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
 
 
 def copies_bytes(g, n):
@@ -1217,12 +1228,15 @@ def _storage_copies(d, q):
     fq = filter_q(q.get("q"))
     groups = storage_copies(sf["files"], lib)
     # one file that two libraries list is no second copy: said in one line, never counted, no button
-    one = [g for g in groups if all(r.get("shared") for rs in g["copies"].values() for r in rs)]
+    # (four libraries can share two files in pairs: then there is one)
+    one = [g for g in groups if all(set(_strs(r.get("shared"))) >= set(g["copies"]) - {n} for n, rs in g["copies"].items() for r in rs)]
     groups = [g for g in groups if g not in one] if one else groups
     one_words = (f"{plural(len(one), 'title')} {'is' if len(one) == 1 else 'are'} one file listed by two libraries, not a "
                  f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
                  f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
                  ) if one else ""
+    one_words = " ".join(x for x in (one_words, copies_left_out_words(sf["files"])) if x)
+    one_words = _e(one_words).replace("Settings → General → Folders", "<a href='/settings?tab=general#folders'>Settings → General → Folders</a>")
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
@@ -1270,8 +1284,8 @@ def _storage_copies(d, q):
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
                                     f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>")
-                + (f"<p>{_e(one_words)}</p>" if one_words else "") + "</section>")
-    out = [lead + (f"<p class=mut>{_e(one_words)}</p>" if one_words else ""),
+                + (f"<p>{one_words}</p>" if one_words else "") + "</section>")
+    out = [lead + (f"<p class=mut>{one_words}</p>" if one_words else ""),
            "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
            + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)
@@ -1304,6 +1318,11 @@ def _storage_copies(d, q):
         out.append("<p class=mut>A series' copy goes in Sonarr: unmonitor the series in that library, then delete its "
                    "files there" + (" (the Sonarr link on its row)" if linked else "") + ". Open the title shows each "
                    "file.</p>")
+        blind = sorted({n for g in shown if g["app"] == "sonarr" for n, rs in g["copies"].items() if any(r.get("unchecked") for r in rs)})
+        if blind:
+            out.append(f"<p class=warn>Optimizearr can't check that the files of {_e(' and '.join(blind))} are on the disk, because no "
+                       "storage folder is set for them. Open the title there first, or <a href='/settings?tab=general#folders'>"
+                       "set the storage folders</a>.</p>")
     # review 4 (B10): the summary is a card, as every other list is; with only HD + 4K pairs on the page the "smaller
     # copy" column would say the same words on every row (the headline says it once), so it is left out
     pairs_only = all(copies_is_4k_pair(g) for g in shown)
@@ -1409,7 +1428,7 @@ def quarantine_expire_words(exp, cleanup):
     exp = _int(exp)
     if cleanup:
         return (f"Once a dated folder is older than {exp} days, Empty expired… on Storage → Quarantine deletes its "
-                "files for good (it asks first).")
+                "files for good (it asks first), but only while the copy they were a second one of is still there.")
     return (f"Files in the quarantine aren't deleted: Empty expired… (the one delete, for folders older than {exp} "
             "days) is off, and only the config file turns it on.")
 
@@ -1457,7 +1476,7 @@ def _storage_quarantine(d, q):
     where = Html(f"<code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code>")
     expire = (f"After {exp} days a dated folder is <b>expired</b>. "
               + ("Empty expired… below deletes its files for good: it asks first, with a tick box, and can't be "
-                 "undone." if conf.get("cleanup_enabled") else
+                 "undone. It leaves each file whose kept copy isn't in the library now, or isn't known." if conf.get("cleanup_enabled") else
                  "Empty expired… (it deletes those files for good) is off: turn it on on <a href='/settings?tab=rules"
                  "&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>, behind a red confirm. "
                  "Until then expired files stay until you delete them by hand."))
@@ -1524,13 +1543,22 @@ def _storage_quarantine(d, q):
         n = max(len(expired_rows), exp_files)                  # the folders' own totals: listings stop early
         gb = max(sum(_int(r.get("size")) for r in expired_rows), exp_bytes)
         if conf.get("cleanup_enabled"):
-            take = expired_rows[:cap]
+            stay = [r for r in expired_rows if r.get("stays")]             # it may be the only copy: never in a press
+            go = [r for r in expired_rows if not r.get("stays")]
+            n, gb, take = n - len(stay), gb - sum(_int(r.get("size")) for r in stay), go[:cap]
             more = f" This press takes the oldest {len(take)}. Press again for the rest." if n > len(take) else ""
-            out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
-                       f"{exp} days.{_e(more)} " +
-                       act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
-                                 "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
-                                "danger") + "</p></section>")
+            if take:
+                out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
+                           f"{exp} days.{_e(more)} " +
+                           act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
+                                     "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
+                                    "danger") + "</p></section>")
+            if stay:
+                out.append(f"<details class=hfold><summary>{plural(len(stay), 'expired file')} Empty expired… leaves: "
+                           "each may be your only copy</summary><p class=mut>Delete them by hand when you're sure.</p><ul>"
+                           + "".join(f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))}): {_e(r['stays'])}"
+                                     "</span></li>" for r in stay[:200])
+                           + (f"<li class=mut>… and {len(stay) - 200} more</li>" if len(stay) > 200 else "") + "</ul></details>")
         else:
             out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off, and "
                        "this page has no switch for it: only the config file turns it on (see Config file under "
@@ -3553,6 +3581,10 @@ GUIDE_STAGED_FIX = "Staged: it waits on Changes until you Apply."
 GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
 
 
+# 1.2.3 (FIRST-4): a rank the owner never moved is Optimizearr's own, never put down to them
+GUIDE_OURS_WORDS = ((", but your tiers rank it", ", but Optimizearr ranks it"), (", but yours: ", ", but Optimizearr lists it as "),
+                    ("both guides differ from you", "both guides differ from Optimizearr"),
+                    ("as you do", "as Optimizearr does"), ("Keep yours unless", "Leave it unless"))
 GUIDE_YOU_WORDS = ((", but your tiers rank it", ", but you rank it"), (", but yours: ", ", but you list it as "))
 
 
@@ -3560,9 +3592,9 @@ def guide_mark(it, view):
     """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note). LOOK-3: one
     fact a line ("; ": semi_lines): what the guide and you say, the other guide, then your files"""
     fact = ", but ".join(split_top_semis(str(it.get("detail") or "").rstrip(".")))
-    for a, b in GUIDE_YOU_WORDS:
-        fact = fact.replace(a, b)
     words = sorted(view["words"], key=lambda w: w.startswith("You have "))
+    for a, b in GUIDE_YOU_WORDS if view.get("own", True) else GUIDE_OURS_WORDS:
+        fact, words = fact.replace(a, b), [w.replace(a, b) for w in words]
     it["detail"] = "; ".join([fact] + [w.rstrip(".") for w in words])
     if view["staged"]:
         it["staged"] = staged_rank_words(view["staged"])

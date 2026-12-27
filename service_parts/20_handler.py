@@ -388,6 +388,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = body.replace(URL_BASE_META, f"<meta name=url-base content='{_e(base)}'>", 1)
         if base and isinstance(body, str) and ctype.startswith("text/html"):
             body = rebase_html(body, base)
+        if isinstance(body, str):
+            body = arrtool.shown(body, written=not ctype.startswith(("text/html", "text/plain")))         # JSON and exports too, also from a report an older version wrote
         # 1.1.6 (C5-1): a file name that isn't UTF-8 never fails a page, a download or an answer
         data = body.encode("utf-8", "backslashreplace") if isinstance(body, str) else body
         # gzip when the browser takes it: a page is mostly text (about a tenth of its size over the wire)
@@ -1757,7 +1759,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(rep, indent=1), "application/json")
             return self._send(200, render_scorecard(rep, q.get("sort"), q.get("dir", "asc"),
                                                     fleet=self.service.report("fleet"), q=q.get("q", ""),
-                                                    extra=render_load_report(self.service.report("load"),
+                                                    extra=render_indexer_retest(self.service.report("indexer-retest"))
+                                                    + render_load_report(self.service.report("load"),
                                                                              self.service.job_brief("load-report"))),
                               "text/html; charset=utf-8")
         if path in ("/apps", "/api/fleet"):
@@ -1937,7 +1940,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      self.service.flash.get(q.get("msg", ""), ""),
                                                      self.service.flash.get(q.get("error", ""), ""),
                                                      applied_at=ap.get("at") if ap.get("rc") == 0 else None,
-                                                     full=full,
+                                                     full=full, first=self.service.first_day(),
                                                      tally=self.service.fix_area_tally(("import", "language"), lib_),
                                                      holds=self.service.search_holds()),
                               "text/html; charset=utf-8")
@@ -3087,7 +3090,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if f.get("do") == "add-title":               # the match, profile and monitored: the page's inputs
                     for k in ("key", "profile", "monitored"):
                         f.pop(k, None)
-                if f.get("do") in ("force-import", "sweep-allow"):   # the fingerprint comes from the preview alone
+                if f.get("do") in ("force-import", "import", "sweep-allow"):   # the fingerprint comes from the preview alone
                     f.pop("key", None)
                 svc.act_args(f)                              # refused here, before the confirm page is shown
                 preview = None
@@ -3096,6 +3099,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
                         raise ValueError("This download can't be imported from here: " + (preview.splitlines() or ["?"])[-1][:300])
+                    f["key"] = import_preview_key(preview)
+                    svc.act_args(f)
                 elif do in arrtool.PREVIEW_ACTIONS:
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
@@ -5375,7 +5380,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, page("Restore", restore_refused_html(text, inst)), "text/html; charset=utf-8")
                 pre_apply = name.startswith("pre-apply-")
                 return self._send(200, render_confirm(
-                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + restore_dry_run_html(text, inst)
+                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + "".join(
+                        f"<p class=warn>{w}</p>" for w in [later_applies_words(later_applies(
+                            svc.activity_backups(), name, [inst]), inst)] if w) + restore_dry_run_html(text, inst)
                     + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
                                                                       else None, after_apply=pre_apply, lines=True)
                     + "</p>"
