@@ -477,7 +477,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
             blocked = naming_blocked(model, clients, sw)
         if n not in recent:
             recent[n] = recent_grabs({n: clients[n]}, sw.get("skip_recent_grab_days", 3))
-            queued[n] = queued_targets({n: clients[n]})
+            queued[n] = queued_targets({n: clients[n]}, stuck=queue_stuck_ids(model))
         for lane in LANE_ORDER:
             for r in (x for x in rows if x["lane"] == lane):
                 if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:

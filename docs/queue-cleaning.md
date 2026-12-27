@@ -89,6 +89,15 @@ slow rules on, look at **Queue** once after updating: they work now.
 - **Cross-seeds.** A torrent that shares files with another torrent (same path, one inside the other, or hardlinked)
   stays in the client; only the arr's queue record goes. The same when the client can't be read
   ([download-clients.md](download-clients.md#cross-seeds)).
+  Two exceptions, for qBittorrent and only when queue cleaning removes:
+  - A torrent that never got a byte, when both qBittorrent and the disk say so, is removed and blocklisted. Another
+    finished torrent of the same folder must be found here first, which shows that `path_map` is right.
+  - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
+    (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
+    such a torrent stays.
+- **A stuck torrent that has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
+  finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
+  is gone it is removed. The upgrade search doesn't wait for it.
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).

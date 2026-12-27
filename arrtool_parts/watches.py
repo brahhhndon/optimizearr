@@ -1314,9 +1314,26 @@ def command_guard(clients, max_searches=10):
     return None
 
 
-def queued_targets(clients, failed=None):
+STUCK_REPORT_HOURS = 24           # an older queue-clean report says nothing about what is stuck now
+
+
+def queue_stuck_ids(model, now_ts=None):
+    """1.2.6: {(library, download id, lower case)}: the stuck torrents queue cleaning would have taken off the queue, had
+    they been allowed to leave their client (queue_stays_too), from its last report. While they wait there they don't
+    count as downloading for the upgrade search: neither against sweep.max_queue nor against a better release of the same
+    title, as when they were taken off. Only while queue cleaning's own runs remove ("removes"), and from a fresh report"""
+    rep = read_json_quiet(state_path(model, "queue-clean.json")) if getattr(model, "state_dir", None) else None
+    at = _local_iso_ts(rep.get("at")) if isinstance(rep, dict) else None
+    if at is None or rep.get("removes") is not True or \
+            abs((now_ts or time.time()) - at) > STUCK_REPORT_HOURS * 3600 or not isinstance(rep.get("rows"), list):
+        return set()
+    return {(r.get("instance"), str(r.get("downloadId") or "").lower()) for r in rep["rows"]
+            if isinstance(r, dict) and r.get("stays_over") is True and r.get("downloadId") and not r.get("report_only")}
+
+
+def queued_targets(clients, failed=None, stuck=()):
     """{(instance, id, season)} already downloading: the sweep skips them instead of searching again. failed: a set
-    that gets each instance whose queue could not be read"""
+    that gets each instance whose queue could not be read. stuck: queue_stuck_ids, which don't count"""
     out = set()
     for n, (cli, app, ver) in clients.items():
         try:
@@ -1329,6 +1346,8 @@ def queued_targets(clients, failed=None):
                 failed.add(n)
             continue
         for r in recs:
+            if (n, str(r.get("downloadId") or "").lower()) in stuck:
+                continue
             if app == "radarr" and r.get("movieId"):
                 out.add((n, r["movieId"], ""))
             elif app == "sonarr" and r.get("seriesId") is not None:

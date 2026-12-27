@@ -2299,6 +2299,28 @@ it wrongly.
     known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
     Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
     to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
+  - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
+    torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
+    only, and only when all of this holds:
+    - its state is a waiting one, or a finished one with a size of 0 (qBittorrent skipped its only file). Checking,
+      waiting for a check, moving, stopped halfway or in error: it stays;
+    - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
+    - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
+      all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too;
+    - nothing has its name, with or without `.!qB`, in its save folder and qBittorrent's folder for unfinished files. Both
+      can be read here; a broken symlink counts as something.
+  - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
+    `download_path`; 1.2.6, the owner's yes of 2026-12-27) counts as in a torrent folder for queue cleaning only while
+    `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
+    folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. 0, the default, changes nothing.
+  - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed guard
+    still runs first and wins, `Remove…`, Undo this search run, the category move and the torrent buttons never use them,
+    and right before the `DELETE` the client and the disk are read again (`queue_still_goes`). The request is the same
+    `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
+  - **A stuck, unfinished torrent that must stay in its client stays in the queue too** (`queue_stays_too`, 1.2.6: it
+    removes less): no `DELETE` goes out for it, nor its category move, unless the removal would still blocklist it (Remove
+    Failed known to be off) or the owner's own setting keeps it in the client. While queue cleaning removes, the upgrade
+    search doesn't count one whose strikes ran out (`queue_stuck_ids`), as when it was taken off.
   - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
     `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
     files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or

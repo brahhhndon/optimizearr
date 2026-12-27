@@ -256,11 +256,12 @@ def sweep_guards(model, clients, sw, state=None):
         if sw.get("wait_on_queue_errors") and st.get("errors"):
             return f"{n} queue has errors"
     if total > sw["max_queue"]:
-        total, exact = 0, True
+        total, exact, stuck = 0, True, queue_stuck_ids(model)
         for n, (cli, app, ver) in clients.items():
             try:
                 q = queue_read(cli, app)
-                total += len({r.get("downloadId") or r.get("id") for r in q.get("records") or []})
+                total += len({r.get("downloadId") or r.get("id") for r in q.get("records") or []
+                              if (n, str(r.get("downloadId") or "").lower()) not in stuck})
             except Exception as e:
                 return f"cannot read {n} queue ({e})"
             if queue_truncated(q):
@@ -4452,7 +4453,7 @@ def _cmd_sweep(model, args):
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
             q_failed = set()
-            inq = queued_targets(clients, q_failed)
+            inq = queued_targets(clients, q_failed, queue_stuck_ids(model))
             left, taken = ready, 0                     # what this batch hasn't looked at; the targets it has dealt with
             front, held, held_cost, held_at = [], None, 0, 0    # those that wait for room; the first of them, and since when
             out_now.clear()

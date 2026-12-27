@@ -356,7 +356,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   removes is blocklisted and searched again (`slow_blocklist`, on; [how it is judged](queue-cleaning.md#slow-downloads)). While qBittorrent's
   alternate speed limits are on, or it runs at 80% of its global
   download limit, slow strikes pause (`slow_pause_on_limits`, on). `never_above_percent` never strikes a download that
-  far along as stalled or slow; `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`
+  far along as stalled or slow, and with it set a stuck torrent below it may go with its unfinished file from qBittorrent's
+  incomplete folder ([what it never removes](queue-cleaning.md#what-it-never-removes)); `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`
   starts the strikes again (0: any progress, for a slow one only a good speed; on the page: Settings → Rules → Queue cleaning rules, **Progress to reset
   strikes (%)**). Removal is unchanged: strikes, the dry run, the safety stop.
 - With a `qbit` block, queue-clean reads qBittorrent (never writes): stalls count only when qBittorrent agrees and freeze while it is firewalled or unreachable, or while none of its torrents has a peer or a speed (the internet or its VPN may be down), an executable inside a torrent is malware before import, private torrents and ones below their seed target stay in the client, and titles grabbed 3+ times without an import stop being searched again. See `_qbit_example` in the example config.
