@@ -272,12 +272,8 @@ def others_now(model, n, app=None):
         if x == n or app not in (None, a):
             continue
         try:
-            items = cli.get("/movie" if a == "radarr" else "/series")
+            out[x] = (cli, a, get_list(cli, "/movie" if a == "radarr" else "/series"))
         except Exception:                        # noqa: BLE001  not read: the caller refuses and names it
-            items = None
-        if isinstance(items, list):
-            out[x] = (cli, a, [i for i in items if isinstance(i, dict)])
-        else:
             unread.append(x)
     return out, sorted(unread)
 
@@ -295,56 +291,124 @@ def _paths_meet(a, b):
 
 
 def _title_files(cli, app, it):
-    """[(arr path, file record)] of one title, as its app lists them now"""
+    """[(arr path, file record)] of one title, as its app lists them now. Raises when the answer is no list, or holds no
+    file while the title says it has one: the callers then refuse (not read)"""
+    has = it.get("hasFile") if app == "radarr" else (it.get("statistics") or {}).get("episodeFileCount")
     if app == "radarr":
         fs = [it["movieFile"]] if isinstance(it.get("movieFile"), dict) else \
-            cli.get(f"/moviefile?movieId={int(it['id'])}") if it.get("hasFile") else []
+            get_list(cli, f"/moviefile?movieId={int(it['id'])}") if has else []
     else:
-        fs = cli.get(f"/episodefile?seriesId={int(it['id'])}")
-    return [(_arr_file_path(it, f), f) for f in fs or [] if isinstance(f, dict)]
+        fs = get_list(cli, f"/episodefile?seriesId={int(it['id'])}")
+    if has and not fs:
+        raise RuntimeError("it says it has files, and lists none")
+    return [(_arr_file_path(it, f), f) for f in fs]
+
+
+def on_disk(sc, path, size):
+    """is this file of an app here on the disk, whole? "" (yes), "gone", "unread" (its disk doesn't answer), "cut" (empty,
+    no plain file, or not the size the app gives it), or None when no storage folder covers its path"""
+    lp = _map_path(str(path), sc["path_map"]) if sc and path else None
+    if not lp:
+        return None
+    try:
+        st = os.stat(lp)
+    except (FileNotFoundError, NotADirectoryError):
+        return "gone"
+    except OSError:
+        return "unread"
+    return "" if stat.S_ISREG(st.st_mode) and st.st_size > 0 and st.st_size == size else "cut"
+
+
+def _disk_name(p):
+    """a path's last name, to compare: upper and lower case, an accent written as one sign or two, and a Windows app's own
+    slashes make no other name"""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", re.split(r"[\\/]", str(p).rstrip("\\/"))[-1]).casefold())
+
+
+def _same_name(sc, pa, pb):
+    """can two apps' paths be one name on the disk? Their own names and, through the storage folders, those of the files
+    they lead to (a symlink)"""
+    x, y = ({_disk_name(q) for q in (p, lp and os.path.realpath(lp)) if q} for p, lp in
+            ((p, _map_path(str(p), sc["path_map"]) if sc else None) for p in (pa, pb)))
+    return bool(x & y)
+
+
+def _was_here(la, lb, size):
+    """can the file la be the one another library still lists as lb, which isn't there: renamed, and not read again by that
+    app? In one folder, also through two mounts; on two file systems by the folder's name and the listed size"""
+    a, b = os.path.dirname(os.path.realpath(la)), os.path.dirname(os.path.realpath(lb))
+    try:
+        x, y = os.stat(a), os.stat(b)
+        if x.st_dev == y.st_dev:
+            return x.st_ino == y.st_ino
+        return _disk_name(a) == _disk_name(b) and os.stat(la).st_size == size
+    except OSError:
+        return False
 
 
 def same_file(sc, a, b):
-    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no), "unsure" or "missing" (b is
-    listed but isn't on the disk: no copy of anything). A hardlink is a file of its own (deleting one name keeps the
-    other), so one inode counts only when it has one name"""
+    """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
+    b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
+    an app can list an old name), "unsure" (neither has one, the same name and no other size), "alike" (they can be one file
+    seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
+    a new name), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
+    last read, so another size never proves another file"""
     (pa, sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
     if _both_paths(sc, pa) & _both_paths(sc, pb):
         return "yes"
     la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (pa, pb))
-    if lb and not os.path.exists(lb):
-        return "missing"
+    there = on_disk(sc, pb, sb)
+    if there == "gone" and not la:               # this file's own place isn't known: it can be that one, renamed
+        return "half"
+    if there == "gone" and _was_here(la, lb, sb):
+        return "moved"
+    if there in ("gone", "unread"):
+        return there
+    if bool(la) != bool(lb):
+        return "half"
+    named = _same_name(sc, pa, pb)
     if la and lb:
+        ra, rb = os.path.realpath(la), os.path.realpath(lb)
         try:
-            x, y = os.stat(la), os.stat(lb)
-        except OSError:
-            return ""
-        return "yes" if (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino) and x.st_nlink == 1 else ""
-    return "unsure" if sa and sa == sb and os.path.basename(str(pa)) == os.path.basename(str(pb)) else ""
+            x, y = os.stat(ra), os.stat(rb)
+            if (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino):
+                # one name, or the same name in the same folder: one file, whatever else is linked to it
+                if x.st_nlink == 1 or named and os.path.samefile(os.path.dirname(ra), os.path.dirname(rb)):
+                    return "yes"
+            elif x.st_dev != y.st_dev and named and x.st_size == y.st_size:
+                return "alike"
+        except OSError:                          # a's own file can't be seen here, so nothing tells it from b's
+            if named:
+                return "alike"
+        return there
+    return "unsure" if named and (not sa or not sb or sa == sb) else ""
 
 
 def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
-    may), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
+    may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
     nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
     Delete this copy… (copy) also when no other library has a copy of all of it now"""
     others, unread = others_now(model, n, app)
+    places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
-    mine = _both_paths(sc, ap) if ap else set()
+    mine, folders = _both_paths(sc, ap) if ap else set(), {_disk_name(x) for x in re.split(r"[\\/]", str(ap or ""))[:-1] if x}
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    shared, unsure, missing, kept, unchecked = [], [], [], [], []
+    found, kept, unchecked = collections.defaultdict(list), [], []
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
                 twin = bool(it.get(key)) and o.get(key) == it[key]
-                if not twin and not (mine and o.get("path") and _paths_meet(mine, _both_paths(sc, o["path"]))):
+                if not twin and not (mine and o.get("path") and (_paths_meet(mine, _both_paths(sc, o["path"])) or
+                                                                 _mapped_meet(sc, ap, o["path"], places) or
+                                                                 _disk_name(o["path"]) in folders)):
                     continue
                 fs = _title_files(c, app, o)
                 said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
-                (shared if "yes" in said else unsure if "unsure" in said else missing if "missing" in said else []).append(x)
+                found[next((w for w in ("yes", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
@@ -363,32 +427,111 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     unchecked.append(x)
         except Exception:                        # noqa: BLE001  half read: not read
             unread.append(x)
-    why = ""
-    if shared:
-        why = f"{', '.join(shared)} lists this same file, so deleting it here would delete that library's file too."
+    maps = sc["path_map"] if sc else {}
+    why, usenet = "", usenet_place(model, [ap, _map_path(ap, maps)], list(maps.values())) if ap else ""
+    if usenet:
+        why = f"This file is {usenet}{'' if usenet.endswith(')') else ', and Optimizearr never deletes anything there'}."
+    elif found["yes"]:
+        why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
+    elif found["moved"]:
+        why = (f"{', '.join(found['moved'])} still lists another name in this file's folder, and that file isn't there, so this may "
+               "be its file, renamed. Press Refresh & Scan on the title there first.")
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
-    elif unsure:
-        why = (f"{', '.join(unsure)} has a file of the same name and size, and it can't be told from here whether it is this "
+    elif found["half"]:
+        bare = found["half"] if _map_path(ap, maps) else [n]
+        why = (f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no storage folder set, so nobody can look whether {n} and {', '.join(found['half'])} list this "
+               f"same file. Set the folder for {', '.join(bare)} first: Settings → General → Folders.")
+    elif found["unsure"]:
+        why = (f"{', '.join(found['unsure'])} has a file of the same name and size, and it can't be told from here whether it is this "
                "same file: set the storage folders first (Settings, storage.path_map).")
-    elif copy and not kept and missing:
-        why = (f"{', '.join(missing)} lists a copy of it, but that file isn't on the disk, so this may be your only copy. "
-               "Press Refresh & Scan on the title there first.")
+    elif found["alike"]:
+        why = (f"{', '.join(found['alike'])} has a file of the same name, and nothing here proves that it is another file and "
+               "not this same one seen through a second mount. If you know that they are two, delete it in Radarr/Sonarr.")
+    elif found["unread"]:
+        why = (f"{', '.join(found['unread'])} lists a file of it that can't be read here just now, so it may be this same file, or "
+               "this may be your only copy. Check that disk first.")
+    elif copy and not kept and found["gone"]:
+        why = (f"{', '.join(found['gone'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
+               "Check first that the disk it should be on is there.")
+    elif copy and not kept and found["cut"]:
+        why = (f"{', '.join(found['cut'])} lists a copy of it, but that file is empty or not the size its app gives, so "
+               "this may be your only whole copy. Play the other one to the end first. If it is fine, press Refresh & Scan on "
+               "the title there.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": copies_unchecked_words(kept, unchecked)}
+    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": copies_unchecked_words(unchecked)}
 
 
-def copies_unchecked_words(kept, unchecked):
+def copies_unchecked_words(unchecked):
     """Delete this copy…: which of the copies that stay (file_delete_check) nobody looked for on the disk, or "" """
     if not unchecked:
         return ""
-    seen, one = [k[0] for k in kept if k[0] not in unchecked], len(unchecked) == 1
+    one = len(unchecked) == 1
     return (f"Optimizearr can't check that the {'other copy' if one else 'other copies'} in {', '.join(unchecked)} "
             f"{'is' if one else 'are'} really on the disk, because {'its storage folder isn' if one else 'their storage folders aren'}'t set. "
-            + (f"The copy in {', '.join(seen)} was checked on the disk." if seen else
-               "Open the title there first, or set the storage folders."))
+            "Open the title there first, or set the storage folders.")
+
+
+def _mounts_meet(a, b, seen):
+    """is a folder here the same as another, inside it or around it, whatever they are called? One folder mounted at two
+    places has two paths and one device and inode. seen: what was looked up already"""
+    def chain(p):
+        out = []
+        while True:
+            if p not in seen:
+                try:
+                    st = os.stat(p)
+                    seen[p] = (st.st_dev, st.st_ino)
+                except OSError:
+                    seen[p] = None
+            out.append(seen[p])
+            if p == os.path.dirname(p):
+                return out
+            p = os.path.dirname(p)
+    x, y = chain(os.path.realpath(a)), chain(os.path.realpath(b))
+    return bool(x[0] and x[0] in y or y[0] and y[0] in x)
+
+
+def _mapped_meet(sc, a, b, seen):
+    """_mounts_meet for two paths as the apps write them; False when no storage folder covers one of them"""
+    la, lb = (_map_path(str(x), sc["path_map"]) if sc else None for x in (a, b))
+    return bool(la and lb) and _mounts_meet(la, lb, seen)
+
+
+def _holds_size(lp, fs):
+    """is a file of a size that these files are listed with in the folder lp? Then it can be one of them under a new name.
+    Not readable: yes"""
+    sizes, bad = {f.get("size") for _p, f in fs if f.get("size")}, []
+    try:
+        return bool(sizes) and (any(os.stat(os.path.join(r, x)).st_size in sizes for r, _d, xs in os.walk(lp, onerror=bad.append)
+                                    for x in xs) or bool(bad))
+    except OSError:
+        return True
+
+
+def _held_alike(lp, lo, top, fs):
+    """does the folder lp hold one of a title's files (top: the title's folder, fs: _title_files) by the same name? Then it
+    can be that title's own folder, seen through another file system (lo: that folder there, or None when no storage folder
+    covers it), unless the two files differ in size on the disk. The file may lie deeper in either folder"""
+    for p, _f in fs:
+        if not p or not _path_under(str(p), str(top).rstrip("/")):
+            continue
+        rel, parts = os.path.relpath(str(p), str(top)), str(p).strip("/").split("/")
+        for i in range(len(parts)):
+            try:
+                x = os.stat(os.path.join(lp, *parts[i:]))
+            except OSError:
+                continue
+            try:
+                if not lo or os.stat(os.path.join(lo, rel)).st_size == x.st_size:
+                    return True
+            except (FileNotFoundError, NotADirectoryError):
+                pass
+            except OSError:                      # it can't be read there: nothing tells the two apart
+                return True
+    return False
 
 
 def folder_delete_refusal(model, path, others, unread):
@@ -399,20 +542,41 @@ def folder_delete_refusal(model, path, others, unread):
     sc = _storage_conf(model)
     mine = _both_paths(sc, path)
     lp = _map_path(str(path), sc["path_map"]) if sc else None
-    here = bool(lp) and os.path.isdir(lp)
+    here, places = bool(lp) and os.path.isdir(lp), {}
     for x, (cli, app, items) in others.items():
         for o in items:
-            if not o.get("path") or not _paths_meet(mine, _both_paths(sc, o["path"])):
+            if not o.get("path"):
+                continue
+            lo = _map_path(str(o["path"]), sc["path_map"]) if here else None
+            # text: both apps write the same path, and each can mean another folder by it
+            text = _paths_meet({os.path.normpath(str(path))}, {os.path.normpath(str(o["path"]))})
+            meet = _paths_meet(mine, _both_paths(sc, o["path"])) or bool(lo) and _mounts_meet(lp, lo, places)
+            # another file system (a pool and one of its disks) has inodes of its own, and a folder that isn't mapped here
+            # has none to read: there the names have to tell, of the folder, one inside it or one around it
+            named = here and (_disk_name(lp) in map(_disk_name, str(o["path"]).split("/")) or
+                              _disk_name(o["path"]) in map(_disk_name, str(path).split("/")))
+            if not meet and not named:
                 continue
             try:
-                fs = [p for p, _f in _title_files(cli, app, o)]
+                fs = _title_files(cli, app, o)
             except Exception:                    # noqa: BLE001
                 return f"{x} couldn't be read, and it may use the same folder"
+            if not meet:
+                # on one file system two folders are two (_mounts_meet)
+                far = not lo or places[os.path.realpath(lp)][0] != (places[os.path.realpath(lo)] or (0,))[0]
+                lost = [(p, f) for p, f in fs if not (lo and p and os.path.lexists(_map_path(str(p), sc["path_map"]) or ""))]
+                if far and (_held_alike(lp, lo, o["path"], fs) or _holds_size(lp, lost)):
+                    return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
+                continue
+            both, fs = fs, [p for p, _f in fs]
             # two apps can each call another folder "/movies": when this machine sees the folder and none of the other
             # library's files are in it, it is another one
             seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
             if any(p is None or os.path.lexists(p) for p in seen):
                 return f"{x} keeps its files of {str(o.get('title') or '?')[:80]} in the same folder"
+            # the folder is there and its files aren't: they can have a new name that x hasn't read yet
+            if fs and (not text or _holds_size(lp, both)):
+                return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name"
     return ""
 
 
@@ -435,8 +599,9 @@ def _storage_slim(rec, drop, mi_drop=()):
 
 def storage_read(cli, app, chunk=200):
     """-> (items, [(item, file)], {profileId: name}, root folder paths, recycle bin or None). GET only. Records are
-    slimmed as they are read (_storage_slim)."""
-    raw = cli.get("/movie" if app == "radarr" else "/series") or []
+    slimmed as they are read (_storage_slim). An answer that is no list raises (get_list): a library that reads as empty
+    would make every file of it look like nobody's."""
+    raw = get_list(cli, "/movie" if app == "radarr" else "/series")
     # which movies have a file, before movieFile is dropped
     with_file = {it.get("id") for it in raw if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
     items = [_storage_slim(it, STORAGE_ITEM_DROP) for it in raw]
@@ -448,47 +613,23 @@ def storage_read(cli, app, chunk=200):
         ids = [it["id"] for it in items if it.get("id") is not None and it.get("id") in with_file]
         for i in range(0, len(ids), chunk):
             part = ids[i:i + chunk]
-            for f in cli.get("/moviefile?" + "&".join(f"movieId={x}" for x in part)) or []:
+            for f in get_list(cli, "/moviefile?" + "&".join(f"movieId={x}" for x in part)):
                 files.append((by_id.get(f.get("movieId")), _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
     else:
         for it in items:
             if (it.get("statistics") or {}).get("episodeFileCount", 1) == 0:
                 continue                         # no files: one request per empty series saved
-            for f in cli.get(f"/episodefile?seriesId={it['id']}") or []:
+            for f in get_list(cli, f"/episodefile?seriesId={it['id']}"):
                 files.append((it, _storage_slim(f, STORAGE_FILE_DROP, STORAGE_MEDIAINFO_DROP)))
-    roots = [r.get("path") for r in cli.get("/rootfolder") or [] if r.get("path")]
+    roots = [r.get("path") for r in get_list(cli, "/rootfolder") if r.get("path")]
     rb = (cli.get("/config/mediamanagement") or {}).get("recycleBin") or None
     return items, files, profs, roots, rb
 
 
-def on_disk(sc, path):
-    """is this file of an app here on the disk? True, False, or None when no storage folder covers its path"""
-    lp = _map_path(str(path), sc["path_map"]) if sc and path else None
-    return os.path.exists(lp) if lp else None
-
-
-def storage_disk(per, sc):
-    """1.2.1: of the titles two libraries have, the files that aren't sure to be on the disk -> {(library, file id): False
-    (gone: it is no copy of anything) or None (no storage folder covers it, so nobody looked)}"""
-    libs = collections.defaultdict(set)
-    key = lambda d, it: (d["app"], (it or {}).get(WATCH_ID.get(d["app"])))       # noqa: E731
-    for n, d in per.items():
-        for it, _f in d["files"]:
-            libs[key(d, it)].add(n)
-    out = {}
-    for n, d in per.items():
-        for it, f in d["files"]:
-            if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1:
-                there = on_disk(sc, _arr_file_path(it, f))
-                if not there:
-                    out[(n, f.get("id"))] = there
-    return out
-
-
-def storage_shared(per, sc):
-    """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
-    libraries]}. Compared within one title id, or on one path"""
-    by, out = collections.defaultdict(list), collections.defaultdict(set)
+def _listed_pairs(per):
+    """each two files of one size that two libraries list for one title id, or on one path -> (library, file record, path,
+    library, file record, path)"""
+    by = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         for it, f in d["files"]:
             p = _arr_file_path(it, f) if isinstance(f, dict) else None
@@ -498,15 +639,57 @@ def storage_shared(per, sc):
                 for g in ({("id", d["app"], k, f.get("seasonNumber"))} if k else set()) | {("path", p)}:
                     by[g].append(row)
     for rows in by.values():
-        if len({r[0] for r in rows}) < 2:
-            continue
         for i, (n, f, p) in enumerate(rows):
             for m, g, q in rows[i + 1:]:
                 # one file has one size (two apps can each call another folder "/movies")
-                if m != n and f.get("size") == g.get("size") and \
-                        same_file(sc, (p, f.get("size")), (q, g.get("size"))) == "yes":
-                    out[(n, f.get("id"))].add(m)
-                    out[(m, g.get("id"))].add(n)
+                if m != n and f.get("size") == g.get("size"):
+                    yield n, f, p, m, g, q
+
+
+# why a listed file is no copy (storage_disk): storage-audit's log, and the one line on Copies
+LEFT_OUT_WORDS = {"gone": "not found in the storage folders", "unread": "on a disk that couldn't be read",
+                  "cut": "empty or not the size its app gives", "alike": "maybe the other library's own file, seen through a second mount",
+                  "half": "of a title where only one library has a storage folder (set the other's under Settings → General → Folders)"}
+
+
+def storage_disk(per, sc):
+    """1.2.1: of the titles two libraries have, the files that aren't sure to be a whole file of their own on the disk ->
+    {(library, file id): "gone", "unread", "cut" (on_disk), "alike" (same_file: it may be the other library's own) or "half"
+    (only one of the title's libraries has a storage folder): no copy of anything, or None: none of them has one, so nobody
+    looked}"""
+    libs, seen, blind = (collections.defaultdict(set) for _ in range(3))
+    key = lambda d, it: (d["app"], (it or {}).get(WATCH_ID.get(d["app"])))       # noqa: E731
+    for n, d in per.items():
+        for it, _f in d["files"]:
+            libs[key(d, it)].add(n)
+    out = {}
+    for n, d in per.items():
+        for it, f in d["files"]:
+            if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1:
+                there = on_disk(sc, _arr_file_path(it, f), f.get("size"))
+                (blind if there is None else seen)[key(d, it)].add(n)
+                if there != "":
+                    out[(n, f.get("id"))] = there
+    half = {k for k, ns in blind.items() if any(a != b for a in ns for b in seen.get(k) or ())}
+    for n, d in per.items():
+        for it, f in d["files"]:
+            if isinstance(f, dict) and key(d, it) in half:
+                out[(n, f.get("id"))] = out.get((n, f.get("id"))) or "half"
+    for n, f, p, m, g, q in _listed_pairs(per):
+        if same_file(sc, (p, f.get("size")), (q, g.get("size"))) == "alike":
+            for x in ((n, f.get("id")), (m, g.get("id"))):
+                out[x] = out.get(x) or "alike"
+    return out
+
+
+def storage_shared(per, sc):
+    """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
+    libraries]}. Compared within one title id, or on one path"""
+    out = collections.defaultdict(set)
+    for n, f, p, m, g, q in _listed_pairs(per):
+        if same_file(sc, (p, f.get("size")), (q, g.get("size"))) == "yes":
+            out[(n, f.get("id"))].add(m)
+            out[(m, g.get("id"))].add(n)
     return {k: sorted(v) for k, v in out.items()}
 
 
@@ -650,7 +833,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
     file of the others, and "split" that there are three or more and none does. A 4K instance (is_4k) next
     to a non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says
     so ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all.
-    disk (storage_disk): a file that is gone from the disk counts for nothing; a copy with one nobody could look for says
+    disk (storage_disk): a file that isn't proven to be a whole one of its own counts for nothing; a copy with one nobody could look for says
     "unchecked\""""
     shared, disk = shared or {}, disk or {}
     groups = collections.defaultdict(list)
@@ -658,7 +841,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
         size, fids, names = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
         for it, f in d["files"]:
-            if it and disk.get((n, f.get("id")), True) is not False:
+            if it and not disk.get((n, f.get("id"))):
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
                 names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
@@ -1583,10 +1766,11 @@ def cmd_storage_audit(model, args):
     shared = storage_shared(per, conf)
     disk = storage_disk(per, conf)
     dups, copies = storage_duplicates(per, model, shared, disk)
-    lost = collections.Counter(n for (n, _i), there in disk.items() if there is False)
-    if lost:
-        print("  note: listed, but not found in the storage folders, so not counted as a copy: "
-              + ", ".join(f"{n} {c} file(s)" for n, c in sorted(lost.items())))
+    for word, words in LEFT_OUT_WORDS.items():
+        lost = collections.Counter(n for (n, _i), there in disk.items() if there == word)
+        if lost:
+            print(f"  note: listed, but {words}, so not counted as a copy: "
+                  + ", ".join(f"{n} {c} file(s)" for n, c in sorted(lost.items())))
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
@@ -1626,7 +1810,7 @@ def cmd_storage_audit(model, args):
             if shared.get((r.get("lib"), r.get("file"))):
                 r["shared"] = shared[(r["lib"], r["file"])]
             if (r.get("lib"), r.get("file")) in disk:
-                r["gone" if disk[(r["lib"], r["file"])] is False else "unchecked"] = True
+                r["gone" if disk[(r["lib"], r["file"])] else "unchecked"] = disk[(r["lib"], r["file"])] or True
         libs = {n: sum(isinstance(f, dict) for _, f in d["files"]) for n, d in sorted(per.items()) if not d["error"]}
         write_storage_files(model, frows, libs)
         if libs and not args.only:       # a check of some libraries only is not the whole list: no dated copy

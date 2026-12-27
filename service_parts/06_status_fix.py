@@ -2834,6 +2834,28 @@ def queue_remove_plan(preview):
     return p if isinstance(p, dict) else {}
 
 
+UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr at .+|.+'s download client .+ isn't set up in "
+                              r"Optimizearr)(?=, so a cross-seed)")
+
+
+def untold_client_help(why):
+    """1.2.2: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
+    at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
+    (a root folder that is the whole share holds every torrent); else ("", "")"""
+    if "it is in (or holds) an app's root folder" in str(why or ""):
+        return "It is in an app's root folder, or around it", (
+            "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
+            "or Sonarr (Settings → Media Management). If only the paths look alike, fill in Settings → General → Folders.")
+    m = UNTOLD_CLIENT_RX.match(str(why or ""))
+    if not m:
+        return "", ""
+    where = "(Settings → Download Clients)"
+    return m.group(0), (
+        f"If that is one {m.group('kind')}, use the same address in Radarr, Sonarr and Optimizearr {where}. If it is a "
+        "second one, add it under Integrations." if m.group("kind") else
+        f"Set it up under Integrations, or delete it in the app {where} if you no longer use it.")
+
+
 def queue_remove_stays(f, preview):
     """1.1.3 (B-07): a Remove… confirm that says the torrent stays in the client: it posts keep=1, so the removal
     leaves it there whatever a fresh check says by then"""
@@ -3255,6 +3277,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             no_bl = (f" It can't be blocklisted here: {_e(plan['not_blocklisted'].replace('not blocklisted (', '').rstrip(')'))}."
                      if bl and plan.get("not_blocklisted") else "")
             unpack = (f"<p><b>The torrent stays in the download client:</b> {_e(plan['keep'])}.{no_bl}</p>"
+                      + (f"<p>{_e(untold_client_help(plan['keep'])[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
                       f"<p>To delete it and its files, remove it in {_e(plan.get('client') or 'the download client')} "
                       "itself.</p>")
         elif pv.get("unpacking"):

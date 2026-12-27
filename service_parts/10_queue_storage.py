@@ -1039,6 +1039,15 @@ def storage_copies(files, lib=""):
     return out
 
 
+def copies_left_out_words(files):
+    """one line on the files storage_copies leaves out: how many, and why (arrtool.storage_disk)"""
+    n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
+    if not n:
+        return ""
+    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
+
+
 def copies_bytes(g, n):
     """one library's bytes of a copies group (storage_copies)"""
     return sum(_int(r.get("size")) for r in g["copies"].get(n) or [])
@@ -1226,6 +1235,8 @@ def _storage_copies(d, q):
                  f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
                  f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
                  ) if one else ""
+    one_words = " ".join(x for x in (one_words, copies_left_out_words(sf["files"])) if x)
+    one_words = _e(one_words).replace("Settings → General → Folders", "<a href='/settings?tab=general#folders'>Settings → General → Folders</a>")
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
@@ -1273,8 +1284,8 @@ def _storage_copies(d, q):
         return (f"<section class=empty><span class=eic style='--ic:url(/ui/{ic}.svg)' aria-hidden=true></span>"
                 f"<h2>{h2}</h2>" + (f"<p>{choice.strip()}</p>" if choice else
                                     f"<p>From the storage report, {_e(when_plain(sf.get('at')))}.</p>")
-                + (f"<p>{_e(one_words)}</p>" if one_words else "") + "</section>")
-    out = [lead + (f"<p class=mut>{_e(one_words)}</p>" if one_words else ""),
+                + (f"<p>{one_words}</p>" if one_words else "") + "</section>")
+    out = [lead + (f"<p class=mut>{one_words}</p>" if one_words else ""),
            "<form method=get action='/storage' class=filters><input type=hidden name=view value=copies>"
            + ("<input type=hidden name=show4k value=1>" if show4k else "")
            + "".join(f"<input type=hidden name={k} value='{_e(v)}'>" for k, v in (("sort", srt), ("dir", dd)) if srt)

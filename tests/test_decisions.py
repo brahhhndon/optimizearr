@@ -361,7 +361,7 @@ class FakeArr:
         self.version, self.library = version or ("6.0.0" if app == "radarr" else "4.0.20.3014"), list(library)
         self.app, self.first, self.again, self.posts, self.dcs = app, first, again, [], dcs
         key = "movieId" if app == "radarr" else "seriesId"
-        self.queue = {"records": [{"downloadId": "ABC123", key: 7 if target_ok else None, "title": "x",
+        self.queue = {"totalRecords": 1, "records": [{"downloadId": "ABC123", key: 7 if target_ok else None, "title": "x",
                                    "protocol": protocol, "downloadClient": "SAB"}]}
         self.reads = []
 

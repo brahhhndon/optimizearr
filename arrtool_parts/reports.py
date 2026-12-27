@@ -143,7 +143,7 @@ def cmd_queue_review(model, args):
             if not ign and r.get("protocol") == "torrent" and any(ig.values()):
                 if privacy is None:
                     privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
-                               "queue_owners": queue_id_owners(model, clients)}
+                               **queue_owners_ctx(model, clients)}
                 ign = ((privacy["snap"].get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) or
                        {}).get("ignored") or ""
             if ign:
@@ -161,7 +161,7 @@ def cmd_queue_review(model, args):
                 if r.get("protocol") == "torrent":
                     if privacy is None:
                         privacy = {"snap": qbit_snapshot(model, clients), **prowlarr_privacy(model),
-                                   "queue_owners": queue_id_owners(model, clients)}
+                                   **queue_owners_ctx(model, clients)}
                     snap = privacy["snap"]
                     t = (snap.get("torrents") or {}).get(str(r.get("downloadId") or "").lower()) \
                         if snap.get("ok") else None

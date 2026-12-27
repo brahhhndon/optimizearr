@@ -13258,8 +13258,8 @@ class Service:
             guid = next((a[len("--guid="):] for a in args if a.startswith("--guid=")), None)
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
-                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested") + \
-                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it
+                                    "arr-retest", "indexer-reject-blocklisted", "indexer-suggested", "queue-remove") + \
+                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:

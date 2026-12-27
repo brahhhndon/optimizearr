@@ -74,6 +74,8 @@ class FakeArr:
     def get(self, path):
         if path.startswith("/queue"):
             return {"records": [], "totalRecords": 0}
+        if path == "/system/status":
+            return {"startTime": "2020-01-01T00:00:00Z"}
         if path == "/movie":
             return self.movies
         if path.startswith("/moviefile"):

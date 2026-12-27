@@ -347,9 +347,15 @@ class Page(SC.Page):
         self.svc.cfg["instances"] = {"kr": {"app": "radarr", "mode": "tiered"}, "b": {"app": "radarr", "mode": "tiered"}}
         self.files([row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77, shared=["b"]),
                     row("b", "radarr", 5, 51, "Film", 9e9, tmdb=77, shared=["kr"])])
-        page = self.get("/storage?view=copies", self.set_password())
+        ck = self.set_password()
+        page = self.get("/storage?view=copies", ck)
         self.assertNotIn("value='delete-file'", page)
         self.assertIn("one file listed by two libraries", page)
+        self.assertNotIn("not counted as a copy here", page)
+        self.files([dict(row("kr", "radarr", 1, 11, "Film", 9e9, tmdb=77), gone="half"), dict(row("b", "radarr", 5, 51, "Film", 8e9, tmdb=77), gone="half")])
+        half = self.get("/storage?view=copies", ck)
+        self.assertIn("2 files not counted as a copy here", half)
+        self.assertIn("set the other&#x27;s under <a href='/settings?tab=general#folders'>Settings → General → Folders</a>", half)
         dup = {"app": "radarr", "id": 77, "title": "Film", "year": 2020, "gb": 9, "one_file": True, "copies": [
             {"instance": "kr", "item": 1, "file": 11, "gb": 9, "path": "/m/Film", "shared": ["b"]},
             {"instance": "b", "item": 5, "file": 51, "gb": 9, "path": "/m/Film", "shared": ["kr"]}]}
