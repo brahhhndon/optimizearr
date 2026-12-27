@@ -4729,7 +4729,7 @@ class Service:
                         "rolled back to") else "Before a save: ") + config_save_summary(cur, new))
             if edits:
                 self._restage_after_save(edits)
-        self.log("service").write(f"{now:%m-%d %H:%M} config saved from Settings: {what} (old copy in "
+        self.log("service").write(f"{now:%m-%d %H:%M} config saved from Settings: {no_names(what)} (old copy in "
                                   "state/config-backups)\n")
         with self._quiet_lock():            # tick reads cfg, next and the upgrade search under this lock
             self._maybe_reload(now, force=True)
@@ -11569,15 +11569,17 @@ class Service:
             else None
         return out
 
-    def leaving_soon_page(self):
+    def leaving_soon_page(self, names=False):
         """/leaving-soon and /api/leaving-soon: the last leaving-soon run (dry or applied) from the state folder, and
-        the job. No Plex or arr call."""
+        the job. No Plex or arr call. names: the people the rules name, for the owner's login only"""
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         out = {"now": iso(self.clock()), "enabled": bool(conf.get("enabled")), "collection": str(conf["collection"]),
                "grace_days": conf.get("grace_days"), "unmonitor": bool(conf.get("unmonitor")),
                "libraries": sorted(conf["libraries"]),
                "rules": {n: {k: v for k, v in lib.items() if not str(k).startswith("_")}
                          for n, lib in conf["libraries"].items() if isinstance(lib, dict)}}
+        if not names:
+            out["rules"] = ls_rules_unnamed(out["rules"])
         with self.lock:
             j = dict(self.jobs.get("leaving-soon") or {})
             out["job"] = {"enabled": self.job_spec("leaving-soon").get("enabled") is not False, "last": j.get("last"),
@@ -14804,6 +14806,18 @@ class Service:
         caller gets its own copy"""
         return self.page_memo("fix_items", self._fix_items_build, _page_copy)
 
+    def with_requesters(self, items):
+        """fix_items' rows with who requested each title, for the owner's login only (Handler._fix_rows). Everything
+        else that reads fix_items gets no name (1.2.4)"""
+        rq = (self.report("requests") or {}).get("requests")
+        by = {str(r.get("id")): str(r["requested_by"]) for r in rq if isinstance(r, dict) and r.get("requested_by")} \
+            if isinstance(rq, list) else {}
+        for i in items:
+            who = by.get(str(i.get("id")).rsplit(":", 1)[-1]) if i.get("area") == "requests" else None
+            if who and re.search(r" · requested \S+\Z", str(i.get("detail") or "")):
+                i["detail"] += f" by {who}"
+        return items
+
     def _fix_items_build(self):
         """every open thing to fix, from every report this service keeps; ignored ones are marked, not dropped"""
         items = []
@@ -16608,8 +16622,8 @@ class Service:
             seerr_url = str(((self.cfg or {}).get("seerr") or {}).get("url") or "") \
                 if isinstance((self.cfg or {}).get("seerr"), dict) else ""
             it = add("requests", ins[0] if ins else None, f"{r.get('id')}", name,
-                blocker + f" · requested {r.get('created') or '?'}"
-                + (f" by {r['requested_by']}" if r.get("requested_by") else ""),
+                # last in the row, and without the name: with_requesters adds it for the owner's login only
+                blocker + f" · requested {r.get('created') or '?'}",
                 REQUEST_APPROVAL_FIX if approval else
                 "Nothing to do yet: check again once that library answers." if unread else
                 ("Press Why not for the upgrade search's detail, then act on the reason shown." if ins else

@@ -3170,8 +3170,37 @@ class RotatingLog:
             note_write(self.path)
 
 
+# who requested a title, as a log line, a report or a saved note from before 1.2.4 names them
+_NAMED_RXS = ((re.compile(r"(\brequested (?:\d{4}-\d\d-\d\d|\?)?) by .*(?=; Seerr: )"), r"\1"),
+              (re.compile(r"\brequested by (?!someone whose requests stay(?:$|[;,)]))[^\n]+"),
+               "requested by someone whose requests stay"),
+              (re.compile(r"(\bthat gets only )[^\n]+('s Leaving Soon notice)"), r"\1one requester\2"),
+              (re.compile(r"(\bonly the Leaving Soon notice for )[^\n]+?(?= \(old copy in |$)", re.M), r"\1one requester"))
+
+
+def no_names(t):
+    """a line without the name of who requested a title (1.2.4): names show only to the owner's login, and a log, a
+    report and a saved note are read by others too"""
+    t = str(t)
+    if "request" in t or "Leaving Soon notice" in t:
+        for rx, to in _NAMED_RXS:
+            t = rx.sub(to, t)
+    return t
+
+
+# the Leaving Soon rules that hold people's names
+LS_PEOPLE_RULES = ("keep_requested_by", "skip_requesters", "favorites_users", "require_all_users_watched")
+LS_SOMEONE = "someone the owner named"
+
+
+def ls_rules_unnamed(rules):
+    """{library: its Leaving Soon rules}, the people a rule names left out: that there is such a rule still shows"""
+    return {n: {k: [LS_SOMEONE] if k in LS_PEOPLE_RULES and v and v != "all" else v for k, v in lib.items()}
+            for n, lib in rules.items()}
+
+
 def tail(path, n=30, size=64 * 1024):
-    """the last n lines of a file (from its last `size` bytes), secrets blanked"""
+    """the last n lines of a file (from its last `size` bytes), secrets blanked and requesters' names left out"""
     try:
         with open(path, "rb") as fh:
             fh.seek(0, 2)
@@ -3179,7 +3208,7 @@ def tail(path, n=30, size=64 * 1024):
             lines = fh.read().decode("utf-8", errors="replace").splitlines()
     except OSError:
         return []
-    return [SECRET_RX.sub("[redacted]", x) for x in lines[-n:]]
+    return [SECRET_RX.sub("[redacted]", no_names(x)) for x in lines[-n:]]
 
 
 SUMMARY_STARTS = ("SAFETY STOP", "FLEET:", "QUEUE CLEAN:", "UPGRADE REPORT:", "IMPORT CHECK:", "TRASH WATCH:", "CRASHED:",

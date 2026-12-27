@@ -467,7 +467,7 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
 def target_sends_words(t):
     """7.F4: what a notification target gets, in words ("Everything", "High alerts only", a Leaving Soon one)"""
     if isinstance(t.get("requester"), str):
-        return "only the Leaving Soon notice for " + t["requester"]
+        return "only the Leaving Soon notice for " + t["requester"]         # no_names knows these words
     if target_only(t) is not None:
         return "only Leaving Soon, for the household"
     return "High alerts only" if t.get("min_level") == "high" else "Everything"

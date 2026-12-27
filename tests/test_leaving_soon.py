@@ -241,7 +241,7 @@ class Rules(Base):
         self.assertEqual({x["title"] for x in rep["sonarr"]["added"]}, {"Show One"})
         skipped = rep["radarr"]["skipped"]
         for why in ("in Keep", "not monitored", "not in the media server's library", "played N d ago",
-                    "requested by alice", "requested in Seerr N d ago", "added N d ago (min_age_days N)"):
+                    "requested by someone whose requests stay", "requested in Seerr N d ago", "added N d ago (min_age_days N)"):
             self.assertIn(why, skipped, skipped)
         self.assertEqual(skipped["in Keep"], 2)                     # the overlay list and the Keep profile
         self.assertEqual(self.plex.writes, [])

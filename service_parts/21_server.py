@@ -128,7 +128,7 @@ def log_stream_read(path, at):
         raw, skipped = raw[-SSE_LINES_MAX:], True
     lines = []
     for x in raw:
-        x = SECRET_RX.sub("[redacted]", x.rstrip("\r"))
+        x = SECRET_RX.sub("[redacted]", no_names(x.rstrip("\r")))
         lines.append([x, (2 if LOG_RUN_RX.match(x) else 1 if log_line_is_error(x) else 0)])
     return lines, f"{ino}.{start + end + 1}", skipped
 

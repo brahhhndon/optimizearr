@@ -1813,8 +1813,8 @@ def cmd_requests_audit(model, args):
     for r in rep["requests"]:
         what = f"{r['title']}" + (f" ({r['year']})" if r["year"] else "") + (" [4K]" if r["is4k"] else "") + \
             (f" S{','.join(str(s) for s in r['seasons'])}" if r["seasons"] else "")
-        print(f"\n  #{r['id']} {r['type']} {what}: requested {r['created']}"
-              + (f" by {r['requested_by']}" if r["requested_by"] else "") + f"; Seerr: {r['status']}, {r['media_status']}")
+        # never who asked: this is kept in the job's log, which every reader of the page can open
+        print(f"\n  #{r['id']} {r['type']} {what}: requested {r['created']}; Seerr: {r['status']}, {r['media_status']}")
         print(f"     WHY  {r['blocker']}")
         for d in r["detail"][:3]:
             print(f"          {d}")

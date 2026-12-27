@@ -1377,7 +1377,7 @@ def clean_ls_report(rep):
 
     def rows(v, keys):
         return [{k: (num(r.get(k)) if k in ("entered", "deadline", "year", "id", "shrink_at") else
-                     bool(r.get(k)) if k in ("due", "shrink") else (None if r.get(k) is None else str(r.get(k))))
+                     bool(r.get(k)) if k in ("due", "shrink") else (None if r.get(k) is None else no_names(r[k]) if k in ("reason", "why") else str(r[k])))
                  for k in keys} for r in (v if isinstance(v, list) else []) if isinstance(r, dict)]
     libs = []
     for lb in rep.get("libraries") or [] if isinstance(rep.get("libraries"), list) else []:
@@ -1392,9 +1392,9 @@ def clean_ls_report(rep):
                      # a count (older reports: the list of titles)
                      "waiting": len(lb["waiting"]) if isinstance(lb.get("waiting"), list) else _int(lb.get("waiting")),
                      "past_grace": clean_ls_past_grace(lb.get("past_grace")),
-                     "notes": _strs(lb.get("notes")),
-                     "failed": _strs(lb.get("failed")),
-                     "skipped": {str(k): _int(v) for k, v in (lb.get("skipped") or {}).items()}
+                     "notes": [no_names(x) for x in _strs(lb.get("notes"))],
+                     "failed": [no_names(x) for x in _strs(lb.get("failed"))],
+                     "skipped": {no_names(k): _int(v) for k, v in (lb.get("skipped") or {}).items()}
                      if isinstance(lb.get("skipped"), dict) else {}})
     j = rep.get("journal")
     ef = rep.get("efficient_first") if isinstance(rep.get("efficient_first"), dict) else {}
@@ -2344,10 +2344,10 @@ def clean_ls_past_grace(v):
         out.append({"key": str(r["key"]), "id": num(r.get("id")), "title": str(r.get("title") or "")[:200],
                     "year": num(r.get("year")), "status": "unmonitored" if r.get("status") == "unmonitored" else "in",
                     "entered": num(r.get("entered")), "deadline": num(r.get("deadline")),
-                    "reason": str(r.get("reason") or "")[:300], "size": num(r.get("size")),
+                    "reason": no_names(r.get("reason") or "")[:300], "size": num(r.get("size")),
                     "path": str(r.get("path") or "")[:400],
                     "seasons": [s for s in ss if isinstance(s, int) and not isinstance(s, bool)]
-                    if isinstance(ss, list) else None, "ok": r.get("ok") is True, "why": str(r.get("why") or "")[:200]})
+                    if isinstance(ss, list) else None, "ok": r.get("ok") is True, "why": no_names(r.get("why") or "")[:200]})
     return out
 
 

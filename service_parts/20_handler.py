@@ -96,6 +96,7 @@ CHOICE_TICK = "I understand: anyone on my network can read this page without a p
 class Handler(http.server.BaseHTTPRequestHandler):
     service = None          # set by make_server
     _locked = ""            # this request's _lock()
+    _owner = False          # this GET comes with the owner's own login (never "No login on this network"): _get sets it
     server_version = "optimizearr"
     timeout = 30            # a client that opens a connection and sends nothing no longer holds a thread forever
     # on every reply, Python's own refusals (send_error) included
@@ -375,7 +376,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         hdrs = sorted((k.lower(), v) for k, v in self.headers.items() if k.lower() not in PAGE_ETAG_SKIP_HEADERS)
         peer = self.client_address[0] if self.client_address else ""
-        return hashlib.sha256(repr((path, q, role, bool(self._viewer), peer, self._url_base(), hdrs))
+        return hashlib.sha256(repr((path, q, role, bool(self._viewer), self._owner, peer, self._url_base(), hdrs))
                               .encode("utf-8", "replace")).hexdigest()
 
     def _send_not_modified(self, etag, csp):
@@ -612,6 +613,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(303, "refused", extra={"Location": "/login"})
         why = arrtool.redact(refusal_text(e))
         return self._choice_page(why[:1].upper() + why[1:] + ("" if why.endswith((".", ")")) else "."), 400)
+
+    def _fix_rows(self):
+        """To fix's rows as this visitor may read them: who requested a title only with the owner's login"""
+        items = self.service.fix_items()
+        return self.service.with_requesters(items) if self._owner else items
 
     def _role(self):
         """"admin" (the owner's login: No login on this network, the token, the session cookie, ForwardAuth), "viewer"
@@ -951,6 +957,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
+        self._owner = False
         self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1038,6 +1045,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if role is None and (self.service.svc.get("token_for") == "all" or not self.service.auth_on()):
             return self._need_login()
         self._viewer = role == "viewer"
+        # with no login nobody is known to be the owner: a page then shows no requester's name
+        self._owner = role == "admin" and self.service.auth_on()
         self._readable = True
         if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False):
             # asked again with the ETag it was answered with, and nothing the page shows has changed since: 304 before
@@ -1257,7 +1266,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             lib = q.get("lib") or None
             if lib is not None and (not FIX_LIB_RX.match(lib) or lib not in libs):
                 lib = None                       # an unknown name: every library, as without it
-            return self._send(200, render_fix(self.service.fix_items(), area, q.get("ignored") == "1",
+            return self._send(200, render_fix(self._fix_rows(), area, q.get("ignored") == "1",
                                               self.service.safe_overlay_choices(), q.get("tab"), q.get("sort"),
                                               _int(q.get("page", 1)) or 1, self.service.arr_links(),
                                               self.service.flash.get(q.get("msg", ""), ""),
@@ -1279,7 +1288,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   r"(?:^|&)lib=", urllib.parse.urlparse(self.path).query)),
                               "text/html; charset=utf-8")
         if path == "/api/fix":
-            items = self.service.fix_items()
+            items = self._fix_rows()
             return self._send(200, json.dumps({"counts": self.service.fix_counts(items), "items": items}, indent=1),
                               "application/json")
         if path == "/media" and media_server_of(q.get("server"), self.service.cfg) == "plex":
@@ -1305,13 +1314,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                lambda r, v=self.service.guide_views(): v("dict", r)),
                               "text/html; charset=utf-8")
         if path in ("/leaving-soon", "/api/leaving-soon"):
-            d = self.service.leaving_soon_page()
+            d = self.service.leaving_soon_page(names=self._owner)
             if path == "/api/leaving-soon":
                 return self._send(200, json.dumps(d, indent=1), "application/json")
             if q.get("why"):          # Why is it in, or not? (read-only: leaving-soon --title, never --apply)
                 d["why"] = {"title": q.get("why", "")[:120], "lib": q.get("lib", "")[:100]}
                 try:
-                    d["why"]["lines"] = self.service.ls_why(q.get("why"), q.get("lib", ""))
+                    d["why"]["lines"] = [no_names(x) for x in self.service.ls_why(q.get("why"), q.get("lib", ""))]
                 except (ValueError, BlockingIOError, RuntimeError) as e:
                     d["why"]["err"] = arrtool.redact(e)
                 except subprocess.TimeoutExpired:
@@ -1899,7 +1908,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if area not in FIX_AREAS and area not in FIX_REVIEW_TABS:
                 return self._send(400, "area: one of the To fix areas, or all, allsuggestions, allstorage")
             i = _int(q.get("i", 0)) if re.match(r"^\d{1,5}\Z", q.get("i", "0") or "0") else 0
-            return self._send(200, render_fix_review(svc.fix_items(), area, i, svc.safe_overlay_choices(),
+            return self._send(200, render_fix_review(self._fix_rows(), area, i, svc.safe_overlay_choices(),
                                                      svc.arr_links(), svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                                      svc.flash.get(q.get("error", ""), ""), q.get("done") == "1"),
                               "text/html; charset=utf-8")
@@ -2148,7 +2157,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             rows = upgrade_export_rows(upgrade_title_rows(rep, q, self.service.clock())[0], rep) if rep else []
             name, cols = "upgrades", UPGRADE_EXPORT_COLS
         else:
-            items = self.service.fix_items()
+            items = self._fix_rows()
             lib = (q.get("lib") or [""])[0] if isinstance(q.get("lib"), list) else (q.get("lib") or "")
             if lib and lib in self.service.libs():
                 items = [i for i in items if fix_lib_match(i, lib)]
