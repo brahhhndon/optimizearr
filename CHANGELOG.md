@@ -52,6 +52,9 @@ when you pick it, read its plan and apply it.
 - **Setup's "Smallest good files" is now called "Best encoders, still small".** What it does hasn't changed.
 - **Before you go back to 1.2.4 or older,** set such a library back to "Best encoders, still small". An older version
   doesn't know this order, refuses the settings file and opens in safe mode.
+- **Known limit: those seven names need the end of the file name too.** If your file name format puts something after the
+  group, such as `x265-SEV [tmdbid-1234]`, files with no kept release name lose their rank. Put the group last and rename
+  them before you press Apply.
 
 ## Version 1.2.4 (2026-12-27)
 
