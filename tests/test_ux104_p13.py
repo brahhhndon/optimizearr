@@ -93,6 +93,7 @@ class Zone(unittest.TestCase):
             self.assertIn("<time title='2026-12-14 00:51'>", S.when_text("2026-12-14T00:51:00"))
 
     def test_wanted_date_and_calendar_agree(self):
+        _testenv.fix_clock(self, S, lambda: datetime.datetime(2026, 12, 14, 12))          # that year, in winter
         ep = {"date": "2026-12-15T01:00:00Z", "ep_id": 5, "season": 1, "episode": 2}   # Monday 8 pm in New York
         mv = {"date": "2026-12-15T00:00:00Z", "kind": "digital"}                        # Radarr: a day, not a time
         with tz("America/New_York"):
