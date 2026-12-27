@@ -219,7 +219,7 @@ class ApplyRobustness(Base):
             rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 1)
         self.assertIn("radarr: RESTORE STOPPED: HTTP 500", out)
-        self.assertTrue(out.rstrip().endswith("; not touched: sonarr"), out[-300:])
+        self.assertIn(f"{T.APPLY_STOPPED_AT} done: none; part way: radarr; not touched: sonarr", out)
         rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
         self.assertEqual(rc, 0, out)
         self.assertIn("customformat", load(os.path.join(bdir, "radarr.json")))

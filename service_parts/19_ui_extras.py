@@ -4068,13 +4068,14 @@ def update_lines_html(new, olds, due, jobs, now, back="/"):
     return f"<div id=after-update>{''.join(out)}</div>"
 
 
-def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None):
+def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=None, quiet=False):
     """Status' notice after an update (Service.after_update): what to do, until the next Apply passes; and the
     Run all out of date button beside it. Review 6 (F2 2): titled by its cause. "Updated to <version>" only while the
     update is a cause (its plan line, or a check from before the update), else "Checks to run again" (after an Apply
     or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
     1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
-    nothing above holds the page's green button, so the first step here does"""
+    nothing above holds the page's green button, so the first step here does. quiet: nothing was ever applied (1.2.3, FIRST-5): checks that never ran run by
+    themselves, so they are one closed line, never an amber card"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
@@ -4084,7 +4085,16 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
-    if plan:
+    quiet = quiet and bool(new) and not olds and not updated
+    main = main and not quiet
+    if plan and _int(au.get("planned")):
+        out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"
+                   + (", with the ones you staged" if au.get("staged") else "") + ". Read the plan, then Apply. "
+                   f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
+    elif plan and au.get("coming"):
+        out.append(f"<p>A plan runs by itself {'after these checks' if au.get('old') or new else 'soon'}. It only reads. "
+                   "Nothing to press yet.</p>")
+    elif plan:
         out.append("<p>Run plan and Apply so the updated formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
@@ -4102,6 +4112,9 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         out.append("<p class=mut>Not run by this button, because they change things: "
                    + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>"
                    "<p class=mut>They run on their own schedule. Nothing here needs you to run them.</p>")
+    if quiet:
+        return (f"<details class='sc oldfold' id=after-update><summary><b>{plural(len(new), 'check')}</b> <span class=mut>run by "
+                f"themselves. Nothing to press.</span></summary>{''.join(out[1:])}</details>")
     return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if len(out) > 1 else ""
 
 

@@ -2381,6 +2381,8 @@ def quarantine_move(row, journal, batch):
     except OSError as e:
         return f"not moved ({e.strerror or type(e).__name__})"
     summ = {"batch": batch, "src": src, "dst": dst, "size": row["size"], "mtime": row["mtime"]}
+    if "kept_files" in row:
+        summ["kept_files"] = row["kept_files"]               # Empty expired… looks at them again before its delete
     journal.write("quarantine", "MOVE", "rename", None, phase="attempt", quarantine=summ)
     try:
         _move_no_replace(src, dst)
@@ -2500,6 +2502,8 @@ def quarantine_with_sidecars(rows, roots, refs, day, forbid=()):
             continue
         for p in quarantine_sidecars(r["src"]):
             sr = dict(quarantine_row(p, roots, refs, day, forbid), source=r.get("source"), sidecar_of=r["src"])
+            if "kept_files" in r:
+                sr["kept_files"] = r["kept_files"]           # it goes for good only as its video does
             if sr.get("src") in seen:
                 continue
             seen.add(sr.get("src"))
@@ -2721,6 +2725,42 @@ def _rmdir_empty_up_to(start, stop):
         d = os.path.dirname(d)
 
 
+QUARANTINE_NO_KEPT = "no kept copy of it is on record: it may be your only copy"
+
+
+def quarantine_kept(jdir):
+    """1.2.3: {a file's place in the quarantine: the journaled move that brought it there}, every journal read. Its
+    "kept_files" are the library files it was a second copy of; a move without them never showed that there was one"""
+    out = {}
+    for e, q in sorted(journal_rows(jdir, "quarantine", days=10 ** 6, interrupted=True), key=lambda x: str(x[0].get("at") or "")):
+        if not q.get("undo_of"):
+            out[str(q.get("dst") or "")] = q
+    return out
+
+
+def quarantine_only_copy(path, st, moves):
+    """why a quarantined file (st: its lstat) may be the last copy, or "": the move on record is this very file's and
+    every kept file it names is on the disk now, whole (kept_refusal). Not known is a no"""
+    q = moves.get(path) or {}
+    kept = q.get("kept_files")
+    if not isinstance(kept, list) or not kept or not all(isinstance(k, str) for k in kept) or \
+            (q.get("size"), q.get("mtime")) != (st.st_size, int(st.st_mtime)):
+        return QUARANTINE_NO_KEPT
+    return kept_refusal(path, kept)
+
+
+def quarantine_mark_kept(folders, jdir):
+    """for the page: each listed file of an expired folder says why Empty expired… would leave it ("stays"), or nothing"""
+    rows = [r for f in folders if f.get("expired") for r in f["rows"]]
+    moves = quarantine_kept(jdir) if rows else {}
+    for r in rows:
+        try:
+            r["stays"] = quarantine_only_copy(r["path"], os.lstat(r["path"]), moves)
+        except OSError:
+            r["stays"] = "not there any more"
+    return folders
+
+
 def act_quarantine_expire(model, args, jpath, out, today=None):
     """Empty expired…: permanently delete quarantined files whose dated folder is past quarantine.expire_days.
     --preview reads only (each file with its age and what happens); without it, needs --understood."""
@@ -2748,9 +2788,10 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
     missing = [x for x in ids if x not in found]
     if missing:
         die(f"{plural_n(len(missing), 'file')} not an expired file in the quarantine now: look at the page again")
-    rows = []
+    rows, moves = [], quarantine_kept(os.path.dirname(jpath))
     for x in ids:
         day, st, why = quarantine_expire_refusal(found[x]["path"], conf["roots"], forbid, today, exp)
+        why = why or quarantine_only_copy(found[x]["path"], st, moves)
         rows.append({"id": x, "path": found[x]["path"], "day": found[x]["day"], "age_days": found[x]["age_days"],
                      "size": st.st_size if st else found[x]["size"], "links": st.st_nlink if st else None,
                      "ok": not why, "why": why})
@@ -2769,6 +2810,7 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
             refused += 1
             continue
         day, st, why = quarantine_expire_refusal(r["path"], conf["roots"], forbid, today, exp)  # again, right before
+        why = why or quarantine_only_copy(r["path"], st, moves)
         if why:
             failed.append(f"{os.path.basename(r['path'])}: {why}")
             continue

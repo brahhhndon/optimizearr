@@ -195,17 +195,33 @@ def review_protect_variants(ctx):
     return out
 
 
+def setup_example(c, state_dir):
+    """1.2.3: the shipped example config when Setup wrote config c from it (its first start's mark is still there, or the
+    wizard was finished), else None: a config made by hand keeps its template rows"""
+    if not (isinstance(c, dict) and c.get("_seeded_by")):
+        d = read_json_quiet(os.path.join(state_dir, "wizard-draft.json"))
+        if not (isinstance(d, dict) and d.get("done_at")):
+            return None
+    return read_json_quiet(os.path.join(os.path.dirname(TOOL_PATH), "config", "instances.example.json"))
+
+
 def review_examples(ctx):
     """2. the example config's template blocks ("_sab_example", an instance's "_quality_profiles_example"): text
     nothing reads. Never the owner's real blocks, never a "_why" note"""
     c, rows = ctx["c"], []
+    ours = ctx.get("example") if isinstance(ctx.get("example"), dict) else {}
+    ours_in = [i for _n, i in _rv_insts(ours)]
     for k in c:
         if isinstance(k, str) and k.startswith("_") and k.endswith("_example"):
+            if k in ours and c[k] == ours[k]:      # 1.2.3 (FIRST-4): Setup wrote it, as it is
+                continue
             real = k[1:-len("_example")]
             rows.append((k, real, _rv_set(c.get(real))))
     for n, i in _rv_insts(c):
         for k in i:
             if isinstance(k, str) and k.startswith("_") and k.endswith("_example"):
+                if any(k in x and i[k] == x[k] for x in ours_in):
+                    continue
                 real = k[1:-len("_example")]
                 rows.append((f"instances.{n}.{k}", f"instances.{n}.{real}", _rv_set(i.get(real))))
     if not rows:
@@ -504,14 +520,14 @@ CONFIG_REVIEW_CHECKS = collections.OrderedDict([
 ])
 
 
-def config_review(c, o=None, live=None, extra_known=None):
+def config_review(c, o=None, live=None, extra_known=None, example=None):
     """every finding, problems first. c: the config, o: overlay.json, live: config-review.json's "live" facts (None:
     the checks that need them say nothing). A check that trips on a hand edit it can't read is left out, never an
-    error: the config check itself says what is wrong with the file"""
+    error: the config check itself says what is wrong with the file. example: setup_example's"""
     if not isinstance(c, dict):
         return []
     ctx = {"c": c, "o": o if isinstance(o, dict) else {},
-           "live": live if isinstance(live, dict) else {}, "extra_known": extra_known or {}}
+           "live": live if isinstance(live, dict) else {}, "extra_known": extra_known or {}, "example": example}
     out, seen = [], set()
     for _name, fn in CONFIG_REVIEW_CHECKS.items():
         try:
@@ -592,7 +608,7 @@ def arr_word_of(app):
 def config_review_save(model, clients, lives=None):
     """work the review out and write config-review.json (the live facts and the findings) for the page -> findings"""
     live = review_live_facts(model, clients, lives)
-    found = config_review(model.c, getattr(model, "o", None), live)
+    found = config_review(model.c, getattr(model, "o", None), live, example=setup_example(model.c, model.state_dir))
     write_json_atomic(state_path(model, CONFIG_REVIEW_FILE),
                       {"at": now().isoformat(timespec="seconds"), "version": VERSION, "live": live,
                        "findings": found}, indent=1)

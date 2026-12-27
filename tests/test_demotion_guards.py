@@ -64,6 +64,26 @@ class DriftAfterApply(TD.Demotions):
         self.assertIn("RSS has no such guard", h)
         self.assertNotIn("The upgrade search and RSS may", h)
 
+    def test_a_first_apply_gives_no_advice_about_a_rank_move(self):
+        """1.2.3 (U1-5): on a library's first full Apply nobody moved a rank; what to do instead is said"""
+        dm = S.plan_demotions_of({"demotions": self.held()[1]})
+        pd = {"demotions": dm, "libraries": [{"instance": n, "setup": "first"} for n in dm["instances"]]}
+        self.assertTrue(S.plan_all_first(pd))
+        h = S.render_demotions(dm, first=True)
+        self.assertNotIn("undo the rank move", h)
+        self.assertIn("<b>Stage: Keep this copy</b>", h)
+        self.assertFalse(S.plan_all_first(dict(pd, libraries=[{"instance": n} for n in dm["instances"]])))
+        self.assertIn("undo the rank move", S.render_demotions(dm))
+        self.assertIn("first full setup here", S.apply_confirm_text({}, pd, {}))
+
+    def test_the_confirm_says_what_its_undo_leaves(self):
+        """1.2.3 (F4-1): an Apply that unmonitors titles says, before it, that Restore doesn't turn them on again"""
+        lib = {"instance": "radarr", "mode": "tiered", "changes": 2, "summary": {"other": 2}}
+        want = "Titles this Apply unmonitors (Leaving Soon) stay unmonitored"
+        words = S.plan_other_words({"unmonitor": [{"id": 1}, {"id": 2}]})
+        self.assertIn(want, S.apply_confirm_text({}, {"libraries": [dict(lib, other_words=words)]}, {}))
+        self.assertNotIn(want, S.apply_confirm_text({}, {"libraries": [dict(lib, other_words=["quality sizes"])]}, {}))
+
     def test_the_line_is_the_guards_own(self):
         for score in (900, AFTER + T.DRIFT_STEP, AFTER + T.DRIFT_STEP + 1, 3760):
             with self.subTest(grabbed=score):

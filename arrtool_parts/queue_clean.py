@@ -912,6 +912,43 @@ def strike_log_add(slog, key, at, cat, count):
 QUEUED_KEPT = 2000          # queue-clean.json's "queued" list: at most this many downloads, every library together
 
 
+def client_quiet(snap, cid):
+    """1.2.3: why nothing tells that this torrent client reaches anyone now, or "" when something does: one of its
+    torrents, seeding ones too, transfers or is connected to a peer. After an internet outage, a lost VPN or a paused
+    session every torrent reads as stalled while the client still says "connected"."""
+    seen = snap.setdefault("quiet", {})
+    if cid not in seen:
+        rows = list((snap.get("torrents") or {}).values()) + [c for cs in (snap.get("copies") or {}).values() for c in cs]
+        alive = any(t.get("state") in ("downloading", "uploading") or
+                    any(_qb_num(t.get(k)) and t[k] > 0 for k in ("dlspeed", "upspeed", "num_seeds", "num_leechs"))
+                    for t in rows if tid(t) == cid)
+        label = snap_label(snap, cid)
+        seen[cid] = "" if alive else f"{label}'s session is paused" if qb_session_paused(snap, cid) else \
+            f"no torrent in {label} has a peer or any speed now, so the internet or its VPN may be down"
+    return seen[cid]
+
+
+def qb_session_paused(snap, cid):
+    """whether a qBittorrent says its whole session is paused (sync/maindata's session_state, 5.3 and newer)"""
+    cl = _snap_client(snap, {"client_id": cid})          # another client's reader answers {}
+    try:
+        d = cl.get("sync/maindata") if cl is not None else None
+    except (QbitError, PermissionError):
+        return False
+    st = d.get("server_state") if isinstance(d, dict) else None
+    return isinstance(st, dict) and st.get("session_state") is True
+
+
+def arr_quiet(rs, by_dl):
+    """client_quiet for a download no torrent client here tells about (Usenet, or a client that isn't set up): "" when the
+    arr gives a time left for any download of the same client, which it does only while that one moves"""
+    name = rs[0].get("downloadClient") or ""
+    if any((x[0].get("downloadClient") or "") == name and str(x[0].get("status") or "").lower() == "downloading" and
+           re.search(r"[1-9]", str(x[0].get("timeleft") or "")) for x in by_dl.values()):
+        return ""
+    return f"nothing in {name or 'its download client'} is downloading now, so the internet may be down"
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -1097,12 +1134,14 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if broken:
             cat, detail, low_note = None, "", ""
         counts, still, capped = True, False, slow_paused(cfg, snap) if proto == "torrent" else ""
+        # 1.2.3: strikes about a speed or about peers count only in a run that shows its client reaches someone
+        quiet = "" if freeze else client_quiet(snap, tid(t)) if t is not None else arr_quiet(rs, by_dl)
         if not broken and cat in (None, "slow") and str(r.get("status") or "").lower() == "downloading":
             cat, detail, counts, still = slow_rule(cfg, strikes, f"{n}:{dl}", rs, run_at, eta=detail if cat else "",
-                                                   gap=slow_gap(cfg, every), paused=bool(freeze or capped))
+                                                   gap=slow_gap(cfg, every), paused=bool(freeze or quiet or capped))
         elif cat in QUEUE_SPEED_CATEGORIES:
             # stuck for another reason now: no faster than before, so its slow strikes wait, uncounted
-            if freeze or capped:
+            if freeze or quiet or capped:
                 strikes.pop(f"{n}:{dl}:rate", None)
                 not_seen(f"{n}:{dl}:slow")
             for k in (f"{n}:{dl}:slow", f"{n}:{dl}:rate"):
@@ -1141,6 +1180,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         held = ""
         if freeze and cat in QUEUE_FREEZE_CATEGORIES:
             held = f"strikes frozen: {freeze}"        # the client side may be the problem: count nothing
+            not_seen(key)
+        elif quiet and cat in QUEUE_SPEED_CATEGORIES:
+            held = f"strikes frozen: {quiet}"         # not clear whether anything could download: count nothing
             not_seen(key)
         elif cat == "slow" and capped:
             held = capped                             # everything is slow under a speed cap: count nothing

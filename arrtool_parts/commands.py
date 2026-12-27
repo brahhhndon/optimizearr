@@ -579,6 +579,9 @@ def cmd_plan(model, args):
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
         plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        wait = setup_waiting(model, n, R, live, ops)
+        if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
+            plan["instances"][n]["setup"] = wait
         dem_rows[n] = (app, live, ops, R, cfs2, prof2)
     if fails:
         print("\nINVARIANTS FAIL on the planned state (nothing written; fix data/config first):")
@@ -1230,10 +1233,14 @@ def apply_stopped_at(plan, names, n, how):
     """that line: the libraries of this plan written and checked before n, n itself (how: "failed its check", "part
     way", or "sent, not checked" when the read-back after its writes got no answer), and those not touched. A
     library the plan changes nothing in is left out"""
-    has = [x for x in names if x == n or count_ops(plan["instances"][x]["ops"])]
-    i = has.index(n)
-    return (f"{APPLY_STOPPED_AT} done: {', '.join(has[:i]) or 'none'}; {how}: {n}; "
-            f"not touched: {', '.join(has[i + 1:]) or 'none'}")
+    return stopped_at([x for x in names if x == n or count_ops(plan["instances"][x]["ops"])], n, how)
+
+
+def stopped_at(names, n, how):
+    """that line for a run that stopped at n, of the libraries in names, in their order (an Apply's, a Restore's)"""
+    i = names.index(n)
+    return (f"{APPLY_STOPPED_AT} done: {', '.join(names[:i]) or 'none'}; {how}: {n}; "
+            f"not touched: {', '.join(names[i + 1:]) or 'none'}")
 
 
 def cmd_apply(model, args):
@@ -1352,6 +1359,10 @@ def cmd_apply(model, args):
         ops = plan["instances"][n]["ops"]
         R = Builder(model, n).build()
         log(f"--- applying {n} ({count_ops(ops)} changes)")
+        try:
+            os.fsync(logf.fileno())            # on the disk before its first write: after a power cut the log still names it
+        except OSError:
+            pass                               # a folder that can't: the Apply goes on, as it did
         wrote, how = False, "failed its check"
         try:
             execute(model, cli, ops, R, log, owners=OwnerBook(model, n, R, live_before[n], ops, bdir))
@@ -1797,15 +1808,38 @@ def parser_needs_a_title(cli, cases):
 
 
 def cmd_verify(model, args):
+    """the config check. An app that stops answering in the middle is that library's failure, said as when it didn't
+    answer at the start (the service then checks again); any other error is still a crash"""
+    fails, at = [], []
+    try:
+        return verify_run(model, args, fails, at)
+    except Exception as e:                 # noqa: BLE001  re-raised unless it is an app that gave no answer
+        if not at or not (isinstance(e, NO_ANSWER_ERRORS) or gateway_answer(e)):
+            raise
+        fails += [f"{n}: configured but not reachable" for n in at + getattr(model, "unreachable", [])]
+        code = re.search(r"HTTP \d+", str(e)) if gateway_answer(e) else None
+        print(f"\n  note  {at[0]} stopped answering in the middle of the check, so the rest was not checked: "
+              f"{code.group() if code else connect_error_words(e, lib_app_name(model, at[0]))}")
+    for f in fails:
+        print("  FAIL  " + f)
+    lock_sweep(model)
+    print(f"VERIFY FAILED - the sweep is locked. Why: {fails[0]}" +
+          (f" (and {len(fails) - 1} more)" if len(fails) > 1 else ""))
+    return 1
+
+
+def verify_run(model, args, fails, at):
+    """cmd_verify's own run. fails: its failures so far; at: [the library it is reading]"""
     banner(model, "verify")
     clients = connect(model, args.only, need_all_listed=not args.only)
-    fails, inconclusive, checks, untested, warns = [], [], 0, [], []
+    inconclusive, checks, untested, warns = [], 0, [], []
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
     rollout_pending, lives, waiting, updating = [], {}, {}, {}
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
+        at[:] = [n]
         addon = model.inst(n)["mode"] == "addon"
         # fail closed: a move the owner made for this library alone that can't be laid on leaves its formats at the
         # ranks every library uses, which is not what the owner asked for

@@ -40,7 +40,7 @@ def setup_preview_counts(model, name, app, pairs):
     model = library_model(model, name)
     b = Builder(model, name)
     R = b.build()
-    tier_names = set(R["tier_cf"].values())
+    tier_names = rank_formats(b, R)
     pairs = [(it, f) for it, f in pairs if isinstance(f.get("size"), (int, float)) and not isinstance(f["size"], bool)]
     m = ladder_file_matches(model, name, [snapshot_file(it, f, {}) for it, f in pairs], built=(b, R))
     ranks, causes = collections.Counter(), collections.Counter()

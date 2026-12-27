@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -186,8 +187,8 @@ class Guides(B1.Base):
     def test_a_guide_that_agrees_with_you_makes_it_a_note(self):
         svc = self.svc_()
         d = self.by(svc, "dict")
-        for g, words in (("AgreeLow", "TRaSH lists it as low quality too, as you do"),
-                         ("AgreeRank", "TRaSH ranks it too, as you do")):
+        for g, words in (("AgreeLow", "TRaSH lists it as low quality too, as Optimizearr does"),
+                         ("AgreeRank", "TRaSH ranks it too, as Optimizearr does")):
             self.assertTrue(d[g].get("info"), g)
             self.assertIn(words, d[g]["detail"])
             self.assertFalse(d[g].get("stage"), g)
@@ -195,7 +196,7 @@ class Guides(B1.Base):
     def test_what_is_real_still_counts_once_with_its_button(self):
         svc = self.svc_()
         d, t = self.by(svc, "dict"), self.by(svc, "trash")
-        self.assertIn("both guides differ from you", d["BothTop"]["detail"])
+        self.assertIn("both guides differ from Optimizearr", d["BothTop"]["detail"])
         self.assertEqual(d["BothTop"]["stage"]["fields"]["tier"], "t1")        # what both say, never 0 points
         self.assertEqual(d["BothLow"]["stage"]["fields"]["tier"], "lq")
         self.assertIn("You have 2 files from it", d["BothLow"]["detail"])
@@ -211,6 +212,23 @@ class Guides(B1.Base):
         order = [i["what"] for i in self.items(svc, "dict")]
         self.assertEqual(set(order[:2]), {"BothTop", "BothLow"})
         self.assertEqual(set(order[-2:]), {"AgreeLow", "AgreeRank"})
+
+    def test_a_rank_is_yours_only_when_you_moved_it(self):
+        """1.2.3 (FIRST-4): "you rank it" only for a group the owner moved, now or on Changes"""
+        svc = self.svc_()
+        self.assertIn("but Optimizearr ranks it", self.by(svc, "dict")["BothLow"]["detail"])
+        self.assertIn("but Optimizearr lists it as", self.by(svc, "dict")["BothTop"]["detail"])
+        svc._stage({"kind": "move", "group": "BothLow", "tier": "lq"})
+        self.assertIn("but you rank it", self.by(svc, "dict")["BothLow"]["detail"])
+        ours = next(r["ours"] for r in DICT_ROWS if r["group"] == "BothTop")
+        with mock.patch.object(svc, "placed_groups", return_value={"bothtop": "LQ"}), \
+                mock.patch.object(S.arrtool, "group_position", return_value=ours):
+            d = self.by(svc, "dict")
+            self.assertIn("but you list it as", d["BothTop"]["detail"])
+            self.assertIn("both guides differ from you", d["BothTop"]["detail"])
+            self.assertIn("as Optimizearr does", d["AgreeLow"]["detail"])
+        svc.tiers_legacy = lambda: True                  # the owner's own full copy of the ranks
+        self.assertIn("as you do", self.by(svc, "dict")["AgreeLow"]["detail"])
 
     def test_notes_come_last_with_nothing_to_select(self):
         h = S.render_fix(self.items(self.svc_(), "trash"), area="trash")

@@ -80,6 +80,8 @@ def alert_fix(key):
     if m and m.group(1) in JOB_ORDER:
         return (f"{job_label(m.group(1))[0]} failed", f"/system/logs?job={m.group(1)}", "Its log")
     if k.startswith("sweep waiting"):
+        if k.partition(": ")[2] in SWEEP_NORMAL_WAITS:          # no safety check: it may hang (ROOM_WAIT_ALERT)
+            return ("The upgrade search is waiting", "/system/logs?job=sweep", "Its log")
         return ("The upgrade search is waiting", "/search#safety", "Safety checks")
     m = _NEW_TO_FIX_RX.match(k)
     if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):
@@ -347,6 +349,14 @@ def not_applied_words(m, more=False):
             + (", and more)" if more else ")"))
 
 
+# arrtool verify's "??" line of a library it had no title to test with: nothing scored wrong there
+_NO_TITLE_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): no plain library title to test with "
+                          r"\(\d+ (movie|series) in the library\)")
+NO_TITLE_WORDS = "has a plain title to test with"
+NO_TITLE_FIX = ("The check builds release names from one title of yours, made of plain English letters and spaces. Add one "
+                "to that library (unmonitored is fine), then <a href='/system/tasks#job-verify'>check config again</a>.")
+
+
 def verify_reason(lines, summ):
     """a failed config check in words: "sonarr: 1 test release didn't score as expected" from its FAIL lines, for
     the bare "VERIFY FAILED - the sweep is locked." (jargon, and it names nothing)"""
@@ -355,6 +365,10 @@ def verify_reason(lines, summ):
         return t
     libs, other, nap_libs = collections.Counter(), [], {}
     for x in lines or []:
+        m = _NO_TITLE_RX.match(re.sub(r"^\s*\?\?\s+", "", str(x)))
+        if m:
+            other.append(f"{m.group(1)}: no {m.group(2)} {NO_TITLE_WORDS}")
+            continue
         m = re.match(r"^\s*FAIL\s+(\S.*)$", str(x))
         if not m:
             continue
@@ -386,6 +400,9 @@ def verify_reason(lines, summ):
         if nap:
             # review 6 (F2 12): one bracket, never "(1 change not applied) (and more)" (verify_groups reads both)
             return not_applied_words(nap, more=bool(re.search(r"\(and \d+ more\)$", w)))
+        nt = _NO_TITLE_RX.match(w)
+        if nt:
+            return f"{nt.group(1)}: no {nt.group(2)} {NO_TITLE_WORDS}" + (" (and more)" if "more)" in w else "")
         lib = re.match(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (?!configured but not reachable)", w)
         return (f"{lib.group(1)}: a test release didn't score as expected" + (" (and more)" if "more)" in w else "")
                 if lib else w.replace(": configured but not reachable", ": not reachable"))
@@ -506,6 +523,8 @@ def problem_words(key, msg):
     elif k == "verify failed" and "didn't score as expected" in text and ew.kind == "said":
         ew = ew._replace(fix="Usually a format or score was edited in Radarr/Sonarr: <a href='/system/tasks#job-drift'>"
                              "Check for edits</a>, then <a href='/changes#plan'>Run plan and Apply</a> puts it back.")
+    if k == "verify failed" and NO_TITLE_WORDS in text and ew.kind == "said":
+        ew = ew._replace(fix=" ".join(x for x in (ew.fix, NO_TITLE_FIX) if x))
     return ew
 
 
@@ -3476,8 +3495,8 @@ def client_confirm_text(f, p):
                  f"deleted from the disk ({_e(_gb(gb))}): no Recycle Bin, and Move back can't bring it back. Only "
                  f"files that have been in the quarantine longer than {days} days are deleted "
                  "<small title='Config file: quarantine.expire_days'>(the number of days is set in the config "
-                 "file)</small>; each is checked again right before. A folder left empty "
-                 "is removed too.</div>")
+                 "file)</small>; each is checked again right before, and stays "
+                 "unless the copy your library keeps is on the disk. A folder left empty is removed too.</div>")
         tab = "<table><tr><th>file</th><th>quarantined</th><th>size</th><th>result</th></tr>" + "".join(
             f"<tr><td>{wrap_path(short_path(r.get('path')))}</td><td>{_e(r.get('day'))} ({_int(r.get('age_days'))} days)</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>"
@@ -3532,9 +3551,6 @@ def client_confirm_text(f, p):
     if files:
         gone = sum(1 for r in ok if r.get("delete_files"))      # R4-3: only these lose their files, the others keep them
         its = "its" if n == 1 else "their"
-        expire = _int(p.get("expire_days"))
-        later = (f"once they have been there {expire} days" if expire > 0 else
-                 "once they have been there longer than the quarantine's limit")
         if p.get("quarantine"):
             head = f"<h2>Remove {tor} from {_e(where)} and " + (
                 f"move {its} files" if gone == n else f"move the files of {gone}" if gone else f"keep {its} files") + (
@@ -3547,7 +3563,8 @@ def client_confirm_text(f, p):
             keeps = ("A torrent whose files another torrent shares (cross-seed), the library links to (hardlinks), or "
                      "that can't all be moved loses only the torrent. Its files stay.")
             undo = ("Undo on To fix moves the files back; the torrent itself can't come back (add it to "
-                    f"{cl_by_hand} again by hand). Empty expired… deletes the files for good {later}.")
+                    f"{cl_by_hand} again by hand). The files stay in the quarantine until you delete them: Empty expired… "
+                    "leaves files with no known second copy.")
         else:
             head = f"<h2>Remove {tor} from {_e(where)} and " + (
                 f"delete {its} files" if gone == n else f"delete the files of {gone}" if gone else f"keep {its} files") \
@@ -6468,7 +6485,8 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             flash_at = ""                                    # shown: not again at the end
         # a staged row is counted apart (head_n), as Status and the area link count only the rows to place
         # mis-scored rows stand for files: the same "N files in M groups" Status and Mis-scored files say
-        shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": len(rows)}
+        # (a note that stands for no files, such as 1.2.3's wait for the first Apply, is no group)
+        shown_ = {"files": sum(_int(r.get("nfiles")) for r in rows), "groups": sum(1 for r in rows if r.get("nfiles"))}
         # a filter, Hide or Stage that leaves rows out says so: the count then differs from Status's
         part_ = (f" shown ({mismatch_count_words(mis_all)} in all)" if mis_all and mis_all.get("files") and
                  (mis_all["files"], mis_all["groups"]) != (shown_["files"], shown_["groups"]) else "")

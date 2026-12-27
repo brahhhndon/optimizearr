@@ -165,7 +165,9 @@ again instead).
   per-library diff of any two (never a backup with itself, never against the library now). **Restore…** (one backup,
   one library; never a Read only library or while the upgrade search runs) shows the restore's dry run on a red
   confirm page (each value that goes back, and how many titles go back to their old profile), takes a pre-restore
-  backup, restores, then reads the library back and says what isn't as in the backup. From a terminal:
+  backup, restores, then reads the library back and says what isn't as in the backup. An older backup also takes back the
+  later Applies in that library: the page names them first. A backup holds no monitored state, so titles an Apply
+  unmonitored (Leaving Soon) stay unmonitored, and the restore says how many. From a terminal:
   `restore DIR` (dry run), then `restore DIR --apply --understood`. A restore deletes no profile; one made since the
   backup is left and listed.
 - **Radarr's and Sonarr's own backups:** listed on the same page. The weekly `backup-check` job (off until you turn it on) opens

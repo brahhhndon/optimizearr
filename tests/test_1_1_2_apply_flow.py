@@ -460,6 +460,356 @@ class UpdateStep(Base):
         self.assertTrue(svc.after_update()["plan"])
 
 
+class Killed(BaseException):
+    """the process ended there"""
+
+
+class ThatPlanOnlyReads(RV.Base):
+    def test_no_write_in_the_request_log(self):
+        self.plan()
+        self.assertEqual([m.writes for m in (self.radarr, self.sonarr, self.disney)], [[], [], []])
+
+
+class TheUpdatesOwnPlan(C.ServiceBase):
+    """1.2.3: after an update the service makes one plan by itself, once, after the update's own checks. It only reads"""
+    JOBS = {n: {"enabled": n in ("verify", "drift")} for n in S.RUN_NOW}
+
+    def updated(self, edits=(), lines=("0 change(s) planned",), rcs=None, sweep=False, **cfg):
+        """a first start of this version over an older one's state"""
+        self.cfg.update(cfg)
+        self.service(dict(self.JOBS, sweep={"enabled": sweep}), rcs)             # writes the config, makes the folder
+        self.runner.lines = {"plan": list(lines)}
+        self.args, run = {}, self.runner.run
+
+        def spy(name, args, log, should_abort=lambda: False):
+            self.args.setdefault(name, []).append(list(args))
+            return run(name, args, log, should_abort)
+        self.runner.run = spy
+        old = {"last": "2026-12-01T03:00:00", "rc": 0, "summary": "x", "ver": "1.0.0"}
+        with open(os.path.join(self.cfg["state_dir"], "service.json"), "w") as fh:
+            json.dump({"tool_version": "1.0.0", "jobs": {"verify": old, "drift": old}}, fh)
+        return self.start(edits)
+
+    def start(self, edits=()):
+        self.svc = S.Service(self.cpath, runner=self.runner, clock=self.clock, notifier=lambda *a: None)
+        for n in self.svc.next:
+            self.svc.next[n] = None                    # nothing by schedule: only what the update queues
+        self.svc.pending_edits = lambda: list(edits)
+        self.svc.compute_simulate_later = lambda: None
+        return self.svc
+
+    def run_for(self, minutes, svc=None):
+        for _ in range(int(minutes * 6)):
+            self.clock.advance(seconds=10)
+            (svc or self.svc).tick()
+
+    def plans(self):
+        return self.runner.calls.count("plan")
+
+    def test_one_plan_after_the_updates_checks_and_nothing_writes(self):
+        svc = self.updated()
+        svc.plan_nothing_left = lambda: True
+        self.assertIn("a plan runs by itself soon. It only reads. Nothing to press yet", svc.changes_badge()[2])
+        h = S.after_update_html(svc.after_update())                              # S15-5: the notice doesn't ask for it too
+        self.assertIn("A plan runs by itself after these checks. It only reads. Nothing to press yet.", h)
+        self.assertNotIn("Run plan and Apply", h)
+        self.run_for(30)
+        self.assertEqual(sorted(self.runner.calls[:-1]), ["drift", "verify"])
+        self.assertEqual(self.runner.calls[-1], "plan")                          # once, and last
+        self.assertEqual(self.args["plan"][0][-1], "plan")                       # no --apply, no other word
+        self.assertFalse([a for lst in self.args.values() for a in lst if "--apply" in a or "apply" in a])
+        self.assertFalse((svc.after_update() or {}).get("plan"))                 # nothing to change: the step is gone
+        self.assertIsNone(svc.changes_badge())
+        self.start().plan_nothing_left = lambda: True                            # a restart, later: not again
+        self.run_for(10)
+        self.assertEqual(self.plans(), 1)
+
+    def test_changes_are_counted_in_the_badge_and_the_notice(self):
+        svc = self.updated(lines=["12 change(s) planned"])
+        self.run_for(10)
+        n, tone, words, href = svc.changes_badge()
+        self.assertEqual((n, tone, href), (12, "warn", "/changes"))
+        self.assertEqual(words, f"12 changes in the plan made since the update to {T.VERSION}: read the plan, then Apply")
+        h = S.after_update_html(svc.after_update())
+        self.assertIn("The plan made since this update holds 12 changes. Read the plan, then Apply.", h)
+        self.assertNotIn("Run plan and Apply", h)
+        self.assertNotIn("apply", self.runner.calls)
+        svc.apply_result = {"at": S.iso(self.clock()), "rc": 0, "verify_rc": 0}  # applied since: the old words again
+        self.clock.advance(minutes=5)
+        svc.plan_result = dict(svc.plan_result, at=S.iso(self.clock()))
+        self.assertIn("planned, not applied yet", svc.changes_badge()[2])
+
+    def test_staged_changes_are_in_that_plan(self):
+        edits = [{"kind": "decision", "key": "x", "enabled": True}]
+        svc = self.updated(edits, ["3 change(s) planned"])
+        svc._refresh_pending = lambda e: None
+        self.run_for(10)
+        self.assertEqual((self.plans(), svc.plan_result["edits"]), (1, edits))
+        self.assertIn("holds 3 changes, with the ones you staged. Read", S.after_update_html(svc.after_update()))
+
+    def test_a_save_that_waits_for_apply_does_not_hold_the_plan(self):
+        """S2-1: with something staged, a save's config check waits until the Apply, so the plan can't wait for it. What
+        is staged stays staged, as it was"""
+        edits = [{"kind": "decision", "key": "x", "enabled": True}]
+        svc = self.updated(edits, ["3 change(s) planned"])
+        svc._refresh_pending = lambda e: None
+        svc.verify_wanted = self.clock()
+        with open(self.cpath, encoding="utf-8") as fh:
+            before = fh.read()
+        self.run_for(30)
+        self.assertEqual((self.plans(), svc.plan_result["edits"], svc.pending_edits()), (1, edits, edits))
+        self.assertNotIn("apply", self.runner.calls)
+        with open(self.cpath, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_only_a_check_due_soon_holds_the_plan(self):
+        """S15-3: a check that is due much later doesn't hold it; one due within minutes goes first"""
+        for ahead, plans in ((40, 1), (4, 0)):
+            with self.subTest(ahead=ahead):
+                svc = self.updated()
+                svc.plan_nothing_left = lambda: True
+                self.clock.advance(seconds=S.UPDATE_STAGGER)
+                svc.recheck_due = {"audit": self.clock() + datetime.timedelta(minutes=ahead)}
+                self.runner.calls.clear()
+                svc.queue.clear()
+                svc._update_plan_tick(self.clock())
+                self.assertEqual(svc.queue.count("plan"), plans)
+
+    def test_no_plan_is_promised_while_the_upgrade_search_runs(self):
+        svc = self.updated()
+        self.assertIn("a plan runs by itself soon", svc.changes_badge()[2])
+        svc.sweep_alive = lambda: True                                           # the plan waits for it, maybe for days
+        self.assertIn("so run plan, then Apply if it finds changes", svc.changes_badge()[2])
+        self.assertIn("Run plan and Apply so", S.after_update_html(svc.after_update()))
+        svc.sweep_alive = lambda: False
+        self.assertIn("a plan runs by itself soon", svc.changes_badge()[2])
+
+    def test_a_plan_that_fails_leaves_todays_step(self):
+        svc = self.updated(lines=["STOP: radarr doesn't answer"], rcs={"plan": 1})
+        self.run_for(30)
+        self.assertEqual(self.plans(), 1)                                        # not tried again and again
+        self.assertIn("so run plan, then Apply if it finds changes", svc.changes_badge()[2])
+        self.assertIn("Run plan and Apply so", S.after_update_html(svc.after_update()))
+
+    def test_your_own_plan_counts(self):
+        svc = self.updated()
+        svc.queue_plan()
+        self.run_for(20)
+        self.assertEqual(self.plans(), 1)
+
+    def test_a_restart_before_it(self):
+        self.updated()
+        self.svc.tick()
+        self.svc.save()
+        self.assertEqual(self.plans(), 0)
+        self.start()
+        self.run_for(20)
+        self.assertEqual(self.plans(), 1)
+
+    def test_a_kill_during_it_gives_it_one_more_try_and_no_more(self):
+        self.updated()
+        run = self.runner.run
+
+        def dies(name, *a, **k):
+            if name == "plan":
+                self.runner.calls.append("plan")
+                raise Killed
+            return run(name, *a, **k)
+        self.runner.run = dies
+        for begun in (1, 2):
+            with self.assertRaises(Killed):
+                self.run_for(20)
+            self.assertEqual(self.plans(), begun)
+            self.start()
+        self.run_for(20)
+        self.assertEqual(self.plans(), 2)
+        self.assertIn("so run plan", self.svc.changes_badge()[2])                # today's step stays
+
+    def test_never_in_safe_mode_nor_without_a_managed_library(self):
+        svc = self.updated()
+        svc.safe_mode = "a config that can't be read"
+        svc.recheck_due.clear()                                                  # nothing else holds it
+        with svc.lock:
+            for _ in range(30):
+                self.clock.advance(minutes=1)
+                svc._update_plan_tick(self.clock())
+        self.assertEqual((svc.queue, svc.update_plan), ([], {"tries": 0}))       # kept for a start that can read it
+        self.runner.calls.clear()
+        self.updated(instances={n: dict(i, mode="protect") for n, i in self.cfg["instances"].items()})
+        self.run_for(20)
+        self.assertEqual(self.plans(), 0)
+
+    def test_not_beside_an_apply_a_restore_a_job_or_the_search(self):
+        svc = self.updated()
+        svc.recheck_due.clear()
+        self.clock.advance(minutes=5)
+        idle = lambda: (setattr(svc, "running", None), svc.queue.clear())        # noqa: E731
+        for busy in ("apply", "page-write", "audit"):
+            for put in (lambda: setattr(svc, "running", busy), lambda: svc.queue.append(busy)):
+                idle()
+                put()
+                svc._update_plan_tick(self.clock())
+                self.assertNotIn("plan", svc.queue, busy)
+        idle()
+        svc.sweep["proc"] = C.FakeProc()                                         # a search that runs
+        svc._update_plan_tick(self.clock())
+        self.assertEqual(svc.queue, [])
+        svc.sweep["proc"] = None
+        svc._update_plan_tick(self.clock())
+        self.assertEqual(svc.queue, ["plan"])
+
+    def test_the_search_starts_after_it_or_an_hour_after_the_update(self):
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(10)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+        self.assertEqual([alive for n, alive in self.runner.during if n == "plan"], [False])
+        self.runner.calls.clear()
+        self.runner.spawned.clear()
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        svc._update_plan_tick = lambda now: None                                 # something keeps it waiting
+        self.run_for(55)
+        self.assertEqual(self.runner.spawned, [])
+        self.assertIn("the plan after the update runs first", svc.sweep["reason"])
+        self.run_for(10)
+        self.assertEqual(len(self.runner.spawned), 1)
+
+    def clock_back(self, off, minutes, plan=0):
+        """an update with the clock 30 days ahead; `minutes` later it is right again (off: the service was off then)"""
+        self.clock.advance(days=30)
+        svc = self.updated(sweep=True)
+        for k, t in (("plan_result", plan), ("apply_result", plan + 5)):                 # from before the update, ahead too
+            setattr(svc, k, {"at": S.iso(self.clock() - datetime.timedelta(minutes=60 - t)), "rc": 0, "verify_rc": 0,
+                             "plan": S.iso(self.clock() - datetime.timedelta(minutes=60 - plan))})
+        svc._sweep_stale_hold = lambda now: ()
+        svc.queue_after_update()
+        self.run_for(minutes)
+        self.assertEqual((self.plans(), self.runner.spawned), (0, []))
+        if off:
+            svc.save()
+            svc._recheck_save()
+            svc = self.start()
+            svc._sweep_stale_hold = lambda now: ()
+        self.clock.advance(days=-30)
+        return svc
+
+    def test_a_clock_that_was_ahead_at_the_update(self):
+        """1.2.3 review: the checks, the plan and the search don't wait for it to come round again"""
+        for off in (False, True):
+            with self.subTest(off=off):
+                svc = self.clock_back(off, 0.5)
+                self.run_for(1)
+                vc, now = S.parse_iso(svc.ver_changed_at), self.clock()
+                self.assertTrue(now - datetime.timedelta(minutes=3) <= vc <= now, vc)
+                pl, ap = S.parse_iso(svc.plan_result["at"]), S.parse_iso(svc.apply_result["at"])
+                self.assertTrue(pl < ap < vc)                                        # their order is kept
+                self.assertEqual(svc.apply_result["plan"], svc.plan_result["at"])
+                self.assertTrue(svc.after_update()["plan"])                          # and no Apply since the update
+                self.run_for(20)
+                self.assertEqual(sorted(set(self.runner.calls)), ["drift", "plan", "verify"])
+                self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+
+    def test_a_plan_by_hand_frees_the_search_after_the_clock_went_back(self):
+        svc = self.clock_back(False, 0.5)
+        svc._update_plan_tick = lambda now: None                                     # the service's own never comes
+        self.run_for(5)
+        self.assertEqual(self.runner.spawned, [])
+        svc.queue_plan()
+        self.run_for(2)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+
+    def test_the_wait_for_the_plan_is_no_safety_check(self):
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(0.5)
+        self.assertEqual(svc.sweep["reason"], S.SWEEP_PLAN_FIRST)
+        word, said, _d = S.sweep_reason_words("waiting", svc.sweep["reason"])
+        self.assertIn(word, S.SWEEP_NORMAL_WAITS)
+        self.assertIn(word, S.SWEEP_STATE_WORDS)
+        self.assertNotIn("safety check", said)
+
+    def test_a_clock_back_never_puts_what_is_older_after_the_update(self):
+        """1.2.3 recheck: the hour when summer time ends. An Apply, a plan and a config check from before the update stay
+        before it, wherever each one stands, and what came after it stays after it"""
+        t0, mins = self.clock(), lambda m: datetime.timedelta(minutes=m)
+        for off in (False, True):
+            for before, after in (((-55, -50, -45), ()), ((-40, -35, -30), ()), ((-90, -40, -5), ()), ((-2, -90, -30), ()),
+                                  ((-40, -50, 6), (2,)), ((3, 5, -20), (0, 1))):
+                with self.subTest(off=off, before=before):
+                    self.clock.t = t0
+                    svc = self.updated()
+                    svc.recheck_due.clear()
+                    at = [S.iso(t0 + mins(m)) for m in before]
+                    svc.plan_result, svc.apply_result = {"at": at[0], "rc": 0}, {"at": at[1], "rc": 0, "verify_rc": 0, "plan": at[0]}
+                    svc.jobs["verify"] = {"last": at[2], "passed": at[2], "rc": 0}
+                    svc.last_wall = None if off else t0 + mins(28)
+                    self.clock.t = t0 + mins(28 - 60)
+                    svc.jobs_wait_setup = lambda: True                              # nothing else runs in this tick
+                    svc.tick()
+                    vc = svc.ver_changed_at
+                    got = [svc.plan_result["at"], svc.apply_result["at"], svc.jobs["verify"]["passed"]]
+                    self.assertEqual([i for i, x in enumerate(got) if x >= vc], list(after), (got, vc))
+                    self.assertEqual(sorted(range(3), key=got.__getitem__), sorted(range(3), key=at.__getitem__))
+                    self.assertEqual((svc.apply_result["plan"], svc.jobs["verify"]["last"]), (got[0], got[2]))
+                    self.assertLessEqual(max(got + [vc]), S.iso(self.clock() + datetime.timedelta(seconds=4)))
+                    self.assertEqual(bool((svc.after_update() or {}).get("plan")), 1 not in after)
+
+    def test_a_long_wait_for_room_or_a_limit_is_no_safety_check(self):
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(10)
+        said = []
+        svc.alert = lambda key, msg, **k: said.append((key, msg))
+        for why, word in (("room for 40 searches at once, 90 searches in the last 24 h (limit 100), for sonarr Made Up S01",
+                           "making room"), ("100 searches in the last 24 h (limit 100)", "limit reached"), ("mover is running", None)):
+            svc.on_sweep_line(f"  12-27 01:00 waiting: {why}")
+            for hours, n in ((13, 0 if word else 1), (34, 0 if word else 1), (2, 1)):       # 13, 47 and 49 hours
+                said.clear()
+                self.clock.advance(hours=hours)
+                svc._sweep_poll(self.clock())
+                self.assertEqual(len(said), n, (why, hours))
+            self.assertEqual(said[0][0], f"sweep waiting: {word or 'mover'}")
+            self.assertEqual("safety check" in said[0][1], word is None, said)
+            self.assertEqual("Status → Check config ends it after 15 minutes." in said[0][1], word is not None, said)
+            self.assertEqual(S.alert_fix(said[0][0])[1], "/system/logs?job=sweep" if word else "/search#safety")
+            self.assertNotIn("Stop upgrade search", said[0][1])                          # a hung one never reads that file
+        svc.on_sweep_line("  12-27 03:00 searched [x264]: radarr Made Up 7")             # a search starts that clock again
+        svc.on_sweep_line("  12-27 03:01 waiting: 100 searches in the last 24 h (limit 100)")
+        self.clock.advance(hours=47)
+        said.clear()
+        svc._sweep_poll(self.clock())
+        self.assertEqual(said, [])
+
+    def test_a_search_that_makes_room_is_started_once(self):
+        """the wait for the update's plan and the search's own wait for a costly title: one start, no second plan
+        beside it, and a clean end starts it again"""
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(10)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+        proc = svc.sweep["proc"]
+        why = "room for 13 searches at once, 19 searches in the last hour (limit 20), for sonarr The Plan Cache S01"
+        svc.on_sweep_line(f"  12-27 01:00 waiting: {why}")
+        self.run_for(120)
+        self.assertIs(svc.sweep["proc"], proc)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+        self.assertEqual((svc.sweep["state"], svc.sweep["reason"], svc.sweep["wait_guard"]),
+                         ("waiting", why, T.SWEEP_HOLD_GUARD))
+        svc.on_sweep_line("  12-27 03:00 searched [x264]: radarr Made Up 7")
+        self.assertEqual((svc.sweep["state"], svc.sweep["wait_guard"]), ("running", None))
+        proc.rc = 0                                                              # it ends cleanly
+        self.run_for(120)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 2))
+
+    def test_no_update_no_plan(self):
+        self.svc = self.service(dict(self.JOBS))
+        self.runner.calls.clear()
+        self.assertIsNone(self.svc.update_plan)
+        self.run_for(20)
+        self.assertEqual(self.plans(), 0)
+
+
 # ---------------------------------------------------------------- 54: staging in place refreshes the count
 class StagingInPlace(unittest.TestCase):
     def test_a_stage_asks_for_a_pulse_and_reloads_changes(self):

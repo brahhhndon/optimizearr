@@ -1428,7 +1428,7 @@ def quarantine_expire_words(exp, cleanup):
     exp = _int(exp)
     if cleanup:
         return (f"Once a dated folder is older than {exp} days, Empty expired… on Storage → Quarantine deletes its "
-                "files for good (it asks first).")
+                "files for good (it asks first), but only while the copy they were a second one of is still there.")
     return (f"Files in the quarantine aren't deleted: Empty expired… (the one delete, for folders older than {exp} "
             "days) is off, and only the config file turns it on.")
 
@@ -1476,7 +1476,7 @@ def _storage_quarantine(d, q):
     where = Html(f"<code>{_e(arrtool.QUARANTINE_DIR)}/&lt;date&gt;/</code>")
     expire = (f"After {exp} days a dated folder is <b>expired</b>. "
               + ("Empty expired… below deletes its files for good: it asks first, with a tick box, and can't be "
-                 "undone." if conf.get("cleanup_enabled") else
+                 "undone. It leaves each file whose kept copy isn't in the library now, or isn't known." if conf.get("cleanup_enabled") else
                  "Empty expired… (it deletes those files for good) is off: turn it on on <a href='/settings?tab=rules"
                  "&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>, behind a red confirm. "
                  "Until then expired files stay until you delete them by hand."))
@@ -1543,13 +1543,22 @@ def _storage_quarantine(d, q):
         n = max(len(expired_rows), exp_files)                  # the folders' own totals: listings stop early
         gb = max(sum(_int(r.get("size")) for r in expired_rows), exp_bytes)
         if conf.get("cleanup_enabled"):
-            take = expired_rows[:cap]
+            stay = [r for r in expired_rows if r.get("stays")]             # it may be the only copy: never in a press
+            go = [r for r in expired_rows if not r.get("stays")]
+            n, gb, take = n - len(stay), gb - sum(_int(r.get("size")) for r in stay), go[:cap]
             more = f" This press takes the oldest {len(take)}. Press again for the rest." if n > len(take) else ""
-            out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
-                       f"{exp} days.{_e(more)} " +
-                       act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
-                                 "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
-                                "danger") + "</p></section>")
+            if take:
+                out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
+                           f"{exp} days.{_e(more)} " +
+                           act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
+                                     "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
+                                    "danger") + "</p></section>")
+            if stay:
+                out.append(f"<details class=hfold><summary>{plural(len(stay), 'expired file')} Empty expired… leaves: "
+                           "each may be your only copy</summary><p class=mut>Delete them by hand when you're sure.</p><ul>"
+                           + "".join(f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))}): {_e(r['stays'])}"
+                                     "</span></li>" for r in stay[:200])
+                           + (f"<li class=mut>… and {len(stay) - 200} more</li>" if len(stay) > 200 else "") + "</ul></details>")
         else:
             out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off, and "
                        "this page has no switch for it: only the config file turns it on (see Config file under "
@@ -3572,6 +3581,10 @@ GUIDE_STAGED_FIX = "Staged: it waits on Changes until you Apply."
 GUIDE_NOTE_FIX = "Nothing to do. This is a note, not counted. Hide it if you don't want it listed."
 
 
+# 1.2.3 (FIRST-4): a rank the owner never moved is Optimizearr's own, never put down to them
+GUIDE_OURS_WORDS = ((", but your tiers rank it", ", but Optimizearr ranks it"), (", but yours: ", ", but Optimizearr lists it as "),
+                    ("both guides differ from you", "both guides differ from Optimizearr"),
+                    ("as you do", "as Optimizearr does"), ("Keep yours unless", "Leave it unless"))
 GUIDE_YOU_WORDS = ((", but your tiers rank it", ", but you rank it"), (", but yours: ", ", but you list it as "))
 
 
@@ -3579,9 +3592,9 @@ def guide_mark(it, view):
     """a TRaSH or Dictionarry To fix row: guide_view's sentences, and what isn't counted (staged, a note). LOOK-3: one
     fact a line ("; ": semi_lines): what the guide and you say, the other guide, then your files"""
     fact = ", but ".join(split_top_semis(str(it.get("detail") or "").rstrip(".")))
-    for a, b in GUIDE_YOU_WORDS:
-        fact = fact.replace(a, b)
     words = sorted(view["words"], key=lambda w: w.startswith("You have "))
+    for a, b in GUIDE_YOU_WORDS if view.get("own", True) else GUIDE_OURS_WORDS:
+        fact, words = fact.replace(a, b), [w.replace(a, b) for w in words]
     it["detail"] = "; ".join([fact] + [w.rstrip(".") for w in words])
     if view["staged"]:
         it["staged"] = staged_rank_words(view["staged"])

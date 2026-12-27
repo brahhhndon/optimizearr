@@ -2,7 +2,7 @@
 downloading, a protected library's missing file, a failed search, the snooze streak) and the sweep's cross-seed
 trigger call, plus the read-only cross-seed-trigger command.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, io, json, os, sys, threading, time, unittest
+import datetime, io, json, os, random, sys, threading, time, unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
@@ -229,10 +229,17 @@ class CountsSearches(_Sweep):
         self.assertEqual(cost(r), 1)
 
     def test_one_that_does_not_fit_lets_the_others_go_first(self):
+        self.seed_state(2)
+        with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2 if r["id"] == 3 else 1):
+            out = self.sweep(max_searches_per_day=3)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+
+    def test_but_not_when_that_would_delay_it(self):
+        """it needs the whole limit: a search sent now would still count when the older one no longer does"""
         self.seed_state(1)
         with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2 if r["id"] == 3 else 1):
             out = self.sweep(max_searches_per_day=2)
-        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertEqual(self.calls, [], out)
 
     def test_one_that_costs_more_than_the_cap_still_gets_its_turn(self):
         with mock.patch.object(T, "search_cost", lambda m, c, a, r: 2):
@@ -335,9 +342,17 @@ class CountsSearches(_Sweep):
 class CostlySearches(_Sweep):
     """a season that costs several searches gets its turn in a long list, over simulated hours, within every limit"""
 
-    def run_hours(self, hours, heavy, **sw):
-        """heavy: {id: episodes} of pack-first seasons, at place 41 on -> (what was sent: [(seconds in, id, cost)], output)"""
-        clock, sent, start = [time.time()], [], time.time()
+    def run_hours(self, hours, heavy, at=40, change=None, unread=(), nap=None, begin=0, max_batches=None, **sw):
+        """heavy: {id: episodes} of pack-first seasons, at place 41 on -> (what was sent: [(seconds in, id, cost)], output).
+        at: another place; change(rows): edits the list; unread: libraries whose queue can't be read; nap(seconds in):
+        called at each pause; begin: seconds after now that it starts"""
+        start = time.time() + begin
+        clock, sent = [start], []
+
+        def pause(s, _stop):
+            clock[0] += s + 0.1
+            if nap:
+                nap(clock[0] - start)
         real_cost = T.search_cost
 
         def search(model, cli, app, r, near, recheck=None):
@@ -351,10 +366,13 @@ class CostlySearches(_Sweep):
                 p[lane] = []
             row = lambda i: dict(base, id=i, lane="x264", skip="", guard=None, hot=False, path=None, title=f"Made Up {i}")
             rows = [row(1000 + i) for i in range(400)]
-            rows[40:40] = [dict(row(i), instance="sonarr", app="sonarr", season=1,
+            rows[at:at] = [dict(row(i), instance="sonarr", app="sonarr", season=1,
                                 pack_first={"files": [1], "flagged": [2], "episodes": list(range(n)), "numbers": []})
                            for i, n in heavy.items()]
-            p["x264"] = rows
+            if change:
+                change(rows)
+            for r in rows:
+                p[r["lane"]].append(r)
         self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **dict(
             {"max_searches_per_hour": 20, "max_searches_per_day": 0, "lanes": {}, "repair_imports": False}, **sw))
         self.ready()
@@ -365,11 +383,11 @@ class CostlySearches(_Sweep):
             plan_hook(p)
             return p
         with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
-                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "queued_targets", lambda *a: set()), \
-                mock.patch.object(T, "sweep_guards", self.only_caps), \
-                mock.patch.object(T, "nap", lambda s, _stop: clock.__setitem__(0, clock[0] + s + 0.1)), \
+                mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
+                    T, "queued_targets", lambda clients, failed: failed.update(unread) or set()), \
+                mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(time, "time", lambda: clock[0]):
-            rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=hours * 4)
+            rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=max_batches or hours * 4)
         self.assertEqual(rc, 0, out[-2000:])
         return sent, out
 
@@ -404,12 +422,197 @@ class CostlySearches(_Sweep):
         self.assertIn(7, {i for _t, i, _c in sent})
         self.assert_within(sent, 50, 86400)
 
+    def first(self, **change):
+        """change for run_hours: the first row (title 7) gets these fields"""
+        return lambda rows: rows[0].update(change)
+
+    def held_nobody(self, sent, out):
+        self.assertNotIn(7, [i for _t, i, _c in sent], out[-2000:])
+        self.assertNotIn("Made Up 7 1: goes", out)
+        self.assertNotIn("costs ", out)
+        self.assertNotIn("waiting: room", out)
+        self.assertGreaterEqual(sum(c for t, _i, c in sent if t < 3600), 10)         # every place the hour had left
+
+    def test_one_that_may_not_be_searched_today_makes_nobody_wait(self):
+        """98: a spent daily share, a spent retry limit and an unreadable queue are asked before its cost"""
+        t = time.time()
+        T.save_meta(self.model, {"radarr:900:": {"last": t - 7200, "lane": "cutoff", "hot_last": t - 7200}})
+        def share(rows):                                  # the last search of its kind today goes right before it, in one batch
+            rows[0]["lane"] = "cutoff"
+            rows.insert(0, dict(rows[1], id=999, lane="cutoff"))
+        for name, kw in (("share", {"change": share, "lanes": {"cutoff": 2}}),
+                         ("retry", {"change": self.first(hot=t + 9e6), "recent_release_retry": {"days": 3, "max_per_day": 1}}),
+                         ("queue", {"unread": ("sonarr",)})):
+            with self.subTest(name):
+                if os.path.exists(self.st_path):
+                    os.remove(self.st_path)
+                self.seed_state(10)
+                self.held_nobody(*self.run_hours(3, {7: 12}, at=0, **kw))
+
+    def test_the_others_use_what_the_costly_ones_cannot(self):
+        """97: 30 titles at 13 searches stood side by side: 7 of 20 an hour unused, and nothing behind them moved"""
+        sent, out = self.run_hours(24, {i: 12 for i in range(30)}, at=0)
+        by_hour = [[(i, c) for t, i, c in sent if n * 3600 - 1 <= t < (n + 1) * 3600 - 1] for n in range(24)]
+        for n, went in enumerate(by_hour):
+            self.assertGreaterEqual(sum(c for _i, c in went), 19, (n, out[-1500:]))
+            self.assertTrue([i for i, _c in went if i >= 1000], n)
+            self.assertEqual(len([i for i, _c in went if i < 1000]), 1, n)                # and one of them each hour, as before
+        self.assert_within(sent, 20, 3600)
+
+    def test_costly_ones_go_in_their_order_within_an_hour_each(self):
+        cost = {1: 10, 2: 14, 3: 6, 4: 19, 5: 3, 6: 20}
+        sent, _out = self.run_hours(12, {i: c - 1 for i, c in cost.items()}, at=0)
+        at = {i: t for t, i, _c in sent if i < 1000}
+        self.assertEqual(set(at), set(cost))
+        for a, b in ((1, 2), (2, 4), (4, 6)):                                       # the ones that had to wait
+            self.assertLessEqual(at[b] - at[a], 3600 + 900, (a, b))                   # a window and one pause
+        self.assert_within(sent, 20, 3600)
+
+    def test_two_days_within_both_limits(self):
+        sent, _out = self.run_hours(48, {i: 4 + i for i in range(12)}, at=30, max_searches_per_day=150)
+        self.assert_within(sent, 20, 3600)
+        self.assert_within(sent, 150, 86400)
+        self.assertEqual([i for _t, i, _c in sent if i < 1000], list(range(12)))
+        self.assertGreaterEqual(sum(c for t, _i, c in sent if t < 86400), 140)
+        self.assertGreater(len([i for t, i, _c in sent if i >= 1000 and t >= 86400]), 20)
+
+    def test_a_costly_one_of_another_kind_keeps_the_last_search_of_its_kind(self):
+        """the held one's kind has two searches left today: a small one of that kind takes the first, never the last"""
+        def cutoff(rows):
+            rows[:] = [dict(r, lane="cutoff") for r in rows[:3]]
+        self.seed_state(10)
+        sent, out = self.run_hours(3, {7: 12}, at=0, change=cutoff, lanes={"cutoff": 2})
+        self.assertEqual([i for _t, i, _c in sent], [1000, 7], out[-2000:])
+
+    def test_a_stop_while_it_waits_and_a_new_run_go_on_from_there(self):
+        self.seed_state(19)
+        stop = os.path.join(self.model.state_dir, "sweep.stop")
+
+        def nap(t):
+            if t > 1500:
+                open(stop, "w").close()
+        first, out = self.run_hours(8, {7: 18}, at=0, nap=nap)
+        self.assertIn("stop file found; ending cleanly", out)
+        self.assertFalse(os.path.exists(stop))
+        self.assertEqual([i for _t, i, _c in first if i < 1000], [])
+        second, out = self.run_hours(4, {7: 18}, at=0, begin=1900)                    # a new run, in the same wait
+        t7 = next(t for t, i, _c in second if i == 7)
+        self.assertLessEqual(1900 + t7, 3600 + 900)                                   # as if it had never stopped
+        self.assert_within([(t, i, c) for t, i, c in first] + [(t + 1900, i, c) for t, i, c in second], 20, 3600)
+
+    def test_an_update_during_a_wait_passes_no_limit(self):
+        """1.2.3: an update ends the run, and the next one starts when the update's plan is made (minutes) or an hour
+        after the update: the searches sent before it still count, and the costly one gets its turn"""
+        for begin in (1900, 1500 + 3600 + 60):
+            with self.subTest(begin):
+                if os.path.exists(self.st_path):
+                    os.remove(self.st_path)
+                self.seed_state(19)
+                stop = os.path.join(self.model.state_dir, "sweep.stop")
+                first, _ = self.run_hours(8, {7: 18}, at=0, nap=lambda t, stop=stop: t > 1500 and open(stop, "w").close())
+                second, out = self.run_hours(4, {7: 18}, at=0, begin=begin)
+                self.assertIn(7, [i for _t, i, _c in second], out[-2000:])
+                self.assertTrue([i for _t, i, _c in second if i >= 1000])
+                with open(self.st_path, encoding="utf-8") as fh:            # every search on record, the 19 before it too
+                    at = sorted(v for k, v in json.load(fh).items() if not k.startswith("_") and isinstance(v, (int, float)))
+                self.assertEqual(len(at), 19 + sum(c for _t, _i, c in first + second))
+                self.assertLessEqual(max(sum(t - 3600 < u <= t for u in at) for t in at), 20)
+
+    def test_a_start_every_hour_does_not_begin_the_wait_again(self):
+        """1.2.3 review: a limit of 100 a day and one that costs 40: it goes, however often the search starts again"""
+        t = time.time()
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        with open(self.st_path, "w") as fh:
+            json.dump({f"radarr:{100 + i}:": t - 86400 + 864 * i + 60 for i in range(100)}, fh)
+        sent = []
+        for hour in range(40):
+            got, _out = self.run_hours(1, {7: 39}, at=0, begin=hour * 3600, max_searches_per_hour=0, max_searches_per_day=100)
+            sent += [(t_ + hour * 3600, i, c) for t_, i, c in got]
+            with open(self.st_path, encoding="utf-8") as fh:
+                state = json.load(fh)
+            at = [v for k, v in state.items() if not k.startswith("_")]
+            self.assertLessEqual(max(sum(u - 86400 < v <= u for v in at) for u in at), 100)          # the day before too
+            if 7 in [i for _t, i, _c in got]:
+                break
+            self.assertIn(T.SWEEP_WAIT_KEY + "sonarr:7:1", state)
+        self.assertEqual([c for _t, i, c in sent if i == 7], [40])
+        self.assertTrue([i for _t, i, _c in sent if i >= 1000])                       # small ones went meanwhile
+        self.assertNotIn(T.SWEEP_WAIT_KEY + "sonarr:7:1", state)                      # and its wait is over
+
+    def test_the_kept_start_of_a_wait_and_a_clock_that_jumps(self):
+        st = {"radarr:1:": 5000.0}
+        self.assertEqual([T.wait_began(st, "a", t) for t in (10_000, 13_000)], [10_000, 10_000])
+        self.assertEqual(T.wait_began(st, "a", 9_000), 9_000)                         # it was ahead: begins now, never later
+        self.assertEqual(T.wait_began(st, "b", 9_500), 9_500)
+        late = 9_100 + T.SWEEP_WAIT_KEPT
+        self.assertEqual(T.wait_began(st, "a", late), late)                           # an old one is from a wait before
+        self.assertEqual(st, {"radarr:1:": 5000.0, "_wait:a": late, "_wait:b": 9_500})
+        self.assertEqual((T.searches_today(st, 10_000), T.searches_last_hour(st, 10_000)), (1, 0))        # no search
+        with open(self.st_path, "w") as fh:
+            json.dump(st, fh)
+        self.assertEqual(T.load_sweep_state(self.st_path), st)                        # numbers only: older versions read it too
+
+    def test_max_batches_ends_a_wait_too(self):
+        self.seed_state(19)
+        sent, out = self.run_hours(1, {7: 19}, at=0, max_batches=2)
+        self.assertEqual(sent, [], out)
+        self.assertEqual(out.count("the others wait for sonarr Made Up 7"), 2)
+        self.assertIn("sweep run finished", out)
+
+    def test_the_costly_one_never_waits_longer_than_before(self):
+        """may_go, over made-up days: a small one asks each minute. The costly one goes no later than under the rule
+        before (others go freely for an hour, then all wait), within the hour for an hourly limit, and no cap is passed"""
+        rnd, day0, went = random.Random(97), 1_800_000_000, 0
+        for turn in range(60):
+            hour, day = ((20, 0), (20, 60), (0, 40), (12, 90))[turn % 4]
+            sw = {"max_searches_per_hour": hour, "max_searches_per_day": day}
+            past = {}
+            for at in sorted(day0 - rnd.randrange(1, 86400) for _ in range(rnd.choice((30, 200)))):
+                if T.cap_room(past, sw, 1, at)[0] == "ok":
+                    past[f"radarr:{len(past)}:"] = at
+            for i in range(rnd.randrange(12)):                                      # and some right before
+                if T.cap_room(past, sw, 1, day0)[0] == "ok":
+                    past[f"radarr:{len(past)}:"] = day0 - 1
+            held, waited = rnd.randrange(2, min(c for c in (hour, day) if c) + 1), {}
+            for rule in ("before", "now"):
+                state = dict(past)
+                for m in range(1600):
+                    at = day0 + m * 60
+                    if T.cap_room(state, sw, held, at)[0] == "ok":
+                        break
+                    if (T.may_go(state, sw, 1, held, day0, at) if rule == "now" else
+                            T.cap_room(state, sw, 1, at) if m < 60 else ("wait", ""))[0] == "ok":
+                        state[f"radarr:n{m}:"] = at
+                        went += rule == "now"
+                    for cap, used in ((hour, T.searches_last_hour(state, at)), (day, T.searches_today(state, at))):
+                        self.assertTrue(not cap or used <= cap, (sw, used))
+                waited[rule] = m
+            self.assertLessEqual(waited["now"], waited["before"], (sw, held))
+            if not day:
+                self.assertLessEqual(waited["now"], 61, (sw, held))
+        self.assertGreater(went, 100)
+
+    def test_a_full_day_behind_it_lets_small_ones_go_too(self):
+        """a daily limit used evenly all day: room frees one search at a time, and not all of it goes to the costly ones"""
+        t = time.time()
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        with open(self.st_path, "w") as fh:
+            json.dump({f"radarr:{100 + i}:": t - 86400 + 576 * i + 60 for i in range(150)}, fh)
+        sent, _out = self.run_hours(20, {i: 12 for i in range(10)}, at=0, max_searches_per_day=150)
+        small = [t_ for t_, i, _c in sent if i >= 1000]
+        self.assertTrue(small)                                                       # before: none in these 20 hours
+        self.assertLess(small[0], 3600)
+        self.assertGreater(len(small), 15)
+        self.assertGreater(len(sent) - len(small), 4)
+        self.assertLess(next(t_ for t_, i, _c in sent if i == 0), 4 * 3600)
+
     def test_while_it_waits_the_reason_is_said(self):
         _sent, out = self.run_hours(8, {7: 17})
         self.assertIn("costs 18 searches", out)
         self.assertGreater(out.count("the others wait for sonarr Made Up 7"), 1)          # several batches, one spell
         self.assertIn("goes first in the next batch", out)
         self.assertRegex(out, r"waiting: room for 18 searches at once, \d+ searches in the last hour \(limit 20\)")
+        self.assertIn("(limit 20), for sonarr Made Up 7 1\n", out)                      # named, and the page reads it
         with open(os.path.join(self.model.state_dir, "sweep-history.jsonl")) as fh:
             held = [r for r in map(json.loads, fh) if r.get("guard") == T.SWEEP_HOLD_GUARD]
         self.assertEqual([S.sweep_hold_words(r) for r in held], ["room for one big search"])
@@ -468,6 +671,12 @@ class CostlySearches(_Sweep):
         word, plain, _d = S.sweep_reason_words("waiting", "room for 9 searches at once, 15 searches in the last hour (limit 20)")
         self.assertEqual(word, "making room")
         self.assertIn("one title that costs 9 searches: 15 of 20 searches an hour are used", plain)
+        raw = "room for 9 searches at once, 15 searches in the last 24 h (limit 20), for sonarr The Full Cache (Queue) 1"
+        word, plain, _d = S.sweep_reason_words("waiting", raw)
+        self.assertEqual(word, "making room")
+        self.assertIn("Making room for sonarr The Full Cache (Queue) 1, which costs 9 searches: 15 of 20 searches a day", plain)
+        self.assertIn("Smaller searches go on meanwhile when there is room beside it.", plain)
+        self.assertEqual(S.guard_of(raw), T.SWEEP_HOLD_GUARD)                       # not the cache or queue check
 
 
 class PageFollowsTheSearch(_Sweep):

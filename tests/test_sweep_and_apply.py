@@ -1,6 +1,6 @@
 """The sweep, apply, renames and labels: one test per failure mode.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import copy, http.client, json, os, re, subprocess, sys, tempfile, threading, types, unittest
+import contextlib, copy, html, http.client, io, json, os, re, shutil, subprocess, sys, tempfile, threading, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -377,6 +377,43 @@ class ApplyChecks(RV.Base):
                          {"done": [], "how": "failed its check", "at": "radarr", "left": ["sonarr"]})
         self.assertTrue(S.summary_of(out.splitlines()).startswith("POST-APPLY CHECKS FAILED: - radarr"))
 
+    def test_the_log_names_a_library_on_disk_before_its_first_write(self):
+        """1.2.3: after a power cut a library that was begun never reads as not touched"""
+        path, _, _ = self.plan()
+        synced, before, sync = [], {}, os.fsync
+
+        def fsync(fd):
+            sync(fd)
+            bdir = next((d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-")), None)
+            log = os.path.join(self.model.state_dir, bdir, "apply.log") if bdir else ""
+            if os.path.exists(log) and os.path.samestat(os.fstat(fd), os.stat(log)):
+                with open(log) as fh:
+                    synced[:] = [ln.split()[2] for ln in fh if ln.startswith("--- applying ")]
+        for n, m in (("radarr", self.radarr), ("sonarr", self.sonarr)):
+            for verb in ("put", "post", "delete"):
+                def call(*a, _f=getattr(m, verb), _n=n, **k):
+                    before.setdefault(_n, list(synced))
+                    return _f(*a, **k)
+                setattr(m, verb, call)
+        with mock.patch.object(os, "fsync", fsync):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(before, {"radarr": ["radarr"], "sonarr": ["radarr", "sonarr"]})
+
+    def test_a_folder_that_cannot_sync_never_stops_the_apply(self):
+        path, _, _ = self.plan()
+        sync = os.fsync
+
+        def no(fd):
+            bdir = next((d for d in os.listdir(self.model.state_dir) if d.startswith("pre-apply-")), None)
+            log = os.path.join(self.model.state_dir, bdir, "apply.log") if bdir else ""
+            if os.path.exists(log) and os.path.samestat(os.fstat(fd), os.stat(log)):
+                raise OSError(22, "Invalid argument")
+            sync(fd)
+        with mock.patch.object(os, "fsync", no):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+
     def test_apply_that_an_app_ends_says_which_libraries_it_did(self):
         path, _, _ = self.plan()
 
@@ -544,11 +581,191 @@ class RestoreSaysWhatItDoes(RV.Base):
         self.assertIn("left in place, made since the backup: quality profile 'Made since'", out)
         self.assertIn("1 delay profile", out)
 
+    def journal(self, folder, *rows):
+        """an Apply's own journal in a backup folder beside this one, written as Apply writes it"""
+        d = os.path.join(os.path.dirname(self.bdir), folder)
+        j = T.SummaryJournal(os.path.join(d, "journal.jsonl"))
+        for inst, path, body, phase in rows:
+            j.write(inst, "PUT", path, body, phase="attempt")
+            j.write(inst, "PUT", path, None, phase=phase)
+        return d
+
+    def test_titles_an_apply_unmonitored_are_said_to_stay_so(self):
+        """1.2.3 (F4-1): a backup holds no monitored state, so the restore names what it leaves"""
+        off = lambda ids: {"movieIds": ids, "monitored": False}  # noqa: E731
+        rc, out = self.restore()
+        self.assertNotIn("unmonitored", out)
+        self.bdir = shutil.move(self.bdir, os.path.join(os.path.dirname(self.bdir), "pre-apply-20261201-010101"))
+        self.journal("pre-apply-20261201-010101", ("radarr", "/movie/editor", off([1, 2]), "ok"),
+                     ("radarr", "/movie/editor", {"movieIds": [8], "qualityProfileId": 4}, "ok"),
+                     ("sonarr", "/series/editor", {"seriesIds": [5], "monitored": False}, "ok"))
+        self.journal("pre-apply-20261130-010101", ("radarr", "/movie/editor", off([7]), "ok"))          # before it
+        self.journal("pre-apply-20261202-010101", ("radarr", "/movie/editor", off(list(range(1000, 1150))), "ok"),
+                     ("radarr", "/movie/editor", off([3]), "error"))                                    # after it
+        want = "  not restored: 152 titles an Apply unmonitored (Leaving Soon): turn monitoring on again in Radarr"
+        rc, out = self.restore()
+        self.assertEqual((rc, self.radarr.writes), (0, []), out)
+        self.assertIn(want, out)
+        self.assertIn("152 titles an Apply unmonitored", S.restore_dry_run_html(out, "radarr"))
+        rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(want, out)
+        self.assertIn("radarr: restored and checked", out)
+        self.assertFalse([w for w in self.radarr.writes if "monitored" in str(w)])              # said, never written
+
+    def test_seasons_an_apply_unmonitored_are_said_too(self):
+        d = self.journal("pre-apply-20261201-010101", ("sonarr", "/series/12", {"id": 12, "x": "y" * 400}, "ok"),
+                         ("sonarr", "/series/12", {"id": 12}, "ok"), ("sonarr", "/series/13", {"id": 13}, "error"))
+        self.assertIn("seasons of 1 series an Apply unmonitored", T.restore_unmonitored_words(d, "sonarr", "sonarr"))
+        self.assertEqual(T.restore_unmonitored_words(d, "radarr", "radarr"), "")
+
     def test_an_answer_of_the_wrong_shape_is_never_no_difference(self):
         get = self.radarr.get
         self.radarr.get = lambda p, *a, **k: {} if p == "/qualityprofile" else get(p, *a, **k)
         with self.assertRaises((RuntimeError, T.Abort)):
             self.restore()
+
+
+class RestoreStopsAtTheFirstThatIsNotRight(RV.Base):
+    """1.2.3: three libraries, a Read only one between them. The second doesn't come back right: nothing is sent to the
+    third, and the result names those done, not right and not touched"""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(T, "_settle_sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+        self.tv2 = copy.deepcopy(self.sonarr)
+        self.clients["tv2"] = (self.tv2, "sonarr", "4.0.20")
+        self.clients["radarr2"] = self.clients.pop("radarr-archive")        # Read only, between radarr and sonarr
+        for new, old in (("tv2", "sonarr"), ("radarr2", "radarr-archive")):
+            self.model.c["instances"][new] = copy.deepcopy(self.model.c["instances"][old])
+        self.assertTrue(self.model.protected("radarr2"))
+        self.bdir = _testenv.quiet(T.backup, self.model, self.clients, "test")
+        for m in (self.radarr, self.sonarr, self.tv2):
+            m.profiles[0]["minFormatScore"] = 77
+        self.asked = []                                         # every request, in order, by library
+        for n, m in (("radarr", self.radarr), ("sonarr", self.sonarr), ("tv2", self.tv2)):
+            for verb in ("get", "put", "post", "delete"):
+                def call(path, *a, _f=getattr(m, verb), _n=n, _v=verb, **k):
+                    self.asked.append((_n, _v, path))
+                    return _f(path, *a, **k)
+                setattr(m, verb, call)
+
+    def restore(self, **kw):
+        return self.run_cmd(T.cmd_restore, dir=self.bdir, **dict({"apply": True, "understood": True}, **kw))
+
+    def stopped(self, how, summary, rest="tv2"):
+        rc, out = self.restore()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"{T.APPLY_STOPPED_AT} done: radarr; {how}: sonarr; not touched: {rest}", out)
+        self.assertEqual(S.apply_where(out.splitlines()), {"done": ["radarr"], "how": how, "at": "sonarr", "left": [rest]})
+        self.assertIn(f"run the same restore again, or only what is left with --only {rest}. To undo it, go back to the "
+                      "backup it took first: python3 arrtool.py restore ", out)
+        first = next(i for i, x in enumerate(self.asked) if x[1] != "get")      # before it: the backup it takes first
+        self.assertEqual([x for x in self.asked[first:] if x[0] == "tv2"], [])
+        self.assertEqual(self.tv2.profiles[0]["minFormatScore"], 77)
+        self.assertIn("radarr: restored and checked\n  radarr2: protected, skipped\n", out)
+        self.assertIn(summary, S.summary_of(out.splitlines()))
+        h = S.page_write_html({"kind": "restore", "at": "2026-12-12T12:00:00", "rc": rc, "lines": out.splitlines()[-40:],
+                               "summary": S.summary_of(out.splitlines())})
+        self.assertIn(f"done: radarr; {how}: sonarr; not touched: {rest}", h)
+        self.assertIn(html.escape(summary), h)
+
+    def put_answers(self, path, answer):
+        put = self.sonarr.put
+
+        def other(p, b):
+            if not p.startswith(path):
+                return put(p, b)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        self.sonarr.put = other
+
+    def test_one_that_reads_back_different(self):
+        self.put_answers("/qualityprofile/", {})                # answers OK and saves nothing
+        self.stopped("failed its check", "sonarr: restored, but ")
+
+    def test_one_that_cannot_be_read_back(self):
+        left = T.restore_left
+        with mock.patch.object(T, "restore_left", lambda cli, app, *a, **k: left(cli, app, *a, **k) if app == "radarr"
+                               else (_ for _ in ()).throw(RuntimeError("GET /tag: HTTP 503"))):
+            self.stopped("sent, not checked", "couldn't be read back to check")
+
+    def test_one_with_a_title_that_did_not_return(self):
+        moved = self.sonarr.items[0]
+        moved["qualityProfileId"] = next(p["id"] for p in self.sonarr.profiles if p["id"] != moved["qualityProfileId"])
+        self.put_answers("/series/editor", RuntimeError("PUT /series/editor: HTTP 400"))
+        self.stopped("failed its check", "restored, except the profile of 1 title(s)")
+
+    def test_one_that_refuses_a_write(self):
+        self.put_answers("/qualityprofile/", RuntimeError("PUT /qualityprofile/1: HTTP 500"))
+        self.stopped("part way", "sonarr: RESTORE STOPPED: PUT /qualityprofile/1: HTTP 500")
+
+    def test_one_that_is_down_before_its_first_write(self):
+        get = self.sonarr.get
+
+        def down(p, *a, **k):
+            if any(v != "get" for _n, v, _p in self.asked):     # up for the backup, then gone
+                raise RuntimeError(f"GET {p}: HTTP 503")
+            return get(p, *a, **k)
+        self.sonarr.get = down
+        self.stopped("part way", "sonarr: RESTORE STOPPED: GET /customformat: HTTP 503")
+
+    def test_a_stop_signal_in_the_read_back_says_where(self):
+        left, buf = T.restore_left, io.StringIO()
+
+        def stop(cli, app, *a, **k):
+            if app == "sonarr":
+                raise T.Terminated("SIGTERM")
+            return left(cli, app, *a, **k)
+        with mock.patch.object(T, "restore_left", stop), contextlib.redirect_stdout(buf), self.assertRaises(T.Terminated):
+            T.cmd_restore(self.model, types.SimpleNamespace(dir=self.bdir, apply=True, understood=True, only=None))
+        self.assertEqual(S.apply_where(buf.getvalue().splitlines()),
+                         {"done": ["radarr"], "how": "sent, not checked", "at": "sonarr", "left": ["tv2"]})
+
+    def test_a_stop_signal_between_two_libraries_says_where(self):
+        """1.2.3 review: at the first read of the second one, before anything was sent to it"""
+        get, buf = self.sonarr.get, io.StringIO()
+
+        def stop(p, *a, **k):
+            if any(v != "get" for _n, v, _p in self.asked):     # the backup is taken, radarr is written
+                raise T.Terminated("SIGTERM")
+            return get(p, *a, **k)
+        self.sonarr.get = stop
+        with contextlib.redirect_stdout(buf), self.assertRaises(T.Terminated):
+            T.cmd_restore(self.model, types.SimpleNamespace(dir=self.bdir, apply=True, understood=True, only=None))
+        self.assertEqual(S.apply_where(buf.getvalue().splitlines()),
+                         {"done": ["radarr"], "how": "part way", "at": "sonarr", "left": ["tv2"]})
+        self.assertIn("run the same restore again", buf.getvalue())
+
+    def test_only_what_is_left_goes_on_from_there(self):
+        self.put_answers("/qualityprofile/", {})
+        self.assertEqual(self.restore()[0], 1)
+        rc, out = self.restore(only=["tv2"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("tv2: restored and checked", out)
+        self.assertNotEqual(self.tv2.profiles[0]["minFormatScore"], 77)
+        rc, out = self.restore(only=["sonarr"])                 # one library: none was left
+        self.assertEqual(rc, 1, out)
+        self.assertIn("done: none; failed its check: sonarr; not touched: none", out)
+        self.assertNotIn("--only", out)
+
+    def test_a_dry_run_still_shows_every_library(self):
+        rc, out = self.restore(apply=False, understood=False)
+        self.assertEqual(rc, 0, out)
+        for n in ("radarr", "sonarr", "tv2"):
+            self.assertIn(f"===== {n}: ", out)
+        self.assertNotIn(T.APPLY_STOPPED_AT, out)
+        self.assertEqual([x for x in self.asked if x[1] != "get"], [])
+
+    def test_all_right_restores_all_three(self):
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        for n in ("radarr", "sonarr", "tv2"):
+            self.assertIn(f"{n}: restored and checked", out)
+        self.assertNotIn(T.APPLY_STOPPED_AT, out)
 
 
 class RenameAndLabels(RV.Base):

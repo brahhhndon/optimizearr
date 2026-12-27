@@ -325,6 +325,33 @@ class UndoApplyPicker(RestorePage):
         self.assertNotIn("Undo this Apply in ", body)
         self.assertEqual(self.calls, [])                                    # the list reads nothing from an arr
 
+    def later(self, name, *insts):
+        """another Apply's backup, with what its run changed"""
+        for i in insts:
+            self.write(name, i, A.snap(inst=i))
+        with open(os.path.join(self.svc.state_dir, name, "journal.jsonl"), "w") as fh:
+            for i in insts:
+                fh.write(json.dumps({"at": "2026-12-02T01:01:05", "method": "PUT", "instance": i,
+                                     "path": "/api/v3/customformat/1", "phase": "ok"}) + "\n")
+
+    def test_undoing_an_older_apply_says_which_later_ones_go_too(self):
+        """1.2.3 (F4-4): the backup is the library as it was then, so later Applies to it are taken back as well"""
+        h = self.ready()
+        for path in ("/undo", f"/undo/apply?backup={self.BK}"):
+            self.assertNotIn("Also takes back", self.req("GET", path, h)[1].decode())
+        self.later("pre-apply-20261202-010101", "radarr")
+        self.later("pre-apply-20261203-020202", "radarr")
+        self.later("pre-apply-20261130-010101", "sonarr")                    # before it: not taken back
+        want = "Also takes back the 2 later Applies in radarr ("
+        body = self.req("GET", f"/undo/apply?backup={self.BK}", h)[1].decode()
+        self.assertIn(want, body)
+        self.assertNotIn("in sonarr (", body)
+        self.assertIn("Also takes back the 2 later Applies in the library you pick (", self.req("GET", "/undo", h)[1].decode())
+        body = self.post(h)[1].decode()
+        self.assertIn(f"<p class=warn>{want}", body)
+        self.assertIn("name=understood value=1 required", body)
+        self.assertNotIn("Also takes back", self.post(h, backup="pre-apply-20261203-020202")[1].decode())
+
     def test_picker_is_restores_own_form(self):
         h = self.ready()
         code, body, hd = self.req("GET", f"/undo/apply?backup={self.BK}", h)

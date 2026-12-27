@@ -1596,10 +1596,10 @@ def hold_for_rollout(ops, stage, checked=False, update=False):
     if update:
         ops["notes"].append(f"{UPDATE_WORDS}: held until plan checks the marker: {what}. Plan, then Apply")
     elif stage == "P0":
-        ops["notes"].append(f"rollout round 1 of 2: only '{FILE_MARKER_CF}' (0 points) is planned; held until round "
+        ops["notes"].append(f"part 1 of 2: only '{FILE_MARKER_CF}' (0 points) is planned; held until part "
                             f"2: {what} (the file marker must be proven first). Apply, then plan again")
     else:
-        ops["notes"].append(f"rollout round 2 of 2 pending: held until round 2: {what} (the file marker must be "
+        ops["notes"].append(f"part 2 of 2 waits: held until part 2: {what} (the file marker must be "
                             "proven first: plan checks it, then Apply)")
     return ops
 
@@ -2428,7 +2428,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
             ops["notes"].append(f"{UPDATE_WORDS}: the file marker was checked on the live library ('{FILE_MARKER_CF}' "
                                 "on the stored files it has, if any, not on a test release); the new formats are planned now")
         else:
-            ops["notes"].append(f"rollout round 2 of 2: the file marker was checked on the live library "
+            ops["notes"].append(f"part 2 of 2: the file marker was checked on the live library "
                                 f"('{FILE_MARKER_CF}' on the stored files it has, if any, not on a test release); every held change is "
                                 "planned now")
     elif stage == "P2":
