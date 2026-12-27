@@ -1024,7 +1024,7 @@ backups, where Optimizearr's own settings are kept.
     stopped until the next nightly config check passes (a container restart included; a Run now config check doesn't
     restart it). Nothing it already grabbed is undone. One state word for the pill, the answer line at the top, Tasks'
     row and Status' tile ([the list](upgrade-search.md#what-the-page-says)); the normal waits (between runs, quiet
-    hours, limit reached) are gray, and a safety check is named only when one holds the search. Held, an error,
+    hours, limit reached, making room, plan first) are gray, and a safety check is named only when one holds the search. Held, an error,
     paused, off, stopping, stopped by you or a check that isn't set up show no hit rate and no time estimate; held says
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under

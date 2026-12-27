@@ -169,6 +169,19 @@ def may_go(state, sw, cost, held=0, since=0, when=None):
     return "wait", ""
 
 
+SWEEP_WAIT_KEY = "_wait:"       # + a target's key, in sweep-state.json: when it began to wait for room (no search: "_")
+SWEEP_WAIT_KEPT = 3 * 86400     # a daily limit has let it through by then: an older one is from a wait before
+
+
+def wait_began(state, key, when=None):
+    """when the costly target `key` began to wait for room: kept in the state, so a new run goes on with that wait. One
+    in the future (the clock was ahead) or over SWEEP_WAIT_KEPT old begins now"""
+    when = when or time.time()
+    for k in [k for k, v in state.items() if k.startswith(SWEEP_WAIT_KEY) and not 0 <= when - v <= SWEEP_WAIT_KEPT]:
+        del state[k]
+    return state.setdefault(SWEEP_WAIT_KEY + key, when)
+
+
 SWEEP_LOOK_PAST = 100           # targets that wait for room a batch looks past, for ones that may go meanwhile
 SWEEP_HOLD_GUARD = "room for one big search"         # what the search history says held it then
 
@@ -4225,7 +4238,6 @@ def _cmd_sweep(model, args):
           f"{len(todo)} to go", flush=True)
     lpm = {k: v for k, v in (sw.get("library_path_map") or {}).items() if not k.startswith("_")}
     batches = unclear = 0
-    waiting = {}                                # {target key: since when it is the first that waits for room}
     told, last_held, out_now = set(), None, []      # costly ones named in the log; the last that held others; what this batch sent
 
     def count_search(r, key, cost):
@@ -4235,6 +4247,7 @@ def _cmd_sweep(model, args):
         out_now.append(key)
         unsent = pack_first_searches(model, r) - 1 if r.get("pack_first") and not r.get("pack_first_episodes_sent") else 0
         note_searches(state, key, t, cost - unsent)
+        state.pop(SWEEP_WAIT_KEY + key, None)
         note_turn(meta.setdefault(key, {}), r["lane"], t, r.get("hot"))
         if r.get("by_episode"):
             note_episodes(meta[key], r, t)
@@ -4398,7 +4411,7 @@ def _cmd_sweep(model, args):
                     # one that costs more than a whole limit has its room kept by nobody (cap_room: "over")
                     if room == "aside" and not held and all(
                             not c or cost <= c for c in (sw.get("max_searches_per_day"), sw.get("max_searches_per_hour"))):
-                        held, held_cost, held_at = r, cost, waiting.setdefault(key, time.time())
+                        held, held_cost, held_at = r, cost, wait_began(state, key)
                     if held and may_go(state, sw, 1, held_cost, held_at)[0] != "ok":
                         break                           # not even one search fits beside it
                     continue
@@ -4478,7 +4491,6 @@ def _cmd_sweep(model, args):
                 write_json_atomic(st_path, state)
                 save_meta(model, meta)
                 last_wait = None
-                waiting.pop(key, None)
             todo = front + left + parked
             room, words = cap_room(state, sw, held_cost) if held else ("ok", "")
             if room == "aside" and not out_now:         # nothing went out for it: said, on the page too

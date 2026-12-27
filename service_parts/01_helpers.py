@@ -777,6 +777,7 @@ CUT_APPLY = "cut off: Optimizearr stopped during the Apply, so some changes may 
 CUT_COPYING = ("Optimizearr stopped while the settings files were being saved. Radarr and Sonarr have the changes; the "
                "settings may still be the old ones. Run plan again")
 UPDATE_PLAN_TRIES = 2          # how often the update's own plan may begin: a kill in the middle of it gives it one more
+SWEEP_PLAN_FIRST = "the plan after the update runs first (it only reads)"      # why the upgrade search waits for it
 UPDATE_PLAN_HOLD = 3600        # the upgrade search waits for that plan at most this long after the update
 STOPPED_RCS = (-15, -9, 143, 137)      # a job the service's own stop ended: the runner's -15, or arrtool's own 143
 QUEUE_FIRST_JOBS = ("mover-pause", "space-pause")      # queued before the waiting reports: their minutes count

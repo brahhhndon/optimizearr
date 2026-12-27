@@ -2667,6 +2667,11 @@ def cmd_restore(model, args):
             print(restore_stopped(mine, n, "part way", back))
             print(f"  {n}: RESTORE STOPPED: {str(e)[:200]}")
             return 1
+        except BaseException as e:             # a stop signal between two libraries
+            if args.apply:
+                print(stopped_at(mine, n, "part way"))
+                print(f"  {n}: RESTORE STOPPED ({type(e).__name__}) {again}", flush=True)
+            raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
                [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \

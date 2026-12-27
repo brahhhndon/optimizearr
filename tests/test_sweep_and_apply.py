@@ -687,6 +687,21 @@ class RestoreStopsAtTheFirstThatIsNotRight(RV.Base):
         self.assertEqual(S.apply_where(buf.getvalue().splitlines()),
                          {"done": ["radarr"], "how": "sent, not checked", "at": "sonarr", "left": ["tv2"]})
 
+    def test_a_stop_signal_between_two_libraries_says_where(self):
+        """1.2.3 review: at the first read of the second one, before anything was sent to it"""
+        get, buf = self.sonarr.get, io.StringIO()
+
+        def stop(p, *a, **k):
+            if any(v != "get" for _n, v, _p in self.asked):     # the backup is taken, radarr is written
+                raise T.Terminated("SIGTERM")
+            return get(p, *a, **k)
+        self.sonarr.get = stop
+        with contextlib.redirect_stdout(buf), self.assertRaises(T.Terminated):
+            T.cmd_restore(self.model, types.SimpleNamespace(dir=self.bdir, apply=True, understood=True, only=None))
+        self.assertEqual(S.apply_where(buf.getvalue().splitlines()),
+                         {"done": ["radarr"], "how": "part way", "at": "sonarr", "left": ["tv2"]})
+        self.assertIn("run the same restore again", buf.getvalue())
+
     def test_only_what_is_left_goes_on_from_there(self):
         self.put_answers("/qualityprofile/", {})
         self.assertEqual(self.restore()[0], 1)

@@ -635,6 +635,71 @@ class TheUpdatesOwnPlan(C.ServiceBase):
         self.run_for(10)
         self.assertEqual(len(self.runner.spawned), 1)
 
+    def clock_back(self, off, minutes, plan=0):
+        """an update with the clock 30 days ahead; `minutes` later it is right again (off: the service was off then)"""
+        self.clock.advance(days=30)
+        svc = self.updated(sweep=True)
+        for k, t in (("plan_result", plan), ("apply_result", plan + 5)):                 # from before the update, ahead too
+            setattr(svc, k, {"at": S.iso(self.clock() - datetime.timedelta(minutes=60 - t)), "rc": 0, "verify_rc": 0,
+                             "plan": S.iso(self.clock() - datetime.timedelta(minutes=60 - plan))})
+        svc._sweep_stale_hold = lambda now: ()
+        svc.queue_after_update()
+        self.run_for(minutes)
+        self.assertEqual((self.plans(), self.runner.spawned), (0, []))
+        if off:
+            svc.save()
+            svc._recheck_save()
+            svc = self.start()
+            svc._sweep_stale_hold = lambda now: ()
+        self.clock.advance(days=-30)
+        return svc
+
+    def test_a_clock_that_was_ahead_at_the_update(self):
+        """1.2.3 review: the checks, the plan and the search don't wait for it to come round again"""
+        for off in (False, True):
+            with self.subTest(off=off):
+                svc = self.clock_back(off, 0.5)
+                self.run_for(1)
+                vc, now = S.parse_iso(svc.ver_changed_at), self.clock()
+                self.assertTrue(now - datetime.timedelta(minutes=3) <= vc <= now, vc)
+                pl, ap = S.parse_iso(svc.plan_result["at"]), S.parse_iso(svc.apply_result["at"])
+                self.assertTrue(pl < ap < vc)                                        # their order is kept
+                self.assertEqual(svc.apply_result["plan"], svc.plan_result["at"])
+                self.assertTrue(svc.after_update()["plan"])                          # and no Apply since the update
+                self.run_for(20)
+                self.assertEqual(sorted(set(self.runner.calls)), ["drift", "plan", "verify"])
+                self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+
+    def test_a_plan_by_hand_frees_the_search_after_the_clock_went_back(self):
+        svc = self.clock_back(False, 0.5)
+        svc._update_plan_tick = lambda now: None                                     # the service's own never comes
+        self.run_for(5)
+        self.assertEqual(self.runner.spawned, [])
+        svc.queue_plan()
+        self.run_for(2)
+        self.assertEqual((self.plans(), len(self.runner.spawned)), (1, 1))
+
+    def test_the_wait_for_the_plan_is_no_safety_check(self):
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(0.5)
+        self.assertEqual(svc.sweep["reason"], S.SWEEP_PLAN_FIRST)
+        word, said, _d = S.sweep_reason_words("waiting", svc.sweep["reason"])
+        self.assertIn(word, S.SWEEP_NORMAL_WAITS)
+        self.assertIn(word, S.SWEEP_STATE_WORDS)
+        self.assertNotIn("safety check", said)
+
+    def test_a_long_wait_for_room_sends_no_safety_check_alert(self):
+        svc = self.updated(sweep=True)
+        svc._sweep_stale_hold = lambda now: ()
+        self.run_for(10)
+        for why, n in (("room for 40 searches at once, 90 searches in the last 24 h (limit 100), for sonarr Made Up S01", 0),
+                       ("mover is running", 1)):
+            svc.on_sweep_line(f"  12-27 01:00 waiting: {why}")
+            self.clock.advance(hours=13)
+            svc._sweep_poll(self.clock())
+            self.assertEqual(len([k for k in svc.alerts if k.startswith("sweep waiting")]), n, why)
+
     def test_a_search_that_makes_room_is_started_once(self):
         """the wait for the update's plan and the search's own wait for a costly title: one start, no second plan
         beside it, and a clean end starts it again"""

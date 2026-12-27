@@ -1760,8 +1760,10 @@ class Service:
             rc = p.poll()
             if rc is None:
                 if sw["wait_guard"] and sw["wait_since"] and not self.report_only_on() and \
-                        (now - sw["wait_since"]).total_seconds() > GUARD_WAIT_ALERT:
-                    # not while Report only is on: the search is being stopped for that, not held by the check
+                        (now - sw["wait_since"]).total_seconds() > GUARD_WAIT_ALERT and \
+                        sw["wait_guard"] != arrtool.SWEEP_HOLD_GUARD:
+                    # not while Report only is on: the search is being stopped for that, not held by the check. Nor
+                    # while it makes room for a costly title: a daily limit can take longer, and it is no safety check
                     self.alert(f"sweep waiting: {sw['wait_guard']}",
                                f"The upgrade search has waited on the {sw['wait_guard']} safety check since "
                                f"{sw['wait_since']:%m-%d %H:%M}: {str(sw['reason']).rstrip('.')}. Nothing is "
@@ -1840,7 +1842,7 @@ class Service:
             sw["state"], sw["reason"] = "error", sw["blocked"]
             return
         if self._update_plan_owed() and (now - parse_iso(self.ver_changed_at)).total_seconds() < UPDATE_PLAN_HOLD:
-            sw["state"], sw["reason"] = "waiting", "the plan after the update runs first (it only reads)"
+            sw["state"], sw["reason"] = "waiting", SWEEP_PLAN_FIRST
             return
         if os.path.exists(self.stop_file):
             os.remove(self.stop_file)
@@ -2288,8 +2290,33 @@ class Service:
                 if t is not None and t > now:
                     setattr(self, attr, iso(now))
             self.side_retry.clear()
+        self._update_stamps_back(now, back)
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
                                   "every job rescheduled from now\n")
+
+    def _update_stamps_back(self, now, back):
+        """the clock was ahead at an update and is right again: when the update was, the plan and the Apply from around
+        it, and the re-checks still due go back by the same time, so they keep their order. Else the update's checks, its
+        plan and the upgrade search, which waits for that plan, would all wait for the clock to come round again.
+        back: how far the clock went (0: it went back while the service was off; the newest of them is now then)"""
+        with self.lock:
+            res = {k: getattr(self, k) for k in ("plan_result", "apply_result") if isinstance(getattr(self, k), dict)}
+            vc, at = parse_iso(self.ver_changed_at), {k: parse_iso(r.get("at")) for k, r in res.items()}
+            ahead = [vc, *at.values()] if vc is not None and vc > now else []
+            back = max([back, *(t - now for t in ahead if t is not None)])
+            if ahead:
+                self.ver_changed_at, was = iso(vc - back), (res.get("plan_result") or {}).get("at")
+                for k, t in at.items():
+                    if t is not None and t > now:
+                        setattr(self, k, dict(res[k], at=iso(t - back)))
+                if was and (self.apply_result or {}).get("plan") == was:           # it names its plan by that time
+                    self.apply_result = dict(self.apply_result, plan=self.plan_result["at"])
+            for n, t in self.recheck_due.items():
+                self.recheck_due[n] = max(now, t - back) if t > now else t
+            if self.verify_wanted is not None:
+                self.verify_wanted = min(self.verify_wanted, now)
+        self._recheck_save()
+        self.save()
 
     def tick(self):
         if getattr(self, "safe_mode", None):
@@ -2301,6 +2328,8 @@ class Service:
         prev, self.last_wall = self.last_wall, now
         if prev is not None and prev - now > CLOCK_BACK_SLACK:
             self._clock_jumped_back(prev, now)
+        elif prev is None and (parse_iso(self.ver_changed_at) or now) - now > CLOCK_BACK_SLACK:
+            self._update_stamps_back(now, datetime.timedelta(0))
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()

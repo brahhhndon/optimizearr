@@ -518,6 +518,40 @@ class CostlySearches(_Sweep):
                 self.assertEqual(len(at), 19 + sum(c for _t, _i, c in first + second))
                 self.assertLessEqual(max(sum(t - 3600 < u <= t for u in at) for t in at), 20)
 
+    def test_a_start_every_hour_does_not_begin_the_wait_again(self):
+        """1.2.3 review: a limit of 100 a day and one that costs 40: it goes, however often the search starts again"""
+        t = time.time()
+        os.makedirs(self.model.state_dir, exist_ok=True)
+        with open(self.st_path, "w") as fh:
+            json.dump({f"radarr:{100 + i}:": t - 86400 + 864 * i + 60 for i in range(100)}, fh)
+        sent = []
+        for hour in range(40):
+            got, _out = self.run_hours(1, {7: 39}, at=0, begin=hour * 3600, max_searches_per_hour=0, max_searches_per_day=100)
+            sent += [(t_ + hour * 3600, i, c) for t_, i, c in got]
+            with open(self.st_path, encoding="utf-8") as fh:
+                state = json.load(fh)
+            at = [v for k, v in state.items() if not k.startswith("_")]
+            self.assertLessEqual(max(sum(u - 86400 < v <= u for v in at) for u in at), 100)          # the day before too
+            if 7 in [i for _t, i, _c in got]:
+                break
+            self.assertIn(T.SWEEP_WAIT_KEY + "sonarr:7:1", state)
+        self.assertEqual([c for _t, i, c in sent if i == 7], [40])
+        self.assertTrue([i for _t, i, _c in sent if i >= 1000])                       # small ones went meanwhile
+        self.assertNotIn(T.SWEEP_WAIT_KEY + "sonarr:7:1", state)                      # and its wait is over
+
+    def test_the_kept_start_of_a_wait_and_a_clock_that_jumps(self):
+        st = {"radarr:1:": 5000.0}
+        self.assertEqual([T.wait_began(st, "a", t) for t in (10_000, 13_000)], [10_000, 10_000])
+        self.assertEqual(T.wait_began(st, "a", 9_000), 9_000)                         # it was ahead: begins now, never later
+        self.assertEqual(T.wait_began(st, "b", 9_500), 9_500)
+        late = 9_100 + T.SWEEP_WAIT_KEPT
+        self.assertEqual(T.wait_began(st, "a", late), late)                           # an old one is from a wait before
+        self.assertEqual(st, {"radarr:1:": 5000.0, "_wait:a": late, "_wait:b": 9_500})
+        self.assertEqual((T.searches_today(st, 10_000), T.searches_last_hour(st, 10_000)), (1, 0))        # no search
+        with open(self.st_path, "w") as fh:
+            json.dump(st, fh)
+        self.assertEqual(T.load_sweep_state(self.st_path), st)                        # numbers only: older versions read it too
+
     def test_max_batches_ends_a_wait_too(self):
         self.seed_state(19)
         sent, out = self.run_hours(1, {7: 19}, at=0, max_batches=2)

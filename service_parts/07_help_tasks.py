@@ -3317,6 +3317,9 @@ def sweep_reason_words(state, reason):
     if st == "waiting" and guard_plain(raw) != raw:
         return sweep_reason_words(st, guard_plain(raw))[:2] + (raw,)       # the exact line is the detail (B10)
     if st == "waiting":
+        if raw == SWEEP_PLAN_FIRST:
+            return ("plan first", "The plan after the update runs first. It only reads. The search starts by itself after "
+                    "it, or an hour after the update.", "")
         m = re.fullmatch(r"restarts at (\d{1,2}:\d{2})", raw)
         if m:
             return "between runs", f"Between runs: it starts again by itself at {m.group(1)}.", ""
@@ -3636,9 +3639,9 @@ def sweep_wait_unset(reason):
 
 # the upgrade search's state words, one per state on every page (pill, headline, Tasks, Status' tile). The normal
 # waits are gray: nothing for the owner to do
-SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room",
+SWEEP_STATE_WORDS = ("searching", "between runs", "quiet hours", "limit reached", "making room", "plan first",
                      "waiting on a safety check", "paused", "stopping", "held", "error", "stopped by you", "off")
-SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room")
+SWEEP_NORMAL_WAITS = ("between runs", "quiet hours", "limit reached", "making room", "plan first")
 # a safety check by its guard_of name, for "Waiting on the … check"
 GUARD_WAIT_NAMES = {"queue": "download queue", "cache": "cache pool", "mover": "mover", "parity": "parity",
                     "disk": "free disk space", "pool": "download pool", "root folder": "root folder free space",

@@ -216,6 +216,8 @@ Status' tile:
 | between runs | the last run finished; it starts again by itself at the time shown | gray |
 | quiet hours | your quiet hours; it goes on by itself when they end | gray |
 | limit reached | the hourly or daily limit is used up; it goes on as older searches age out | gray |
+| making room | a title that costs many searches waits until your limits have room for it; smaller ones go on beside it | gray |
+| plan first | after an update, the plan that only reads runs first; the search starts after it, or an hour after the update | gray |
 | waiting on a safety check | a check holds it (named: the download queue, the mover…); a cache, mover or parity check that isn't set up, or is set but can't be read (a missing mount), says so with its **Set up** button and won't clear by itself | amber |
 | paused | the config check runs or a plan is being applied, or the settings file has an error | amber |
 | stopping | it ends after its current batch, or pauses for an Apply and then starts again by itself | amber |
