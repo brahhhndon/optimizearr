@@ -165,6 +165,21 @@ test("chart numbers: only numbers, in plain words", () => {
   assert.equal(valueText(1234, "misscored"), "1,234");
   assert.equal(valueText(2.5e12, "free"), "2.50 TB");
   assert.equal(valueText(5e9, "free"), "5.0 GB");
+  assert.equal(valueText(43, "x265"), "43%");
+  assert.equal(valueText(43.1, "x265"), "43.1%");
+});
+
+test("the x265 share's axis: its own values, at least 10 points, inside 0 to 100", () => {
+  assert.deepEqual(chartRange([41, 42], "x265"), { lo: 37, hi: 47 });
+  assert.deepEqual(chartRange([0, 0], "x265"), { lo: 0, hi: 10 });
+  assert.deepEqual(chartRange([99, 100], "x265"), { lo: 90, hi: 100 });
+  assert.deepEqual(chartRange([3, 97.2], "x265"), { lo: 3, hi: 98 });
+  for (let a = 0; a <= 100; a += 0.7) {
+    for (let b = a; b <= 100; b += 1.3) {
+      const { lo, hi } = chartRange([a, b], "x265");
+      assert.ok(lo >= 0 && hi <= 100 && lo <= a && hi >= b && hi - lo >= 10, `${a} to ${b}: ${lo} to ${hi}`);
+    }
+  }
 });
 
 test("a What if line in plain words, a missing count as 0", () => {

@@ -1,7 +1,7 @@
 // @ts-check
 // Trends: each small chart (the server draws it, with its numbers in data-vals and data-days) shows the value and
 // day under the pointer, or under the arrow keys once focused. Above the table, one larger chart: pick what it shows
-// (mis-scored, cutoff unmet, free space) and which libraries, each a toggle button. Everything is drawn from the
+// (x265 share, mis-scored, cutoff unmet, free space) and which libraries, each a toggle button. Everything is drawn from the
 // numbers the page already has; with script off the page is as the server drew it.
 
 import { setText } from "./dom.mjs";
@@ -24,12 +24,14 @@ import {
 // SVG's namespace, read from the server's own charts (so no address is written here)
 let SVG = "";
 const SERIES_WORDS = /** @type {Record<string, string>} */ ({
+  x265: "x265 share", // first: the chart opens on it (1.2.5, F1-7)
   misscored: "Mis-scored",
   cutoff: "Below your quality",
   free: "Free space",
 });
 // the chart's heading and caption: what a line counts (B9, 1.1.0 review)
 const SERIES_TITLE = /** @type {Record<string, string>} */ ({
+  x265: "x265 share",
   misscored: "Mis-scored files",
   cutoff: "Files below your quality",
   free: "Free space",
@@ -168,7 +170,7 @@ function bigChart(table, lines, pageLibs) {
   if (!kinds.length) {
     return;
   }
-  // live review (library-20): with no mis-scored file in any library today, the chart opens on the series that
+  // live review (library-20): with no x265 line, and no mis-scored file in any library today, it opens on the series that
   // moves (below your quality), not on a flat line at 0
   const latest = (/** @type {string} */ k) =>
     lines.filter((l) => l.series === k).reduce((a, l) => a + (l.vals[l.vals.length - 1] || 0), 0);
@@ -265,9 +267,9 @@ function bigChart(table, lines, pageLibs) {
     svg.append(cross);
     const first = shown.length ? dayText(dayOf(from)) : "";
     const last = shown.length ? dayText(dayOf(to)) : "";
-    setText(h, `Chart: ${SERIES_TITLE[kind].toLowerCase()} per library`);
-    // a count of files says so once, on the top label; free space already ends in its unit
-    setText(yHi, shown.length ? `${valueText(hi, kind)}${kind === "free" ? "" : " files"}` : "");
+    setText(h, `Chart: ${kind === "x265" ? SERIES_TITLE[kind] : SERIES_TITLE[kind].toLowerCase()} per library`);
+    // a count of files says so once, on the top label; free space and the x265 share already end in their unit
+    setText(yHi, shown.length ? `${valueText(hi, kind)}${kind === "free" || kind === "x265" ? "" : " files"}` : "");
     setText(yMid, shown.length ? valueText(midValue(lo, hi), kind) : "");
     setText(yLo, shown.length ? valueText(lo, kind) : "");
     setText(xFrom, first);
