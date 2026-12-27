@@ -1,7 +1,15 @@
 {
- "_about": "The \"Smallest files\" ranking (1.2.5): the smallest x265 encodes win, not the best ones. Settings → Libraries → Files sets the same keys for one Managed library, staged on Changes, and Setup offers it for a new one. Nothing uses it until you pick it. Picture quality goes down: a good, bigger file you have can be replaced by a small one, and only the app's Recycle Bin can bring it back. The plan lists each file you have that would become one to replace (FILES DEMOTED), and Apply asks about them. Not a full config: copy the keys you want into the library's block of config/instances.json (docs/tiers.md, Smallest files). legacy265 (an old x265 file from a group no rank lists) sits at the stop, so it is never replaced and never a target. for_single_titles: the same x265 order as a style, for the titles you list and no others (docs/profiles.md, Your own styles).",
+ "_about": "The \"Smallest files\" ranking (1.2.5): the smallest x265 encodes win, not the best ones. Settings → Libraries → Files sets the same keys for one Managed library, staged on Changes, and Setup offers it for a new one. Nothing uses it until you pick it. Picture quality goes down: a good, bigger file you have can be replaced by a small one, and only the app's Recycle Bin can bring it back. The plan lists each file you have that would become one to replace (FILES DEMOTED), and Apply asks about them. Not a full config: copy score_overrides, large264 and thresholds into the library's block of config/instances.json (docs/tiers.md, Smallest files). An old x265 file from a group no rank lists (legacy265) keeps its shipped 5600, over the stop: never replaced, never a target. _for_single_titles: the same x265 order as a style, for the titles you list and no others (docs/profiles.md, Your own styles).",
  "instances": {
   "radarr": {
+   "app": "radarr",
+   "url": "http://radarr:7878",
+   "api_key_env": "RADARR_API_KEY",
+   "mode": "tiered",
+   "ladder": "standard",
+   "score_profiles": [
+    "1080p"
+   ],
    "score_overrides": {
     "compact": 5200,
     "compact2": 5200,
@@ -17,8 +25,7 @@
     "lq_soft": 1000,
     "t1": 700,
     "t2": 650,
-    "t3": 600,
-    "legacy265": 5200
+    "t3": 600
    },
    "large264": false,
    "thresholds": {
@@ -26,6 +33,14 @@
    }
   },
   "sonarr": {
+   "app": "sonarr",
+   "url": "http://sonarr:8989",
+   "api_key_env": "SONARR_API_KEY",
+   "mode": "tiered",
+   "ladder": "tv",
+   "score_profiles": [
+    "1080p"
+   ],
    "score_overrides": {
     "compact": 5200,
     "compact2": 5200,
@@ -42,8 +57,7 @@
     "lq_soft": 1000,
     "t1": 700,
     "t2": 650,
-    "t3": 600,
-    "legacy265": 4700
+    "t3": 600
    },
    "large264": false,
    "thresholds": {
@@ -51,7 +65,7 @@
    }
   }
  },
- "for_single_titles": {
+ "_for_single_titles": {
   "instances": {
    "radarr": {
     "styles": {
@@ -68,8 +82,7 @@
        "taoe": 2700,
        "sartre": 2700,
        "sev": 2700,
-       "prof": 2700,
-       "legacy265": 5200
+       "prof": 2700
       },
       "until": 5200
      }
@@ -91,8 +104,7 @@
        "taoe": 2700,
        "sartre": 2700,
        "sev": 2700,
-       "prof": 2700,
-       "legacy265": 4700
+       "prof": 2700
       },
       "until": 4700
      }

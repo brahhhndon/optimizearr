@@ -384,6 +384,25 @@ class QueueReview(Base):
         self.assertEqual(rows[1], [])                                       # Silence's own repack
         self.assertTrue(any("top-tier x265" in w for w in rows[2]))         # a same-tier sidegrade is still flagged
 
+    def test_smallest_files_lets_a_compact_encode_replace_a_bigger_one(self):
+        """1.2.5: in a library whose own scores put the compact encodes first, the queue check doesn't call one worse than the
+        QxR file it replaces. The shipped order, and a release its scores put lower, are judged as before"""
+        self.sonarr.files = [{"id": 101, "seriesId": 3, "seasonNumber": 1, "size": 1.6e9, "releaseGroup": "Silence",
+                              "mediaInfo": I.mi("x265", "EAC3", "0:50:00")}]
+        rec = {"seriesId": 3, "size": 0.7e9, "series": {"title": "Silo", "qualityProfileId": 1, "runtime": 50},
+               "episode": {"hasFile": True, "episodeFileId": 101}}
+        self.sonarr.queue = [dict(rec, id=k, downloadId=str(k), title=f"Silo.S01E02.1080p.BluRay.x265-{g}")
+                             for k, g in enumerate(("Vyndros", "TAoE", "Nobody"))]
+
+        def flagged():
+            return [any("top-tier x265" in w for w in r["why"])
+                    for r in T.queue_review(self.model, self.sonarr_name(), self.sonarr, "sonarr")]
+        self.assertEqual(flagged(), [True, True, True])
+        with open(os.path.join(os.path.dirname(HERE), "config", "examples", "smallest-files.json"), encoding="utf-8") as fh:
+            ex = json.load(fh)["instances"]["sonarr"]
+        self.model.c["instances"]["sonarr"].update({k: ex[k] for k in ("score_overrides", "large264", "thresholds")})
+        self.assertEqual(flagged(), [False, True, True])
+
     def test_larger_x264_is_an_upgrade_same_size_is_not(self):
         self.sonarr.files = [{"id": 102, "seriesId": 1, "seasonNumber": 1, "size": 2.0e9, "releaseGroup": "NTb",
                               "mediaInfo": I.mi("x264", "EAC3", "1:00:00")}]

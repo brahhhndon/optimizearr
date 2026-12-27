@@ -553,9 +553,41 @@ Scores:
 8. Run `plan` and read it: on a library that already has TRaSH formats with these names, the plan lists score and
    threshold changes in every scored profile; `apply`, then `verify`.
 
+## Smallest files (1.2.5)
+
+The shipped order puts the best encoders first and stops at x265 QxR. **Smallest files** is a second order for a Managed
+library where space matters more than picture quality. Nothing uses it until you pick it.
+
+| Score | Ranks | Shipped score |
+|---|---|---|
+| 5,200 | x265 Tier 8 compact (both rows) | 600 |
+| 4,700 | MeGusta (Sonarr only: Radarr has no rank for it) | 650 |
+| 4,200 | x265 Tier 7 (all three rows) | 2,200 |
+| 3,700 | x265 Tier 6 | 2,700 |
+| 3,200 | x265 QxR | 3,700 |
+| 2,700 | x265 Tier 5, Sartre, SEV and Prof | 3,200 to 5,200 |
+| 1,000 | The last-resort small groups (`lq_soft`: PSA, RARBG …) | -25 |
+| 700, 650, 600 | x264 Tier 1, 2 and 3 | 1,800, 1,750, 1,700 |
+
+- **Upgrades stop** at 4,700 in Sonarr and 5,200 in Radarr. Radarr stops a rank higher because its Tier 7 files aren't
+  clearly smaller than QxR's.
+- **An old x265 file from a group no rank lists** (`LEGACY265`) keeps its 5,600, over the
+  stop: never replaced, never a target.
+- **Large x264 is off** (`large264: false`), so a big x264 file gets no points for its size.
+- **Picture quality goes down.** A good, bigger file can be replaced by a small one, and only the app's Recycle Bin can
+  bring it back. Titles on Keep stay as they are.
+- **The size floor** (below 10 MB per minute at 1080p) still refuses some of the smallest releases. This choice doesn't
+  change it: see [profiles.md](profiles.md#quality_sizes).
+
+**An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan lists
+each file that would become one to replace under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**
+takes it back: only these scores go, and yours stay. It can't be picked over a score, a place or a stop of your own.
+**A new library:** the setup wizard's Smallest files preset, for the libraries you tick.
+**By hand, or for single titles only:** `config/examples/smallest-files.json` has the keys, and the same order as a style.
+
 ## Changing the ranks on your server
 
-The shipped ranks are one person's taste: x265 first, smallest good file. You can change them for your own server
+The shipped ranks are one person's taste: x265 first, the best encoders, still small. You can change them for your own server
 in three ways. They are not the same, and which one you use is your call:
 
 | Way | Where it is kept | Later releases' rank and regex fixes |

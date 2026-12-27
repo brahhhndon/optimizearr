@@ -108,6 +108,9 @@ pending `overlay.json`, then plan → Apply on Changes. A title Sonarr or Radarr
 `overlay.json` entry stays there until you stage another list for it; **Standard** is the way back to the base
 profile.
 
+The same x265 order as **Smallest files** ([tiers.md](tiers.md#smallest-files-125)) can be a style too, for the titles you
+list and no others: `_for_single_titles` in `config/examples/smallest-files.json`.
+
 ## quality_profiles
 
 Keyed by the **base** profile's name. Its variants (`1080p · Keep`, `1080p · Efficient`, `1080p · Lossless`) follow

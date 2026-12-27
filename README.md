@@ -167,7 +167,7 @@ Open `http://<server IP>:8484`. The first page asks how the page is protected: s
 the log (on Unraid: the Docker tab → the container's **Logs**). The wizard then finds
 your Radarr and Sonarr, and asks:
 
-- what you want: smallest good files, whether titles with lossless audio move to a Lossless copy of their profile,
+- what you want: the best encoders, still small, or the smallest files, whether titles with lossless audio move to a Lossless copy of their profile,
   and whether dubs matter
 - a type per library: **Read only**, **Language guards only**, **Managed**, or **Managed (4K)** / **Managed
   (anime)**, with a suggestion for each

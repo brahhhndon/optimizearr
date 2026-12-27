@@ -299,6 +299,7 @@ class SmallestFiles(W.Page):
     def test_refused_over_the_owners_own_scores(self):
         for kw, word in (({"score_overrides": {"qxr": 3900}}, "x265 QxR"), ({"rank_places": {"megusta": "top"}}, "MeGusta"),
                          ({"thresholds": {"cutoffFormatScore": 5600}}, "where upgrades stop"),
+                         ({"score_overrides": {"legacy265": 3000}}, "Legacy import x265"),
                          ({"large264": False}, "large264"), ({"mode": "protect"}, "Managed library only")):
             i = dict(W.fixture()["instances"]["sonarr"], **kw)
             self.assertIn(word, S.small_files_refusal("sonarr", i), kw)
@@ -332,10 +333,17 @@ class SmallestFiles(W.Page):
         self.assertIn("staged on Changes</a> <span class=mut>now Best encoders, still small", page)
         self.assertEqual(self.req("GET", "/changes", self.h)[0], 200)
 
+    def test_the_confirm_says_when_the_search_has_a_lowest_rank(self):
+        self.start(W.local())
+        e = {"kind": "files", "instance": "radarr", "value": "smallest"}
+        self.assertNotIn("sweep_min_tier", self.svc.files_edit_words(e))
+        self.svc.cfg.setdefault("decisions", {})["sweep_min_tier"] = "qxr"
+        self.assertIn("Your upgrade search grabs only x265 QxR", self.svc.files_edit_words(e))
+
     def test_staged_with_the_other_changes(self):
         self.start(W.local())
         self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": 3800})
-        with self.assertRaisesRegex(ValueError, "x265 QxR"):
+        with self.assertRaisesRegex(ValueError, r"x265 QxR.* Nothing was staged\.\Z"):
             self.svc.stage({"kind": "files", "instance": "radarr", "value": "smallest"})
         self.assertEqual(len(self.svc.pending_edits()), 1)
         self.svc.unstage(0)

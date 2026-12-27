@@ -121,6 +121,9 @@ def smallest_files():
         return json.load(fh)
 
 
+SMALLEST_KEYS = ("score_overrides", "large264", "thresholds")      # the ranking; the rest is the example library itself
+
+
 class SmallestFiles(Base):
     """1.2.5: config/examples/smallest-files.json, the "Smallest files" ranking, on made-up names in both apps"""
     ORDER = [("Vyndros", 5200), ("HODL", 5200), ("MeGusta", 4700), ("dkore", 4200), ("Tigole", 3700), ("Ghost", 3200),
@@ -128,7 +131,8 @@ class SmallestFiles(Base):
 
     def lib(self, app, key="instances"):
         ex = smallest_files()
-        return self.inst(app, **(ex[key][app] if key == "instances" else ex[key]["instances"][app]))
+        block = ex["instances"][app] if key == "instances" else ex[key]["instances"][app]
+        return self.inst(app, **{k: v for k, v in block.items() if k in SMALLEST_KEYS + ("styles",)})
 
     def score(self, m, app, group, codec="x265", gib=3.0, profile="1080p"):
         b = T.Builder(m, app)
@@ -153,7 +157,7 @@ class SmallestFiles(Base):
 
     def test_an_old_x265_file_is_never_a_target(self):
         for app in ("radarr", "sonarr"):
-            for key in ("instances", "for_single_titles"):
+            for key in ("instances", "_for_single_titles"):
                 m = self.lib(app, key)
                 prof = "1080p" if key == "instances" else "1080p" + T.SEP + "Smallest"
                 s, R = self.score(m, app, "LEGACY265", profile=prof)
@@ -161,10 +165,15 @@ class SmallestFiles(Base):
                 stop = T.upgrades_stop_at(b, R, prof)
                 self.assertEqual(stop, 5200 if app == "radarr" else 4700, (app, key))
                 self.assertGreaterEqual(s, stop, (app, key))
+                sc = R["scores"]                         # nor with every small penalty a file can carry at once
+                down = sum(min(sc.get(c, 0), 0) for c in ("Audio stereo only", "Obfuscated re-post (last resort)",
+                                                          "Streaming service: Hulu (penalty)"))
+                self.assertLess(down, -200)
+                self.assertGreaterEqual(sc["Legacy import x265"] + down, stop, (app, key))
 
     def test_no_failure_and_no_note(self):
         for app in ("radarr", "sonarr"):
-            for key in ("instances", "for_single_titles"):
+            for key in ("instances", "_for_single_titles"):
                 m = self.lib(app, key)
                 R = T.Builder(m, app).build()
                 self.assertEqual(T.tiered_score_invariants(m, app, R), [], (app, key))
@@ -174,7 +183,7 @@ class SmallestFiles(Base):
         for app in ("radarr", "sonarr"):
             m0, m1 = self.model(), None
             R0 = T.Builder(m0, app).build()
-            m1 = self.lib(app, "for_single_titles")
+            m1 = self.lib(app, "_for_single_titles")
             R1 = T.Builder(m1, app).build()
             self.assertEqual((R0["scores"], R0["thresholds"], R0["cfs"]), (R1["scores"], R1["thresholds"], R1["cfs"]))
 

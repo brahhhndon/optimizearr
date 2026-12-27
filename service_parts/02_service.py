@@ -15,6 +15,142 @@ FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats":
 RECHECK_LATER = {"prowlarr-app-reject": 120}
 
 
+# 1.2.5: what a Managed library's files are ranked for (Settings → Libraries' Files, Setup's third preset). "best" is this
+# tool's own ladder and writes nothing. "smallest" is written as plain config keys, the same ones the Ladder and
+# Profiles set (config/examples/smallest-files.json holds them), so every page, check and plan reads it like any score
+# of the owner's, and going back takes out exactly these keys
+SMALL_FILES_SCORES = collections.OrderedDict([
+    ("compact", 5200), ("compact2", 5200), ("megusta", 4700), ("mid", 4200), ("midweb", 4200), ("trusted265", 4200),
+    ("tigole", 3700), ("qxr", 3200), ("taoe", 2700), ("sartre", 2700), ("sev", 2700), ("prof", 2700), ("lq_soft", 1000),
+    ("t1", 700), ("t2", 650), ("t3", 600)])
+# where upgrades stop. An old x265 file from an unknown group (legacy265) keeps this tool's own score, 5,600, over both
+# stops with room for every small penalty: never replaced, never a target (the owner's decision). Radarr stops a rank higher: its
+# Tier 7 files aren't clearly smaller than QxR's
+SMALL_FILES_STOP = {"radarr": 5200, "sonarr": 4700}
+SMALL_FILES_NAMES = {"best": "Best encoders, still small", "smallest": "Smallest files"}
+
+
+def small_files_scores(app):
+    """the "Smallest files" score_overrides of one app (MeGusta has no rank in Radarr)"""
+    return collections.OrderedDict((k, v) for k, v in SMALL_FILES_SCORES.items() if app == "sonarr" or k != "megusta")
+
+
+def _small_dict(i, k):
+    v = i.get(k) if isinstance(i, dict) else None
+    return v if isinstance(v, dict) else {}
+
+
+def small_files_on(i):
+    """library block i has the "Smallest files" ranking: all its keys are there. A score of it changed since on the Ladder still
+    counts as this ranking (small_files_changed names it)"""
+    if not isinstance(i, dict) or i.get("app") not in SMALL_FILES_STOP:
+        return False
+    ov = _small_dict(i, "score_overrides")
+    return i.get("large264") is False and "cutoffFormatScore" in _small_dict(i, "thresholds") and \
+        all(k in ov for k in small_files_scores(i["app"]))
+
+
+def small_files_changed(i):
+    """the scores of a "Smallest files" library the owner changed since, in words: going back takes these out too"""
+    ov = _small_dict(i, "score_overrides")
+    out = [score_key_word(k) for k, v in small_files_scores(i["app"]).items() if ov.get(k) != v]
+    if _small_dict(i, "thresholds").get("cutoffFormatScore") != SMALL_FILES_STOP[i["app"]]:
+        out.append("the score where upgrades stop")
+    return out
+
+
+def small_files_refusal(n, i):
+    """"" when library n (its config block) may be given the "Smallest files" ranking, else why not, in words. It never
+    writes over a score, a place or a stop of the owner's own"""
+    if not isinstance(i, dict) or i.get("mode") != "tiered" or i.get("app") not in SMALL_FILES_STOP:
+        return "Smallest files is for a Managed library only."
+    if library_is_4k(n, i):
+        return "Smallest files is for 1080p. A 4K library can't use it."
+    for k in ("score_overrides", "thresholds", "rank_places"):
+        if i.get(k) is not None and not isinstance(i.get(k), dict):
+            return f"Its {k} block is changed in the file only."
+    keys = [*small_files_scores(i["app"]), "legacy265"]
+    own = [k for k in keys if k in _small_dict(i, "score_overrides") or k in arrtool.rank_places_of(i)]
+    if own:
+        return (f"This library has places or scores of your own for {', '.join(score_key_word(k) for k in own[:4])}"
+                f"{f' and {len(own) - 4} more' if len(own) > 4 else ''}. Set them back to the default on the Ladder first: "
+                "Smallest files would replace them.")
+    if "cutoffFormatScore" in _small_dict(i, "thresholds"):
+        return ("This library has its own score where upgrades stop. Take it out on Profiles first: Smallest files "
+                "sets its own.")
+    if i.get("large264", True) is not True:
+        return "This library has its own large264 setting. Take it out of the config file first."
+    return ""
+
+
+def set_small_files(c, n, value):
+    """library n's files choice in a config: "smallest" writes its keys, "best" takes exactly those keys out again. A staged
+    choice (Changes) and the setup wizard's Save go through here. ValueError when the library can't take it"""
+    i = c["instances"][n]
+    on = small_files_on(i)
+    if value == "smallest":
+        if on:
+            return
+        why = small_files_refusal(n, i)
+        if why:
+            raise ValueError(f"{n}: {why}")
+        ov = i["score_overrides"] = collections.OrderedDict(_small_dict(i, "score_overrides"))
+        ov.update(small_files_scores(i["app"]))
+        i["large264"] = False
+        i["thresholds"] = collections.OrderedDict(_small_dict(i, "thresholds"),
+                                                  cutoffFormatScore=SMALL_FILES_STOP[i["app"]])
+    elif on:
+        for block, keys in (("score_overrides", small_files_scores(i["app"])), ("thresholds", ("cutoffFormatScore",))):
+            left = collections.OrderedDict((k, v) for k, v in i[block].items() if k not in keys)
+            if left:
+                i[block] = left
+            else:
+                i.pop(block)
+        i.pop("large264")
+
+
+def small_files_what(app):
+    """what the "Smallest files" ranking does, in words (Settings, its confirm, Setup): a list of sentences"""
+    first = "x265 Tier 8 compact" + (", then MeGusta" if app == "sonarr" else "")
+    return [f"The smallest x265 encodes win: {first}, then x265 Tier 7. Upgrades stop at "
+            f"{fmt_n(SMALL_FILES_STOP[app])} points.",
+            "Picture quality goes down. A good, bigger file you have now can be replaced by a small one, and only the "
+            "app's Recycle Bin can bring it back.",
+            "Titles on Keep stay as they are. So does an old x265 file from a group no rank lists."]
+
+
+def small_files_floor_words():
+    """the size floor beside this ranking (never changed by it)"""
+    return "Your size floor still refuses releases under its size, some of the smallest among them."
+
+
+def small_files_view(n, i):
+    """a Libraries row's Files choice: {"value", "why" (Smallest files can't be picked), "changed"}, or None when the
+    library has none (not Managed, or 4K)"""
+    if not isinstance(i, dict) or i.get("mode") != "tiered" or i.get("app") not in SMALL_FILES_STOP or library_is_4k(n, i):
+        return None
+    on = small_files_on(i)
+    return {"value": "smallest" if on else "best", "why": "" if on else small_files_refusal(n, i),
+            "changed": small_files_changed(i) if on else []}
+
+
+def small_files_edit_words(n, i, value):
+    """a staged Files pick on the Save… confirm, in words (value None: "")"""
+    if value is None:
+        return ""
+    app = APP_NAMES.get(i.get("app"), "Radarr/Sonarr")
+    was = SMALL_FILES_NAMES["best" if value == "smallest" else "smallest"]
+    out = [f"{n}: {was} → {SMALL_FILES_NAMES[value]}, staged on Changes. Nothing is changed to {app} until you plan and "
+           "Apply. The plan lists each file you have that would become one to replace, and Apply asks about them."]
+    if value == "smallest":
+        out += small_files_what(i["app"]) + [small_files_floor_words()]
+    else:
+        ch = small_files_changed(i)
+        out.append("Its scores go back to this tool's own." + (
+            f" The ones you changed since go too: {', '.join(ch)}." if ch else ""))
+    return " ".join(out)
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -3109,7 +3245,11 @@ class Service:
         if e["value"] is None:
             return f"{e['instance']}: the staged files choice is taken out of Changes" \
                 if self.files_staged(e["instance"]) else ""
-        return small_files_edit_words(e["instance"], i, e["value"])
+        dec = (self.cfg or {}).get("decisions")
+        least = dec.get("sweep_min_tier") if isinstance(dec, dict) else None
+        return small_files_edit_words(e["instance"], i, e["value"]) + (
+            f" Your upgrade search grabs only {tier_word(least)} or better (sweep_min_tier in the config file), so the search "
+            "itself won't grab the smallest encodes." if e["value"] == "smallest" and isinstance(least, str) and least else "")
 
     def mode_staged(self, n):
         """the mode change staged for library n, or None"""

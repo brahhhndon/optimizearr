@@ -21,6 +21,29 @@ def release_rank(model, title):
     return 1
 
 
+def own_order_over(model, n, title, held):
+    """1.2.5: library n's own scores or places put the release's x265 rank over `held`, the rank key of the file it would
+    replace (a "Smallest files" library: Tier 8 compact over QxR). Then the ranks' shipped order doesn't speak for it. False
+    where neither rank is one the owner scored or placed, so every other library is judged as before"""
+    cfg = model.inst(n) or {}
+    own = {k for b in ("score_overrides", "rank_places") for k in (cfg.get(b) if isinstance(cfg.get(b), dict) else ())}
+    tr = tier_rank_of_group(model, _parse_ctx(title).get("group"))
+    if not tr or not own & {tr[0], held}:
+        return False
+    sc = Builder(model, n).scores()
+    new, old = sc.get(tr[0]), sc.get(held)
+    return _cf_int(new) and _cf_int(old) and new > old
+
+
+def size_first(model, n):
+    """1.2.5: this Managed library's own scores put the compact x265 encodes over QxR (a "Smallest files" library)"""
+    cfg = model.inst(n) or {}
+    if cfg.get("mode") != "tiered" or not isinstance(cfg.get("score_overrides"), dict):
+        return False
+    sc = Builder(model, n).scores()
+    return _cf_int(sc.get("compact")) and _cf_int(sc.get("qxr")) and sc["compact"] > sc["qxr"]
+
+
 def queue_review(model, n, cli, app, episode_files=None):
     """episode_files: {seriesId: [files]} already read (the audit's misscored_files pass); others are read here"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
@@ -97,7 +120,8 @@ def queue_review(model, n, cli, app, episode_files=None):
                     own_repack = bool(g) and bool(re.search(r"\b(repack|proper|rerip)\d?\b", title, re.I)) and \
                         bool(re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", title,
                                        0 if g == "Kira" else re.I))
-                    if tr and tr[1] >= 3 and nr <= tr[1] and not (own_repack and nr == tr[1]):
+                    if tr and tr[1] >= 3 and nr <= tr[1] and not (own_repack and nr == tr[1]) and \
+                            not own_order_over(model, n, title, tr[0]):
                         why.append(f"would replace top-tier x265 ({f.get('releaseGroup')})")
                         break
             if pol == "Keep" and not missing:

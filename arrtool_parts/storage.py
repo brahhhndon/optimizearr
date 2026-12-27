@@ -3543,6 +3543,8 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
         b = Builder(model, n)
         esc, eth, _f = b.variant_scores(b.build(), "Efficient")
         eff = (esc, eth.get("cutoffFormatScore"))
+        # 1.2.5: a "Smallest files" library's own profile already asks for a compact file: Efficient would free nothing more
+        small_first = size_first(model, n)
         small_styles = {"Efficient"} | {k for k, v in styles_of(cfg).items() if style_from(v) == "Efficient"}
         for it in items:
             fs = None
@@ -3584,7 +3586,8 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
             added = _iso_ts(it.get("added"))
             # unwatched for the whole window, and in the library that long: a title added last week isn't
             # "not watched in 730 days"
-            if not young and variant in (None, "Lossless") and listed not in ("Keep", "Efficient") and \
+            if not young and variant in (None, "Lossless") and not (small_first and variant is None) and \
+                    listed not in ("Keep", "Efficient") and \
                     (not w or (w.get("last") or 0) < cut) and (added is None or added < cut) and hrs and \
                     gbh > wa["min_gbh"]:
                 reclaim = back(replaceable())

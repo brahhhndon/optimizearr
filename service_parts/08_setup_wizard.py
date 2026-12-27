@@ -1863,7 +1863,7 @@ def wiz_small_ticks(draft, cfg, ctx=None):
         f"<input type=hidden name='smshown~{_e(n)}' value=1><label class=wchoice><input type=checkbox name='sm~{_e(n)}' value=on"
         f"{' checked' if _wc(ctx, f'sm~{n}', (libs.get(n) or {}).get('small') is not False) else ''}> <b>{_e(n)}</b></label>" for n in rows)
         + "<p class=help>A tick counts only when the library is Managed above. " + _e(small_files_floor_words())
-        + "</p>") if rows else ""
+        + " <a href='/profiles'>Profiles</a> shows it.</p>") if rows else ""
 
 
 def wiz_presets_offered(cfg):

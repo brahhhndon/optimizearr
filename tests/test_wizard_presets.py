@@ -87,7 +87,9 @@ class Fill(unittest.TestCase):
         cfg = W.local()
         with self.assertRaises(ValueError):
             S.wizard_update(3, {"files": "smallest", "originals": "no"}, S.wizard_draft_from_config(cfg), W.ctx(cfg))
-        self.assertEqual(S.wiz_small_libs({"files": "smallest"}, cfg), [])
+        libs = {"radarr": {"mode": "tiered", "small": True}}
+        self.assertEqual(S.wiz_small_libs({"files": "smallest", "libs": libs}, seeded()), ["radarr"])
+        self.assertEqual(S.wiz_small_libs({"files": "smallest", "libs": libs}, cfg), [])
 
     def test_keep_offers_keep_on_managed_libraries_only_when_new(self):
         cfg = seeded()
