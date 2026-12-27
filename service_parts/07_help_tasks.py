@@ -4392,7 +4392,8 @@ def render(st, libs=None):
     # 1.1.6: the amber "has changes to apply" row says the update's plan and Apply: once
     said_ = any(p.get("key") == UPDATE_ALERT for p in st.get("problems") or [] if isinstance(p, dict))
     out = [hero, after_update_html(st.get("after_update"), planned=in_step or said_, main=not (hero_next or in_step),
-                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True),
+                                   jobs=st.get("jobs") or {}, now=st.get("now"), quiet=st.get("never_applied") is True,
+                                   reader=st.get("reader") is True),
            status_tiles(st)]
     # the safety-check card below names the next step itself: the Setup banner (with no warning of its own) would
     # only say it a third time

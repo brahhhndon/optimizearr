@@ -128,8 +128,29 @@ class Names(Base):
                  "the ntfy target that sends only the Leaving Soon notice for one requester (old copy in state)"),
                 ("a target that gets only Ann's Leaving Soon notice, with", "a target that gets only one requester's "
                                                                             "Leaving Soon notice, with"),
+                ("LEAVING SOON FOR e2c2d360fde2e6e4: 1 title(s) you asked for: Made Up Film",
+                 "LEAVING SOON FOR one requester: 1 title(s) you asked for: Made Up Film"),
+                ("12-24 07:00 requester notice e2c2d360fde2e6e4", "12-24 07:00 requester notice sent"),
                 ("requested recently", "requested recently"), ("", "")):
             self.assertEqual(S.no_names(was), now)
+
+    def test_no_page_shows_the_hash_of_a_name(self):
+        """a guessed name hashes to the same 16 characters, so the hash says who asked for what"""
+        self.start()
+        self.svc.set_open()
+        self.seed()
+        h = S.arrtool._ls_user_hash(NAMES["alert"])
+        logs = os.path.join(self.svc.state_dir, "logs")
+        with open(os.path.join(logs, "leaving-soon.log"), "a") as fh:
+            fh.write(f"LEAVING SOON FOR {h}: 1 title(s) you requested are in 'Leaving Soon': Made Up Film\n")
+        self.svc.log("service").write(f"12-24 07:00 requester notice {h}\n")
+        self.svc.page_changed()
+        for p in self.pages():
+            self.assertNotIn(h, self.req("GET", p, self.html())[1].decode("utf-8", "replace"), p)
+        page = self.req("GET", "/system/logs?job=leaving-soon", self.html())[1].decode()
+        self.assertIn("LEAVING SOON FOR one requester", page)
+        lines, _, _ = S.log_stream_read(os.path.join(logs, "leaving-soon.log"), "0.0")
+        self.assertNotIn(h, repr(lines))
 
     def test_the_live_log(self):
         self.start()
@@ -308,6 +329,22 @@ class Reads(Home):
                 self.assertRegex(form, rb"action='/ui/(?:theme|width)'", p)
         self.none(self.named(self.home))
 
+    def test_the_update_notice_has_no_words_about_a_missing_button(self):
+        au = {"version": "9.9.9", "plan": True, "planned": 3, "staged": False, "old": 4, "old_jobs":
+              [["audit", "update"], ["fleet", "update"], ["scorecard", "update"], ["verify", "update"]],
+              "new": [], "due": [], "writers": ["keep-fixed"]}
+        self.start()
+        with mock.patch.object(self.svc, "after_update", lambda: dict(au)):
+            got = self.req("GET", "/", self.home)[1].decode()
+            own = S.after_update_html(au)
+        m = re.search(r"<section[^>]* id=after-update>.*?</section>", got, re.S)
+        self.assertIn("Updated to 9.9.9", m[0])
+        self.assertIn("The checks run again by themselves.", m[0])
+        for w in ("Or now", "this button", "Read the plan", "Run plan"):
+            self.assertNotIn(w, m[0])
+        self.assertIn("Or now", own)                    # the owner's notice keeps its steps
+        self.assertIn("this button", own)
+
     def test_the_note_offers_the_login_and_no_log_out(self):
         self.start()
         b = self.req("GET", "/fix?area=requests", self.home)[1].decode()
@@ -379,8 +416,10 @@ class Reads(Home):
     def test_the_confirm_names_the_dangers(self):
         for w in ("forwarded to the internet", "nginx or HAProxy", "guests on a Wi-Fi of their own"):
             self.assertIn(w, S.HOME_CANT_TELL)
-        for w in ("isn't forwarded to the internet", "no proxy stands in front"):
+        for w in ("isn't forwarded to the internet", "no proxy or tunnel stands in front"):
             self.assertIn(w, S.HOME_TICK)
+        self.assertIn("or a tunnel, stands in front of it", S.HOME_CANT_TELL)
+        self.assertIn("A tag's name shows, also when it holds a person's name", S.HOME_KEEPS)
         self.assertIn("Where the page sees that a visitor comes from outside", S.HOME_KEEPS)     # never more than it can see
         self.assertNotIn("can't tell", S.HOME_KEEPS)
         self.assertIn("ends in .1 or .254", S.HOME_HERE_WORDS["gateway"])

@@ -163,6 +163,37 @@ class CallersThatMisbehave(CacheBase):
         self.assertEqual((len(done), err.getvalue()), (5, ""))
 
 
+class ThePageItself(unittest.TestCase):
+    """the same for the page's own answers"""
+
+    def serve(self):
+        class H(S.Handler):
+            service = mock.MagicMock()
+        srv = S.PageServer(("127.0.0.1", 0), H)
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def said(self, sent):
+        with socket.create_connection(self.serve().server_address, timeout=20) as c:
+            c.sendall(sent)
+            c.shutdown(socket.SHUT_WR)
+            out = b""
+            while True:
+                x = c.recv(65536)
+                if not x:
+                    return out
+                out += x
+
+    def test_a_request_line_cut_off_gets_no_answer_and_a_bad_one_does(self):
+        self.assertEqual(self.said(b"GET / HT"), b"")
+        got = self.said(b"rubbish\r\n\r\n")
+        self.assertIn(b"400 ", got)
+        self.assertNotIn(b"Python", got)
+        self.assertIn(b"Server: optimizearr", got)
+
+
 class Cache(CacheBase):
     def test_second_request_is_served_from_cache(self):
         svc = self.svc()

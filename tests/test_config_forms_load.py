@@ -11,6 +11,7 @@ sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_setup_wizard as W  # noqa: E402
 
 EXAMPLE = os.path.join(ROOT, "config", "instances.example.json")
 # every section config_mutation takes, with typical input; a new section fails test_every_section_has_a_case
@@ -226,6 +227,43 @@ class IntegrationCards(Base):
                 # a media server card names its secret (1.0.5: under How does it log in?)
                 self.assertIn("Paste the secret itself in the field below." if blk not in S.MS_SECTION_CARDS else
                               "below, then press Save and test.", after)
+
+
+class TypedAddresses(Base):
+    """1.2.4: a key inside an address was saved in plain text and shown again; an impossible address was saved too"""
+    BAD = {"http://10.0.0.5:5055/?apikey=0123456789abcdef": "leave out the part from the ? or # on",
+           "http://10.0.0.5:5055/#/requests": "leave out the part from the ? or # on",
+           "http://10.0.0.5 :5055": "a space in it", "http://10.0.0.5:abc": "number from 1 to 65535",
+           "http://10.0.0.5:99999": "number from 1 to 65535", "http://10.0.0.5:0": "number from 1 to 65535",
+           "http://[::1": "the host or the port isn't valid"}
+    GOOD = ("http://10.0.0.5:5055", "https://seerr.example", "http://10.0.0.5/seerr", "http://[fd00::5]:5055")
+
+    def forms(self):
+        """every form that takes an address -> what saves it"""
+        cfg = self.base()
+        lib = next(iter(cfg["instances"]))
+        return {
+            "a card": lambda u: S._edit_value("url", u, "Seerr: Address", None),
+            "rTorrent's card": lambda u: S._edit_value("rpc_url", u, "rTorrent: Address", None),
+            "several Bazarrs": lambda u: S.integration_many_mutation({"block": "bazarr", "url~0": u}, {k: v for k, v in cfg.items() if k != "bazarr"}),
+            "a new library": lambda u: S.instance_add_mutation({"new_name": "radarr_x", "new_app": "radarr", "new_url": u,
+                                                               "new_key_env": "RADARR_X_API_KEY"}, cfg),
+            "the status page's address": lambda u: S.config_mutation({"section": "notify", "base_url": u}, cfg),
+            "a library's address": lambda u: S.config_mutation({"section": "general", f"url_{lib}": u}, cfg),
+            "the wizard's app": lambda u: S.wiz_app_url_check("seerr", u),
+            "the wizard's library": lambda u: S.wizard_update(2, {f"url~{lib}": u}, {}, W.ctx(cfg))}
+
+    def test_each_form_says_what_is_wrong_and_never_repeats_it(self):
+        for name, save in self.forms().items():
+            for u, say in self.BAD.items():
+                with self.subTest(form=name, u=u):
+                    with self.assertRaises(ValueError) as e:
+                        save(u)
+                    self.assertIn(say, str(e.exception))
+                    self.assertNotIn("0123456789abcdef", str(e.exception))
+            for u in self.GOOD:
+                with self.subTest(form=name, u=u):
+                    save(u)
 
 
 class Seeds(Base):

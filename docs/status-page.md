@@ -2286,7 +2286,8 @@ one (a new token is there at once). Either one stops every dashboard that uses t
 Off until you turn it on: Settings → Login → **Let home look…**, then the red confirm and its tick. Anyone who opens the
 page straight from your home network can then look at every page except Settings, without a password. They see the
 titles of every library, the logs and the addresses of your apps, but not who requested what: those names show only to
-your login. Changing anything still needs your password: **Log in** is at the top of each page. **Turn it off** is in the
+your login. A tag's name shows, also when it holds a person's name.
+Changing anything still needs your password: **Log in** is at the top of each page. **Turn it off** is in the
 same place.
 
 The section says whether it can work here, and how the connection you are on would count. The page asks for the
@@ -2302,8 +2303,9 @@ login when it sees one of these:
 It does nothing on Docker Desktop, OrbStack, WSL, rootless Docker or Podman, and Kubernetes. They hide who calls, so
 nobody would count as home.
 
-**Don't use it when the page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy stands in
-front.** Strangers could then count as home: the page can't always see a proxy, or a router that shows its own address
+**Don't use it when the page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy, or a
+tunnel, stands in front.** Strangers could then count as home: the page can't always see a proxy or a tunnel, or a
+router that shows its own address
 for forwarded traffic.
 
 **Leave it off**, too, if strangers can come in by a VPN with a home address, another container on the server, Docker

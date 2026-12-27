@@ -2028,13 +2028,13 @@ HOME_POST = "/settings/home-look"        # on (its confirm, with a tick) or off:
 HOME_DOES = ("Anyone who opens this page straight from your home network can look at every page except Settings, without a "
              "password. They see the titles of every library, the logs and the addresses of your apps.")
 HOME_KEEPS = ("Every change, Settings and your keys still need your password. Names of people who requested something show only "
-              "to your login. Where the page sees that a visitor comes from outside, it asks for the login as now.")
-HOME_CANT_TELL = ("Don't use this when this page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy "
-                  "stands in front of it: strangers could then count as home. A VPN with a home address, other containers "
+              "to your login. A tag's name shows, also when it holds a person's name. Where the page sees that a visitor comes from outside, it asks for the login as now.")
+HOME_CANT_TELL = ("Don't use this when this page's port is forwarded to the internet, or when a proxy such as nginx or HAProxy, "
+                  "or a tunnel, stands in front of it: strangers could then count as home. A VPN with a home address, other containers "
                   "on this server, Docker Swarm's shared ports, and guests can't be told apart from home either, also "
                   "guests on a Wi-Fi of their own, if they can reach this server.")
 HOME_TICK = ("I understand: anyone on my home network, guests too, can look without a password. The port isn't forwarded to "
-             "the internet, and no proxy stands in front")
+             "the internet, and no proxy or tunnel stands in front")
 HOME_NEVER_WORDS = {
     "desktop": "it does nothing here. Docker Desktop, OrbStack and WSL hide who calls, so nobody would count as home.",
     "rootless": "it does nothing here. Rootless Docker and rootless Podman hide who calls, so nobody would count as home.",
@@ -4681,6 +4681,27 @@ def _url_ok(u):
     return p.scheme in ("http", "https") and bool(p.hostname) and not p.username and not p.password
 
 
+def typed_url_check(label, u):
+    """an address somebody types into a form (1.2.4): ValueError names the fault, never what was typed. Only for forms:
+    _url_ok also sifts addresses that were saved or found before. None of the refused ones ever worked: the app's own
+    path is added at the end, so it lands behind a ? or a #"""
+    u = str(u or "")
+    say = None
+    if re.search(r"\s", u):
+        say = "there is a space in it"
+    elif "?" in u or "#" in u:
+        say = "leave out the part from the ? or # on. A key doesn't go in an address: it has its own field on Settings → Keys"
+    else:
+        try:
+            port = urllib.parse.urlsplit(u).port
+        except ValueError:
+            port = 0
+        if port == 0:
+            say = "the host or the port isn't valid. A port is a number from 1 to 65535"
+    if say:
+        raise ValueError(f"{label}: {say}")
+
+
 def _scgi_url_ok(u, need_port=True):
     """rTorrent's scgi://host:port: a host and a port, nothing else (no login, no path). need_port=False: the shape
     only, so the card can say "needs a port" in arrtool's own words"""
@@ -5100,6 +5121,8 @@ def _edit_value(kind, raw, label, lim, cur=None):
         return raw == "on"
     if not raw:
         return None
+    if kind in ("url", "rpc_url"):
+        typed_url_check(label, raw)
     if kind == "url":
         if not _url_ok(raw) or len(raw) > 500:
             raise ValueError(f"{label}: an http(s) address with no user name or password in it")
@@ -5163,6 +5186,8 @@ def integration_many_mutation(f, cfg):
         raise ValueError(f"{title} is already in the config: edit it there")
     urls = [str(f[k]).strip().rstrip("/") for k in sorted((k for k in f if re.fullmatch(r"url~\d", str(k))),
                                                           key=lambda k: int(k[4:]))]
+    for u in urls:
+        typed_url_check(title, u)
     if not 1 <= len(urls) <= INTEGRATION_MANY_MAX or len(set(urls)) != len(urls) or \
             not all(_url_ok(u) and len(u) <= 200 for u in urls):
         raise ValueError(f"{title}: 1 to {INTEGRATION_MANY_MAX} different http(s) addresses")

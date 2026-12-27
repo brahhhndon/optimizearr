@@ -165,6 +165,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     _home = False           # this request is a home reader's: no login, let in to look by _role
     _owner = False          # this GET comes with the owner's own login (never "No login on this network"): _get sets it
     server_version = "optimizearr"
+    sys_version = ""        # not the Python version: a stranger learns nothing from a refusal
     timeout = 30            # a client that opens a connection and sends nothing no longer holds a thread forever
     # on every reply, Python's own refusals (send_error) included
     SECURITY_HEADERS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"),
@@ -246,11 +247,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def parse_request(self):
         self._t0 = time.monotonic()      # from the request line on: a keep-alive connection's idle wait isn't counted
-        ok = super().parse_request()
+        # a request line that ends without its line break was cut off: nobody is left to read an answer (1.2.4)
+        whole = self.raw_requestline.endswith(b"\n")
+        ok = whole and super().parse_request()
         timer = getattr(self, "_header_timer", None)
         if timer is not None:
             timer.cancel()
-        if getattr(self, "_cut", False):          # too slow: the half-read request is dropped, never answered
+        if not whole or getattr(self, "_cut", False):          # or too slow: the half-read request is dropped, never answered
             self.close_connection = True
             return False
         if ok and self.command in ("GET", "HEAD"):
@@ -1197,6 +1200,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Status never fails over this notice
                 st["after_update"] = None
             st["recommended_open"] = recommend_count(self.service)
+            st["reader"] = self._viewer
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
             return self._send(200, json.dumps(self.service.status(), indent=1), "application/json")

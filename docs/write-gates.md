@@ -1612,7 +1612,7 @@ only with the `slow` category on, which is off by default). A test compares this
   `sweep.respect_compact_collections`.
 - **In no list, each with its own check**: `sweep.repair_quality`, `sweep.skip_file_only` (it only makes the search
   skip titles), `report_only` from on to off, and the page's security settings `service.fetch_metadata_gate` and
-  `service.confirm_dialog`.
+  `service.confirm_dialog`, and `home_look` in the secrets file (Password for me, home can look; Page security).
 
 ## Danger confirms
 
@@ -1771,7 +1771,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - Journal rows: title, ids, path, size, recycle bin. No undo: the result points at the arr's Recycle Bin.
 - **Per-requester notice** (opt in: a notify target with `"requester"`, a Seerr user name). The leaving-soon job's
   `--apply` prints, for each requester named on a target, the titles they requested that entered the collection or
-  reached a warning (`LEAVING SOON FOR <hash>`: counts and titles only, the name hashed); the service pushes it only
+  reached a warning (`LEAVING SOON FOR <hash>`: counts and titles only, the name hashed; every page, export and the
+  support bundle show "one requester" for the hash, `no_names`); the service pushes it only
   to that requester's target(s) (`target_takes`), never to another target or the digest. A message, not an arr or
   Seerr write; Seerr is only read.
 - **Seerr request clear**: "also clear its request in Seerr" on the delete's confirm page (starts

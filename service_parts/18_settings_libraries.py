@@ -673,6 +673,7 @@ def config_mutation(f, cfg):
         return mutate, "schedule"
     if sec == "notify":
         base, dig, qh = f.get("base_url", "").strip(), f.get("digest_at", "").strip(), f.get("quiet_hours", "").strip()
+        typed_url_check("status page address", base)
         if base and not _url_ok(base):
             raise ValueError("status page address: an http(s) address such as http://192.168.1.10:8484")
         if dig and not _HHMM.match(dig):
@@ -824,6 +825,7 @@ def config_mutation(f, cfg):
         for n, i in (cfg.get("instances") or {}).items():
             if isinstance(i, dict) and f"url_{n}" in f:
                 u = f[f"url_{n}"].strip().rstrip("/")
+                typed_url_check(n, u)
                 if u and not _url_ok(u):
                     raise ValueError(f"{n}: an http(s) address such as http://192.168.1.10:7878")
                 if static and not u:

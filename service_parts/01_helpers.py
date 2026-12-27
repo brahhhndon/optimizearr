@@ -3238,14 +3238,17 @@ _NAMED_RXS = ((re.compile(r"(\brequested (?:\d{4}-\d\d-\d\d|\?)?) by .*(?=; Seer
               (re.compile(r"\brequested by (?!someone whose requests stay(?:$|[;,)]))[^\n]+"),
                "requested by someone whose requests stay"),
               (re.compile(r"(\bthat gets only )[^\n]+('s Leaving Soon notice)"), r"\1one requester\2"),
-              (re.compile(r"(\bonly the Leaving Soon notice for )[^\n]+?(?= \(old copy in |$)", re.M), r"\1one requester"))
+              (re.compile(r"(\bonly the Leaving Soon notice for )[^\n]+?(?= \(old copy in |$)", re.M), r"\1one requester"),
+              # the hash of a name is as good as the name to someone who can guess it
+              (re.compile(r"(\bLEAVING SOON FOR )[0-9a-f]{16}(?=:)"), r"\1one requester"),
+              (re.compile(r"(\brequester notice )[0-9a-f]{16}\b"), r"\1sent"))
 
 
 def no_names(t):
     """a line without the name of who requested a title (1.2.4): names show only to the owner's login, and a log, a
     report and a saved note are read by others too"""
     t = str(t)
-    if "request" in t or "Leaving Soon notice" in t:
+    if "request" in t or "Leaving Soon notice" in t or "LEAVING SOON FOR" in t:
         for rx, to in _NAMED_RXS:
             t = rx.sub(to, t)
     return t
