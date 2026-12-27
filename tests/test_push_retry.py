@@ -405,5 +405,55 @@ class FailingTarget(Base):
         self.assertNotIn("Send test", row["fix"])
 
 
+class LongMessages(unittest.TestCase):
+    """F18-7: a target's own limit cuts at the end of a line, says so, and the link stays"""
+    BASE = "http://192.0.2.7:8484"
+
+    def text(self, t, body, link=True, level="low"):
+        if link and t["type"] != "pushover":
+            body += f"\nOpen: {self.BASE}/"
+        return json.loads(S.target_request(t, "http://x.invalid/y", "Daily digest", body, level, "digest", self.BASE).data)
+
+    def test_a_5000_character_digest(self):
+        lines = [f"Line {i}: a_title (2020) with *stars* and more" for i in range(110)]
+        body = "\n".join(lines)
+        self.assertGreater(len(body), 4800)
+        for t, get, room, esc in (
+                ({"type": "discord"}, lambda d: d["content"], 2000, S.discord_escape),
+                ({"type": "discord", "embeds": True}, lambda d: d["embeds"][0]["description"], 4000, S.discord_escape),
+                ({"type": "telegram", "chat_id": "1"}, lambda d: d["text"], 4096, str),
+                ({"type": "slack"}, lambda d: d["text"], 3900, S.slack_escape),
+                ({"type": "pushover"}, lambda d: d["message"], 1024, str)):
+            with self.subTest(t=t):
+                d = self.text(t, body)
+                got = get(d)
+                self.assertLessEqual(len(got), room)
+                self.assertGreater(len(got), room - 120)
+                rows = got.split("\n")
+                if t["type"] == "pushover":
+                    self.assertEqual(d["url"], self.BASE + "/")
+                else:
+                    self.assertEqual(rows.pop(), f"Open: {self.BASE}/")
+                self.assertEqual(rows.pop(), "… and more on the status page")
+                self.assertIn(rows[-1], [esc(x) for x in lines])             # a whole line
+                short = get(self.text(t, "Two\nlines"))
+                self.assertNotIn("and more", short)
+                self.assertIn("Two\nlines", short)
+
+    def test_one_long_line_and_one_long_word(self):
+        got = self.text({"type": "discord"}, "Failed:\n" + "some_word " * 600)["content"]
+        self.assertGreater(len(got), 1900)
+        self.assertIn("some\\_word\n… and more on the status page\nOpen: ", got)
+        for n in range(1990, 2002):                                         # never half of an escaped character
+            got = self.text({"type": "discord"}, "a" * (n % 2) + "_" * n)["content"]
+            word = got.split("\n")[1]
+            self.assertEqual(len(word.lstrip("a")) % 2, 0, n)
+            self.assertLessEqual(len(got), 2000)
+
+    def test_the_household_is_not_sent_to_a_page_it_cant_open(self):
+        got = self.text({"type": "pushover", "only": ["leaving soon"]}, "One title\n" * 200)["message"]
+        self.assertTrue(got.endswith("One title\n… and more"), got[-60:])
+
+
 if __name__ == "__main__":
     unittest.main()

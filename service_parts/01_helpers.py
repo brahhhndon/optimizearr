@@ -2104,13 +2104,23 @@ def discord_escape(text):
     return _DISCORD_MD.sub(r"\\\1", str(text))
 
 
-def discord_body(body, link=None):
-    """a push's body for Discord: escaped, but for its own last line "Open: <link>" (a backslash before the # or _ of
-    an address would break the link). link is the page's own fixed address (alert_page)"""
+def open_line(body, link=None):
+    """-> (a push's body, its own last line "Open: <link>" or "")"""
     tail = f"\nOpen: {link}" if link else ""
-    if tail and str(body).endswith(tail):
-        return discord_escape(str(body)[:-len(tail)]) + tail
-    return discord_escape(body)
+    return (str(body)[:-len(tail)], tail) if tail and str(body).endswith(tail) else (str(body), "")
+
+
+def cut_message(text, room, tail="", page=True):
+    """text and tail in at most room characters (a target's own limit): cut at the end of a line, or of a word when
+    that line is most of the text, then said to be cut. page: may the reader open the status page?"""
+    if len(text) + len(tail) <= room:
+        return text + tail
+    more = "\n… and more" + (" on the status page" if page else "")
+    kept = text[:max(0, room - len(tail) - len(more)) + 1]             # one more: is the cut at the end of a line?
+    at = next((x for x in (kept.rfind("\n"), kept.rfind(" ")) if x >= len(kept) // 2), 0)
+    # one long word: never half of an escaped character
+    kept = kept[:at] if at else re.sub(r"\\+\Z", "", kept[:-1])
+    return kept.rstrip() + more + tail
 
 
 DISCORD_COLOR = {"high": 0xD83C3E, "resolved": 0x2E9E5B, "low": 0x3B82C4}     # an embed's side bar, by severity
@@ -2216,6 +2226,8 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
     click = (arrtool.link_base(base_url) + alert_page(t, key)) if base_url else None
     link = click if click and click.startswith(("http://", "https://")) else None
     one_line = " ".join(str(title).split())
+    page = target_only(t) is None and not t.get("requester")         # the others have no login here
+    said, opens = open_line(body, link)
     if kind == "gotify":
         # url is the Gotify server; the application token goes in a header, never in the URL
         tok = target_secret(t.get("token_env"))
@@ -2225,17 +2237,19 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         return _json_post(str(url).rstrip("/") + "/message", data, {"X-Gotify-Key": tok} if tok else None)
     if kind == "pushover":
         data = {"token": target_secret(t.get("token_env")) or "", "user": target_secret(t.get("user_env")) or "",
-                "title": one_line[:250], "message": str(body)[:1024], "priority": PUSHOVER_PRIORITY.get(level, -1)}
+                "title": one_line[:250], "message": cut_message(str(body), 1024, page=page),
+                "priority": PUSHOVER_PRIORITY.get(level, -1)}
         if link:
             data["url"] = link
         return _json_post(url, data)
     if kind == "telegram":
         # plain text (no parse_mode), so nothing in a release name formats or links; no link previews
-        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
+        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": cut_message(f"{one_line}\n{said}", 4096, opens, page),
                                      "link_preview_options": {"is_disabled": True}},
                                     **({"disable_notification": True} if level in SILENT_LEVELS else {})))
     if kind == "slack":
-        return _json_post(url, {"text": f"*{slack_escape(one_line)}*\n{slack_escape(body)}"[:3900],
+        return _json_post(url, {"text": cut_message(f"*{slack_escape(one_line)}*\n{slack_escape(said)}", 3900,
+                                                    slack_escape(opens), page),
                                 "unfurl_links": False, "unfurl_media": False})
     if kind == "ntfy":
         # a header value: one line of latin-1 (a newline or a non-latin-1 letter in a key would lose the push)
@@ -2256,7 +2270,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         # opt in: one embed colored by severity, linking to the page (notify.base_url) when set. Text only: no
         # thumbnail, image, author icon or footer icon, so Discord fetches nothing from anywhere. The description is
         # escaped as below; an embed's title renders no markdown. Mentions never ping.
-        e = {"title": " ".join(str(title).split())[:256], "description": discord_body(body, link)[:4000],
+        e = {"title": " ".join(str(title).split())[:256], "description": cut_message(discord_escape(said), 4000, opens, page),
              "color": DISCORD_COLOR.get(level, DISCORD_COLOR["low"])}
         if click and click.startswith(("http://", "https://")):
             e["url"] = click
@@ -2265,7 +2279,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
     elif kind == "discord":
         # release names and indexer text arrive here: escaped, so no masked link or other markdown renders, and
         # SUPPRESS_EMBEDS keeps a URL in them from unfurling
-        data = {"content": f"**{discord_escape(title)}**\n{discord_body(body, link)}"[:2000],
+        data = {"content": cut_message(f"**{discord_escape(title)}**\n{discord_escape(said)}", 2000, opens, page),
                 "allowed_mentions": {"parse": []},
                 "flags": DISCORD_NO_EMBEDS | (DISCORD_SILENT if level in SILENT_LEVELS else 0)}
     elif kind == "webhook":
