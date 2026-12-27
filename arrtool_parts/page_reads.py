@@ -2625,8 +2625,9 @@ def restore_applies(folder):
 
 def restore_saved(d, n):
     """an Apply's UnmonitorList for library n -> ({(id, key, season or None): [title, its phase, the numbers of that
-    season's episodes that were off before (None: not known; [] for a whole title)]}, damaged lines), or None: it has none (an Apply before 1.2.6, or one that unmonitored nothing), or it can't be read. A last line that a
-    crash cut off isn't damage: nothing was sent before a whole "planned" row was there"""
+    season's episodes that were off before (None: not known; [] for a whole title)]}, damaged lines), or None: it has
+    none (an Apply before 1.2.6, or one that unmonitored nothing), or it can't be read. A last line that a crash cut off
+    isn't damage: nothing was sent before a whole "planned" row was there"""
     try:
         with open(os.path.join(d, UNMONITORED_FILE), encoding="utf-8", errors="replace") as fh:
             lines = [x for x in fh if x.strip()]
