@@ -184,13 +184,16 @@ class Unplayed(unittest.TestCase):
         top = os.path.join(self.model.state_dir, "media")
         paths = [os.path.join(top, "m11/Quarry Lane/q11.mkv"), os.path.join(top, "m21/Quarry Lane/q21.mkv")] + [
             os.path.join(top, d, "Harbor", e["relativePath"]) for d, eps in (("tv", self.hd_eps), ("tv4", self.uhd_eps)) for e in eps]
-        for p in paths:
+        for p, f in zip(paths, [self.hd, self.uhd] + self.hd_eps + self.uhd_eps):
             os.makedirs(os.path.dirname(p), exist_ok=True)
-            open(p, "w").close()
+            with open(p, "w") as fh:
+                fh.truncate(int((f.get("movieFile") or f)["size"]))
         self.assertEqual([t.get("unchecked") for t in self.run_()["titles"]], [True, True])      # no storage folders set
         self.model.c["storage"] = {"path_map": {"/": top}}
         r = self.run_()
         self.assertEqual(([t.get("unchecked") for t in r["titles"]], r["kept"]), ([None, None], {}))
+        os.truncate(paths[0], 1)                                                     # cut short: no copy either
+        self.assertEqual(self.run_()["kept"], {"poor": 1})
         os.remove(paths[0])
         self.assertEqual(self.run_()["kept"], {"poor": 1})
         os.remove(paths[3])                                                          # one episode of three

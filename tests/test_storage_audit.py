@@ -10,11 +10,24 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_integration as I  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 
 MB = 1000 * 1000
 DAY = 86400
+
+
+def other_mount(real, seen):
+    """the folder real also shows at seen, through another file system: its files have another device and inode there"""
+    st = os.stat
+
+    def fake(p, *a, **k):
+        if not str(p).startswith(seen):
+            return st(p, *a, **k)
+        s = st(real + str(p)[len(seen):], *a, **k)
+        return os.stat_result([s.st_mode, s.st_ino + 1, 77, *s[3:]])
+    return mock.patch.object(os, "stat", fake)
 
 
 def mk(path, size, mtime=None, sparse=True):
@@ -54,7 +67,7 @@ class StorageBase(RV.Base):
             mv = next(m for m in self.radarr.items if m["id"] == f["movieId"])
             f["relativePath"] = f"{mv['title']} ({mv['year']}).mkv"
             f["path"] = f"{mv['path']}/{f['relativePath']}"
-            mk(os.path.join(self.md, f["path"][len("/data/"):]), 2 * MB)
+            mk(os.path.join(self.md, f["path"][len("/data/"):]), int(f["size"]))
         self.radarr.rootfolder = [{"path": lib}]
         for s, tvdb in zip(self.sonarr.items, (1001, 1002, 1003)):
             s["tvdbId"] = tvdb
@@ -62,7 +75,7 @@ class StorageBase(RV.Base):
         for f in self.sonarr.files:
             s = next(x for x in self.sonarr.items if x["id"] == f["seriesId"])
             f["path"] = f"{s['path']}/{f['relativePath']}"
-            mk(os.path.join(self.md, f["path"][len("/data/"):]), 1 * MB)
+            mk(os.path.join(self.md, f["path"][len("/data/"):]), int(f["size"]))
         self.sonarr.rootfolder = [{"path": "/data/media/tv"}]
         # radarr-4k: Fast Five again (expected), protected
         self.r4k = T.MemArr("radarr", [], [], [], version="6.4.4",
@@ -70,7 +83,7 @@ class StorageBase(RV.Base):
                                     "path": "/data/media/movies-4k/Fast Five (2011)"}],
                             files=[{"id": 1, "movieId": 1, "size": 40e9, "mediaInfo": I.mi("x265", "TrueHD"),
                                     "path": "/data/media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"}])
-        mk(os.path.join(self.md, "media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"), 2 * MB)
+        mk(os.path.join(self.md, "media/movies-4k/Fast Five (2011)/Fast Five (2011).mkv"), 40 * 10 ** 9)
         self.clients["radarr-4k"] = (self.r4k, "radarr", "6.4.4")
         self.model.c["storage"] = {"path_map": {"/data": self.md}}
         self._host_guards = T.host_guards
@@ -101,7 +114,7 @@ class Duplicates(StorageBase):
                               "path": "/data/media/archive/Hacksaw Ridge (2016)"}]
         self.disney.files = [{"id": 90, "movieId": 9, "size": 5e9, "mediaInfo": I.mi("x264", "AC3"),
                               "path": "/data/media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"}]
-        mk(os.path.join(self.md, "media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"), 2 * MB)
+        mk(os.path.join(self.md, "media/archive/Hacksaw Ridge (2016)/Hacksaw Ridge (2016).mkv"), 5 * 10 ** 9)
         # a movie with no file in the second library uses no disk: not a duplicate
         self.disney.items.append({"id": 10, "title": "Barbershop", "year": 2002, "tmdbId": 20283, "qualityProfileId": 1})
         rc, out, rep = self.audit()
@@ -142,9 +155,17 @@ class Duplicates(StorageBase):
         self.assertEqual((rep["duplicates"], rc), ([], 0))
         self.assertIn("not found in the storage folders, so not counted as a copy: radarr-archive 1 file(s), sonarr-kids 1 file(s)", out)
         self.assertEqual((rows("gone"), rows("unchecked")), (["radarr-archive", "sonarr-kids"], []))
+        # they are there, but empty or cut short: no copies either
+        for size in (0, MB):
+            mk(os.path.join(self.md, "media/b/Keep", name), size)
+            mk(os.path.join(self.md, "media/archive/Hacksaw/Hacksaw.mkv"), size)
+            rc, out, rep = self.audit()
+            self.assertEqual((rep["duplicates"], rc), ([], 0))
+            self.assertIn("empty or not the size its app gives, so not counted as a copy: radarr-archive 1 file(s), sonarr-kids 1", out)
+            self.assertEqual((rows("gone"), rows("unchecked")), (["radarr-archive", "sonarr-kids"], []))
         # the files are there: two real second copies, checked
-        mk(os.path.join(self.md, "media/b/Keep", name), MB)
-        mk(os.path.join(self.md, "media/archive/Hacksaw/Hacksaw.mkv"), MB)
+        mk(os.path.join(self.md, "media/b/Keep", name), 2 * 10 ** 9)
+        mk(os.path.join(self.md, "media/archive/Hacksaw/Hacksaw.mkv"), 5 * 10 ** 9)
         _, out, rep = self.audit()
         self.assertEqual([(d["id"], [c.get("unchecked") for c in d["copies"]]) for d in rep["duplicates"]],
                          [(324786, [None, None]), (1001, [None, None])])
@@ -157,6 +178,19 @@ class Duplicates(StorageBase):
         self.model.c.pop("storage")
         _, _, rep = self.audit()
         self.assertEqual([[c.get("unchecked") for c in d["copies"]] for d in rep["duplicates"]], [[True, True]] * 2)
+
+    def test_one_file_seen_through_two_file_systems_is_no_second_copy(self):
+        """such as /mnt/user and /mnt/disk1: another device and inode for the same file"""
+        f = next(x for x in self.radarr.files if x["movieId"] == self.radarr.items[1]["id"])
+        self.disney.items = [dict(self.radarr.items[1], id=9)]
+        self.disney.files = [dict(f, id=90, movieId=9, path="/disk1/" + f["path"][len("/data/"):])]
+        self.model.c["storage"]["path_map"]["/disk1"] = os.path.realpath(self.md) + "-disk1"
+        with other_mount(os.path.realpath(self.md), os.path.realpath(self.md) + "-disk1"):
+            rc, out, rep = self.audit()
+        self.assertEqual(rep["duplicates"], [])
+        self.assertIn("maybe one file seen through two mounts, so not counted as a copy: radarr 1 file(s), radarr-archive 1 file(s)", out)
+        groups = S.storage_copies(T.read_storage_files(self.model.state_dir)["files"])
+        self.assertNotIn(self.radarr.items[1]["tmdbId"], [g["id"] for g in groups])
 
     def test_two_files_shared_in_pairs_are_not_one_file(self):
         def per(*libs):
@@ -546,7 +580,7 @@ class FileSystem(StorageBase):
         f = self.radarr.files[0]                             # Fast Five, 2 MB on disk here
         f["sceneName"] = "Fast.Five.2011.1080p.BluRay.x264-LEGACY264"
         lib = os.path.join(self.md, f["path"][len("/data/"):])
-        mk(os.path.join(tor, f["sceneName"], f["sceneName"] + ".mkv"), 2 * MB)
+        mk(os.path.join(tor, f["sceneName"], f["sceneName"] + ".mkv"), int(f["size"]))
         # Hacksaw Ridge: the torrent copy is a hardlink of the library file: fine
         h = self.radarr.files[1]
         hl = os.path.join(self.md, h["path"][len("/data/"):])
@@ -566,7 +600,7 @@ class FileSystem(StorageBase):
     def test_qbit_path_map_is_the_default_torrent_root(self):
         tor = os.path.join(self.md, "torrents")
         f = self.radarr.files[2]
-        mk(os.path.join(tor, os.path.basename(f["path"])), 2 * MB)
+        mk(os.path.join(tor, os.path.basename(f["path"])), int(f["size"]))
         self.model.c["qbit"] = {"url": "http://qb:8080", "path_map": {"/data": tor}}
         rc, out, rep = self.audit()
         self.assertEqual([os.path.basename(x["torrent"]) for x in rep["fs"]["not_linked"]],
@@ -581,7 +615,7 @@ class FileSystem(StorageBase):
     def test_qbit_torrent_roots_come_before_its_path_map(self):
         tor = os.path.join(self.md, "torrents")
         f = self.radarr.files[2]
-        mk(os.path.join(tor, os.path.basename(f["path"])), 2 * MB)
+        mk(os.path.join(tor, os.path.basename(f["path"])), int(f["size"]))
         self.model.c["qbit"] = {"url": "http://qb:8080", "path_map": {"/data": self.md}, "torrent_roots": [tor]}
         rc, out, rep = self.audit()
         self.assertEqual([os.path.basename(x["torrent"]) for x in rep["fs"]["not_linked"]],

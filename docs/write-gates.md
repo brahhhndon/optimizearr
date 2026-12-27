@@ -1123,9 +1123,13 @@ These may act on any library in the config, protect mode included, unless noted.
   aren't monitored, or won't be once the file is gone:
   nothing looks for it after that one search, and it isn't on Wanted. arrtool reads the arr's Recycle Bin first and refuses without the confirm's tick box when there is none.
   - **The other libraries are read right before the delete** (1.1.4, `file_delete_check`, at the confirm page too): it
-    is refused when another library of that app lists this same file (compared through `storage.path_map` with links
-    followed; a hardlink is a file of its own) or can't be read. **Delete this copy…** is also refused when no other
-    library has a copy now; the confirm's "Keeps:" names only copies read then, never the storage report's. When no
+    is refused for a file in a Usenet folder (as Replace corrupt file…, by the app's path, the path here and with links
+    followed), and when another library of that app lists this same file (compared through `storage.path_map` with links
+    followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name and
+    size on another file system (it may be this one, seen through a second mount) or can't be read. **Delete this
+    copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, empty or not
+    the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
+    report's. When no
     storage folder covers a kept copy's path, nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
@@ -1690,7 +1694,7 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
-    around it, or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    around it, also when it is mounted here twice, or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.

@@ -80,13 +80,16 @@ already makes.
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
   its own in the title ("S01E01 und 02", "S02E01 - Chapter 9") may be one more episode: such a file counts only when the
   other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
-  A file that an app lists but that isn't in the storage folders is no copy, and `storage-audit` says how many there are.
+  A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
+  gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
+  file system, such as `/mnt/user` and `/mnt/disk1`). `storage-audit` says how many there are.
   Without a storage folder for a library nobody can look, and the page and To fix say so.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
   reading that another library still has its own copy. Without a storage folder for that copy it can't look whether the
-  file is really on the disk, and the confirm page says so. One file that two libraries list is no second copy: the page
+  file is really on the disk, and the confirm page says so. With the folders set it is refused unless the other copy is
+  proven to be another file, and a whole one. One file that two libraries list is no second copy: the page
   says so and has no button for it. A series pair
   has **Open the title** and **Open in Sonarr ↗** instead (the series page; **Open Sonarr ↗**, the library's own
   address, when an older storage report has no link to the series, and none when Apps doesn't know the address): a

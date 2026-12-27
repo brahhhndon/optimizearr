@@ -164,6 +164,7 @@ class Walk(SA.StorageBase):
         SA.mk(os.path.join(mv, "Fast Five (2011)", "Fast Five (2011).mkv"), 90 * MB)
         two = SA.mk(os.path.join(mv, "Fast Five (2011)", "Fast.Five.2011.old.mkv"), 60 * MB)
         os.link(two, os.path.join(self.tmp, "seeding.mkv"))
+        SA.mk(os.path.join(mv, "Hacksaw Ridge (2016)", "Hacksaw Ridge (2016).mkv"), 2 * MB)
         SA.mk(os.path.join(mv, "Hacksaw Ridge (2016)", "Hacksaw.Ridge.2016.old.mkv"), 60 * MB)      # the kept one is a 2 MB stub
         SA.mk(os.path.join(mv, "Stray (1999)", "Stray.1999.mkv"), 60 * MB)
         _rc, out, rep = self.audit()

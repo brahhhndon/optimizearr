@@ -99,7 +99,7 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
             seen = plays["titles"].get((app, p["id"])) or []
             last = _uhd_last_play(stats, app, its.values(), seen)
             why = "played" if last >= cut else "unmatched" if _uhd_unmatched(plays, seen, cut) else \
-                _uhd_doubt(app, uhd, hd, mine, other, shared, cut, [disk.get((n, f.get("id")), True) for n, fs in ((uhd, mine), (hd, other)) for f in fs])
+                _uhd_doubt(app, uhd, hd, mine, other, shared, cut, [disk.get((n, f.get("id"))) for n, fs in ((uhd, mine), (hd, other)) for f in fs])
             if why:
                 kept[why] += 1
                 continue
@@ -130,10 +130,10 @@ def _uhd_hd_res(f):
 def _uhd_doubt(app, uhd, hd, mine, other, shared, cut, there=()):
     """why this 4K copy stays off the list ("" when nothing speaks against it): a file without an id or a size, an HD copy
     that isn't proven to be one (_uhd_hd_res), a file newer than the window or without a date, one both libraries list,
-    an episode the HD copy may lack, or a file that isn't on the disk (there: storage_disk's word on each)"""
+    an episode the HD copy may lack, or a file that isn't proven to be a whole one on the disk (there: storage_disk's word on each)"""
     if not other or any(not _plain_int(f.get("id")) or not (_num(f.get("size")) or 0) > 0 for f in mine):
         return "unread"
-    if False in there or not all(_uhd_hd_res(f) for f in other):
+    if any(there) or not all(_uhd_hd_res(f) for f in other):
         return "poor"
     if any((_iso_ts(f.get("dateAdded")) or cut) >= cut for f in mine):
         return "new"
