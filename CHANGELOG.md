@@ -7,7 +7,8 @@ minor, and 2.0.0 is kept for a major update.
 
 This release makes the advice about copies kept twice safer. A file that may hold one more episode, or a copy that is gone
 from the disk, no longer counts as the second one. Where Optimizearr can't look on the disk, the page now says so. Storage may
-list fewer copies than before. There is nothing to do after the update: the reports run again by themselves, and only read.
+list fewer copies than before. The reports run again by themselves, and only read. The scoring data didn't change, so there
+is nothing to Apply: if the page shows "1 step to do" after the update, run plan, and it finds no changes.
 
 **Storage**
 
