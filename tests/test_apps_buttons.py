@@ -906,6 +906,9 @@ class ProwlarrAppReject(ActFixBase):
         for st in ("queued", "started"):
             self.prowlarr.commands = [{"name": "ApplicationIndexerSync", "status": st}]
             self.refused("Prowlarr is syncing now. Try again in a minute")
+        for odd in (None, {}, ["x"]):                                  # an answer that isn't a list: not known
+            self.prowlarr.commands = odd
+            self.refused("Prowlarr's running tasks could not be read")
         self.prowlarr.commands = [{"name": "ApplicationIndexerSync", "status": "completed"},
                                   {"name": "RssSync", "status": "started"}]
         self.press()

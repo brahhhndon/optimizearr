@@ -459,6 +459,23 @@ def queue_record(cli, qid, app=None, item=None):
     return rec
 
 
+def get_list(cli, path):
+    """1.2.2: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
+    another shape (an empty body, null, {}) raises, as an app that didn't answer does: only [] means that nothing is there"""
+    got = cli.get(path)
+    if not isinstance(got, list) or not all(isinstance(x, dict) for x in got):
+        raise RuntimeError(f"its answer to {path.split('?')[0]} isn't a list")
+    return got
+
+
+def get_settings(cli, path):
+    """get_list for a page of settings: an object that says something, else it raises"""
+    got = cli.get(path)
+    if not isinstance(got, dict) or not got:
+        raise RuntimeError(f"its answer to {path.split('?')[0]} has no settings")
+    return got
+
+
 QUEUE_PAGE = 1000
 QUEUE_PAGES_MAX = 20
 # a download the arr could not match to a title is still one it tracks (and may still import): without these flags
@@ -467,21 +484,35 @@ QUEUE_UNKNOWN = {"radarr": "&includeUnknownMovieItems=true", "sonarr": "&include
                  "lidarr": "&includeUnknownArtistItems=true"}
 
 
+QUEUE_WAIT = (20, 120)               # seconds a long queue's one answer may take: for each QUEUE_PAGE of it, and at most
+
+
 def queue_read(cli, app=None, extra=""):
-    """every record in the arr's queue, page by page (up to QUEUE_PAGES_MAX pages of QUEUE_PAGE), unmatched downloads
-    included. -> {"totalRecords", "records"}; queue_truncated() of it is true only when the page cap cut it short,
-    and every caller then fails closed."""
+    """every record in the arr's queue, unmatched downloads included. -> {"totalRecords", "records"}; queue_truncated()
+    of it is true only when the queue is longer than QUEUE_PAGES_MAX pages of QUEUE_PAGE, and every caller then fails
+    closed. A queue of more than one page is asked for again in one answer (no app limits the page size), never page by
+    page: it is sorted by time left, so a download could move from a page not read yet to one already read, and be
+    missed. That answer may take longer in step with its size (QUEUE_WAIT). An answer that isn't a queue (empty, {} or a bare list) or holds fewer records than it says raises, as an
+    app that didn't answer does: only a list with nothing in it, and a total of 0, is an empty queue"""
     unk = QUEUE_UNKNOWN.get(app) or (QUEUE_UNKNOWN["radarr"] + QUEUE_UNKNOWN["sonarr"])
-    recs, total = [], None
-    for page in range(1, QUEUE_PAGES_MAX + 1):
-        q = cli.get(f"/queue?page={page}&pageSize={QUEUE_PAGE}{extra}{unk}") or {}
-        rs = q.get("records") or []
-        recs.extend(rs)
-        if isinstance(q.get("totalRecords"), int):
-            total = q["totalRecords"]
-        if len(rs) < QUEUE_PAGE or (total is not None and len(recs) >= total):
-            break
-    return {"totalRecords": total if total is not None else len(recs), "records": recs}
+    size, most = QUEUE_PAGE, QUEUE_PAGE * QUEUE_PAGES_MAX
+    for _ in range(4):
+        wait = getattr(cli, "timeout", None)
+        if size > QUEUE_PAGE and _plain_int(wait):
+            cli.timeout = max(wait, min(QUEUE_WAIT[1], QUEUE_WAIT[0] * -(-size // QUEUE_PAGE)))
+        try:
+            q = cli.get(f"/queue?page=1&pageSize={size}{extra}{unk}")
+        finally:
+            if _plain_int(wait):
+                cli.timeout = wait
+        recs, total = (q.get("records"), q.get("totalRecords")) if isinstance(q, dict) else (None, None)
+        if not isinstance(recs, list) or not _plain_int(total):
+            raise RuntimeError("its answer to /queue isn't a queue (no list of records with a total)")
+        if total <= len(recs) or size >= most:
+            return {"totalRecords": total, "records": recs}
+        if size < total:
+            size = min(most, total + QUEUE_PAGE)         # room for what is added meanwhile
+    raise RuntimeError(f"its queue says {total} records and gave {len(recs)}")
 
 
 # queue cleaning's category move, and the undo of a search run (from queue_clean.py)

@@ -200,7 +200,7 @@ class UnfinishedSingleFile(DC._Folders):
         q = {"protocol": "torrent", "downloadId": "P1", "downloadClient": "qBittorrent"}
         with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: self.snap()), \
                 mock.patch.object(T, "wrong_client_reason", lambda *a, **k: ""), \
-                mock.patch.object(T, "queue_id_owners", lambda *a: {}):
+                mock.patch.object(T, "queue_id_owners", lambda *a, **k: {}):
             self.assertEqual(T.queue_remove_keep(None, {}, q, "I"), (True, "", True))
             torrent, keep, go = T.queue_remove_keep(None, {}, q, "I", partial=False)
         self.assertTrue(torrent and keep)

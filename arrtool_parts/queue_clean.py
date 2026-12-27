@@ -1458,14 +1458,17 @@ def _status_v3_or_v1(base, key, n):
             raise e from None
 
 
-def every_arr_client(model, clients):
+def every_arr_client(model, clients, why=None):
     """{name: (client, app, version)} for every Radarr, Sonarr and Readarr this tool can find (the configured ones
     and any discovery finds, reached read-only when the run didn't connect them) and Lidarr, or None when one of them
     can't be reached (fail closed: a library that can't be seen can't be ruled out). Reads only: Readarr's clients
     are protected and version_gate refuses its writes anyway; it is here because its download clients can remove
     torrents too. Discovered folders an owner archived (_archived_folder) are skipped unless the config names them,
     and of several discovered configs that reach the same address, one that answers stands for the rest (a stale
-    copy of a live arr's config.xml answers 401 with its old key)."""
+    copy of a live arr's config.xml answers 401 with its old key). why: a list that gets (its name, what is wrong)"""
+    def unknown(n, what="it can't be reached"):
+        if why is not None and n:
+            why.append((n, what))
     allc = dict(clients or {})
     try:
         disc = discover(model)
@@ -1474,7 +1477,7 @@ def every_arr_client(model, clients):
     configured = {n for n, ic in (model.c.get("instances") or {}).items() if isinstance(ic, dict)}
     for n, ic in (model.c.get("instances") or {}).items():
         if isinstance(ic, dict) and ic.get("app") in ("radarr", "sonarr") and n not in allc and n not in disc:
-            return None                         # configured, but no url or key here
+            return unknown(n, "no address or key for it was found")
     taken = {_url_key(getattr(c[0], "base", None)) for c in allc.values() if getattr(c[0], "base", None)}
     groups = collections.defaultdict(list)
     for n, v in sorted(disc.items()):
@@ -1493,14 +1496,16 @@ def every_arr_client(model, clients):
                 base, st = _status_v3_or_v1(disc[n][0], disc[n][1], n)
             except Exception:                   # noqa: BLE001
                 if n in configured:
-                    return None                 # a configured library that can't be reached: unknown
+                    return unknown(n)           # a configured library that can't be reached: unknown
                 continue                        # a copy of the same address may still answer
             if got is None:
                 got = (n, base, st)
         if got is None:
-            return None                         # nothing at this address answered: unknown
+            return unknown(names[0])            # nothing at this address answered: unknown
         n, base, st = got
-        app = str(st.get("appName") or "").lower()
+        app = str(st.get("appName") or "").lower() if isinstance(st, dict) else ""
+        if not app:
+            return unknown(n, "it didn't say which app it is")          # an empty answer: unknown too
         if app in ("radarr", "sonarr", "readarr"):   # protect=True: this client can't write
             allc[n] = (Client(base, disc[n][1], app, n, True), app, st.get("version"))
     if not any(c[1] == "lidarr" for c in allc.values()):
@@ -1510,24 +1515,83 @@ def every_arr_client(model, clients):
         except (Exception, SystemExit):         # noqa: BLE001
             return None
         if missed:
-            return None
+            return unknown("Lidarr")
     return allc
 
 
-def queue_id_owners(model, clients):
+QUEUE_FILL_S = 300                    # seconds after an app's start before its queue is believed
+# why a queue doesn't count (queue_unsettled, or not read at all), as the pages say it
+QUEUE_NOT_WHOLE = ("queue could not be read in full (the app is down, started less than 5 minutes ago or can't reach a "
+                   "download client)")
+
+
+def queue_unsettled(cli, now_ts=None):
+    """1.2.2: why this app's queue may lack downloads it still waits for, or "". Radarr, Sonarr, Lidarr and Readarr keep
+    the queue in memory: right after a start it is a correct, empty list, and while a download client doesn't answer
+    that client's downloads are gone from it. One client of several down is only a warning there (their
+    DownloadClientStatusCheck), so that one counts too; their other warnings (a sorting setting) don't.
+    DownloadClientCheck's warning means that no client is turned on: an app without any client (a second Radarr that only
+    holds a library) has no downloads to miss, one whose clients are all turned off may. Fails closed: no start time, one
+    still to come, a /health or a list of clients that isn't a list"""
+    st = cli.get("/system/status")
+    at = _iso_ts(st.get("startTime")) if isinstance(st, dict) else None
+    if at is None:
+        return "it doesn't say when it started"
+    if (now_ts or time.time()) - at < QUEUE_FILL_S:
+        return "it started less than 5 minutes ago"
+    health = cli.get("/health")
+    if not isinstance(health, list):
+        return "its health checks couldn't be read"
+    if health_blockers(health, ("DownloadClient",)):
+        return "its health check says that a download client doesn't work"
+    warned = {h.get("source") for h in health if isinstance(h, dict) and h.get("type") not in ("ok", "notice")}
+    if "DownloadClientStatusCheck" in warned:
+        return "one of its download clients doesn't answer"
+    if "DownloadClientCheck" in warned:
+        got = cli.get("/downloadclient")
+        if not isinstance(got, list):
+            return "its list of download clients couldn't be read"
+        if got:
+            return "it has no download client turned on" if not any(
+                isinstance(d, dict) and d.get("enable") for d in got) else "its download clients were just changed"
+    return ""
+
+
+def queue_unread(cli, app):
+    """(its queue, "") when it can be believed, else (None, why): what every reader that decides on "nothing waits for
+    this torrent" asks (queue_id_owners, arr_queue_ids)"""
+    try:
+        q = queue_read(cli, app)
+        why = "it is longer than Optimizearr reads" if queue_truncated(q) else queue_unsettled(cli)
+    except Exception:                           # noqa: BLE001
+        return None, "it can't be reached, or its answer was no queue"
+    return (None, why) if why else (q, "")
+
+
+def queue_unread_words(why, who="an app"):
+    """why (queue_id_owners' and arr_queue_ids' list): the first app whose queue doesn't count, and what is wrong"""
+    return f"{why[0][0]}'s queue could not be read in full ({why[0][1]})" if why else f"{who}'s {QUEUE_NOT_WHOLE}"
+
+
+def queue_owners_ctx(model, clients):
+    """queue_id_owners for other_queue_reason: {"queue_owners", "queue_why"}"""
+    why = []
+    return {"queue_owners": queue_id_owners(model, clients, why=why), "queue_why": why}
+
+
+def queue_id_owners(model, clients, why=None):
     """{lower-case download id: {library names whose queue has it}} across every library every_arr_client finds,
-    or None when one of them can't be read in full (fail closed: a torrent another library still uses must never
-    leave the client). Reads only."""
-    allc = every_arr_client(model, clients)
+    or None when one of them can't be read in full or may not be complete (queue_unsettled; fail closed: a torrent
+    another library still uses must never leave the client). Reads only. why: a list that gets (its name, what is wrong)"""
+    allc = every_arr_client(model, clients, why=why)
     if allc is None:
         return None
     owners = collections.defaultdict(set)
     for n, (cli, app, _ver) in sorted(allc.items()):
-        try:
-            q = queue_read(cli, app)
-            if queue_truncated(q):
-                return None
-        except Exception:                       # noqa: BLE001
+        q, bad = queue_unread(cli, app)
+        if q is None:
+            if why is not None:
+                why.append((n, bad))
             return None
         for r in q.get("records") or []:
             dl = str(r.get("downloadId") or "").lower()
@@ -1539,7 +1603,7 @@ def queue_id_owners(model, clients):
 def other_queue_reason(ctx, h, instance):
     """"" when no other library's queue has this torrent; else why it stays in the client (fails closed)"""
     if ctx.get("queue_owners") is None:
-        return "another library's queue could not be read, so a second library using this torrent can't be ruled out"
+        return f"{queue_unread_words(ctx.get('queue_why'), 'another library')}, so a second library using this torrent can't be ruled out"
     others = set(ctx["queue_owners"].get(str(h or "").lower(), ())) - {instance}
     if instance is None and len(others) < 2:
         others = set()                          # no library named: only a second queue counts
@@ -1749,7 +1813,7 @@ def dl_unhealthy(cli):
     """why removals pause on this library (its download client check is in error: import failures then aren't the
     release's fault), or None. A /health that can't be read pauses them too."""
     try:
-        b = health_blockers(cli.get("/health") or [], ("DownloadClient",))
+        b = health_blockers(get_list(cli, "/health"), ("DownloadClient",))
     except Exception as e:
         return f"cannot read health ({str(e)[:80]})"
     return f"{b[0].get('source')}: {str(b[0].get('message') or '')[:100]}" if b else None
@@ -2135,7 +2199,7 @@ def queue_clean_context(model, clients, cfg, run_at):
     ctx["content_path"] = cp
     if cfg.get("remove_from_client"):
         ctx.update(prowlarr_privacy(model))
-        ctx["queue_owners"] = queue_id_owners(model, clients)
+        ctx.update(queue_owners_ctx(model, clients))
     return ctx
 
 

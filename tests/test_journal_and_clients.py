@@ -176,6 +176,9 @@ class LidarrQueueCountsAsTracked(unittest.TestCase):
         def __init__(self, ids):
             self.ids = ids
 
+        def get(self, path):
+            return [] if path == "/health" else {"startTime": "2020-01-01T00:00:00Z"}
+
     def model(self):
         m = mock.Mock()
         m.c = {"instances": {}}

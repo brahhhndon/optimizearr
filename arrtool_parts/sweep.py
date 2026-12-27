@@ -202,7 +202,9 @@ def sweep_guards(model, clients, sw, state=None):
     total, exact = 0, False
     for n, (cli, app, ver) in clients.items():
         try:
-            st = cli.get("/queue/status") or {}
+            st = cli.get("/queue/status")
+            if not isinstance(st, dict) or not _plain_int(st.get("totalCount")):
+                raise RuntimeError("its answer to /queue/status has no total")
         except Exception as e:
             return f"cannot read {n} queue ({e})"
         total += int(st.get("totalCount") or 0)
