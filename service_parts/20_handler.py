@@ -1630,7 +1630,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(rep, indent=1), "application/json")
             return self._send(200, render_scorecard(rep, q.get("sort"), q.get("dir", "asc"),
                                                     fleet=self.service.report("fleet"), q=q.get("q", ""),
-                                                    extra=render_load_report(self.service.report("load"),
+                                                    extra=render_indexer_retest(self.service.report("indexer-retest"))
+                                                    + render_load_report(self.service.report("load"),
                                                                              self.service.job_brief("load-report"))),
                               "text/html; charset=utf-8")
         if path in ("/apps", "/api/fleet"):

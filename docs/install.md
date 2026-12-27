@@ -321,19 +321,22 @@ the top of the [changelog](../CHANGELOG.md).
 
 1. Pin the older image (`:v1.1.5`, not `:latest`) and recreate the container. The state folder stays as it is: the
    older version reads the same files.
-2. If the page opens in safe mode, the older version doesn't know a setting you saved since. Use **Roll back…** on the
-   config backup from before that save, or take the setting out of `instances.json`.
+2. If the page opens in safe mode, or says that your settings file has a mistake and every job is waiting, the older
+   version doesn't know a setting you saved since. Use **Roll back…** on the config backup from before that save, or
+   take the setting out of `instances.json`.
 3. Radarr and Sonarr keep the formats and scores the newer version applied. To take those back too, **Restore…** the
    first pre-apply backup made after the update (**Changes to apply → Undo an apply**): it holds what the app had right
    before the newer version's first Apply. Or run a plan with the older version, read it and Apply.
 
-Settings an older version refuses, if you use them:
+Settings an older version refuses if they are in your `instances.json`, also when they are turned off there:
 
 | Going back to | It refuses |
 |---|---|
-| 1.1.5, 1.1.4, 1.1.3, 1.1.2 | none |
-| 1.1.1 | `service.lookup_worker`, `sweep.library_priority` |
-| 1.1.0 | those two, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |
+| 1.2.1, 1.2.0 | `service.jobs.indexer-retest` (testing indexers again) |
+| 1.1.10 | that one, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
+| 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
+| 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |
+| 1.1.0 | all of those, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |
 | 1.0.10 | all of those, `service.fetch_metadata_gate`, `service.confirm_dialog`, and a library's `lo_label_cap` |
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.

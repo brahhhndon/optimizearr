@@ -26,49 +26,63 @@ def health_all_indexers(h, idx):
     return str(h.get("type") or "").lower() == "error"
 
 
+def indexers_off(n, cli, when=None):
+    """library n's indexers that take searches, and which of them the arr is backing off, for indexer_guard and
+    indexer-retest -> {"all": [indexer], "off": [indexer], "until": the last one's end or None, "error": "" or why it
+    can't be told}"""
+    when, out = when or utcnow(), {"all": [], "off": [], "until": None, "error": ""}
+    try:
+        idx = out["all"] = [i for i in cli.get("/indexer") or []
+                            if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
+    except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
+        return dict(out, error=f"cannot read {n} indexers ({e})")
+    if not idx:
+        return out
+    try:
+        st = cli.get("/indexerstatus") or []
+    except Exception as e:                  # noqa: BLE001
+        if "404" not in str(e):
+            return dict(out, error=f"cannot read {n} indexer status ({e})")
+        # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
+        # indexers that are backing off instead
+        try:
+            health = cli.get("/health") or []
+        except Exception as e2:             # noqa: BLE001
+            return dict(out, error=f"cannot read {n} health ({e2})")
+        names = set()
+        for h in health:
+            if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
+                                               "IndexerSearchCheck"):
+                if health_all_indexers(h, idx):
+                    names |= {i.get("name") for i in idx}
+                else:                       # "Indexers unavailable due to failures: A, B" (a full-width colon in Chinese)
+                    names |= {x.strip() for x in
+                              "".join(re.split(r"[:\uff1a]", str(h.get("message") or ""), maxsplit=1)[1:]).split(",")}
+        return dict(out, off=[i for i in idx if i.get("name") in names])
+    ids = {i["id"]: i for i in idx}
+    off = [x for x in st if x.get("indexerId") in ids and (_utc(x.get("disabledTill")) or when) > when]
+    return dict(out, off=[ids[x["indexerId"]] for x in off],
+                until=max((_utc(x.get("disabledTill")) for x in off), default=None))
+
+
+def indexers_hold(o, share=0.5):
+    """whether enough of a library's indexers (indexers_off) are backing off to hold the search"""
+    return bool(o["all"]) and len(o["off"]) >= max(1, share * len(o["all"]))
+
+
 def indexer_guard(clients, share=0.5, when=None):
     """-> reason to wait when at least `share` of the indexers a library searches are backing off (the arr disabled
     them after failures or a rate limit), or None. Searching anyway only burns the ones that are left."""
     when = when or utcnow()
     for n, (cli, app, ver) in clients.items():
-        try:
-            idx = [i for i in cli.get("/indexer") or [] if i.get("enableAutomaticSearch") or i.get("enableInteractiveSearch")]
-        except Exception as e:                  # noqa: BLE001 - can't tell: hold, like the other guards
-            return f"cannot read {n} indexers ({e})"
-        if not idx:
-            continue
-        try:
-            st = cli.get("/indexerstatus") or []
-        except Exception as e:                  # noqa: BLE001
-            if "404" not in str(e):
-                return f"cannot read {n} indexer status ({e})"
-            # Radarr 6 / Sonarr 4.0.20 have no /indexerstatus (404, checked live): the health checks name the
-            # indexers that are backing off instead
-            try:
-                health = cli.get("/health") or []
-            except Exception as e2:             # noqa: BLE001
-                return f"cannot read {n} health ({e2})"
-            names = set()
-            for h in health:
-                if str(h.get("source") or "") in ("IndexerStatusCheck", "IndexerLongTermStatusCheck",
-                                                   "IndexerSearchCheck"):
-                    if health_all_indexers(h, idx):
-                        names |= {i.get("name") for i in idx}
-                    else:                       # "Indexers unavailable due to failures: A, B" (a full-width colon in Chinese)
-                        names |= {x.strip() for x in
-                                  "".join(re.split(r"[:\uff1a]", str(h.get("message") or ""), maxsplit=1)[1:]).split(",")}
-            off = [i for i in idx if i.get("name") in names]
-            if len(off) >= max(1, share * len(idx)):
-                return (f"{n}: {len(off)} of {len(idx)} indexers unavailable after failures "
-                        f"({', '.join(str(i.get('name')) for i in off[:3])})")
-            continue
-        ids = {i["id"] for i in idx}
-        off = [x for x in st if x.get("indexerId") in ids and (_utc(x.get("disabledTill")) or when) > when]
-        if len(off) >= max(1, share * len(idx)):
-            until = max(_utc(x.get("disabledTill")) for x in off)
-            names = {i["id"]: i.get("name") for i in idx}
-            return (f"{n}: {len(off)} of {len(idx)} indexers backing off until {until:%m-%d %H:%M} UTC "
-                    f"({', '.join(str(names.get(x['indexerId'])) for x in off[:3])})")
+        o = indexers_off(n, cli, when)
+        if o["error"]:
+            return o["error"]
+        if indexers_hold(o, share):
+            return (f"{n}: {len(o['off'])} of {len(o['all'])} indexers "
+                    + (f"backing off until {o['until']:%m-%d %H:%M} UTC" if o["until"] else
+                       "unavailable after failures")
+                    + f" ({', '.join(str(i.get('name')) for i in o['off'][:3])})")
     return None
 
 
