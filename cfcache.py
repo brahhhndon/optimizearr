@@ -1087,6 +1087,7 @@ class Service:
 def make_handler(service: Service):
     class Handler(BaseHTTPRequestHandler):
         server_version = f"cf-cache/{VERSION}"
+        sys_version = ""          # not the Python version: no caller needs it
         timeout = CLIENT_TIMEOUT  # socket timeout while reading the request (not while solving)
 
         def log_message(self, fmt, *args):  # silence default access log
@@ -1113,7 +1114,7 @@ def make_handler(service: Service):
             raw = self.rfile.read(length) if length else b""
             try:
                 body = json.loads(raw or b"{}")
-            except ValueError:
+            except (ValueError, RecursionError):      # RecursionError: nested too deep
                 return 400, None
             return (0, body) if isinstance(body, dict) else (400, None)
 
@@ -1172,11 +1173,21 @@ def make_handler(service: Service):
     return Handler
 
 
+class CacheServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        """a caller that hung up or went silent is nothing to log; anything else is one line, never a traceback (anyone
+        who reaches the port can cause those)"""
+        exc = sys.exception()
+        if not isinstance(exc, (ConnectionError, TimeoutError)):
+            log.warning("a request failed: %s", type(exc).__name__)
+
+
 def serve(cfg: Config | None = None, host: str = "0.0.0.0") -> ThreadingHTTPServer:
     cfg = cfg or Config()
     service = Service(cfg)
-    server = ThreadingHTTPServer((host, cfg.port), make_handler(service))
-    server.daemon_threads = True
+    server = CacheServer((host, cfg.port), make_handler(service))
     server.service = service  # type: ignore[attr-defined]
     return server
 

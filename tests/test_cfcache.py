@@ -1,6 +1,6 @@
 """cfcache.py, the optional Cloudflare cookie cache, against a fake solver and a fake Cloudflare-protected site.
 Offline: everything listens on 127.0.0.1. Run: python3 -m unittest discover -s tests -v"""
-import email.message, gzip, http.server, io, json, os, shutil, socket, sys, tempfile, threading, time, unittest
+import email.message, gzip, http.server, io, json, os, shutil, socket, struct, sys, tempfile, threading, time, unittest
 import urllib.error, urllib.request, zlib
 from unittest import mock
 
@@ -87,6 +87,80 @@ class CacheBase(unittest.TestCase):
 
     def ask(self, svc, cmd="request.get"):
         return svc.handle_v1({"cmd": cmd, "url": self.fake.page, "maxTimeout": 20000})
+
+
+class CallersThatMisbehave(CacheBase):
+    """1.2.4 (S8-2, S8-4): anyone who reaches a port can hang up halfway or send rubbish; the container log stays short"""
+
+    def serve(self):
+        cfg = CF.Config.from_dict({"solver_url": self.fake.solver_url, "port": 0}, self.tmp)
+        srv = CF.serve(cfg, "127.0.0.1")
+        _testenv.serve(srv)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv
+
+    def test_nested_json_is_a_400_and_no_traceback(self):
+        srv, err = self.serve(), io.StringIO()
+        with mock.patch.object(sys, "stderr", err):
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/v1", data=b"[" * 200000,
+                                         headers={"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as c:
+                urllib.request.urlopen(req, timeout=20)
+        self.assertEqual(c.exception.code, 400)
+        c.exception.close()
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_the_python_version_is_not_named(self):
+        srv = self.serve()
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/health", timeout=20) as r:
+            self.assertEqual(r.headers["Server"].strip(), f"cf-cache/{CF.VERSION}")
+
+    def fail(self, srv, exc):
+        """what the server writes when a request ends in exc -> (stderr, the log's lines)"""
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err), mock.patch.object(CF.log, "warning") as w:
+            try:
+                raise exc
+            except Exception:                    # noqa: BLE001
+                srv.handle_error(None, ("127.0.0.1", 1))
+        return err.getvalue(), [c.args[0] % c.args[1:] for c in w.call_args_list]
+
+    def test_a_caller_that_left_is_not_logged_and_the_rest_is_one_line(self):
+        page = S.PageServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+        self.addCleanup(page.server_close)
+        cache = self.serve()
+        for e in (BrokenPipeError("x"), ConnectionResetError("x"), TimeoutError("x")):
+            with self.subTest(e=type(e).__name__):
+                self.assertEqual(self.fail(cache, e), ("", []))
+                self.assertEqual(self.fail(page, e), ("", []))
+        self.assertEqual(self.fail(cache, RuntimeError("a-made-up-secret")), ("", ["a request failed: RuntimeError"]))
+        said, _ = self.fail(page, RuntimeError("a-made-up-secret"))
+        self.assertRegex(said, r"\Aa request failed: RuntimeError at test_cfcache\.py:\d+\n\Z")
+
+    def test_a_hung_up_visitor_leaves_nothing_on_the_page_servers_stderr(self):
+        class H(S.Handler):
+            service = mock.MagicMock()
+        done, real = [], S.PageServer.process_request_thread
+
+        def seen(srv, *a):
+            real(srv, *a)
+            done.append(1)
+        page = S.PageServer(("127.0.0.1", 0), H)
+        _testenv.serve(page)
+        self.addCleanup(page.server_close)
+        self.addCleanup(page.shutdown)
+        err = io.StringIO()
+        with mock.patch.object(sys, "stderr", err), mock.patch.object(S.PageServer, "process_request_thread", seen):
+            for _ in range(5):
+                c = socket.create_connection(page.server_address, timeout=10)
+                c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                c.sendall(b"GET / HT")
+                c.close()
+            end = time.time() + 20
+            while len(done) < 5 and time.time() < end:
+                time.sleep(0.02)
+        self.assertEqual((len(done), err.getvalue()), (5, ""))
 
 
 class Cache(CacheBase):

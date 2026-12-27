@@ -226,6 +226,16 @@ class PageServer(http.server.ThreadingHTTPServer):
         finally:
             self._release(request, addr, kind)
 
+    def handle_error(self, request, client_address):
+        """1.2.4: a visitor that hung up or went silent is nothing to log. Anything else is one line, what and where: the
+        stdlib prints a whole traceback, and anyone who reaches the port can cause those"""
+        e = sys.exception()
+        if isinstance(e, (ConnectionError, TimeoutError)):
+            return
+        at = traceback.extract_tb(e.__traceback__)[-1:] if e is not None else []
+        where = f" at {os.path.basename(at[0].filename)}:{at[0].lineno}" if at else ""
+        print(f"a request failed: {type(e).__name__}{where}", file=sys.stderr, flush=True)
+
 
 def make_server(service, port, host="0.0.0.0"):
     h = type("BoundHandler", (Handler,), {"service": service})

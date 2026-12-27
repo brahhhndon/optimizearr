@@ -132,7 +132,8 @@ versions.
   or a download client's config file, for a token, key or password.
 - **Data leaving the machine:** never send the owner's library lists, watch history, IPs, hostnames or keys
   anywhere, including issues and PRs to this repo. Never fetch lists (malware patterns, tiers) from the network at
-  run time; they change by a reviewed commit.
+  run time; they change by a reviewed commit. On the page, the names of people who requested something show only to
+  the owner's login ([docs/write-gates.md](docs/write-gates.md#page-security), Page security).
 - **Network exposure:** never publish a webhook URL or the Cloudflare cache port (8191) through a tunnel or reverse
   proxy.
 

@@ -51,10 +51,10 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   request from Docker's own address, from an address that ends in .1 or .254 (where a router usually is), from the server
   itself, over IPv6, or to a name that isn't a home name gets the login page. It does nothing on Docker Desktop, OrbStack,
   WSL, rootless Docker or Podman, and Kubernetes, which hide who calls.
-- **Don't turn it on when the port is forwarded to the internet, or a proxy stands in front.** A router can show its own
+- **Don't turn it on when the port is forwarded to the internet, or a proxy or tunnel stands in front.** A router can show its own
   address for forwarded traffic. If that ends in neither .1 nor .254, a stranger counts as home: a container on Docker's
-  bridge network can't ask for the router's address. nginx (from 1.29.7) and HAProxy can pass a request on with nothing
-  that shows them.
+  bridge network can't ask for the router's address. nginx (from 1.29.7), HAProxy and a tunnel that only passes the
+  connection on (frp, `ssh -R`) can hand a request over with nothing that shows them.
 - It can't tell these from home either: a VPN with a home address, other containers on the server, Docker Swarm's shared
   ports, and guests, also on a network of their own that can reach the server. Leave it off if one can bring strangers.
 - While it is on, another web site can make a browser at home load a slow page here. It can't read the answer.
