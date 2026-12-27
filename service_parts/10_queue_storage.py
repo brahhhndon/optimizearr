@@ -1039,6 +1039,15 @@ def storage_copies(files, lib=""):
     return out
 
 
+def copies_left_out_words(files):
+    """one line on the files storage_copies leaves out: how many, and why (arrtool.storage_disk)"""
+    n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
+    if not n:
+        return ""
+    why = "; ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
+
+
 def copies_bytes(g, n):
     """one library's bytes of a copies group (storage_copies)"""
     return sum(_int(r.get("size")) for r in g["copies"].get(n) or [])
@@ -1226,6 +1235,7 @@ def _storage_copies(d, q):
                  f"second copy: {', '.join(_row_title(dict(g, season=None)) for g in one[:5])}"
                  f"{' and more' if len(one) > 5 else ''}. Deleting it in one library would delete the other's file too."
                  ) if one else ""
+    one_words = " ".join(x for x in (one_words, copies_left_out_words(sf["files"])) if x)
     # the space you'd get back by keeping only the biggest copy comes first (a 4K next to a 1080p frees the 1080p)
     groups.sort(key=lambda g: (-copies_back(g), -g["bytes"]))
     groups = row_filter(groups, fq, ("title", lambda g: " ".join(g["copies"])))
