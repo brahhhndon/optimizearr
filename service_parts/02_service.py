@@ -8795,7 +8795,7 @@ class Service:
                         str(a["ui"]).rstrip("/") + f"/{kind}/{urllib.parse.quote(slug)}"))
         for b in arrtool.bazarr_confs(type("M", (), {"c": self.cfg or {}})()):
             if isinstance(b, dict) and lib in arrtool.bazarr_serves(self.cfg or {}, b)[0] and \
-                    str(b.get("url") or "").startswith(("http://", "https://")):
+                    arrtool.link_base(b.get("url")).startswith(("http://", "https://")):
                 out.append((f"Open in {b.get('name') or 'Bazarr'}", arrtool.link_base(b["url"]) +
                             (f"/movies/{_int(res.get('id'))}" if res.get("app") == "radarr" else
                              f"/series/{_int(res.get('id'))}")))

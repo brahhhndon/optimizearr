@@ -133,8 +133,14 @@ def without_url_logins(text):
 
 def link_base(url):
     """an address as a link may hold it (1.2.4): without a login and without what follows a ? or a #, where an old one
-    can have a key, and no / at its end. Such an address never worked, but a visitor could read it in the link"""
-    return re.split(r"[?#]", re.sub(r"^(https?://)[^/?#@]*@", r"\1", str(url or "").strip(), flags=re.I), maxsplit=1)[0].rstrip("/")
+    can have a key, and no / at its end. Such an address never worked, but a visitor could read it in the link. A
+    password can hold an @, a ? or a # itself: where what is left could still be the start of a login, "" (no link)"""
+    base, *rest = re.split(r"[?#]", _ANY_URL_LOGIN_RX.sub("", str(url or "").strip()), maxsplit=1)
+    base = re.sub(r"^(https?://)[^/]*@", r"\1", base, flags=re.I)
+    if re.match(r"(?i)https?://[^/\[]*:(?!\d*(?:/|\Z))", base) or \
+            rest and "@" in rest[0] and re.match(r"(?i)https?://[^/]*\Z", base):
+        return ""
+    return base.rstrip("/")
 
 
 def shown(text, written=False):
