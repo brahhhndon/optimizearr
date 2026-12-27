@@ -42,6 +42,17 @@ class Guard(unittest.TestCase):
                 return v
         return T.indexer_guard({"radarr": (C(), "radarr", "7")}, share, self.NOW)
 
+    def test_an_empty_or_odd_answer_holds(self):
+        """only [] means that there is nothing: an empty body, null or an object is an app that didn't answer the question"""
+        one = [ix(1, "A")]
+        for odd in (None, {}, {"message": "starting"}, "", "x", 0, [None], ["A"]):
+            self.assertEqual(self.guard(odd, []), "cannot read radarr indexers (its answer to /indexer isn't a list)", odd)
+            self.assertEqual(self.guard(one, odd), "cannot read radarr indexer status (its answer to /indexerstatus isn't a list)", odd)
+            self.assertEqual(self.guard(one, NO_STATUS, odd), "cannot read radarr health (its answer to /health isn't a list)", odd)
+        self.assertIsNone(self.guard([], None))                   # no indexers at all: nothing more is read
+        self.assertIsNone(self.guard(one, []))
+        self.assertIsNone(self.guard(one, NO_STATUS, []))
+
     def test_its_answers_are_the_same(self):
         four = [ix(1, "A"), ix(2, "B"), ix(3, "C"), ix(4, "D")]
 
