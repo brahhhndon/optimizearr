@@ -79,6 +79,16 @@ class ConfigLevel(unittest.TestCase):
         self.assertIn("1 check or job failed while cleantree was down", broken)
         self.assertIn("isn&#x27;t answering", broken)
 
+    def test_a_job_that_took_too_long_is_not_said_to_be_the_app_down(self):
+        """1.2.3: nothing shows that the app was down, so the row keeps its question and never says Nothing to fix"""
+        f = fleet(rows=[{"instance": "cleantree", "danger": 0, "warn": 0, "health_errors": []}])
+        for why, down in (("GET /movie: timed out", False), ("GET /movie: HTTP 504", False), ("GET /movie: HTTP 503", True),
+                          (DOWN, True)):
+            with self.subTest(why=why):
+                jobs = {"audit": {"enabled": True, "rc": 2, "last": "2026-12-10T03:00:00", "summary": f"cleantree: {why}"}}
+                h = "".join(S.status_lists(st(fleet=f, jobs=jobs))[0])
+                self.assertEqual(("failed while cleantree was down" in h, "Nothing to fix" in h), (down, down), h)
+
     def test_setup_not_done_is_one_gray_line(self):
         s = st(checklist=[["config edited", True, ""], ["every library reachable", False, ""]],
                jobs={"audit": {"enabled": True, "rc": 2,

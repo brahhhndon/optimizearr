@@ -45,6 +45,7 @@ session every torrent reads as stalled. So a strike about speed or peers counts 
 one that seeds too, has a peer or a speed. For Usenet, or without a torrent client on Settings, another download of the same
 client must be coming in. When nothing shows it, the download is listed with the reason and never removed. So a dead
 torrent that is all alone in its client stays until something else there downloads or seeds.
+When the other torrents have a peer only now and then, a dead one can stay listed for a long time too.
 
 ## Slow downloads
 
