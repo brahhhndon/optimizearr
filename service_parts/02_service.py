@@ -19006,6 +19006,8 @@ def guard_of(reason):
         return m.group(1)
     if _PARITY_READING_RX.match(r):
         return "parity"
+    if r.startswith("room for "):              # room kept for one costly title: named in it, so no word of it counts
+        return arrtool.SWEEP_HOLD_GUARD
     if r.startswith(("disk ", "cannot read disk ")):
         return "disk"
     if "cloudflare" in r:                      # before "cache": its reasons mention the Cloudflare cache
