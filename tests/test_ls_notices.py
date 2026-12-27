@@ -15,6 +15,7 @@ import test_integration as I  # noqa: E402
 import test_leaving_soon as F  # noqa: E402
 
 NOW, DAY = F.NOW, F.DAY
+T_STAY = T.ls_stay_seasons
 
 
 def said(out, tag):
@@ -98,6 +99,34 @@ class Run(F.Base):
         self.entry(shrink_at=int(NOW - DAY))
         for want in (1, 0):
             self.assertEqual(len(said(self.run_ls(apply=True, only=["radarr"])[1], "SHRINK")), want)
+
+    def test_the_smaller_copy_date_is_the_titles_own(self):
+        """its notice was cut off 12 days ago: the first grace period counts from then"""
+        self.cfg["leaving_soon"]["efficient_first"] = {"enabled": True, "second_grace_days": 30}
+        self.write_cfg()
+        self.run_ls(apply=True, only=["radarr"])
+        self.entry(unsaid=True, shrink_at=int(NOW + 2 * DAY))
+        line = said(self.run_ls(apply=True, only=["radarr"])[1], "NEW")[0]
+        self.assertIn(f" To stage as Efficient after {T._day(NOW + 2 * DAY)}. ", line)
+        self.entry(unsaid=True)
+        self.entry("tmdb:102", unsaid=True, shrink_at=int(NOW + 14 * DAY))
+        line = said(self.run_ls(apply=True, only=["radarr"])[1], "NEW")[0]
+        self.assertIn(f" To stage as Efficient after {T._day(NOW + 2 * DAY)} at the earliest. ", line)
+
+    def test_a_show_none_of_whose_seasons_leaves(self):
+        """season 1 is in, then somebody watches it, and only season 2 matches: nothing of the show leaves"""
+        self.cfg["leaving_soon"]["efficient_first"] = {"enabled": True, "second_grace_days": 30}
+        self.write_cfg()
+        self.run_ls(apply=True)
+        with mock.patch.object(T, "ls_stay_seasons", lambda e, c: "seasons" in e and T_STAY(e, {"seasons": [2]})):
+            for seasons, want in (([1], 0), ([1, 2], 1)):
+                self.entry("tvdb:501", "sonarr", seasons=seasons, unsaid=True, warned=False, warned_days=[], shrink_said=False,
+                           deadline=int(NOW + DAY), shrink_at=int(NOW - DAY))
+                self.entry("tvdb:501", "sonarr", entered=int(NOW - 43 * DAY))              # 14 days, and 30 more
+                out = self.run_ls(apply=True, only=["sonarr"])[1]
+                for tag in ("NEW", "DUE", "SHRINK"):
+                    self.assertEqual(len(said(out, tag)), want, (tag, out))
+                self.assertEqual(self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]["seasons"], [2] * want)
 
     def test_a_look_marks_nothing(self):
         self.run_ls(apply=True)

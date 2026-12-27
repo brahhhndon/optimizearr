@@ -1463,21 +1463,26 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # what a notice says: the titles that entered and weren't said yet (an earlier run may have been cut off), and
             # those near their deadline. Which season leaves, and each title's own date
             keeps = lambda rows: " A title someone watches before that stays." if ls_play_saves(lib, rows) else ""  # noqa: E731
-            rep["entered"] = [ls_said_row(k, e) for k, e in entries.items() if e.get("status") == "in" and e.get("unsaid")]
+            # (a per_season show none of whose seasons matches any more is in none: nothing of it leaves)
+            said = {k: e for k, e in entries.items() if e.get("status") == "in" and e.get("seasons") != []}
+            rep["entered"] = [ls_said_row(k, e) for k, e in said.items() if e.get("unsaid")]
             if rep["entered"]:
+                small = sorted(_ts(e.get("shrink_at")) for e in said.values() if e.get("unsaid") and _ts(e.get("shrink_at")))
                 rep["new_lines"].append(f"{plural_n(len(rep['entered']), 'title')} entered {title!r} in {isec['title']}, "
                                         f"leaving {ls_by_date(rep['entered'])}."
-                                        + (f" To stage as Efficient after {_day(now_ts + shrink)}." if shrink else "")
+                                        + (f" To stage as Efficient after {_day(small[0])}"
+                                           + (" at the earliest." if _day(small[0]) != _day(small[-1]) else ".")
+                                           if shrink and small else "")
                                         + keeps(rep["entered"]))
             dk = {id(e): k for k, e in entries.items()}
-            rep["due"] = [ls_said_row(dk[id(e)], e) for e in ls_due_warnings(entries, just, warns, now_ts, False)]
+            rep["due"] = [ls_said_row(dk[id(e)], e) for e in ls_due_warnings(said, just, warns, now_ts, False)]
             if rep["due"]:
                 rep["due_lines"].append(f"{plural_n(len(rep['due']), 'title')} in {title!r} in {isec['title']} "
                                         f"leave{'s' if len(rep['due']) == 1 else ''} soon, {ls_by_date(rep['due'])}."
                                         + keeps(rep["due"]) + ("" if ls_delete_conf(conf.get("delete"))["enabled"] else
                                                                " Nothing is deleted."))
             rep["shrink_lines"] = []
-            sh = [e for k, e in entries.items() if e.get("status") == "in" and _ts(e.get("shrink_at")) and
+            sh = [e for k, e in said.items() if _ts(e.get("shrink_at")) and
                   e["shrink_at"] <= now_ts < (_ts(e.get("deadline")) or 0) and not e.get("shrink_said")]
             if sh:
                 rep["shrink_lines"].append(f"{len(sh)} title(s) in {title!r} ({n}) are past the first grace period: "
