@@ -1,4 +1,4 @@
-"""1.2.2 (S4): Remove… on Queue and queue cleaning keep a torrent's files that sit in a Usenet folder, that a torrent
+"""1.2.1 (S4): Remove… on Queue and queue cleaning keep a torrent's files that sit in a Usenet folder, that a torrent
 client this tool isn't told about may seed, or that another client reaches under a second path"""
 import os
 import shutil
@@ -221,7 +221,7 @@ class KeepSharedFiles(unittest.TestCase):
     LIB = "it is in (or holds) an app's root folder: library files are never deleted with a torrent"
 
     def test_a_torrent_saved_in_the_library_stays(self):
-        """1.2.2: the title's only file would go with it"""
+        """1.2.1: the title's only file would go with it"""
         self.put("media/movies/Film/a.mkv")
         self.put("music/Album/a.flac")
         store = {"storage": {"path_map": {"/tv": os.path.join(self.root, "media")}}}

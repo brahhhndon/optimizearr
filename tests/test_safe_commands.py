@@ -1031,7 +1031,7 @@ class PageConfirm(Page):
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("IMPORT Parasite.mkv", page)
         self.assertNotIn("--apply", self.ran[-1])
-        # 1.2.2: the press carries the look's fingerprint, never one the form made up; without one nothing is sent
+        # 1.2.1: the press carries the look's fingerprint, never one the form made up; without one nothing is sent
         self.assertRegex(page, r"name=['\"]?key['\"]? value=['\"]?0123456789abcdef")
         n = len(self.ran)
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))

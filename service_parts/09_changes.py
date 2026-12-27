@@ -5515,7 +5515,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               "<div class=btnrow><a class='btn small' href='/apps#clients'>How to raise it →</a> "
                               + post_form("/fix/ignore", {"id": f"{UPLOAD_CAP_ID}{_int(cap)}", "days": "forever",
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
-    # 1.2.2: the one cause that keeps every torrent, and its way out, once and not on every row
+    # 1.2.1: the one cause that keeps every torrent, and its way out, once and not on every row
     for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
         inside = said.startswith("It is in")
         notes.append(("warn", f"<b>{'A torrent stays' if inside else 'Torrents stay'} in {'its' if inside else 'their'} client.</b> "

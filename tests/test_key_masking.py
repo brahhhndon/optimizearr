@@ -1,4 +1,4 @@
-"""1.2.2: no key or password in an error's text. A key variable that ends in a line break, and a login typed into an app's
+"""1.2.1: no key or password in an error's text. A key variable that ends in a line break, and a login typed into an app's
 address, stood readable in Python's own errors ("Invalid header value b'...'", "nonnumeric port: '...'"): on pages, in
 /api/status, in logs, state files, alerts and the support bundle. Every key and password here is made up.
 Run: python3 -m unittest tests.test_key_masking -v"""

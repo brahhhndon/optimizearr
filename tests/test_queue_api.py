@@ -50,7 +50,7 @@ class QueueRead(unittest.TestCase):
         self.assertFalse(T.queue_truncated(q))
 
     def test_only_a_queue_with_nothing_in_it_is_empty(self):
-        """1.2.2 (S10): a 200 with an empty body, null, {} or [] was read as "nothing is queued", and a download another
+        """1.2.1 (S10): a 200 with an empty body, null, {} or [] was read as "nothing is queued", and a download another
         library still waited for could go with its files"""
         class Odd:
             def __init__(self, answer):
@@ -96,7 +96,7 @@ class QueueRead(unittest.TestCase):
             self.assertFalse(T.queue_truncated(got))
 
     def test_an_app_that_just_started_or_lost_a_client_is_not_empty(self):
-        """1.2.2: the queue is in the app's memory: a correct, empty list until its first refresh, and without the
+        """1.2.1: the queue is in the app's memory: a correct, empty list until its first refresh, and without the
         downloads of a client that doesn't answer"""
         def ago(s):
             return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - s))
@@ -121,7 +121,7 @@ class QueueRead(unittest.TestCase):
         self.assertIn("started less than 5 minutes ago", T.other_queue_reason({"queue_owners": None}, "a", "x"))
 
     def test_an_app_without_a_download_client_has_nothing_to_miss(self):
-        """1.2.2: a second Radarr that only holds a library warns "no download client is available" for good"""
+        """1.2.1: a second Radarr that only holds a library warns "no download client is available" for good"""
         old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
         none = {"source": "DownloadClientCheck", "type": "warning", "message": "No download client is available"}
         down = {"source": "DownloadClientStatusCheck", "type": "warning", "message": "m"}
@@ -146,7 +146,7 @@ class QueueRead(unittest.TestCase):
                                        "this torrent can't be ruled out" if why else "")
 
     def test_the_reason_names_the_app(self):
-        """1.2.2: which app, and what is wrong with it, wherever a torrent stays because of it"""
+        """1.2.1: which app, and what is wrong with it, wherever a torrent stays because of it"""
         why = [("sonarr", "one of its download clients doesn't answer")]
         said = "sonarr's queue could not be read in full (one of its download clients doesn't answer)"
         _ok, got, _ = T.qbit_check("qbit-remove-done", {"hash": "A"}, {}, {"tracked": None, "tracked_why": why})
@@ -283,7 +283,7 @@ class Addresses(unittest.TestCase):
 
 
 class EmptyAnswers(unittest.TestCase):
-    """1.2.2: a check that decides on a removal, a search or a write stops when an app answers with nothing (an empty body,
+    """1.2.1: a check that decides on a removal, a search or a write stops when an app answers with nothing (an empty body,
     null, {} or another shape). Only a real empty list means that there is nothing"""
     ODD = (None, {}, "", {"message": "x"}, ["x"], [None])
 
@@ -310,6 +310,22 @@ class EmptyAnswers(unittest.TestCase):
             with self.subTest(settings=bad):
                 self.assertIn("cannot read radarr root folders", T.root_free_guard(lib(self.app(
                     rootfolder=[{"path": "/m", "freeSpace": 9e12}], config__mediamanagement=bad))))
+
+    def test_the_upgrade_search_waits_without_a_whole_indexer_list(self):
+        lib = lambda a: {"radarr": (a, "radarr", "5")}               # noqa: E731
+        one = [{"id": 1, "name": "A", "enableAutomaticSearch": True}]
+        self.each(lambda a: T.indexer_guard(lib(a)), "indexer", indexerstatus=[])
+        self.each(lambda a: T.indexer_guard(lib(a)), "indexerstatus", indexer=one)
+
+        def no_status(a):                                            # Radarr 6: 404, the health checks say it instead
+            def get(p):
+                if p == "/indexerstatus":
+                    raise RuntimeError("HTTP 404")
+                return a.get(p)
+            return types.SimpleNamespace(get=get)
+        self.each(lambda a: T.indexer_guard(lib(no_status(a))), "health", indexer=one)
+        self.assertEqual(T.indexer_guard(lib(self.app(indexer={}))),
+                         "cannot read radarr indexers (its answer to /indexer isn't a list)")
 
     def test_queue_cleaning_pauses_its_removals(self):
         self.each(T.dl_unhealthy, "health")

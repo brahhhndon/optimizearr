@@ -1919,7 +1919,7 @@ def _place(path, seen):
 
 
 def _same_place_sharers(h, lp, st):
-    """1.2.2 (S4): _local_sharers by what the folders are, not what they are called: one folder mounted here at two
+    """1.2.1 (S4): _local_sharers by what the folders are, not what they are called: one folder mounted here at two
     paths (or written in other case on a disk that ignores case) has two real paths and one inode. Two mounts of one
     folder through different file systems (Unraid's /mnt/user and /mnt/cache) differ in the inode too: there, a payload
     of the same name that holds a file of the same name, size and time counts as the same"""
@@ -2022,7 +2022,7 @@ def _unread_app(snap):
 
 
 def library_place_reason(t, snap):
-    """1.2.2: "" when the torrent isn't saved in the library itself; else why it stays (Remove…, queue cleaning and Undo
+    """1.2.1: "" when the torrent isn't saved in the library itself; else why it stays (Remove…, queue cleaning and Undo
     this search run, as qbit_library_refusal does for the torrent buttons): deleting its files would delete the title's
     own. Reads each app's root folders only, once a snapshot, and only for a torrent that would otherwise go. Without
     storage.path_map the client's own path is compared with the app's"""
@@ -2116,7 +2116,7 @@ def shared_payload_reason(t, snap, partial=None):
 
 
 def _untold_client_reason(snap, st):
-    """1.2.2 (S4): "" when every torrent client Radarr, Sonarr, Lidarr and Readarr name is one this tool reads; else why
+    """1.2.1 (S4): "" when every torrent client Radarr, Sonarr, Lidarr and Readarr name is one this tool reads; else why
     the torrent stays: a torrent in the other client may use the same files, and nothing here would show it. Asked last
     and once a snapshot (qbit_snapshot's "untold": a call that reads the apps' lists)"""
     if "untold" not in st:

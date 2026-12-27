@@ -355,7 +355,7 @@ class FakeArr:
     id (GetMediaFiles: github.com/Sonarr/Sonarr v4.0.20.3014, src/Sonarr.Api.V3/ManualImport/ManualImportController.cs);
     Radarr and Sonarr 5 answer with the download's files"""
 
-    held, eps, recycle = (), (), ""      # 1.2.2: the title's files now, the show's episodes, the Recycle Bin
+    held, eps, recycle = (), (), ""      # 1.2.1: the title's files now, the show's episodes, the Recycle Bin
 
     def __init__(self, app, first, again, target_ok=True, protocol="torrent", dcs=None, version=None, library=()):
         self.version, self.library = version or ("6.0.0" if app == "radarr" else "4.0.20.3014"), list(library)
@@ -517,7 +517,7 @@ class ImportAs(unittest.TestCase):
         return rc, out.getvalue()
 
     def test_the_file_it_replaces_is_named_and_held_to(self):
-        """1.2.2: the arr deletes the title's current file before it copies the new one in"""
+        """1.2.1: the arr deletes the title's current file before it copies the new one in"""
         def cli(**kw):
             c = FakeArr("radarr", [mi()], [mi()])
             vars(c).update(dict(dict(held=[self.GOOD], recycle="/bin"), **kw))
@@ -553,7 +553,7 @@ class ImportAs(unittest.TestCase):
         self.assertEqual(c.posts, [])
 
     def test_two_files_for_the_same_title_are_refused(self):
-        """1.2.2: the arr imports them one at a time, and the second deletes the first"""
+        """1.2.1: the arr imports them one at a time, and the second deletes the first"""
         two = [mi(), dict(mi(), path="/data/complete/x/b.mkv", relativePath="x/b.mkv")]
         c = FakeArr("radarr", two, two)
         rc, out = self.run_import(c, apply=True)
