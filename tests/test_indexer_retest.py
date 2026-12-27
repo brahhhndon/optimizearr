@@ -472,6 +472,27 @@ class Journaled(Base):
         self.assertEqual((self.posts(), self.journal()), ([], []))
 
 
+class SecondLook(unittest.TestCase):
+    def test_an_empty_or_odd_list_is_a_no(self):
+        """the library's indexers are read again for Prowlarr's check: with none of them there is nothing it could say yes to"""
+        class C:
+            base = "http://prowlarr:9696/api/v1"
+
+            def __init__(self, idx):
+                self.idx = idx
+
+            def get(self, p):
+                return self.idx if p == "/indexer" else []
+        pro = C([{"id": 1, "name": "A", "enable": True}])
+        good = ix(1, "A (Prowlarr)", enableRss=True, fields=[{"name": "baseUrl", "value": "http://prowlarr:9696/1/"}])
+        self.assertEqual(T.indexer_retest_prowlarr(C([good]), pro, START), "")
+        for odd in ({}, "", None, [None], {"message": "starting"}):
+            self.assertIn("own indexers couldn't be read again", T.indexer_retest_prowlarr(C(odd), pro, START), odd)
+        off = dict(good, enableRss=False, enableAutomaticSearch=False, enableInteractiveSearch=False)
+        for none in ([], [off]):
+            self.assertIn("no indexer that is on", T.indexer_retest_prowlarr(C(none), pro, START), none)
+
+
 class Held(Base):
     """every reason to send nothing: each would be a test without it (test_the_one_request)"""
     def held(self, word):

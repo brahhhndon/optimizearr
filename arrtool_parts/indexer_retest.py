@@ -204,7 +204,10 @@ def indexer_retest_prowlarr(cli, pcli, now_ts):
     if pcli is None:
         return "no Prowlarr is set, so it can't be asked"
     try:
-        mine = cli.get("/indexer")
+        mine = get_list(cli, "/indexer")
+    except (Abort, Exception) as e:       # noqa: BLE001  can't tell: no test
+        return f"the library's own indexers couldn't be read again ({short_error(e, 60)})"
+    try:
         have = {x["id"]: x for x in pcli.get("/indexer")}
         waits = pcli.get("/indexerstatus")
         if not isinstance(waits, list):
@@ -212,6 +215,8 @@ def indexer_retest_prowlarr(cli, pcli, now_ts):
         off = {x["indexerId"]: _utc(x.get("disabledTill")) for x in waits if x.get("disabledTill")}
         port = _url_port(pcli.base)[1]
         on = [x for x in mine if x.get("enableRss") or x.get("enableAutomaticSearch") or x.get("enableInteractiveSearch")]
+        if not on:
+            return "the library lists no indexer that is on, so there is none to check in Prowlarr"
         for x in on:
             # the whole name decides; what is said and kept is _fix_name's: shortened, without a key
             raw, name = str(x.get("name") or ""), _fix_name(x, "an indexer")
