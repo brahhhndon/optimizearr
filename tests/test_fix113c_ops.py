@@ -182,8 +182,36 @@ class ForecastAfterAJump(unittest.TestCase):
         self.assertEqual(S.pace_long({"pace": "recent", "jump": None}), "")
 
 
+class SameKind(type):
+    def __instancecheck__(cls, x):
+        return isinstance(x, cls.__mro__[1])
+
+
+def service_datetime(clock):
+    """the datetime module as the service sees it, with "now" and "today" read from the test's own clock: a call without
+    now= would read the machine's, so the test would fail once its fixed dates are too old for a window"""
+    class Moment(datetime.datetime, metaclass=SameKind):
+        @classmethod
+        def now(cls, tz=None):
+            return clock().astimezone(tz) if tz else clock()
+
+        today = now
+
+    class Day(datetime.date, metaclass=SameKind):
+        @classmethod
+        def today(cls):
+            return clock().date()
+    return types.SimpleNamespace(**dict(vars(datetime), datetime=Moment, date=Day))
+
+
 class OneForecastEverywhere(R.Base):
     """OPS-1: the pages, the alert, /api/summary; OPS-12: the backlog's pace"""
+
+    def setUp(self):
+        super().setUp()
+        fixed = mock.patch.object(S, "datetime", service_datetime(lambda: self.clock()))
+        fixed.start()
+        self.addCleanup(fixed.stop)
 
     def write(self, free, cut=None, lib="radarr", total=None):
         now = self.clock()
