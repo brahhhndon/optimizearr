@@ -1722,7 +1722,7 @@ class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
 def detect_get(url, timeout=DETECT_TIMEOUT):
     """one unauthenticated GET for detect-apps: no proxy, no cookie, no credential, same-origin redirects only, at
     most DETECT_READ_MAX bytes read. -> (status, headers, body text); a refused or timed-out port raises"""
-    op = urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginRedirect())
+    op = urllib.request.build_opener(_NoUrlLogin, urllib.request.ProxyHandler({}), _SameOriginRedirect())
     req = urllib.request.Request(url, headers={"User-Agent": f"Optimizearr/{VERSION} detect", "Accept": "*/*"})
     try:
         r = op.open(req, timeout=timeout)

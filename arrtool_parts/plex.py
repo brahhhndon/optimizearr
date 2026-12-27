@@ -81,6 +81,8 @@ class PlexClient:
                 raw = r.read()
         except urllib.error.HTTPError as e:
             raise (PlexNoAnswer if e.code in (502, 503, 504) else RuntimeError)(f"Plex {path}: HTTP {e.code}") from None
+        except UrlLoginError as e:                    # asking again changes nothing
+            raise RuntimeError(f"Plex {path}: {e}") from None
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
             raise PlexNoAnswer(f"Plex {path}: {redact(e)}") from None
         except ValueError as e:

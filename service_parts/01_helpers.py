@@ -1777,6 +1777,7 @@ def settings_stamp(file_stamp, edits):
 def register_targets(cfg):
     """every notify target URL and token is a secret from the start, so no log or page ever shows one; so are the
     Plex token and the Tautulli key, which only the arrtool subprocesses use"""
+    arrtool.clean_key_env(cfg)
     for blk, k, default in (("plex", "token_env", arrtool.PLEX_TOKEN_ENV), ("tautulli", "api_key_env", None)):
         b = cfg.get(blk)
         if isinstance(b, dict) and (b.get(k) or default):
@@ -1907,7 +1908,7 @@ def target_url(t):
         return u
     u = None
     if t.get("url_env"):
-        u = os.environ.get(str(t["url_env"])) or None
+        u = (os.environ.get(str(t["url_env"])) or "").strip() or None
         if not u:
             try:
                 u = SAVED_SECRET_FN(str(t["url_env"])) or None
@@ -3158,6 +3159,7 @@ class RotatingLog:
         os.replace(self.path, f"{self.path}.1")
 
     def write(self, text):
+        text = arrtool._redact_known(text)          # no key or password this service knows reaches a log file
         with self.lock:
             try:
                 if os.path.exists(self.path) and os.path.getsize(self.path) >= self.max_bytes:
