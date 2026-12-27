@@ -1,6 +1,6 @@
 """1.2.3: a healthy x265 file isn't mis-scored in a library that has no x265 ranks; the config check runs again after an
 app was away; a library with no plain title gives its own reason"""
-import datetime, json, os, re, socket, sys, threading, unittest, urllib.error
+import contextlib, datetime, io, json, os, re, socket, sys, threading, unittest, urllib.error
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -124,6 +124,64 @@ DOWN = ["12 parser checks, 1 failures, 0 inconclusive", "  FAIL  radarr: configu
 SCORED = ["12 parser checks, 2 failures, 0 inconclusive", "  FAIL  radarr: configured but not reachable",
           "  FAIL  sonarr: Some.Title.S01E01.1080p.WEB-DL.x265-X",
           "VERIFY FAILED - the sweep is locked. Why: sonarr: Some.Title.S01E01.1080p.WEB-DL.x265-X (and 1 more)"]
+
+
+class EveryPlaceAsks(RV.Base):
+    """a series with a healthy MeGusta file and an x264 one, in each other place that asks whether a file is mis-scored:
+    held on the tv ladder, which has MeGusta's rank, and let through on the standard one, which has not"""
+
+    def setUp(self):
+        super().setUp()
+        q = {"quality": {"id": 3, "name": "WEBDL-1080p", "source": "web", "resolution": 1080}}
+        self.ser = self.sonarr.items[2]
+        self.ser.update(monitored=True, seasons=[{"seasonNumber": 1, "monitored": True}])
+        self.file = file_(group="MeGusta", quality=q)
+        self.sonarr.files = [self.file, file_(group="NTb", id=602, quality=q, mediaInfo=I.mi("x264", "EAC3", "0:50:00"))]
+        self.sw = {"skip_keep": False, "lanes": {}, "release_grace_days": 0}
+        plain = self.sonarr.get
+
+        def get(path):
+            if path.startswith("/history/since"):
+                return [{"id": 1, "eventType": "downloadFolderImported", "episodeId": 5, "seriesId": self.ser["id"],
+                         "date": "2026-12-01T00:00:00Z", "data": {}}]
+            if path.startswith(("/blocklist", "/history")):
+                return {"records": [], "totalRecords": 0}
+            if path.startswith("/episode/5"):
+                return {"episodeFileId": 601, "seriesId": self.ser["id"]}
+            return dict(self.file) if path.startswith("/episodefile/601") else plain(path)
+        self.sonarr.get = get
+
+    def on(self, ladder, ask):
+        self.model.c["instances"]["sonarr"]["ladder"] = ladder
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ask()
+
+    def both(self, ask):
+        return self.on("tv", ask), self.on("standard", ask)
+
+    def test_the_repair_after_an_import(self):
+        self.assertEqual(self.both(lambda: T.repair_recent_imports(
+            self.model, {"sonarr": (self.sonarr, "sonarr", "4")}, "2026-11-01T00:00:00Z", False, None,
+            log=lambda *_: None)), (1, 0))
+
+    def test_the_setup_preview(self):
+        pairs = [(self.ser, dict(self.file, sceneName="", path="/x/a.mkv"))]
+        self.assertEqual(self.both(lambda: T.setup_preview_counts(self.model, "sonarr", "sonarr", pairs)["name_costs"]),
+                         (1, 0))
+
+    def test_the_upgrade_search(self):
+        def ask():
+            ctx = T.sweep_context(self.model, "sonarr", self.sonarr, "sonarr", self.sw, items=[self.ser])
+            rows, unsafe = T.item_targets(self.model, "sonarr", self.sonarr, "sonarr", self.ser, ctx, notes=[])
+            return len(rows), bool(unsafe)
+        self.assertEqual(self.both(ask), ((0, True), (1, False)))
+
+    def test_the_fix_searches(self):
+        def ask():
+            notes = []
+            T._fix_library(self.model, "sonarr", self.sonarr, "sonarr", self.sw, {}, ["language"], {}, {}, 0, None, notes)
+            return any("still score as unknown" in str(x) for x in notes)
+        self.assertEqual(self.both(ask), (True, False))
 
 
 class CheckAgain(C.ServiceBase):
