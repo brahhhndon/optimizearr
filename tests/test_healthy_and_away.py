@@ -199,6 +199,7 @@ class CheckAgain(C.ServiceBase):
         svc.jobs = Jobs(svc.jobs)
         self.run_(svc, DOWN)
         self.assertIn("away", seen[0][1])
+        svc.jobs.pop("verify")                       # else the run before's keys hide one that comes late
         seen.clear()
         svc._record_verify(self.clock(), 1, DOWN, 3)
         self.assertEqual([set(v) for v, _keys in seen], [keys for _v, keys in seen])
