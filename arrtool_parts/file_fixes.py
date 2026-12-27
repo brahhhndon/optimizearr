@@ -67,10 +67,23 @@ def library_facts(app, items):
     return out
 
 
+class RankFormats(set):
+    """the names of a library's x265 rank formats; .groups: the groups those ranks name, lower case"""
+    groups = None                     # a plain set of names: not known, so every ranked group counts
+
+
+def rank_formats(b, R):
+    """RankFormats of the library that Builder b built R for. Its own ladder can name fewer groups than the full list"""
+    out = RankFormats(R["tier_cf"].values())
+    out.groups = {g.lower() for t in b.ladder() for g in b.tier_names_of(t)} if out else set()
+    return out
+
+
 def file_misscored(model, tier_names, f):
     """(bad, tier, x264_formats): an x265 file from a ranked encoder (by stored group) that matches no x265 tier
-    format, or matches x264 formats. tier_names empty: the library has no x265 ranks (Language guards only, anime, 4K,
-    Read only), so matching none is right there and only the x264 formats count"""
+    format, or matches x264 formats. Matching none is right, so only the x264 formats count, when the library has no x265
+    ranks (tier_names empty: Language guards only, anime, 4K, Read only) or none of its ranks names the group
+    (rank_formats)"""
     if file_codec(f) != "x265":
         return False, None, set()
     tr = tier_rank_of_group(model, f.get("releaseGroup"))
@@ -82,7 +95,9 @@ def file_misscored(model, tier_names, f):
         # 1.0.5: the group is ranked only for other sources (Sartre: Blu-ray and WEB, not a DVD upscale): no rank is
         # meant to match, so the file scores as it should and isn't mis-scored
         return False, tr, set()
-    return bool(x264hit or (tier_names and not got & tier_names)), tr, x264hit
+    groups = getattr(tier_names, "groups", None)
+    named = bool(tier_names) and (groups is None or (f.get("releaseGroup") or "").strip().lower() in groups)
+    return bool(x264hit or (named and not got & tier_names)), tr, x264hit
 
 
 # a file's quality source (Radarr and Sonarr words) -> the tiers' "source" values it meets
@@ -130,8 +145,9 @@ def misscored_files(model, name, cli, app, items=None, collect=None, profiles=No
     file_lists: a dict that gets {seriesId: its /episodefile list} (Sonarr) or {movieId: its scored /moviefile record}
     (Radarr, the ones read here) as read, so the file-only check reuses them."""
     model = library_model(model, name)          # the library's own rank moves (rank-moves.json schema 2)
-    R = Builder(model, name).build()
-    tier_names = set(R["tier_cf"].values())
+    b = Builder(model, name)
+    R = b.build()
+    tier_names = rank_formats(b, R)
     out, pending = [], []
     rgroups = x264_encode_groups(model) if remux is not None else None
     remux_ids = []                                   # Radarr: movies the list holds as a Remux (judged from /moviefile)
@@ -1194,7 +1210,8 @@ def repair_recent_imports(model, clients, since, apply, journal, log=print):
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or (model.inst(n) or {}).get("mode") not in ("tiered", "ladder", "addon"):
             continue
-        tier_names = set(Builder(model, n).build()["tier_cf"].values())
+        b = Builder(model, n)
+        tier_names = rank_formats(b, b.build())
         recs = history_since(cli, since, ["downloadFolderImported"])
         todo = collections.defaultdict(set)           # item id -> file ids to rename
         seen = set()

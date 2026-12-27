@@ -678,8 +678,9 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
     lanes = sweep_lanes(sw)
     plist = cli.get("/qualityprofile") or []
     pfull = {p["id"]: p for p in plist}
-    R = Builder(model, n).build()
-    tier_names = set(R["tier_cf"].values())
+    b = Builder(model, n)
+    R = b.build()
+    tier_names = rank_formats(b, R)
     best_names = best_tier_names(R)
     ctx = {"R": R, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
            "profs": {p["id"]: p["name"] for p in plist}, "pfull": pfull, "tier_names": tier_names,
@@ -1609,7 +1610,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             # a season search can pull a pack over top-tier x265 episodes that still score as unknown (the Silo
             # case item_targets guards): such a series is skipped here too, and so is one whose files can't be read
             # (a protected library has none of this tool's formats: nothing of ours can score as unknown there)
-            tier_names = set(Builder(model, n).build()["tier_cf"].values()) if by and not prot else set()
+            b_ = Builder(model, n) if by and not prot else None
+            tier_names = rank_formats(b_, b_.build()) if b_ else set()
             unsafe = {}
             for sid in {k[0] for k in by}:
                 fl = _safe_get(cli, f"/episodefile?seriesId={sid}", None)
@@ -1916,8 +1918,9 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
     except Exception:                          # noqa: BLE001  set but not read: every title stays out
         print(f"  {n}: fix lanes skipped: sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags were not read")
         return rows, listed
-    R_ = Builder(model, n).build()
-    tier_names = set(R_["tier_cf"].values())
+    b_ = Builder(model, n)
+    R_ = b_.build()
+    tier_names = rank_formats(b_, R_)
     best = {pid: _tier_best(p, best_tier_names(R_)) for pid, p in pfull.items()}
     if scan_all:
         read = sorted({i for i, it in items.items() if it.get("monitored") and
