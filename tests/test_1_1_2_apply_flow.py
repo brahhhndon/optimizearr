@@ -509,7 +509,10 @@ class TheUpdatesOwnPlan(C.ServiceBase):
     def test_one_plan_after_the_updates_checks_and_nothing_writes(self):
         svc = self.updated()
         svc.plan_nothing_left = lambda: True
-        self.assertIn("so run plan, then Apply if it finds changes", svc.changes_badge()[2])
+        self.assertIn("a plan runs by itself soon. It only reads. Nothing to press yet", svc.changes_badge()[2])
+        h = S.after_update_html(svc.after_update())                              # S15-5: the notice doesn't ask for it too
+        self.assertIn("A plan runs by itself after these checks. It only reads. Nothing to press yet.", h)
+        self.assertNotIn("Run plan and Apply", h)
         self.run_for(30)
         self.assertEqual(sorted(self.runner.calls[:-1]), ["drift", "verify"])
         self.assertEqual(self.runner.calls[-1], "plan")                          # once, and last
@@ -543,6 +546,34 @@ class TheUpdatesOwnPlan(C.ServiceBase):
         self.run_for(10)
         self.assertEqual((self.plans(), svc.plan_result["edits"]), (1, edits))
         self.assertIn("holds 3 changes, with the ones you staged. Read", S.after_update_html(svc.after_update()))
+
+    def test_a_save_that_waits_for_apply_does_not_hold_the_plan(self):
+        """S2-1: with something staged, a save's config check waits until the Apply, so the plan can't wait for it. What
+        is staged stays staged, as it was"""
+        edits = [{"kind": "decision", "key": "x", "enabled": True}]
+        svc = self.updated(edits, ["3 change(s) planned"])
+        svc._refresh_pending = lambda e: None
+        svc.verify_wanted = self.clock()
+        with open(self.cpath, encoding="utf-8") as fh:
+            before = fh.read()
+        self.run_for(30)
+        self.assertEqual((self.plans(), svc.plan_result["edits"], svc.pending_edits()), (1, edits, edits))
+        self.assertNotIn("apply", self.runner.calls)
+        with open(self.cpath, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_only_a_check_due_soon_holds_the_plan(self):
+        """S15-3: a check that is due much later doesn't hold it; one due within minutes goes first"""
+        for ahead, plans in ((40, 1), (4, 0)):
+            with self.subTest(ahead=ahead):
+                svc = self.updated()
+                svc.plan_nothing_left = lambda: True
+                self.clock.advance(seconds=S.UPDATE_STAGGER)
+                svc.recheck_due = {"audit": self.clock() + datetime.timedelta(minutes=ahead)}
+                self.runner.calls.clear()
+                svc.queue.clear()
+                svc._update_plan_tick(self.clock())
+                self.assertEqual(svc.queue.count("plan"), plans)
 
     def test_a_plan_that_fails_leaves_todays_step(self):
         svc = self.updated(lines=["STOP: radarr doesn't answer"], rcs={"plan": 1})

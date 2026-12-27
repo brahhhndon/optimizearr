@@ -5206,7 +5206,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, page("Restore", restore_refused_html(text, inst)), "text/html; charset=utf-8")
                 pre_apply = name.startswith("pre-apply-")
                 return self._send(200, render_confirm(
-                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + restore_dry_run_html(text, inst)
+                    "Restore", f"<h2>Restore {_e(inst)} from {_e(name)}?</h2>" + "".join(
+                        f"<p class=warn>{w}</p>" for w in [later_applies_words(later_applies(
+                            svc.activity_backups(), name, [inst]), inst)] if w) + restore_dry_run_html(text, inst)
                     + "<p class='warn rcnote'>" + restore_config_note((svc.apply_result or {}).get("kept") if pre_apply
                                                                       else None, after_apply=pre_apply, lines=True)
                     + "</p>"

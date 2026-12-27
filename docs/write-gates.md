@@ -354,7 +354,7 @@ x264 formats) are ordinary custom-format and profile-score writes through plan â
 everywhere.
 
 - **Round 1.** `plan` finds no `File on disk` (or one whose condition differs) and plans only that format and its
-  0-point profile items. Everything else is held and printed as one note ("held until round 2: N format, M profile
+  0-point profile items. Everything else is held and printed as one note ("held until part 2: N format, M profile
   changes (the file marker must be proven first)"). Applies to a new library too. It changes no score.
 - **Round 2.** With the marker there and the rest missing, `plan` reads the live arr first (GETs it already uses:
   `/customformat`, `/moviefile` or `/episodefile`, `/parse`): up to 3 stored files list `File on disk`, and `/parse` of

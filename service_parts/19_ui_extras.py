@@ -4059,6 +4059,9 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"
                    + (", with the ones you staged" if au.get("staged") else "") + ". Read the plan, then Apply. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
+    elif plan and au.get("coming"):
+        out.append(f"<p>A plan runs by itself {'after these checks' if au.get('old') or new else 'soon'}. It only reads. "
+                   "Nothing to press yet.</p>")
     elif plan:
         out.append("<p>Run plan and Apply so the updated formats reach Radarr and Sonarr. "
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")

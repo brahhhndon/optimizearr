@@ -527,6 +527,30 @@ class BrokenNowAgrees(C.ServiceBase):
                             for i in items))
         self.assertEqual(items[0]["link"], "/settings?tab=libraries#lib-radarr")
 
+    def test_down_and_back_as_on_status(self):
+        """1.2.3 (U8-2, U8-4): a warning that only names the library keeps its row; once the app answers again, what
+        failed meanwhile is one row in the past tense"""
+        svc = self.service(jobs={})
+        why = "ABORT: radarr: <urlopen error [Errno 111] Connection refused>"
+        rep = {"at": "2026-12-14T08:00:00", "instances": {}, "unreachable": ["radarr"],
+               "connect_errors": {"radarr": "connection refused"}}
+        wj(self.cfg["state_dir"], "fleet.json", rep)
+        svc.problems["job failed: audit"] = {"since": "2026-12-14T07:00:00", "msg": why}
+        svc.problems["disk full soon"] = {"since": "2026-12-14T07:00:00", "msg": "radarr: 12 GB left on /media"}
+        svc.jobs["audit"] = {"last": "2026-12-14T07:00:00", "rc": 2, "summary": why}
+        ids = [i["id"] for i in svc.fix_items() if i["area"] == "problem"]
+        self.assertEqual(len(ids), 2, ids)
+        self.assertIn("problem:radarr:down:radarr", ids)
+        self.assertTrue(any(i.endswith("disk full soon") for i in ids), ids)
+        wj(self.cfg["state_dir"], "fleet.json", {"at": "2026-12-14T09:00:00", "unreachable": [], "connect_errors": {},
+                                                 "instances": {"radarr": {"app": "radarr", "health": [], "findings": []}}})
+        got = {i["id"]: i for i in svc.fix_items() if i["area"] == "problem"}
+        self.assertEqual(len(got), 2, got)
+        x = got["problem:radarr:was-down:radarr"]
+        self.assertEqual(x["what"], "1 check or job failed while radarr was down")
+        self.assertIn("radarr answers again.", x["detail"])
+        self.assertNotIn("run", x)
+
     def test_full_disk_goes_to_about_on_both_pages(self):
         # R2: one place on Status and To fix. Review 7 (3): About (it names the State folder), not Storage, which
         # shows the media folders' free space

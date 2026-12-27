@@ -1883,8 +1883,23 @@ def _also_failing(tied):
     if not names:
         return ""
     # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
+    # 1.2.3 (U8-2): the button runs only the config check and Check for edits again (Service.recheck_apps)
+    later = [p for p in tied if p["key"] not in ("fleet problems", "verify failed", "drift found", "job failed: verify",
+                                                 "job failed: drift")]
+    n = len(names) - len({_tied_name(p["key"]) for p in later})
     return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
-            "<span class='fixline mut'>Check apps again runs them again.</span>")
+            "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
+                                            "Each runs again at its next time." if not n else
+                                            "Check apps again runs the config check and Check for edits again. The others run "
+                                            "again at their next time.") + "</span>")
+
+
+def was_down_row(lib, keys):
+    """1.2.3 (U8-2): the checks and jobs that failed while a library was down, once it answers again (failed_while_down)"""
+    names = sorted({_tied_name(k) for k in keys})
+    return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} was down</b>"
+            f"<span class=fixline>{_e(lib)} answers again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
+            "<span class='fixline mut'>Nothing to fix: each runs again at its next time. Or press Run now on Tasks.</span>")
 
 
 # a guard that can't be evaluated (its path unset or unreadable: arrtool's "cannot …"): what is wrong is the reading's
@@ -2154,10 +2169,9 @@ def status_lists(st):
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
-        tied = [p for p in problems if p["key"] not in used and (_lib_named(lib, p.get("msg")) or (
-            p["key"] == "fleet problems" and "not reachable" in str(p.get("msg") or "")))]
+        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"))]
         tied += [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in jobs.items()
-                 if job_pill(n, j)[0] == "failed" and _lib_named(lib, j.get("summary"))
+                 if job_pill(n, j)[0] == "failed" and down_tied(lib, f"job failed: {n}", j.get("summary"))
                  and f"job failed: {n}" not in [p["key"] for p in tied]]
         used.update(p["key"] for p in tied)
         used.update(f"job:{p['key'][len('job failed: '):]}" for p in tied if p["key"].startswith("job failed: "))
@@ -2216,6 +2230,15 @@ def status_lists(st):
                                                                                    ra.get("after_apply", True), True),
                           "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
                           " <a class='btn small' href='/changes#plan'>Run plan →</a>"))
+    now_failed = [p for p in problems if p["key"] not in used]
+    now_failed += [{"key": "verify failed" if n == "verify" else f"job failed: {n}", "msg": j.get("summary")}
+                   for n, j in sorted(jobs.items()) if f"job:{n}" not in used and job_pill(n, j)[0] == "failed" and
+                   (j.get("enabled") or n == "verify") and not {f"job failed: {n}", "verify failed" if n == "verify" else ""}
+                   & {p["key"] for p in problems}]
+    for lib, ks in sorted(failed_while_down(now_failed, jobs, fl).items()):
+        used.update(ks)
+        used.update("job:verify" if k == "verify failed" else f"job:{k[len('job failed: '):]}" for k in ks)
+        broken.append(row("bad", was_down_row(lib, ks), "<a class='btn small' href='/system/tasks'>Tasks →</a>"))
     # job failures with the same cause (one arr down) are one card, not ten; each job's own
     # Run again stays on Tasks
     fails = {}

@@ -173,6 +173,14 @@ class TwoParts(NewUser):
 
     def part_one(self):
         self.plan()
+        # 1.2.3 (U1-1): what part 1 is, in words; nothing about an upgrade search it can't cause
+        html = S.render_changes(self.svc.changes_status(), {})
+        self.assertIn("Part 1 of 2. Apply will make", html)
+        self.assertIn(S.PART1_WORDS, html)
+        self.assertNotIn("The search may upgrade", html)
+        self.assertNotIn("ollout round", html)
+        pd = self.svc.plan_details()
+        self.assertIn(f"<b>Part 1 of 2.</b> {S.PART1_WORDS}", S.apply_confirm_text({}, pd, self.svc.cfg))
         ap = self.apply()
         self.assertEqual(ap["rc"], 0, self.log("apply")[-3000:])
         return ap
@@ -210,7 +218,10 @@ class TwoParts(NewUser):
         self.assertNotIn("Applied and checked", html)
         # part 2: the queued plan, then the owner's Apply
         self.plan()
-        self.assertIn("Part 2 of 2. Apply will make", S.render_changes(self.svc.changes_status(), {}))
+        html = S.render_changes(self.svc.changes_status(), {})
+        self.assertIn("Part 2 of 2. Apply will make", html)
+        self.assertIn("The search may upgrade", html)
+        self.assertNotIn(S.PART1_WORDS, S.apply_confirm_text({}, self.svc.plan_details(), self.svc.cfg))
         ap = self.apply()
         self.assertEqual((ap["rc"], ap["verify_rc"]), (0, 0), self.log("verify")[-3000:])
         self.assertFalse(S.apply_part1(ap))

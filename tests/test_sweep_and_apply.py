@@ -1,6 +1,6 @@
 """The sweep, apply, renames and labels: one test per failure mode.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import contextlib, copy, html, http.client, io, json, os, re, subprocess, sys, tempfile, threading, types, unittest
+import contextlib, copy, html, http.client, io, json, os, re, shutil, subprocess, sys, tempfile, threading, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -580,6 +580,44 @@ class RestoreSaysWhatItDoes(RV.Base):
         rc, out = self.restore()
         self.assertIn("left in place, made since the backup: quality profile 'Made since'", out)
         self.assertIn("1 delay profile", out)
+
+    def journal(self, folder, *rows):
+        """an Apply's own journal in a backup folder beside this one, written as Apply writes it"""
+        d = os.path.join(os.path.dirname(self.bdir), folder)
+        j = T.SummaryJournal(os.path.join(d, "journal.jsonl"))
+        for inst, path, body, phase in rows:
+            j.write(inst, "PUT", path, body, phase="attempt")
+            j.write(inst, "PUT", path, None, phase=phase)
+        return d
+
+    def test_titles_an_apply_unmonitored_are_said_to_stay_so(self):
+        """1.2.3 (F4-1): a backup holds no monitored state, so the restore names what it leaves"""
+        off = lambda ids: {"movieIds": ids, "monitored": False}  # noqa: E731
+        rc, out = self.restore()
+        self.assertNotIn("unmonitored", out)
+        self.bdir = shutil.move(self.bdir, os.path.join(os.path.dirname(self.bdir), "pre-apply-20261201-010101"))
+        self.journal("pre-apply-20261201-010101", ("radarr", "/movie/editor", off([1, 2]), "ok"),
+                     ("radarr", "/movie/editor", {"movieIds": [8], "qualityProfileId": 4}, "ok"),
+                     ("sonarr", "/series/editor", {"seriesIds": [5], "monitored": False}, "ok"))
+        self.journal("pre-apply-20261130-010101", ("radarr", "/movie/editor", off([7]), "ok"))          # before it
+        self.journal("pre-apply-20261202-010101", ("radarr", "/movie/editor", off(list(range(1000, 1150))), "ok"),
+                     ("radarr", "/movie/editor", off([3]), "error"))                                    # after it
+        want = "  not restored: 152 titles an Apply unmonitored (Leaving Soon): turn monitoring on again in Radarr"
+        rc, out = self.restore()
+        self.assertEqual((rc, self.radarr.writes), (0, []), out)
+        self.assertIn(want, out)
+        self.assertIn("152 titles an Apply unmonitored", S.restore_dry_run_html(out, "radarr"))
+        rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(want, out)
+        self.assertIn("radarr: restored and checked", out)
+        self.assertFalse([w for w in self.radarr.writes if "monitored" in str(w)])              # said, never written
+
+    def test_seasons_an_apply_unmonitored_are_said_too(self):
+        d = self.journal("pre-apply-20261201-010101", ("sonarr", "/series/12", {"id": 12, "x": "y" * 400}, "ok"),
+                         ("sonarr", "/series/12", {"id": 12}, "ok"), ("sonarr", "/series/13", {"id": 13}, "error"))
+        self.assertIn("seasons of 1 series an Apply unmonitored", T.restore_unmonitored_words(d, "sonarr", "sonarr"))
+        self.assertEqual(T.restore_unmonitored_words(d, "radarr", "radarr"), "")
 
     def test_an_answer_of_the_wrong_shape_is_never_no_difference(self):
         get = self.radarr.get
