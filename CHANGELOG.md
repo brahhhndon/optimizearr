@@ -3,6 +3,56 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.5 (2026-12-27)
+
+Score fixes, a "Smallest files" order you can pick, and an answer to "would this release replace my file?". After the
+update one plan runs by itself, and it only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and
+Radarr and Sonarr score as before. Nothing is applied by itself. Nothing new is on: "Smallest files" changes a library only
+when you pick it, read its plan and apply it.
+
+**Pages**
+
+- **Explain says if a release would replace your file.** The library that holds the title answers first, by quality
+  and score: is it an upgrade, and if not, why. Season packs say for how many episodes.
+  When points for the release's size could change the answer, it says that instead. It only reads.
+- **Trends draws your x265 share over time.** Each library has a line for it, and the large chart opens on it. The numbers
+  come from the nightly audits you already have.
+
+**Fixes**
+
+- **Queue cleaning follows a library's own order of ranks.** With places or scores of your own, it could call a download worse
+  than your file, and remove it, though your order puts it higher. It now removes fewer, never more.
+
+**Ranks and scores**
+
+- **The config check notes an order of ranks that makes no sense**, such as small bonuses that lift a release over a better
+  rank, or upgrades that never stop. It names both releases and their scores. A note blocks nothing.
+- **Score fixes: run the plan once and press Apply.** Some files can score differently afterwards; the plan says which.
+- **More German and other dubs are refused:** names such as `German.LPCM`, `German.FLAC`, `German.7.1` or `German.UNCUT`
+  passed before. Slovak, Bulgarian, Catalan and Brazilian dubs too.
+- **An episode whose name ends in "Ad" is no longer blocked** as audio description. `AD` in capitals before the resolution
+  still is.
+- **A Usenet re-post keeps its rank.** A name such as `x265-HONE-xpost` scored like an unknown group for 25 encoders.
+- **A UTR re-post that names its encoder keeps that encoder's rank** for more encoders, such as `(… Ghost) [UTR]`,
+  `(… Prof) [UTR]` and `(… SEV) [UTR]`.
+- **AV1 and H.266 releases from x264 groups are a last resort now,** as the docs say. They had the group's x264 rank, and
+  `x266` in a name wasn't known at all.
+- **More HDR and AI upscale names are refused in 1080p libraries:** `DVHDR10`, `DVP5`, `DoVi5`, `HDRVivid`, `AIUP` and
+  `AIUPS`.
+- **Seven encoder names count only at the end of a release name** (SEV, SAMPA, Ainz, LSt, YELLO, Ralphy, Goki), so an episode
+  title with such a word no longer gets a high rank. A QxR release by one of them gets QxR's rank.
+- **Two season packs no longer replace each other in turn.** In Sonarr, a Blu-ray x264 pack from a group on no list got points
+  its episodes lost after import. Now only listed groups' packs get them. Three formats change in each Managed Sonarr: run
+  plan, then Apply. No file scores differently.
+- **A new "Smallest files" order for libraries where space matters more than picture quality.** Pick it on Settings →
+  Libraries → Files, or in Setup. It is only staged: the plan lists each file it would replace, and Apply asks first. Nobody
+  gets it without picking it.
+- **In "Smallest files", only four groups known for small x265 files get extra points:** PSA, RARBG, iVy and Pahe. Weak x264
+  groups such as YTS don't replace good files. Pahe comes from the plan and wasn't measured on real files.
+- **Setup's "Smallest good files" is now called "Best encoders, still small".** What it does hasn't changed.
+- **Before you go back to 1.2.4 or older,** set such a library back to "Best encoders, still small". An older version
+  doesn't know this order, refuses the settings file and opens in safe mode.
+
 ## Version 1.2.4 (2026-12-27)
 
 People at home can look at the pages without a password, if you turn that on: not with the port forwarded to the internet, a
