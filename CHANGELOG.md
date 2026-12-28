@@ -8,7 +8,7 @@ minor, and 2.0.0 is kept for a major update.
 A removal does what its confirm page said, or nothing. A play on any of your media servers keeps a title out of Leaving Soon, and one missing quality
 profile no longer stops plan and Apply for the other libraries. **With two media servers, read "Leaving Soon" first:** one that is off now stops its
 sync and its Delete. **If the upgrade search or queue cleaning is on, read "Upgrade search" first:** it can start again by itself.
-No score changes, no new setting, and nothing new is turned on.
+No score changes, one new setting (for Plex), and nothing new is turned on.
 
 **Notifications**
 
@@ -97,12 +97,15 @@ No score changes, no new setting, and nothing new is turned on.
 - **A play on any of your media servers now keeps a title.** With Plex and Jellyfin (or Emby) both set up, a library asked only
   its own server, so a movie watched yesterday on the other one could still be deleted. Without Tautulli, Plex tells only its
   own account's plays, and the page says so.
-- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a Jellyfin or Emby
-  out, turn its **Read watch history** off. The page then says that its plays aren't counted. Plex can't be left out.
+- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a server
+  out, turn its **Read watch history** off. The page then says that its plays aren't counted.
 - **On Jellyfin 12, a title in a collection should no longer vanish from Leaving Soon's list.** It asks for the titles themselves now, not
   the collections. Not tried on a real Jellyfin 12 yet.
 - **What a server can't tell is named:** Plex titles without an id, home video libraries, and played episodes under no show. For
   Leaving Soon, a title that was started counts as played even when the server's play count says 0.
+- **Plex can be left out too:** Settings → Integrations → Plex → **Read watch history**, on until you turn it off. Off, your
+  libraries on Jellyfin or Emby don't wait for a Plex that is off, and a title watched only on Plex can be deleted.
+- **Turn Read watch history on again for Plex before you go back to 1.2.7 or older:** those refuse a config that has it off.
 - **A label, collection or tag that keeps nothing is now named.** When one you keep titles by was renamed or is gone, its titles
   could leave without a word. The page, the run and the Delete confirm now say "No label 'Never delete' in Movies: it keeps
   nothing."
