@@ -69,8 +69,8 @@ class Searches(unittest.TestCase):
             for k in range(2000, 0, -1):
                 t = NOW - datetime.timedelta(minutes=30 * k)
                 fh.write(json.dumps({"at": S.iso(t), "instance": "radarr", "id": k, "title": "T", "lane": "x264", "result": "searched"}) + "\n")
-        seen, real = [], S.local_dt
-        with mock.patch.object(S, "local_dt", lambda x: (seen.append(x), real(x))[1]):
+        seen, real = [], json.loads
+        with mock.patch.object(json, "loads", lambda x, *a, **kw: (seen.append(x), real(x, *a, **kw))[1]):
             got = S.sweep_day_counts(d, NOW)
         self.assertEqual((got["searches"], got["hour"], got["lanes"]), (48, 2, {"x264": 48}))
         self.assertLess(len(seen), 200)
@@ -188,7 +188,11 @@ class OneBuild(C.ServiceBase):
             raise OSError("no")
         with self.assertRaises(OSError):
             self.svc.page_memo("x", bad)
-        self.assertEqual(self.svc.page_memo("x", lambda: "good"), "good")
+        got = []                                         # another request, another thread: it must not wait for the failed one
+        t = threading.Thread(target=lambda: got.append(self.svc.page_memo("x", lambda: "good")), daemon=True)
+        t.start()
+        t.join(20)
+        self.assertEqual(got, ["good"])
 
     def test_a_half_written_file_changes_nothing(self):
         built = []
