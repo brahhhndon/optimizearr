@@ -84,6 +84,8 @@ already makes.
   resolution isn't known, when the copy with the best score has the lower resolution, or when the libraries don't give the same points:
   scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
   rule and the same GB, and its first button is for that copy.
+  Since 1.2.8 a copy that failed the last **integrity scan** is the one to go, whatever its score (this needs the storage folders). When
+  every copy failed, none is named. Every check before a delete stays the same.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
@@ -94,6 +96,9 @@ already makes.
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
   its own in the title ("S01E01 und 02", "S02E01 - Chapter 9") may be one more episode: such a file counts only when the
   other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
+  Since 1.2.8 the storage check also asks each Sonarr which episodes a file holds, for series kept in more than one library. The names
+  and Sonarr's own episodes must both say that the other copy has them. When Sonarr doesn't answer, nothing of that series is named.
+  A damaged file is no second copy of a good one.
   A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
   gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
   file system, such as `/mnt/user` and `/mnt/disk1`), or when only one of the libraries has a storage folder. Copies and

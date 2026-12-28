@@ -1335,6 +1335,8 @@ def _storage_copies(d, q):
         smaller, best = set(rule["goes"]), {n: [r.get("score") for r in g["copies"][n]] for n in rule["kept"]}
 
         def goes_words(n, g=g, best=best):
+            if any(r.get("bad") for r in g["copies"][n]):
+                return "damaged" if g["app"] == "radarr" else "has damaged files"
             low = g["app"] == "radarr" and not any(g["copies"][n][0].get("score") in v for v in best.values())
             return "lower score" if low else "smaller"
         head = "<tr><th><span class=sr>Select</span></th>" + "".join(

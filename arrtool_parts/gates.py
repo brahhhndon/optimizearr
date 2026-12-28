@@ -75,13 +75,11 @@ _SECRET_RX = re.compile(
     r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+"
     r"|" + _QUOTED_ERROR)
 _QUOTED_ERROR_RX = re.compile(_QUOTED_ERROR)
-# the same inside a JSON text or a CSV: its quote is written \" or "", and a bare " ends the string it stands in
-_QUOTED_ERROR_JSON_RX = re.compile(
-    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\\"|\"\")[^\n\"]*@))"
-    r"(\\\"|\"\"|')(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
 _QUOTED_ERROR_WORDS = ("Invalid header value ", "nonnumeric port: ", "unknown url type: ")
 # a login in any address, also one the config no longer has: a host follows, and a port with an @ in its path is none
 _ANY_URL_LOGIN_RX = re.compile(r"(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?:[/?#\s\"'<>]|\Z))[^\s\"'<>]{0,400}@(?=[\w.\[-])")
+# 1.2.8 (107): a login whose text was cut before its @: what follows the ":" is no port (nor the word port, in a help text)
+_CUT_LOGIN_RX = re.compile(r"(?i)(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?![\w!$%^*+=~@-])|\W?port\b)[^\s\"'<>@]{1,400}")
 # a login typed into an address: name, then the password up to the last @ (one pasted as is may hold a / or an @). A port
 # and a path with an @ in it (http://host:8080/a@b) is no login
 _URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s\[]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
@@ -145,13 +143,34 @@ def link_base(url):
 
 def shown(text, written=False):
     """text as a page or an answer may show it, also when a report or a state file of an older version holds it: no login
-    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped"""
+    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped: each of its strings is read
+    as what it stands for, so that nothing of a password is left and nothing beside it goes"""
     text = without_url_logins(text)
     if "@" in text and "://" in text:
         text = _ANY_URL_LOGIN_RX.sub("", text)
-    if any(w in text for w in _QUOTED_ERROR_WORDS):
-        text = (_QUOTED_ERROR_JSON_RX if written else _QUOTED_ERROR_RX).sub("[redacted]", text)
+    if any(w in text for w in _QUOTED_ERROR_WORDS) or _CUT_LOGIN_RX.search(text):
+        text = _written_strings(text) if written else _shown_cut(text)
     return text
+
+
+def _shown_cut(s):
+    return _CUT_LOGIN_RX.sub("[redacted]", _QUOTED_ERROR_RX.sub("[redacted]", s))
+
+
+def _written_strings(text):
+    """_shown_cut for each string of a JSON text, or each field of a CSV. One it doesn't change stays as it was written"""
+    def one(m):
+        raw, s = m[0], None
+        if raw[0] != '"':
+            return _shown_cut(raw)
+        try:
+            s = json.loads(raw, strict=False) if is_json else raw[1:-1].replace('""', '"')
+        except ValueError:
+            return _shown_cut(raw)
+        new = _shown_cut(s)
+        return raw if new == s else json.dumps(new) if is_json else '"' + new.replace('"', '""') + '"'
+    is_json = text.lstrip()[:1] in ("{", "[")
+    return re.sub(r'"(?:[^"\\]|\\.)*"' if is_json else r'"(?:[^"]|"")*"|[^",\r\n]+', one, text)
 
 
 def config_url_logins(c):

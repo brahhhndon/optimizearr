@@ -383,6 +383,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
             "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_groups(model.c), "usenet_known": usenet_known_dirs(model),
+            "usenet_untold": usenet_untold_dirs(model.c),
             "unread": unread, "untold": lambda: untold_torrent_clients(model, apps, unread),
             "library_roots": lambda: library_root_paths(model, apps(), unread)}
     if many:
@@ -1104,15 +1105,23 @@ def usenet_known_dirs(model):
     return [os.path.normpath(x) for x in got if x]
 
 
-def usenet_own_folders(roots, folders, known=()):
+def usenet_untold_dirs(c):
+    """1.2.8 (106): the folders nzbget.path_map points at. NZBGet's own download folder isn't known: the call that tells it also
+    tells its passwords, so it is never made"""
+    return [v for conf in block_confs(c, "nzbget") if isinstance(conf.get("path_map"), dict)
+            for k, v in conf["path_map"].items() if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
+
+
+def usenet_own_folders(roots, folders, known=(), untold=()):
     """1.2.1: THE rule for which of the Usenet clients' folders (roots: usenet_client_groups) are theirs, so that nothing in
     them is ever touched (AGENTS.md): every one, also when a storage or torrent folder points there or lies in it. Only
     one kind is left out: a shared folder that holds one of `folders` (the mapped library or torrent folders here) and,
     apart from it, the real Usenet folder: one named usenet (up to two levels down; its name refuses it), or one of
     `known` (usenet_known_dirs), which then counts in its place. With two clients (or two servers) on shared folders none is
-    left out: the folder found is one client's, and says nothing about where the other one saves. roots may be one
+    left out: the folder found is one client's, and says nothing about where the other one saves. 1.2.8, for a torrent's
+    files: nor is a folder of `untold` (usenet_untold_dirs): a folder named usenet needn't be that client's. roots may be one
     client's plain list. -> the folders, as given and with symlinks resolved"""
-    known = [os.path.normpath(str(x)) for x in known]
+    known, untold = ([os.path.normpath(str(x)) for x in xs] for xs in (known, untold))
     out = list(known)
     groups = [[os.path.normpath(str(x)) for x in g] for g in ([[r for r in roots if isinstance(r, str)]] +
                                                               [r for r in roots if not isinstance(r, str)])]
@@ -1120,7 +1129,7 @@ def usenet_own_folders(roots, folders, known=()):
     alone = sum(1 for g in groups if shared & set(g)) < 2
     for x in (x for g in groups for x in g):
         inside = [k for k in known if k != x and _path_under(k, x)]
-        if x in shared and alone and (inside or _holds_usenet(x)):
+        if x in shared and alone and x not in untold and (inside or _holds_usenet(x)):
             continue                            # (one that SABnzbd itself saves right into is in `known`: refused all the same)
         out.append(x)
     return out + [os.path.realpath(x) for x in out]
@@ -1138,10 +1147,10 @@ def _holds_usenet(top):
     return any(os.path.basename(d).lower() == "usenet" for x in ([first], map(dirs, first)) for y in x for d in y)
 
 
-def usenet_place_words(paths, folders, own):
+def usenet_place_words(paths, folders, own, untold=()):
     """"" when none of these paths (an app's, a client's, or one here) is in a Usenet folder or holds one, as given or
     with symlinks resolved; else where they are, to follow "it is": plain, or with the setting to correct when only a
-    client's folder setting that covers a mapped library or torrent folder says so. own: usenet_own_folders"""
+    client's folder setting that covers a mapped library or torrent folder says so. own: usenet_own_folders; untold: usenet_untold_dirs"""
     ps = [q for p in paths if p for q in (str(p).replace("\\", "/"), os.path.realpath(str(p)))]
     if any(usenet_forbidden(p) for p in ps):
         return "in a Usenet folder"
@@ -1150,6 +1159,9 @@ def usenet_place_words(paths, folders, own):
         return ""
     if all(any(_path_under(os.path.normpath(str(m)), x) or _path_under(os.path.realpath(str(m)), x) for m in folders)
            for x in hit):
+        if {x for u in untold for x in (os.path.normpath(str(u)), os.path.realpath(str(u)))} >= set(hit):
+            return ("in a Usenet folder as far as anyone can tell, because the Folders setting of NZBGet covers it and NZBGet doesn't "
+                    "tell where in it its own downloads are. Set that to NZBGet's own download folder (Settings → Integrations)")
         return ("in a Usenet folder, because the Folders setting of SABnzbd or NZBGet covers it. If it is no Usenet folder, "
                 "set that to the client's own download folder (Settings → Integrations)")
     return "in a Usenet folder"

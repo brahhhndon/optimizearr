@@ -17827,7 +17827,7 @@ class Service(PushRetry):
             said = "" if not ruled or d.get("app") != "radarr" else \
                 f"; {arrtool.copies_doubt_words(d['doubt'])}" if isinstance(d.get("doubt"), str) and d["doubt"] else \
                 "".join(f"; {c.get('instance')}'s copy is the one to go"
-                        + (" (the lower score)" if all(c.get("score") != k.get("score") for k in cps if str(k.get("instance")) in kept)
+                        + (" (it failed the last integrity scan)" if c.get("bad") else " (the lower score)" if all(c.get("score") != k.get("score") for k in cps if str(k.get("instance")) in kept)
                            else " (the same score, but smaller)") + f": {gb_words(c.get('back_gb'))} back"
                         for c in goes if any(a["do"] == "delete-file" for a in acts)) or ""
             fid = f"cp-{d.get('app')}-{_int(d.get('id'))}"

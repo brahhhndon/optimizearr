@@ -2086,7 +2086,8 @@ def _usenet_words(paths, snap):
     st = _xseed_state(snap)
     if "usenet" not in st:
         maps = [str(v) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
-        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or ())
+        untold = snap.get("usenet_untold") or ()
+        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or (), untold), untold
     return usenet_place_words(paths, *st["usenet"])
 
 

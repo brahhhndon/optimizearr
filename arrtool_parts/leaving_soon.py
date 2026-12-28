@@ -3486,7 +3486,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         d = comps[n]["del_cands"][k]
         if n not in others:
             others[n] = others_now(model, n)               # every other library, read now
-        why = folder_delete_refusal(model, d.get("path") or "", *others[n])
+        why = folder_delete_refusal(model, d.get("path") or "", *others[n], key=k)
         if why:
             refused.append({"instance": n, "key": k, "title": title, "why": why})
             continue

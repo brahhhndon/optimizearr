@@ -70,9 +70,11 @@ class Unplayed(unittest.TestCase):
 
     def run_(self, days=1000, **over):
         show = lambda i, p: {"id": i, "title": "Harbor", "year": 2012, "tvdbId": 88, "path": p, "statistics": {"episodeFileCount": 2}}   # noqa: E731
+        held = lambda fs: [{"seasonNumber": 1, "episodeNumber": f["id"] % 10, "episodeFileId": f["id"]} for f in fs]                 # noqa: E731
         ans = {"films": {"/movie": [self.hd]}, "films-4k": {"/movie": [self.uhd]},
-               "shows": {"/series": [show(1, "/tv/Harbor")], "/episodefile?seriesId=1": self.hd_eps},
-               "shows-4k": {"/series": [show(2, "/tv4/Harbor")], "/episodefile?seriesId=2": self.uhd_eps}}
+               "shows": {"/series": [show(1, "/tv/Harbor")], "/episodefile?seriesId=1": self.hd_eps, "/episode?seriesId=1": held(self.hd_eps)},
+               "shows-4k": {"/series": [show(2, "/tv4/Harbor")], "/episodefile?seriesId=2": self.uhd_eps,
+                            "/episode?seriesId=2": held(self.uhd_eps)}}
         ans.update(over)
         self.arrs = {n: Arr(a) for n, a in ans.items()}
         clients = {n: (a, self.model.inst(n)["app"], "5") for n, a in self.arrs.items()}

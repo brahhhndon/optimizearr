@@ -340,27 +340,35 @@ def _same_name(sc, pa, pb):
     return bool(x & y)
 
 
-def _was_here(la, lb, size):
+def _was_here(la, lb, top=None):
     """can the file la be the one another library still lists as lb, which isn't there: renamed, and not read again by that
-    app? In one folder, also through two mounts; on two file systems by the folder's name and the listed size"""
-    a, b = os.path.dirname(os.path.realpath(la)), os.path.dirname(os.path.realpath(lb))
+    app? Then la is in lb's own folder, also through two mounts, or, when lb's folder has a new name too, anywhere in the folder the
+    title's own is in (top: that title's folder here). Never further up: a whole library that isn't there is a disk that is away. On two file systems
+    the folders are compared by name. The size isn't asked: what that app read last can be old (1.2.8, 108)"""
+    a, b, stop = (os.path.realpath(x) for x in (os.path.dirname(la), os.path.dirname(lb), os.path.dirname(top or lb)))
     try:
-        x, y = os.stat(a), os.stat(b)
-        if x.st_dev == y.st_dev:
-            return x.st_ino == y.st_ino
-        return _disk_name(a) == _disk_name(b) and os.stat(la).st_size == size
+        while not os.path.lexists(b) and _path_under(os.path.dirname(b), stop) and b != os.path.dirname(b):
+            b = os.path.dirname(b)
+        y = os.stat(b)
+        while True:
+            x = os.stat(a)
+            if x.st_ino == y.st_ino if x.st_dev == y.st_dev else _disk_name(a) == _disk_name(b):
+                return True
+            if a == os.path.dirname(a):
+                return False
+            a = os.path.dirname(a)
     except OSError:
         return False
 
 
-def same_file(sc, a, b):
+def same_file(sc, a, b, top=None):
     """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
     b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
     an app can list an old name), "unsure" (neither has one and the name is the same: an app can list
     an old size), "alike" (they can be one file
     seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
     a new name), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
-    last read, so another size never proves another file"""
+    last read, so another size never proves another file. top: the folder of b's title, as its app writes it"""
     (pa, _sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
@@ -370,7 +378,7 @@ def same_file(sc, a, b):
     there = on_disk(sc, pb, sb)
     if there == "gone" and not la:               # this file's own place isn't known: it can be that one, renamed
         return "half"
-    if there == "gone" and _was_here(la, lb, sb):
+    if there == "gone" and _was_here(la, lb, _map_path(str(top), sc["path_map"]) if top else None):
         return "moved"
     if there in ("gone", "unread"):
         return there
@@ -417,7 +425,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                                                                  _disk_name(o["path"]) in folders)):
                     continue
                 fs = _title_files(c, app, o)
-                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size"))) for p, g in fs]
+                said = [same_file(sc, (ap, f.get("size")), (p, g.get("size")), o.get("path")) for p, g in fs]
                 found[next((w for w in ("yes", "moved", "half", "unsure", "alike", "unread", "gone", "cut") if w in said), "")].append(x)
                 own = {g.get("id"): g for (_p, g), s in zip(fs, said) if not s}
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
@@ -452,8 +460,8 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     elif found["yes"]:
         why = f"{', '.join(found['yes'])} lists this same file, so deleting it here would delete that library's file too."
     elif found["moved"]:
-        why = (f"{', '.join(found['moved'])} still lists another name in this file's folder, and that file isn't there, so this may "
-               "be its file, renamed. Press Refresh & Scan on the title there first.")
+        why = (f"{', '.join(found['moved'])} still lists another name for it, and that file isn't there, so this may be its file, "
+               "renamed. Rescan it there first (Refresh & Scan on the title).")
     elif unread:
         why = (f"{', '.join(sorted(set(unread)))} couldn't be read just now, and it may list this same file" +
                (" or no longer have its copy." if copy else "."))
@@ -555,9 +563,10 @@ def _held_alike(lp, lo, top, fs):
     return False
 
 
-def folder_delete_refusal(model, path, others, unread):
+def folder_delete_refusal(model, path, others, unread, key=None):
     """why a title's folder (or files in it) must not be deleted because of the other libraries (others_now), or "": one
-    has files of its own in it, inside it or around it, or couldn't be read"""
+    has files of its own in it, inside it or around it, or couldn't be read. key: the title's own ("tmdb:1"), for a library whose
+    folder of the same title isn't there: this one can be it, renamed"""
     if unread:
         return f"{', '.join(unread)} couldn't be read, and it may use the same folder"
     sc = _storage_conf(model)
@@ -575,14 +584,14 @@ def folder_delete_refusal(model, path, others, unread):
             if not o.get("path"):
                 continue
             lo = _map_path(str(o["path"]), sc["path_map"]) if here else None
-            # text: both apps write the same path, and each can mean another folder by it
-            text = _paths_meet({os.path.normpath(str(path))}, {os.path.normpath(str(o["path"]))})
             meet = _paths_meet(mine, _both_paths(sc, o["path"])) or bool(lo) and _mounts_meet(lp, lo, places)
             # another file system (a pool and one of its disks) has inodes of its own, and a folder that isn't mapped here
             # has none to read: there the names have to tell, of the folder, one inside it or one around it
             named = here and (_disk_name(lp) in map(_disk_name, str(o["path"]).split("/")) or
                               _disk_name(o["path"]) in map(_disk_name, str(path).split("/")))
-            if not meet and not named:
+            lost_dir = here and not meet and key and key == f"{'tmdb' if app == 'radarr' else 'tvdb'}:{o.get(WATCH_ID.get(app))}" and \
+                lo and not os.path.lexists(lo) and _was_here(os.path.join(lp, "x"), os.path.join(lo, "x"), lo)
+            if not meet and not named and not lost_dir:
                 continue
             try:
                 fs = _title_files(cli, app, o)
@@ -592,18 +601,21 @@ def folder_delete_refusal(model, path, others, unread):
                 # on one file system two folders are two (_mounts_meet)
                 far = not lo or places[os.path.realpath(lp)][0] != (places[os.path.realpath(lo)] or (0,))[0]
                 lost = [(p, f) for p, f in fs if not (lo and p and os.path.lexists(_map_path(str(p), sc["path_map"]) or ""))]
-                if far and (_held_alike(lp, lo, o["path"], fs) or _holds_size(lp, lost)):
-                    return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
+                if fs and lost_dir:
+                    return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name: its own "
+                            "isn't there. Rescan it there first")
+                # 1.2.8 (108): a file that isn't where its app says can be here under a new name, whatever its size was
+                if far and (_held_alike(lp, lo, o["path"], fs) or lo and lost or _holds_size(lp, lost)):
+                    return (f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, seen through a second mount"
+                            + (". Rescan it there first" if lost else ""))
                 continue
-            both, fs = fs, [p for p, _f in fs]
-            # two apps can each call another folder "/movies": when this machine sees the folder and none of the other
-            # library's files are in it, it is another one
+            fs = [p for p, _f in fs]
             seen = [_map_path(str(p), sc["path_map"]) if p and here else None for p in fs]
             if any(p is None or os.path.lexists(p) for p in seen):
                 return f"{x} keeps its files of {str(o.get('title') or '?')[:80]} in the same folder"
-            # the folder is there and its files aren't: they can have a new name that x hasn't read yet
-            if fs and (not text or _holds_size(lp, both)):
-                return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name"
+            # the folder is there and its files aren't: they can have a new name, and size, that x hasn't read yet
+            if fs:
+                return f"{x} may keep its files of {str(o.get('title') or '?')[:80]} in the same folder, under a new name. Rescan it there first"
     return ""
 
 
@@ -732,6 +744,60 @@ def storage_disk(per, sc):
     return out
 
 
+def storage_episodes(per, clients):
+    """1.2.8 (101): which episodes each file of a series kept in two libraries holds, as its own Sonarr says -> each such file
+    gets "eps": [[season, episode]], sorted. A name can say less ("S01E01 Folge2"). One read for each of those series. [] when
+    Sonarr named none for the file or didn't answer: nobody can tell, so it is never held by the other copy and holds nothing.
+    -> {library: [series that weren't read]}"""
+    libs, out = collections.defaultdict(set), collections.defaultdict(list)
+    key = lambda it: (it or {}).get("tvdbId")    # noqa: E731
+    for n, d in per.items():
+        if d["app"] == "sonarr":
+            for it, _f in d["files"]:
+                libs[key(it)].add(n)
+    for n, d in per.items():
+        mine = {}
+        for it, f in d["files"] if d["app"] == "sonarr" else ():
+            if isinstance(f, dict) and key(it) and len(libs[key(it)]) > 1:
+                mine.setdefault(it.get("id"), (it, []))[1].append(f)
+        for i, (it, fs) in mine.items():
+            held = collections.defaultdict(set)
+            try:
+                for e in get_list(clients[n][0], f"/episode?seriesId={int(i)}"):
+                    if isinstance(e, dict) and _plain_int(e.get("seasonNumber")) and _plain_int(e.get("episodeNumber")):
+                        held[e.get("episodeFileId")].add((e["seasonNumber"], e["episodeNumber"]))
+            except Exception:                    # noqa: BLE001  no answer: can't tell
+                held.clear()
+                out[n].append(str(it.get("title") or "?"))
+            for f in fs:
+                f["eps"] = sorted(map(list, held.get(f["id"], ()) if _plain_int(f.get("id")) and f["id"] > 0 else ()))
+    return dict(out)
+
+
+def storage_damaged(per, model):
+    """1.2.8 (124): the files of a title kept in two libraries that the last integrity scan found damaged, and that are unchanged
+    since -> each gets "bad": True. The scan knows a file by its path here, so without storage folders nothing is marked"""
+    cache, pm = read_json_quiet(state_path(model, INTEGRITY_CACHE)), (_storage_conf(model) or {}).get("path_map")
+    if not pm or not isinstance(cache, dict) or not any(isinstance(c, dict) and c.get("kind") in INTEGRITY_FAIL_KINDS for c in cache.values()):
+        return
+    key = lambda d, it: (d["app"], (it or {}).get("tmdbId" if d["app"] == "radarr" else "tvdbId"))   # noqa: E731
+    libs = collections.defaultdict(set)
+    for n, d in per.items():
+        for it, _f in d["files"]:
+            libs[key(d, it)].add(n)
+    for d in per.values():
+        for it, f in d["files"]:
+            if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1 and \
+                    integrity_failed(cache, _map_path(_arr_file_path(it, f) or "", pm) or ""):
+                f["bad"] = True
+
+
+def _named_file(r):
+    """a file (an app's record or a row of the storage check's list) as files_kept_twice takes it"""
+    s = r.get("season") if "season" in r else r.get("seasonNumber")
+    return s, os.path.basename(str(r.get("relativePath") or r.get("path") or "")), r.get("eps"), r.get("bad") is True
+
+
 def storage_shared(per, sc):
     """1.1.4: the files two libraries list as one file on the disk (same_file) -> {(library, file id): [the other
     libraries]}. Compared within one title id, or on one path"""
@@ -850,13 +916,18 @@ def name_episodes(name):
 
 def files_kept_twice(files, others):
     """which of one library's files of a series the other copy holds too: files and others are [(season or None, file
-    name)] -> [True or False, one per file]. Delete advice comes from this, so only a proof counts: a name with no episode
+    name, the episodes Sonarr says it holds (storage_episodes) or None: a list from before 1.2.8, is it damaged (storage_damaged))] ->
+    [True or False, one per file]. A damaged file holds nothing for the others. 1.2.8 (101): the names AND Sonarr's episodes must both say so. Delete advice comes from this, so only a proof counts: a name with no episode
     we can read is never held and holds nothing. A name that can be read two ways counts as the most for the file itself
     (and as not held when it may name an episode that wasn't read) and as the least for the other copy. 1.2.1: a number in
     the title ("Chapter 9", "und 02") may be one more episode, so that file is held only by one with the same episodes and the
     same title, word for word. And only a file of the same season in the app counts: a name can keep another numbering"""
     have, same = collections.defaultdict(set), set()
-    for s, n in others:
+    files, others = ([(*x, None, False)[:4] for x in xs] for xs in (files, others))
+    asked = any(x[2] is not None for x in (*files, *others))
+    others = [x for x in others if not x[3]]
+    told = {tuple(e) for x in others for e in x[2] or ()}
+    for s, n, *_ in others:
         eps, _more, words, _nums = _episodes_read(n, True)
         have[s].update(eps)
         if words:
@@ -865,12 +936,12 @@ def files_kept_twice(files, others):
     def twice(s, name):
         eps, more, words, _nums = _episodes_read(name)
         return bool(eps) and (have[s].issuperset(eps) if not more else (s, frozenset(eps), words) in same)
-    return [twice(s, n) for s, n in files]
+    return [twice(s, n) and (not asked or bool(e) and told.issuperset(map(tuple, e))) for s, n, e, _bad in files]
 
 
 def season_files_words(files):
-    """[(season, name)] -> 'season 4 (8 files), season 5 (2 files)'"""
-    by = collections.Counter((name_episodes(n) or (s,))[0] for s, n in files)
+    """[(season, name, ...)] -> 'season 4 (8 files), season 5 (2 files)'"""
+    by = collections.Counter((name_episodes(n) or (s,))[0] for s, n, *_ in files)
     return ", ".join(("specials" if s == 0 else "season ?" if s is None else f"season {s}")
                      + f" ({n} file{'' if n == 1 else 's'})"
                      for s, n in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
@@ -905,10 +976,13 @@ def copies_points(cli, app, items):
 def copies_rule(app, by):
     """1.2.6: the one rule for which copy of a title can go, for To fix, Storage → Copies and the audit's own report. by:
     {library: [its file rows (storage_file_row, with "shared" and "lib_4k")]}. HD and 4K copies are never compared.
+    1.2.8: a copy that failed the last integrity scan ("bad") goes before any that didn't, whatever the scores are; when all of
+    them failed, nothing is named ("bad").
     A movie: the copy with the lower score goes; equal scores: the smaller one. Nothing is named ("doubt") when a score
     or a resolution isn't known ("score", "res"), when the libraries don't give the same points (copies_points: "points", none
     at all: "none", not known: "unread") or when the copy with the best score has the lower resolution ("less"): the
-    space is then what keeping the biggest would give back, the least there is. A series: the biggest is kept, and only
+    space is then what keeping the biggest would give back, the least there is. A series: the one with the fewest damaged files
+    that another copy holds whole is kept, then the biggest, and only
     a file it holds too can go. A file another library lists too (shared) is no copy of its own: nothing comes back.
     -> {"kept": [libraries], "goes": [libraries, the one to go first in front], "doubt": "" or one of those words, "twice": {library:
     (its files that can go, its files no other copy at its resolution holds)}}"""
@@ -919,8 +993,17 @@ def copies_rule(app, by):
         ns = sorted((n for n in by if marks[n] == kind), key=lambda n: size[n])
         if not ns:
             continue
-        doubt = ""
-        if app != "sonarr" and len(ns) > 1:
+        doubt, bad = "", []
+        if app == "sonarr" and len(ns) > 1:
+            lost = {n: sum(files_kept_twice([_named_file(r) for r in by[n] if r.get("bad")],
+                                            [_named_file(r) for o in ns if o != n for r in by[o]])) for n in ns}
+            ns.sort(key=lambda n: -lost[n])
+        elif len(ns) > 1:
+            bad = [n for n in ns if any(r.get("bad") for r in by[n])]
+            ns = [n for n in ns if n not in bad] or ns
+        if bad and set(bad) == set(ns):
+            doubt = "bad"
+        elif app != "sonarr" and len(ns) > 1:
             top = {n: max(by[n], key=lambda r: _num(r.get("size")) or 0) for n in ns}
             points = {r.get("points") for r in top.values()}
             if not all(_cf_int(r.get("score")) for r in top.values()):       # one below 0 is a score as any other
@@ -939,10 +1022,11 @@ def copies_rule(app, by):
                     doubt = "less"
                 else:
                     ns = best
+        ns = [n for n in bad if n not in ns] + ns
         keep = ns[-1]
         out["kept"].append(keep)
         out["doubt"] = out["doubt"] or doubt
-        names = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in by[n]] for n in ns}
+        names = {n: [_named_file(r) for r in by[n]] for n in ns}
         for n in ns[:-1]:
             if app != "sonarr":
                 # a file two libraries list can't go from one of them, whichever copy is kept
@@ -950,7 +1034,7 @@ def copies_rule(app, by):
                 out["twice"][n] = (rs, [])
             else:
                 rs = [r for r in by[n] if keep not in (r.get("shared") or ())]
-                names[n] = [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in rs]
+                names[n] = [_named_file(r) for r in rs]
                 both = files_kept_twice(names[n], names[keep])
                 any_ = files_kept_twice(names[n], [x for o in ns if o != n for x in names[o]])
                 out["twice"][n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(names[n], any_) if not t])
@@ -975,7 +1059,8 @@ def copies_by_title(files):
 
 def copies_doubt_words(doubt):
     """why no copy of a movie is called the one to go"""
-    return {"score": "a copy has no score, so Optimizearr can't tell which one is better",
+    return {"bad": "every copy failed the last integrity scan, so Optimizearr can't tell which one to keep",
+            "score": "a copy has no score, so Optimizearr can't tell which one is better",
             "points": "the libraries don't give the same points, so their scores can't be compared",
             "none": "the libraries give no points, so Optimizearr can't tell which one is better",
             "unread": "this check didn't read how the libraries give points, so their scores can't be compared",
@@ -1005,8 +1090,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
                 raw[it.get("id")].append((it, f))
-                names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
-                                                                                        or f.get("path") or ""))))
+                names[it.get("id")].append(_named_file(f))
         for it in d["items"]:
             k = it.get(key)
             if not k or not size.get(it.get("id")):
@@ -1037,7 +1121,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 r["goes"] = True
             if app == "radarr":
                 one_ = max(by[r["instance"]], key=lambda x: x["size"])
-                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"])
+                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"], **({"bad": True} if one_.get("bad") else {}))
         for side in (hd, uhd):
             split = {}
             if app == "sonarr" and len(side) >= 2:
@@ -1050,7 +1134,9 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                         r["only"] = season_files_words(own)
                 if len(side) > 2 and not any(r.get("all") for r in side):
                     split = {"split": True}
-                side = [r for r in side if any(r["twice"])]
+                whole = {r["instance"]: [x[:3] for x in r["names"]] for r in side}     # the good copy of a damaged file stays in the row
+                side = [r for r in side if any(files_kept_twice(whole[r["instance"]], [x for n, xs in whole.items() if n != r["instance"]
+                                                                                     for x in xs]))]
             if len(side) >= 2:
                 # one file only when each copy is the same file as every other: four libraries can share two files in pairs
                 libs = {r["instance"] for r in side}
@@ -1670,7 +1756,8 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
-            **({"no_search": out} if out else {}),
+            **({"no_search": out} if out else {}), **({"eps": f["eps"]} if isinstance(f.get("eps"), list) else {}),
+            **({"bad": True} if f.get("bad") is True else {}),
             **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
@@ -1957,6 +2044,10 @@ def cmd_storage_audit(model, args):
                       "recycle_bin": None, "error": "not reachable"}
     shared = storage_shared(per, conf)
     disk = storage_disk(per, conf)
+    storage_damaged(per, model)
+    for n, names in sorted(storage_episodes(per, clients).items()):
+        print(f"  note: {n} didn't say which episodes the files of {len(names)} series hold, so none of them "
+              f"counts as kept twice: {', '.join(names[:5])}{' ...' if len(names) > 5 else ''}")
     dups, copies = storage_duplicates(per, model, shared, disk)
     for word, words in LEFT_OUT_WORDS.items():
         lost = collections.Counter(n for (n, _i), there in disk.items() if there == word)
