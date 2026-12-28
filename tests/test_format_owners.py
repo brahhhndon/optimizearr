@@ -1216,7 +1216,7 @@ class RebuiltApp(Case):
         rc, out = self.restore()
         self.assertEqual(rc, 0, out)
         self.assertEqual({x["title"]: x["qualityProfileId"] for x in self.radarr.items}, {"Elm": 77, "Oak": 1, "Fir": 77})
-        self.assertIn(f"{self.LIB}: restored and checked; see above for what was left alone\n", out)
+        self.assertIn(f"{self.LIB}: restored and checked; left alone: the profile of 2 titles; the Recycle Bin folder; delay profiles with a tag", out)
         self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
         self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
 

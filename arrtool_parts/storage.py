@@ -444,7 +444,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     mine, folders = _both_paths(sc, ap) if ap else set(), {_disk_name(x) for x in re.split(r"[\\/]", str(ap or ""))[:-1] if x}
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    found, kept, unchecked = collections.defaultdict(list), [], []
+    found, kept, unchecked, unscanned = collections.defaultdict(list), [], [], []      # unscanned: 1.2.10, of a damaged movie
     scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
     for x, (c, _a, items) in others.items():
         try:
@@ -481,6 +481,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
                 if blind:
                     unchecked.append(x)
+                if app == "radarr" and sc and integrity_failed(scan, _map_path(ap, sc["path_map"]) or "") and integrity_not_scanned(
+                        scan, _map_path(str(next((p for p, g in fs if g is big), "")), sc["path_map"]) or ""):
+                    unscanned.append(x)
         except Exception:                        # noqa: BLE001  half read: not read
             unread.append(x)
     maps = sc["path_map"] if sc else {}
@@ -521,7 +524,14 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                "the title there.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": copies_unchecked_words(unchecked)}
+    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": " ".join(
+        x for x in (copies_unchecked_words(unchecked), copies_unscanned_words(unscanned)) if x)}
+
+
+def copies_unscanned_words(libs):
+    """a damaged movie's other copy that the integrity scan hasn't read yet (libs: where it is), or "" """
+    return (f"The other copy ({', '.join(libs)}) hasn't been scanned yet, so it may be damaged too: play it first."
+            if libs else "")
 
 
 def copies_unchecked_words(unchecked):
@@ -829,6 +839,12 @@ def storage_damaged(per, model):
             if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1 and \
                     integrity_failed(cache, _map_path(_arr_file_path(it, f) or "", pm) or ""):
                 f["bad"] = True
+    hurt = {key(d, it) for d in per.values() for it, f in d["files"] if isinstance(f, dict) and f.get("bad")}
+    for d in per.values():
+        for it, f in d["files"] if d["app"] == "radarr" else ():       # 1.2.10: the movie's other copy may be no better
+            if isinstance(f, dict) and key(d, it) in hurt and not f.get("bad") and \
+                    integrity_not_scanned(cache, _map_path(_arr_file_path(it, f) or "", pm) or ""):
+                f["unscanned"] = True
 
 
 def _named_file(r):
@@ -1187,7 +1203,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 r["replace"] = rule["replace"][r["instance"]]
             if app == "radarr":
                 one_ = max(by[r["instance"]], key=lambda x: x["size"])
-                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"], **({"bad": True} if one_.get("bad") else {}))
+                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"], **{k: True for k in ("bad", "unscanned") if one_.get(k)})
         for side in (hd, uhd):
             split = {}
             if app == "sonarr" and len(side) >= 2:
@@ -1825,7 +1841,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
             **({"no_search": out} if out else {}), **({"eps": f["eps"]} if isinstance(f.get("eps"), list) else {}),
-            **({"bad": True} if f.get("bad") is True else {}),
+            **({"bad": True} if f.get("bad") is True else {}), **({"unscanned": True} if f.get("unscanned") is True else {}),
             **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
@@ -3375,6 +3391,23 @@ def integrity_failed(cache, path):
             if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
                 return True
     return False
+
+
+def integrity_not_scanned(cache, path):
+    """1.2.10 (L4-3): this very file (path: here on the disk) has no answer from the integrity scan yet: not scanned, changed
+    since, or it couldn't be checked"""
+    for p in dict.fromkeys((os.path.normpath(path), os.path.realpath(path))):
+        c = cache.get(p) if isinstance(cache, dict) else None
+        if isinstance(c, dict) and (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
+                return False
+    return True
+
+
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"
@@ -4134,7 +4167,7 @@ def watch_stats(model, days, now_ts=None, fresh=False):
             cache = json.load(fh)
         if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
                 isinstance(cache.get("at"), (int, float)) and cache.get("days") == days and \
-                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict) and not fresh:
+                0 <= now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict) and not fresh:
             return cache["stats"]
     except (OSError, ValueError):
         pass

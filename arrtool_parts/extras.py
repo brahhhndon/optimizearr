@@ -161,7 +161,7 @@ def sweep_snooze_series(model, n, app, item, days, label, jpath):
             return ({"key": key, "remove": True}, f"Search the whole series again: {label}",
                     f"{label} is back in the upgrade search (a season you skipped on its own stays skipped)")
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
-        return ({"key": key, "set": {"next": nxt, "manual": days, "series": True}},
+        return ({"key": key, "set": {"next": nxt, "manual": days, "series": True}, "drop": ["was_skipped", "own_rest"]},
                 f"Skip the whole series {days}{'' if days == 'forever' else ' days'}: {label}",
                 f"{label}: every season is skipped in the upgrade search " +
                 ("until you search it again" if days == "forever" else f"for {days} days"))

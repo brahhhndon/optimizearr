@@ -641,6 +641,21 @@ class ActConfirmed(Act):
                         self.run_act(libs, do="delete-file", file=7, after=after)
                         self.assertIsNone(a.file)
 
+    def test_a_damaged_copy_goes_and_the_other_was_never_scanned(self):
+        """1.2.10 (L4-3): words on the confirm only: the scan is optional, so the delete stays possible"""
+        d = self.folders("kr", "b")
+        self.model.c["storage"] = {"path_map": {"/m": d}}
+        row = lambda x, **k: {f"{d}/{x}/p-{x}.mkv": dict(k, key=f"9:{int(os.stat(f'{d}/{x}/p-{x}.mkv').st_mtime)}")}    # noqa: E731
+        hurt = row("kr", ok=False, kind="decode_errors")
+        for case, cache, said in (("other not scanned", hurt, True), ("other plays", dict(hurt, **row("b", ok=True)), False),
+                                  ("this one isn't damaged", row("kr", ok=True), False), ("no scan", {}, False)):
+            with open(T.state_path(self.model, T.INTEGRITY_CACHE), "w") as fh:
+                json.dump(cache, fh)
+            libs = self.two(self.lib("/m/kr/p-kr.mkv", 9), self.lib("/m/b/p-b.mkv", 9, fid=70, item=30))
+            pv = self.run_act(libs, do="delete-file", file=7, after="unmonitor", preview=True)["preview"]
+            self.assertFalse(pv["refused"], case)
+            self.assertEqual("The other copy (b) hasn't been scanned yet" in pv["unchecked_words"], said, case)
+
     def test_a_damaged_episode_file_counts_only_for_its_own_episodes(self):
         d = self.folders("kr", "b", "c")
         self.model.c["storage"] = {"path_map": {"/m": d}}

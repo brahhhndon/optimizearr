@@ -1302,6 +1302,44 @@ def leaving_soon_off(cfg):
     return isinstance(ls, dict) and ls.get("enabled") is not True
 
 
+OWN_LIBRARY_SETTINGS = (("sweep", "own_score_under", "its number for the Your own scores search"),
+                        ("import_check", "library_language", "its language"))
+
+
+def own_library_settings(cfg, name, drop=False):
+    """1.2.10 (K3-2): the settings that are one library's own (OWN_LIBRARY_SETTINGS), in words, as the config has them for
+    library name. drop: they are taken out of cfg too: a library added later under that name would take them on"""
+    out = []
+    for top, key, words in OWN_LIBRARY_SETTINGS:
+        b = cfg.get(top) if isinstance(cfg, dict) else None
+        d = b.get(key) if isinstance(b, dict) else None
+        if isinstance(d, dict) and name in d and not str(name).startswith("_"):
+            out.append(words)
+            if drop:
+                d.pop(name)
+                if not d:
+                    b.pop(key)
+    return out
+
+
+def library_goes_with(cfg, name):
+    """what config_library_out takes out beside the library itself, in words for the confirm: " with its language and ...", or "" """
+    ls = cfg.get("leaving_soon") if isinstance(cfg, dict) else None
+    own = own_library_settings(cfg, name)
+    if leaving_soon_off(cfg) and isinstance(ls.get("libraries"), dict) and name in ls["libraries"]:
+        own.append("its Leaving Soon rules (Leaving Soon is off)")
+    return (", with " + ", ".join(own[:-1]) + (" and " if len(own) > 1 else "") + own[-1]) if own else ""
+
+
+def config_library_out(c, name):
+    """library name out of the config c, as Remove… and Stop checking both do it: with its own number and language, and its
+    entry in a Leaving Soon that is off"""
+    (c.get("instances") or {}).pop(name, None)
+    if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
+        c["leaving_soon"]["libraries"].pop(name, None)
+    own_library_settings(c, name, drop=True)
+
+
 def config_refs(cfg, name):
     """where the config names library name outside its own instances entry: ["queue_clean.protected_libraries",
     "leaving_soon.libraries.radarr", ...]. Only the fields that hold library names (the config check reads each one
@@ -1310,7 +1348,8 @@ def config_refs(cfg, name):
     and skip_instances, detect_deletions.instances, fleet.skip and fleet.pairs (both sides), and the instances a
     plex / jellyfin / emby sections object lists under each section. A free string that happens to equal the name
     (a qBittorrent category in a category move, a Plex section called the same, fleet.baseline's app keys) is not a
-    reference"""
+    reference. Nor is a library's own number or language (own_library_settings): they go with it, and Add a library takes out
+    what an older version left behind"""
     cfg = cfg if isinstance(cfg, dict) else {}
     out = []
 
@@ -1356,7 +1395,7 @@ def config_refs(cfg, name):
 
 def config_refs_where(cfg, name, removing=False):
     """config_refs as [(words, link or None)], one per block, in config_refs' order. removing: what still stands in
-    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
+    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… and Stop checking take its entry out too)"""
     out = []
     for r_ in config_refs(cfg, name):
         top = re.split(r"[.\[]", r_, maxsplit=1)[0]
@@ -1425,11 +1464,14 @@ def instance_add_mutation(f, cfg):
         entry["discovery_url"] = url
 
     def mutate(c):
+        own_library_settings(c, name, drop=True)
         c.setdefault("instances", collections.OrderedDict())[name] = copy.deepcopy(entry)
+    left = own_library_settings(cfg, name)
     how = (f"its key is kept under {env} (paste it below, or later on Settings → Keys)" if static else
            "the name must be its folder in the appdata share, which is where its key is read")
     return mutate, (f"add the {app} library {name} at {url or 'its discovered address'}, Read only "
-                    f"until you make it managed; {how}")
+                    f"until you make it managed; {how}" + (f". Taken out first, from an earlier library of that name: {' and '.join(left)}"
+                                                           if left else ""))
 
 
 def default_key_env(name):
@@ -1585,7 +1627,8 @@ def instance_add_many_mutation(f, cfg):
         m, _what = instance_add_mutation({"new_name": n, "new_app": app}, work)   # the same checks, in turn
         m(work)
         muts.append(m)
-        said.append(f"{n} ({app})")
+        left = own_library_settings(cfg, n)
+        said.append(f"{n} ({app}" + (f"; taken out first, from an earlier library of that name: {' and '.join(left)}" if left else "") + ")")
 
     def mutate(c):
         for m in muts:
@@ -1610,11 +1653,9 @@ def instance_remove_mutation(f, cfg):
     i = insts[name]
 
     def mutate(c):
-        c["instances"].pop(name, None)
-        if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
-            c["leaving_soon"]["libraries"].pop(name, None)
+        config_library_out(c, name)
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
-                    "Optimizearr's config. Every "
+                    f"Optimizearr's config{library_goes_with(cfg, name)}. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
                     "Radarr/Sonarr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
                     "(unused) so adding it back picks them up")
