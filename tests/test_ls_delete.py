@@ -821,6 +821,16 @@ class SecondServer(F.LsBase):
         items.update(kept)
         self.assertEqual(self.ls_delete("radarr:tmdb:101", understood=True)[0], 0)
 
+    def test_an_answer_without_a_list_of_libraries_is_said_as_that(self):
+        """1.2.8: not "no library": the message says what was wrong with the answer"""
+        if self.OWN != "plex":
+            self.skipTest("Jellyfin and Emby only")
+        real = self.ms.handle
+        self.ms.handle = lambda m, p, *a: (200, {}) if p.removeprefix("/emby") == "/Library/VirtualFolders" else real(m, p, *a)
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("the answer has no list of libraries", res)
+
     def test_the_way_out_is_said_before_a_long_error(self):
         """1.2.8 (L1-3): the confirm page shows the start of the message"""
         with mock.patch.object(T, "ls_plex_section", side_effect=RuntimeError("x" * 300)):
