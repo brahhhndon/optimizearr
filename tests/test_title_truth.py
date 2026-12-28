@@ -393,6 +393,31 @@ class ThreeAnswers(RV.Base, Quiet):
         self.no_promise(w)
 
 
+class ReadOnlyLibrary(RV.Base, Quiet):
+    """one in sweep.protected_libraries: Why not open or not, the page says what the plan does"""
+
+    def test_a_file_under_the_cutoff(self):
+        self.model.c["instances"]["radarr"]["mode"] = "protect"
+        sw = self.model.c["sweep"] = {"protected_libraries": ["radarr"]}
+        f = next(f for f in self.radarr.files if f["movieId"] == 1)
+        f.update(customFormatScore=100, qualityCutoffNotMet=True)
+        self.radarr.wanted_cutoff_records = [next(m for m in self.radarr.items if m["id"] == 1)]
+        for planned in (False, True):
+            if planned:
+                with OS.RV_quiet():
+                    plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, sw, {}, {})
+                self.assertEqual([r["skip"] for r in plan["cutoff"] if r["id"] == 1], [""])
+                self.assertTrue(T.load_provenance(self.model).get("radarr"))
+            said = []
+            for why in (False, True):
+                with OS.RV_quiet():
+                    r = T.title_info(self.model, "radarr", self.radarr, "radarr", 1, why=why)
+                self.assertEqual([(x["lane"], x["skip"]) for x in r["search"]["rows"]], [("cutoff", "")], (planned, why))
+                said.append(words(r, {"sweep_protected": True}))
+            self.assertEqual(said[0], said[1])
+            self.assertIn("still looks", said[0])
+
+
 class YourNumber(OS.OwnBase, Quiet):
     """the owner's own number, where the search by it leaves the library or the file out"""
 

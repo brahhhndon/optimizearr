@@ -525,9 +525,11 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         res = {"instance": n, "app": app, "id": it["id"], "title": it.get("title"), "year": it.get("year"),
                "monitored": it.get("monitored"), "notes": [], "targets": [], "mode": (cfg or {}).get("mode")}
         out.append(res)
-        if light and prov_cache is None:
+        if prov_cache is None:                       # the guards' grab history: as the last sweep read it
             prov_cache = {k: provenance_index(v) for k, v in load_provenance(model).items() if isinstance(v, dict)}
-        unread = light and prov_cache.setdefault(n, None) is None
+        unread = prov_cache.get(n) is None
+        if light:
+            prov_cache.setdefault(n, None)
         if model.protected(n) and n in sweep_protected(model, sw):
             under = own_score_numbers(sw).get(n)
             res["verdict"] = ("a protected library in sweep.protected_libraries: the sweep searches only its Missing "
@@ -536,11 +538,11 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
                               + ", with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
             own_left = []
-            own_rows = own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache if light else None, now_ts,
+            own_rows = own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache if light or not unread else None, now_ts,
                                          only=(n, it["id"]), notes=own_left)
             if picks is not None:                       # a title's page: its missing and cutoff rows too
                 left, mine = [], []
-                ctx = _protected_context(model, n, cli, app, sw, (prov_cache or {}).get(n))
+                ctx = _protected_context(model, n, cli, app, sw, prov_cache.get(n))
                 for _lane, r, off in _plan_rows(item_wanted(n, cli, app, it, ctx, left, now_ts) + [dict(r) for r in own_rows],
                                                 lanes):
                     if not off:
@@ -564,8 +566,6 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         if cfg["mode"] not in ("tiered", "addon"):
             res["verdict"] = f"the sweep only searches tiered and add-on libraries; this one is in {cfg['mode']} mode"
             continue
-        if prov_cache is None:                       # the guards' grab history: as the last sweep read it
-            prov_cache = {k: provenance_index(v) for k, v in load_provenance(model).items() if isinstance(v, dict)}
         if n not in prov_cache and any(sweep_guards_on(sw).values()):
             prov_cache.update(read_provenance(model, {n: clients[n]}, sw, now_ts))   # never read yet: read now
         ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
@@ -615,7 +615,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
                 res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
                                     f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
                 continue
-            if unread:
+            if light and unread:
                 _not_unread(r)
             t = {"lane": lane, "season": r["season"], "reason": r["reason"],
                  "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
