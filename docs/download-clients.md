@@ -84,8 +84,9 @@ in the client.
 ## Cross-seeds
 
 A torrent leaves the client (`queue-clean --apply`, `queue-review --apply`) only when all of these are known:
-the client says it is public, Prowlarr doesn't list its indexer as private, it met its seed target, and **its
-files are not shared with another torrent**. They count as shared when:
+the client says it is public, Prowlarr doesn't list its indexer as private, it met its seed target (not known when its
+indexer was renamed or deleted since, so a finished one stays), and **its files are not shared with another torrent**.
+They count as shared when:
 
 - another torrent has the same content path, or one torrent's path is inside the other's;
 - the same torrent is in two clients;
@@ -317,7 +318,13 @@ stays stopped (once a run, every 15 minutes, has seen it running). It has to kno
 With several, or with Transmission, Deluge or rTorrent alone, set `path` to the download folder as Optimizearr sees it;
 until then it stops nothing, says so, and counts as not set up. Turning the job itself off leaves them stopped: To fix lists
 what it holds, with **Start the torrents paused for low space…** to start them at once. SABnzbd and NZBGet are never touched. A
-start that fails is a high alert ("torrents still stopped"). If you turn the job off while that alert is up, it is
+stop that got no answer is sent again at the next run while the torrent still downloads.
+
+When the job didn't run for more than 7 days (it or the server was off), it starts nothing it held before that: you may not want
+those downloads any more. Once space is back, a high alert says so, and **Start the torrents paused for low space…** on To fix
+starts them. Mover pause has no such wait.
+
+A start that fails is a high alert ("torrents still stopped"). If you turn the job off while that alert is up, it is
 resolved once space-pause holds no torrent it stopped; until then it stays up and names the torrents it still holds.
 
 ## torrent-audit sections (report only)

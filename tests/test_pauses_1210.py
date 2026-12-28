@@ -93,16 +93,159 @@ class StartedByHand(Space):
         self.fake.fail_write = None
         for h in (H1, H2):
             self.fake.torrents[h]["state"] = "downloading"
-        out = self.run_(10, 15)[1]
-        self.assertIn("2 torrents still downloading although a stop was sent: look in qBittorrent", out)
-        self.assertNotIn("holding", out)
+        self.assertNotIn("holding", self.run_(70, 15)[1])                  # between the levels: nothing to ask yet
         self.assertFalse(any(v.get("by_hand") for v in self.held().values()))
+
+    def test_one_that_goes_on_after_its_stop_is_said(self):
+        self.run_(10)
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "downloading"
+        self.fake.posts.clear()
+        out = self.run_(10, 1)[1]
+        self.assertIn("2 torrents still downloading although a stop was sent: look in qBittorrent", out)
+        self.assertEqual(self.fake.posts, [])
 
     def test_a_dry_run_marks_nothing(self):
         self.run_(10)
         self.fake.torrents[H1]["state"] = "downloading"
         self.run_(40, 15, apply=False)
         self.assertNotIn("by_hand", self.held()[H1])
+
+
+class NoAnswer(Space):
+    """1.2.11 (V2-1): a stop that never arrived is sent again at the next run"""
+    def lost(self, *arrived):
+        self.fake.fail_write = 504
+        self.run_(10)
+        self.fake.fail_write = None
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "stoppedDL" if h in arrived else "downloading"
+        self.fake.posts.clear()
+
+    def test_it_is_sent_again_once_a_run(self):
+        self.lost()
+        self.assertEqual({v["sent"] for v in self.held().values()}, {False})
+        rc, out = self.run_(8, 15)
+        self.assertEqual((rc, sent(self.fake, "stop"), len(self.fake.posts)), (0, sorted([H1, H2]), 1))
+        self.assertIn("SPACE PAUSE: stopped 2 downloading torrents", out)
+        self.assertEqual({v["sent"] for v in self.held().values()}, {True})
+        self.fake.posts.clear()
+        self.run_(8, 30)
+        self.assertEqual(self.fake.posts, [])
+        self.run_(150, 45)
+        self.assertEqual((sent(self.fake, "start"), self.held()), (sorted([H1, H2]), {}))
+
+    def test_a_run_cut_off_at_the_send(self):
+        with mock.patch.object(T, "_pause_send", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_(10)
+        self.assertEqual(self.fake.posts, [])
+        self.run_(8, 15)
+        self.assertEqual(sent(self.fake, "stop"), sorted([H1, H2]))
+
+    def test_one_started_by_hand_after_it_arrived_is_left_alone(self):
+        self.lost(H1, H2)
+        self.run_(40, 15)                                   # seen standing still: the stop did arrive
+        self.fake.torrents[H1]["state"] = "downloading"
+        self.fake.posts.clear()
+        out = self.run_(8, 30)[1]
+        self.assertEqual(self.fake.posts, [])
+        self.assertIn("1 torrent left alone (started by hand)", out)
+
+    def test_what_it_leaves_alone_otherwise_it_leaves_alone_now(self):
+        self.lost()
+        self.fake.torrents[H1]["state"] = "forcedDL"
+        with open(os.path.join(self.tmp, T.SPACE_PAUSE_STATE), encoding="utf-8") as fh:
+            st = json.load(fh)
+        del st["paused"][H2]["sent"]                         # from before 1.2.7
+        T.write_json_atomic(os.path.join(self.tmp, T.SPACE_PAUSE_STATE), st)
+        self.run_(8, 15)
+        self.assertEqual(self.fake.posts, [])
+
+    def test_a_refusal_the_limit_and_a_dry_run(self):
+        self.lost()
+        self.assertIn("would stop 2 downloading torrents", self.run_(8, 15, apply=False)[1])
+        self.assertEqual(self.fake.posts, [])
+        self.c["qbit_writes"]["space_pause"]["max_per_run"] = 1
+        self.run_(8, 15)
+        self.assertEqual(len(sent(self.fake, "stop")), 1)
+        self.fake.fail_write = 403
+        self.run_(8, 30)
+        self.assertEqual([v["sent"] for v in self.held().values()], [True])      # the refused one isn't held
+
+
+class LongGap(Space):
+    """1.2.11 (J3-2): after over a week without a run, what it held waits for a press"""
+    DAY = 24 * 60
+
+    def test_nothing_starts_by_itself_then_nor_at_the_next_run(self):
+        self.run_(10)
+        self.fake.posts.clear()
+        for minute, gb in ((30 * self.DAY, 150), (30 * self.DAY + 15, 150), (30 * self.DAY + 30, 70), (30 * self.DAY + 45, 150)):
+            rc, out = self.run_(gb, minute)
+            self.assertEqual((rc, self.fake.posts), (1 if gb == 150 else 0, []))
+            if gb == 150:
+                self.assertRegex(out, r"(?m)^SPACE PAUSE RESUME HELD: 2 torrents this job stopped stay stopped: it didn't run for over 7 days")
+            else:
+                self.assertIn("holding 2 torrents: 70 GB free, held before over 7 days without a run: To fix starts them", out)
+        self.assertTrue(all(r["ok"] for r in self.button(preview=True)["preview"]["rows"]))
+        self.button()
+        self.assertEqual((sent(self.fake, "start"), self.held()), (sorted([H1, H2]), {}))
+
+    def test_space_still_low_after_the_gap_and_new_ones(self):
+        self.run_(10)
+        self.fake.torrents[H3].update(state="downloading", progress=0.1)
+        self.fake.posts.clear()
+        self.run_(10, 30 * self.DAY)
+        self.assertEqual(sent(self.fake, "stop"), [H3])
+        rc, _ = self.run_(150, 30 * self.DAY + 15)
+        self.assertEqual((rc, sent(self.fake, "start"), sorted(self.held())), (1, [H3], sorted([H1, H2])))
+
+    def test_one_started_by_hand_or_gone_is_let_go(self):
+        self.run_(10)
+        self.run_(70, 30 * self.DAY)
+        self.fake.torrents[H1]["state"] = "downloading"
+        del self.fake.torrents[H2]
+        self.fake.posts.clear()
+        self.assertEqual((self.run_(150, 30 * self.DAY + 15)[0], self.held(), self.fake.posts), (0, {}, []))
+
+    def test_no_gap(self):
+        """held for 30 days with a run every 15 minutes, a week exactly, no time of the last run, one in the future"""
+        p = os.path.join(self.tmp, T.SPACE_PAUSE_STATE)
+        late = 30 * self.DAY
+        for last in ((DT(2026, 12, 10, 12, 0) + datetime.timedelta(minutes=late - 15)).isoformat(),
+                     (DT(2026, 12, 10, 12, 0) + datetime.timedelta(minutes=late - 7 * self.DAY)).isoformat(),
+                     None, "2031-01-01T00:00:00", 5):
+            with self.subTest(last):
+                for h in (H1, H2):
+                    self.fake.torrents[h]["state"] = "downloading"
+                self.run_(10)
+                with open(p, encoding="utf-8") as fh:
+                    st = json.load(fh)
+                st["last"] = {"at": last}
+                T.write_json_atomic(p, st)
+                self.fake.posts.clear()
+                self.assertEqual((self.run_(150, late)[0], sent(self.fake, "start"), self.held()), (0, sorted([H1, H2]), {}))
+
+    def test_turned_off_it_starts_them(self):
+        self.run_(10)
+        self.run_(150, 30 * self.DAY)
+        self.c["qbit_writes"]["space_pause"]["enabled"] = False
+        self.fake.posts.clear()
+        self.assertEqual((self.run_(10, 30 * self.DAY + 15)[0], sent(self.fake, "start")), (0, sorted([H1, H2])))
+
+    def test_a_new_stop_ends_the_mark_once_it_goes_through(self):
+        self.fake.fail_write = 504
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = self.fake.torrents[H2]["state"] = "downloading"
+        self.run_(10, 30 * self.DAY)                                      # no answer again
+        self.assertEqual({v.get("gap") for v in self.held().values()}, {True})
+        self.fake.fail_write = None
+        self.fake.torrents[H1]["state"] = self.fake.torrents[H2]["state"] = "downloading"
+        self.run_(10, 30 * self.DAY + 15)
+        self.assertFalse(any("gap" in v for v in self.held().values()))
+        self.fake.posts.clear()
+        self.run_(150, 30 * self.DAY + 30)
+        self.assertEqual(sent(self.fake, "start"), sorted([H1, H2]))
 
 
 class Address(Space):
@@ -197,6 +340,18 @@ class Mover(unittest.TestCase):
         rc, out = self.run_(4, 0, url="http://other:8080")
         self.assertEqual((rc, sorted(self.held())), (1, sorted([H1, H2])))
         self.assertIn("MOVER PAUSE RESUME HELD: 2 torrents", out)
+
+    def test_after_a_month_off_it_starts_them_at_once(self):
+        """space pause's gap (J3-2) isn't for these: a seeding torrent left stopped can be removed with its files"""
+        self.run_(2, 50)
+        p = os.path.join(self.tmp, T.MOVER_PAUSE_STATE)
+        with open(p, encoding="utf-8") as fh:
+            st = json.load(fh)
+        st["last"] = dict(st.get("last") or {}, at="2026-11-09T04:00:00")
+        T.write_json_atomic(p, st)
+        self.fake.posts.clear()
+        self.run_(4, 0)
+        self.assertEqual(sent(self.fake, "start"), sorted([H1, H2]))
 
 
     def test_one_left_from_another_night_doesnt_start_tonights(self):

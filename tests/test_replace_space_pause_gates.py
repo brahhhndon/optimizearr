@@ -86,6 +86,28 @@ class SpaceResumeToFix(SC.Page):
         self.assertEqual([(a["do"], a["target"]) for a in it["acts"]], [("qbit-space-resume", "space")])
         text = json.dumps(it, ensure_ascii=False)
         self.assertIn("Start the torrents paused for low space…", text)
+        self.assertIn("starts them again once it is back above", text)
+
+        # 1.2.11 (J3-2): held since before a week without a run: only the button starts those
+        def held(*gaps, on=True, writes=True):
+            self.svc.cfg["qbit_writes"] = {"enabled": writes, "space_pause": {"enabled": on}}
+            with open(os.path.join(self.svc.state_dir, T.SPACE_PAUSE_STATE), "w") as fh:
+                json.dump({"paused": {h: dict({"at": "2026-12-10T12:00:00", "name": "A"}, **({"gap": True} if g else {}))
+                                      for h, g in zip((H1, H2, H3), gaps)}}, fh)
+            return json.dumps(item(), ensure_ascii=False)
+        again, none = "starts them again once it is back above", "doesn't start these again: it didn't run for over 7 days"
+        for text, yes, no in ((held(True, True), (none, "Start the torrents paused for low space…"), (again,)),
+                              (held(True, False), (again, "It doesn't start 1 of them", "since it stopped that one"), (none,)),
+                              (held(False, False), (again,), (none, "doesn't start")),
+                              (held(True, True, on=False), (again,), ("doesn't start",)),
+                              (held(True, writes=False), (none, "To start them, start them in the torrent client"), (again,))):
+            for x in yes:
+                self.assertIn(x, text)
+            for x in no:
+                self.assertNotIn(x, text)
+        self.svc.cfg["qbit_writes"] = {"enabled": True}
+        with open(os.path.join(self.svc.state_dir, T.SPACE_PAUSE_STATE), "w") as fh:
+            json.dump({"paused": {H1: {"at": "2026-12-10T12:00:00", "name": "A"}}}, fh)
         self.assertNotIn("its next run starts every one", text)
         # the page's one date style, never the raw ISO string
         self.assertNotIn("2026-12-10T12:00", it["detail"])

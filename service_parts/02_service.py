@@ -1095,14 +1095,22 @@ class Service(PushRetry):
         held = arrtool.held_ours(sp.get("paused") if isinstance(sp.get("paused"), dict) else {})
         if held:
             last = sp.get("last") if isinstance(sp.get("last"), dict) else {}
+            qw = self.cfg.get("qbit_writes") if isinstance((self.cfg or {}).get("qbit_writes"), dict) else {}
+            on = isinstance(qw.get("space_pause"), dict) and qw["space_pause"].get("enabled") is True
+            # 1.2.11 (J3-2): held since before a week without a run. With the switch off the next run starts them all
+            wait = sum(1 for v in held.values() if isinstance(v, dict) and v.get("gap")) if on else 0
+            days = f"it didn't run for over {arrtool.SPACE_PAUSE_GAP_DAYS} days"
+            more = "" if not wait else f"Pausing for low space doesn't start these again: {days}. " if wait == len(held) else \
+                f"It doesn't start {wait} of them: {days} since it stopped {'that one' if wait == 1 else 'those'}. "
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
                 # H5: the button is named only where the row has it
-                "Free some space: pausing for low space starts them again once it is back above its limit. "
+                ("" if wait == len(held) else
+                 "Free some space: pausing for low space starts them again once it is back above its limit. ") + more
                 + ("Start the torrents paused for low space… starts them now (turning that pause off leaves them "
                    "stopped)." if arrtool.qbit_writes_conf(self.cfg or {})["any"] else
-                   "To start them sooner, start them in the torrent client: there is no Start button here while "
+                   f"To start them{'' if wait else ' sooner'}, start them in the torrent client: there is no Start button here while "
                    "%s (turn them on at %s)." % torrent_off_words(self.cfg)),
                 acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start the torrents paused for low space…"}]
                 if arrtool.qbit_writes_conf(self.cfg or {})["any"] else None,
@@ -14066,7 +14074,12 @@ class Service(PushRetry):
                 raise ValueError("pick a release from an Interactive Search")
             args += [f"--guid={guid}", f"--indexer={f['indexer']}"] + ([f"--release={release}"] if release else [])
         if do == "queue-remove":
-            args += [queue_arg()] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+            keep_, bl_ = f.get("keep") == "1", f.get("blocklist")
+            if keep_ and bl_ == "1":
+                # 1.2.11 (press-3): a page that says the torrent stays, but not whether its release can be blocklisted
+                raise ValueError("this page doesn't say whether the release can be blocklisted: open Remove and blocklist… again. "
+                                 "Nothing was removed")
+            args += [queue_arg()] + (["--blocklist"] if bl_ == ("kept" if keep_ else "1") else [])
             # 1.1.3 (B-07): the confirm said the torrent stays in the client: it does, whatever changed since
             args += ["--keep-torrent"] if f.get("keep") == "1" else []
         if do == "queue-keep":
