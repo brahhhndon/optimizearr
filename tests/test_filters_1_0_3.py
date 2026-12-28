@@ -3,7 +3,7 @@ log, Leaving Soon, Storage (Space hogs and Copies side by side) and Indexers. Ev
 sort is checked (a rule ending in \\Z or a fixed list), an empty result says "Nothing matches" with Show all, and
 pagers, sort headings, export links and a button's way back keep the filters. Made-up names only.
 Run from the tool folder: python3 -m unittest discover -s tests -v"""
-import os, sys, unittest
+import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -276,9 +276,22 @@ class Storage(unittest.TestCase):
         self.assertLess(h.index("Pale River"), h.index("Quiet Orchard"))
         self.assertLess(h.index("Quiet Orchard"), h.index("Long Harbor"))
         self.assertIn("aria-sort=descending><a class='srt desc' href='/storage?view=hogs&amp;show=largest&amp;"
-                      "sort=score&amp;dir=asc'", h)
+                      "sort=score&amp;dir=asc#files'", h)
         rows = S.storage_hog_rows(self.FILES + [dict(hog(4, "No Score"), score=None)], {"sort": "score", "dir": "asc"})[0]
         self.assertEqual(rows[0]["title"], "No Score")                             # no score sorts lowest
+
+    def test_sorting_and_paging_open_at_the_table(self):
+        """1.2.10 (X3-1)"""
+        files = [hog(i, f"Film {i:03}", size=9e9 - i) for i in range(1, 250)] + [hog(900, "Theirs", "docs")]
+        libs = dict(LIBS, docs={"mode": "protected"})
+        h = S._storage_hogs({"files": {"at": "2026-12-01T00:00:00", "files": files}, "libs": libs, "ov": {}}, {"q": "film", "page": "2"})
+        links = re.findall(r"<a [^>]*?href='(/storage\?[^']*)'", h)
+        here = [x for x in links if x.endswith("#files")]
+        self.assertTrue(any("sort=" in x for x in here) and any("page=" in x for x in here) and any("per=" in x for x in here), links)
+        self.assertEqual([x for x in links if x not in here and re.search(r"[?;](?:sort|page|per)=", x)], [])
+        self.assertTrue(all("q=film" in x for x in here))
+        self.assertEqual(h.count("id=files"), 1)
+        self.assertNotIn("#files", "".join(re.findall(r"href='(/storage/export[^']*)'", h)))
 
     def copies(self, q):
         files = [hog(1, "Quiet Orchard", size=9e9), dict(hog(5, "Quiet Orchard", "sonarr", size=4e9), tmdb=101,

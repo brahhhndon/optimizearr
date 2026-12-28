@@ -5486,9 +5486,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
 
-    def href(k, nd):
+    def group_href(i, k, nd):
+        """a group's fold (?open=) at its place, the filters kept: its chip, and its own headings (1.2.10)"""
         return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"), sort=k,
-                        dir=nd)
+                        dir=nd, open=i[2:]) + f"#{i}"
     rep = clean_report("queue", rep) if rep else None
     if not rep:
         return page("Queue", queue_trackers_banner(trackers) + empty_state(
@@ -5680,11 +5681,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         jumps.append(("q-blrep", "Blocklist", bl_n, False))
     if len(jumps) > 1:
         # a chip opens its group's fold (?open=), the filters kept
-        def jhref(i):
-            return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"),
-                            sort=srt, dir=d if srt else None, open=i[2:]) + f"#{i}"
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
-            f"<a href='{_e(jhref(i))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
+            f"<a href='{_e(group_href(i, srt, d if srt else None))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
     biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
@@ -5740,6 +5738,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
                       f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
+        def href(k, nd, i=f"q-{cat}"):
+            return group_href(i, k, nd)
         thead = (QUEUE_COLS + "<tr>" + sort_th("download", "download", srt, d, href) +
                  sort_th("library", "library", srt, d, href)
                  + "<th>why</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>")

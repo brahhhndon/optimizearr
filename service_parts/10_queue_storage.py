@@ -692,7 +692,7 @@ def _storage_hogs(d, q):
                 per=per_key if per_key != str(STORAGE_PAGE) else None)
 
     def href(k, nd, pg=None):
-        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg))
+        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg)) + "#files"        # 1.2.10: back at the table
     unit = {"file": "file", "season": "season", "title": "title"}[by]
     if by == "season":
         # a movie has no seasons: "Each season" lists a film as one row, counted as a movie, not as a season
@@ -833,8 +833,8 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
-    out.append("<section>" + storage_per_links(per_key, len(rows), lambda k: page_url(
-        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))),
+    out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
+        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
         pager(lambda n: href(sort, dd, n), p, pages)) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
     return "".join(out)
