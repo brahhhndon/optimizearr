@@ -350,6 +350,22 @@ class ADoubleClick(D.HttpBase):
         self.assertNotIn("error=", self.press(ck)[2]["Location"])
         self.assertEqual(len(calls), 2)
 
+    def test_a_slow_one_that_failed_is_a_new_try(self):
+        """the first press opened a Working page, and its work failed after that: the second click sends again"""
+        calls = []
+
+        def run(args, *a, **kw):
+            calls.append(args)
+            time.sleep(0.3)
+            return subprocess.CompletedProcess(args, 2, "", "STOP: radarr refused it") if len(calls) == 1 else ok(args)
+        ck = self.ready(run)
+        with mock.patch.object(S, "ACT_WAIT_FIRST", 0.01), mock.patch.object(S, "SLOW_ACTS", tuple(S.SLOW_ACTS) + ("monitor",)):
+            one = self.press(ck)[2]["Location"]
+            self.assertTrue(one.startswith(S.ACT_WAIT_PATH + "?t="), one)
+            self.assertTrue(until(lambda: self.svc.act_peek(one.partition("?t=")[2])["done"]))
+            two = self.press(ck)[2]["Location"]
+        self.assertNotEqual(one, two)
+        self.assertTrue(until(lambda: len(calls) == 2))
 
 
 class AResultNobodySaw(D.HttpBase):
