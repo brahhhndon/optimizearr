@@ -2441,8 +2441,8 @@ def _payload_short(x, lp, dirs):
                 here += os.stat(os.path.join(d, f)).st_size
             except OSError:
                 pass                                    # a link that leads nowhere, or can't be looked at: not here
-    size, left = _num(x.get("size")), _num(x.get("amount_left"))
-    return size is None or left is None or here < size - left
+    size, left = x.get("size"), x.get("amount_left")
+    return not _byte_count(size) or not _byte_count(left) or here < size - left
 
 
 def _listed_gone(files, at, sizes):

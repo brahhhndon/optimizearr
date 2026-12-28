@@ -439,11 +439,11 @@ class GoneMount(_Callers):
         self.write("Theirs/info.nfo")
         self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
         self.goes()
-        self.assertEqual(self.asked(), ["o1"])                             # four snapshots, one read
+        self.assertEqual(self.asked(), ["o1"])                             # three snapshots, one read
         self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
         self.forget()
         self.all_keep(self.MISSING)
-        self.assertEqual(self.asked(), ["o1"] * 4)                         # what would keep it is asked for in each snapshot
+        self.assertEqual(self.asked(), ["o1"] * 3)                         # what would keep it is asked for in each snapshot
         s = self.snap()
         for _ in range(3):
             self.assertIn(self.MISSING, T.shared_payload_reason(self.torrents["f1"], s))
