@@ -15409,7 +15409,8 @@ class Service(PushRetry):
     def sweep_progress(self):
         """the upgrade search's round, from its last plan: targets, those searched in it (done), those still to search
         (remaining), and those it skips for now (1.1.3, OPS-7: they can't be waited for): met (already at their profile's
-        until score), held (by another guard) and resting (skipped for a time, or by the owner)"""
+        until score), held (by another guard) and resting (skipped for a time, or by the owner). 1.2.10 (M5-2): "kinds":
+        {lane: {"never": titles never searched, "all": titles it searches, "cost": searches a title took, last 24 h}}"""
         out = {"targets": None, "done": None, "remaining": None}
         tpath = os.path.join(self.state_dir, "sweep-targets.csv")
         spath = os.path.join(self.state_dir, "sweep-state.json")
@@ -15427,15 +15428,28 @@ class Service(PushRetry):
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
         n = collections.Counter()
+        day, sent, kinds = time.time() - 86400, collections.Counter(), {}
+        for k, v in st.items():
+            if not k.startswith("_") and isinstance(v, (int, float)) and v >= day:
+                sent[k.split("@")[0]] += 1               # as arrtool's searches_today counts them, by title
         for r in rows:
             skip = str(r.get("skip") or "")
             k = f"{r['instance']}:{r['id']}:{r['season']}"
             own = st.get(k + arrtool.SWEEP_MISSING_KEY) if r.get("lane") == "missing" else 0
+            if not skip or skip.startswith("searched in the last"):
+                v = kinds.setdefault(str(r.get("lane") or ""), {"never": 0, "all": 0, "asked": 0, "sent": 0})
+                v["all"] += 1
+                v["never"] += not skip and not _num(own or st.get(k))
+                took = sent.get(k + arrtool.SWEEP_MISSING_KEY if own else k, 0)
+                v["asked"] += took > 0
+                v["sent"] += took
             n["done" if _num(own or st.get(k)) >= cutoff or
               skip.startswith("searched in the last") else
               "remaining" if not skip else "resting" if not skip.startswith("held: ") else
               "met" if "at or above its profile's until score" in skip else "held"] += 1
         out.update(targets=len(rows), **{k: n[k] for k in ("done", "remaining", "met", "held", "resting")})
+        out["kinds"] = {k: {"never": v["never"], "all": v["all"], "cost": v["sent"] / v["asked"] if v["asked"] else 1}
+                        for k, v in kinds.items()}
         # the same plan's held titles, searched before or not: To fix's Held list has them all (PAGE-5)
         pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         by = pv.get("held") if isinstance(pv, dict) and isinstance(pv.get("held"), dict) else {}
@@ -19709,7 +19723,7 @@ class Service(PushRetry):
                      "searches": list(sw["searches"])[-10:], "stop_requested": os.path.exists(self.stop_file),
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}
-            sweep.update(self.sweep_progress())
+            sweep.update(self.sweep_progress(), pace=sweep_pace(self.cfg.get("sweep")))
         sweep["retest"] = indexer_retest_lines(self.report("indexer-retest"), self.clock())
         self.mark_counted(jobs)
         ver = self.read_verified()

@@ -1293,7 +1293,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
-                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"]),
+                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
+                                                 estimate=self.service.simulate()),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
