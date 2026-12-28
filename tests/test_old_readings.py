@@ -197,7 +197,7 @@ class Footer(C.ServiceBase):
         self.cfg.update(cfg)
         svc = self.service(jobs=jobs)
         svc.job_waits_setup = lambda n: False
-        svc.writers_on()
+        self.assertEqual(S.WRITERS_ON_FN(), svc.writers_on())              # the footer asks this service
         return text(S.page("Status", "").partition("<footer>")[2])
 
     def test_it_names_what_is_on(self):

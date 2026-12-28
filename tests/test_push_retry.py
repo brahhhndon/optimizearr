@@ -457,14 +457,15 @@ class SmallPoints(Base):
             self.svc.alert(f"low {i}", "x", level="low")
             self.later(7 * MIN)
         self.asked.clear()
-        for _ in range(23 * 12):
+        for _ in range(22 * 12):                                     # an hour is left of the 24 they wait
             self.later(5 * MIN)
         self.assertLessEqual(len(self.asked), 25)
         self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)
         self.assertEqual(len(self.svc.push_wait), 8)
         self.down.clear()
+        self.got.clear()
         self.later(HOUR)
-        self.assertEqual(self.hosts().count("pr_two"), len(self.got) - self.hosts().count("pr_one"))
+        self.assertEqual(self.hosts(), ["pr_two"] * 8)
         self.assertEqual(self.svc.push_wait, [])
 
     def test_the_clock_went_back_while_the_service_was_off(self):

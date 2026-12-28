@@ -423,8 +423,8 @@ class GonePage(VR.Base):
         self.go()
         old, new = self.lists([movie(n, gb=n) for n in range(1, 121)] + [episode(1, 0, "S00E01")], [movie(1)], ("movies", "tv"))
         h = self.page(old["name"])
-        self.assertIn("<b>movies</b> has 119 fewer files in 119 titles.", h)
-        self.assertIn("<b>tv</b> has 1 fewer file in 1 title.", h)
+        self.assertIn("<b>movies</b>: 119 titles have fewer files, 119 in all. Files added elsewhere aren't counted.", h)
+        self.assertIn("<b>tv</b>: 1 title has fewer files, 1 in all.", h)
         self.assertEqual(h.count("<tr><td>"), 50)
         self.assertLess(h.index("Movie 120 "), h.index("Movie 119 "))
         self.assertIn("page=3", h)
@@ -433,7 +433,7 @@ class GonePage(VR.Base):
         self.assertIn("Specials", last)
         for no in ("<form", "<button", "<input"):
             self.assertNotIn(no, h)
-        self.assertIn("renamed when the list has no TMDB or TVDB id for it, looks the same as a lost one", h)
+        self.assertIn("renamed when the list has no TMDB or TVDB id for it, or episodes moved to another season, look the same as lost ones", h)
         self.assertIn("This copy is the current list itself", self.page(new["name"]))
 
     def test_what_was_not_compared_is_said(self):
@@ -444,7 +444,16 @@ class GonePage(VR.Base):
         h = S.render_storage_gone(c, {"rows": [], "libs": {}, "not_now": ["tv"], "not_then": ["kids"], "part": ["big"], "now_at": "2026-01-11T07:15:00"}, {})
         for w in ("tv (not read for the current list", "kids (not read on 2026-01-04", "big (too large for the list"):
             self.assertIn(w, h)
-        self.assertNotIn("fewer files in", h)
+        self.assertNotIn("fewer files", h)
+
+    def test_episodes_filed_in_another_season_are_not_called_fewer_files_of_the_library(self):
+        """1.2.7 (gone-2): 24 files before and 24 after; it said "tv has 12 fewer files" """
+        self.go()
+        old, _ = self.lists([episode(1, 1, f"S01E{n:02d}") for n in range(1, 25)],
+                            [episode(1, 1 if n < 13 else 2, f"S0{1 if n < 13 else 2}E{n:02d}") for n in range(1, 25)], ("tv",))
+        h = self.page(old["name"])
+        self.assertIn("<b>tv</b>: 1 title has fewer files, 12 in all. Files added elsewhere aren't counted.", h)
+        self.assertIn("or episodes moved to another season, look the same as lost ones", h)
 
     def test_a_copy_or_a_list_that_cannot_be_used(self):
         self.go()

@@ -396,8 +396,8 @@ class LeavingSoon(N.F.Base):
         self.entry(deadline=int(N.NOW - N.DAY))
         self.assertIn(1, offered())
         self.assertNotIn("never deletes", S.MONITOR_ALSO_WORDS)
-        self.assertIn("can offer it again after a whole new grace period", S.MONITOR_ALSO_WORDS)
-        self.assertIn("it can offer it again after a whole new grace period", S.FIX_BULK_ACTS["monitor"]["keeps"])
+        self.assertIn("Leaving Soon can offer it again later", S.MONITOR_ALSO_WORDS)
+        self.assertIn("it can offer it again later", S.FIX_BULK_ACTS["monitor"]["keeps"])
 
 
 if __name__ == "__main__":

@@ -40,7 +40,11 @@ below are the same settings in the config file.
 2. Watch history. Plex: optional `tautulli` (all users). Without it, Plex's own `lastViewedAt` is used, which only
    counts the account the token belongs to. With it, both are used (the later play wins). Jellyfin and Emby: every
    user's own played state (each user's last play of a title, from the server), for all the users the API key can
-   see; disabled users are left out. No Tautulli is needed or read for them.
+   see; disabled users are left out. No Tautulli is needed for them.
+   **With two kinds of media server**, a library asks only its own: a play on Jellyfin or Emby doesn't count for a library
+   on Plex, nor one on Emby for a library on Jellyfin. Plex's plays count for a library on Jellyfin or Emby only through
+   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted,
+   or count by name only.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
@@ -124,7 +128,8 @@ is kept 30 days a season, not for good. With `per_season` each season has its ow
 - A series whose history in Sonarr can't be read stays; the others are still judged.
 
 The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
-**What counts as a play there** is any play since the title entered Leaving Soon, by anyone, finished or not:
+**What counts as a play there** is any play on the library's own media server since the title entered Leaving Soon, by
+anyone, finished or not:
 
 - one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)
 - one stopped halfway, whether or not Tautulli calls it watched, read from Tautulli at that moment and never from the
@@ -155,6 +160,7 @@ python3 arrtool.py apply <plan file>
 or gone since). It only ever takes out titles it put in: one you added by hand stays. The state is saved after each
 title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
 collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
+The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
 already in it; a shorter one only for titles that enter later. If that file can't be read, every Leaving Soon

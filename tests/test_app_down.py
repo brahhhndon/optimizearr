@@ -447,6 +447,7 @@ class WhatStaysAsItWas(Night):
                 ("audit", 1, "AUDIT: 3 file(s); 1 library not read (radarr): the last results are kept", []),
                 ("audit", 2, "radarr: GET /api/v3/movie failed: timed out", []),
                 ("audit", 2, "radarr refused its key (HTTP 401)", []),
+                ("audit", 2, "radarr: GET /api/v3/movie failed: HTTP 504 Gateway Timeout", []),       # up, and slow
                 ("audit", 124, "STOP: no library answered (radarr): x", []),
                 ("audit", 0, "no library answered (radarr)", [])):
             self.assertEqual(S.job_down_libs(name, rc, summ, [summ], libs), want, summ)

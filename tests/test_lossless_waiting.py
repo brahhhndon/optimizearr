@@ -319,6 +319,23 @@ class TheSearch(LosslessBase):
         self.assertTrue(ts, res)
         self.assertEqual({t["skip"] for t in ts}, {T.LOSSLESS_WAIT_SKIP})
         self.assertIn("Lossless copy", res["titles"][0]["verdict"])
+        h = S.why_not_sentence(res["titles"][0], buttons=True)
+        self.assertIn("Run plan on <a href='/changes#plan'>Changes</a>, then press Apply.", h)
+        self.assertNotIn("Search now", h)
+
+    def test_the_pages_say_it_in_amber(self):
+        line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (2 movies wait to move to their Lossless copy: plan, then Apply)"
+        self.assertTrue(S.verify_lossless_said(line))
+        job = {"rc": 0, "summary": line}
+        kind, pill = S.job_pill("verify", job)
+        self.assertEqual(kind, "ok")
+        for w in ("p-warn", "href='/changes#plan'", ">2 movies wait<", "removals are paused"):
+            self.assertIn(w, pill)
+        tiles = S.status_tiles({"jobs": {"verify": job}, "strip": {"verify_age_h": 1}})
+        tiles = tiles if isinstance(tiles, str) else "".join(tiles)
+        self.assertIn("2 movies wait for Apply, removals paused", tiles)
+        self.assertRegex(tiles, "<a class='tile warn' href='/changes#plan'[^>]*><span>Config check<")
+        self.assertEqual(S.tasks_tally_lines([(9, 0, "verify", job, kind, pill)], {"ok": 1}), ["1 OK (Config check: 2 movies wait for Apply)"])
 
 
 class TheApply(LosslessBase):
@@ -394,6 +411,88 @@ class TheApply(LosslessBase):
         with self.assertRaises(T.Abort) as cm:
             self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
         self.assertIn("edited by hand", str(cm.exception))
+
+    def waiting_plan(self):
+        """a plan that moves movie 9 to its Lossless copy, and changes a score -> (its file, the plan)"""
+        self.settle()
+        self.arrives()
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        self.assertEqual([m["id"] for m in plan["instances"]["radarr"]["ops"]["moves"]], [9])
+        return path, plan
+
+    def test_a_planned_move_taken_out_of_the_file_by_hand_fails(self):
+        path, plan = self.waiting_plan()
+        plan["instances"]["radarr"]["ops"]["moves"] = []
+        RV.I.wjson(path, plan)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("POST-APPLY CHECKS FAILED", out)
+        self.assertNotIn("arrived or moved since the plan", out)
+
+    def test_a_keep_staged_after_the_plan_makes_it_an_old_plan(self):
+        """the title itself didn't change: its new move is the owner's, and the plan on the page doesn't show it"""
+        self.settle()
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        it = next(x for x in self.radarr.items if x["qualityProfileId"] == 1)
+        with open(self.overlay, encoding="utf-8") as fh:
+            ov = json.load(fh)
+        lists = ov["instances"].setdefault("radarr", {}).setdefault("variants", {})
+        lists["Keep"] = [*(lists.get("Keep") or []), {"title": it["title"], "year": it["year"]}]
+        RV.I.wjson(self.overlay, ov)
+        state, self.model = self.model.state_dir, T.Model(config_path=RV.I.CONFIG, overlay_path=self.overlay)
+        self.model.state_dir = state
+        n = len(self.radarr.writes)
+        with self.assertRaisesRegex(T.Abort, "made with a different overlay"):
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(len(self.radarr.writes), n)
+
+    def test_a_plan_without_its_own_list_calls_no_move_late(self):
+        self.settle()
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        del plan["instances"]["radarr"]["moved"]
+        RV.I.wjson(path, plan)
+        self.arrives()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("POST-APPLY CHECKS FAILED", out)
+
+    def test_a_title_moved_by_something_else_during_the_apply_fails(self):
+        """another tool puts a movie of the Lossless copy back in the base profile while the Apply writes"""
+        self.settle()
+        gone = next(p["id"] for p in self.radarr.profiles if p["name"] == LOSSLESS)
+        it = next(x for x in self.radarr.items if x["qualityProfileId"] == gone)
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        self.assertEqual(plan["instances"]["radarr"]["ops"]["moves"], [])
+
+        class Writes(list):
+            def append(me, x):
+                it["qualityProfileId"] = 1
+                super().append(x)
+        self.radarr.writes = Writes(self.radarr.writes)
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(it["qualityProfileId"], 1)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("POST-APPLY CHECKS FAILED", out)
+
+    def test_the_files_a_late_title_would_demote_are_no_difference(self):
+        """a plan with nothing to confirm isn't refused for a movie that came after it"""
+        self.settle()
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        self.arrives()
+        rows, real = [], T.demotions_report
+
+        def report(model, dem_rows, *a, **kw):
+            rows.append({n: [m["id"] for m in r[2].get("moves") or []] for n, r in dem_rows.items()})
+            return real(model, dem_rows, *a, **kw)
+        with mock.patch.object(T, "demotions_report", report):
+            rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(rows[0], {"radarr": []})
 
     def test_a_move_the_apply_did_not_make_still_fails(self):
         before = {"profiles": [{"id": 1, "name": "1080p"}], "items": [{"id": 9, "qualityProfileId": 1, "movieFile": {"id": 90}}]}
