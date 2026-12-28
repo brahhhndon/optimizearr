@@ -301,8 +301,8 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 ## Updating
 
 Pull the new image (pin `:v<VERSION>` to update on purpose), restart the container, then run `doctor`, `audit` and
-`plan` and read the plan before applying it. Nothing is written until you apply. Each version's part of the
-[changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
+`plan` and read the plan before applying it. Nothing is written until you apply. From 1.2.10 on, each
+version's part of the [changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
 
 - **To 1.2.11 from 1.2.10:** nothing to apply.
 - **To 1.2.10 or later from an older version:** run the plan and Apply. Movies then stop upgrading at 4,100 instead of

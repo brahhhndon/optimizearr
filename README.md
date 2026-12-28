@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts the formats,
   profiles and naming settings back. <a href="docs/install.md#undoing-and-uninstalling">What to undo before you remove it</a>.<br>
-  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;14,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · about&nbsp;14,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -202,7 +202,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
 | **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
-| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
+| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off. On the command line, `queue-review --apply` can take a public torrent out of its client too, with its files |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
 | **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
 | **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
@@ -272,7 +272,7 @@ Made-up sample data; the posters are original artwork made for the demo.
 <table>
   <tr><td width="50%"><img src="docs/screenshots/jump-to.png" alt="Jump to"><br><sub><b>Jump to</b>: pages and titles as you type</sub></td><td width="50%"><img src="docs/screenshots/ladder-drag.png" alt="Ladder, a row mid-drag"><br><sub><b>Ladder</b>: drag a rank, its new score shown live</sub></td></tr>
   <tr><td colspan="2"><img src="docs/screenshots/trends-chart.png" alt="Trends chart" width="540"><br><sub><b>Trends chart</b>: each library's value on the day under the pointer</sub></td></tr>
-  <tr><td width="50%"><img src="docs/screenshots/upgrades.png" alt="Upgrades"><br><sub><b>Upgrades</b>, the whole page</sub></td><td width="50%"><img src="docs/screenshots/title-movie.png" alt="Movie title page"><br><sub><b>Title page</b> with Explain and history</sub></td></tr>
+  <tr><td width="50%"><img src="docs/screenshots/upgrades.png" alt="Upgrades"><br><sub><b>Upgrades</b>, the whole page</sub></td><td width="50%"><img src="docs/screenshots/title-movie.png" alt="Movie title page"><br><sub><b>Title page</b>: the file, its score and a slow download</sub></td></tr>
   <tr><td><img src="docs/screenshots/storage-copies.png" alt="Copies side by side"><br><sub><b>Copies</b> of one title side by side</sub></td><td><img src="docs/screenshots/fix-storage.png" alt="Storage ideas"><br><sub><b>Storage ideas</b>: why a file isn't hardlinked</sub></td></tr>
   <tr><td><img src="docs/screenshots/profiles.png" alt="Profiles"><br><sub><b>Profiles</b>: arr, config and staged</sub></td><td><img src="docs/screenshots/templates-formats.png" alt="Templates"><br><sub><b>Templates</b>: TRaSH's formats, staged per library</sub></td></tr>
   <tr><td><img src="docs/screenshots/changes.png" alt="Changes to apply"><br><sub><b>Changes to apply</b>: staged edits and the plan</sub></td><td><img src="docs/screenshots/tiers.png" alt="Rank ladder"><br><sub><b>Ladder, Groups</b>: every release group by rank</sub></td></tr>
@@ -327,7 +327,7 @@ While a torrent still seeds the old file, both copies take space.
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **Over 14,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **About 14,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
   Lidarr have only met made-up answers.

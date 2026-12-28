@@ -154,7 +154,7 @@ Each one:
   **Read the profiles**.
 - `posters [--max N]` (only reads): caches the arr posters of the titles the page lists in `state/posters`: the
   Leaving Soon titles first, then every title of the last `audit`. It fetches at most N a run (default and most: 5,000): missing
-  posters first, then at most 300 that are older than 30 days. A title whose arr has no poster is tried again after 30 days.
+  posters first, then, within the same N, at most 300 that are older than 30 days. A title whose arr has no poster is tried again after 30 days.
 - `test-key VARIABLE [--url NAME=URL] [--draft-lib NAME=APP=VARIABLE=URL]`: one read with a saved or set key, for
   Settings → Keys' **Test**. `--url` tests a library at the address the setup wizard typed; `--draft-lib` tests a
   library added by hand on wizard step 2 (added as Read only, in that run's config only; a name the config already
