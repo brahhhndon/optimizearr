@@ -152,6 +152,9 @@ def queue_blocklists(cat, cfg):
     return QUEUE_CATEGORIES[cat][0] and (cat != "slow" or (cfg or {}).get("slow_blocklist") is not False)
 
 
+IGNORE_CLIENTS_MAX = 50
+
+
 def queue_clean_settings(model):
     cfg = copy.deepcopy(QUEUE_CLEAN_DEFAULTS)
     user = model.c.get("queue_clean") or {}
@@ -215,7 +218,7 @@ def queue_clean_rule_settings(cfg):
             '"tags": ["keep"]}')
     cfg["ignore"] = {k: [x.strip().lower() for x in ig.get(k, [])] for k in QUEUE_IGNORE_KEYS}
     ic = cfg.get("ignore_clients")
-    if not isinstance(ic, list) or len(ic) > 50 or not all(isinstance(x, str) and 0 < len(x.strip()) <= 100
+    if not isinstance(ic, list) or len(ic) > IGNORE_CLIENTS_MAX or not all(isinstance(x, str) and 0 < len(x.strip()) <= 100
                                                             for x in ic):
         die('config: queue_clean.ignore_clients is a list of Radarr/Sonarr\'s download-client names, e.g. ["qBittorrent '
             'manual"]')

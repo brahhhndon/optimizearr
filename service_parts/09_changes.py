@@ -870,11 +870,12 @@ def plan_does_words(names, first):
 
 
 def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", plan_at=None, health=None, only=None,
-                       search=""):
+                       search="", import_lines=None):
     """Apply's confirm page: what you staged, per library what changes (formats by name), which libraries it leaves
     alone, and the undo. plan_at: the plan job's time, the one Changes shows (else the form's). health:
     changes_lib_health; only: the libraries a scoped plan read (the rest weren't planned this time); search: what
-    happens to a running upgrade search (Service.apply_search_note)"""
+    happens to a running upgrade search (Service.apply_search_note); import_lines: what a staged import adds to and
+    replaces (import_effect_lines)"""
     libs = [x for x in (pd or {}).get("libraries") or [] if isinstance(x, dict)]
     total = sum(_int(x.get("changes")) for x in libs)
     names = [str(x.get("instance")) for x in libs if _int(x.get("changes"))]
@@ -895,8 +896,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
     first = [str(x.get("instance")) for x in libs if x.get("setup")]
     made = _when(plan_at or f.get('plan', ''))
     # 1.0.10 (17): one staged change a line, never joined into one sentence
-    lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(f"<li>{_e(describe_row(es))}</li>"
-                                                                for es in staged[:10])
+    lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(
+        f"<li>{_e(describe_row(es))}{(import_lines or {}).get(es[0].get('key'), '')}</li>" for es in staged[:10])
             + (f"<li class=mut>and {len(staged) - 10} more</li>" if len(staged) > 10 else "") + "</ul>") \
         if staged else ""
     fresh = (f"<p class=warn><b>The config changed after this plan</b> (made {made}): titles moved "
@@ -3683,7 +3684,8 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
             d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
-            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
+            does = (cs.get("import_lines") or {}).get(e.get("key"), "") if isinstance(e, dict) else ""
+            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{does}</span>"
                   f"{post_form('/changes/remove', unstage_fields(i, e), 'Unstage', 'small')}</li>")
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")

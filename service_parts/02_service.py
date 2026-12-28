@@ -4609,6 +4609,11 @@ class Service(PushRetry):
         """check what the edits make and write the pending files (none: they go). applied: Apply itself takes off what it
         has just put in place, which nothing else may do while it runs"""
         cfg = self.materialize(edits)[1]
+        # an import adds to this list, and queue cleaning stops at more than it may hold (queue_clean_settings)
+        many = (cfg.get("queue_clean") or {}).get("ignore_clients") if any(e.get("kind") == "import" for e in edits) else None
+        if isinstance(many, list) and len(many) > arrtool.IGNORE_CLIENTS_MAX:
+            raise ValueError(f"with this import, queue cleaning would leave {len(many)} download clients alone, and "
+                             f"{arrtool.IGNORE_CLIENTS_MAX} is the most it takes: untick Queue cleaning, or shorten your own list first")
         ov = self.materialize_overlay(edits)
         moves = self.materialize_moves(edits)
         converting = self._converting(edits)

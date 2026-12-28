@@ -1241,6 +1241,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (arrtool.Abort, OSError, ValueError) as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
+                cs = dict(cs, edits=edits_unnamed(cs["edits"]), plan=dict(cs["plan"], **(
+                    {"edits": edits_unnamed(cs["plan"]["edits"])} if "edits" in cs["plan"] else {})))
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
             # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
             # said about each library (read from its report: no arr call)
@@ -1257,6 +1259,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ovl, ovk = q.get("ovlib"), q.get("ovkey")
             ov_pick = (ovl, ovk) if ovl in (ch.get("libraries") or {}) and ovk in (ch["libraries"][ovl] or ()) \
                 else None
+            cs["import_lines"] = import_effect_lines(self.service, cs["edits"], self._owner)
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
                                                   self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt,
                                                   ov_pick),
@@ -1557,6 +1560,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["import_staged"] = bool(view["import"]) and any(
                     e.get("kind") == "import" and e.get("id") == view["import"].get("id")
                     for e in svc.pending_edits() or [])
+                view["import_effects"] = import_proposal_effects(svc, view["import"])
             if qtab == "notifications":
                 view["notify_log"], view["mutes"] = svc.notify_log(100), svc.mutes()
                 # 1.0.7: a blank Status page address is filled in from this page's own address (never saved by it)
@@ -5405,7 +5409,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   health=changes_lib_health(svc.report("fleet"),
                                                                             allowed_versions(svc.cfg)),
                                                   only=(cs_.get("plan") or {}).get("only"),
-                                                  search=svc.apply_search_note()),
+                                                  search=svc.apply_search_note(),
+                                                  import_lines=import_effect_lines(svc, cs_.get("edits") or [], svc.auth_on())),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
