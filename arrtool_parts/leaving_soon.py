@@ -2499,6 +2499,7 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
 LS_KEEP_TAGS = ("keep",)
+LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=(\d{1,5}(?:,\d{1,5}){0,199})\Z")
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))
 LS_UNDERSTOOD = "I understand the files are deleted"
@@ -3066,6 +3067,11 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
     return lib, extra
 
 
+def ls_seasons_size(it, seasons):
+    return sum(((s.get("statistics") or {}).get("sizeOnDisk") or 0) for s in it.get("seasons") or []
+               if isinstance(s, dict) and s.get("seasonNumber") in seasons)
+
+
 def ls_cand_row(k, it, plex, reason, sk, extra):
     """one candidate as compute keeps it: the ids, reason, sort key, size and path (the delete's confirm page), and
     per_season's seasons"""
@@ -3076,8 +3082,7 @@ def ls_cand_row(k, it, plex, reason, sk, extra):
     seasons = (extra.get("_seasons") or {}).get(k) if extra.get("season_data") else None
     if seasons:
         row["seasons"] = list(seasons)
-        size = sum(((s.get("statistics") or {}).get("sizeOnDisk") or 0) for s in it.get("seasons") or []
-                   if isinstance(s, dict) and s.get("seasonNumber") in seasons)
+        size = ls_seasons_size(it, seasons)
     row["size"] = size if isinstance(size, (int, float)) and not isinstance(size, bool) else None
     return row
 
@@ -3469,6 +3474,34 @@ def _gb_words(b):
     return f"{b / 1e9:.1f} GB" if isinstance(b, (int, float)) and not isinstance(b, bool) else "? GB"
 
 
+def ls_shown_seasons(raw):
+    """--shown LIBRARY:KEY=1,2 -> {(library, key): the seasons the confirm page listed for deletion}"""
+    out = {}
+    for s in raw or []:
+        m = LS_SHOWN_RX.match(s or "")
+        if not m:
+            die("--shown: a ticked title and its seasons, e.g. sonarr:tvdb:121361=1,2; nothing was deleted")
+        out[LS_SEL_RX.match(m.group(1)).groups()] = {int(x) for x in m.group(2).split(",")}
+    return out
+
+
+def ls_only_shown(rows, refused, shown, comps):
+    """the rows as the owner confirmed them: of a title kept by season only the seasons the page listed. One the page listed
+    another way (the whole title, or no seasons at all) is refused: nobody confirmed what would go now"""
+    keep = []
+    for r in rows:
+        was, words = shown.get((r["instance"], r["key"])), "the confirm page didn't list what would be deleted now: open it again"
+        if r["seasons"] is not None and was:
+            r["seasons"] = [s for s in r["seasons"] if s in was]
+            r["size"] = ls_seasons_size(comps[r["instance"]]["items"].get(r["key"]) or {}, r["seasons"])
+            words = "none of the seasons on the confirm page matches the rules now"
+        if (r["seasons"] is None) == (was is None) and r["seasons"] != []:
+            keep.append(r)
+        else:
+            refused.append({"instance": r["instance"], "key": r["key"], "title": r["title"], "why": words})
+    return keep
+
+
 def cmd_ls_delete(model, args):
     """Leaving Soon's delete after the grace period, one JSON line. --preview reads only:
     each ticked title re-checked, with size, path and the arrs' recycle bins. Without it: needs --understood (and
@@ -3498,6 +3531,7 @@ def cmd_ls_delete(model, args):
     if len(sels) > cap:
         die(f"{len(sels)} titles ticked: at most {cap} per confirm (leaving_soon.delete.max_per_batch); nothing was "
             "deleted")
+    ls_shown_seasons(getattr(args, "shown", None))          # refused before anything is read
     names = sorted({n for n, _ in sels})
     for n in names:
         if n not in conf["libraries"]:
@@ -3596,6 +3630,8 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         rows.append({"instance": n, "key": k, "id": d["id"], "title": title, "year": d.get("year"),
                      "elsewhere": ls_held_elsewhere(comps[n]["app"], k, *others[n]), "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
                      "app": comps[n]["app"]})
+    if not getattr(args, "preview", False):
+        rows = ls_only_shown(rows, refused, ls_shown_seasons(getattr(args, "shown", None)), comps)
     recycle = {}
     for n in sorted({r["instance"] for r in rows}):
         try:

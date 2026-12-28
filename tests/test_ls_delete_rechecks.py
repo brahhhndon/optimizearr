@@ -50,6 +50,7 @@ class RecheckBeforeSend(F.LsBase):
     def test_the_last_read_asks_for_the_item_as_listed_now(self):
         self.entry("radarr", "tmdb:101", 1, "999")                  # it entered under an id that is gone since
         self.save_state()
+        self.plex.collections["890"]["members"] = ["11", "12", "13", "14"]       # the collection holds the item as listed now
         with mock.patch.object(T, "ls_last_played_now", return_value=None) as read:
             rc, msg, _ = self.run_with()
         self.assertEqual(rc, 0, msg)

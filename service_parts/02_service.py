@@ -12544,9 +12544,10 @@ class Service(PushRetry):
                                         set(ls_lib_servers(self.cfg).values()) - {"plex"})
         return out
 
-    def ls_delete_args(self, op, sels):
+    def ls_delete_args(self, op, sels, shown=()):
         """Delete ticked… / Clear in Seerr… -> ls-delete's arguments, every value checked here (arrtool checks them,
-        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap"""
+        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap. shown: the
+        confirm page's own seasons fields, "library:key=1,2" (a title kept by season)"""
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         if op not in ("delete", "seerr"):
             raise ValueError("not one of Leaving Soon's buttons")
@@ -12565,13 +12566,18 @@ class Service(PushRetry):
                 clean.append(s)
         if not clean:
             raise ValueError("tick at least one title first")
+        for s in shown:
+            m = arrtool.LS_SHOWN_RX.match(s or "")
+            if op != "delete" or not m or m.group(1) not in clean:
+                raise ValueError("the confirm page's list of seasons can't be read; open it again. Nothing was deleted")
         cap = min(conf["delete"]["max_per_batch"], arrtool.LS_DELETE_HARD_MAX)
         if op == "seerr" and len(clean) != 1:
             raise ValueError("Clear in Seerr: one title at a time")
         if len(clean) > cap:
             raise ValueError(f"{len(clean)} titles ticked: at most {cap} per confirm "
                              "(leaving_soon.delete.max_per_batch); nothing was deleted")
-        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean]
+        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean] + \
+            [f"--shown={s}" for s in dict.fromkeys(shown)]
 
     def _ls_delete_exec(self, args, timeout):
         if not self.act_slots.acquire(blocking=False):

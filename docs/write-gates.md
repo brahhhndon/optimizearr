@@ -1780,7 +1780,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 - **Delete ticked…** (`POST /leaving-soon/delete`, `op=delete`; the same route also takes `op=seerr` for **Clear in
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
-  `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
+  `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). The confirm sends only the titles it lists for deletion, and for a `per_season` library
+  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
   - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config

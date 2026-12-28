@@ -2637,6 +2637,9 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
         sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
+    if op != "seerr":           # and of a title kept by season only the seasons listed here
+        inputs += "".join(f"<input type=hidden name=seasons value='{_e(r['instance'])}:{_e(r['key'])}="
+                          f"{','.join(str(_int(s)) for s in r['seasons'])}'>" for r in p.get("rows") or [] if r.get("seasons"))
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"
         nm = _int(p.get("media"))
