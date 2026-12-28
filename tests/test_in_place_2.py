@@ -290,7 +290,8 @@ class Routes(OX.Base):
 
         def card(url):
             page = self.req("GET", url, dict(self.origin, Accept="text/html"))[1].decode()
-            return next((n for n in names if f">{n}" in page.split("<main", 1)[1]), "done" if "reviewed." in page else page)
+            m = re.search(r"<section class='card rvcard'>.*?<h3>(?:<a[^>]*>)?(\w+)", page, re.S)     # not the line above it
+            return m.group(1) if m else "done" if "reviewed." in page else page
         with mock.patch.object(S.Handler, "_fix_rows", rows):
             for script in (True, False):
                 for at, want in ((0, "Bravo"), (2, "Delta"), (3, "done")):
@@ -329,8 +330,10 @@ class Routes(OX.Base):
         self.enterContext(mock.patch.object(S.Service, "commands_sent", lambda _s, keep=None: {
             ("radarr", k): {"what": "Search: x", "at": "2026-12-28T00:00:00", "phase": p} for k, p in marks.items()}))
 
+        self.ck = self.set_password()
+
         def get(url):
-            page = self.req("GET", url, dict(self.origin, Accept="text/html"))[1].decode()
+            page = self.req("GET", url, dict(self.origin, **self.ck, Accept="text/html"))[1].decode()
             m = re.search(r"<section class='card rvcard'>.*?<h3>(?:<a[^>]*>)?(\w+)", page, re.S)
             return (m.group(1) if m else "done"), page
         return get, marks
@@ -346,8 +349,8 @@ class Routes(OX.Base):
             if code:
                 raise ValueError(message)
             return {"ok": True, "message": message}
-        with mock.patch.object(S.Service, "act", act), mock.patch.object(S.Service, "auth_on", lambda _s: True):
-            return self.req("POST", "/act", dict(self.origin, Accept="text/html"), fields)[2]["Location"]
+        with mock.patch.object(S.Service, "act", act):
+            return self.req("POST", "/act", dict(self.origin, **self.ck, Accept="text/html"), fields)[2]["Location"]
 
     def test_an_answer_goes_on_to_the_next_card(self):
         """1.2.8 (X2-1): the card after the answered one, with what was done above it; a refusal stays on its card"""
@@ -396,7 +399,7 @@ class Routes(OX.Base):
         page = get("/fix/review?area=hdr&i=1")[1]
         hide = next(f for f in re.findall(r"<form.*?</form>", page, re.S) if "/fix/ignore" in f)
         self.assertNotIn("data-inplace", hide)
-        url = self.req("POST", "/fix/ignore", dict(self.origin, Accept="text/html"),
+        url = self.req("POST", "/fix/ignore", dict(self.origin, **self.ck, Accept="text/html"),
                        {"id": "hdr:Bravo", "days": "30", "review": "hdr", "i": "1"})[2]["Location"]
         name, page = get(url)
         self.assertEqual(name, "Charlie")
@@ -423,7 +426,7 @@ class Routes(OX.Base):
             self.assertEqual(S.act_back(bad), "/fix", bad)
         with mock.patch.object(S.Service, "stage", lambda *_a, **_k: {}):
             url = self.req("POST", "/changes/overlay", dict(self.origin, Accept="text/html"), {
-                "instance": "radarr", "variant": "Keep", "item": "5", "title": "Bravo", "back": back})[2]["Location"]
+                "instance": "sonarr", "variant": "Keep", "item": "5", "title": "Bravo", "back": back})[2]["Location"]
         self.assertTrue(url.startswith(S.review_answered(back) + "&"), url)
 
     def test_setup_no_thanks_in_place(self):

@@ -768,7 +768,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   compare".
 - *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
   picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
-  is and the time left. A row from a check made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
+  is and the time left. A row from a check made before 1.2.8 has no button until Queue is checked again. After Remove,
+  Import or Grab now the row says so at once.
 
 ## Changes to apply
 
