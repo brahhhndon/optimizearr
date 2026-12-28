@@ -325,9 +325,10 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.7 to 1.2.5 | `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
-| 1.2.4 to 1.2.2 | that one and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
-| 1.2.1, 1.2.0 | both, and `service.jobs.indexer-retest` (testing indexers again) |
+| 1.2.8 | `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
+| 1.2.7 to 1.2.5 | both, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
+| 1.2.4 to 1.2.2 | all of those, and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
+| 1.2.1, 1.2.0 | all of those, and `service.jobs.indexer-retest` (testing indexers again) |
 | 1.1.10 | all of those, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
 | 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
 | 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |

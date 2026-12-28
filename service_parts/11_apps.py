@@ -2487,6 +2487,8 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
+            elif "which you hold for this library" in sk or "you hold that for this library" in sk:
+                held = f"You chose this for the library: <a href='{schedule_href('sweep').split('#')[0]}#hold-files'>Settings → Schedule</a>."
             elif arrtool.keep_held(sk):
                 first = {"gone": "Take that copy off <code>delete_profiles</code> in the config file, or take the title off Keep",
                          "open": "Tick its profile under <a href='/settings?tab=libraries'>Settings → Libraries</a>, or turn Upgrades Allowed "

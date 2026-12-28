@@ -179,7 +179,21 @@ details.
 
 A file that reached its score but is under the quality its profile wants is searched since 1.2.9. Radarr and Sonarr look at
 quality before score, so a 1080p file with a lower score may replace a good 720p one, also one with lossless sound or HDR.
-**Keep** or **Skip** on a title prevents it.
+**Keep** or **Skip** on a title prevents it. For a whole library there are two ticks on **Settings → Schedule**, on the
+upgrade search's row, both off by default (1.2.9): **hold files with HDR** (`sweep.hold_hdr`) and **hold files with lossless
+sound** (`sweep.hold_lossless`).
+
+- Ticked, every search for a better file (Cutoff unmet, x264, low score, Your own scores) leaves the library's files with
+  HDR, or with lossless sound, alone: also files it took before 1.2.9. A file whose picture or sound Radarr or Sonarr
+  hasn't read yet is left alone too.
+- In a season, one such file is enough. Its missing episodes are then searched one by one. Your own scores still looks for
+  the season's other episodes, a few at a time and by episode. A release found for one episode can hold more than one, so
+  it can still replace such a file of an episode beside it.
+- What remains: Radarr and Sonarr can still take a release that comes by on its own. A search you start by hand and the
+  fixes for a wrong language, poor 4K HDR and broken files can still replace such a file; in a season, also the files
+  beside it.
+- To fix → **Held by the upgrade search's guards** lists what they hold. **Let the upgrade search replace this…** doesn't
+  lift them: untick the library, and the next run searches its files again.
 
 To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
 this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,

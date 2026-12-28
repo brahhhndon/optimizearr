@@ -1891,6 +1891,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
+  - It also has two ticks per library, both off by default (1.2.9): **hold files with HDR** and **hold files with lossless
+    sound**. Ticked, the upgrade search looks for no better file for the library's files with it.
   - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such
     library with what the last search report counted, and searches a day. A new or raised number, and searches a day
     from off, go through the red confirm.

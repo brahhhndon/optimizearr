@@ -196,7 +196,8 @@ def own_score_read(model, n, cli, app, sw, index, only=None, look=False):
         say_leaving(n, leaving, OWN_SCORE)
     ctx = {"app": app, "cli": cli, "sw": sw, "pfull": pfull, "prov": index, "compact_names": set(),
            "naming": own_score_naming(cli, app), "parse": OwnParse(model, n, cli, plist, look),
-           "label_cost": label_cost_reader(model, n, app, None), "rescored": rescored_reader(model, n, plist)}
+           "label_cost": label_cost_reader(model, n, app, None), "rescored": rescored_reader(model, n, plist),
+           **sweep_holds_on(model, sw, n)}
     if app == "radarr":
         files = {f.get("movieId"): [f] for f in scored_movie_files(cli, [it["id"] for it in items]).values()}
     else:

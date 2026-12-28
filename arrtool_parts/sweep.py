@@ -727,7 +727,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
            "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n, plist)}
+           "rescored": rescored_reader(model, n, plist), **sweep_holds_on(model, sw, n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -748,7 +748,8 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
 SWEEP_GUARD_KEYS = {"blocked": "respect_blocked", "handpicked": "respect_handpicked", "drift": "respect_score_drift",
                     "compact": "respect_compact_collections"}
 # the order a held row names its guard in (the first that holds), and the preview's words for each class
-SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained")
+SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained",
+                     "hdr", "lossless")
 SWEEP_GUARD_WORDS = {
     "until": "at its profile's until score",
     "blocked": "scored as blocked",
@@ -760,7 +761,15 @@ SWEEP_GUARD_WORDS = {
     "grabbed": "its release scored higher than the file does",
     "once": "searched once, and where it came from isn't known",
     "gained": "the last round gained nothing",
+    # 1.2.9: the owner's choice per library (SWEEP_HOLDS)
+    "hdr": "your hold on HDR",
+    "lossless": "your hold on lossless sound",
 }
+# 1.2.9 (the owner's choice of 2026-12-28): Radarr and Sonarr look at the quality before the score, so a better quality
+# can cost a file its HDR or its lossless sound, and so can a better score. {guard: the sweep key, {library: true}}: only an
+# explicit true holds a library's files with it back from every lane that looks for a better file (cutoff, x264, cf_score,
+# own_score), and off is the default. The fix lanes and the missing one replace no good file
+SWEEP_HOLDS = {"hdr": "hold_hdr", "lossless": "hold_lossless"}
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
 DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
                                  # went from 25 to -525 is no choice to keep, and the search may replace it
@@ -789,6 +798,32 @@ SWEEP_ALLOW_NAMES = 5            # file names a held row keeps for the confirm (
 def sweep_guards_on(sw):
     """{guard: on}: every guard is on unless its sweep key is false"""
     return {g: (sw or {}).get(k) is not False for g, k in SWEEP_GUARD_KEYS.items()}
+
+
+def sweep_holds_on(model, sw, n):
+    """for hold_reasons' ctx: "keeps", the guards of SWEEP_HOLDS the owner turned on for library n, and what lossless is"""
+    maps = {g: (sw or {}).get(k) for g, k in SWEEP_HOLDS.items()}
+    return {"keeps": [g for g, v in maps.items() if isinstance(v, dict) and v.get(n) is True],
+            "lossless_re": model.d["lossless_audio_re"]}
+
+
+def held_kind(g, files, lossless_re):
+    """why a hold of SWEEP_HOLDS keeps these files (the movie's, or the whole season's: a search can replace each), or "".
+    A file whose sound or picture the app hasn't read is kept too, and so is a title none of whose files was seen"""
+    unread, what = not files, "lossless sound" if g == "lossless" else "HDR"
+    for f in files or ():
+        mi = f.get("mediaInfo") or {}
+        if g == "lossless":
+            codecs = audio_codecs(mi)
+            hit = next((c for c in codecs if re.search(lossless_re, c, re.I)), "")
+            unread = unread or not codecs
+        else:
+            kinds = [mi.get(k) for k in ("videoDynamicRangeType", "videoDynamicRange")]
+            hit = next((str(k).strip() for k in kinds if str(k or "").strip().upper() not in ("", "SDR")), "")
+            unread = unread or kinds == [None, None]
+        if hit:
+            return f"it has {what}{f' ({hit[:30]})' if hit != what else ''}, which you hold for this library (sweep.{SWEEP_HOLDS[g]})"
+    return f"whether it has {what} isn't known yet, and you hold that for this library (sweep.{SWEEP_HOLDS[g]})" if unread else ""
 
 
 def _hist_int(v):
@@ -1180,7 +1215,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     cut = (prof or {}).get("cutoffFormatScore")
     sc = [f.get("customFormatScore") for f in target if _cf_int(f.get("customFormatScore"))]
     if _cf_int(cut) and target and len(sc) == len(target) and min(sc) >= cut:
-        return [("until", (f"its file{'s score' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
+        return [("until", (f"its file{' scores' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
                            f"its profile's until score ({cut:,}): Radarr/Sonarr won't upgrade it"))]
     out = []
     pscore = _profile_scores(prof)
@@ -1226,7 +1261,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
         if cc:
             out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
                                     f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))
-    return out
+    return out + [(g, why) for g in ctx.get("keeps") or () if (why := held_kind(g, season_files, ctx["lossless_re"]))]
 
 
 def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
@@ -1420,7 +1455,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         sf = (ctx.get("mfile") or {}).get(it["id"]) or {}
         if "customFormats" in sf:                   # the guards read the scored file's formats and its import time
             mf["customFormats"] = sf["customFormats"]
-        for k in ("dateAdded", "id"):
+        for k in ("dateAdded", "id", "mediaInfo"):
             if k not in mf and k in sf:
                 mf[k] = sf[k]
         if it["id"] in ctx["mscore"]:
@@ -1812,8 +1847,11 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     """the guards on one library's cutoff-lane rows, in place (hold_rows). movies: {item id: its wanted record (Radarr),
     or {"qualityProfileId"} (Sonarr)}. Radarr: the movies' scored files, read 200 a call; Sonarr: the season's files
     wanted_targets read already. A file that can't be read leaves its row as it
-    was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held)"""
-    if not any(sweep_guards_on(sw).values()):
+    was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held, but for
+    the owner's holds of HDR and lossless sound)"""
+    holds = sweep_holds_on(model, sw, n)
+    keeps = holds["keeps"]
+    if not any(sweep_guards_on(sw).values()) and not keeps:
         return rows
     pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
     names, R = set(), None
@@ -1821,7 +1859,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
     ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n, plist), "orig": movies}
+           "rescored": rescored_reader(model, n, plist), "orig": movies, **holds}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1830,17 +1868,18 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         for r in rows:
             m = movies.get(r["id"]) or {}
             f = dict(m.get("movieFile") or {}, **(mfile.get(r["id"]) or {}))
-            if not f:
+            if not f and not keeps:
                 continue
             prof = pfull.get(m.get("qualityProfileId")) or {}
-            hold_rows([r], lambda *_: None, (r, [], [f], [f], prof, prof.get("name") or "", ctx, app, r["id"]))
+            hold_rows([r], lambda *_: None, (r, [], [f] if f else [], [f] if f else [], prof, prof.get("name") or "",
+                                             ctx, app, r["id"]))
     else:
         series_files = collections.defaultdict(list)
         for (sid, _sn), fs in season_files.items():
             series_files[sid] += fs
         for r in rows:
             fs = season_files.get((r["id"], r["season"])) or []
-            if not fs:
+            if not fs and not keeps:
                 continue
             prof = pfull.get((movies.get(r["id"]) or {}).get("qualityProfileId")) or {}
             hold_rows([r], lambda *_: None, (r, [], fs, series_files[r["id"]], prof, prof.get("name") or "", ctx, app,
@@ -1862,7 +1901,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
     index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
     R = Builder(model, n).build()
     ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)},
-           "rescored": rescored_reader(model, n, list(profs.values()))}
+           "rescored": rescored_reader(model, n, list(profs.values())), **sweep_holds_on(model, sw, n)}
     cost = label_cost_reader(model, n, app, R)
     meta = read_json_quiet(state_path(model, "sweep-meta.json"))
     series = {}
@@ -3496,8 +3535,9 @@ def until_gives_way(rows, lanes):
     by Radarr/Sonarr, so the until score's hold gives its place to the cutoff lane's row of the same title (season): that
     row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, for a row whose
     file was seen (its guards could look), and in a season when every file under the wanted quality ("under") is one of
-    the held row's own: another one was no target of it, and the search would look for its episode too. -> (the rows left, the season keys that gave way: their missing episodes are
-    still searched one by one)"""
+    the held row's own: another one was no target of it, and the search would look for its episode too. That row's guards
+    keep HDR and lossless sound where the owner holds them (SWEEP_HOLDS). -> (the rows left, the season keys that gave
+    way: their missing episodes are still searched one by one)"""
     under = {season_key(r): set(r["file_ids"] if r.get("app") == "radarr" else r.get("under") or ()) for r in rows
              if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else {}
     gone = {season_key(r) for r in rows if r.get("guard") == "until" and r["lane"] in ("x264", "cf_score")
@@ -3510,8 +3550,8 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
     lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, own_score, then the fix lanes language, hdr,
-    badfile; but until_gives_way); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
-    season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
+    badfile; but until_gives_way); one that own_score's own rules hold doesn't keep its place from the fix lanes, nor does one the owner's
+    holds keep (SWEEP_HOLDS: listed once, and the fix lanes still see its file). But a season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
     include_off (the preview): a fix lane (or own_score with a number set) that is off (0) is still listed, every row
     skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
@@ -3539,7 +3579,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
     rows, held = until_gives_way(rows, lanes)
-    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
+    seen, kept, plan, ep_cache = set(), set(), collections.OrderedDict(), {}
     watch = watch_data(model, now_ts)
     recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
@@ -3559,12 +3599,13 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             ordered = requested_first(ordered, req)
         for r in ordered:
             k = season_key(r)
-            if k in seen and not (k in held and r.get("by_episode")):
+            if (k in seen or k in kept and (lane in UPGRADE_LANES or r.get("guard") in SWEEP_HOLDS)) and \
+                    not (k in held and r.get("by_episode")):
                 continue
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
             if not off and not (lane == OWN_SCORE and r.get("guard")):
-                seen.add(k)            # an off lane's rows (the preview's) never hide a later lane's
+                (kept if r.get("guard") in SWEEP_HOLDS else seen).add(k)    # an off lane's rows (the preview's) never hide a later lane's
             if r.get("guard") and not off:
                 held.add(k)
             if not r["skip"] and file_only:
