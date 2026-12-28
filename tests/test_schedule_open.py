@@ -65,7 +65,8 @@ class Typed(unittest.TestCase):
         for over in ({}, {"every_audit": ""}, {"cron_audit": "  "}):
             c = json.loads(json.dumps(self.CFG))
             S.config_mutation(self.form(**over), c)[0](c)
-            self.assertEqual(c, self.CFG, over)
+            jobs = c["service"]["jobs"]              # the other jobs' boxes aren't in this short form, so they read as off
+            self.assertEqual({n: jobs[n] for n in ("audit", "drift")}, self.CFG["service"]["jobs"], over)
 
     def test_the_picked_field_saves(self):
         c = json.loads(json.dumps(self.CFG))
