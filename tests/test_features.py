@@ -569,7 +569,7 @@ class BatchExplain(RV.Base):
         self.assertIn("Suspicious release (block)",
                       next(x for x in res["results"][2]["instances"] if x["instance"] == "radarr")["expected"]["formats"])
         fx = res["fixtures"]["radarr"]
-        self.assertEqual(fx[0], {"t": titles[0], "must": ["x265 Bluray source", "x265 Prof"]})
+        self.assertEqual(fx[0], {"t": titles[0], "must": ["x265 Bluray source (name at the end)", "x265 Prof"]})
         self.assertEqual(self.radarr.writes, [])
         rc, out = self.run_cmd(T.cmd_explain, title=titles[:1], json=False, offline=True, fixtures=True,
                                titles_file=None)

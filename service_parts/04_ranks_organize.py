@@ -1682,6 +1682,8 @@ def _describe_edit(e):
             return f"{e['instance']}: {score_key_word(e['key'])} {where} (score {fmt_n(e['value'])})"
         return (f"{e['instance']}: remove the {score_key_word(e['key'])} score override" if e["value"] is None
                 else f"{e['instance']}: set {score_key_word(e['key'])} to {e['value']}")
+    if e["kind"] == "files":
+        return f"{e['instance']}: rank its files for {SMALL_FILES_NAMES[e['value']]} (instances.json)"
     if e["kind"] == "mode":
         return (f"{e['instance']}: make it Read only (instances.json)" if e["mode"] == "protect" else
                 f"{e['instance']}: make it {KIND_WORDS[e['pack']]} (instances.json)" if e.get("pack") in KIND_WORDS
@@ -1769,7 +1771,7 @@ def tier_options(tiers, cur="", suggested=""):
 # the Score override list: each format key in words, grouped (anything not listed falls in "Other")
 SCORE_KEY_GROUPS = (
     ("Ranks", ("prof", "sev", "sartre", "qxr", "taoe", "tigole", "mid", "midweb", "trusted265", "compact",
-               "compact2", "megusta", "fallback", "t1", "t2", "t3")),
+               "compact2", "megusta", "fallback", "small265", "t1", "t2", "t3")),
     ("Blocks (never grab)", ("lq", "lq_soft", "hdr_block", "threed_block", "ai_upscale", "suspicious_block",
                              "foreign_block", "audio_description", "polish_block", "lang_code_block", "ai_dub_block", "hi10p_block",
                              "remux_block_new", "extras_block", "edition_trap", "obfuscated", "not_original",
@@ -1785,6 +1787,7 @@ SCORE_KEY_GROUPS = (
 )
 SCORE_KEY_WORDS = {
     "lq": "Low quality groups", "lq_soft": "Low quality, soft (small minus)", "hdr_block": "HDR blocked",
+    "small265": "Small x265 groups (Smallest files)",
     "threed_block": "3D blocked", "ai_upscale": "AI upscales", "suspicious_block": "Suspicious releases",
     "foreign_block": "Foreign-language only", "audio_description": "Audio description track",
     "polish_block": "Polish releases", "lang_code_block": "Language codes in the name",

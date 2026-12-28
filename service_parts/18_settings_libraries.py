@@ -322,6 +322,28 @@ def variants_left_words(f, cfg):
     return out
 
 
+def small_files_edits(f, cfg):
+    """Settings → Libraries' Files selects -> the changes they make: {"kind": "files", ...} for each library whose pick
+    differs from the live config, value None (take a staged one out) where it matches it. Always staged, never saved at
+    once: the plan shows each file it would replace"""
+    out = []
+    for n, i in sorted((cfg.get("instances") or {}).items()):
+        v = f.get(f"files_{n}")
+        if not isinstance(i, dict) or v is None:
+            continue
+        if v not in SMALL_FILES_NAMES:
+            raise ValueError(f"{n}: pick {' or '.join(SMALL_FILES_NAMES.values())}")
+        same = (v == "smallest") == small_files_on(i)
+        why = "" if same or v == "best" else small_files_refusal(n, i)
+        if why:
+            raise ValueError(f"{n}: {why}")
+        if not same and str(f.get(f"mode_{n}") or "tiered").split(":")[0] != "tiered":
+            raise ValueError(f"{n}: what its files are ranked for is a Managed library's choice. Change its type or its "
+                             "files, not both. Nothing was saved.")
+        out.append({"kind": "files", "instance": n, "value": None if same else v})
+    return out
+
+
 def library_mode_edits(f, cfg):
     """Settings → Libraries' Mode selects -> the changes they make: {"kind": "mode", ...} for each library whose pick
     differs from the live config, and mode None (take a staged one out) where it matches the live config. The caller
@@ -437,9 +459,10 @@ def save_confirm_page(f, what, diff, ch, keys_going, mode_edits, cfg=None):
     sec = (f or {}).get("section")
     does = (_e(SAVE_CONFIRM_DOES[sec].format(**save_confirm_vals(f, what))) if sec in SAVE_CONFIRM_DOES
             else f"{_e(sentence(what))}.")
-    staged = any(e["mode"] is not None for e in mode_edits or [])
-    keeps = ("Radarr, Sonarr and your files. A change of type is staged on Changes instead: nothing is changed to "
-             "them until you plan and Apply." if staged else
+    staged = any(e.get("mode") is not None for e in mode_edits or [])
+    ranked = any(e.get("kind") == "files" and e.get("value") for e in mode_edits or [])
+    keeps = (f"Radarr, Sonarr and your files. {'A change of type' if staged else 'What its files are ranked for'} is staged "
+             "on Changes instead: nothing is changed to them until you plan and Apply." if staged or ranked else
              "Radarr, Sonarr, your other apps and your files: this save changes nothing in them.")
     if sec == "instance_remove" and remove_library_keeps(f.get("instance"), cfg):
         keeps += " " + remove_library_keeps(f.get("instance"), cfg)
@@ -807,7 +830,7 @@ def config_mutation(f, cfg):
         insts_ = cfg.get("instances") if isinstance(cfg.get("instances"), dict) else {}
         for k in f:
             k = str(k)
-            n = next((k[len(p):] for p in ("url_", "mode_", "sp_") if k.startswith(p)), None)
+            n = next((k[len(p):] for p in ("url_", "mode_", "files_", "sp_") if k.startswith(p)), None)
             if n is None and k.split("~", 1)[0] in ("vkshown", "lgshown", "llshown", "spshown") and "~" in k:
                 n = k.split("~", 1)[1]
             if n is not None and not isinstance(insts_.get(n), dict):
@@ -851,6 +874,20 @@ def config_mutation(f, cfg):
                 if why:
                     raise ValueError(why)
             modes[n] = k
+        # a first start's library only (the wizard's Save): any other pick is staged before it gets here
+        smalls = {}
+        for n, i in (cfg.get("instances") or {}).items():
+            v = f.get(f"files_{n}")
+            if not isinstance(i, dict) or v is None:
+                continue
+            work = {"instances": {n: copy.deepcopy(i)}, "ladders": cfg.get("ladders")}
+            if n in modes:
+                set_library_mode(work, n, *modes[n])
+            if v not in SMALL_FILES_NAMES:
+                raise ValueError(f"{n}: pick {' or '.join(SMALL_FILES_NAMES.values())}")
+            if (v == "smallest") != small_files_on(i):
+                set_small_files(work, n, v)              # refused here, in words, before anything is saved
+                smalls[n] = v
         sps, lgs, lls, vks = {}, {}, {}, {}
         for n, i in (cfg.get("instances") or {}).items():
             if not isinstance(i, dict):
@@ -930,6 +967,8 @@ def config_mutation(f, cfg):
                     c["instances"][n].pop(key, None)
             for n, (mode, lad, pack) in modes.items():
                 set_library_mode(c, n, mode, lad, pack)
+            for n, v in smalls.items():
+                set_small_files(c, n, v)
             for n, names in sps.items():
                 if names or "score_profiles" in c["instances"][n]:
                     c["instances"][n]["score_profiles"] = names
@@ -969,7 +1008,7 @@ def config_mutation(f, cfg):
         cur_hosts = [str(h) for h in cur_sv.get("allowed_hosts") or []] if isinstance(cur_sv.get("allowed_hosts"),
                                                                                        list) else []
         theme_words = {"dark": "dark (default)", "light": "light", "auto": "auto (follows the browser)"}
-        parts = (["the libraries"] if urls or modes or sps or lgs or lls or vks else []) + \
+        parts = (["the libraries"] if urls or modes or smalls or sps or lgs or lls or vks else []) + \
             ([f"the theme ({theme_words[cur_theme]} → {theme_words[theme]})"]
              if theme is not None and theme != cur_theme else []) + \
             (["the host names"] if hosts is not None and hosts != cur_hosts else []) + \

@@ -153,6 +153,46 @@ class SweepLock(RV.Base):
         self.assertIn("--understood", str(e.exception))
         self.assertFalse([d for d in os.listdir(self.model.state_dir) if d.startswith("pre-restore-")])
 
+    def test_the_bluray_bonus_goes_from_one_format_to_two_and_back(self):
+        """1.2.5: "x265 Bluray source" keeps its name and its id, one format is added, no release has both. Undo gives the
+        old one all its names back, and what it leaves of the new one scores nothing"""
+        def names():
+            return {c["name"]: c for c in self.radarr.cfs}
+
+        def score(t):
+            cfs = T.prepare_cfs(self.radarr.cfs)
+            prof = next(p for p in self.radarr.profiles if any(i["score"] for i in p["formatItems"]))
+            sc = {i["name"]: i["score"] for i in prof["formatItems"]}
+            got = T.evaluate(cfs, t, "radarr")
+            return sum(sc.get(n, 0) for n in got), got & set(T.X265_BLURAY_CFS)
+        first, second, _trusted = T.X265_BLURAY_CFS
+        rel = [f"Copper.Lantern.2021.1080p.BluRay.x265-{g}" for g in ("SEV", "HONE", "TAoE")]
+        with mock.patch.object(T.Builder, "split_risky", lambda self, n: (list(n), [])):          # one format, as before
+            self.radarr.cfs = [c for c in self.radarr.cfs if c["name"] != second]
+            for p in self.radarr.profiles:
+                p["formatItems"] = [i for i in p["formatItems"] if i["name"] != second]
+            self.applied()
+            old, was = names()[first], [score(r) for r in rel]
+            self.assertNotIn(second, names())
+            self.assertEqual([w[1] for w in was], [{first}] * 3)
+        bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
+        old = json.loads(json.dumps(old))
+        self.applied()
+        self.assertEqual(names()[first]["id"], old["id"])
+        self.assertEqual([c["name"] for c in self.radarr.cfs].count(first), 1)
+        now = [score(r) for r in rel]
+        self.assertEqual([s for s, _ in now], [s for s, _ in was])
+        self.assertEqual([f for _, f in now], [{second}, {second}, {first}])
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([score(r)[0] for r in rel], [s for s, _ in was])
+        self.assertEqual([s["name"] for s in names()[first]["specifications"]], [s["name"] for s in old["specifications"]])
+        # and an older version's own Apply over the two: the one it doesn't know keeps no score, so nothing counts twice
+        self.applied()
+        with mock.patch.object(T.Builder, "split_risky", lambda self, n: (list(n), [])):
+            self.applied()
+        self.assertEqual([score(r)[0] for r in rel], [s for s, _ in was])
+
     def test_restore_locks_the_sweep(self):
         self.applied()
         bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "test")
@@ -486,6 +526,50 @@ class ApplyChecks(RV.Base):
                          ["lists the same groups in another order"])
         self.assertTrue(T.cf_change_lines(cf("a.*b"), cf("a.+b"))[0].startswith("changes condition"))
 
+    def test_the_end_anchored_names_read_as_groups_in_both_forms(self):
+        """1.2.5 writes them another way (a UTR re-post names its encoder too); a library has the old way until Apply"""
+        old = r"(?:\bAAA\b|(?<=[\s.\-_\[(])(?:BBB|(?-i:Kira)|CCC)[\])\s]*(?:x)?$)"
+        b = T.Builder(self.model, "radarr")
+        new = b.names_regex(["Tigole", "SEV", "Kira", "Sartre", "Ghost"])
+        self.assertIn(T.UTR_FORM, new)
+        for rx, want in ((old, {"AAA", "BBB", "Kira", "CCC"}), (new, {"Tigole", "SEV", "Kira", "Sartre", "Ghost"})):
+            self.assertEqual(T.cf_group_names(T.spec("Group", "ReleaseTitleSpecification", rx)), want)
+        # every condition of the three Bluray formats that lists names is read so, whatever it is called
+        for cfname in T.X265_BLURAY_CFS:
+            for sp in b.build()["cfs"][cfname]["specifications"]:
+                if sp["name"].startswith(("Group", "Not an x265-tier name", "Not a name of")):
+                    self.assertGreater(len(T.cf_group_names(sp) or ()), 20, (cfname, sp["name"]))
+
+    def test_from_any_group_to_a_list_is_said_as_that(self):
+        """1.2.5: the x264 season packs went from any group to listed groups only, and the plan said "adds groups" """
+        def rg(name, rx, neg=False, req=True):
+            return dict(T.spec(name, "ReleaseGroupSpecification", rx, required=req), negate=neg)
+
+        def lines(old, new):
+            return T.cf_change_lines({"specifications": old}, {"specifications": new})
+        named, x264 = rg("Named group", "."), T.spec("x264", "ReleaseTitleSpecification", "x264", required=True)
+        left = [named, rg("Not left out", "^(OLD|CCC)$", True)]
+        self.assertEqual(lines([x264] + left, [x264, rg("Group", "^(AAA|BBB)$")]),
+                         ["now only for these groups: AAA, BBB (before: any group not left out)"])
+        self.assertEqual(lines([x264], [x264, rg("Group", "^(AAA)$")]),
+                         ["now only for this group: AAA (before: any group not left out)"])
+        # a group it left out and now lists gets in: that part widens, so it stays; so does another condition
+        self.assertEqual(lines(left, [x264, rg("Group", "^(AAA|CCC)$")]),
+                         ["now only for these groups: AAA, CCC (before: any group not left out)",
+                          "removes group CCC from the ones it leaves out", "adds condition 'x264'"])
+        # back to any group
+        self.assertEqual(lines([rg("Group", "^(AAA|BBB)$")], left),
+                         ["no longer only for these groups: AAA, BBB (now: any group not left out)"])
+        self.assertEqual(lines([rg("Group", "^(AAA|CCC)$")], left),
+                         ["no longer only for these groups: AAA, CCC (now: any group not left out)",
+                          "adds group CCC to the ones it leaves out"])
+        many = lines([named], [rg("Group", "^(" + "|".join(f"G{i:02d}" for i in range(50)) + ")$")])
+        self.assertIn("G39 and 10 more (before", many[0])
+        # a list that grows or shrinks, a list that isn't required, a pattern that can't be read: today's words
+        self.assertEqual(lines([rg("Group", "^(AAA|BBB)$")], [rg("Group", "^(AAA|CCC)$")]), ["adds group CCC", "removes group BBB"])
+        self.assertEqual(lines([named], [named, rg("Group", "^(AAA)$", req=False)]), ["adds group AAA"])
+        self.assertEqual(lines([rg("Group", "a.*b")], [rg("Group", "^(AAA)$")])[0], "adds group AAA")
+
     def test_protected_library_write_is_refused_by_the_harness(self):
         cli, _, _ = T.connect(self.model)["radarr-archive"]
         with self.assertRaisesRegex(T.Abort, "BLOCKED"):
@@ -529,10 +613,27 @@ class RestoreSaysWhatItDoes(RV.Base):
                      "delay profile 'the default': Torrent delay: 5 -> 60"):
             self.assertIn(want, vals)
         self.assertTrue(any(v.startswith("naming: Rename movies: ") for v in vals), vals)
-        self.assertTrue(any(v.startswith(f"custom format '{self.radarr.cfs[0]['name']}': adds group") for v in vals), vals)
+        self.assertTrue(any(v.startswith(f"custom format '{self.radarr.cfs[0]['name']}': now only for this group: ") for v in vals), vals)
         h = S.restore_dry_run_html(out, "radarr")
         self.assertIn(f"put {len(vals)} values in radarr back", h)
         self.assertIn("1234 → ", h)
+
+    def test_a_shipped_list_reads_as_names(self):
+        """1.2.5: the shipped lists spell some groups as patterns, which only the group aliases turn back into names:
+        the season packs from listed groups only back to any group, as a backup from before 1.2.5 has them"""
+        pack = next(b for n, b in T.Builder(self.model, "sonarr").build()["cfs"].items() if n == "x264 Bluray season pack")
+        cf = self.radarr.cfs[0]
+        cf["specifications"] = [T.spec("Named group", "ReleaseGroupSpecification", ".", required=True)]
+        self.bdir = _testenv.quiet(T.backup, self.model, {"radarr": self.clients["radarr"]}, "any-group")
+        cf["specifications"] = copy.deepcopy(pack["specifications"])
+        out = self.restore()[1]
+        line = next(v for v in S.restore_values(out) if v.startswith(f"custom format '{cf['name']}'"))
+        self.assertRegex(line, r"': no longer only for these groups: .+ and \d+ more \(now: any group not left out\)")
+        self.assertNotIn("Listed x264 group", line)
+        with mock.patch.object(self.radarr, "put", lambda p, b: {}):          # nothing is saved: the list after a restore
+            rc, out = self.restore(apply=True, understood=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no longer only for these groups: ", out.partition(T.RESTORE_LEFT_HEAD)[2])
 
     def test_nothing_to_do_says_so(self):
         self.restore(apply=True, understood=True)

@@ -37,6 +37,25 @@ class Checks(unittest.TestCase):
     def test_a_config_that_fits_says_nothing(self):
         self.assertEqual(T.config_review(base_cfg()), [])
 
+    def test_no_efficient_tip_for_a_smallest_files_library(self):
+        """1.2.5: such a library's own order is already smaller than Efficient's"""
+        with open(os.path.join(os.path.dirname(HERE), "config", "examples", "smallest-files.json")) as fh:
+            order = json.load(fh)["instances"]["radarr"]
+        with open(os.path.join(os.path.dirname(HERE), "data", "tiers.json")) as fh:
+            self.assertEqual(json.load(fh)["scores"]["qxr"], T.REVIEW_QXR_SCORE)
+        order = {k: order[k] for k in ("score_overrides", "large264", "thresholds")}
+        for vs in (["Keep"], []):
+            c = base_cfg()
+            c["instances"]["radarr"].update(copy.deepcopy(order), features={"variants": vs})
+            f = [x for x in T.config_review(c) if x["id"] == "new:variants"]
+            self.assertEqual(len(f), 0 if vs else 1)
+            self.assertNotIn("Efficient", " ".join(x["what"] + x["why"] for x in f))
+        c["instances"]["radarr"]["score_overrides"].pop("qxr")            # QxR put back on the Ladder: still that order
+        self.assertNotIn("Efficient", next(x["why"] for x in T.config_review(c) if x["id"] == "new:variants"))
+        c["instances"]["other"] = dict(base_cfg()["instances"]["radarr"], features={"variants": []})
+        f = next(x for x in T.config_review(c) if x["id"] == "new:variants")
+        self.assertIn("Only Keep makes sense in radarr (Smallest files).", f["why"])
+
     def test_variant_named_but_not_listed(self):
         c = base_cfg()
         c["instances"]["radarr"].update(score_profiles=["1080p", LOSSLESS], features={"variants": ["Keep", "Efficient"]})

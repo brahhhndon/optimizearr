@@ -282,9 +282,10 @@ export function nearestAt(xs, x) {
 
 /**
  * The Trends chart's value range (its y axis): a count starts at 0, so a line's height reads as its size; free space
- * spans its own values. A flat range is widened, so the axis's two labels never say the same number.
+ * spans its own values. A flat range is widened, so the axis's two labels never say the same number. The x265 share spans
+ * its own values too, but at least 10 points of the 0 to 100, so a move from 41% to 42% is no cliff.
  * @param {number[]} vals every shown series' values
- * @param {string} series misscored, cutoff or free
+ * @param {string} series x265, misscored, cutoff or free
  * @returns {{ lo: number, hi: number }}
  */
 export function chartRange(vals, series) {
@@ -294,6 +295,11 @@ export function chartRange(vals, series) {
   }
   let lo = Math.min(...ok);
   let hi = Math.max(...ok);
+  if (series === "x265") {
+    const span = Math.max(10, Math.ceil(hi) - Math.floor(lo));
+    lo = Math.min(100 - span, Math.max(0, Math.round((lo + hi - span) / 2)));
+    return { lo, hi: lo + span };
+  }
   if (series !== "free") {
     lo = Math.min(0, lo);
   }
@@ -358,7 +364,7 @@ export function andList(names) {
 }
 
 /**
- * A number as the page writes it: 1,234; a size in bytes as TB or GB.
+ * A number as the page writes it: 1,234; a size in bytes as TB or GB; the x265 share as 43%.
  * @param {number} v
  * @param {string} series
  * @returns {string}
@@ -367,7 +373,7 @@ export function valueText(v, series) {
   if (series === "free") {
     return v >= 1e12 ? `${(v / 1e12).toFixed(2)} TB` : `${(v / 1e9).toFixed(1)} GB`;
   }
-  return Number.isInteger(v) ? v.toLocaleString("en-US") : v.toFixed(1);
+  return (Number.isInteger(v) ? v.toLocaleString("en-US") : v.toFixed(1)) + (series === "x265" ? "%" : "");
 }
 
 /**

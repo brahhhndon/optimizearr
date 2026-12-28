@@ -951,7 +951,7 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
             if c.get("id") in spec0 and spec0[c.get("id")] == stable_hash(c.get("specifications"))}
     fresh = [c for c in cfs1 if c.get("id") not in same]
     rank_names = set((R.get("tier_cf") or {}).values()) | set(R.get("custom_cf") or ()) | \
-        {k for k in (R.get("cfs") or {}) if str(k).startswith(("x264 Tier", "Large x264"))}
+        {k for k in (R.get("cfs") or {}) if str(k).startswith(("x264 Tier", "Large x264", SMALL265_CF))}
     rank_ids = {c.get("id") for c in cfs1 if c.get("name") in rank_names}
     lib_moves = {str(g).lower() for g in (model.library_moves(n) or {})} | \
         {str(g).lower() for g in ((getattr(model, "rank_moves", None) or {}).get("moves") or {})}
@@ -1836,6 +1836,7 @@ def verify_run(model, args, fails, at):
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
     rollout_pending, lives, waiting, updating = [], {}, {}, {}
+    rank_hits = {}                  # what rank_notes matched, for the next library with the same formats
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
             continue
@@ -1895,6 +1896,8 @@ def verify_run(model, args, fails, at):
         own_room_count(model, n, R, ops)
         warns += own_room_warnings(n, ops.get("own_room"))
         for w in own_room_notes(n, ops.get("own_room")):
+            print(f"  note  {w}")
+        for w in rank_note_lines(model, n, R, rank_hits):  # 1.2.5: said here only, they never change what the check finds
             print(f"  note  {w}")
         # 1.1.3 (U4-02): a format of the owner's that stops every x265 grab: a warning, never a failure
         warns += [f"{n}: {w}" for w in (x265_blocked_words(r, app) for r in ops.get("foreign_scored") or []) if w]

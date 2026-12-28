@@ -4,7 +4,7 @@ A release is scored on its title with no file name (the arr strips a media exten
 or renamed name plus its file name with .mkv, as the arr does.
 
 Run from the tool folder:  python3 -m unittest tests.test_x264_size_rules -v"""
-import copy, os, sys, unittest
+import copy, json, os, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -233,9 +233,33 @@ class Scoring110(unittest.TestCase):
         pk = "Show.S01.1080p.BluRay.DD5.1.x264-{g}"
         self.assertEqual(score("sonarr", pk.format(g="KNiVES"), 40), 1975)          # was 1885
         self.assertEqual(score("sonarr", pk.format(g="KNiVES"), 14.9), 1885)        # under the 15 GiB floor
-        self.assertEqual(score("sonarr", pk.format(g="RANDOPK"), 40), 225)          # any named group
+        self.assertEqual([score("sonarr", pk.format(g="RANDOPK"), s) for s in (14, 40, 150, 250)], [135] * 4)  # no band
         self.assertGreater(score("sonarr", pk.format(g="KNiVES"), 40),
                            score("sonarr", "Show.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb", 22))   # over T1 WEB 1920
+
+    def test_no_two_unknown_packs_replace_each_other(self):
+        """1.2.5: a pack's points are a release's only, so an unknown group's pack of 15 GiB beat its own episode files by
+        the upgrade step, and two packs could swap in turn. Every pair, in the shipped ranking and in Smallest files"""
+        with open(os.path.join(ROOT, "config", "examples", "smallest-files.json"), encoding="utf-8") as fh:
+            ex = json.load(fh)["instances"]["sonarr"]
+        small = model(sonarr={k: ex[k] for k in ("score_overrides", "large264", "thresholds")})
+        for m in (M, small):
+            r = T.Builder(m, "sonarr").build()
+            cfs, sc = T.prepare_cfs(r["cfs"].values()), r["scores"]
+            step = r["thresholds"]["minUpgradeFormatScore"]
+            pts = lambda t, **kw: sum(sc.get(c, 0) for c in T.evaluate(cfs, t, "sonarr", **kw))  # noqa: E731
+            packs = []
+            for g in ("RANDOPK", "OTHERPK", "KNiVES", "NTb"):
+                for word in ("", "REPACK.", "Remastered."):
+                    for audio in ("", "DD5.1.", "DTS-HD.MA.5.1."):
+                        for gib, eps in ((10, 10), (15, 12), (40, 20), (100, 24), (150, 60), (230, 92)):
+                            name = f"Show.{{}}.{word}1080p.BluRay.{audio}x264-{g}"
+                            ep = name.format("S01E01")
+                            packs.append((name.format("S01"), gib, pts(name.format("S01"), size_gib=gib),
+                                          pts(ep, filename=ep + ".mkv", size_gib=gib / eps, group=g, release_type=1)))
+            swaps = [(a[:2], b[:2]) for i, a in enumerate(packs) for b in packs[i:]
+                     if a[2] - b[3] >= step and b[2] - a[3] >= step]
+            self.assertEqual(swaps, [])
 
     def test_pack_exception_to_i1_packs_only(self):
         """the owner's stated exception (call 23): a pack one tier higher replaces a listed x264 Bluray episode file

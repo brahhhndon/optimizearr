@@ -14,7 +14,8 @@ ahead. (If the owner's config already exists and `doctor` passes, start at step 
    - the Radarr and Sonarr URLs as reachable from this machine
    - whether they run any other Radarr/Sonarr (4K, kids, anime). Those stay untouched unless the owner adds them
      from `config/examples/extra-libraries.json`
-   - what they want: smallest good files (x265-first, this repo's default), or keep big x264/lossless audio (the
+   - what they want: the best encoders, still small (x265-first, this repo's default), the smallest
+     files (picture quality goes down), or keep big x264/lossless audio (the
      `Lossless` / `Keep` variants), and whether non-English originals matter (anime, K-drama)
    - whether the server is Unraid. If not, keep `"connection": {"method": "static"}`: the cache, mover and parity
      guards then don't run, so say so before any sweep

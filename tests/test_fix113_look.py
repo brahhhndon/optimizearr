@@ -122,7 +122,7 @@ class PresetOnNext(W.Page):
         self.assertEqual(c, 303)
         self.assertTrue(h["Location"].startswith("/wizard?step=3&msg="), h["Location"])
         body = S.html.unescape(self.req("GET", h["Location"], self.h)[1].decode())
-        self.assertIn("Filled in from Smallest good files", re.sub(r"<[^>]+>", "", body))
+        self.assertIn("Filled in from Best encoders, still small", re.sub(r"<[^>]+>", "", body))
         self.assertIn(S.WIZ_STILL_READ_ONLY, body)
         d = self.state()["draft"]
         self.assertEqual((d["preset"], d["files"]), ("small", "small"))

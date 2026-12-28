@@ -146,6 +146,14 @@ class ByName(Base):
         self.assertNotIn("by their name only", out)
 
 
+class SmallestFiles(Base):
+    def test_no_space_figure_for_a_library_that_ranks_small_files_first(self):
+        """1.2.5: its own profile asks for a compact file already, so "GB back as Efficient" would be wrong there"""
+        self.model.c["instances"]["radarr"]["score_overrides"] = {"compact": 5200, "qxr": 3200}
+        k = self.by_kind(self.audit()[2])
+        self.assertEqual(k["efficient"], [("sonarr", "Big Show")])
+
+
 class Suggestions(Base):
     def test_efficient_keep_and_transcoded_4k(self):
         rc, out, rep = self.audit()

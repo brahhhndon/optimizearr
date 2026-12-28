@@ -27,7 +27,7 @@ the x264 ones are always written "x264 Tier 1" to "x264 Tier 3". The format name
 3. **Keep what's already good, and rank new releases on merit.** A big x264 *file* you already own from a group the lists don't know keeps Large x264 (2450), above x265 Tier 7, so a 12 GB encode isn't swapped for a mid-tier 2 GB x265. A listed x264 *file* you own counts as if it were in the size sweet spot (`x264 kept`), so it is not swapped for another listed group's. A new *release* from an unknown group is ranked on merit: one fixed lift (1200), under every listed group and over Tier 8. Owned files never score lower than before, except a file whose extension `File on disk` does not list (for example `.mts`): it scores as a release would. The Lossless profile variant goes further.
 4. **Block, don't just lower.** Wrong-language dubs, 3D, Hi10P x264 and known-bad groups get −10000 (HDR/DV on 1080p −20000), so they are never grabbed. The language guards assume an English library: `features.language_guards: false` turns them off for one that isn't (docs/FAQ.md).
 5. **Files must carry codec and group in their names.** Otherwise files can't be scored like releases. See diagnostics.md.
-6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
+6. **Dictionary-word group names match only in the group position.** Names that are also ordinary words (Ghost, Silence, Prof, Panda, PiRaTeS … the `risky_names` list) match only at the end of a release title or file name, optionally followed by the id tag of a file name format (`[tmdbid-…]`, `{imdb-…}`, `{tvdb-…}`) and by a public tracker's tag (`[TGx]`, `[EZTVx.to]`, ` EZTV`; `regex.tracker_suffix`). So an episode titled "Pirates" doesn't count as the PiRaTeS group, while `…H.265-PiRaTeS[TGx]` still does.
 
 ## x265 ladder
 
@@ -78,7 +78,9 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 9. x265 first is unchanged: every x265 Tier 7 release beats every x264 release and replaces every listed x264 file, like for like. One case to know: a listed x264 **repack file that names an edition** (a Tier 1 Director's Cut REPACK DTS-HD MA Bluray, 2125) is replaced by a Tier 7 release only when that release names the same edition (2240, +115). A plain Tier 7 release (2200) is +75, under the 100 step, and stays put: a release that doesn't name the Director's Cut is often the theatrical cut. This is on purpose (the owner's call in 1.1.0); it keeps an edition you chose.
 10. Files and releases are told apart by one 0-point format, **File on disk** (the file name ends in a media extension; the arr strips one from a release title before any format sees it). It is added in two plan/apply rounds that stop if the arr does not behave (see [write-gates.md](write-gates.md#the-file-marker-and-its-two-round-rollout-109)). `instances.<name>.features.file_marker: false` keeps 1.0.9 without the size rules and without the marker.
 
-**Season packs** (1.1.0): Sonarr's Size sees a pack's whole size and a format can't divide it by the episode count, so the per-episode bands never apply to a pack. A named group's x264 Bluray season pack of **15 GiB or more** gets one band instead, `x264 Bluray season pack` +90 (the sweet spot's value; not a repack, which keeps `x264 kept`). A Tier 2 KNiVES Bluray pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under 15 GiB a pack keeps 1885. **The one exception to "a tier alone never swaps one listed x264 file for another"** (the owner's call): a pack one tier higher replaces a listed x264 Bluray episode file by tier alone (Tier 1 pack over a Tier 2 episode file: 50 + 50 + 90 − 90 = 100, the upgrade step). It is packs only: a single release one tier higher still doesn't, and a pack of the same tier never does (`verify` checks both). A multi-episode file reads as its whole size.
+**Season packs** (1.1.0): Sonarr's Size sees a pack's whole size and a format can't divide it by the episode count, so the per-episode bands never apply to a pack. A listed group's x264 Bluray season pack of **15 GiB or more** gets one band instead, `x264 Bluray season pack` +90 (the sweet spot's value; not a repack, which keeps `x264 kept`). A Tier 2 KNiVES Bluray pack of 40 GiB goes from 1885 to 1975, over Tier 1 NTb's AMZN WEB-DL pack (1920). Under 15 GiB a pack keeps 1885. **The one exception to "a tier alone never swaps one listed x264 file for another"** (the owner's call): a pack one tier higher replaces a listed x264 Bluray episode file by tier alone (Tier 1 pack over a Tier 2 episode file: 50 + 50 + 90 − 90 = 100, the upgrade step). It is packs only: a single release one tier higher still doesn't, and a pack of the same tier never does (`verify` checks both). A multi-episode file reads as its whole size.
+
+**Listed groups only** (1.2.5): 1.1.0 gave the season pack bands to any named group. An unknown group's episode files don't keep the 90 points once imported, so two such packs could replace each other in turn. That choice is now narrower: a pack from a group in no x264 tier gets no pack band, of any size. A 40 GiB one scores 135 again, not 225. No file scores differently, and no listed group's pack does.
 
 **Pack size by what a season could hold** (1.1.1): Sonarr hands a custom format the pack's whole size (the release's size, as it is; no episode count and no runtime reach a format), so a format can't divide it per episode. The pack bands assume a season of 6 to 24 episodes instead. A one-season pack keeps the +90 up to **144 GiB** (24 episodes at the sweet spot's top, 6 GiB); from there to **216 GiB** (24 at the big band's top, 9 GiB) no such season is in the sweet spot, so it gets the big band (+20, `x264 Bluray season pack: a bit big`); past 216 GiB every such season is too big (−30, `x264 Bluray season pack: too big`). A multi-season pack (`S01-S03`, `Seasons 1-3`, `Complete Series`) keeps +90 up to 144 GiB and gets no band past it: its episode count is anyone's guess. The cut is generous on purpose (it assumes 24 episodes; a 10-episode season at 150 GiB is 15 GiB an episode and gets +20, not −30), and like every band it is release-only, so no file you own scores differently. The one size setting that sees each episode is the quality size: Sonarr multiplies a quality's MB per minute by the runtime of every episode in the pack ([profiles.md](profiles.md#quality_sizes)).
 
@@ -92,8 +94,8 @@ A group is in one x264 tier, whatever the source: the first list that names it w
 | `unknown_x264_lift` | 1200 | `x264 Bluray (other group, release)`: one lift for an unknown group's big x264 Bluray release, never for a file |
 | `x264_size_too_big` | −30 | `x264 Bluray size: too big` (1.1.0): movies over 20 GiB, episodes over 9 GiB (1.1.1: up to 30 and 13 GiB), not a multi-episode release; releases only, so it breaks ties and never lowers a file |
 | `x264_size_far_too_big` | −60 | `x264 Bluray size: far too big` (1.1.1): movies over 30 GiB, episodes over 13 GiB, the same conditions |
-| `x264_size_pack` | 90 | `x264 Bluray season pack` (1.1.0, Sonarr): a named group's x264 Bluray season pack, the whole pack 15 GiB or more (1.1.1: up to 144 GiB), not a repack |
-| `x264_size_big` / `x264_size_too_big` | 20 / −30 | also `x264 Bluray season pack: a bit big` (one season, 144-216 GiB) and `: too big` (one season, over 216 GiB) (1.1.1, Sonarr) |
+| `x264_size_pack` | 90 | `x264 Bluray season pack` (1.1.0, Sonarr): a listed group's (1.2.5; before, any named group's) x264 Bluray season pack, the whole pack 15 GiB or more (1.1.1: up to 144 GiB), not a repack |
+| `x264_size_big` / `x264_size_too_big` | 20 / −30 | also `x264 Bluray season pack: a bit big` (one season, 144-216 GiB) and `: too big` (one season, over 216 GiB) (1.1.1, Sonarr; listed groups only from 1.2.5) |
 | `unknown_x264_web_lift` | 1000 | `x264 WEB-DL (other group, release)` (1.1.0): an unknown group's x264 WEB-DL release, movies over 7 GiB, episodes 3-12 GiB, not Hulu, never a file |
 | `unknown_x264_webrip_lift` | 900 | `x264 WEBRip (other group, release)` (1.1.1): the same for an x264 WEBRip, under the WEB-DL lift |
 
@@ -118,7 +120,7 @@ What 1.1.0 changed (releases only; no file you own scores differently):
 | Tier 1 x264 Bluray DTS-HD MA, 40 GiB | 1895 | 1865 |
 | Unknown group x264 Bluray, 30 GiB | 1285 | 1255 |
 | Tier 2 x264 Bluray season pack, 40 GiB (Sonarr) | 1885 | 1975 |
-| Unknown group x264 Bluray season pack, 40 GiB (Sonarr) | 135 | 225 |
+| Unknown group x264 Bluray season pack, 40 GiB (Sonarr); 135 again from 1.2.5 | 135 | 225 |
 
 ## Penalties and blocks
 
@@ -126,6 +128,7 @@ What 1.1.0 changed (releases only; no file you own scores differently):
 |---|---:|
 | `lq` | -10000 |
 | `lq_soft` | -25 |
+| `small265` | 0 (no format; see [Smallest files](#smallest-files-125)) |
 | `obfuscated` | -25 |
 | `hdr_block` | -20000 |
 | `threed_block` | -10000 |
@@ -155,9 +158,9 @@ LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, 
 
 | Key | Score | Notes |
 |---|---:|---|
-| `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
+| `x265br` | 100 | x265 Bluray source (TV). A tier encoder is matched in the title, as the tiers are, and one whose name counts only at the end in `x265 Bluray source (name at the end)`, for the same score and never on top of it; a trusted HEVC group by its release group, in `x265 Bluray source (trusted group)` (its names include END, DEEP and SALT, which are title words) |
 | `x265br_radarr` | 160 | x265 Bluray source, movies only: a same-tier Bluray encode replaces the WEB encode the group released a month earlier (by 100 against a top-service WEB with the same audio). Not given to the WEB-only tier (`midweb`): its Bluray encodes are the last-resort PiRaTeS ones |
-| `x264br` | 75 | x264 Bluray source (never x265 or AV1): beats a top-service WEB of the same tier by 15 |
+| `x264br` | 75 | x264 Bluray source (never x265, AV1 or VVC): beats a top-service WEB of the same tier by 15 |
 | `large264br` | -10 | On a Large x264 Bluray file, on top of `x264br`: 2450 + 65, so with every other bonus it still stays under Tier 6, and still beats a top-service Large WEB file by 5 |
 | `streaming_top` | 60 | AMZN, ATVP, DSNP, iT, MA |
 | `streaming_good` | 40 | HBO, HMAX, MAX, NF, PCOK |
@@ -553,9 +556,50 @@ Scores:
 8. Run `plan` and read it: on a library that already has TRaSH formats with these names, the plan lists score and
    threshold changes in every scored profile; `apply`, then `verify`.
 
+## Smallest files (1.2.5)
+
+The shipped order puts the best encoders first and stops at x265 QxR. **Smallest files** is a second order for a Managed
+library where space matters more than picture quality. Nothing uses it until you pick it.
+
+| Score | Ranks | Shipped score |
+|---|---|---|
+| 5,200 | x265 Tier 8 compact (both rows) | 600 |
+| 4,700 | MeGusta (Sonarr only: Radarr has no rank for it) | 650 |
+| 4,200 | x265 Tier 7 (all three rows) | 2,200 |
+| 3,700 | x265 Tier 6 | 2,700 |
+| 3,200 | x265 QxR | 3,700 |
+| 2,700 | x265 Tier 5, Sartre, SEV and Prof | 3,200 to 5,200 |
+| 1,000 | x265 encodes of PSA, RARBG, iVy and Pahe (`small265` 1,025, less the 25 every last-resort group loses) | -25 |
+| 700, 650, 600 | x264 Tier 1, 2 and 3 | 1,800, 1,750, 1,700 |
+| -25 | Every other last-resort release (`lq_soft`: YTS, CHD, WiKi …), and any x264 of the four above | -25 |
+
+- **Upgrades stop** at 4,700 in Sonarr and 5,200 in Radarr. Radarr stops a rank higher because its Tier 7 files aren't
+  clearly smaller than QxR's.
+- **An old x265 file with no group name** (labeled `LEGACY265`) keeps its 5,600, over the stop, so it is left alone. Two
+  kinds are not: one whose name says AI upscale (2,000 less, under the stop), and one that names a group no rank lists: it
+  scores 0 and can be replaced, as in the shipped ranking. To protect one, press **Keep** on its title: that holds the
+  whole title.
+- **Large x264 is off** (`large264: false`), so a big x264 file gets no points for its size.
+- **The four x265 groups** are `small265_groups` in `data/tiers.json`. RARBG, iVy and PSA were measured on real files (PSA on
+  two only); Pahe is there by plan, not measured. Their format is built only for a library with this order. On a
+  Lossless copy it scores 0.
+- **It goes by release group, not by file size.** Now and then the new file is bigger.
+- **The upgrade search holds many x264 files.** Their score falls by more than 500 points, and its score-drift guard holds
+  such files. New releases can still replace them, so the library shrinks slowly. **To fix → Held** lets the search look for them too.
+- **Picture quality goes down.** A good, bigger file can be replaced by a small one, and only the app's Recycle Bin can
+  bring it back. Titles on Keep stay as they are.
+- **The size floor** (below 10 MB per minute at 1080p) still refuses some of the smallest releases. This choice doesn't
+  change it: see [profiles.md](profiles.md#quality_sizes).
+
+**An existing library:** Settings → Libraries → **Files** → Smallest files, then Save…. That only stages it. The plan counts
+the files that more releases could replace, with examples, under FILES DEMOTED, and Apply asks about them. **Best encoders, still small**
+takes it back: only these scores go, and yours stay. It can't be picked over a score, a place or a stop of your own.
+**A new library:** the setup wizard's Smallest files preset, for the libraries you tick.
+**By hand, or for single titles only:** `config/examples/smallest-files.json` has the keys, and the same order as a style.
+
 ## Changing the ranks on your server
 
-The shipped ranks are one person's taste: x265 first, smallest good file. You can change them for your own server
+The shipped ranks are one person's taste: x265 first, the best encoders, still small. You can change them for your own server
 in three ways. They are not the same, and which one you use is your call:
 
 | Way | Where it is kept | Later releases' rank and regex fixes |
@@ -570,6 +614,19 @@ The score keys for `score_overrides` are the left column of the x265 table above
 and the keys in the Penalties and Bonuses tables (on a 4K or anime library, the pack's format names). An unknown key
 stops the config from loading and lists the valid ones, and `verify` fails if a change lets a blocked release through
 or lets a bonus alone trigger a re-download.
+
+**Notes about the order (1.2.5).** `verify` also looks at whether the order of a Managed library's ranks makes sense, with
+your scores, places, own ranks and styles in it. It scores made-up releases of every rank and says, in a `note` line:
+
+- small bonuses lift a release over one of a better rank, or a better rank's release scores too little to replace a file
+  of the next rank
+- two releases of one rank would replace each other, or one small bonus alone would do it
+- a release has two ranks, a group of a rank is blocked, or a block doesn't stop the best release
+- the best made-up release is under the until score, or a rank reaches it only with bonuses
+
+Each note names the releases and their scores. Formats of your own (`custom_formats`) aren't tried on the made-up names, and a
+line says so. A note never fails `verify`, never stops the upgrade search and sends no
+alert: your order may be on purpose. At most six are shown for a library. What `verify` failed on before still fails.
 
 After a rank move, **Ladder → Groups → Ranks in use** lists each of your moves with the image's rank for
 that group, says when the image's rank changed since your move (your move still wins), and has **Stage: this
@@ -660,7 +717,8 @@ on the Ladder's Groups tab, each with a Stage button (the usual `/changes/move`,
 **From your own grabs.** A new group neither guide knows gets an estimate from local data only (nothing is fetched):
 the codec and source in its grabbed release names, their size an hour against the usual size of the groups you rank
 (the last `group-audit`; without one, fixed sizes: 1 GB/h for x265, `lo_gbh` for x264 at 1080p) and the LQ title
-patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2; a big x264 encode (Large x264 size) is
+patterns in `data/tiers.json`. It is never above x265 Tier 7 or x264 Tier 2, and never Tier 8 compact while a
+library is on [Smallest files](#smallest-files-125), where that is the top rank; a big x264 encode (Large x264 size) is
 told to stay unranked: as a file you own it keeps 2450, and a new Bluray release of it gets the 1200 lift; an x264 rank would score its releases higher but its files lower. To fix says it beside the rank list ("Suggested: x265 Tier 7
 (based on 3 grabs: x265 WEB-DL, about 3 GB/h)") with an Open What if link, and picks it in the list only when at
 least 3 grabs agree on codec, source, rank and size (within 2× of each other); otherwise the list stays on "pick a

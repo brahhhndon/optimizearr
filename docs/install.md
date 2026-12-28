@@ -21,8 +21,8 @@ The [README](../README.md#install) has the short version. This page has the deta
    `Optimizearr: the page has no password yet. Setup code`; it is also in
    `/mnt/user/appdata/optimizearr/state/setup-code.txt`; [Login](status-page.md#login) has the other choices). Then
    follow the [setup wizard](status-page.md#setup-wizard). It asks which libraries to manage, what you want (a new setup can
-   start from one of three presets: **Smallest good files**, **Keep big x264 / lossless** or **Anime / foreign
-   originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
+   start from one of four presets: **Best encoders, still small**, **Smallest files**, **Keep big x264 / lossless** or
+   **Anime / foreign originals**), the quality profile(s) their titles use, and which apps to connect, then makes a first plan. Prefer to do it by hand? The
    **Setup** page (`/setup`) lists the same steps: a page password, **Settings → General → Connection** (the
    server's LAN IP, unless `ARR_HOST` or the first start filled it in, and the appdata folder), and **Settings →
    Libraries** (which
@@ -239,7 +239,7 @@ command is in [commands.md](commands.md).
 | [`data/tiers.json`](../data/tiers.json) | The shipped policy: tiers, group lists, regexes, scores |
 | `secrets.json` | Keys saved from the page's Settings (mode 0600). Environment variables win. |
 | `state/setup-code.txt` | The one-time code that sets the first page password (mode 0600; also printed in the container log at start). Deleted once used. |
-| [`config/examples/`](../config/examples/) | Ready-made blocks: extra libraries, media servers, download clients, Leaving Soon delete |
+| [`config/examples/`](../config/examples/) | Ready-made blocks: extra libraries, media servers, download clients, Leaving Soon delete, the Smallest files order |
 | [`config/schema/`](../config/schema/) | JSON Schemas for `instances.json` and `overlay.json`, for your editor |
 
 Each library has a mode. The page and the docs use the page's names; the config file uses the key:
@@ -293,7 +293,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.4`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.5`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (Raspberry Pi, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -332,8 +332,9 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.1, 1.2.0 | `service.jobs.indexer-retest` (testing indexers again) |
-| 1.1.10 | that one, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
+| 1.2.4 to 1.2.2 | `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
+| 1.2.1, 1.2.0 | that one and `service.jobs.indexer-retest` (testing indexers again) |
+| 1.1.10 | both, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
 | 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
 | 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |
 | 1.1.0 | all of those, a library's `styles` and `rank_places`, and every `sweep.respect_…` setting |

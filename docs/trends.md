@@ -34,11 +34,12 @@ says how much history there really is (the Per library heading: "since Dec 9 · 
 said once there), and its Libraries tile counts the libraries scored and the Read only ones ("4 scored · 1 Read only").
 The Library audit card's age is the one Mis-scored files gives the same audit. Until a forecast can be drawn it says
 which one is still to come and when: the disk forecast after a week of nightly audits, the backlog's pace after about
-2 weeks. The x265 share is a
-percentage and a bar; mis-scored files, below your quality and free space each have a line, with one point a day (that
-day's last audit), and a gap where a day had none:
+2 weeks. The x265 share, mis-scored files, below your quality and free space each have a line, with one point a day (that
+day's last audit), and a gap where a day had none. With more than one library, a larger chart above the table draws one of
+them for every library; it opens on the x265 share:
 
-- **x265 share,** with the codec mix: the number that should rise as the upgrade search works.
+- **x265 share,** with the codec mix: the number that should rise as the upgrade search works. Its line's height stands for
+  at least 10 points, so a small move looks small.
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
   should fall to near zero after the naming fix.
 - **Below your quality** (the arrs' Cutoff unmet), with a burn-down: "412 → 371 in 14 days, about 19 weeks at this pace". The ETA is the last 14

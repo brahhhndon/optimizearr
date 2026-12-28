@@ -602,14 +602,30 @@ def pack_invariants(model, name, R, profiles):
     return fails
 
 
-def tier_name_regex(d, n):
-    """the regex a tier's Group condition uses for one name"""
+SMALL265_CF = "Small x265 groups (Smallest files)"
+
+
+def small265_list():
+    """the shipped short list of x265 groups, for the page's words (data/tiers.json small265_groups)"""
+    with open(os.path.join(TOOL_DIR, "data", "tiers.json"), encoding="utf-8") as fh:
+        return json.load(fh)["small265_groups"]
+
+
+# the one bonus of an x265 Bluray encode, in three formats of which a release has one at most: a tier encoder named anywhere,
+# one whose name counts only at the end (1.2.5: one pattern for both lists had no room left), a trusted group
+X265_BLURAY_CFS = ("x265 Bluray source", "x265 Bluray source (name at the end)", "x265 Bluray source (trusted group)")
+
+UTR_FORM = r"\).?\[UTR]"        # after an encoder's name: QxR's form of a UTR re-post, "(... Tigole) [UTR]"
+
+
+def tier_name_regex(d, n, utr=True):
+    """the regex a tier's Group condition uses for one name. utr: an end-anchored name may be followed by UTR_FORM"""
     if n in d["risky_names"]:
         core = "(?-i:Kira)" if n == "Kira" else re.escape(n)
         # end of the release title, or of a FILE NAME (extension tolerated), or followed only by a public
         # tracker's tag ("-PiRaTeS[TGx]", "-Ghost[EZTVx.to].mkv", "-PiRaTeS EZTV"): those suffixes are common on
         # 1337x/EZTV/TGx titles and made end-anchored names miss real releases
-        return r"(?<=[\s.\-_\[(])" + core + r"[\])\s]*" + d["regex"]["tracker_suffix"] + \
+        return r"(?<=[\s._[(-])" + core + (f"(?:{UTR_FORM})?" if utr else "") + r"[\])\s]*" + d["regex"]["tracker_suffix"] + \
             d["regex"]["ext"] + r"[\])\s.]*$"
     return r"\b" + re.escape(n) + r"\b"
 
@@ -643,7 +659,7 @@ class Builder:
 
     # -- regex helpers
     def name_regex(self, n):
-        return tier_name_regex(self.d, n)
+        return tier_name_regex(self.d, n, n.lower() in self.utr_named())
 
     def names_regex(self, names, compact=False):
         """one alternation for a tier's names. The end-anchored (risky) names share ONE anchor + tracker-suffix tail,
@@ -654,15 +670,19 @@ class Builder:
         plain = [r"\b" + re.escape(n) + r"\b" for n in names if n not in self.d["risky_names"]]
         if compact and plain:
             plain = [r"\b(?:" + "|".join(re.escape(n) for n in names if n not in self.d["risky_names"]) + r")\b"]
-        risky = ["(?-i:Kira)" if n == "Kira" else re.escape(n) for n in names if n in self.d["risky_names"]]
-        alts = plain + ([r"(?<=[\s.\-_\[(])(?:" + "|".join(risky) + r")[\])\s]*" + self.d["regex"]["tracker_suffix"] +
+        risky = [n for n in names if n in self.d["risky_names"]]
+        # 1.2.5: "(... Ghost) [UTR]" names its encoder too, for the encoders whose rank keeps such re-posts
+        keep = self.utr_named() if risky else ()
+        utr, other = [n for n in risky if n.lower() in keep], [n for n in risky if n.lower() not in keep]
+        core = "|".join(([self._utr_names(utr) + f"(?:{UTR_FORM})?"] if utr else []) + ([self._utr_names(other)[3:-1]] if other else []))
+        alts = plain + ([r"(?<=[\s._[(-])(?:" + core + r")[\])\s]*" + self.d["regex"]["tracker_suffix"] +
                          self.d["regex"]["ext"] + r"[\])\s.]*$"] if risky else [])
         return "(?:" + "|".join(alts) + ")"
 
     def utr_repost_regex(self, names):
         """a UTR re-post naming one of `names` as its encoder, QxR's way: the name closes the quality brackets and the
         [UTR] tag follows ("21 Jump Street 2012 (1080p Bluray x265 HEVC 10bit AAC 5.1 Tigole) [UTR]")"""
-        return r"\b" + self._utr_names(names) + r"\)[ ._]?\[UTR\]"
+        return r"\b" + self._utr_names(names) + UTR_FORM
 
     @staticmethod
     def _utr_names(names):
@@ -733,6 +753,17 @@ class Builder:
     def require_x264(self):
         return bool(self.m.decision("require_x264_text"))
 
+    def small265_groups(self):
+        """the last-resort groups whose x265 encodes score small265. One the owner moved to a rank or a block has that alone"""
+        soft = {g.lower() for g in self.d["lq_soft"]}
+        return [g for g in self.d.get("small265_groups") or [] if g.lower() in soft]
+
+    def not_newer_codec(self):
+        """1.2.5: what every x264 rank and size rule asks for. x264 needs no text of its own in the name (require_x264), so an
+        AV1 or VVC release of a listed x264 group got that group's rank instead of the last-resort score"""
+        return [spec(f"Not {word}", "ReleaseTitleSpecification", self.m.rx(k), negate=True, required=True)
+                for word, k in (("x265", "x265"), ("AV1", "av1"), ("VVC", "vvc"))]
+
     def group_tier_specs(self, kind, groups, not_x265=False, x264_text=False):
         src = SRC[self.app]
         if kind == "web":
@@ -740,7 +771,7 @@ class Builder:
         else:
             out = []
         if not_x265:
-            out.append(spec("Not x265", "ReleaseTitleSpecification", self.m.rx("x265"), negate=True, required=True))
+            out += self.not_newer_codec()
         if x264_text:
             out.append(spec("x264", "ReleaseTitleSpecification", self.m.rx("x264"), required=True))
         seen = set()
@@ -940,6 +971,13 @@ class Builder:
                 drop |= {n.lower() for n in self.tier_names_of(t)} if t != "trusted265" else set()
         return [n for n in dict.fromkeys(keep) if n.lower() not in drop]
 
+    def utr_named(self):
+        """the names (lowercase) whose "(... Name) [UTR]" is the encoder's own: utr_encoder_names, and the tiers of any
+        source that never refuse UTR (Prof, SEV)"""
+        return {n.lower() for n in self.utr_encoder_names()} | {
+            n.lower() for t in self.ladder() if t not in ("fallback", "trusted265") and not self.tier_def(t).get("source")
+            and "UTR" not in self.tier_def(t).get("exclude", ()) for n in self.tier_names_of(t)}
+
     def x265br_names(self):
         """the x265 tier names whose Bluray encode earns the "x265 Bluray source" bonus, matched in the title as the
         tiers are. The trusted HEVC groups are not here: they are matched by release group, in their own format
@@ -951,6 +989,10 @@ class Builder:
             names += self.cfg.get("tier_names", {}).get(t, self.tier_def(t)["names"]) + \
                 self.cfg.get("extra_names", {}).get(t, [])
         return list(dict.fromkeys(names))
+
+    def split_risky(self, names):
+        """(the names that count anywhere in a title, those that count only at its end)"""
+        return [n for n in names if n not in self.d["risky_names"]], [n for n in names if n in self.d["risky_names"]]
 
     def large264_formats(self):
         lims = self.d["large264"][self.app]
@@ -1028,7 +1070,7 @@ class Builder:
     def x264_size_formats(self, with_lift=True):
         """[(format name, conditions, score)] for the 1.0.9 x264 size rules (data/tiers.json x264_size): the Bluray
         size bands of a named group's 1080p x264 release (a listed group's only when with_lift is False: then no Large
-        keeps an unknown group's file) (release-only, a sweet spot: never higher for bigger), the
+        keeps an unknown group's file; a season pack's band is always a listed group's only) (release-only, a sweet spot: never higher for bigger), the
         one lift for an unknown group's big x264 Bluray release (release-only; with_lift False when the instance
         has large264 off), "x264 kept" for a listed group's file on disk or repack release, and the top service bonus
         back for a listed x264 WEB file whose name lost its service tag. Built only with the file marker on"""
@@ -1038,7 +1080,7 @@ class Builder:
         x264_text = [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)] \
             if self.require_x264() else []
         enc = [spec("1080p", "ResolutionSpecification", 1080, required=True),
-               spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True)]
+               *self.not_newer_codec()]
         not_remux = [spec("Not REMUX", "QualityModifierSpecification", 5, negate=True, required=True)] \
             if app == "radarr" else [spec("Not REMUX", "SourceSpecification", 7, negate=True, required=True)]
         bluray = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)]
@@ -1079,11 +1121,12 @@ class Builder:
             # 1.1.0 (23): a season pack gets one band for the whole pack (Size sees its total), the sweet spot's
             # conditions with "a season pack" for "not a season pack" and a floor for the whole pack instead of the
             # per-episode bands. A higher tier's pack can replace a listed episode file by tier alone (the owner's
-            # stated exception to I1, packs only; x264_size_invariants)
+            # stated exception to I1, packs only; x264_size_invariants). 1.2.5 narrows it: listed groups only. An unknown
+            # group's episode files lose the band (no 'x264 kept'), so two such packs replaced each other in turn
             pack_spec = spec("Season pack", "ReleaseTitleSpecification", m.rx("season_pack_title"), required=True)
             lo, hi = lims["pack"]
             out.append((X264_PACK_CF, enc + x264_text + bluray + not_remux +
-                        [pack_spec, size_spec("Size", lo, hi)] + who + [not_file, not_repack], S["x264_size_pack"]))
+                        [pack_spec, size_spec("Size", lo, hi), listed, not_file, not_repack], S["x264_size_pack"]))
             # 1.1.1 (23): Sonarr hands a format the pack's whole size (Release.Size; no episode count, no runtime),
             # so the per-episode bands can't apply. Past pack[1] (24 episodes at the sweet spot's top) no season of
             # up to 24 episodes is in the sweet spot, and past pack_too_big[0] (24 at the big band's top) every one
@@ -1096,7 +1139,7 @@ class Builder:
                 if key in lims:
                     lo, hi = lims[key]
                     out.append((cf, enc + x264_text + bluray + not_remux + [pack_spec] + one +
-                                [size_spec("Size", lo, hi)] + who + [not_file, not_repack], S[sc]))
+                                [size_spec("Size", lo, hi), listed, not_file, not_repack], S[sc]))
         if with_lift:
             lo, hi = lims["lift"]
             out.append((X264_LIFT_CF, enc + [spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True)]
@@ -1169,8 +1212,7 @@ class Builder:
             if codec == "x265":
                 specs.append(spec("x265/HEVC", "ReleaseTitleSpecification", self.m.rx("x265"), required=True))
             elif codec == "x264":
-                specs.append(spec("Not x265", "ReleaseTitleSpecification", self.m.rx("x265"), negate=True,
-                                  required=True))
+                specs += self.not_newer_codec()
             specs += self.group_tier_specs("custom", ct["groups"])
             out.append((custom_tier_cf(ct["name"]), specs, ct["score"]))
         return out
@@ -1297,8 +1339,7 @@ class Builder:
                 add(n, sp, sc)
         src = SRC[app]
         x264br = [spec("BLURAY", "SourceSpecification", src["bluray"], required=True),
-                  spec("Not x265", "ReleaseTitleSpecification", m.rx("x265"), negate=True, required=True),
-                  spec("Not AV1", "ReleaseTitleSpecification", m.rx("av1"), negate=True, required=True)]
+                  *self.not_newer_codec()]
         if x264_text:
             x264br.append(spec("x264", "ReleaseTitleSpecification", m.rx("x264"), required=True))
         if app == "radarr":
@@ -1313,17 +1354,24 @@ class Builder:
         if br_names:
             # with no names the format would have no Group condition and give every x265 Bluray the bonus
             ue = {n.lower() for n in self.utr_encoder_names()}
-            add("x265 Bluray source", self.tier_specs(br_names, exclude=["UTR"], compact=True,
-                                                      utr_names=[n for n in br_names if n.lower() in ue]) +
-                [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)], S["x265br"])
+            anywhere, at_end = self.split_risky(br_names)
+            for cfname, names, first in zip(X265_BLURAY_CFS, (anywhere, at_end), ([], anywhere)):
+                if names:
+                    # first: a title that names one of the first list too has the first format's bonus, never both
+                    add(cfname, self.tier_specs(names, exclude=["UTR"], compact=True,
+                                                utr_names=[n for n in (at_end if first else br_names) if n.lower() in ue]) +
+                        [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)] +
+                        ([spec("Not a name of the other format", "ReleaseTitleSpecification",
+                               self.names_regex(first, compact=True), negate=True, required=True)] if first else []), S["x265br"])
         if "trusted265" in self.ladder() and self.trusted265_groups():
             # the same bonus for a trusted group's Bluray x265, by release group; never with a tier name in the
             # title (that release already has "x265 Bluray source")
-            add("x265 Bluray source (trusted group)", self.tier_specs([], exclude=["UTR"]) +
+            add(X265_BLURAY_CFS[2], self.tier_specs([], exclude=["UTR"]) +
                 [spec("BLURAY", "SourceSpecification", src["bluray"], required=True)] +
                 # an empty name list is a regex that matches every title: negated, the format would never match
-                ([spec("Not an x265-tier name", "ReleaseTitleSpecification",
-                       self.names_regex(br_names, compact=True), negate=True, required=True)] if br_names else []) +
+                [spec(nm, "ReleaseTitleSpecification", self.names_regex(names, compact=True), negate=True, required=True)
+                 for nm, names in zip(("Not an x265-tier name", "Not an x265-tier name (at the end)"),
+                                      self.split_risky(br_names)) if names] +
                 self.group_tier_specs("trusted", self.trusted265_groups()),
                 S["x265br"])
         for key, (cfname, tag) in d["legacy_labels"].items():
@@ -1340,6 +1388,10 @@ class Builder:
         lq = [g for g in d["lq_groups"] if g not in cfg.get("lq_exclude", [])]
         add("LQ groups (block)", self.group_tier_specs("lq", lq), S["lq"], ["LQ"])
         add("LQ groups (last resort)", self.group_tier_specs("lq", d["lq_soft"]), S["lq_soft"])
+        small = self.small265_groups()
+        if S.get("small265") and small:         # 1.2.5: "Smallest files" only; everyone else's score for it is 0: no format
+            add(SMALL265_CF, [spec("x265/HEVC", "ReleaseTitleSpecification", m.rx("x265"), required=True)] +
+                self.group_tier_specs("lq", small), S["small265"])
         add("LQ titles (last resort)", [spec("PiRaTeS (no WEB)", "ReleaseTitleSpecification", m.rx("pirates_nonweb"))],
             S["lq_soft"])
         if d.get("obfuscated") and "obfuscated" in S:   # Usenet re-posts under a made-up name: last resort, not LQ
@@ -1563,6 +1615,8 @@ class Builder:
         for t in vd.get("zero_tiers", []):
             if t in R["tier_cf"]:
                 sc[R["tier_cf"][t]] = 0
+        if variant == "Lossless" and SMALL265_CF in R["cfs"]:
+            sc[SMALL265_CF] = 0                # "Smallest files" has points for four x265 groups: none on this copy
         th = dict(vd.get("thresholds", {}))
         if variant == "Efficient" and self.cfg.get("mode") == "tiered":
             sc, th = self.efficient_own(R, sc, th)

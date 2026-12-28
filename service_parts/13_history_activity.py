@@ -51,10 +51,11 @@ def x265_share(line):
     return round(100.0 * (num.get("x265") or 0) / tot, 1) if tot else None
 
 
-def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
+def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None, least=0):
     """inline SVG, no JS: a polyline in currentColor with a <title> (fmt: how its first and last value read).
     days: each value's day (YYYY-MM-DD): the line has one point a day (that day's last value), placed by its date, and
-    a gap where a day has none. key: the series' name (misscored, cutoff, free): with both the SVG carries its numbers
+    a gap where a day has none. least: the smallest span its height stands for, so a small move stays small. key: the
+    series' name (x265, misscored, cutoff, free): with both the SVG carries its numbers
     as data-* for the page script's hover values and the Trends chart (power-trends.mjs)"""
     dd = list(days) if isinstance(days, (list, tuple)) and len(days) == len(vals) else None
     pairs = [(x, dd[i] if dd else "") for i, x in enumerate(vals)
@@ -73,6 +74,8 @@ def spark_svg(vals, label, w=140, h=26, fmt=None, days=None, key=None):
     if len(v) < 2:
         return "<span class=mut>-</span>"
     lo, hi = min(v), max(v)
+    if least > hi - lo:
+        lo, hi = (lo + hi - least) / 2, (lo + hi + least) / 2
     steps = [k - at[0] for k in at] if at else list(range(len(v)))
     xy = [(f"{s * (w - 2) / steps[-1] + 1:.1f}", f"{h - 2 - ((x - lo) / (hi - lo) if hi > lo else 0.5) * (h - 4):.1f}")
           for s, x in zip(steps, v)]
@@ -1142,7 +1145,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         # V14: on a phone every chart cell reads label over value (a short one beside its label, a long one under
         # it, read as two layouts), so each bar and sparkline gets the card's width
         out.append(f"<tr id='lib-{_e(n)}' data-lib='{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div></td>"
-                   f"<td data-stk>{_e(v['x265_now'])}%{codec_bar(v.get('codec'))}</td>"
+                   f"<td data-stk>{_e(v['x265_now'])}%{codec_bar(v.get('codec'))}"
+                   f"{spark_svg(v.get('x265') or [], 'x265 share', fmt='{:g}%'.format, days=v.get('days'), key='x265', least=10)}</td>"
                    # 1.0.6 L8: a library the last audit didn't cover has no mis-scored count, not a flat 0
                    + ("" if no_mis else "<td data-stk><span class=mut>– not in the last audit</span></td>"
                       if n in set(not_audited or ())

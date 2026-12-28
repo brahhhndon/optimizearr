@@ -92,7 +92,8 @@ Its titles go in `overlay.json` under its name, beside Keep and Efficient (`conf
 and the same rules hold: the lists only add, `Standard` is the way out, an unresolved entry stops every move out of
 it. The plan creates the copy (`1080p · Cartoons`) the first time a title
 moves into it; Apply scores it; verify checks its scores and until score, and runs the ladder's checks (gaps,
-blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. A style changed so that files
+blocks, x264 under Tier 6, the size rules) on each style's scores as on the library's. Its notes about the
+order of the ranks ([Ranks](tiers.md#changing-the-ranks-on-your-server)) cover each style too. A style changed so that files
 in its copy score lower is listed under FILES DEMOTED like any change. A style name is letters and digits starting
 with a capital, up to three words, not Keep, Efficient, Lossless or Standard; at most 8 a library. The title page
 offers **Stage: style <name>** for each style of its library (and **Stage: Standard** to move a title back out), To
@@ -106,6 +107,9 @@ tick titles and **Stage selected: Standard / Keep / Efficient / style**, at most
 pending `overlay.json`, then plan → Apply on Changes. A title Sonarr or Radarr holds in Keep or Efficient with no
 `overlay.json` entry stays there until you stage another list for it; **Standard** is the way back to the base
 profile.
+
+The same x265 order as **Smallest files** ([tiers.md](tiers.md#smallest-files-125)) can be a style too, for the titles you
+list and no others: `_for_single_titles` in `config/examples/smallest-files.json`.
 
 ## quality_profiles
 

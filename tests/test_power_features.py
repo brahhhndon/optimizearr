@@ -155,10 +155,37 @@ class Marks(unittest.TestCase):
         h = S.render_trends(libs, [])
         self.assertIn("<table class=cards data-oa=trends>", h)        # a phone card table too (cardify)
         self.assertIn("<tr id='lib-radarr' data-lib='radarr'>", h)
-        for k in ("misscored", "cutoff", "free"):
+        for k in ("x265", "misscored", "cutoff", "free"):
             self.assertIn(f"data-series={k} ", h)
         self.assertIn("data-days='2026-12-01,2026-12-02'", h)
         assert_scripts_ok(self, h)
+
+    def test_the_x265_share_has_a_line(self):
+        """1.2.5 (F1-7)"""
+        days = [f"2026-12-0{i}" for i in range(1, 5)]
+        lib = {"misscored": [1] * 4, "cutoff_unmet": [9] * 4, "free": [], "codec": {"x265": 5}, "files": 10, "x265_now": 42.5,
+               "misscored_now": 1, "cutoff_now": 9, "free_now": None, "days_left": None, "days": days}
+        h = S.render_trends({"radarr": dict(lib, x265=[41, None, 42, 42.5]), "sonarr": dict(lib, x265=[None, None, None, 42.5]),
+                             "sonarr-4k": dict(lib, x265=[1, 2, 3, 4])}, [], read_only=["sonarr-4k"])
+        got = re.findall(r"<svg[^>]*data-series=x265 .*?</svg>", h)
+        self.assertEqual(len(got), 1)                       # one point is a dash, a Read only library is left out
+        self.assertIn("<title>x265 share: 41% → 42.5%</title>", got[0])
+        self.assertIn("data-vals='41,42,42.5' data-days='2026-12-01,2026-12-03,2026-12-04'", got[0])
+        self.assertEqual((got[0].count("<polyline"), got[0].count("<circle")), (2, 2))      # a gap on the day without a
+        # count: the day before it is a dot, and the last value has one
+        # 1.5 points stay small on the page: the line's height stands for 10 points at least
+        ys = [float(p.split(",")[1]) for x in re.findall(r"<polyline[^>]*points='([^']*)'", got[0]) for p in x.split()]
+        self.assertEqual(len(ys), 3)
+        self.assertLess(max(ys) - min(ys), 5)
+        cell = h[h.index("data-lib='sonarr'"):]
+        self.assertIn("<span class=mut>-</span></div></td>", cell[:cell.index("</td>", cell.index("42.5%")) + 5])
+
+    def test_a_small_move_in_the_share_stays_small(self):
+        y = lambda s: [float(p.split(",")[1]) for p in re.search(r"<polyline[^>]*points='([^']*)'", s).group(1).split()]     # noqa: E731
+        few, many = (y(S.spark_svg(v, "x", least=10)) for v in ([41, 42], [40, 60]))
+        self.assertAlmostEqual(few[0] - few[1], 2.2, delta=0.11)            # a tenth of the 22 units of height
+        self.assertEqual(many[0] - many[1], 22)
+        self.assertEqual(y(S.spark_svg([41, 42], "x")), [24, 2])            # the others as before
 
     def test_trends_gives_each_point_its_day(self):
         rows = [{"instance": "radarr", "at": "2026-12-01T03:00:00", "misscored": 4},
