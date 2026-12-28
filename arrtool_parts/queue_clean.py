@@ -1266,6 +1266,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
                                       "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
             continue
+        detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}
         if app == "lidarr":
             ar, al = (r.get("artist") or {}).get("artistName"), (r.get("album") or {}).get("title")
@@ -1394,8 +1395,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if tr:
             row["tier"] = tr[0]
         if t is not None:
-            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "tracker", "category",
+            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "category",
                                                "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
+            row["qb"]["tracker"] = _tracker_host(t.get("tracker"))      # never its address: a private one's holds the passkey
             if snap.get("many_qbit") or tid(t) != "qbit":
                 # several qBittorrents: which one it is in; another client by its own name (1.1.10)
                 row["qb"]["client"] = snap_label(snap, tid(t))
@@ -2001,6 +2003,17 @@ def queue_sends_words(path):
     return "blocklisted, " + ("searched again" if "&skipRedownload=false" in path else "no new search")
 
 
+def no_addresses(v):
+    """a report's value (JSON-able) as it may be shown or saved: each address in a text down to its host, and what stands under
+    "tracker" the host alone. A report from before 1.2.6 holds a torrent's tracker address whole. Without redact: an id of
+    32 signs is no key here"""
+    if isinstance(v, str):
+        return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", v) if ":" in v else v)
+    if isinstance(v, dict):
+        return {k: _tracker_host(x) if k == "tracker" and isinstance(x, str) else no_addresses(x) for k, x in v.items()}
+    return [no_addresses(x) for x in v] if isinstance(v, list) else v
+
+
 def dl_unhealthy(cli):
     """why removals pause on this library (its download client check is in error: import failures then aren't the
     release's fault), or None. A /health that can't be read pauses them too."""
@@ -2008,7 +2021,7 @@ def dl_unhealthy(cli):
         b = health_blockers(get_list(cli, "/health"), ("DownloadClient",))
     except Exception as e:
         return f"cannot read health ({str(e)[:80]})"
-    return f"{b[0].get('source')}: {str(b[0].get('message') or '')[:100]}" if b else None
+    return f"{b[0].get('source')}: {app_words(b[0].get('message') or '')[:100]}" if b else None
 
 
 # the page's "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): a run
@@ -2096,7 +2109,7 @@ def queue_look_keep(prev, rep, missed, failed):
     """1.2.6, --look: the report with what the one before it (prev) said of the libraries that didn't answer now (missed),
     and "kept": {library: when it was read}. failed: one of them broke off while its queue was read, so which torrents
     only one side knows can't be told either: those lists stay as they were"""
-    prev = prev if isinstance(prev, dict) else {}
+    prev = no_addresses(prev) if isinstance(prev, dict) else {}
     lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
     was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
     kept = {}
@@ -2297,24 +2310,24 @@ def _cmd_queue_clean(model, args):
                     print(f"         {r['category_kept'][:200]}")
                 if args.apply:
                     # attempt, then the outcome: a refused DELETE never stays in the journal as a removal
-                    journal.write(n, "DELETE", path, None, old=r, phase="attempt")
+                    journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="attempt")
                     try:
                         cli.queue_move_category = path if "changeCategory=true" in path else None
                         cli.delete(path)
                         r["removed"] = True
                         removed += 1
                         strikes.pop(f"{n}:{r['downloadId']}:{r['category']}", None)
-                        journal.write(n, "DELETE", path, None, old=r, phase="ok")
+                        journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="ok")
                     except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
                         if write_outcome(e) == "error":
                             r["error"] = str(e)[:200]
-                            journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
+                            journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="error", error=r["error"])
                             print(f"  could not remove {r['title']}: {r['error']}")
                             continue
                         # no clear answer: the arr may or may not have removed it. Say so, and send nothing more here.
                         why = redact(str(e))[:120] if isinstance(e, RuntimeError) else type(e).__name__
                         r["error"] = f"no answer ({why}): it may or may not have been removed"
-                        journal.write(n, "DELETE", path, None, old=r, phase="unknown",
+                        journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="unknown",
                                       error=f"{type(e).__name__}: {e}"[:300])
                         print(f"  {r['title']}: {r['error']}; no more removals in {n} this run")
                         break
@@ -2349,9 +2362,9 @@ def _cmd_queue_clean(model, args):
                    isinstance(last, dict) and last.get("removes") is True,
                    # without the malware list: the owner's own patterns are compiled in it
                    "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                   "rows": out, "safety_stop": stopped, "later": later, "by_hand": only is not None,
+                   "rows": no_addresses(out), "safety_stop": stopped, "later": later, "by_hand": only is not None,
                    "not_upgrade_hold": nu_hold,
-                   "not_upgrade_held": nu_held}, **extra)
+                   "not_upgrade_held": nu_held}, **no_addresses(extra))
     if later:
         print(f"\n  {later} not removed in this run: {later_words}")
     if look:

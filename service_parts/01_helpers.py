@@ -817,10 +817,10 @@ GUARDS_SIDEBAR_MAX_S = 600      # the sidebar and header use a safety-check read
 HEALTH_TICK_MAX = 300    # /healthz fails when the scheduler hasn't ticked for this long (and no job explains it)
 
 class _Redactor:
-    """SECRET_RX.sub(_, text) is arrtool.redact(text): one redactor for every page, summary and alert"""
+    """SECRET_RX.sub(_, text) is arrtool.log_words(text): one redactor for every log, summary and alert"""
     @staticmethod
     def sub(_repl, text):
-        return arrtool.redact(text)
+        return arrtool.log_words(text)
 
 
 SECRET_RX = _Redactor()

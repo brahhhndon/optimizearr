@@ -328,6 +328,12 @@ OTHER_MM_KEYS = ("recycleBin", "recycleBinCleanupDays", "copyUsingHardlinks", "d
                  "autoUnmonitorPreviouslyDownloadedTracks", "fileDate", "rescanAfterRefresh")
 
 
+def health_row(h):
+    """an app's health line as it is kept: its message can quote a whole request, with another app's API key in it"""
+    m = h.get("message")
+    return {"source": h.get("source"), "type": h.get("type"), "message": app_words(m) if isinstance(m, str) else m}
+
+
 def other_arr_read(n, app, base, key, make_client=None):
     """one Lidarr / Readarr / Whisparr, GETs only (a protected client: it cannot write): version, health, naming and
     media-management settings, and the findings they give. -> fleet's instance record"""
@@ -349,8 +355,7 @@ def other_arr_read(n, app, base, key, make_client=None):
     if is_holyarrs(st):
         r["findings"].append(finding("warn", "holyarrs", HOLYARRS_MSG))
     try:
-        r["health"] = [{k: h.get(k) for k in ("source", "type", "message")} for h in cli.get("/health") or []
-                       if isinstance(h, dict)]
+        r["health"] = [health_row(h) for h in cli.get("/health") or [] if isinstance(h, dict)]
     except Exception as e:
         r["findings"].append(finding("warn", "health", f"cannot read /health: {redact(str(e))[:100]}"))
     try:

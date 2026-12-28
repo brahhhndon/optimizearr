@@ -5953,6 +5953,8 @@ def clean_report(kind, rep):
     if not isinstance(rep, dict):
         return None
     rep = dict(rep)
+    if kind in ("queue", "torrents", "blocklist", "regret", "usenet"):    # from before 1.2.6: an address, key and all
+        rep = {k: v if k == "settings" else arrtool.no_addresses(v) for k, v in rep.items()}
     if kind == "fleet":
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {}
@@ -5962,6 +5964,7 @@ def clean_report(kind, rep):
             v = dict(v)
             for key in ("health", "findings"):
                 v[key] = [x for x in v.get(key) or [] if isinstance(x, dict)] if isinstance(v.get(key), list) else []
+            v["health"] = [arrtool.health_row(h) for h in v["health"]]
             if isinstance(v.get("ui"), str):            # a report from before 1.2.4 can hold an address with a key in it
                 v["ui"] = arrtool.link_base(v["ui"])
             rep["instances"][str(k)] = v
@@ -5972,6 +5975,7 @@ def clean_report(kind, rep):
             pr = dict(pr)
             for key in ("health", "findings"):
                 pr[key] = [x for x in pr.get(key) or [] if isinstance(x, dict)] if isinstance(pr.get(key), list) else []
+            pr["health"] = [arrtool.health_row(h) for h in pr["health"]]
             if isinstance(pr.get("ui"), str):
                 pr["ui"] = arrtool.link_base(pr["ui"])
         rep["prowlarr"] = pr

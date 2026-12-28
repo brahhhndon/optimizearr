@@ -29,6 +29,16 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   support bundle show it without the login. Up to 1.2.0, a key variable ending in a line break, or such an address, could
   put the key or the password in an error's text. If you shared logs or a support bundle, search them for `Invalid header
   value` and `nonnumeric port`, and change what you find there in that app.
+- Of a torrent's tracker address only the host is kept or shown: on a private tracker the rest often holds your passkey. Up to
+  1.2.5, `queue-clean.json`, `/api/queue`, queue cleaning's journals and the state database held it whole for each torrent
+  queue cleaning listed (qBittorrent, Transmission and rTorrent). Journals and the state database from before the update keep
+  it until they expire (180 days unless you changed it), so don't share a copy of `/config`. If others could read your pages
+  or that folder, get a new passkey from the tracker after the update.
+- An app's own words can quote an address with a key in it, so each address in them is cut to its host. Up to 1.2.5 two
+  reports kept them whole: the Apps check (`fleet.json`, `/api/fleet`, `/fix`), where Radarr or Sonarr can quote its request
+  to SABnzbd with SABnzbd's API key, and the Usenet check (`usenet-audit.json`, `/fix`), where SABnzbd names a download added
+  by address after that address, often with your indexer's API key. If others could read your pages or `/config`, make new
+  keys in SABnzbd and at the indexer too.
 
 **The page:**
 - It is locked until you choose how it is protected: a password, `OPTIMIZEARR_TOKEN` on the container, or **No login on

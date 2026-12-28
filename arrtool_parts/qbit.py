@@ -773,7 +773,7 @@ _MSG_URL_RX = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{1,10}://\S+|\bwww\.\S+")
 
 def _tracker_message(msg):
     """a tracker's message as it may be stored or shown: redacted, URLs (passkeys live in them) taken out, short"""
-    return _MSG_URL_RX.sub("[link]", redact(str(msg or "")))[:150]
+    return app_words(_MSG_URL_RX.sub("[link]", redact(str(msg or ""))))[:150]
 
 
 def _qb_tags(t):

@@ -461,8 +461,8 @@ def cmd_act_send(model, args):
         b = blocklist_entry(cli, app, args.item, blk)
         if getattr(args, "preview", False):
             return out(ok=True, preview={"release": str(b.get("sourceTitle") or "")[:300],
-                                         "date": str(b.get("date") or "")[:25], "message": str(b.get("message") or
-                                                                                               "")[:300],
+                                         "date": str(b.get("date") or "")[:25], "message": app_words(b.get("message")
+                                                                                                     or "")[:300],
                                          "indexer": str(b.get("indexer") or "")[:80],
                                          "protocol": str(b.get("protocol") or "")})
         cli.unblock = f"/blocklist/{blk}"
@@ -1198,7 +1198,7 @@ def bazarr_report(bc):
             out.setdefault("errors", []).append(str(e))
     try:
         h = bc.get("/api/system/health") or {}
-        out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
+        out["health"] = [app_words(f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else x)
                          for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
         out["notes"] = [x for x in out["health"] if bazarr_note(x)]
         out["health"] = [x for x in out["health"] if not bazarr_note(x)]
@@ -1914,7 +1914,7 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
     for h in snap.get("history") or []:
         st = h.get("status")
         if st == "Failed":
-            msg = re.sub(r"\d+", "#", str(h.get("fail_message") or "failed"))[:90]
+            msg = re.sub(r"\d+", "#", app_words(h.get("fail_message") or "failed"))[:90]
             fails[msg] += 1
         elif st in SAB_BUSY:
             busy.append(h)
@@ -1944,7 +1944,8 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
         st = r.get("trackedDownloadState") or ""
         if r.get("trackedDownloadStatus") in ("warning", "error") or st in ("importBlocked", "failedPending",
                                                                               "importPending"):
-            msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])[:120]
+            msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])
+            msgs = app_words(msgs)[:120]
             if unpack_wait(r):
                 out.append({"kind": "unpacking", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
                             "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
@@ -2133,6 +2134,7 @@ def cmd_usenet_audit(model, args):
             if f["kind"] != "arr_stuck":
                 f["client"] = c["name"]          # the server it is about: the page's Resume names it (--client)
             found.append(f)
+    found = no_addresses(found)          # SABnzbd can name an item added by address after it, the indexer's key included
     q = snap["queue"]
     rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
            "queue": len(q.get("slots") or []), "history": len(snap["history"]), "settings": snap["settings"],
