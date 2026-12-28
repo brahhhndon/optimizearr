@@ -75,6 +75,10 @@ class AppsOwnWords(unittest.TestCase):
         T.app_words("https://a]" * 2000 + "http:" * 2000)
         self.assertLess(time.monotonic() - t, 5)
 
+    def test_the_later_steps_never_keep_a_trackers_key_from_being_seen(self):
+        """1.2.10: the word "announce" stood in the part that the ; step takes away, so the encoded address beside it stayed"""
+        self.assertNotIn("madeupKEY", T.app_words("udp%3A%2F%2Ft.example%2FmadeupKEY,https://h.example;a=%2Fannounce"))
+
     # app_words' first step as it was up to 1.2.9, kept here to compare with
     OLD_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
                         r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
