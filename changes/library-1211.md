@@ -1,9 +1,9 @@
 **Leaving Soon**
 
-- **A new file stops a delete.** When a title's size changed since its confirm page was opened (a better copy came in), it is
+- **A new file stops a delete.** When a whole title's size changed since its confirm page was opened (a better copy came in), it is
   skipped, and the page says so.
 - **A title monitored again gets new days.** If somebody monitors a title that Leaving Soon had unmonitored, its grace period
-  starts over.
+  starts over. After it the title can be deleted. Press Keep to hold it for good.
 - **A hold survives a wrong clock.** A title taken out by hand stays out when the server's clock jumped ahead for a while.
 - **Deleted seasons are counted as seasons,** not as titles.
 

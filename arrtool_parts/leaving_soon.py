@@ -1480,8 +1480,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if e.get("status") == "in" and k in c["cands"]:
                     e["reason"] = c["cands"][k]["reason"]
                     e["rule"] = c["cands"][k].get("rule") or ""
-                    # 1.2.11: monitored again since Leaving Soon unmonitored it, which is a "keep it". Its days start anew, or
-                    # the owner's own unmonitoring later could have it deleted at once
+                    # 1.2.11: monitored again since Leaving Soon unmonitored it, so its days start anew (never earlier than
+                    # they were), or the owner's own unmonitoring later could have it deleted at once
                     again = e.get("unmonitored_at") and ("seasons" not in e or ls_monitored_seasons(
                         (c.get("items") or {}).get(k) or {}, e["unmonitored_seasons"] if isinstance(e.get("unmonitored_seasons"), list)
                         else e["seasons"]))
@@ -1491,7 +1491,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         # and what the tool unmonitored of it was the season's own round: this one is offered as new
                         for x in ("warned_days", "shrink_said", "shrink_at", "unmonitored_at", "unmonitored_seasons"):
                             e.pop(x, None)
-                        e.update(deadline=int(now_ts + grace), warned=False, unsaid=True)
+                        e.update(deadline=max(_ts(e.get("deadline")) or 0, int(now_ts + grace)), warned=False, unsaid=True)
                         if shrink is not None:
                             e["shrink_at"] = int(now_ts + shrink)
                     rep["kept"].append(k)
@@ -2446,7 +2446,7 @@ def leaving_soon_explain(model, args, conf, names):
         if e:
             print(f"  state: {e.get('status')}, entered {_day(e.get('entered'))}, deadline {_day(e.get('deadline'))}"
                   + (f", stage as Efficient after {_day(e['shrink_at'])}" if _ts(e.get("shrink_at")) else ""))
-        if h:
+        if h and not ls_hold_over(h, now_ts):
             print(f"  held out: {h.get('why') or 'taken out of the collection'}")
     print(f"LEAVING SOON TITLE: {found} title(s) match {args.title!r}. Nothing was written.")
     return 0 if found else 1

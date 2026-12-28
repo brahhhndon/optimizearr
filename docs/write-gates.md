@@ -1852,7 +1852,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
     server and Tautulli), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
-    unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
+    unmonitored it (until the next sync, which gives it a new grace period; after that it can be deleted though it is monitored, 1.2.11. Press
+    Keep to hold it for good), and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never

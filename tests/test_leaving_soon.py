@@ -634,6 +634,15 @@ class Sync(Base):
         self.run_ls(apply=True)
         self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["deadline"], got["tmdb:101"]["deadline"])
 
+    def test_monitored_again_never_brings_the_date_forward(self):
+        self.run_ls(apply=True)
+        st = self.state()
+        st["instances"]["radarr"]["entries"]["tmdb:101"].update(deadline=NOW + 90 * DAY, unmonitored_at=NOW - DAY)
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        self.run_ls(apply=True)
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:101"]
+        self.assertEqual((e["deadline"], "unmonitored_at" in e), (NOW + 90 * DAY, False))
+
     def test_a_hold_survives_a_clock_that_ran_ahead(self):
         """1.2.11 (W3-3)"""
         self.run_ls(apply=True)
@@ -662,7 +671,12 @@ class Sync(Base):
         st = self.state()
         st["instances"]["radarr"]["held"]["tmdb:102"]["at"] = NOW - 31 * DAY
         I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        _, out = self.run_ls(title="Bravo")
+        self.assertIn("held out:", out)
         self.run_ls(apply=True)                                                             # this run ends it, the next takes it
+        _, out = self.run_ls(title="Bravo")
+        self.assertIn("## Bravo", out)
+        self.assertNotIn("held out:", out)
         self.run_ls(apply=True)
         self.assertIn("12", self.plex.members("Leaving Soon", "1"))
 

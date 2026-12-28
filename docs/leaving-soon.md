@@ -236,7 +236,8 @@ Optimizearr does not rely on it:
 
   The next run then goes ahead.
 - Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
-- A title monitored again after Leaving Soon unmonitored it gets a new grace period too, from the next run on (1.2.11).
+- A title monitored again after Leaving Soon unmonitored it gets a new grace period too, from the next run on (1.2.11). After it the title can be
+  deleted, monitored or not. Press Keep to hold it for good.
 - Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
 - The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
 
