@@ -18,7 +18,12 @@ SAID = "1 movie waits to move to its Lossless copy: plan, then Apply"
 
 
 class LosslessBase(RV.Base):
+    up = False
+
     def setUp(self):
+        if self.up:                     # a subtest starts afresh: the real connect goes back first
+            self.tearDown()
+        self.up = True
         super().setUp()
         self.clients = {"radarr": self.clients["radarr"]}
 
@@ -279,8 +284,13 @@ class TheApply(LosslessBase):
     def test_a_movie_arrives_before_part_1(self):
         """a first setup's part 1 counts what it holds back: one more held move is no difference"""
         held = FM.Base("setUp")
-        held.addCleanup = self.addCleanup
-        held.setUp()
+        try:
+            held.setUp()
+            self.part_1(held)
+        finally:
+            held.doCleanups()           # its own connect goes before this class puts the real one back
+
+    def part_1(self, held):
         _rc, out = held.run_cmd(T.cmd_plan)
         path = held.plan_file(out)
         n = held.plan_ops(out)["rollout"]["held_other"]
