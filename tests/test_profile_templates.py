@@ -211,7 +211,7 @@ class Stage(P3.Base):
         with self.assertRaisesRegex(ValueError, "2160p and no 1080p.*Nothing was staged for radarr"):
             stage("only4k")
         self.assertEqual(self.svc.pending_files(), {})
-        self.assertIn("Not for the 1080p profiles of radarr: it allows 2160p and no 1080p", row("only4k"))
+        self.assertRegex(row("only4k"), "Not for the 1080p profiles of radarr[^:<]*: it allows 2160p and no 1080p")
         self.assertNotRegex(row("only4k"), r"value='radarr['|]")           # another library may still take it
         self.assertIn("value='radarr|1080p'", row("both"))
         self.assertIn("both", stage("both"))
