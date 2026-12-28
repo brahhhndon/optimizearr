@@ -72,12 +72,6 @@ def disk_time(days):
     return f"about {days:.0f} day{'' if f'{days:.0f}' == '1' else 's'}"
 
 
-def disk_steady_words(rows):
-    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one. rows: [(days, library)]"""
-    return "; ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
-                     for d, n in sorted(rows)[:6])
-
-
 NAV_FOOT_DISK_S = 300      # the sidebar foot's free space is read again after this long
 DISK_SOON_DAYS = 180       # Trends' forecast turns amber under about six months; Status' Disk tile says the same
 

@@ -4444,6 +4444,12 @@ def old_readings(libs, now=None):
     return [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
 
 
+def disk_steady_words(rows):
+    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one. rows: [(days, library)]"""
+    return "; ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
+                     for d, n in sorted(rows)[:6])
+
+
 def run_why(summ):
     """1.2.7 (F16-3): what a failed run keeps of its last line, for Last night: redacted, then cut"""
     return arrtool.redact(SECRET_RX.sub("[redacted]", str(summ or "").strip()))[:RUN_WHY_MAX]

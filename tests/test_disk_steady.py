@@ -63,7 +63,10 @@ class Rule(unittest.TestCase):
 
     def test_too_little_to_go_by(self):
         self.assertIsNone(steady(points(saw(27))))                   # one clean-up
-        self.assertIsNone(steady(points(saw(12, 5))))                # two, in 12 nights
+        two = [2000, 1980, 1960, 1940, 1500] * 2 + [2000, 1980]      # two, in 12 nights
+        self.assertEqual(arrtool_jumps(two), [5, 10])
+        self.assertIsNone(steady(points(two)))
+        self.assertTrue(steady(points(two + [1960, 1940])))          # and in 14
         self.assertIsNone(steady(points([2000 - 100 * n for n in range(18)])))
 
     def test_a_gap_in_the_readings(self):
@@ -131,6 +134,37 @@ class Alert(F.OneForecastEverywhere):
         steady_low = self.pushes([100 - 10 * (n % 7) for n in range(40)])        # its low point is under the line
         self.assertFalse([k for _n, k, _l, _m in steady_low if k == S.DISK_STEADY_ALERT])
         self.assertIn(S.DISK_ALERT, self.svc.problems)
+
+    def test_nearly_full_wins_over_steady(self):
+        """a disk that is both is said loudly, and not in the notice's words"""
+        real = S.trends
+
+        def both(*a, **kw):
+            libs, shared = real(*a, **kw)
+            for v in libs.values():
+                v["low"] = v["low"] or bool(v["steady"])
+            return libs, shared
+        with F.mock.patch.object(S, "trends", both):
+            got = self.pushes(saw(40, 7, 1200))
+        self.assertFalse([k for _n, k, _l, _m in got if k == S.DISK_STEADY_ALERT])
+        self.assertIn(S.DISK_ALERT, self.svc.problems)
+        self.assertNotIn("without your next clean-up", str(self.svc.problems[S.DISK_ALERT]))
+
+    def test_a_borrowed_size_is_no_proof(self):
+        """a library that gives no size borrows it from one with the same free space: its own disk's isn't known"""
+        self.nights(28, lambda n: [("radarr", saw(28, 7, 1200)[n] * G, TOTAL), ("sonarr", saw(28, 7, 1200)[n] * G, None)])
+        libs, _ = S.trends(self.cfg["state_dir"], now=self.clock() + datetime.timedelta(days=27))
+        self.assertEqual([(bool(libs[n]["lent"]), bool(libs[n]["steady"])) for n in ("radarr", "sonarr")], [(False, True), (True, False)])
+
+    def test_the_real_push_isnt_followed_by_the_notice(self):
+        """the "fixed" message says it already, so the notice waits its 30 days"""
+        def each(_n):
+            p = self.svc.problems.get(S.DISK_ALERT)
+            if p:
+                p["sent_to"] = ["ntfy"]
+        got = self.pushes(saw(40, 7, 1200), each=each)
+        end = next(n for n, _k, lv, _m in got if lv == "resolved")
+        self.assertFalse([n for n, k, _l, _m in got if k == S.DISK_STEADY_ALERT and n < end + 30], got)
 
     def test_an_open_alert_ends_in_true_words(self):
         got = self.pushes(saw(40, 7, 1200))
