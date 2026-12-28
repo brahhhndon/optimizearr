@@ -274,6 +274,9 @@ NOT_BY_NAME = [(t, re.compile(rx, re.I), why) for t, rx, why in (
     (None, r"Name for its .*|.*\bvariable\b.*", "a variable's name: every app card has them"),
     (None, r"(?:An? )?(?:address|url|.* address)\b.*", "an address: every app card has one"),
     (None, r".*\b(?:password|token|key|user name|login)\b.*", "a secret or a login: the card's own name finds it"),
+    ("integrations", r".* · no Radarr or Sonarr folder in it.*", "one tick for each Plex library, by the library's name"),
+    ("notifications", r"Type|Send", "a part of a target: Notification targets"),
+    ("general", r"Check it, reading|This server has none", "an answer to a safety check: Safety checks finds its card"),
     ("libraries", r".*", "named after a library, a style or a folder: Settings › Libraries is one table"),
     ("import", r".*", "the import's own form"),
     ("keys", r".*", "key fields, each named after its app"),
@@ -298,7 +301,7 @@ class _Labels(HTMLParser):
                 self.lab["field"] = self.lab["field"] or a.get("type") != "hidden"
             if tag == "br" and "".join(self.lab["t"]).strip():
                 self.lab["end"] = True
-            if tag in ("select", "textarea", "details") or tag == "span" and {"fhelp", "sr"} & set((a.get("class") or "").split()):
+            if tag in ("select", "textarea", "details") or tag == "span" and {"fhelp", "sr", "pill"} & set((a.get("class") or "").split()):
                 self.skip.append(tag)
             elif self.skip and tag == self.skip[-1]:
                 self.skip.append(tag)
@@ -317,8 +320,8 @@ class _Labels(HTMLParser):
 
 
 def typed(label):
-    """a label as someone types it: without its brackets, whole words, no more than the box takes"""
-    t = re.sub(r"\s*\([^)]*(?:\)|\Z)", " ", label).strip(" .:")
+    """a label as someone types it: up to its bracket, whole words, no more than the box takes"""
+    t = re.sub(r"\s+\(.*", "", label).strip(" .:")
     return t if len(t) <= 60 else t[:61].rsplit(" ", 1)[0]
 
 

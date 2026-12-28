@@ -103,7 +103,8 @@ class JumpIndex(unittest.TestCase):
         self.assertLess(len(data), 10000)
         cards = [u for u, _f in S.jump_fields()]
         self.assertEqual(len(cards), len(set(cards)))
-        self.assertEqual(set(cards) - {u for _l, u, _w in S.jump_index()["p"]}, set(), "a card that the index doesn't have")
+        self.assertEqual(set(cards) - {u for _l, u, _w in S.jump_index()["p"]} - {S.schedule_url(j) for j, _t in S.jump_index()["j"]},
+                         set(), "a card that the index doesn't have")
         self.assertNotIn("Grace period", S.page("Status", ""))
 
     def test_the_words_open_the_same_place_in_find_and_in_the_script(self):

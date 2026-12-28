@@ -114,11 +114,8 @@ export function indexEntries(ix, fields) {
   }
   for (const j of Array.isArray(ix.j) ? ix.j : []) {
     if (Array.isArray(j) && SCHEDULE_JOB_RX.test(String(j[0])) && typeof j[1] === "string") {
-      out.push({
-        label: `Settings › Schedule › ${j[1]}`,
-        href: `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`,
-        words: `${j[0]} job when runs`,
-      });
+      const href = `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`;
+      out.push({ label: `Settings › Schedule › ${j[1]}`, href, words: `${j[0]} job when runs`, fields: names.get(href) });
     }
   }
   for (const r of Array.isArray(ix.r) ? ix.r : []) {

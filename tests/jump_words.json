@@ -14,13 +14,16 @@
   ["chat id", "/settings?tab=notifications#notify-targets"],
   ["mover schedule", "/settings?tab=schedule&open=mover-pause#job-mover-pause"],
   ["time limit", "/settings?tab=schedule"],
-  ["rewatched", "/settings?tab=rules&open=watch_audit#watch_audit-rewatch_plays"]
+  ["rewatched", "/settings?tab=rules&open=watch_audit#watch_audit-rewatch_plays"],
+  ["new posters", "/settings?tab=schedule&open=posters#job-posters"],
+  ["change the categories", "/settings?tab=schedule&open=qbit-category#job-qbit-category"],
+  ["time between runs", "/settings?tab=schedule"]
  ],
  "p": [
   ["Storage", "/storage", "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files library"],
   ["Changes to apply › Undo an apply", "/backups", "undo revert roll back restore apply"],
   ["Queue › Strikes", "/queue/strikes", "strikes stalled"],
-  ["Settings › Schedule", "/settings?tab=schedule", "time limit settings"],
+  ["Settings › Schedule", "/settings?tab=schedule", "time limit minutes between runs settings"],
   ["Settings › Upgrade search: searches a day", "/settings?tab=schedule&open=sweep#job-sweep-pace", "pace cap limit daily batch quiet hours"],
   ["Settings › Report only", "/settings?tab=general#report-only", "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"],
   ["Settings › Quarantine", "/settings?tab=general#quarantine", "expire days"],
@@ -32,7 +35,9 @@
   ["Settings › Watch audit", "/settings?tab=rules&open=watch_audit#int-watch_audit", "unwatched rewatched files and checks"]
  ],
  "j": [
-  ["mover-pause", "Pause torrents for the mover"]
+  ["posters", "Poster cache"],
+  ["mover-pause", "Pause torrents for the mover"],
+  ["qbit-category", "Move finished torrents' category"]
  ],
  "fields": [
   ["/settings?tab=rules&open=queue_clean#int-queue_clean", [["queue_clean-strikes", "Strikes"], ["queue_clean-min_hours", "Stuck for at least (hours)"], ["queue_clean-max_removals", "Most removals a run"], ["queue_clean-keep_in_client_indexers", "Keep these seeding"], ["queue_clean-reset_on_progress", "Progress resets strikes"], ["queue_clean-min_progress_reset_pct", "Progress to reset strikes (%)"], ["queue_clean-slow_days", "Slow: time left over (days)"], ["queue_clean-stall_min_days", "Stalled: idle for (days)"], ["queue_clean-ignore_above_gb", "Leave alone over (GB)"], ["queue_clean-never_above_percent", "Leave alone past (% done)"], ["queue_clean-unpack_wait_hours", "Wait to unpack (hours)"], ["queue_clean-grab_loop_max", "Grabs without an import"], ["queue_clean-categories-stalled", "Remove: stalled"], ["queue_clean-categories-slow", "Remove: slow"], ["queue_clean-categories-failed_import", "Remove: failed import"], ["queue_clean-categories-fake", "Remove: fake"], ["queue_clean-categories-malware", "Remove: malware"], ["queue_clean-categories-not_upgrade", "Remove: not an upgrade"], ["queue_clean-categories-missing_files", "Remove: missing files"]]],
@@ -40,6 +45,8 @@
   ["/settings?tab=rules&open=integrity_scan#int-integrity_scan", [["integrity_scan-files_per_run", "Files checked a run"], ["integrity_scan-timeout", "Time for one file (seconds)"], ["integrity_scan-decode_seconds", "Decode the start and end (seconds)"], ["integrity_scan-max_minutes", "Stop a run after (minutes)"], ["integrity_scan-lidarr", "Also check Lidarr's tracks"]]],
   ["/settings?tab=rules&open=watch_audit#int-watch_audit", [["watch_audit-unwatched_days", "Unwatched after (days)"], ["watch_audit-rewatch_plays", "Rewatched after (plays)"]]],
   ["/settings?tab=schedule&open=sweep#job-sweep-pace", [["", "titles a batch"], ["", "min between batches"], ["", "GB to keep free"], ["", "searched first"], ["", "skip titles a search can't fix"], ["", "Wrong audio language"], ["", "4K HDR fix"], ["", "Broken files"]]],
+  ["/settings?tab=schedule&open=posters#job-posters", [["", "new posters a night"]]],
+  ["/settings?tab=schedule&open=qbit-category#job-qbit-category", [["", "change the categories"]]],
   ["/settings?tab=notifications#notify-targets", [["", "Chat id"], ["", "Include titles and details"], ["", "Leaving Soon only, for the household"], ["", "For one requester only"], ["", "Discord: as an embed colored by severity"]]]
  ]
 }

@@ -2260,7 +2260,7 @@ JUMP_WORDS = {
     "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output errors",
     "/system/about": "about support bundle version updates changelog release notes new", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
-    "/settings?tab=schedule": "time limit", "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
+    "/settings?tab=schedule": "time limit minutes between runs", "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
@@ -2331,11 +2331,14 @@ JUMP_CARD_WORDS = {
 
 
 # 1.2.10 (X4-1): the fields of the cards that have no list of their own, by their label as the page draws it: {the card's
-# address in JUMP_SETTINGS: labels}. The other cards' come from the lists they are drawn from (jump_fields). A test reads
+# address in JUMP_SETTINGS, or a Schedule row's: labels}. The other cards' come from the lists they are drawn from (jump_fields). A test reads
 # every tab, so a label that changes there fails until it changes here
 JUMP_FIELDS = {
     schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "searched first",
                                       "skip titles a search can't fix", "Wrong audio language", "4K HDR fix", "Broken files"),
+    schedule_url("queue-clean"): ("let it remove what it flags",), schedule_url("posters"): ("new posters a night",),
+    schedule_url("qbit-tag"): ("add the tags",), schedule_url("qbit-signals"): ("add the tags",),
+    schedule_url("qbit-category"): ("change the categories",), schedule_url("indexer-retest"): ("test the indexers again",),
     "/settings?tab=notifications#when-how": ("Status page address, for links in notifications", "Daily digest at",
                                              "Quiet hours for notifications"),
     "/settings?tab=notifications#notify-targets": ("Chat id", "Include titles and details", "Leaving Soon only, for the household",
