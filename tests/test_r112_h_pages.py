@@ -61,6 +61,15 @@ class Cache(unittest.TestCase):
         st, hd, _b = _head("/ui/api/jump")
         self.assertEqual(hd.get("Cache-Control"), S.ICON_CACHE)
 
+    def test_the_settings_names_are_cached_the_same_way(self):
+        """1.2.10 (X4-1)"""
+        data, h = S.jump_fields_bytes()
+        for q, cache in ((f"?v={h}", "public, max-age=31536000, immutable"), ("", S.ICON_CACHE), ("?v=000000000000", S.ICON_CACHE)):
+            st, hd, body = _head(S.JUMP_FIELDS_PATH + q)
+            self.assertEqual((st, hd.get("Cache-Control")), (200, cache))
+            self.assertTrue(hd.get("Content-Type", "").startswith("application/json"))
+            self.assertEqual(json.loads(body), json.loads(data))
+
     def test_icons_are_cached_a_day(self):
         for p in ("/favicon.svg", "/icon.svg", "/logo.svg", "/icon.png", "/apple-touch-icon.png", "/favicon.ico"):
             st, hd, _b = _head(p)

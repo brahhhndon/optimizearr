@@ -2260,7 +2260,7 @@ JUMP_WORDS = {
     "/system/tasks": "jobs run now tasks", "/system/logs": "logs log output errors",
     "/system/about": "about support bundle version updates changelog release notes new", "/queue/strikes": "strikes stalled",
     "/activity": "history activity log what changed", "/help": "help keys docs",
-    "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
+    "/settings?tab=schedule": "time limit", "/settings?tab=keys": "api key token secret", "/settings?tab=import": "import from another tool decluttarr config file",
 }
 # Settings places pages already link to: (label, its fixed address, the words an owner may type)
 JUMP_SETTINGS = (
@@ -2330,11 +2330,52 @@ JUMP_CARD_WORDS = {
 }
 
 
+# 1.2.10 (X4-1): the fields of the cards that have no list of their own, by their label as the page draws it: {the card's
+# address in JUMP_SETTINGS: labels}. The other cards' come from the lists they are drawn from (jump_fields). A test reads
+# every tab, so a label that changes there fails until it changes here
+JUMP_FIELDS = {
+    schedule_url("sweep") + "-pace": ("titles a batch", "min between batches", "GB to keep free", "searched first",
+                                      "skip titles a search can't fix", "Wrong audio language", "4K HDR fix", "Broken files"),
+    "/settings?tab=notifications#when-how": ("Status page address, for links in notifications", "Daily digest at",
+                                             "Quiet hours for notifications"),
+    "/settings?tab=notifications#notify-targets": ("Chat id", "Include titles and details", "Leaving Soon only, for the household",
+                                                   "For one requester only", "Discord: as an embed colored by severity"),
+    "/settings?tab=general#general-card": ("Look for a new release once a day", "Other host names"),
+    "/settings?tab=general#connection": ("Method", "Your Unraid server's IP", "Appdata folder"),
+    "/settings?tab=general#folders": ("Folder paths",),
+    "/settings?tab=rules&open=mover_pause#mover-pause": (
+        "Cache map: the torrent client's path = the same folder on the cache pool", "The mover's schedule"),
+    "/settings?tab=rules&open=ignored_downloads#ignored-downloads": ("Downloads to leave alone, one a line",),
+    "/settings?tab=integrations#cloudflare": ("The solver's address, as this container reaches it",),
+}
+
+
+def jump_card_url(g, b):
+    """an Integrations or Rules card's address, with it open"""
+    return f"/settings?tab={'rules' if g in RULES_GROUPS else 'integrations'}&open={b}#int-{b}"
+
+
+def jump_fields():
+    """1.2.10 (X4-1): the settings' own names, for the jump box and Find: [[a card's address, [[the field's id on the page,
+    its label], ...]], ...]. An empty id: the card's own place (an app's card may hold several servers). Left out: the kinds
+    every app card has, an address and a key's variable. Labels only, the same for every install"""
+    out = []
+    for g, blocks in INTEGRATION_GROUPS:
+        for b in blocks:
+            got = [[f"{b}-{k.replace('.', '-')}" if g in RULES_GROUPS else "", label]
+                   for k, kind, label, _lim in INTEGRATION_EDITORS[b][1] if kind not in ("env", "url", "rpc_url")]
+            if got:
+                out.append([jump_card_url(g, b), got])
+    for u, labels in JUMP_FIELDS.items():
+        more = tuple(x[2] for x in MOVER_PAUSE_FIELDS) if u.endswith("#mover-pause") else ()
+        out.append([u, [["", x] for x in labels + more]])
+    return out
+
+
 def jump_cards():
     """every Integrations and Rules card as a Settings place: (its name, its address with it open, the words for it).
     From the lists those tabs are drawn from, so a new card is found by its name without a line here"""
-    return [(INTEGRATION_EDITORS[b][0], f"/settings?tab={'rules' if g in RULES_GROUPS else 'integrations'}"
-             f"&open={b}#int-{b}", f"{JUMP_CARD_WORDS.get(b, '')} {g.lower()}".strip())
+    return [(INTEGRATION_EDITORS[b][0], jump_card_url(g, b), f"{JUMP_CARD_WORDS.get(b, '')} {g.lower()}".strip())
             for g, blocks in INTEGRATION_GROUPS for b in blocks]
 
 
@@ -2343,7 +2384,8 @@ _JUMP_CACHE = {}
 
 def jump_index():
     """the jump box's index as data: {"p": [[label, address, words]], "j": [[job, its name]] (each a Schedule row,
-    schedule_url(job)), "g": the release groups, space-separated, "r": the ranks' names}.
+    schedule_url(job)), "g": the release groups, space-separated, "r": the ranks' names,
+    "x": the hash of the settings' names (jump_fields_bytes), a file of their own}.
     Fixed: made from the lists above and data/tiers.json, the same for every page and request"""
     out = []
     seen = set()
@@ -2380,7 +2422,7 @@ def jump_index():
     groups = sorted({group_display_name(g) for g in _GROUP_NAMES if g and re.match(r"^[\w.&+-]{1,40}\Z", g)},
                     key=str.lower)
     return {"p": out, "j": [[n, job_label(n)[0]] for n in JOB_ORDER if schedule_job_known(n)], "g": " ".join(groups),
-            "r": ranks}
+            "r": ranks, "x": jump_fields_bytes()[1]}
 
 
 def jump_words(s):
@@ -2392,7 +2434,8 @@ def jump_words(s):
 def jump_match(q, most=6):
     """APPS-4: the pages, Settings places and Schedule rows that match what was typed, best first -> [(name, href)].
     Find lists them as the jump box does (matchEntries): the name starts with it, then each typed word starts one of
-    the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word"""
+    the name's words, then of the name's and its keywords'. A word under 3 letters must be a whole word. 1.2.10 (X4-1): last
+    a card with a setting of that name, and it opens there. One row a card, and a card found by its own name stays as it is"""
     w = jump_words(q)
     if not w or len(str(q)) > 60:
         return []
@@ -2405,18 +2448,24 @@ def jump_match(q, most=6):
 
     def hit(x, names):
         return any(n == x if len(x) < 3 else n.startswith(x) for n in names)
-    joined, got = " ".join(w), []
+    joined, got, fields, seen = " ".join(w), [], dict(jump_fields()), set()
     for i, (label, href, more) in enumerate(rows):
         name, tail = jump_words(label), " ".join(jump_words(label.split("›")[-1]))
         starts = " ".join(name).startswith(joined) or tail.startswith(joined)
         rank = 0 if starts and all(hit(x, name) for x in w) else 1 if all(hit(x, name) for x in w) else \
             2 if all(hit(x, name + jump_words(more)) for x in w) else None
+        for anchor, field in fields.get(href, ()) if rank in (None, 2) else ():
+            if all(hit(x, jump_words(field) + ([] if rank else name)) for x in w):
+                rank, label = rank or 3, f"{label} · {field}"
+                href = href.split("#")[0] + "#" + anchor if anchor else href
+                break
         if rank is not None:
             got.append((rank, i, label, href))
-    return [(label, href) for _r, _i, label, href in sorted(got)[:most]]
+    return [(label, href) for _r, _i, label, href in sorted(got) if not (href in seen or seen.add(href))][:most]
 
 
 JUMP_PATH = "/ui/api/jump"
+JUMP_FIELDS_PATH = "/ui/api/jump-fields"
 
 
 # the header box's words, the same with script on or off (live review 2026-12-21, system-20: Settings → Integrations
@@ -2444,6 +2493,18 @@ def jump_bytes():
             data = b""
         _JUMP_CACHE.update(data=data, hash=hashlib.sha256(data).hexdigest()[:12] if data else "")
     return _JUMP_CACHE["data"], _JUMP_CACHE["hash"]
+
+
+def jump_fields_bytes():
+    """1.2.10 (X4-1): (jump_fields as JSON bytes, its 12-hex hash), made once: a second small file, read after the index,
+    which names its hash ("x"). The index stays under its own limit"""
+    if "fields" not in _JUMP_CACHE:
+        try:
+            data = json.dumps(jump_fields(), separators=(",", ":"), ensure_ascii=False).encode()
+        except Exception:                    # noqa: BLE001  no names: the box finds pages and cards, as before
+            data = b""
+        _JUMP_CACHE.update(fields=data, fields_hash=hashlib.sha256(data).hexdigest()[:12] if data else "")
+    return _JUMP_CACHE["fields"], _JUMP_CACHE["fields_hash"]
 
 
 # 1.1.0 (decision 7): where the theme switch goes; _send fills it for the request (page_prefs_html: the theme this

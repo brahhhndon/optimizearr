@@ -464,7 +464,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # a variable field asks for a NAME, said in the label; the secret itself goes on Settings → Keys
             shown_lbl = ("Name for its " + label[len("Variable with its "):]) if env and \
                 label.startswith("Variable with its ") else label
-            out_rows.append(f"<label>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
+            out_rows.append(f"<label id='{_e(fid)}'>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
                         + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:

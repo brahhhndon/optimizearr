@@ -2218,10 +2218,11 @@ its table. The script never presses a button for you.
     Escape to put it back.
 - **Jump to.** The header box lists matching pages and titles as you type, and Explain for a pasted release name.
   It knows every page and tab by name and by the words people use for it, the Settings places it can open (Report
-  only, Quarantine, the safety checks, every other card, each integration), each Schedule row, and every rank and release
-  group (each opens the Ladder's Groups tab with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked
-  already. Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the
-  matching pages and settings first, then the titles.
+  only, Quarantine, the safety checks, every other card, each integration), each setting by its own name ("grace period"
+  opens that card at that field, 1.2.10), each Schedule row, and every rank and release group (each opens the Ladder's
+  Groups tab with it typed in). The arrow keys pick, Enter opens; with only one page matching it is picked already.
+  Enter with nothing picked, or typed faster than the list, opens Find for the text in the box. Find lists the matching
+  pages and settings first, then the titles.
 - **Keys.** Keys do nothing while you type in a field. A key never presses a button.
   - Every page: `/` goes to the Find box, `?` shows the keys.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
