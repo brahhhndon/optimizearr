@@ -12240,6 +12240,8 @@ class Service(PushRetry):
                 for k in STORAGE_INTERN:
                     if isinstance(r.get(k), str):
                         r[k] = sys.intern(r[k])
+                storage_gbh(r)
+            d["files"] = KeptRows(d["files"])
         self._storage_files_cache = (key, d)
         return d
 
