@@ -13,6 +13,8 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 ALLOWED = {
     ("test_corpus.py", "not fetched: python3 tools/import_corpus.py dictionarry"),
     ("test_first_run.py", "root writes anywhere"),
+    # 1.2.6: closes folders with chmod, which root walks through. As any other user every one of them runs
+    ("test_unreadable.py", "root reads everything"),
     ("test_first_run_setup.py", "no word list here"),
     ("test_ink_arc.py", "a font is bundled"),
     ("test_layout_check.py", "no Chrome here"),
