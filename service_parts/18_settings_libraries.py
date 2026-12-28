@@ -5981,11 +5981,11 @@ def plain_protocol(r):
     """a queue row with its protocol as "torrent" or "usenet": some Lidarr versions name it by its class
     ("TorrentDownloadProtocol"). arrtool treats such a download as not known to be a torrent (it only ever leaves the
     queue), so the row says that its torrent stays in the client"""
-    m = re.match(r"(torrent|usenet)downloadprotocol\Z", str(r.get("protocol") or ""), re.I)
-    if not m:
+    word = arrtool.plain_protocol_word(r.get("protocol"))
+    if word == str(r.get("protocol") or "").lower():
         return r
-    r = dict(r, protocol=m.group(1).lower())
-    if r["protocol"] == "torrent" and r.get("category") and not r.get("keep_in_client"):
+    r = dict(r, protocol=word)
+    if word == "torrent" and r.get("category") and not r.get("keep_in_client") and not r.get("listed_only"):
         r["keep_in_client"] = "Lidarr's downloads only leave its queue"
     return r
 

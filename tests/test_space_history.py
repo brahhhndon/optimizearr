@@ -669,6 +669,66 @@ class LidarrReadOnly(F.RV.Base):
         self.assertFalse(any("history" in p or "manualimport" in p for p in cli.paths))   # no video-only reads
         self.assertEqual(next(r for r in rows if r["queue_id"] == 2)["artistId"], 7)
 
+    CLS = "TorrentDownloadProtocol"
+
+    def torrent_runs(self, recs, tor, runs=9, **cfg):
+        """hourly runs with qBittorrent's torrents beside the queue -> (the last run's rows by queue id, the strikes)"""
+        cfg = dict(T.queue_clean_settings(self.model), **cfg)
+        snap = {"ok": True, "configured": True, "connection_status": "connected", "torrents": {k.lower(): dict(v, hash=k.lower())
+                                                                                             for k, v in tor.items()}, "clients": {}}
+        strikes = {}
+        for i in range(runs):
+            rows = T.queue_clean(self.model, "binhex-lidarr", self.Lid(recs), "lidarr", cfg, strikes, 1e6 + i * 3600, {"snap": snap})
+        return {r["queue_id"]: r for r in rows}, strikes
+
+    def stalled(self, i, **kw):
+        return self.rec(i, f"Band - LP {i}", **dict({"status": "warning", "protocol": self.CLS, "sizeleft": 4e7, "statusMessages": [
+            {"title": "x", "messages": ["The download is stalled with no connections"]}]}, **kw))
+
+    def test_a_stalled_torrent_of_a_newer_lidarr_is_only_listed(self):
+        """1.2.10: Lidarr 3.1.2 and newer name the protocol by its class, so its stalled torrents had no row at all"""
+        tor = {"D1": {"state": "stalledDL", "num_seeds": 0, "progress": 0.2}, "D2": {"state": "downloading"}}
+        rows, strikes = self.torrent_runs([self.stalled(1), self.stalled(2), self.stalled(3)], tor)
+        self.assertEqual(sorted(rows), [1, 3])                   # 2: the client says that it moves; 3: not in the client
+        r = rows[1]
+        self.assertEqual((r["category"], r["act"], r["held"], r["strikes"], r["title"]),
+                         ("stalled", False, T.READ_ONLY_TORRENT, 0, "Band - LP"))
+        self.assertEqual((r["qb"]["state"], r["qb"]["num_seeds"], r["qb"]["progress"]), ("stalledDL", 0, 0.2))
+        self.assertNotIn("qb", rows[3])
+        self.assertEqual(strikes, {})
+        self.assertEqual(r["protocol"], self.CLS.lower())        # what a removal goes by stays the record's own word
+        shown = S.plain_protocol(dict(r, report_only=True))
+        self.assertEqual(shown["protocol"], "torrent")
+        self.assertNotIn("keep_in_client", shown)
+        h = S.render_queue({"rows": [dict(r, report_only=True)], "at": "2026-12-28T10:00:00"}, None, "cmd")
+        self.assertIn(S._e(T.READ_ONLY_TORRENT), h)
+        self.assertNotIn(S._e(S.REPORT_ONLY_WORDS), h)           # one reason, not two
+        for word in ("DeezerDownloadProtocol", "", None, "torrentdownloadprotocolx", "UsenetDownloadProtocol"):
+            self.assertEqual(self.torrent_runs([self.stalled(1, protocol=word)], tor, runs=1)[0], {}, word)
+        self.assertEqual(self.torrent_runs([self.stalled(1, artistId=None, artist=None)], tor, runs=1)[0], {})     # no title
+
+    def test_a_listed_lidarr_torrent_shows_its_client_and_goes_as_before(self):
+        rec = self.rec(4, "Band - Y", protocol=self.CLS, album={"title": "Y", "monitored": False})
+        with_, s1 = self.torrent_runs([rec], {"D4": {"state": "downloading", "num_seeds": 3}}, runs=2)
+        without, s2 = self.torrent_runs([rec], {}, runs=2)
+        self.assertEqual(with_[4].pop("qb")["num_seeds"], 3)
+        self.assertEqual(with_, without)
+        self.assertEqual(s1, s2)
+
+    def test_the_class_name_never_opens_a_torrents_removal(self):
+        """the guard for later: read as "torrent" where a removal is decided, it would leave the client and be blocklisted"""
+        cfg = dict(T.queue_clean_settings(self.model), remove_from_client=True, blocklist=True)
+        rows, _ = self.torrent_runs([self.rec(2, "Band - LP.exe", protocol=self.CLS), self.stalled(1)], {"D1": {"state": "stalledDL"}})
+        self.assertTrue(rows[2]["act"])
+        self.assertFalse(rows[1]["act"])
+        for r in rows.values():
+            path = T.queue_delete_path(dict(r), cfg, {})
+            self.assertIn("removeFromClient=false&blocklist=false", path)
+        cli = _testenv.offline_client("http://127.0.0.1:9/api/v1", "k", "lidarr", "binhex-lidarr", True, allow_queue_delete=True)
+        cli._send = lambda m, p, d: [{"id": 5, "protocol": self.CLS}] if (m, p) == ("GET", "/queue/details") else None
+        for flags in ("removeFromClient=true&blocklist=false", "removeFromClient=false&blocklist=true"):
+            self.assertFalse(cli._rename_write("DELETE", f"/queue/5?{flags}&skipRedownload=false&changeCategory=false", None), flags)
+
     def test_music_files_are_not_junk_but_executables_are(self):
         rules = T.CONTENT_RULES_DEFAULT
         self.assertEqual(T.classify_files([{"name": "LP/01.flac", "size": 30e6}], rules, "lidarr")[0], "junk")

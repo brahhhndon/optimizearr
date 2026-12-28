@@ -5843,7 +5843,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 kept_w = (f"{'still' if r.get('removed') else 'kept'} in {where[:60]}: "
                           f"{stays}")
             tail = []
-            if r.get("report_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
+            if r.get("report_only") and not r.get("listed_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
                     cat, (0, 0, 0))[2]:
                 tail.append(REPORT_ONLY_WORDS)
                 kept_w = ""

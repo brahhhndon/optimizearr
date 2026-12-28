@@ -1045,6 +1045,48 @@ def arr_quiet(rs, by_dl):
     return f"nothing in {name or 'its download client'} is downloading now, so the internet may be down"
 
 
+def plain_protocol_word(p):
+    """1.2.10: a queue record's protocol for reading: "torrent" or "usenet" also where a newer Lidarr names it by its class
+    ("TorrentDownloadProtocol"); any other word as it is. Never for what a removal does: that goes by the record's own word"""
+    m = re.match(r"(torrent|usenet)downloadprotocol\Z", str(p or ""), re.I)
+    return m.group(1).lower() if m else str(p or "").lower()
+
+
+READ_ONLY_TORRENT = "only listed: queue cleaning doesn't act on what the torrent client says of a Lidarr download"
+
+
+def read_only_torrent_row(model, n, app, dl, rs, cfg, told):
+    """1.2.10: the row of a Lidarr torrent that is stalled, or None. The record names its protocol by its class, so no rule
+    takes it for a torrent and nothing here may remove it: no strike, and act is never set. told: its torrent in the
+    client, None when it isn't known there"""
+    r = rs[0]
+    if app != "lidarr" or str(r.get("protocol") or "").lower() == "torrent" or \
+            plain_protocol_word(r.get("protocol")) != "torrent" or queue_unmatched(app, rs):
+        return None
+    cat, detail = classify_download(model, app, [dict(r, protocol="torrent")], cfg)
+    if cat != "stalled" or told is not None and told.get("state") not in QB_STALLED:
+        return None
+    title = " - ".join(x for x in ((r.get("artist") or {}).get("artistName"), (r.get("album") or {}).get("title")) if x)
+    return {"instance": n, "queue_id": r["id"], "downloadId": dl, "title": title or "?", "release": r.get("title") or "",
+            "protocol": str(r.get("protocol") or "").lower(), "indexer": r.get("indexer") or "",
+            "client": r.get("downloadClient") or "", "category": cat, "detail": app_words(detail), "strikes": 0,
+            "act": False, "waiting": "", "held": READ_ONLY_TORRENT, "listed_only": True, "strikes_need": 0, "hours_need": 0,
+            "score": r.get("customFormatScore"), "movieId": None, "seriesId": None, "added": r.get("added"),
+            "status": str(r.get("status") or "")[:40], "size": _qnum(r.get("size") or 0), "app": "lidarr",
+            "artistId": r.get("artistId"), "albumId": r.get("albumId")}
+
+
+def torrent_facts(snap, t):
+    """what a row shows of its torrent in the client"""
+    out = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "category", "last_activity",
+                                 "amount_left", "ratio", "seeding_time", "progress")}
+    out["tracker"] = _tracker_host(t.get("tracker"))      # never its address: a private one's holds the passkey
+    if snap.get("many_qbit") or tid(t) != "qbit":
+        # several qBittorrents: which one it is in; another client by its own name (1.1.10)
+        out["client"] = snap_label(snap, tid(t))
+    return out
+
+
 def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     """-> rows [{instance, queue_id, downloadId, title, release, protocol, category, detail, strikes, act}].
     ctx (optional, from cmd_queue_clean): qBittorrent snapshot, content-verdict cache, /manualimport budget, grab
@@ -1140,6 +1182,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                                    "seriesId": r.get("seriesId"), "indexer": r.get("indexer") or "",
                                    "eta": r.get("estimatedCompletionTime")})
         t = qbt.get(str(dl).lower()) if proto == "torrent" else None
+        # 1.2.10: the same for reading only, whatever word the arr uses. Every rule, strike and removal goes by t
+        told = qbt.get(str(dl).lower()) if plain_protocol_word(proto) == "torrent" else None
         cat, detail = classify_download(model, app, rs, cfg)
         extra = {}
         ukey = f"{n}:{dl}:unpacking"
@@ -1261,7 +1305,10 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if low_note:
             extra["low_availability"] = low_note
         if cat is None:
-            if str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
+            row = read_only_torrent_row(model, n, app, dl, rs, cfg, told)
+            if row:
+                rows.append(dict(row, qb=torrent_facts(snap, told)) if told is not None else row)
+            elif str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
                 # the page's folded "Downloading normally": what the queue read already says. queue-clean never acts on
                 # it; its queue id is for the page's own Remove… (1.2.8), and not there where this tool removes nothing
                 qid = r.get("id") if isinstance(r.get("id"), int) and not any(queue_grouped(x) for x in rs) else None
@@ -1401,13 +1448,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         tr = tier_rank_of_group(model, g) if g else None
         if tr:
             row["tier"] = tr[0]
-        if t is not None:
-            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "category",
-                                               "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
-            row["qb"]["tracker"] = _tracker_host(t.get("tracker"))      # never its address: a private one's holds the passkey
-            if snap.get("many_qbit") or tid(t) != "qbit":
-                # several qBittorrents: which one it is in; another client by its own name (1.1.10)
-                row["qb"]["client"] = snap_label(snap, tid(t))
+        if told is not None:
+            row["qb"] = torrent_facts(snap, told)
         # keep in the client: private torrents, unknown privacy, and below the indexer's seed target
         if proto == "torrent":
             clean = {"limit": cfg.get("never_above_percent") or 0}

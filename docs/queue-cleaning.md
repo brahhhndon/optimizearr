@@ -110,6 +110,7 @@ slow rules on, look at **Queue** once after updating: they work now.
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
+  A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
   that library (the safety stop, a high alert).
 - **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue

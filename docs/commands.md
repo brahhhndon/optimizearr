@@ -346,7 +346,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   `queue_clean.protected_libraries`; there it may only remove queued downloads. Lidarr's queue is checked too (found
   by the local or SSH connection): malware, stalled, missing files and unmonitored albums; a finished download the arr
   matches to no title (Radarr, Sonarr or Lidarr) is listed as needs-you and never removed, since the queue can't tell
-  a deleted title from one never matched. It never applies the video size floor or the video junk rules there. Like
+  a deleted title from one never matched. Lidarr 3.1.2 and newer name a torrent in another way: a stalled one is only
+  listed, with what the torrent client says. It never applies the video size floor or the video junk rules there. Like
   any Read only library it is report only until `queue_clean.protected_libraries` names it (`"lidarr": false` leaves
   it out).
 
