@@ -3802,7 +3802,7 @@ def stalls_limits(src):
         out.append("Queue cleaning hasn't run yet, so stalled torrents aren't counted.")
     else:
         why = {"unread": "The torrent client couldn't be read", "firewalled": "The torrent client had no open port (firewalled)",
-               "disconnected": "The torrent client was disconnected"}.get(src.get("client"))
+               "disconnected": "The torrent client was disconnected"}.get(str(src.get("client")))
         if why:
             out.append(f"{why} at queue cleaning's last run ({at:%a %d %b %H:%M}), so it couldn't judge what is stalled then.")
         if src.get("removes") is not True:
@@ -3856,6 +3856,11 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
     q = filter_q(q)
     with url_keep(("/indexers",), q=q):
         return _render_scorecard(rep, sort, d, fleet, q, extra)
+
+
+def _dicts(x):
+    """the dicts of a list; nothing for a damaged report's other values"""
+    return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
 
 
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
@@ -4028,7 +4033,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                      f"{_e(whole_days(ih.get('days')))} days, as they were then. Nothing is changed in Prowlarr."
                      + (" Flags and backoffs are in the table above, from the newer Apps check." if has_h else ""))
             # C23 (1.0.8): the Cloudflare column only when an indexer goes through the cache
-            cf_col = len(rows) < 2 or any(isinstance(c, dict) for r in rows for c in r.get("cloudflare") or [])
+            cf_col = len(rows) < 2 or any(True for r in rows for _c in _dicts(r.get("cloudflare")))
             out.append((help_list(legend, lead=Html(lead_)) if legend else f"<p class=mut>{lead_}</p>")
                        + ("" if cf_col else "<p class=mut>No indexer goes through the Cloudflare cache, so there is "
                           "no Cloudflare column.</p>")
@@ -4037,12 +4042,12 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                        "<th class=num>failed queries</th>" + ("" if has_h else "<th>flags</th>")
                        + ("<th>Cloudflare cache</th>" if cf_col else "") + "</tr>")
             for r in rows:
-                flags = [str(f) for f in r.get("flags") or []]
+                flags = [str(f) for f in r["flags"]] if isinstance(r.get("flags"), list) else []
                 fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
                 if r.get("disabled_till"):
                     fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
-                               for c in r.get("cloudflare") or [] if isinstance(c, dict)) or "-"
+                               for c in _dicts(r.get("cloudflare"))) or "-"
                 avg = r.get("avg_ms")
                 tot = _int(r.get("queries")) + _int(r.get("rss_queries"))
                 fails = r.get("failed_queries")
@@ -4056,7 +4061,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                            + ("" if has_h else f"<td>{fl}</td>") + (f"<td class=mut>{cf}</td>" if cf_col else "")
                            + "</tr>")
             out.append("</table>")
-        un = [c for c in ih.get("cloudflare_unmatched") or [] if isinstance(c, dict)]
+        un = [c for c in _dicts(ih.get("cloudflare_unmatched"))]
         if un:
             out.append("<p class=mut>Cloudflare cache hosts no indexer points at: " + ", ".join(
                 f"{_e(c.get('host'))} ({_e(c.get('state'))} {_e(c.get('left'))})" for c in un) + "</p>")
@@ -4070,7 +4075,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             out = out_main
         else:
             out = out_main + out
-    cands = [c for c in rep.get("lq_candidates") or [] if isinstance(c, dict)]
+    cands = [c for c in _dicts(rep.get("lq_candidates"))]
     if cands:
         one = len(cands) == 1
         out.append(f"<section id=fakes><p><b>{plural(len(cands), 'group')} {'keeps' if one else 'keep'} sending "
@@ -4078,7 +4083,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    f"{f' and {len(cands) - 3} more' if len(cands) > 3 else ''})</span>. <a href='/fix?area=lqcand'>Stage "
                    f"{'it' if one else 'them'} on To fix →</a>"
                    "</p></section>")
-    grp, cut = scorecard_groups_split([r for r in rep.get("groups") or [] if isinstance(r, dict)])
+    grp, cut = scorecard_groups_split([r for r in _dicts(rep.get("groups"))])
     if grp:
         grp_shown = row_filter(scorecard_sort(grp, gsort, d, GROUP_SORTS), q, ("group",))
         grem = len(grp) < 2 or any(isinstance(r.get("removed_by"), dict) and r["removed_by"] for r in grp)

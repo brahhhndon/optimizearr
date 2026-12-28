@@ -155,5 +155,18 @@ class Page(unittest.TestCase):
         self.assertIn("Queue cleaning only reports", h)
 
 
+class DamagedReport(unittest.TestCase):
+    def test_wrong_typed_values_take_no_page_down(self):
+        """an older fault too: one flag, Cloudflare list or group list of another type made Indexers answer 500"""
+        ix = {"indexer": "Alpha", "protocol": "torrent", "grabs": 4,
+              "stalls": {"removed": 1, "now": 1, "seeders": {"radarr": 1}}}
+        for bad in (5, "x", {"a": 1}, [1]):
+            rep = {"at": "2026-12-05T10:00:00", "days": 30, "grabs": 4, "indexers": [ix], "groups": bad,
+                   "indexer_health": {"rows": [{"name": "Alpha", "flags": bad, "cloudflare": bad}], "cloudflare_unmatched": bad},
+                   "lq_candidates": bad, "stalls_from": {"at": "2026-12-05T10:00:00", "client": bad, "removes": bad, "unread": bad}}
+            page = S.render_scorecard(rep)
+            self.assertIn("Stalled torrents", page if isinstance(page, str) else page.decode())
+
+
 if __name__ == "__main__":
     unittest.main()
