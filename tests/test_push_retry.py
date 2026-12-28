@@ -110,6 +110,74 @@ class TriedAgain(Base):
         with open(os.path.join(self.svc.state_dir, "logs", "service.log"), encoding="utf-8") as fh:
             self.assertIn("not delivered in 24 hours, given up: " + KEY, fh.read())
 
+    def wait_two_hours(self):
+        """pr_two is down for two hours with three messages waiting, each then an hour from its next try"""
+        self.down["pr_two"] = 500
+        for k in ("a", "b"):
+            self.svc.alert(k, "x", level="low")
+        self.svc.alert(KEY, "x")
+        for _ in range(125):
+            self.later(MIN)
+        self.assertEqual(len(self.svc.push_wait), 3)
+        self.assertGreater(min(S.parse_iso(w["next"]) for w in self.svc.push_wait) - self.clock(), 5 * MIN)
+        self.got.clear()
+        self.down.clear()
+
+    def test_a_new_message_that_arrives_opens_the_way(self):
+        """1.2.10 (130)"""
+        self.wait_two_hours()
+        self.svc.alert("new", "x", level="low")
+        self.assertEqual(self.hosts().count("pr_two"), 1)
+        self.later(MIN)
+        self.assertEqual((self.hosts().count("pr_two"), self.svc.push_wait), (4, []))
+        self.later(HOUR)
+        self.assertEqual(self.hosts().count("pr_two"), 4)                 # each once
+
+    def test_a_send_test_that_arrives_opens_the_way(self):
+        self.wait_two_hours()
+        self.svc.test_notify(0)                                           # another target's: nothing moves
+        self.later(MIN)
+        self.assertNotIn("pr_two", self.hosts())
+        with mock.patch.object(S, "delivery_result", return_value=S.WEB_PAGE_RESULT), self.assertRaises(ValueError):
+            self.svc.test_notify(1)                                       # a login page took it: no delivery
+        self.later(MIN)
+        self.got.clear()
+        self.svc.test_notify(1)
+        self.start()                                                      # it was saved
+        self.later(MIN)
+        self.assertEqual((self.hosts().count("pr_two"), self.svc.push_wait), (4, []))
+
+    def test_opened_in_quiet_hours(self):
+        self.wait_two_hours()
+        self.svc.cfg["notify"]["quiet_hours"] = f"{self.clock():%H:%M}-{self.clock() + 3 * HOUR:%H:%M}"
+        self.svc.test_notify(1)
+        self.got.clear()
+        self.later(MIN)
+        self.assertEqual([g[:2] for g in self.got], [("pr_two", "high")])
+        self.assertEqual(len(self.svc.push_wait), 2)
+        self.later(3 * HOUR)
+        self.assertEqual(len(self.svc.push_wait), 0)
+
+    def test_open_and_down_again(self):
+        self.wait_two_hours()
+        self.svc.test_notify(1)
+        self.down["pr_two"] = 500
+        self.asked.clear()
+        for _ in range(55):
+            self.later(MIN)
+        self.assertEqual(self.asked, ["pr_two"])
+        self.assertEqual(len(self.svc.push_wait), 3)
+
+    def test_one_that_may_have_arrived_keeps_its_time(self):
+        self.down["pr_two"] = TimeoutError()
+        self.svc.alert("a", "x", level="low")
+        (w,) = self.svc.push_wait
+        self.assertEqual(w["unsure"], 1)
+        self.down.clear()
+        due = w["next"]
+        self.svc.test_notify(1)
+        self.assertEqual(self.svc.push_wait[0]["next"], due)
+
     def test_what_is_tried_again_and_what_not(self):
         for bad, again in ((429, True), (500, True), (503, True), (TimeoutError(), True), (401, False), (403, False),
                            (404, False), (400, False), (ValueError("bad url"), False)):

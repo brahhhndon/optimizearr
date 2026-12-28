@@ -148,6 +148,8 @@ digest and the weekly report.
 
 - Messages that wait for the same target are tried together. An urgent alert starts the times again, so it is tried after a
   minute even when older messages are at an hour.
+- Once a target takes a message again, or your **Send test** arrives, what waits for it follows within about a minute (1.2.10).
+  Quiet hours still hold the rest back.
 - Only the target that failed gets it again, and its text starts with "Sent late: this is from …".
 - A refusal (401, 403, 404, 400) or a login page in the way means that a setting is wrong. It isn't sent again: fix what
   the Delivery log says, then press **Send test**.

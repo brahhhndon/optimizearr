@@ -2484,6 +2484,8 @@ def cmd_overlay_pin(model, args):
             continue
         items = cli.get("/series" if app == "sonarr" else "/movie") or []
         find = overlay_finder(items, idk)       # as resolve_overlay finds them: each entry pins its own title only
+        twice = {}
+        resolve_overlay(model, n, items, app, twice)
         k, unresolved = 0, []
         for v, lst in overlay_lists(model, n, idk):
             for e in lst:
@@ -2492,11 +2494,15 @@ def cmd_overlay_pin(model, args):
                 s = find(e)
                 if s is None:
                     unresolved.append(overlay_entry_words(e, idk))
+                elif overlay_entry_words(s, idk) in twice:
+                    continue                            # in two lists: with an id on both, the file's order would decide
                 elif s.get(idk):                        # a title with no TVDB/TMDB id pins nothing
                     e[idk] = s[idk]
                     k += 1
         changed += k
         print(f"  {n}: {k} titles pinned; unresolved: {unresolved[:10]}")
+        if twice:
+            print(f"  {n}: in more than one list, not pinned: {', '.join(sorted(twice)[:10])}. Keep each in one list")
     if args.apply and changed:
         write_json_atomic(os.path.realpath(model.overlay_path), model.o, indent=2, ensure_ascii=False)
         print(f"wrote {model.overlay_path}")

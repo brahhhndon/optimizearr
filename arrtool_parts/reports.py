@@ -2774,7 +2774,8 @@ def _explain_side(quality, score, group):
 
 def _explain_part(s, app, title, info, size):
     """does one condition of a format hold for a release, by what the app's /parse answer says of it (info): True, False,
-    or None when that can't be told here (a language, an indexer flag, a pattern Python can't read)"""
+    or None when that can't be told here (an indexer flag, a pattern Python can't read). 1.2.10 (120): a language by the
+    app's own list for the matched title (info "match_languages", its original "match_original"), by id"""
     impl, v = s.get("implementation"), sval(s)
     q = info.get("quality") if isinstance(info.get("quality"), dict) else {}
     q = q.get("quality") if isinstance(q.get("quality"), dict) else {}
@@ -2796,6 +2797,13 @@ def _explain_part(s, app, title, info, size):
     elif impl == "ReleaseTypeSpecification":
         ctx["release_type"] = {"singleepisode": 1, "multiepisode": 2, "seasonpack": 3}.get(str(info.get("releaseType") or "").lower())
         known = ctx["release_type"] is not None
+    elif impl == "LanguageSpecification":
+        langs, own = info.get("match_languages"), info.get("match_original")
+        ids = [x.get("id") if isinstance(x, dict) else None for x in (langs if isinstance(langs, list) else [])]
+        own = own.get("id") if isinstance(own, dict) else None
+        ctx["languages"], ctx["original"] = [LANG_IDS.get(x, str(x)) for x in ids], LANG_IDS.get(own, str(own))
+        # 0 is the app's "Unknown": an original like that says nothing
+        known = _cf_int(v) and bool(ids) and all(_cf_int(x) for x in ids) and (v != -2 or _cf_int(own) and own != 0)
     else:
         known = impl == "SizeSpecification"
     return spec_matches(s, ctx, app) if known else None
@@ -2832,6 +2840,9 @@ def explain_size_span(cli, app, prof, live, info, title):
         return None
     title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
     had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
+    # the top-level list is the one it scored with; the one in the parsed info is from before the app's own corrections
+    who = live.get("movie" if app == "radarr" else "series")
+    info = dict(info, match_languages=live.get("languages"), match_original=who.get("originalLanguage") if isinstance(who, dict) else None)
     sized, edges = [], {0}
     for c in cfs:
         pts = points.get(c.get("name")) if isinstance(c, dict) else None

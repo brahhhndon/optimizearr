@@ -2550,9 +2550,10 @@ class Service(PushRetry):
                 self.log(name).write(f"{start:%m-%d %H:%M} after Apply: only {', '.join(only)} (the others keep "
                                      "their last results)\n")
             argv = JOB_ARGS[name] + extra
-            if self.report_only_on() and "--apply" in argv:
-                # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
-                argv = [a for a in argv if a != "--apply"]
+            if self.report_only_on() and {"--apply", "--refresh"} & set(argv):
+                # Report only: a writer runs as its own dry run (arrtool refuses any write anyway). detect-deletions'
+                # word is --refresh (1.2.10): with it, the first title to refresh ended the run as a failure
+                argv = [a for a in argv if a not in ("--apply", "--refresh")]
                 self.log(name).write(f"{start:%m-%d %H:%M} Report only is on: {name} runs as a report, nothing "
                                      "is sent\n")
             rc, lines = self.runner.run(name, self.flags() + argv, self.log(name),
@@ -5841,6 +5842,9 @@ class Service(PushRetry):
                               f"The exact error: {arrtool.redact(e)}")[:400])
         if res == WEB_PAGE_RESULT:
             raise ValueError(f"The test didn't arrive. {delivery_words(res, kind)}")
+        with self.lock:
+            if self._push_open(target_id(t), self.clock()):
+                self.save()
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
     def test_key(self, env, draft=None, manual=None):
@@ -6176,6 +6180,8 @@ class Service(PushRetry):
     def remove_webhook(self, source):
         if source not in WEBHOOK_SOURCES:
             raise ValueError("unknown webhook source")
+        if not self.auth_on():                   # 1.2.10: "No login on this network" lets anyone at home press here
+            raise ValueError("set a password first: webhooks are removed only on a page that has a login")
         with self.secrets_lock:
             d = self._store()
             hooks = self._hooks(d)

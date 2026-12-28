@@ -113,6 +113,41 @@ class Resolve(RadarrVariants):
         self.set_overlay({"Keep": [{"title": "Nope", "year": 2001, "tvdbId": TMDB[BARB]}]})
         self.assertEqual(T.resolve_overlay(self.model, "radarr", items, "radarr"), ({}, ["Nope (2001)"]))
 
+    def test_a_title_in_two_lists(self):
+        """1.2.10 (H5-3): the page's press has the id; an entry written by hand without one doesn't undo it"""
+        items, by_hand = self.radarr.get("/movie"), {"title": "Barbershop"}
+        for lists, want in (({"Keep": [self.entry(BARB)], "Efficient": [by_hand]}, "Keep"),
+                            ({"Efficient": [by_hand], "Keep": [self.entry(BARB)]}, "Keep"),
+                            ({"Keep": [by_hand], "Efficient": [by_hand]}, "Efficient"),                      # as before
+                            ({"Keep": [self.entry(BARB)], "Efficient": [self.entry(BARB)]}, "Efficient")):
+            self.set_overlay(lists)
+            twice = {}
+            self.assertEqual(T.resolve_overlay(self.model, "radarr", items, "radarr", twice), ({BARB: want}, []))
+            self.assertEqual([(sorted(a), b) for a, b in twice.values()], [(["Efficient", "Keep"], want)])
+            _, ops, to, _ = self.radarr_plan()
+            self.assertEqual(to[BARB], KEEP if want == "Keep" else EFF)
+            (note,) = [n for n in ops["notes"] if "more than one list" in n]
+            self.assertTrue(note.startswith("Barbershop (") and note.endswith(f"{want} is used"), note)
+        self.set_overlay({"Keep": [self.entry(BARB)], "Efficient": [self.entry(HACK)]})
+        self.assertFalse([n for n in self.radarr_plan()[1]["notes"] if "more than one list" in n])
+
+    def test_two_titles_of_one_name(self):
+        """a remake a year later: the entry of the other one stays its own"""
+        items = [{"id": 1, "title": "Twin", "year": 2020, "tmdbId": 11}, {"id": 2, "title": "Twin", "year": 2021, "tmdbId": 12}]
+        self.set_overlay({"Efficient": [{"title": "Twin", "year": 2020}], "Keep": [{"title": "Twin", "year": 2021, "tmdbId": 12}]})
+        twice = {}
+        self.assertEqual(T.resolve_overlay(self.model, "radarr", items, "radarr", twice), ({1: "Efficient", 2: "Keep"}, []))
+        self.assertEqual(twice, {})
+
+    def test_overlay_pin_leaves_a_title_in_two_lists(self):
+        """with an id on both, the order of the file would decide again"""
+        self.set_overlay({"Keep": [self.entry(BARB)], "Efficient": [{"title": "Barbershop"}, {"title": "Hacksaw Ridge", "year": 2016}]})
+        rc, out = self.run_cmd(T.cmd_overlay_pin, apply=False)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("radarr: in more than one list, not pinned: Barbershop (", out)
+        eff = self.model.o["instances"]["radarr"]["variants"]["Efficient"]
+        self.assertEqual([e.get("tmdbId") for e in eff], [None, TMDB[HACK]])
+
     def test_a_renamed_movie_moves_by_its_tmdb_id(self):
         self.set_overlay({"Keep": [{"title": "Old Name", "year": 1999, "tmdbId": TMDB[BARB]}]})
         _, _, to, _ = self.radarr_plan()

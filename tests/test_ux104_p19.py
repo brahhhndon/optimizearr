@@ -578,6 +578,27 @@ class YourFileAndSize(unittest.TestCase):
                            formatItems=[{"name": "F", "score": points}])
             self.assertIn(words, got["words"])
 
+    def test_a_size_and_a_language(self):
+        """1.2.10 (120): the app's own list for the matched title says which languages it has, by id"""
+        size = T.spec("Big", "SizeSpecification", None, required=True)
+        size["fields"] = [{"name": "min", "value": 10}, {"name": "max", "value": 100}]
+        french, english = {"id": 2, "name": "French"}, {"id": 1, "name": "English"}
+        for want, other, negate, langs, orig, up in (
+                (1, False, False, [french], french, False), (2, False, False, [french], french, None),
+                (-2, False, False, [french], french, None), (-2, False, False, [english], french, False),
+                (1, False, True, [french], french, None), (2, True, True, [french], french, None),
+                (2, True, True, [french, english], french, False), (1, False, False, None, french, None),
+                (1, False, False, [], french, None), (1, False, False, [{"name": "French"}], french, None),
+                (-2, False, False, [english], None, None), (-2, False, False, [english], {"id": 0, "name": "Unknown"}, None)):
+            lang = T.spec("L", "LanguageSpecification", want, negate=negate, required=True)
+            lang["fields"].append({"name": "exceptLanguage", "value": other})
+            live = self.live("radarr", self.NOBODY)
+            live["customFormatScore"], live["customFormats"], live["languages"] = 500, [], langs
+            live["movie"]["originalLanguage"] = orig
+            live["parsedMovieInfo"]["languages"] = [english]            # from before the app's own corrections: not used
+            got = self.ask("radarr", live, 600, cfs=[{"name": "F", "specifications": [size, lang]}], formatItems=[{"name": "F", "score": 200}])
+            self.assertIs(got["upgrade"], up, (want, other, negate, langs, orig))
+
     def test_points_for_a_big_season_pack_only(self):
         size = T.spec("Big", "SizeSpecification", None, required=True)
         size["fields"] = [{"name": "min", "value": 10}, {"name": "max", "value": 100}]
