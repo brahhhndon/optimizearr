@@ -294,7 +294,7 @@ def act_queue_keep(args, cli, app, n, label, jpath, out):
         die(QUEUE_KEEP_NOT_TORRENT)
     path = (f"/queue/{args.queue}?removeFromClient=false&blocklist=false&skipRedownload=false"
             "&changeCategory=false")
-    title = str(q.get("title") or "?")[:160]
+    title = no_addresses(str(q.get("title") or "?"))[:160]
     if getattr(args, "preview", False):
         return out(ok=True, preview={"protocol": "torrent", "release": title, "client": str(
             q.get("downloadClient") or "")[:100], "sends": f"DELETE {path}"})
@@ -302,7 +302,7 @@ def act_queue_keep(args, cli, app, n, label, jpath, out):
                               {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
     cli.queue_keep = path
     cli.delete(path)
-    return out(ok=True, message=f"{n}: took {q.get('title') or 'the download'} off the queue; the torrent and its "
+    return out(ok=True, message=f"{n}: took {title if q.get('title') else 'the download'} off the queue; the torrent and its "
                                 "files stay in the download client and keep seeding")
 
 
@@ -566,7 +566,7 @@ def cmd_act_send(model, args):
         if getattr(args, "preview", False):
             # 1.1.3 (B-07): the confirm page's facts, from the same checks the removal makes; nothing journaled or sent
             return out(ok=True, preview={"protocol": str(q.get("protocol") or "unknown")[:20],
-                                         "release": str(q.get("title") or "?")[:160],
+                                         "release": no_addresses(str(q.get("title") or "?"))[:160],
                                          "client": str(q.get("downloadClient") or "")[:100],
                                          # 1.2.8: a row that said "downloading" may be done by now
                                          "finished": str(q.get("status") or "").lower() == "completed",
@@ -577,7 +577,7 @@ def cmd_act_send(model, args):
             die(QUEUE_REMOVE_FILES_UNTICKED)
         cli.journal = _ActJournal(jpath, f"Remove from queue{' + blocklist' if bl else ''}"
                                          f"{' (kept in the client: cross-seeded)' if keep else ''}: {label}: "
-                                         f"{str(q.get('title') or '?')[:160]}",
+                                         f"{no_addresses(str(q.get('title') or '?'))[:160]}",
                                   {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
         path = (f"/queue/{args.queue}?removeFromClient={'true' if from_client else 'false'}&blocklist="
                 f"{'true' if bl else 'false'}&skipRedownload=false&changeCategory=false")
@@ -587,7 +587,7 @@ def cmd_act_send(model, args):
         cli.delete(path)
         kept = f" (kept in the client: {keep}{not_bl})" if keep else ""
         return out(ok=True, kept_in_client=keep or None,
-                   message=f"{n}: removed {q.get('title') or 'the download'} from the queue" + (
+                   message=f"{n}: removed {no_addresses(str(q.get('title') or 'the download'))} from the queue" + (
                        ", blocklisted it and searched again" if bl else "" if torrent else
                        " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
     if do == "queue-keep":
@@ -607,6 +607,7 @@ def cmd_act_send(model, args):
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
 
 
+REFUSED_MAX = 1000                   # the page keeps this much of a refusal: two names of 200 and the way out after them
 OLD_ROW_WAY_OUT = "Reload this page. If it is refused again, press Check again (on a title's page: Read again)."
 
 

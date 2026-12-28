@@ -1306,7 +1306,7 @@ def file_id_list(files):
 
 def left_alone_now(model, cli, app, r):
     """1.2.8: (why this target isn't searched any more or "", its movie or series as it is now). Read right before its search:
-    the owner may have unmonitored it, tagged it or given it a Keep profile since the run's list was made, and the app
+    the owner may have unmonitored it, tagged it or given it a Keep profile or one that delete_profiles names since the run's list was made, and the app
     searches an unmonitored title when it is told to. The same rules as the list's own, each lane with its own: missing and
     cutoff go by the episode, the other lanes by the season too. A search by episode loses the ones that aren't monitored any
     more. Raises when something can't be read"""
@@ -1332,13 +1332,16 @@ def left_alone_now(model, cli, app, r):
     why = tag_skip(it.get("tags"), sweep_tag_sets(cli, sw), r["lane"])
     if why:
         return why, it
-    if sw.get("skip_keep"):
+    lib = model.inst(r["instance"])
+    if sw.get("skip_keep") or (lib or {}).get("delete_profiles"):
         prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
         if prof is None:
             raise RuntimeError("its quality profile isn't there")
-        if variant_of(prof.get("name") or "") == "Keep":
+        if sw.get("skip_keep") and variant_of(prof.get("name") or "") == "Keep":
             return f"its profile is '{prof['name']}' now", it
-    return "", it
+        if leaving_profile(lib, prof.get("name")):
+            return leaving_profile(lib, prof.get("name")), it
+    return keep_held_ids(model, r["instance"], cli, app, [it]).get(it["id"], ""), it
 
 
 def pack_first_now(model, cli, r):
@@ -3364,15 +3367,17 @@ def retries_spent_words(sw):
 def hold_lossless(model, clients, rows, items=None):
     """1.2.7 (C8-1): each row of a movie that waits to move to its Lossless copy is held (plan_skip says so), in every lane:
     until Apply has moved it, its profile still lets a smaller x265 release take its lossless sound. A library that can't
-    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them"""
+    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them.
+    1.2.8: so is a title on the Keep list whose move there is held (keep_held_ids)"""
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
-            ids, why = lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)), ""
+            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)),
+                        **keep_held_ids(model, n, cli, app, (items or {}).get(n))}, ""
         except Abort:
             raise
         except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
-            ids, why = None, f"whether it waits to move to a Lossless copy couldn't be read ({redact(str(e))[:80]})"
+            ids, why = None, f"whether it waits to move to a Lossless or Keep copy couldn't be read ({redact(str(e))[:80]})"
         for r in rows:
             if r["instance"] == n and (ids is None or r["id"] in ids):
                 r["to_lossless"] = why or ids[r["id"]]

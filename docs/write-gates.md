@@ -126,8 +126,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Not planned, and said in the plan and the config check (`hold_unsafe_moves`, 1.2.8): a move into a profile of
     `delete_profiles`, into a `· Keep` this library's plan doesn't set and that has Upgrades Allowed on, or into such an
     Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
-    movie alone that belongs in a Lossless copy. A movie whose move is held this way doesn't pause queue cleaning: no Apply is
-    waiting for it;
+    movie alone that belongs in a Lossless copy, and a title of the Keep list that can't move to its Keep copy (`keep_held_ids`,
+    asked again right before each search): both stay where their file can be replaced. The check passes and names them in its
+    result, amber on the page. A movie whose move into a Lossless copy is held pauses queue cleaning like one that waits for Apply;
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -413,7 +414,7 @@ everywhere.
   score, a format. The move itself is still only made by Apply.
   The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
   (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
-  monitored, and what its tags and a Keep profile say. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`, whether it is a Keep one. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
   for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
@@ -2225,8 +2226,9 @@ it wrongly.
     stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
     torrent only. A torrent whose files the confirm said stay keeps them, whatever the check at the press says (1.2.8:
-    `keep=`, `--keep-files=`, the first 12 characters of each hash). When the confirm said the files go to the quarantine (`q` first in
-    the same list) and that was turned off since, nothing is sent. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+    `keep=`, `--keep-files=`, the first 12 characters of each hash). The list always starts with what the confirm said of the other files:
+    `d` (deleted) or `q` (to the quarantine). A press without it, from a page of an older version, is refused, and so is a `q` when
+    the quarantine was turned off since: nothing is sent. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each

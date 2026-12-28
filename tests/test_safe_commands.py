@@ -2,7 +2,7 @@
 search and SABnzbd resume, allowed on protect-mode libraries too, nothing else. Offline: the arr client's gate, the
 act command against fakes, and the page's /act route with a fake runner.
 Run: python3 -m unittest discover -s tests -v"""
-import io, json, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1142,6 +1142,12 @@ class OldButton(Act):
             with self.subTest(was=was, live=live):
                 self.assertTrue(self.refused(was, live))
 
+    def test_a_title_the_app_does_not_say_is_refused_as_that(self):
+        self.recs["/movie/12"]["title"] = ""
+        for was in ("Heat", "Heat (1995)"):
+            self.assertIn("The title under that number can't be read", self.press(fname="Heat.1995.mkv", title=was, preview=True)["preview"]["refused"])
+        self.assertIn("can't be read", T.not_that_title(None, "", "kr"))
+
     def test_the_same_title_goes_whatever_the_row_adds_to_it(self):
         long = "Heat " * 30 + "end"
         for was, live in (("Heat", "Heat"), ("Heat (1995)", "Heat"), ("Heat (1995) in kr", "Heat"), ("Heat in kr", "Heat"),
@@ -1182,6 +1188,12 @@ class PageConfirm(Page):
         self.assertEqual(code, 303)
         self.assertNotIn(b"name=confirmed", page)
         self.assertEqual([a[-2:] for a in self.ran], [["--fname=Parasite.mkv", "--preview"]])
+        # 1.2.8 (L6-6): two long names leave the way out whole
+        why = T.not_that_file({"relativePath": "a" * 250}, "b" * 250)
+        self.fake_runner({"ok": True, "preview": {"refused": f"{why} Another reason."}})
+        h = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[2]
+        said = self.svc.flash[re.search(r"error=(\w+)", h["Location"]).group(1)]
+        self.assertIn(T.OLD_ROW_WAY_OUT, str(said))
         self.fake_runner({"ok": True, "preview": {"recycle": "/bin"}})
         page = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[1].decode()
         self.assertRegex(page, r"name=['\"]?fname['\"]? value=['\"]?Parasite.mkv")               # the send carries it too

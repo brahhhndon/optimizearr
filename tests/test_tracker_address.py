@@ -104,6 +104,17 @@ class Run(L.Base):
         self.clean()
         self.assertIn("NZB from https://ix.example/[address hidden]", self.report()["rows"][0]["release"])
 
+    def test_the_confirm_pages_of_such_a_download(self):
+        """1.2.8: the red confirm of the flagged downloads, Remove… and Undo this search run show its name too"""
+        name = f"Trying to fetch NZB from https://ix.example/api?t=get&r={KEY}"
+        row = {"instance": "radarr", "queue_id": 1, "title": name, "release": name, "category": "stalled", "protocol": "usenet",
+               "path": "/queue/1?removeFromClient=false&blocklist=false&skipRedownload=false&changeCategory=false"}
+        h = S.render_queue_bulk_confirm({"rows": [T.queue_preview_row(row)]})
+        t = {"downloadId": "h1", "release": name, "queue": [{"id": 1, "title": name, "movieId": 1}]}
+        for said in (h, json.dumps(T.search_undo_preview_row("radarr", "radarr", t, False, "", False))):
+            self.assertNotIn(KEY, said)
+            self.assertIn("NZB from https://ix.example/[address hidden]", said)
+
     def test_a_removal_that_fails(self):
         """refused, or no clear answer: that journal line holds the same row"""
         name = f"Trying to fetch NZB from https://ix.example/api?t=get&r={KEY}"

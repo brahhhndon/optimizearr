@@ -5,12 +5,14 @@ an unresolved entry fails closed). With Lossless on too: a movie named in Keep o
 lossless x264 file, and the Lossless moves never take a movie out of Keep or Efficient. Offline.
 Run: python3 -m unittest tests.test_radarr_variants -v"""
 import copy, gzip, json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
 import test_monitor_review as MR  # noqa: E402
 
@@ -178,6 +180,27 @@ class OnlyAdds(RadarrVariants):
         self.assertNotIn(BARB, to)                 # stays in Keep
         self.assertEqual(to.get(HACK), EFF)        # moves in still happen
 
+    def test_a_first_file_between_plan_and_apply_is_no_difference(self):
+        """1.2.8 (R1-1, L6-4): a deleted title on a list, a move that is held, and a movie gets its first file,
+        and one the list names comes back"""
+        gone = {"title": "A Movie Deleted Since", "year": 1980, "tmdbId": 999999}
+        self.set_overlay({"Keep": [self.entry(BARB), gone, {"title": "Second Harbor", "year": 2021, "tmdbId": 78}]})
+        self.add_profile(3, KEEP, upgradeAllowed=True, formatItems=[dict(f, score=0) for f in self.radarr.profiles[0]["formatItems"]])
+        self.radarr.items.append({"id": 9, "title": "Quiet Harbor", "year": 2020, "tmdbId": 77, "qualityProfileId": 1,
+                                  "monitored": True, "hasFile": False, "runtime": 130})
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, ops, to, _out = self.radarr_plan()
+        self.assertEqual((to.get(BARB), len(ops["held_moves"]), len(ops["overlay_gone"]["entries"])), (None, 1, 2))
+        self.radarr.items[-1]["hasFile"] = True
+        self.radarr.files.append(dict(copy.deepcopy(next(f for f in self.radarr.files if f["movieId"] == HACK)), id=90, movieId=9))
+        self.assertEqual(self.radarr_plan()[1]["overlay_gone"]["titles"], ops["overlay_gone"]["titles"] + 1)
+        self.radarr.items.append({"id": 10, "title": "Second Harbor", "year": 2021, "tmdbId": 78, "qualityProfileId": 1,
+                                  "monitored": True, "hasFile": False, "runtime": 130})
+        self.assertIn("2 titles not moved into", self.radarr_plan()[1]["held_moves"][0])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+
     def test_which_entries_name_a_deleted_title(self):
         """1.2.8 (M2-1): only an id no title has, and no title of that name: the plan names them, and still blocks"""
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)
@@ -195,6 +218,81 @@ class OnlyAdds(RadarrVariants):
         # 1.2.8 (L5-2): a rebuilt app lists its titles before their files: only those with a file count, as in the audit
         self.radarr.files = [f for f in self.radarr.files if f["movieId"] != FAST]
         self.assertEqual(self.radarr_plan()[1]["overlay_gone"]["titles"], len(self.radarr.items) - 1)
+
+
+class HeldOutOfKeep(RadarrVariants):
+    """1.2.8 (writes-2): a movie of the Keep list whose move there is held stays where upgrades are on"""
+
+    def settle(self):
+        for _ in range(4):
+            path, _plan, out = self.plan()
+            if "nothing to apply" in out:
+                return
+            self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)[0], 0)
+        self.fail("the library doesn't settle")
+
+    def rows(self):
+        return [{"instance": "radarr", "app": "radarr", "id": i, "title": f"t{i}", "season": "", "lane": "missing", "gbh": 5, "gain": 9,
+                 "reason": "r", "path": None, "score": 5} for i in (BARB, HACK)]
+
+    def skips(self):
+        return [r.get("to_lossless") or "" for r in T.hold_lossless(self.model, self.clients, self.rows())]
+
+    def now(self, i):
+        arr = self.radarr
+
+        class One:
+            def get(self, path):
+                got = arr.get("/movie") if path.startswith("/movie/") else arr.get(path)
+                return next(m for m in got if m["id"] == i) if path.startswith("/movie/") else got
+        return T.left_alone_now(self.model, One(), "radarr", next(r for r in self.rows() if r["id"] == i))[0]
+
+    def test_it_is_not_searched_and_the_check_says_so(self):
+        self.settle()
+        self.assertEqual((self.skips(), self.now(BARB)), (["", ""], ""))
+        self.set_overlay({"Keep": [self.entry(BARB)]})
+        self.add_profile(33, KEEP, upgradeAllowed=True, formatItems=[dict(f, score=0) for f in self.radarr.profiles[0]["formatItems"]])
+        for why, kind, words in ((T.KEEP_OPEN_SKIP.format(to=KEEP, base=BASE), "open", "turn Upgrades Allowed off"),
+                                 (T.KEEP_GONE_SKIP.format(to=KEEP), "gone", "Take that copy off")):
+            with self.subTest(kind=kind):
+                if kind == "gone":
+                    self.model.c["instances"]["radarr"]["delete_profiles"] = [KEEP]
+                    self.radarr.profiles = [p for p in self.radarr.profiles if p["id"] != 33]
+                self.assertEqual((self.skips(), self.now(BARB), self.now(HACK)), ([why, ""], why, ""))
+                self.assertEqual((T.keep_held(why), T.lossless_held(why)), (kind, ""))
+                self.assertEqual(T.plan_skip(dict(self.rows()[0], to_lossless=why), {}, {}, None, set(), {}, 1), why)
+                rc, out = self.run_cmd(T.cmd_verify)
+                self.assertEqual(rc, 0, out)
+                line = out.strip().splitlines()[-1]
+                self.assertIn("(1 title can't move to Keep: run plan)", line)
+                h = S.why_not_card({"id": BARB, "instance": "radarr", "title": "B", "year": 2002, "monitored": True,
+                                    "targets": [{"lane": "x264", "skip": why}]}, {"radarr": {"app": "radarr"}}, None, "/why-not")
+                self.assertIn(words, h)
+                self.assertNotIn("Search now", h)
+
+    def test_a_keep_copy_that_upgrades_nothing_holds_nobody(self):
+        self.settle()
+        self.set_overlay({"Keep": [self.entry(BARB)]})
+        self.add_profile(33, KEEP, upgradeAllowed=False, formatItems=[dict(f, score=0) for f in self.radarr.profiles[0]["formatItems"]])
+        self.assertEqual(self.skips(), ["", ""])
+
+    def test_what_cannot_be_read_is_not_searched(self):
+        self.set_overlay({"Keep": [self.entry(BARB)]})
+        with mock.patch.object(T, "keep_held_ids", side_effect=RuntimeError("HTTP 502")):
+            self.assertIn("couldn't be read", self.skips()[1])
+
+    def test_the_pages_say_it_in_amber(self):
+        line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (2 titles can't move to Keep: run plan)"
+        said = "2 titles on your Keep list can't move to Keep: Changes, Run plan says why. The upgrade search leaves them alone until then."
+        self.assertEqual(S.verify_keep_said(line), said)
+        self.assertIn(said, S.summary_text(line))
+        job = {"rc": 0, "summary": line}
+        self.assertIn("p-warn", S.job_pill("verify", job)[1])
+        tiles = S.status_tiles({"jobs": {"verify": job}, "strip": {"verify_age_h": 1}})
+        self.assertRegex(tiles if isinstance(tiles, str) else "".join(tiles), "<a class='tile warn' href='/changes#plan'[^>]*><span>Config check<")
+        both = line.replace("(2 titles", "(1 movie waits to move to its Lossless copy: plan, then Apply) (2 titles") + " (empty, not searched yet: kids)"
+        self.assertIn(said.replace("'", "&#x27;"), S.job_pill("verify", dict(job, summary=both))[1].replace("&#39;", "&#x27;"))
+        self.assertEqual(S.verify_empty(both), ["kids"])
 
 
 class LosslessPrecedence(RadarrVariants):

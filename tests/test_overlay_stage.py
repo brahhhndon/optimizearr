@@ -223,7 +223,7 @@ class DeletedTitles(Base):
     def test_the_button_stages_and_the_lists_wait_for_apply(self):
         h = self.held()
         self.assertIn("action='/changes/unlist'", h)
-        self.assertIn(">Take the 2 deleted titles off the lists</button>", h)
+        self.assertIn(">Take these 2 off the lists</button>", h)
         self.assertIn("<li>Gone &lt;Show&gt; (1990)</li><li>Gone Too</li>", h)
         self.assertIn("Just rebuilt this library&#x27;s app? Wait until all titles are back.", h.replace("'s app", "&#x27;s app"))
         self.assertIn("1 other entry may be a renamed title, so it stays and moves are still held back.", h)
@@ -234,14 +234,22 @@ class DeletedTitles(Base):
         self.assertEqual(self.pending_overlay(), self.old)
         self.assertEqual(sorted(self.svc.pending_files()), ["overlay.json"])
         self.assertEqual(self.svc.changes_status()["describe"], [
-            "sonarr: take 2 deleted titles off its Keep / Efficient lists: Gone <Show> (1990), Gone Too (overlay.json)"])
-        self.assertIn("A deleted title only leaves its list.", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
+            "sonarr: take 2 titles it doesn't have any more off its Keep / Efficient lists: Gone <Show> (1990), Gone Too (overlay.json)"])
+        self.assertIn("A title taken off a list only leaves that list.", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
         self.assertNotIn("/changes/unlist", self.held())                       # staged: no second button
         with self.assertRaises(ValueError):
             self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
         self.svc.unstage(0)
         self.assertEqual(self.svc.pending_files(), {})
         self.assertIn("/changes/unlist", self.held())
+
+    def test_many_titles_and_what_is_only_missing(self):
+        """1.2.8 (L5-7): the staged line names eight; a title the app doesn't list any more isn't called deleted"""
+        e = {"kind": "unlist", "instance": "sonarr", "entries": [{"title": f"T{i}", "id": i} for i in range(300)]}
+        self.assertEqual(S.describe_edit(e), "sonarr: take 300 titles it doesn't have any more off its Keep / Efficient lists: "
+                         "T0, T1, T2, T3, T4, T5, T6, T7 and 292 more (overlay.json)")
+        self.assertIn("<summary>2 listed titles aren't in this library any more</summary>", self.held().replace("&#x27;", "'"))
+        self.assertNotIn("deleted from this library", self.held())
 
     def test_a_second_press_adds_to_the_first(self):
         self.plan([501])

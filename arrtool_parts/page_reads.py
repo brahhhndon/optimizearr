@@ -654,7 +654,8 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta,
                                   [x for x in FIX_LANES if not light or lanes.get(x) != 0], now_ts, only=(n, it["id"]))
         rows += fr
-        hold_lossless(model, {n: clients[n]}, rows, {n: [dict(it, movieFile=files[0])]} if app == "radarr" and files else None)
+        hold_lossless(model, {n: clients[n]}, rows, {n: [dict(it, movieFile=files[0])]} if app == "radarr" and files else
+                      {n: [it]} if app == "sonarr" else None)
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")

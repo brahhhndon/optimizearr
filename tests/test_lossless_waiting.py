@@ -296,6 +296,21 @@ class TheSearch(LosslessBase):
         rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264")])
         self.assertEqual(rows[0]["to_lossless"], T.LOSSLESS_WAIT_SKIP)
 
+    def test_a_held_move_still_counts_as_waiting(self):
+        """1.2.8 (writes-3): no plan moves it, its sound can be replaced all the same: the check, the drift and queue cleaning's
+        pause go on as they did for a planned one"""
+        self.settle()
+        self.arrives()
+        self.model.c["instances"]["radarr"]["delete_profiles"] = [LOSSLESS]
+        out = self.check(True, [SAID, f"warn  radarr: 1 title not moved into '{LOSSLESS}'"])
+        self.assertIn(f"({SAID})", out.strip().splitlines()[-1])
+        self.assertEqual(self.verified["to_lossless"], {"radarr": 1})
+        self.assertTrue(S.lossless_hold(out.strip().splitlines()[-1], {}))
+        self.assertIn("when the plan holds the move back, it says what to change first", S.lossless_hold("", self.verified))
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("radarr a move waits", out)
+
     def test_allow_an_upgrade_does_not_let_it_go(self):
         r = dict(self.row(9, "x264"), to_lossless=T.LOSSLESS_WAIT_SKIP)
         self.assertEqual(T.plan_skip(r, {T.target_key(r): {"allow": {"at": 1}}}, {}, None, set(), {}, 1), T.LOSSLESS_WAIT_SKIP)
@@ -458,6 +473,20 @@ class TheApply(LosslessBase):
         self.assertEqual(rc, 1, out)
         self.assertIn("1 title(s) arrived or moved since the plan", out)
         self.assertIn("re-plan after apply still shows 1 change(s)", out)
+
+    def test_one_more_held_title_is_no_difference(self):
+        """1.2.8: how many titles a move is held for is words: a title that comes to it since the plan doesn't refuse the Apply"""
+        self.settle()
+        base = dict(copy.deepcopy(self.radarr.profiles[0]), id=70, name="Mine")
+        bare = dict(copy.deepcopy(base), id=71, name="Mine" + T.SEP + "Lossless")
+        bare["formatItems"] = [dict(f, score=0) for f in base["formatItems"]]
+        self.radarr.profiles += [base, bare]
+        self.arrives(9, qualityProfileId=70)
+        rc, out, wrote = self.go(lambda: self.arrives(10, qualityProfileId=70))
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(wrote)
+        ops, _R = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.clients["radarr"][0], "radarr"))
+        self.assertIn("2 titles not moved into 'Mine", str(ops["held_moves"]))       # one when the plan was made
 
     def test_a_late_title_while_the_sizes_are_read_again(self):
         """1.2.8: each new read leaves the late move out too, or it could never come to nothing"""

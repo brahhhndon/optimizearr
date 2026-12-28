@@ -218,6 +218,16 @@ class PlanGoesStale(_Sweep):
         self.assertEqual(self.calls, ["radarr:1:"], out)
         self.assertIn("not searched, its profile is '1080p · Keep' now: radarr Barbershop", out)
 
+    def test_nor_one_in_a_profile_on_its_way_out(self):
+        """1.2.8 (L2-5, H3-1): put into one that delete_profiles names since the list was made; Keep has no part in it"""
+        def hook(plan):
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="Old one"))
+            self.movie(qualityProfileId=77)(plan)
+        self.model.c["instances"]["radarr"]["delete_profiles"] = ["Old one"]
+        out = self.sweep(plan_hook=hook, skip_keep=False)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, its profile 'Old one' is in the library's delete_profiles", out)
+
     def sonarr_row(self, **change):
         series = {"id": 1, "monitored": True, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}
         eps = [{"id": i, "seasonNumber": 1, "monitored": True} for i in (1, 2, 3)]
@@ -230,7 +240,7 @@ class PlanGoesStale(_Sweep):
                     raise answers[p]
                 return answers[p]
             raise RuntimeError("HTTP 404")
-        answers = {"/series/1": series, "/episode?seriesId=1": eps}
+        answers = {"/series/1": series, "/episode?seriesId=1": eps, "/qualityprofile": []}
         cli = SimpleNamespace(get=get)
         return r, series, eps, answers, lambda: T.files_changed(self.model, cli, "sonarr", r)
 

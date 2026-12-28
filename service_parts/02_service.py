@@ -3373,7 +3373,7 @@ class Service(PushRetry):
         back = {e.get("id") for e in staged[i:] if e["kind"] == "overlay"}
         rows = [r for r in self.overlay_gone(n, ops) if r["id"] not in back]
         if not rows:
-            raise ValueError("No deleted title is left on that library's lists. Nothing was staged.")
+            raise ValueError("No such title is left on that library's lists. Nothing was staged.")
         old = [x for e in staged[i:i + 1] for x in e["entries"] if x.get("id") not in back]
         return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
                 "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}
@@ -14401,6 +14401,8 @@ class Service(PushRetry):
                 # the same sentence the confirm page's box showed (Remove with files names where the files go)
                 raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
                                  "first: nothing was changed")
+            if do in arrtool.QBIT_DANGER_ACTIONS and not f.get("keep"):
+                raise ValueError(arrtool.QBIT_NO_WORD[:1].upper() + arrtool.QBIT_NO_WORD[1:] + ".")
             args = args + ["--understood"]
         if do == "queue-remove" and f.get("keep") == "1":
             pass    # 1.1.3 (B-07): --keep-torrent, so no file is deleted: no tick, and never --understood

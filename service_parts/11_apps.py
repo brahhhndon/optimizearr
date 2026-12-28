@@ -2158,7 +2158,7 @@ def why_not_acts(t, libs):
     seasons = sorted({x.get("season") for x in t.get("targets") or [] if isinstance(x, dict)
                       and isinstance(x.get("season"), int)})[:4] if isinstance(t.get("targets"), list) else []
     # 1.2.8: a search could replace the lossless sound of a movie that belongs in a Lossless copy, so none is offered here
-    held = any(arrtool.lossless_held(x.get("skip")) for x in t.get("targets") or [] if isinstance(x, dict)) \
+    held = any(arrtool.lossless_held(x.get("skip")) or arrtool.keep_held(x.get("skip")) for x in t.get("targets") or [] if isinstance(x, dict)) \
         if isinstance(t.get("targets"), list) else False
     out = [] if held else [dict(base, do="search", label="Search now", pri=True)]
     if libs[n].get("app") == "radarr":
@@ -2487,6 +2487,11 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
+            elif arrtool.keep_held(sk):
+                first = {"gone": "Take that copy off <code>delete_profiles</code> in the config file, or take the title off Keep",
+                         "open": "Tick its profile under <a href='/settings?tab=libraries'>Settings → Libraries</a>, or turn Upgrades Allowed "
+                                 "off in that copy in Radarr or Sonarr"}[arrtool.keep_held(sk)]
+                held = f"{first}. Then run plan on <a href='/changes#plan'>Changes</a>, and press Apply."
             elif arrtool.lossless_held(sk):
                 # 1.2.8: a copy that no plan moves it into: first what is in the way, then the same
                 first = {"gone": "Take that copy off <code>delete_profiles</code> in the config file, or turn Lossless off on "

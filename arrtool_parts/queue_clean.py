@@ -1990,8 +1990,10 @@ def queue_preview_row(r):
     """one download the page's bulk confirm lists: what it is, why it goes, and what the removal does to it"""
     p = str(r.get("path") or "")
     q = dict(x.split("=", 1) for x in p.partition("?")[2].split("&") if "=" in x)
-    return {"id": f"{queue_row_id(r)}|{queue_does(p)}", "instance": r.get("instance"), "title": str(r.get("title") or "")[:200],
-            "release": str(r.get("release") or "")[:300], "category": r.get("category"),
+    return {"id": f"{queue_row_id(r)}|{queue_does(p)}", "instance": r.get("instance"),
+            "title": no_addresses(str(r.get("title") or ""))[:200],
+            # SABnzbd names a download it still fetches by its address, the indexer's key included
+            "release": no_addresses(str(r.get("release") or ""))[:300], "category": r.get("category"),
             "detail": str(r.get("detail") or "")[:200], "protocol": r.get("protocol"),
             "indexer": str(r.get("indexer") or "")[:100], "from_client": q.get("removeFromClient") == "true",
             # Radarr/Sonarr search again only for a download they blocklist (marked failed)
@@ -2960,7 +2962,7 @@ def search_undo_preview_row(n, app, t, torrent, keep, from_client):
              "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download client")
     return {"id": f"{n}|{t['downloadId']}|{'files' if from_client else 'queue'}", "instance": n,
             "title": title or f"#{q.get('movieId') if app == 'radarr' else q.get('seriesId')}",
-            "release": str(q.get("title") or t.get("release") or "")[:300],
+            "release": no_addresses(str(q.get("title") or t.get("release") or ""))[:300],
             "protocol": "torrent" if torrent else "usenet",
             "client": str(q.get("downloadClient") or "")[:100], "from_client": from_client,
             "kept": str(keep)[:200] or None, "files": files, "queue_id": q.get("id")}

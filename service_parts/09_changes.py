@@ -1475,11 +1475,11 @@ def gone_titles_html(lib):
         return ""
     names = list(dict.fromkeys(gone_name(r) for r in rows))
     left = _int(lib.get("gone_of")) - len(rows)
-    return ("<details><summary>" + plural(len(names), "title") + (" was" if len(names) == 1 else " were")
-            + " deleted from this library</summary><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"
+    return ("<details><summary>" + plural(len(names), "listed title") + (" isn't" if len(names) == 1 else " aren't")
+            + " in this library any more</summary><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"
             + post_form(UNLIST_POST, {"instance": lib.get("instance") or "", "plan": lib.get("plan_at") or ""},
-                        f"Take the {plural(len(names), 'deleted title')} off the lists", "small",
-                        aria=f"Take the {plural(len(names), 'deleted title')} off the lists of {lib.get('instance')}")
+                        f"Take {'it' if len(names) == 1 else f'these {len(names)}'} off the lists", "small",
+                        aria=f"Take {plural(len(names), 'title')} off the lists of {lib.get('instance')}")
             + "<p class=mut>Only stages it: the lists change when you Apply. Just rebuilt this library's app? Wait until all titles are back."
             + (f" {plural(left, 'other entry', 'other entries')} may be a renamed title, so "
                f"{'it stays' if left == 1 else 'they stay'} and moves are still held back." if left > 0 else "") + "</p>")
@@ -3745,7 +3745,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
                            f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" + changes_effrefuse_tr(r) for r in od) +
                        "</table><p class=mut>The plan moves these titles to the matching profile variant. "
-                       + ("A deleted title only leaves its list. " if any(e.get("kind") == "unlist" for e in cs["edits"]) else "")
+                       + ("A title taken off a list only leaves that list. " if any(e.get("kind") == "unlist" for e in cs["edits"]) else "")
                        + "Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "
                        "above to take it back.</p>")

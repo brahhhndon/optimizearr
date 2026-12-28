@@ -2725,6 +2725,7 @@ def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
     if why:
         ops["held_moves"] = [f"{plural_n(len(ts), 'title')} not moved into '{to}' ({_few(sorted(ts), 5)}): {w}"
                              for to, (w, ts) in sorted(why.items())]
+        ops["held_kinds"] = dict(collections.Counter(variant_of(to) or "" for to, (_w, ts) in why.items() for _t in ts))
         ops["notes"] += ["!! " + w for w in ops["held_moves"]]
     return out
 
@@ -2852,6 +2853,19 @@ LOSSLESS_BARE_SKIP = ("nothing scores its Lossless copy '{to}' here, so it can't
                       "sound: add '{base}' to the library's score_profiles, or rename '{to}' in Radarr")
 
 
+# the same for a title your Keep list names: it stays where upgrades are on, so a search could replace the file to keep
+KEEP_GONE_SKIP = ("your Keep list names it, but its Keep copy '{to}' is in the library's delete_profiles, so it can't move there, and "
+                  "a search could replace the file you keep: take it off that list, or take the title off Keep")
+KEEP_OPEN_SKIP = ("your Keep list names it, but Upgrades Allowed is on in '{to}' and no plan sets it, so it can't move there, and a search "
+                  "could replace the file you keep: turn that off in Radarr or Sonarr, or add '{base}' to the library's score_profiles")
+
+
+def keep_held(why):
+    """which of the two reasons above a search's skip is: "gone", "open", or "" """
+    return next((k for k, w in (("gone", KEEP_GONE_SKIP), ("open", KEEP_OPEN_SKIP)) if re.match(
+        re.escape(w).replace(re.escape("{to}"), ".*").replace(re.escape("{base}"), ".*"), str(why or ""), re.S)), "")
+
+
 def lossless_held(why):
     """which of the reasons above a search's skip is: "wait", "gone", "bare", or "" """
     why = str(why or "")
@@ -2912,6 +2926,34 @@ def lossless_waiting_ids(model, name, cli, app, items=None):
             LOSSLESS_BARE_SKIP.format(to=m["to"], base=base_of(m["to"])) if m["to"] in bare else LOSSLESS_WAIT_SKIP
             for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
             if variant_of(m["to"]) == "Lossless"}
+
+
+def keep_held_words(n):
+    """"1 title can't move to Keep: run plan" """
+    return f"{plural_n(n, 'title')} can't move to Keep: run plan"
+
+
+def keep_held_ids(model, name, cli, app, items=None):
+    """1.2.8: {title id: why it isn't searched} of the titles on the Keep list whose move there is held (hold_unsafe_moves). Their
+    file could be replaced where they are. Only the profiles are read while no Keep copy is of that kind. items: only these"""
+    if model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return {}
+    R = Builder(model, name).build()
+    if "Keep" not in R["variants"] or not any(v == "Keep" and lst for v, lst in overlay_lists(model, name, OVERLAY_ID_KEY.get(app, "tvdbId"))):
+        return {}
+    gone, profiles = set(R.get("delete_profiles") or ()), cli.get("/qualityprofile")
+    if not isinstance(profiles, list):
+        raise RuntimeError("its quality profiles were not read")
+    pids = ours_here(model, name, R, profiles)[0]
+    why = dict({p["name"]: KEEP_OPEN_SKIP.format(to=p["name"], base=base_of(p["name"])) for p in profiles if variant_of(p["name"]) == "Keep"
+                and p.get("id") not in pids and p.get("upgradeAllowed") is not False},
+               **{x: KEEP_GONE_SKIP.format(to=x) for x in gone if variant_of(x) == "Keep"})
+    if not why:
+        return {}
+    items = cli.get("/movie" if app == "radarr" else "/series") if items is None else items
+    if not isinstance(items, list):
+        raise RuntimeError("its titles were not read")
+    return {m["id"]: why[m["to"]] for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []}) if m["to"] in why}
 
 
 def efficient_refuse_notes(model, name, app, moves):

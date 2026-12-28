@@ -1346,8 +1346,9 @@ def cmd_apply(model, args):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
                   "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
-        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for
-        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None)
+        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for.
+        # overlay_gone is read by the page alone, and counts the titles with a file: every first download changes it
+        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None, held_kinds=None, overlay_gone=None)
         # (how many changes a held part counts is no difference either)
 
         def bare(ops_):
@@ -1917,7 +1918,7 @@ def verify_run(model, args, fails, at):
     inconclusive, checks, untested, warns = [], 0, [], []
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
-    rollout_pending, lives, waiting, updating, to_lossless = [], {}, {}, {}, {}
+    rollout_pending, lives, waiting, updating, to_lossless, to_keep = [], {}, {}, {}, {}, {}
     rank_hits = {}                  # what rank_notes matched, for the next library with the same formats
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
@@ -1943,6 +1944,13 @@ def verify_run(model, args, fails, at):
         moving = [] if wait else lossless_waiting(model, n, app, live, ops)
         if moving:                      # 1.2.7: counted apart; whatever else differs still fails below
             to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
+        # 1.2.8: a move that is held is no change to apply, but the title is where its file can be replaced all the same: it
+        # waits like the others (queue cleaning's pause), and one that belongs in Keep is said in the result
+        held = ops.get("held_kinds") or {}
+        if held.get("Lossless") and not wait:
+            to_lossless[n] = to_lossless.get(n, 0) + held["Lossless"]
+        if held.get("Keep") and not wait:
+            to_keep[n] = held["Keep"]
         # 1.1.6: out of step only because of an update of ours: said as waiting for Apply, never as a failure
         upd = None if wait else update_waiting(model, n, app, live, ops, R)
         if wait:
@@ -2170,6 +2178,7 @@ def verify_run(model, args, fails, at):
     # an empty library's formats and scores matched too: its next update can be said as an update
     last_match_mark(model, {n: lives[n] for n in checked + sorted(empty) if n not in rollout_pending})
     but = (f" ({lossless_waiting_words(to_lossless)})" if to_lossless else "") + \
+        (f" ({keep_held_words(sum(to_keep.values()))})" if to_keep else "") + \
         (f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else "")
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
@@ -2328,6 +2337,9 @@ def cmd_drift(model, args):
         moving = lossless_waiting(model, n, app, live, ops)
         if moving:                      # 1.2.7: nobody edited anything; whatever else differs is said below
             to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
+        held = (ops.get("held_kinds") or {}).get("Lossless")
+        if held:                        # 1.2.8: its move is held, and the movie waits all the same (verify counts it too)
+            to_lossless[n] = to_lossless.get(n, 0) + held
         upd = update_waiting(model, n, app, live, ops, R)
         if upd:
             # 1.1.6: only an update of ours, the same test as verify's: nobody edited anything, no other tool wrote
@@ -2363,7 +2375,7 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-            if moving:                  # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+            if n in to_lossless:        # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
                 by_lib[n] = "a move waits"
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
