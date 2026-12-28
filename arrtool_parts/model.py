@@ -281,7 +281,9 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     # 1.1.2: which library goes first in each turn of the upgrade search (the order only)
                     "library_priority",
                     # 1.2.0: search by the owner's own scores: a number per library (own_score.py)
-                    "own_score_under"}
+                    "own_score_under",
+                    # 1.2.9: {library: true}: its files with HDR / lossless sound are left alone by the upgrade search
+                    "hold_hdr", "hold_lossless"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",
                    "validate_cached", "validate_timeout_seconds", "max_concurrent_solves", "failure_threshold",
@@ -463,6 +465,8 @@ class Model:
             badk = [k for k in bc if not k.startswith("_") and k not in keys]
             if badk:
                 die(f"config: unknown {blk} key(s) {sorted(badk)}")
+            if bc.get("watch_history") is not None and not isinstance(bc["watch_history"], bool):
+                die(f"config: {blk}.watch_history must be true or false")
             pm = bc.get("path_map")
             if pm is not None and (not isinstance(pm, dict) or not all(
                     isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):

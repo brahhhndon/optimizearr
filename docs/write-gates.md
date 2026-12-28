@@ -520,7 +520,9 @@ everywhere.
   turned on (below). They only search. And `sweep.own_score_under` (1.2.0, `_own_score_form`): a whole number for each
   library own_score may search, blank takes it out; a new or raised number is a writer turned on too. And `sweep.skip_file_only` (1.0.10, the **skip titles a search can't fix**
   tick, `sw_fo_shown`/`sw_skip_file_only`): ticked sets it true, unticked takes it out (off, its default); a `false`
-  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save.
+  the file holds stays while unticked. It only makes the search skip titles, so it is a plain save. The same goes for
+  `sweep.hold_hdr` and `sweep.hold_lossless` (1.2.9, `_sweep_holds_form`: a tick per library, `hold_shown`): ticked sets
+  that library true, unticked takes a true out, and only an explicit true counts.
 - **Integrations** only reads the fields listed in `INTEGRATION_EDITORS` for one block and keeps every other key of
   it. None of them turns a writer on (`WRITER_SWITCH_KEYS`, checked by a test): `qbit_writes.*`,
   `leaving_soon.enabled` / `delete` / `plex_promote`, `quarantine.*`, `queue-clean.apply`, `allow_protected`,
@@ -1678,7 +1680,7 @@ only with the `slow` category on, which is off by default). A test compares this
   `sweep.respect_blocked`, `sweep.respect_handpicked`, `sweep.respect_score_drift`,
   `sweep.respect_compact_collections`.
 - **In no list, each with its own check**: `sweep.repair_quality`, `sweep.skip_file_only` (it only makes the search
-  skip titles), `report_only` from on to off, and the page's security settings `service.fetch_metadata_gate` and
+  skip titles), `sweep.hold_hdr` and `sweep.hold_lossless` (they only hold files back), `report_only` from on to off, and the page's security settings `service.fetch_metadata_gate` and
   `service.confirm_dialog`, and `home_look` in the secrets file (Password for me, home can look; Page security).
 
 ## Danger confirms
@@ -1861,7 +1863,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   - Every other media server in the config is asked too (1.2.8, `ls_other_plays`, and `ls_last_played_now` right before the
     delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
     `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
-    `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off. A server that lists no library
+    `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off, the default is
+    on, and nothing but false counts as off. A Plex that is left out is still asked for its sessions right before each delete
+    (`ls_playing_on_plex`): a title playing there is refused, and no answer, or an error, refuses nothing. A server that lists no library
     or no title stops the delete too.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
@@ -2969,8 +2973,10 @@ rule at the top of this file.
     quality its profile wants, which goes to the cutoff lane while that lane is on, with that lane's own guards, limit and
     rests; a season only when every file under that quality is one the until score held), carries a block format, came from a
     hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
-    is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). Each but the until score
-    is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
+    is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). 1.2.9: in a library with
+    `sweep.hold_hdr` or `sweep.hold_lossless` true (off by default) a target, own_score's too, is held when one of its files has HDR or
+    lossless sound, or the app hasn't read that yet (`held_kind`). Each but the until score
+    and these two is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`
     (grabbed, downloadFolderImported) and the files; the cache `state/sweep-provenance.json` and the preview's
     `state/sweep-preview.json` are local files. A held season's missing episodes are searched by id, one or two in one

@@ -44,10 +44,14 @@ below are the same settings in the config file.
    **With two kinds of media server**, all of them are asked: a play on any of them can keep a title, and never picks one.
    Titles are matched by their TMDB or TVDB id, so a title without one there isn't seen. A play of a series on another
    server counts for all its seasons. A server that is off or can't be read stops the sync and the delete, and the page
-   says which one: a play there may be the reason to keep a title. To leave a Jellyfin or Emby out, turn its **Read watch
-   history** off (`"watch_history": false`). The Leaving Soon page and the Delete confirm then say that its plays aren't counted.
-   Plex can't be left out while it is set up. Without Tautulli it tells only the plays of its token's own account, and both pages
-   say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   says which one: a play there may be the reason to keep a title. To leave a server out, turn its **Read watch
+   history** off on its card on Settings → Integrations (`"watch_history": false`; it is on until you do). **A title watched
+   only on that server is then no longer kept and can be deleted.** The Leaving Soon page and the Delete confirm say that its
+   plays aren't counted. A Leaving Soon library that is on that server still reads it. With Plex left out, plays that Tautulli
+   has still count, but only when the title has the same name in Plex as in Radarr or Sonarr, and the sync still stops when
+   Tautulli can't be read. Plays from before you set up Tautulli are known only to Plex, so they no longer count. Right before
+   each delete Plex is still asked what is playing: a title playing there at that moment is not deleted. A Plex that doesn't
+   answer within 5 seconds, or answers with an error, stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.

@@ -2266,6 +2266,8 @@ JUMP_WORDS = {
 JUMP_SETTINGS = (
     ("Upgrade search: searches a day", schedule_url("sweep") + "-pace",                 # its pace row's anchor
      "pace cap limit daily batch quiet hours"),
+    ("Hold files with HDR or lossless sound", schedule_url("sweep").split("#")[0] + "#hold-files",
+     "keep protect dolby vision dv truehd dts-hd flac audio replace better quality cutoff unmet"),
     ("Report only", "/settings?tab=general#report-only",
      "dry run nothing sent stop pause everything all writers turn off disable kill switch emergency"),
     ("Safety checks", "/settings?tab=general#safety-checks", "guards disk space"),

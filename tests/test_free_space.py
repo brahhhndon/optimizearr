@@ -315,6 +315,8 @@ class ServerPlays(unittest.TestCase):
                 mock.patch.object(Plex, "get", side_effect=AssertionError("asked")):
             self.assertIn("Plex's plays aren't read", self.ask(plex=self.PLEX, jellyfin=jf)["why"])
             self.assertIn("Emby's plays aren't read", self.ask(plex=self.PLEX, tautulli=self.TAU, emby=dict(jf, watch_history=False))["why"])
+            self.assertEqual(self.ask(plex=dict(self.PLEX, watch_history=False), tautulli=self.TAU)["why"],
+                             "Plex's plays aren't read: Read watch history is off for it")
         self.assertIn("connect Plex too", self.ask(tautulli=self.TAU)["names"])
         with mock.patch.object(Plex, "down", "HTTP 500"):
             self.assertIn("couldn't be read (HTTP 500)", self.ask(tautulli=self.TAU, plex=self.PLEX)["why"])

@@ -110,7 +110,8 @@ class WriteGatesComplete(unittest.TestCase):
 
     # switches in none of the code's lists: sweep.skip_file_only is no writer (it only skips titles), the two
     # service.* ones and home_look (kept in secrets.json) are the page's security settings, and Roll back's confirm reads the other two on their own
-    OWN_CHECKS = ("home_look", "report_only", "service.confirm_dialog", "service.fetch_metadata_gate", "sweep.repair_quality",
+    OWN_CHECKS = ("home_look", "report_only", "service.confirm_dialog", "service.fetch_metadata_gate", "sweep.hold_hdr",
+                  "sweep.hold_lossless", "sweep.repair_quality",
                   "sweep.skip_file_only")
 
     def test_agents_rule8_points_at_every_list_and_names_the_rest(self):

@@ -749,7 +749,8 @@ def _override_formats(model, n, R):
 
 # the upgrade search's guards that hold a file whatever its new score: how it was picked, or that it scores lower than
 # when it was grabbed (a demotion only widens that). The others (its until score, a block, a compact group) can change
-DEMOTION_HOLDS = ("handpicked", "drift")
+# 1.2.9: nor does the owner's hold of HDR or lossless sound ask for a score
+DEMOTION_HOLDS = ("handpicked", "drift", "hdr", "lossless")
 
 
 def demotion_holds(model):
@@ -762,7 +763,8 @@ def demotion_holds(model):
             rows = json.load(fh).get("rows")
     except (OSError, ValueError, AttributeError):
         rows = []
-    on = sweep_guards_on(model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {})
+    sw = model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {}
+    on = sweep_guards_on(sw)
     out = {}
     if on.get("handpicked"):
         out[None] = {"looked": set(), "allowed": set(), "prov": {
@@ -777,7 +779,7 @@ def demotion_holds(model):
                 out[None]["allowed"].add(key)
             continue
         gs = {h[0] for h in r.get("holds") or () if isinstance(h, list) and h and isinstance(h[0], str)}
-        g = next((x for x in DEMOTION_HOLDS if x in gs and on.get(x)), None)
+        g = next((x for x in DEMOTION_HOLDS if x in gs and (on.get(x) or (sw.get(f"hold_{x}") or {}).get(r.get("instance")) is True)), None)
         if g:
             names = r.get("files_names") if isinstance(r.get("files_names"), list) else []
             out[key] = (
@@ -1119,7 +1121,8 @@ def demotions_report(model, rows, snap=None, snap_err="", effect=False):
 
 
 DEMOTION_HELD_WORDS = {"handpicked": "picked by hand", "drift": "already scored lower than when grabbed",
-                       "moved": "held after Apply (the score moved since the grab)"}
+                       "moved": "held after Apply (the score moved since the grab)",
+                       "hdr": "held for HDR", "lossless": "held for lossless sound"}
 
 
 def describe_demotions(dem):

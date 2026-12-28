@@ -1,7 +1,7 @@
 # Part of arrtool.py: arrtool.py runs this file into its own namespace, in the order its PARTS list gives, so
 # every part's names are arrtool's (arrtool.X, mock.patch("arrtool.X")). Not a module of its own: don't import it.
 # ================================================================= Plex, read-only
-PLEX_KEYS = {"url", "token_env", "path_map", "min_age_hours", "timeout", "sections"}
+PLEX_KEYS = {"url", "token_env", "path_map", "min_age_hours", "timeout", "sections", "watch_history"}
 PLEX_TOKEN_ENV = "PLEX_TOKEN"
 PLEX_PAGE = 2000
 

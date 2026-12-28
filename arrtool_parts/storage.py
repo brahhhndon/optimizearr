@@ -4225,9 +4225,9 @@ def server_plays(model):
         out["why"] = "Plex's plays aren't read: Tautulli has them, and it isn't connected"
     elif "plex" not in kinds and model.c.get("tautulli"):
         out["names"] = "Tautulli's plays can't be matched to your titles for certain: connect Plex too"
-    off = [k for k in kinds if k != "plex" and model.c[k].get("watch_history") is False]
+    off = [k for k in kinds if model.c[k].get("watch_history") is False]
     if off and not out["why"]:
-        out["why"] = f"{MS_LABEL[off[0]]}'s plays aren't read: Read watch history is off for it"
+        out["why"] = f"{LS_LABEL[off[0]]}'s plays aren't read: Read watch history is off for it"
     for k in kinds:
         label = "Plex" if k == "plex" else MS_LABEL[k]
         if out["why"]:

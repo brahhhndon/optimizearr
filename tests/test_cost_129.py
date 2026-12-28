@@ -99,7 +99,7 @@ class TheCost(C.ServiceBase):
         svc = self.service({})
         svc.cfg = dict(svc.cfg, **cfg)
         os.makedirs(os.path.join(svc.state_dir, "history"), exist_ok=True)
-        with open(os.path.join(svc.state_dir, "history", f"{self.clock.t:%Y-%m}.jsonl"), "w") as fh:
+        with open(os.path.join(svc.state_dir, "history", f"{self.clock.t:%Y-%m}.jsonl"), "a") as fh:    # only ever added to, as the audit does
             for r in rows:
                 fh.write(json.dumps(dict({"at": S.iso(self.clock.t), "instance": "radarr"}, **r)) + "\n")
         with mock.patch.object(svc, "report", lambda k: {"instances": {"radarr": {"findings": list(findings)}}}):

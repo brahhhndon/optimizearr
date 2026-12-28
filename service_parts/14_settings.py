@@ -2695,6 +2695,8 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
+    for n, on in sweep_holds_changed(sa, sb):
+        out.append(f"{n}: " + "; ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
     for n in sorted({*na, *nb}):
         if na.get(n) != nb.get(n):
@@ -2721,7 +2723,7 @@ def schedule_changed_job(before, after):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
             arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or sweep_holds_changed(sa, sb) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
@@ -4042,7 +4044,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only", "sweep.library_priority"]
+                "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":
@@ -4864,7 +4866,8 @@ INTEGRATION_EDITORS = {
                               _EDIT_TIMEOUT]),
     "plex": ("Plex", [("url", "url", "Address", None), ("token_env", "env", "Variable with its token", None),
                       ("path_map", "path_map", "Folders: Plex's path = this machine's path", None),
-                      ("min_age_hours", "int", "Not-in-Plex check: wait (hours)", (0, 720)), _SECTIONS_FIELD,
+                      ("min_age_hours", "int", "Not-in-Plex check: wait (hours)", (0, 720)),
+                      ("watch_history", "bool", "Read watch history", None), _SECTIONS_FIELD,
                       _EDIT_TIMEOUT]),
     "jellyfin": ("Jellyfin", [("url", "url", "Address", None), ("api_key_env", "env", "Variable with its API key", None),
                               ("user", "text", "User whose view is read", 100),
@@ -4976,7 +4979,7 @@ INTEGRATION_DEFAULTS = {"queue_clean": arrtool.QUEUE_CLEAN_DEFAULTS,
                         "rtorrent": {"timeout": 20},
                         "nzbget": {"timeout": 20, "days": 7, "stuck_hours": 6},
                         "sab": {"timeout": 30, "days": 7, "stuck_hours": 6},
-                        "plex": {"timeout": 60, "min_age_hours": 24},
+                        "plex": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
                         # watch history is read unless set to false (arrtool: watch_history is not False)
                         "jellyfin": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
                         "emby": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
@@ -5004,6 +5007,8 @@ INTEGRATION_FIELD_HELP = {
     ("emby", "min_age_hours"): _MS_AGE_HELP.format(s="Emby"),
     **{(k, "watch_history"): f"Leaving Soon asks {s} too, so a play there keeps a title. Turned off, a title watched only "
                              "there can be deleted." for k, s in (("jellyfin", "Jellyfin"), ("emby", "Emby"))},
+    ("plex", "watch_history"): "Leaving Soon asks Plex too, so a play there keeps a title. Turned off, a title watched only there "
+                               "can be deleted. Plays that Tautulli has still count when the title has the same name there.",
     ("tautulli", "days"): "How far back the watch history is read.",
     ("tautulli", "recent_days"): "Sets the upgrade search's order: titles played within this many days are searched "
                                  "first, then ones played longer ago, then never played ones.",
@@ -5502,6 +5507,8 @@ def integration_mutation(f, cfg):
             picks = [str(f[k]) for k in sorted(f) if re.match(rf"^{re.escape(key)}~\d{{1,2}}\Z", str(k))]
             raw = "\n".join([str(raw or "")] + picks)
         v = _edit_value(kind, raw, label, lim, _edit_get(new, key))
+        if (name, key) == ("plex", "watch_history") and v:
+            v = None                 # on is what it does unset: a version before 1.2.8 refuses a config that has the key
         if _edit_get(new, key) != v:
             bad = arrtool.unknown_languages(v or []) if (name, key) == ("sub_audit", "languages") else []
             if bad:

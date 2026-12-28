@@ -34,6 +34,11 @@ def sweep_extras_check(c):
             for k, v in lp.items())):
         die(f'config: sweep.library_priority maps a library to a whole number from 0 to {SWEEP_PRIORITY_MAX} '
             '(higher is searched first in each turn), e.g. {"sonarr-bravo": 1}')
+    for k in SWEEP_HOLDS.values():
+        v = sw.get(k)
+        if v is not None and not (isinstance(v, dict) and all(
+                n.startswith("_") or (INSTANCE_NAME_RX.match(n) and isinstance(x, bool)) for n, x in v.items())):
+            die(f'config: sweep.{k} maps a library to true or false (off by default), e.g. {{"radarr-4k": true}}')
     v = sw.get("cutoff_season_search")
     if v is not None and not isinstance(v, bool):
         die("config: sweep.cutoff_season_search is true or false (off by default)")

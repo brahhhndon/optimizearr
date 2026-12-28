@@ -46,10 +46,17 @@ No score changes, and nothing new is turned on.
   the **Cutoff unmet** list and starts by itself where the upgrade search is on. That list's limit stays (2 a day, unless
   you changed it). A file you picked by hand is left alone.
 - **Radarr and Sonarr look at quality before score,** so a 1080p file with a lower score may replace a good 720p one, also
-  one with lossless sound or HDR. **Keep** or **Skip** on a title prevents it.
+  one with lossless sound or HDR. **Keep** or **Skip** on a title prevents it, and the two new ticks do so for a library.
 - **How a search ended is told better:** the same torrent grabbed again counts for the later search, a season is followed
   until its last download is in (14 days at most), the release named is the one that came in, and a title you removed
   keeps its result.
+- **Keep HDR or lossless sound, per library.** Two new ticks on Settings → Schedule, both off: hold files with HDR, and hold
+  files with lossless sound. Ticked, the upgrade search looks for no better file for them. Untick both before you go back to
+  1.2.8 or older.
+- **What the ticks don't stop:** a release that Radarr or Sonarr takes on its own, a search you start by hand, and the fixes
+  for a wrong language, poor 4K HDR and broken files. In a season, those can also replace the files beside it.
+- **Without the ticks, a better quality can cost a file its HDR or its lossless sound.** That goes for files the search takes
+  since this version and for those it took before.
 
 **Indexers**
 
@@ -87,7 +94,7 @@ No score changes, and nothing new is turned on.
 A removal does what its confirm page said, or nothing. A play on any of your media servers keeps a title out of Leaving Soon, and one missing quality
 profile no longer stops plan and Apply for the other libraries. **With two media servers, read "Leaving Soon" first:** one that is off now stops its
 sync and its Delete. **If the upgrade search or queue cleaning is on, read "Upgrade search" first:** it can start again by itself.
-No score changes, no new setting, and nothing new is turned on.
+No score changes, one new setting (for Plex), and nothing new is turned on.
 
 **Notifications**
 
@@ -176,12 +183,15 @@ No score changes, no new setting, and nothing new is turned on.
 - **A play on any of your media servers now keeps a title.** With Plex and Jellyfin (or Emby) both set up, a library asked only
   its own server, so a movie watched yesterday on the other one could still be deleted. Without Tautulli, Plex tells only its
   own account's plays, and the page says so.
-- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a Jellyfin or Emby
-  out, turn its **Read watch history** off. The page then says that its plays aren't counted. Plex can't be left out.
+- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a server
+  out, turn its **Read watch history** off. The page then says that its plays aren't counted.
 - **On Jellyfin 12, a title in a collection should no longer vanish from Leaving Soon's list.** It asks for the titles themselves now, not
   the collections. Not tried on a real Jellyfin 12 yet.
 - **What a server can't tell is named:** Plex titles without an id, home video libraries, and played episodes under no show. For
   Leaving Soon, a title that was started counts as played even when the server's play count says 0.
+- **Plex can be left out too:** Settings → Integrations → Plex → **Read watch history**, on until you turn it off. Off, your
+  libraries on Jellyfin or Emby don't wait for a Plex that is off, and a title watched only on Plex can be deleted.
+- **Turn Read watch history on again for Plex before you go back to 1.2.7 or older:** those refuse a config that has it off.
 - **A label, collection or tag that keeps nothing is now named.** When one you keep titles by was renamed or is gone, its titles
   could leave without a word. The page, the run and the Delete confirm now say "No label 'Never delete' in Movies: it keeps
   nothing."

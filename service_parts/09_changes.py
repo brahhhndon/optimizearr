@@ -3228,8 +3228,12 @@ def demotions_follow_html(dm):
         " (a file held after Apply is listed there once the search has planned again)" if by.get("moved") else "")
     if held >= total:
         it = "it" if total == 1 else "them"
+        own = [g for g in by if g in arrtool.SWEEP_HOLDS]     # the owner's choice for a library: an allow doesn't lift it
+        tick = "untick the library under Settings → Schedule, on the upgrade search's row"
+        how = f"allow it there: {see}" if not own else f"{tick}. {see}" if len(own) == len(by) else (
+            f"allow it there: {see}. For files held for HDR or lossless sound, {tick}.")
         return (f"<p><b>The upgrade search leaves {it} alone:</b> {_e(why)}.</p>" + arr.format(it)
-                + f"<p>To let the search replace {it}, allow it there: {see}</p>")
+                + f"<p>To let the search replace {it}, {how}</p>")
     return (f"<p><b>The upgrade search leaves {plural(held, 'file')} of these alone:</b> {_e(why)}. {see}</p>"
             f"<p>It may replace the other {total - held:,}.</p>" + arr.format("any of them")) + unread
 
