@@ -1429,6 +1429,23 @@ def folders_skipped(rep):
         str(fs.get("kept_at") or "") or None
 
 
+UNREAD_FIX = ("Let the container's user read them (the container's PUID and PGID), check that their disk or mount is there, then "
+              "run the check again.")
+
+
+def unread_folders(paths, n, what):
+    """1.2.6: the amber line for folders a check couldn't read: never "0" or "empty" for what wasn't looked in. what: this
+    file's own words, never a path or a name"""
+    paths = _strs(paths)
+    n = max(len(paths), _int(n))
+    if not n:
+        return ""
+    return (f"<details class=hfold><summary><span class=warn>{plural(n, 'folder')} couldn't be read, so {what}</span></summary><ul>"
+            + "".join(f"<li>{_e(short_path(x))}</li>" for x in paths)
+            + (f"<li class=mut>… and {n - len(paths)} more</li>" if n > len(paths) else "")
+            + f"</ul><p class=mut>{_e(UNREAD_FIX)}</p></details>")
+
+
 def folders_note(back, empty=False):
     """1.1.3 (A-02): the line that says the last Storage check left the folders out, and whose lists show instead,
     with Check again. "" when it did look. No media folders set up is said only where there is nothing else to show
@@ -1437,9 +1454,11 @@ def folders_note(back, empty=False):
         rep = FOLDERS_FN()
     except Exception:                            # noqa: BLE001  an odd report only loses the line
         rep = None
-    sk = folders_skipped(rep)
+    sk, fs = folders_skipped(rep), rep.get("fs") if isinstance(rep, dict) else None
+    shut = unread_folders(fs.get("unread"), fs.get("unread_count"),
+                          "leftover files and files stored twice there aren't listed") if isinstance(fs, dict) else ""
     if not sk:
-        return ""
+        return shut
     at, why, kept = sk
     if why.startswith("no storage block"):
         return ("<p class=mut>Folders are not checked for leftover files and files stored twice: no media folders are set "
@@ -1451,7 +1470,7 @@ def folders_note(back, empty=False):
     return (f"<div class=fsnote><p class=warn>Folders not checked {when_text(at)} ({_e(why)}). "
             + (f"Leftover files and files stored twice are from the check {when_text(kept)}." if kept else
                "Leftover files and files stored twice are not checked yet.")
-            + "</p>" + (f"<p class=btnrow>{btn}</p>" if btn else "") + "</div>")
+            + "</p>" + (f"<p class=btnrow>{btn}</p>" if btn else "") + "</div>" + shut)
 
 
 def fix_empty_words(tab, lib=None):

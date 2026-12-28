@@ -22,7 +22,8 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 
    `path_map` maps the arrs' root folders to the same folders as this container sees them, mounted read-only
    ([download-clients.md](download-clients.md#path_map-the-same-folder-as-each-side-sees-it)). The walk never enters
-   the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000).
+   the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000). A folder it can't
+   read is named on Storage and To fix, never counted as empty: let the container's user (PUID and PGID) read it.
 2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is

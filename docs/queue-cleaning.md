@@ -91,7 +91,9 @@ slow rules on, look at **Queue** once after updating: they work now.
   ([download-clients.md](download-clients.md#cross-seeds)).
   Two exceptions, for qBittorrent and only when queue cleaning removes:
   - A torrent that never got a byte, when both qBittorrent and the disk say so, is removed and blocklisted. Another
-    finished torrent of the same folder must be found here first, which shows that `path_map` is right.
+    finished torrent of the same folder must be found here first, which shows that `path_map` is right. One limit: when no
+    other torrent is in qBittorrent's folder for incomplete torrents, a missing mount there looks like an empty folder, and
+    only qBittorrent's own word is left (0 bytes over the torrent's whole life, and no check running or waiting).
   - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
     (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
     such a torrent stays, a season's folder too.

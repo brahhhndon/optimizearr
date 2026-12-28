@@ -1875,6 +1875,21 @@ class _LinkIndex(collections.defaultdict):
         self.links = []
 
 
+UNREAD_MAX = 50                       # folders a report names that couldn't be read; its count is of them all
+
+
+def not_there(e):
+    """1.2.6: does this error say that the file or folder isn't there (gone while a check walked)? Any other one says that
+    it is and can't be read: a report names it, and never counts it as empty"""
+    return isinstance(e, (FileNotFoundError, NotADirectoryError))
+
+
+def unread_words(paths, n=0):
+    """"2 folders couldn't be read: a, b" for a report's notes. n: how many there are, when paths are the first of them"""
+    n = max(n, len(paths))
+    return f"{plural_n(n, 'folder')} couldn't be read: {', '.join(paths[:5])}" + (f" and {n - 5} more" if n > 5 else "")
+
+
 def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
     """({(st_dev, st_ino): [paths]} for every file with more than one link under the torrent roots, "") or
     (None, why) when a folder could not be read or the walk passed max_files. The Usenet folders are never walked.

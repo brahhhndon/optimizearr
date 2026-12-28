@@ -192,10 +192,10 @@ def space_quarantine(c, jdir, today=None):
     quarantine_inventory's, an expired file that may be the only copy marked "stays"; "unread": the media roots whose
     quarantine couldn't be read; "expire_days", "cleanup"}, or None when there is no quarantine to speak of"""
     conf, forbid = quarantine_conf(c), quarantine_forbid(c)
-    folders = quarantine_inventory(conf["roots"], forbid, today, conf["expire_days"])
-    unread, shut = [], False
+    unread, shut, closed = [], False, []
+    folders = quarantine_inventory(conf["roots"], forbid, today, conf["expire_days"], unread=closed)
     for root in conf["roots"]:
-        ok = os.path.isdir(root)
+        ok = os.path.isdir(root) and not any(_path_under(x, os.path.realpath(root)) for x in closed)
         for qd in [os.path.join(os.path.realpath(root), d) for d in QUARANTINE_DIRS]:
             if not ok or os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
                 continue
@@ -204,7 +204,7 @@ def space_quarantine(c, jdir, today=None):
             except OSError:
                 ok = False
                 continue
-            ok = all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
+            ok = ok and all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
         shut = shut or (not ok and os.path.isdir(root))                  # a quarantine is there, but closed to us
         if not ok:
             unread.append(str(root))
@@ -285,7 +285,7 @@ def space_steps(reps, conf, now_ts=None):
         two = {os.path.normpath(r["path"]): r for r in loose if untracked_why(r) == "second"}
         free = [r for r in two.values() if not r.get("linked")]            # a hardlink elsewhere (a torrent's): nothing comes back
         s.update(bytes=round(sum(size(r.get("gb")) for r in free) * 1e9), n=len(free), linked=len(two) - len(free), unsure=len(loose) - len(two),
-                 least=(_num(fs.get("untracked_count")) or 0) > len(lst(fs.get("untracked"))) or bool(fs.get("stopped")))
+                 least=(_num(fs.get("untracked_count")) or 0) > len(lst(fs.get("untracked"))) or bool(fs.get("stopped") or fs.get("unread")))
         done(s, off=never)
 
     ta = reps.get("torrents")

@@ -11983,12 +11983,14 @@ class Service:
         if view == "quarantine":
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
-            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"])
+            unread = []
+            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"],
+                                                   unread=unread)
             if qc["cleanup_enabled"]:
                 arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": folders,
+                                 "folders": folders, "unread": unread,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate
@@ -15276,6 +15278,8 @@ class Service:
                           + (f"{plural(fs_count('untracked'), 'untracked file')}, "
                              f"{fs_count('not_linked')} not hardlinked" + (
                                  f" (folders last checked {when_plain(fsk[2])})" if fsk else "")
+                             + (f", {plural(_int(fsr.get('unread_count')), 'folder')} couldn't be read"
+                                if _int(fsr.get("unread_count")) else "")
                              if not fsk or fsk[2] else "folders not checked")
                           + (f", in the report. On To fix: {plural(n_sto, 'row')}" if n_sto else ""))
             links.append("/storage")
@@ -17965,12 +17969,20 @@ class Service:
         self._torrent_job_fix_items(add)
         # quarantine: torrent-audit's orphaned files, the moves Undo can take back, and the mount
         qr = arrtool.quarantine_conf(self.cfg or {})
+        shut = _strs(ta.get("unread"))
+        if shut:                                 # 1.2.6: said and not counted: what is in them is in no list
+            n_ = max(len(shut), _int(ta.get("unread_count")))
+            add("storage", None, "torrents-unread", f"{plural(n_, 'torrent folder')} couldn't be read",
+                "The torrent check couldn't look in " + ("it" if n_ == 1 else "them") + " (or not in all of "
+                + ("it" if n_ == 1 else "them") + "), so files left behind and dangerous names there aren't listed.",
+                UNREAD_FIX, files=[short_path(x) for x in shut])["info"] = True
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
                 f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
-                (" (hardlinked: the library may still use it)" if o.get("hardlinked") else ""),
+                (" (hardlinked: the library may still use it)" if o.get("hardlinked") else "") +
+                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else ""),
                 "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
                 acts=self._quarantine_acts([o["path"]]) if o.get("file") and not o.get("hardlinked") else None)

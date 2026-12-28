@@ -1,7 +1,7 @@
 """1.2.6: a folder that can't be read is never taken for an empty one: the two removals of queue cleaning that look at the
 disk (C: it never got a byte, D: below the limit), the torrent check, the storage check and the Quarantine page.
 Run: python3 -m unittest tests.test_unreadable"""
-import errno, os, sys, unittest
+import datetime, errno, os, shutil, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -9,6 +9,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_dl_clients as DC  # noqa: E402
 import test_left_behind as LB  # noqa: E402
 import test_qbit_queue as Q  # noqa: E402
 
@@ -98,7 +100,6 @@ class NeverGotAByte(Breaks, LB.Folders):
                 self.assertIsNone(self.ask()[1], d)
 
     def test_a_mount_that_is_gone(self):
-        import shutil
         gone = os.path.join(self.t, "incomplete")
         self.add("e2", name="Half.mkv", progress=0.5, completed=5, downloaded=5)
         half = self.file("incomplete/Half.mkv.!qB")
@@ -107,12 +108,310 @@ class NeverGotAByte(Breaks, LB.Folders):
         self.stays()
         self.torrents["e2"].update(progress=0, completed=0, downloaded=0)       # never got a byte either: it proves nothing
         self.assertEqual(self.ask(), ("", "empty"))
+        self.only_its_own_word()
         os.rmdir(gone)
         self.stays()
         os.makedirs(gone)
         shutil.rmtree(os.path.join(self.t, "movies"))
         os.makedirs(os.path.join(self.t, "movies"))
         self.stays()
+
+
+    def only_its_own_word(self):
+        """no other torrent has data in that folder, so an empty one and the bare folder of a gone mount look the same: then
+        only qBittorrent's word is left. It must say 0 bytes over its whole life, and be neither checking nor waiting for a
+        check"""
+        t = self.torrents["e1"]
+        for k in ("downloaded", "uploaded", "completed", "progress"):
+            for v in (1, None):
+                with mock.patch.dict(t, {k: v}):
+                    self.assertIsNone(self.ask()[1], (k, v))
+        for state in ("checkingDL", "checkingUP", "checkingResumeData", "queuedForChecking", "allocating", "moving", "error",
+                      "missingFiles", "unknown", "", None):
+            with mock.patch.dict(t, {"state": state}):
+                self.assertIsNone(self.ask()[1], state)
+        self.assertEqual(self.ask(), ("", "empty"))
+
+
+class EveryOtherCaller(Breaks, DC._Folders):
+    """the released versions had it too: Remove…, Undo this search run, the category move and the torrent buttons, with a
+    folder whose names can be listed and whose files can't be looked at"""
+    LISTED = 0o444
+
+    def setUp(self):
+        super().setUp()
+        self.t = os.path.join(self.root, "t")
+        for d in ("movies/Film", "other/Theirs"):
+            os.makedirs(os.path.join(self.t, d))
+        self.mine = os.path.join(self.t, "movies/Film/a.mkv")
+        with open(self.mine, "w") as fh:
+            fh.write("x")
+        self.torrents["f1"] = Q.torrent("f1", private=False, auto_tmm=False, name="Film", save_path="/data/movies",
+                                        content_path="/data/movies/Film")
+        self.torrents["o1"] = Q.torrent("o1", private=False, name="Theirs", save_path="/data/other",
+                                        content_path="/data/other/Theirs")
+        self.lib = {"roots": set(), "files": set(), "why": ""}
+
+    def every(self):
+        """{who asks: why the files stay, "" when they may go}"""
+        s, t = self.snap(), self.torrents["f1"]
+        q = {"protocol": "torrent", "downloadId": "F1", "downloadClient": "qBittorrent"}
+        with mock.patch.object(T, "qbit_snapshot", lambda *a, **k: self.snap()), \
+                mock.patch.object(T, "wrong_client_reason", lambda *a, **k: ""), \
+                mock.patch.object(T, "queue_id_owners", lambda *a, **k: {}):
+            remove = T.queue_remove_keep(None, {}, q, "I")
+            undo = T.queue_remove_keep(None, {}, q, "I", partial=False)
+        with mock.patch.object(T, "qbit_library_refusal", lambda *a: ""):
+            button = T.qbit_files_ok(t, s, None)
+        return {"remove": remove[1], "undo": undo[1], "category": T.category_move_block(t, s, "done"), "button": button[1]}
+
+    def all_keep(self, words):
+        for who, why in self.every().items():
+            self.assertIn(words, why, who)
+
+    def test_alone_it_may_go(self):
+        self.assertEqual(set(self.every().values()), {""})
+
+    def test_a_second_link_in_a_folder_only_listed(self):
+        os.link(self.mine, os.path.join(self.t, "other/Theirs/b.mkv"))
+        self.all_keep("cross-seeded")
+        back = self.close(os.path.join(self.t, "other/Theirs"), self.LISTED)
+        self.all_keep("could not be read")
+        back()
+
+    def test_a_symlink_to_it_there(self):
+        """the other torrent would lose its data: a symlink is no link of its own"""
+        os.symlink(self.mine, os.path.join(self.t, "other/Theirs/b.mkv"))
+        self.all_keep("cross-seeded")
+        self.close(os.path.join(self.t, "other/Theirs"), self.LISTED)
+        self.all_keep("could not be read")
+
+    def test_its_own_folder_only_listed(self):
+        os.link(self.mine, os.path.join(self.t, "other/Theirs/b.mkv"))
+        self.close(os.path.join(self.t, "movies/Film"), self.LISTED)
+        for who, why in self.every().items():
+            self.assertNotEqual(why, "", who)
+
+
+class TorrentCheck(Breaks, unittest.TestCase):
+    """C15-3"""
+
+    def setUp(self):
+        self.root = os.path.realpath(__import__("tempfile").mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for p in ("a/Old/x.mkv", "a/setup.exe", "b/Old2/y.mkv"):
+            self.put(p)
+        self.dirs = [os.path.join(self.root, d) for d in "ab"]
+
+    def put(self, rel):
+        p = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write("x" * 10)
+        return p
+
+    def audit(self, roots=None):
+        snap = {"torrents": {}, "arr_clients": {}}
+        return T.torrent_audit(snap, {}, roots or self.dirs, min_age_days=0, max_orphan_share=1, check_links=False)
+
+    def test_read_whole(self):
+        r = self.audit()
+        self.assertEqual((len(r["orphans"]), len(r["bait"]), r["unread"], r["unread_count"], r["roots"]), (3, 1, [], 0, self.dirs))
+
+    def test_a_folder_that_cannot_be_listed(self):
+        self.close(self.dirs[0], 0)
+        r = self.audit()
+        self.assertEqual((r["unread"], r["unread_count"], r["roots"]), ([self.dirs[0]], 1, [self.dirs[1]]))
+
+    def test_listed_only_and_not_here(self):
+        gone = os.path.join(self.root, "gone")
+        self.close(self.dirs[0], 0o444)
+        r = self.audit([*self.dirs, gone])
+        self.assertEqual((set(r["unread"]), r["roots"]), ({self.dirs[0], gone}, [self.dirs[1]]))
+
+    def test_a_subfolder(self):
+        self.put("a/Old/Sub/setup.exe")
+        sub = os.path.join(self.root, "a/Old/Sub")
+        self.assertEqual(len(self.audit()["bait"]), 2)
+        self.close(sub, 0)
+        r = self.audit()
+        self.assertEqual((r["unread"], len(r["bait"]), r["roots"]), ([sub], 1, self.dirs))
+        self.assertEqual({os.path.basename(o["path"]): o.get("part") for o in r["orphans"]},
+                         {"Old": True, "Old2": None, "setup.exe": None})
+
+    def test_a_read_error_halfway(self):
+        with self.breaks_halfway(os.path.join(self.root, "a/Old"), 0):
+            self.assertEqual(self.audit()["unread"], [os.path.join(self.root, "a/Old")])
+
+    def test_gone_while_it_looked_is_no_error(self):
+        real = os.scandir
+
+        def scandir(p="."):
+            if str(p).endswith("/Old"):
+                raise FileNotFoundError(errno.ENOENT, "gone", p)
+            return real(p)
+        with mock.patch.object(os, "scandir", scandir):
+            self.assertEqual(self.audit()["unread"], [])
+
+
+class StorageCheck(TorrentCheck):
+    """C15-2"""
+
+    def audit(self, **kw):
+        rec = {"id": 1, "path": "/m/Kept", "title": "Kept", "year": 2020}
+        f = {"id": 2, "path": "/m/Kept/kept.mkv", "size": 10}
+        per = {"radarr": {"app": "radarr", "items": [rec], "files": [(rec, f)], "roots": ["/m"], "recycle_bin": "/bin", "error": None}}
+        conf = {"path_map": {"/m": os.path.join(self.root, "m"), "/bin": os.path.join(self.root, "bin")},
+                "torrent_roots": [os.path.join(self.root, "t")], "video_ext": (".mkv",), "max_files": 1000}
+        with mock.patch.object(T, "STORAGE_MIN_BYTES", 1):
+            return T.storage_fs_audit(per, conf)
+
+    def setUp(self):
+        super().setUp()
+        self.kept, self.stray = self.put("m/Kept/kept.mkv"), self.put("m/Stray/stray.mkv")
+        self.copy, self.old = self.put("t/Rel/kept.mkv"), self.put("bin/one/old.mkv")
+
+    def counts(self, r):
+        return len(r["untracked"]), len(r["not_linked"])
+
+    def test_read_whole(self):
+        r = self.audit()
+        self.assertEqual((self.counts(r), r["unread"], r["unread_count"], r["notes"]), ((1, 1), [], 0, []))
+        self.assertEqual((r["recycle_bins"]["radarr"]["files"], r["recycle_bins"]["radarr"].get("part")), (1, None))
+
+    def test_a_folder_that_cannot_be_listed(self):
+        for p, left in ((self.stray, (0, 1)), (self.kept, (1, 0)), (self.copy, (1, 0))):
+            d = os.path.dirname(p)
+            for mode in (0, 0o444):
+                back = self.close(d, mode)
+                r = self.audit()
+                self.assertEqual((self.counts(r), r["unread"], r["unread_count"]), (left, [d], 1), (d, oct(mode)))
+                self.assertIn(f"1 folder couldn't be read: {d}", r["notes"][0])
+                back()
+
+    def test_listed_only_and_not_here(self):
+        """a Recycle Bin: not measured when nothing of it was read, "at least" when a part was"""
+        self.close(os.path.dirname(self.old), 0)
+        b = self.audit()["recycle_bins"]["radarr"]
+        self.assertEqual(b["note"], "couldn't be read: not measured")
+        self.assertEqual(T.recycle_bins_total({"at": "2026-12-27", "fs": {"recycle_bins": {"radarr": b}}})["missing"], ["radarr"])
+        self.put("bin/two/other.mkv")
+        b = self.audit()["recycle_bins"]["radarr"]
+        self.assertEqual((b["files"], b["part"]), (1, True))
+        self.assertTrue(T.recycle_bins_total({"at": "2026-12-27", "fs": {"recycle_bins": {"radarr": b}}})["part"])
+
+    def test_a_subfolder(self):
+        many = [os.path.dirname(self.put(f"m/N{i:02}/n.mkv")) for i in range(60)]
+        for d in many:
+            self.close(d, 0)
+        r = self.audit()
+        self.assertEqual((len(r["unread"]), r["unread_count"]), (T.UNREAD_MAX, 60))
+        self.assertIn("and 55 more", r["notes"][0])
+
+    def test_a_read_error_halfway(self):
+        with self.breaks_halfway(os.path.join(self.root, "m"), 0):
+            r = self.audit()
+        self.assertEqual((r["unread"], self.counts(r)), ([os.path.join(self.root, "m")], (0, 0)))
+
+    def test_gone_while_it_looked_is_no_error(self):
+        real = os.lstat
+
+        def lstat(p, **kw):
+            if str(p).endswith("stray.mkv"):
+                raise FileNotFoundError(errno.ENOENT, "gone", p)
+            return real(p, **kw)
+        with mock.patch.object(os, "lstat", lstat):
+            self.assertEqual(self.audit()["unread"], [])
+
+
+class Quarantine(TorrentCheck):
+    """C15-4"""
+
+    def setUp(self):
+        super().setUp()
+        self.q = os.path.join(self.root, T.QUARANTINE_DIR)
+        self.day = os.path.dirname(self.put(f"{T.QUARANTINE_DIR}/20261201/old.mkv"))
+
+    def audit(self, roots=None):
+        shut = []
+        return T.quarantine_inventory(roots or [self.root], (), datetime.date(2026, 12, 27), 30, unread=shut), shut
+
+    def page(self, roots=None):
+        folders, shut = self.audit(roots)
+        return S._storage_quarantine({"quarantine": {"conf": {"enabled": True, "roots": [self.root], "expire_days": 30},
+                                                     "folders": folders, "unread": shut}}, {})
+
+    def test_read_whole(self):
+        fo, shut = self.audit()
+        self.assertEqual((fo[0]["files"], fo[0].get("unread"), shut), (1, None, []))
+        self.assertNotIn("couldn't be read", self.page())
+        shutil.rmtree(self.day)
+        self.assertIn("The quarantine is empty.", self.page())
+        shutil.rmtree(self.q)
+        self.assertIn("The quarantine is empty.", self.page())
+
+    def test_a_folder_that_cannot_be_listed(self):
+        for mode in (0, 0o444, 0o111):
+            back = self.close(self.q, mode)
+            fo, shut = self.audit()
+            self.assertEqual((fo, shut), ([], [self.day if mode == 0o444 else self.q]), oct(mode))
+            h = self.page()
+            self.assertNotIn("The quarantine is empty.", h)
+            self.assertIn("1 folder couldn't be read, so whether files wait there isn't known", h)
+            back()
+
+    def test_a_subfolder(self):
+        for mode in (0, 0o444):
+            back = self.close(self.day, mode)
+            fo, shut = self.audit()
+            self.assertEqual((fo[0]["files"], fo[0]["unread"], shut), (0, 1, [self.day]))
+            h = self.page()
+            self.assertIn("files that wait there aren't listed", h)
+            self.assertNotIn("<span class=mut>empty</span>", h)
+            back()
+
+    def test_listed_only_and_not_here(self):
+        gone = os.path.join(self.root, "gone")
+        self.assertEqual(self.audit([gone]), ([], [gone]))
+        self.assertNotIn("The quarantine is empty.", self.page([gone]))
+
+    def test_a_read_error_halfway(self):
+        with self.breaks_halfway(self.day, 0):
+            self.assertEqual(self.audit()[1], [self.day])
+
+    def test_gone_while_it_looked_is_no_error(self):
+        with self.breaks_halfway(self.root, 0):                    # the media root itself is never listed
+            self.assertEqual(self.audit()[1], [])
+
+    def test_space_counts_neither_folder_as_read(self):
+        """the quarantine's older folder name is looked at second: it can't take back what the first one said"""
+        os.makedirs(os.path.join(self.root, T.QUARANTINE_DIRS[1], "20261201"))
+        self.close(self.q, 0)
+        got = T.space_quarantine({"quarantine": {"enabled": True, "roots": [self.root]}}, self.root, datetime.date(2026, 12, 27))
+        self.assertEqual(got["unread"], [self.root])
+
+
+class Pages(LB.C.ServiceBase):
+    def test_storage_and_to_fix_say_it(self):
+        fs = {"ran": True, "untracked": [], "not_linked": [], "unread": ["/host/media/<b>x"], "unread_count": 7}
+        with mock.patch.object(S, "FOLDERS_FN", lambda: {"at": "2026-12-27T07:15:00", "fs": fs}):
+            h = S.folders_note("/storage")
+            self.assertIn("7 folders couldn't be read, so leftover files and files stored twice there aren't listed", h)
+            self.assertIn("6 more", h)
+            self.assertNotIn("<b>x", h)
+            fs.update(ran=False, skipped="parity check running", kept_at="2026-12-20T07:15:00")
+            self.assertIn("7 folders couldn't be read", S.folders_note("/storage"))
+            fs.update(ran=True, unread=[], unread_count=0)
+            self.assertEqual(S.folders_note("/storage"), "")
+            del fs["unread"], fs["unread_count"]                    # a report from before 1.2.6
+            self.assertEqual(S.folders_note("/storage"), "")
+
+    def test_a_torrent_folder_on_to_fix(self):
+        svc = self.service(jobs={})
+        with mock.patch.object(svc, "report", lambda k, *a: {"unread": ["/t/a", "/t/b"], "unread_count": 2} if k == "torrents" else None):
+            rows = [i for i in svc.fix_items() if i["id"].endswith("torrents-unread")]
+        self.assertEqual([(r["what"], r.get("info"), r["files"]) for r in rows],
+                         [("2 torrent folders couldn't be read", True, ["/t/a", "/t/b"])])
 
 
 class UnfinishedFolder(Breaks, LB.Folders):
