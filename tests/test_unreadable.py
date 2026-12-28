@@ -360,6 +360,8 @@ class GoneMount(_Callers):
         self.assertEqual(self.asked(), [])
         f["progress"] = 0.5
         self.lists["f1"] = [{"name": "Film/a.mkv", "size": 999}, {"name": "Film/none.txt", "size": 0}]
+        self.lists["o1"].append({"name": "Theirs/none.txt", "size": 0})  # an empty file says nothing
+        self.forget()
         self.goes()
         with mock.patch.object(T, "AWAY_SECONDS", 0):
             self.all_keep(T.KEEP_LATE)
