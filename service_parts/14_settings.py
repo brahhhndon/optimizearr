@@ -1196,6 +1196,8 @@ def render_detect_deletions(rep):
             if isinstance(x, dict):
                 rows.append(f"<tr><td>{_e(n)}</td><td>{title_link(str(x.get('title') or ''), n, x.get('id'))}</td>"
                             f"<td>{_e(x.get('why'))}</td><td class=mut>nothing: Read only library</td></tr>")
+        if _int(r.get("left_more")):
+            rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=mut>and {_int(r['left_more'])} more, nothing sent: Read only library</td></tr>")
         if _int(r.get("pending")):
             rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=mut>{_int(r['pending'])} more wait for the next "
                         "run <span title='Config file: detect_deletions.max_per_run'>(each run takes a set number, "

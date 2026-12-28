@@ -29,6 +29,9 @@ def _file_count(app, it):
     return c if _plain_int(c) else 0
 
 
+DETECT_LEFT_SHOWN = 20           # titles of one Read only library the check names; the rest are counted
+
+
 def cmd_detect_deletions(model, args):
     """compare each arr's file counts with the last run and refresh (--refresh) the titles that lost files, so the
     arr notices; without --refresh it only reports (and keeps no snapshot). Nothing is sent to a Read only library"""
@@ -100,7 +103,9 @@ def cmd_detect_deletions(model, args):
         if model.protected(n):
             # 1.2.11 (J1-3): nothing is sent to a Read only library, only said. The new counts are kept and nothing waits
             # for later, so a library that becomes Managed doesn't start with a pile of old ones
-            r["left"] = [{"id": int(i), "title": str(by_id[i].get("title") or i)[:120], "why": cands[i]} for i in todo]
+            r["left"] = [{"id": int(i), "title": str(by_id[i].get("title") or i)[:120], "why": cands[i]}
+                         for i in todo[:DETECT_LEFT_SHOWN]]
+            r["left_more"] = len(todo) - len(r["left"])
             todo = []
         go, wait = todo[:max(budget, 0)], todo[max(budget, 0):]
         cli.safe_actions, cli.retry_waits, cli.timeout = True, [], 60
@@ -141,14 +146,18 @@ def cmd_detect_deletions(model, args):
                   + (f" FAILED: {x['error']}" if x.get("error") else ""))
         for x in r.get("left") or []:
             print(f"  {n}: {x['title']} ({x['why']}): Read only library, nothing sent")
+        if r.get("left_more"):
+            print(f"  {n}: and {r['left_more']} more in this Read only library, nothing sent")
         if r.get("first"):
             print(f"  {n}: first run" + (": file counts recorded" if send else " (dry run: nothing recorded)"))
         if r.get("pending"):
             print(f"  {n}: {r['pending']} more wait for the next run (max_per_run)")
         if r.get("error"):
             print(f"  {n}: {r['error']}")
+    left = sum(len(r.get("left") or []) + (r.get("left_more") or 0) for r in rep["instances"].values())
     print(f"DETECT DELETIONS: {sent_total} title(s) {'refreshed' if send else 'to refresh'}"
-          + (f", {failed_total} FAILED" if failed_total else "") + ("" if send else " (dry run: add --refresh)")
+          + (f", {failed_total} FAILED" if failed_total else "") + (f", {left} in Read only libraries only listed" if left else "")
+          + ("" if send else " (dry run: add --refresh)")
           + ". Nothing is deleted.")
     return 1 if failed_total else 0
 

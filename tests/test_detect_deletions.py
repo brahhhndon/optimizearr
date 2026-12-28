@@ -128,6 +128,23 @@ class Detect(F.LsBase):
         self.run_dd()
         self.assertEqual(self.radarr.commands, [])
 
+    def test_a_read_only_library_that_lost_many(self):
+        """named up to a limit, the rest counted, and the last line counts them all"""
+        self.cfg["instances"]["radarr"]["mode"] = "protect"
+        del self.cfg["leaving_soon"]
+        self.write_cfg()
+        self.run_dd()
+        for it in self.radarr.items[:3]:
+            it["hasFile"] = False
+        with mock.patch.object(T, "DETECT_LEFT_SHOWN", 1):
+            _, _, out = self.run_dd()
+        lost = self.report()["instances"]["radarr"]
+        more = lost["left_more"]
+        self.assertEqual((len(lost["left"]), more > 0), (1, True))
+        self.assertIn(f"radarr: and {more} more in this Read only library, nothing sent", out)
+        self.assertIn(f"0 title(s) refreshed, {more + 1} in Read only libraries only listed", out)
+        self.assertIn(f"and {more} more, nothing sent: Read only library", S.render_detect_deletions(self.report()))
+
     def test_one_empty_list_keeps_the_counts(self):
         """1.2.10 (S10-6)"""
         self.run_dd()
