@@ -709,14 +709,13 @@ class Page(SC.Page):
         if not getattr(self, "ck", None):
             self.start()
             self.ck = self.set_password()
-        roots, ids = {}, {}
+        roots, ids, tmp = {}, {}, os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
         for n, (r, day, kept) in files.items():
-            root = roots.setdefault(r, os.path.join(os.path.realpath(tempfile.mkdtemp()), r))
+            root = roots.setdefault(r, os.path.join(tmp, r))
             f = touch(os.path.join(root, QD, day, "movies", f"{n}.mkv"))
             ids[n] = T.quarantine_id(f)
             moved(self.svc.state_dir, (f, [touch(os.path.join(root, "movies", f"{n} kept.mkv"))] if kept else None))
-        for root in roots.values():
-            self.addCleanup(shutil.rmtree, os.path.dirname(root), True)
         self.svc.cfg["quarantine"] = {"cleanup_enabled": True, "max_per_confirm": cap, "roots": sorted(roots.values())}
         with mock.patch.object(T, "QUARANTINE_LIST_MAX", limit):
             return self.get("/storage?view=quarantine", self.ck), ids
