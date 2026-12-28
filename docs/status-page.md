@@ -156,7 +156,8 @@ Welcome's sentence and links back to the steps before it.
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
-cookie), so the wizard can be left and picked up again. When the settings it sets changed somewhere else since, those
+cookie), so the wizard can be left and picked up again. An address a step refused is shown again without a login and without
+what followed a `?` or `#`: neither goes into that file. When the settings it sets changed somewhere else since, those
 answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
 only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never

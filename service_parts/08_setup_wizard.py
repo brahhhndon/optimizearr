@@ -94,6 +94,34 @@ def _wiz_env_ok(e):
     return isinstance(e, str) and bool(arrtool._ENV_NAME.match(e)) and not arrtool._ENV_DENY.match(e)
 
 
+def wiz_plain_address(v):
+    """an address as the wizard's file may hold it: nothing from the first ? or # on, and no login in front of the host.
+    "" when it can't be told where a login ends, or a key is still in it. What isn't an address at all stays as typed"""
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*:/{2,})?(.*)\Z", str(v or "").strip(), re.S)
+    scheme, rest = m.group(1) or "", m.group(2)
+    host = re.split(r"[/\\?#]", rest, maxsplit=1)[0]
+    if "@" in rest[len(host):]:
+        return ""                    # a password with a / ? or # in it, or an @ in the path: can't be told apart
+    out = scheme + re.split(r"[?#]", host.rpartition("@")[2] + rest[len(host):], maxsplit=1)[0]
+    # a word where the port goes may be a password whose @ was left out
+    return "" if arrtool.redact(out) != out or arrtool._CUT_LOGIN_RX.search(out) else out
+
+
+def _wiz_typed_value(k, v):
+    """a typed field as the draft file may hold it: an address loses its ? or # part and its login"""
+    return wiz_plain_address(v) if k == "host" or k.startswith(("url~", "appurl~")) else v
+
+
+WIZ_SHORTENED = ("A login in an address and what follows a ? or # aren't kept, so the field below doesn't show them. A key "
+                 "has its own field.")
+
+
+def wiz_shortened_words(f):
+    """what a refused step says when an address typed on it isn't shown back whole (_wiz_typed_value), or \"\""""
+    return " " + WIZ_SHORTENED if any(isinstance(v, str) and WIZ_TYPED_RX.match(k) and
+                                      _wiz_typed_value(k, v).strip() != v.strip() for k, v in f.items()) else ""
+
+
 def wizard_clean(raw, cfg=None):
     """the wizard's state with only what it may hold: the step, Not now, when it was last saved, and the draft's
     library names, apps, modes, profile names, choices, addresses, variable NAMES, tracker names and job ids. Any
@@ -110,7 +138,7 @@ def wizard_clean(raw, cfg=None):
            if isinstance(raw.get("started"), list) else []}
     # step 2's last key test per library: passed or not, and the address it was tested at; never the key
     kt = raw.get("keytest") if isinstance(raw.get("keytest"), dict) else {}
-    out["keytest"] = {n: dict({"ok": v["ok"], "url": v["url"]},
+    out["keytest"] = {n: dict({"ok": v["ok"], "url": wiz_plain_address(v["url"])},
                               **({"at": v["at"]} if isinstance(v.get("at"), str) and len(v["at"]) <= 40 else {}))
                       for n, v in list(kt.items())[:WIZARD_LIBS_MAX]
                       if _wiz_name_ok(n) and isinstance(v, dict) and isinstance(v.get("ok"), bool)
@@ -121,7 +149,7 @@ def wizard_clean(raw, cfg=None):
     if ak:
         out["appkeys"] = ak
     # step 2's addresses that didn't answer /ping and were said once (Next again goes on)
-    wn = [u for u in raw.get("warned") or [] if isinstance(u, str) and _url_ok(u) and len(u) <= 200][:40] \
+    wn = [u for u in map(wiz_plain_address, raw.get("warned") or []) if _url_ok(u) and len(u) <= 200][:40] \
         if isinstance(raw.get("warned"), list) else []
     if wn:
         out["warned"] = wn
@@ -130,7 +158,7 @@ def wizard_clean(raw, cfg=None):
     tf = ty.get("fields") if isinstance(ty.get("fields"), dict) else {}
     if isinstance(ty.get("step"), int) and 2 <= ty["step"] <= 6 and tf:
         out["typed"] = {"step": ty["step"], "fields": {
-            k: v for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
+            k: _wiz_typed_value(k, v) for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
             and isinstance(v, str) and len(v) <= 5000 and not any(ord(c) < 32 and c not in "\r\n" for c in v)}}
     if isinstance(raw.get("cfgfp"), str) and re.match(r"^[0-9a-f]{16}\Z", raw["cfgfp"]):
         out["cfgfp"] = raw["cfgfp"]                   # the config the draft's answers were given over
@@ -148,7 +176,7 @@ def wizard_clean(raw, cfg=None):
                    "mode": v["mode"] if v.get("mode") in WIZ_MODES else None,
                    "profiles": list(dict.fromkeys(profs)), "profiles_set": v.get("profiles_set") is True}
         if isinstance(v.get("url"), str) and _url_ok(v["url"]) and len(v["url"]) <= 200:
-            libs[n]["url"] = v["url"].rstrip("/")
+            libs[n]["url"] = wiz_plain_address(v["url"]).rstrip("/")
         if isinstance(v.get("small"), bool):
             libs[n]["small"] = v["small"]             # Smallest files' tick for this library (step 3)
     if libs:
@@ -156,7 +184,7 @@ def wizard_clean(raw, cfg=None):
     manual, dropped = [], []
     for m in d.get("manual") or [] if isinstance(d.get("manual"), list) else ():
         if not (isinstance(m, dict) and _wiz_name_ok(m.get("name")) and m.get("app") in INSTANCE_APPS and
-                isinstance(m.get("url"), str) and _url_ok(m["url"]) and _wiz_env_ok(m.get("env")) and
+                isinstance(m.get("url"), str) and _url_ok(wiz_plain_address(m["url"])) and _wiz_env_ok(m.get("env")) and
                 m["name"] not in {x["name"] for x in manual}):
             continue
         # a key variable another row or the config already reads: dropped, and said on step 2 (names only: the
@@ -165,7 +193,7 @@ def wizard_clean(raw, cfg=None):
         if by or (cfg is not None and arrtool.key_env_user(cfg, m["env"]) not in (None, m["name"])):
             dropped.append({"name": m["name"], "env": m["env"], "by": by})
             continue
-        manual.append({"name": m["name"], "app": m["app"], "url": m["url"].rstrip("/")[:200], "env": m["env"]})
+        manual.append({"name": m["name"], "app": m["app"], "url": wiz_plain_address(m["url"]).rstrip("/")[:200], "env": m["env"]})
     if manual:
         dr["manual"] = manual[:WIZARD_MANUAL_MAX]
     # the rows dropped for a clash stay said on step 2 until the wizard moves past it (or the name is added again)
@@ -193,20 +221,22 @@ def wizard_clean(raw, cfg=None):
         if b not in WIZARD_APP_BLOCKS:
             continue
         if isinstance(u, str) and (block_url_ok(b, u) or b == "rtorrent" and _scgi_url_ok(u, need_port=False)):
-            apps[b] = u.rstrip("/")[:200]
+            apps[b] = wiz_plain_address(u).rstrip("/")[:200]
         elif isinstance(u, list) and b in WIZARD_MANY:
-            xs = list(dict.fromkeys(x.rstrip("/")[:200] for x in u if isinstance(x, str) and _url_ok(x)))
+            xs = list(dict.fromkeys(wiz_plain_address(x).rstrip("/")[:200] for x in u if isinstance(x, str) and _url_ok(x)))
             xs = xs[:INTEGRATION_MANY_MAX]
             if xs:
                 apps[b] = xs if len(xs) > 1 else xs[0]
+    apps = {b: u for b, u in apps.items() if u}
     if apps:
         dr["apps"] = apps
     # step 5's new addresses for apps already in the config (1.0.5, J3): checked again against the config when the
     # forms are built (wizard_forms), so one for an app the config no longer has changes nothing
-    ad = {b: u.rstrip("/")[:200] for b, u in (d.get("appaddr") or {}).items()
+    ad = {b: wiz_plain_address(u).rstrip("/")[:200] for b, u in (d.get("appaddr") or {}).items()
           if b in WIZARD_APP_BLOCKS and b not in apps and isinstance(u, str) and len(u) <= 200
           and (block_url_ok(b, u) or b == "rtorrent" and _scgi_url_ok(u, need_port=False))} \
         if isinstance(d.get("appaddr"), dict) else {}
+    ad = {b: u for b, u in ad.items() if u}
     if ad:
         dr["appaddr"] = ad
     if d.get("trackers") in ("none", "list"):
@@ -231,7 +261,7 @@ def wizard_clean(raw, cfg=None):
     if isinstance(d.get("host"), str) and _HOST_RX.match(d["host"]):
         dr["host"] = d["host"]
     bl = d.get("bazarr_libs") if isinstance(d.get("bazarr_libs"), dict) else {}
-    bl = {u[:200]: list(dict.fromkeys(n for n in v if _wiz_name_ok(n)))[:WIZARD_LIBS_MAX]
+    bl = {wiz_plain_address(u)[:200]: list(dict.fromkeys(n for n in v if _wiz_name_ok(n)))[:WIZARD_LIBS_MAX]
           for u, v in list(bl.items())[:INTEGRATION_MANY_MAX] if isinstance(u, str) and _url_ok(u) and isinstance(v, list)}
     if bl:
         dr["bazarr_libs"] = bl

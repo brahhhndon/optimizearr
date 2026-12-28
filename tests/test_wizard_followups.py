@@ -245,6 +245,55 @@ class TypedAndNotNow(W.Page):
         c, _, h = self.post({"step": "2", "go": "back"})
         self.assertNotIn("typed", self.state())
 
+    KEY, LOGIN = "madeupkey0123456789", "madeuplogin"
+
+    def draft_text(self):
+        with open(self.svc.wizard_path(), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_a_refused_address_leaves_no_key_and_no_login_in_the_draft_file(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+        for step, field, url, shown in (
+                ("2", "url~radarr", f"http://10.0.0.5:7878/?apikey={self.KEY}", "http://10.0.0.5:7878/"),
+                ("2", "url~radarr", f"http://bob:{self.LOGIN}@10.0.0.5:7878", "http://10.0.0.5:7878"),
+                ("5", "appurl~seerr", f"http://10.0.0.5:5055/?apikey={self.KEY}", "http://10.0.0.5:5055/"),
+                ("5", "appurl~plex", f"http://bob:{self.LOGIN}@10.0.0.5:32400", "http://10.0.0.5:32400"),
+                ("5", "appurl~plex", f"http://10.0.0.5:32400/#{self.KEY}", "http://10.0.0.5:32400/")):
+            with self.subTest(url=url, step=step):
+                _, _, h = self.post({"step": step, "go": "next", field: url})
+                self.assertIn(f"/wizard?step={step}&error=", h["Location"])
+                kept = self.draft_text()
+                self.assertNotIn(self.KEY, kept)
+                self.assertNotIn(self.LOGIN, kept)
+                self.assertEqual(self.state()["typed"]["fields"][field], shown)      # the rest of it comes back
+                body = self.req("GET", h["Location"], self.h)[1].decode()
+                self.assertIn(S._e(S.WIZ_SHORTENED), body)
+                self.assertNotIn(self.KEY, body)
+                self.assertNotIn(self.LOGIN, body)
+
+    def test_an_address_as_the_draft_may_hold_it(self):
+        for typed, kept in (("http://h:5055/?apikey=x", "http://h:5055/"), ("http://bob:pw@h:1/x", "http://h:1/x"),
+                            ("bob:pw@h", "h"), ("http://u:p@w@h:1", "http://h:1"),
+                            # where the login ends can't be told: nothing is kept
+                            ("http://bob:p#w@h", ""), ("http://bob:p/w@h", ""), ("http://bob:p?w@h", ""),
+                            ("http://bob:hunter", ""),
+                            ("not an address", "not an address"), ("10.0.0.2", "10.0.0.2"),
+                            ("http://[::1]:78/a", "http://[::1]:78/a"), ("http://radarr:7878/radarr",) * 2):
+            self.assertEqual(S.wiz_plain_address(typed), kept, typed)
+        self.assertEqual(S.wiz_shortened_words({"url~radarr": "not an address", "host": " 10.0.0.2 "}), "")
+
+    def test_a_draft_an_older_version_saved_is_cleaned_when_it_is_read(self):
+        bad = f"http://10.0.0.5:7878/?apikey={self.KEY}"
+        c = S.wizard_clean({"keytest": {"radarr": {"ok": True, "url": bad}}, "warned": [bad],
+                            "typed": {"step": 5, "fields": {"appurl~seerr": bad}},
+                            "draft": {"libs": {"radarr": {"app": "radarr", "url": bad}}, "apps": {"seerr": bad},
+                                      "manual": [{"name": "r2", "app": "radarr", "url": bad, "env": "R2_API_KEY"}]}})
+        self.assertNotIn(self.KEY, json.dumps(c))
+        self.assertEqual(c["draft"]["libs"]["radarr"]["url"], "http://10.0.0.5:7878")
+        self.assertEqual(c["draft"]["manual"][0]["url"], "http://10.0.0.5:7878")
+
     def test_not_now_keeps_the_step_edits(self):
         self.start(W.fixture())
         self.post({"step": "1", "go": "start"})

@@ -4450,8 +4450,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u) for n, u in sorted(urls.items()) if u and u not in warned
-                             and _url_ok(u) and svc.url_ping(u) != 200]
+                    quiet = [(n, u) for n, u in sorted(urls.items()) if u and _url_ok(u)
+                             and wiz_plain_address(u) and wiz_plain_address(u) not in warned
+                             and svc.url_ping(u) != 200]
                     if quiet:
                         svc.wizard_store(dict(state, draft=draft, step=2, typed=None,
                                               warned=sorted(warned | {u for _n, u in quiet})))
@@ -4496,15 +4497,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "saved", extra={"Location": "/wizard?done=1"})
             raise ValueError(STALE_FORM)
         except (ValueError, BlockingIOError, RuntimeError, OSError) as e:
+            cut = ""
             if go in ("next", "update") and 2 <= i <= 6 and html_:
-                # a refused step keeps what was typed on it: stored (WIZ_TYPED_RX: never a key) and shown again
+                # a refused step keeps what was typed on it: stored (WIZ_TYPED_RX: never a key; an address without a
+                # login and without its ? part) and shown again
+                cut = wiz_shortened_words(f)
                 try:
                     st_ = svc.wizard_load()
                     svc.wizard_store(dict(st_, typed={"step": i, "fields": {k: v for k, v in f.items()
                                                                             if k not in ("step", "go")}}))
                 except (OSError, ValueError):
                     pass
-            return to(i, err=arrtool.redact(refusal_text(e)))
+            return to(i, err=arrtool.redact(refusal_text(e)) + cut)
 
     def _settings_post(self, path):
         """Settings: the page password, the saved keys, and the forms that write Optimizearr's own config (the
