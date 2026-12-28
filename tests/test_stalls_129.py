@@ -1,6 +1,6 @@
-"""1.2.9 (132): grabs that nobody sent, per indexer, beside the Minimum Seeders of each library. Offline, made-up names.
+"""1.2.9 (132): stalled torrents, per indexer, beside the Minimum Seeders of each library. Offline, made-up names.
 Run: python3 -m unittest discover -s tests -v"""
-import json, os, sys, unittest
+import datetime, json, os, sys, unittest
 from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
@@ -33,9 +33,21 @@ def row(did, result, removed=None, indexer="Alpha", inst="radarr"):
 ROWS = [row("a", "removed", "stalled"), row("b", "removed", "metadata_stuck"), row("c", "removed", "fake"),
         row("d", "pending"), row("e", "pending"), row("f", "imported"), row("d", "pending", inst="sonarr"),
         row("g", "removed", "stalled", "News")]
-QUEUE = {"rows": [{"instance": "radarr", "downloadId": "D", "category": "stalled"},
-                  {"instance": "radarr", "downloadId": "E", "category": "slow"},
-                  {"instance": "radarr", "downloadId": "F", "category": "stalled"}, "bad"]}
+
+def stuck(did, category="stalled", **kw):
+    """a row of queue cleaning's report that has had its 3 strikes over 6 hours"""
+    return dict({"instance": "radarr", "downloadId": did, "category": category, "strikes": 3, "strikes_need": 3, "hours_need": 6,
+                 "first_seen": utc(6.5)}, **kw)
+
+
+def utc(hours_ago):
+    return (datetime.datetime.fromtimestamp(AT.timestamp(), datetime.timezone.utc)
+            - datetime.timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+AT = datetime.datetime(2026, 12, 6, 6, 0)                        # the service's own time, as the report writes it
+QUEUE = {"at": "2026-12-06T06:00:00", "removes": True, "qbit": {"configured": True, "ok": True, "connection_status": "connected"},
+         "rows": [stuck("D"), stuck("E", "slow"), stuck("F"), "bad"]}
 
 
 class Count(unittest.TestCase):
@@ -59,12 +71,55 @@ class Count(unittest.TestCase):
 
     def test_a_library_that_does_not_answer_and_no_queue_report(self):
         got = self.count(queue=None, radarr=Arr(1, fail=True), sonarr=Arr(5))
-        self.assertEqual((got["Alpha"]["seeders"], got["Alpha"]["now"]), ({"sonarr": 5}, 0))
+        self.assertEqual((got["Alpha"]["seeders"], got["Alpha"]["now"]), ({"sonarr": 5}, None))
+
+    def now(self, *rows, **report):
+        return self.count(queue=dict(QUEUE, rows=list(rows), **report))["Alpha"]["now"]
+
+    def test_only_one_that_had_all_its_strikes_and_hours(self):
+        self.assertEqual(self.now(stuck("D"), stuck("E", "metadata_stuck")), 2)
+        for r in (stuck("D", strikes=1), stuck("D", strikes=0, held="strikes frozen: qBittorrent is firewalled"),
+                  stuck("D", first_seen=utc(5.5)), stuck("D", "low_availability"), stuck("D", first_seen=None),
+                  stuck("D", strikes_need=0), stuck("D", strikes=None)):
+            self.assertEqual(self.now(r), 0, r)
+
+    def test_one_that_is_held_for_another_reason_still_is_stalled(self):
+        for held in ("stays in the queue until it finishes", "quiet hours (23:00-07:00)", "ignored: download client x"):
+            self.assertEqual(self.now(stuck("D", held=held)), 1, held)
+
+    def test_one_removed_for_its_availability_was_still_loading(self):
+        rows = [row("a", "removed", "low_availability")]
+        with mock.patch.object(T, "read_json_quiet", return_value=QUEUE), mock.patch.object(T, "state_path", lambda m, *a: "/none"):
+            got = T.indexer_stalls(None, {"radarr": (Arr(1), "radarr", "5")}, rows)
+        self.assertEqual(got["Alpha"]["removed"], 0)
+
+    def test_what_it_could_see(self):
+        def see(rep, unread=()):
+            with mock.patch.object(T, "read_json_quiet", return_value=rep), mock.patch.object(T, "state_path", lambda m, *a: "/none"), \
+                    mock.patch.object(T, "libs_not_read", lambda m, also=(): sorted({"away"} | set(also))):
+                return T.stalls_from(None, unread)
+        self.assertEqual(see(QUEUE, ["radarr"]), {"at": QUEUE["at"], "removes": True, "client": "", "unread": ["away", "radarr"]})
+        self.assertEqual(see(None)["at"], None)
+        for qb, want in (({"configured": True, "ok": False, "why": "http://10.0.0.1"}, "unread"),
+                         ({"configured": True, "ok": True, "connection_status": "firewalled"}, "firewalled"),
+                         ({"configured": False}, "")):
+            got = see(dict(QUEUE, qbit=qb))
+            self.assertEqual(got["client"], want)
+            self.assertNotIn("10.0.0.1", str(got))
+
+    def test_a_failed_read_is_named(self):
+        got = []
+        with mock.patch.object(T, "read_json_quiet", return_value=QUEUE), mock.patch.object(T, "state_path", lambda m, *a: "/none"):
+            T.indexer_stalls(None, {"radarr": (Arr(1, fail=True), "radarr", "5"), "sonarr": (Arr(1), "sonarr", "4")}, ROWS, got)
+        self.assertEqual(got, ["radarr"])
 
 
 class Page(unittest.TestCase):
-    def html(self, *stalls):
-        return S.indexer_stalls_html([dict({"indexer": f"<Ix{i}>"}, **({"stalls": s} if s else {})) for i, s in enumerate(stalls)])
+    SEEN = {"at": "2026-12-06T06:00:00", "removes": True, "client": "", "unread": []}
+
+    def html(self, *stalls, **src):
+        return S.indexer_stalls_html([dict({"indexer": f"<Ix{i}>"}, **({"stalls": s} if s else {})) for i, s in enumerate(stalls)],
+                                     dict(self.SEEN, **src))
 
     def test_the_worst_first(self):
         h = self.html({"seeders": {"radarr": 1, "sonarr": 1}, "grabs": 10, "removed": 1, "now": 0},
@@ -79,11 +134,23 @@ class Page(unittest.TestCase):
         self.assertEqual(self.html(None), "")                    # an older report, or Usenet only
         self.assertIn("found no stalled torrent", self.html({"seeders": {}, "grabs": 3, "removed": 0, "now": 0}))
 
+    def test_none_is_said_only_when_it_could_count(self):
+        none = {"seeders": {}, "grabs": 3, "removed": 0, "now": 0}
+        for src, says in (({"at": None}, "Queue cleaning hasn't run yet"), ({"removes": False}, "Queue cleaning only reports"),
+                          ({"client": "unread"}, "The torrent client couldn't be read"), ({"client": "firewalled"}, "(firewalled)"),
+                          ({"unread": ["son<arr"]}, "son&lt;arr couldn")):
+            h = self.html(none, **src)
+            self.assertIn(says.replace("'", "&#x27;") if "'" in says and says not in h else says, h)
+            self.assertNotIn("found no stalled torrent", h)
+        self.assertIn("<td class=num>-</td>", self.html(dict(none, removed=1, now=None), at=None))
+        self.assertIn("Queue cleaning only reports", self.html(dict(none, now=1), removes=False))         # beside the table too
+
     def test_it_is_on_the_indexers_page(self):
         s = {"seeders": {"radarr": 1}, "grabs": 10, "removed": 1, "now": 0}
         h = S.render_scorecard({"at": "2026-12-01T00:00:00", "days": 30, "grabs": 10, "indexers": [
-            {"indexer": "Alpha", "grabs": 10, "stalls": s}]})
+            {"indexer": "Alpha", "grabs": 10, "stalls": s}], "stalls_from": dict(self.SEEN, removes=False)})
         self.assertIn("id=ix-stalls", h)
+        self.assertIn("Queue cleaning only reports", h)
 
 
 if __name__ == "__main__":

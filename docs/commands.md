@@ -430,8 +430,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   default 3000), nothing grabbed (queried, nothing grabbed), failing (`fleet.failing_indexer_share` of queries failed,
   default 20%) or backed off by Prowlarr. With a `cloudflare` block, Cloudflare cache hosts in backoff or bypass show
   next to the indexer whose URL they match. If Prowlarr can't be read the scorecard says so and carries on.
-  For each torrent indexer it also counts the grabs nobody sent: removed by queue cleaning as stalled, stuck on its
-  metadata or without a full copy, or listed as such in its last report. Beside them it shows the Minimum Seeders set in each
+  For each torrent indexer it also counts the stalled grabs: removed by queue cleaning as stalled or stuck on its metadata, or listed as such in its
+  last report with all their strikes. It says when queue cleaning only reports, never ran or couldn't judge. Beside them it shows the Minimum Seeders set in each
   library (from `/indexer`; only the name and that number are kept). Nothing is changed.
 
 ### Files and storage
