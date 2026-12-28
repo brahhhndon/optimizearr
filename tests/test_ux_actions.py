@@ -208,6 +208,10 @@ class BulkGate(F.QueueClean):
                 (now % ("true", "false"), ids[0], "its files would go now, the page said they stay"),
                 ("/queue/1?removeFromClient=false&blocklist=false&skipRedownload=true&changeCategory=false",
                  "radarr|D1|malware|files|none", "it would stay in the client now, the page said it goes"),
+                ("/queue/1?removeFromClient=false&blocklist=false&skipRedownload=true&changeCategory=true",
+                 "radarr|D1|malware|queue|none", "it would go to its post-import category now, and didn't when the page was made"),
+                ("/queue/1?removeFromClient=false&blocklist=false&skipRedownload=true&changeCategory=false",
+                 "radarr|D1|malware|move|none", "it wouldn't go to its post-import category now, and did when the page was made"),
                 (now % ("true", "false"), "radarr|D1|malware|files|none", "its blocklisting or new search isn't what the page said"),
                 (now % ("true", "false"), "radarr|D1|malware|files|block", "its blocklisting or new search isn't what the page said")):
             with self.subTest(said), mock.patch.object(T, "queue_delete_path", lambda r, cfg, rf=None, p=path: p):

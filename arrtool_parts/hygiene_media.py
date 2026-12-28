@@ -1018,6 +1018,7 @@ class MediaServerClient:
     API lives under /emby (added unless the url already ends with it). A redirect to another host, https -> http, or
     of any write is refused (_NoWriteRedirect). Errors name the path only."""
 
+    started = False                      # ms_played: a date or a position without a count is a play too (Leaving Soon's client)
     whole = False                        # items: a list cut short raises (Leaving Soon's client, ls_client)
 
     def __init__(self, kind, conf, opener=None):
@@ -1355,7 +1356,7 @@ def ms_played(mc, sec, listed=None):
                 else:
                     listed.setdefault(str(x.get("SeriesId") or ""), {}).setdefault(
                         x.get("ParentIndexNumber"), set()).add(str(x.get("Id")))
-            if not ms_was_played(ud):
+            if not (ms_was_played(ud) if getattr(mc, "started", False) else ud.get("Played") or ud.get("PlayCount")):
                 continue
             r = out.setdefault(str(x.get("Id")), {"last": 0, "plays": 0, "users": 0,
                                                   "series": str(x.get("SeriesId") or ""), "name": x.get("Name"),
@@ -1468,13 +1469,23 @@ def ms_library(mc, pmap):
     return secs, files, items
 
 
+def ms_by_id(mc, ids):
+    """the items with these ids, asked for once: shows somebody played that the library's own list doesn't hold. One the server
+    doesn't know is left out; a read that fails raises"""
+    ids, out = sorted(ids), []
+    for i in range(0, len(ids), 50):
+        out += [x for x in mc.items("/Items", Ids=",".join(ids[i:i + 50]), Fields="ProviderIds,DateCreated")
+                if str(x.get("Id")) in ids]
+    return out
+
+
 def ms_ls_section(mc, sec):
     """ls_plex_section for Jellyfin/Emby -> {state key: {"rk", "title", "last", "added"}}: last is the latest play by
     any user (a series: of any of its episodes), added the server's DateCreated. Played state is always read here:
     without it every title would look never played. unread: no user's list held it, so its plays aren't known;
     undated: some user played it on a day the server doesn't know. seasons_listed: {season: how many episodes the lists
     hold}. A play the users' lists hold and the library's own list doesn't is never dropped (1.2.8): a movie counts by the id it
-    has there, a show stops the read, and an episode under no show is counted (mc.loose_plays)."""
+    has there, a show is asked for by its item id (ms_by_id), and an episode under no show is counted (mc.loose_plays)."""
     listed = {}
     played = ms_played(mc, sec, listed)
     q = dict(ParentId=sec["key"], Recursive="true")
@@ -1504,9 +1515,10 @@ def ms_ls_section(mc, sec):
             if r.get("finished"):
                 finished.add(r["series"])
             ls_ms_season_play(by_season[r["series"]], r)
-    none, there = 0, set()
-    for s in mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q):
-        there.add(str(s.get("Id")))
+    none, shows = 0, list(mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q))
+    more = ms_by_id(mc, any_play - {str(s.get("Id")) for s in shows})
+    gone = any_play - {str(s.get("Id")) for s in shows + more}
+    for s in shows + more:
         tv = _pids(s).get("tvdb", "")
         none += not tv.isdigit()
         if tv.isdigit():
@@ -1521,11 +1533,7 @@ def ms_ls_section(mc, sec):
                                                            (listed.get(str(s.get("Id"))) or {}).items()},
                                         "seasons_play": dict(by_season.get(str(s.get("Id"))) or {})})
     mc.no_ids[sec["key"]] = (sec.get("title"), "series with no tvdb id", none)
-    mc.loose_plays[sec["key"]] = sum(1 for r in played.values() if not r["series"])
-    lost = any_play - there
-    if lost:
-        raise RuntimeError(f"{plural_n(len(lost), 'show')} that someone played {'is' if len(lost) == 1 else 'are'} missing from "
-                           f"{mc.label}'s own list of {sec.get('title') or 'its TV library'}: scan that library there")
+    mc.loose_plays[sec["key"]] = sum(1 for r in played.values() if not r["series"] or r["series"] in gone)
     return out
 
 

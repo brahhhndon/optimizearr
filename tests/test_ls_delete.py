@@ -997,12 +997,28 @@ class SecondServerJellyfin(SecondServer):
         self.play("movie")
         self.refused("radarr:tmdb:101", "last played 1 d ago on Jellyfin")
         self.box(self.show)
+        self.ms.series(51, "Another", 777)
         self.play("show")
-        for how in ({"preview": True}, {"understood": True}):
-            rc, res, _ = self.ls_delete("sonarr:tvdb:501", **how)
-            self.assertEqual(rc, 2)
-            self.assertIn("1 show that someone played is missing from Jellyfin's own list of Shows", res)
-        self.assertEqual(self.deletes(self.radarr) + self.deletes(self.sonarr), [])
+        self.refused("sonarr:tvdb:501", "last played 1 d ago on Jellyfin")                 # asked for by its item id: found
+        self.ms.items[self.show]["ProviderIds"] = {}                                         # found, and no id there
+        _rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertEqual(res["preview"]["uncounted"], ["1 series with no tvdb id in Jellyfin: a play of one there can't keep a title "
+                                                       "here."])
+
+    def test_a_played_show_the_server_no_longer_knows(self):
+        """1.2.8: its old episodes are still listed. Said on the page; only a lookup that fails stops the read"""
+        self.ms.series(51, "Another", 777)
+        self.play("show")
+        del self.ms.items[self.show]
+        words = "3 played episodes in Jellyfin under no show: a play of one there can't keep a title here."
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertEqual((rc, res["preview"]["uncounted"]), (0, [words]))
+        self.assertIn(S._e(words), S.render_ls_delete_confirm("delete", res["preview"], ["sonarr:tvdb:501"], False))
+        real = self.ms.handle
+        self.ms.handle = lambda m, p, q, *a: (500, {}) if "Ids" in q and "userId" not in q else real(m, p, q, *a)
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []))
+        self.assertIn("Jellyfin's plays couldn't be read", res)
 
     def test_a_played_episode_under_no_show_is_said(self):
         """1.2.8 (plays-4)"""
@@ -1023,6 +1039,12 @@ class SecondServerJellyfin(SecondServer):
             last = T.ls_last_played_now(m, m.c["leaving_soon"], "radarr", "radarr", self.ids[0], None, 365, NOW, "jellyfin")
             self.assertGreaterEqual(last, NOW - DAY - 1)
         self.assertFalse(T.ms_was_played(dict(none, LastPlayedDate=None, PlaybackPositionTicks=0)))
+        # Watch audit and the watch statistics keep counting as they did: only Leaving Soon's client asks for this
+        sec = {"key": M.LIB_M, "type": "movie"}
+        self.ms.play(self.ids[0], NOW - 800 * DAY)
+        self.ms.played = {k: v for k, v in self.ms.played.items() if k != (M.UID, self.ids[0])}
+        self.assertNotIn(self.ids[0], T.ms_played(T.MediaServerClient("jellyfin", self.cfg["jellyfin"]), sec))
+        self.assertIn(self.ids[0], T.ms_played(T.ls_client(m, "jellyfin"), sec))
 
     def test_a_skipped_library_is_named_and_one_without_an_id_stops(self):
         """1.2.8 (plays-6)"""

@@ -1514,6 +1514,8 @@ class Service(PushRetry):
         if self.muted(key):
             self.note_delivery("-", key, level, "muted")
             return
+        base = ((getattr(self, "cfg", None) or {}).get("notify") or {}).get("base_url")
+        title, msg = alert_words(title, base), alert_words(msg, base)
         if getattr(self.notifier, "__func__", None) is not Service._ntfy:
             self.note_delivery("custom", key, level, "handed to the notifier")
         try:

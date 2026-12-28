@@ -2026,6 +2026,7 @@ def ls_other_plays(model, conf, names):
 def ls_client(model, srv):
     pc = MediaServerClient(srv, model.c[srv]) if srv != "plex" else PlexClient(model.c["plex"])
     pc.whole = True                     # a list cut short raises: nothing unread counts as "none"
+    pc.started = True                   # and what was only started counts as a play (ms_played)
     return pc
 
 

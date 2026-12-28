@@ -2449,7 +2449,7 @@ it wrongly.
   what the removal does to each (taken off the queue, removed with its files, kept seeding, blocklisted or not, a
   new search), at most `QUEUE_BULK_MAX` (25), the undo (none here; a blocklist entry can be taken off in the arr)
   and a tick box. The confirm carries the listed ids (`library|downloadId|category` and, since 1.2.8, what the page
-  said the removal does: `|files` or `|queue`, then `|none`, `|block` or `|search`; `QUEUE_BULK_ID_RX`, `queue_does`) and their
+  said the removal does: `|files`, `|queue` or `|move` (to its post-import category), then `|none`, `|block` or `|search`; `QUEUE_BULK_ID_RX`, `queue_does`) and their
   count. A removal that would do anything else by then is skipped and named. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
   doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
   the job's own "not an upgrade" hold when the last drift didn't end clean: `--hold-not-upgrade REASON`, and when that

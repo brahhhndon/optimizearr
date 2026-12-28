@@ -1967,6 +1967,13 @@ def target_secret(name):
     return v
 
 
+def alert_words(text, base=None):
+    """1.2.8: an alert's text as it is sent out: every address in it down to its host, but this page's own links"""
+    base = arrtool.link_base(base)
+    parts = re.split(f"({re.escape(base)})(?=[/?#\\s]|\\Z)", str(text)) if base.startswith(("http://", "https://")) else [str(text)]
+    return "".join(p if p == base else arrtool.app_words(p) for p in parts)
+
+
 def notify_open(req, timeout=20):
     """send one notification: http(s) only, through arrtool's opener (a redirected POST fails instead of becoming a
     GET, and no redirect to another host or from https to http carries the token or the secret path along). That

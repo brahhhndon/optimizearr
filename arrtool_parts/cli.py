@@ -64,7 +64,7 @@ def cli_parser():
                     help="read every queue once and save the report alone: removes nothing and gives no strike")
     sp.add_argument("--only-ids", metavar="IDS", default=None,
                     help="with --apply, --understood and --max: remove only these downloads (library|download id|"
-                         "category|files or queue|none, block or search, comma separated, at most 25), each only if a "
+                         "category|files, queue or move|none, block or search, comma separated, at most 25), each only if a "
                          "fresh run still flags it for that reason and its removal would do just that (the page's Remove the N flagged downloads…)")
     sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
     sp.add_argument("--understood", action="store_true", help="with --only-ids: the confirm page's tick box")

@@ -12,6 +12,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_media_servers as MS  # noqa: E402
+import test_dl_writes as W  # noqa: E402
 import test_qbit_writes as QW  # noqa: E402
 
 H1, H2 = QW.H1, QW.H2
@@ -153,6 +154,29 @@ class RemoveToQuarantine(QW.Act):
         self.act("qbit-remove-done-files", H1, snap, understood=True, keep_files=keep)
         self.assertEqual(self.in_quarantine(), ["en.srt", "movie.mkv"])
         self.assertFalse(os.path.exists(os.path.join(d, "movie.mkv")))
+
+    def test_a_client_whose_hashes_come_in_capitals(self):
+        """1.2.8: rTorrent's. What the page said stays is kept whichever way the hash is written"""
+        self.m.c["rtorrent"] = {"url": "http://rutorrent/RPC2", "writes": True}
+        self.payload("T aaaa", link_to_lib=True)
+        rt = W.FakeRt()
+        cl = W.rt_client(rt)
+        t = dict(W.row(H1, "rtorrent"), hash=cl._row({"hash": H1.upper()})["hash"])
+        snap = dict(self.snap(t), clients={"rtorrent": cl}, path_maps={"rtorrent": {"/data/torrents": self.tdir}})
+        files = [{"name": "T aaaa", "size": 100, "progress": 1, "priority": 1}]
+        with mock.patch.object(cl, "get", lambda path, **kw: files if path == "torrents/files" else []):
+            self.act("qbit-remove-done-files", H1.upper(), snap, preview=True)
+            p = self.out[-1]["preview"]
+            self.assertEqual([(r["ok"], r["delete_files"]) for r in p["rows"]], [(True, False)], p)
+            p["rows"][0]["hash"] = p["rows"][0]["hash"].upper()
+            f = {"do": "qbit-remove-done-files", "target": H1.upper()}
+            target, keep = S.client_confirm_target(f, p), S.client_confirm_keep(f, p)
+            self.assertEqual((target, keep), (H1.upper(), f"q,{H1[:12]}"))
+            os.remove(os.path.join(self.lib, "T aaaa"))
+            self.act("qbit-remove-done-files", target, snap, understood=True, keep_files=keep)
+            self.assertEqual((rt.writes, self.in_quarantine()), ([("d.erase", (H1.upper(),))], []))
+            self.act("qbit-remove-done-files", target, snap, understood=True)              # without the page's word they would go
+            self.assertEqual(self.in_quarantine(), ["T aaaa"])
 
     def test_setting_checked(self):
         self.assertIn("remove_files_to_quarantine", T.QBIT_WRITES_DEFAULTS)

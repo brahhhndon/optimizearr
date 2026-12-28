@@ -2016,7 +2016,7 @@ def dl_unhealthy(cli):
 # flagged for the same reason. 1.2.8: and what the page said its removal does (queue_does), so that can't change either
 QUEUE_BULK_MAX = 25
 QUEUE_BULK_ID_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|([a-z_]{1,30})"
-                              r"\|(files|queue)\|(none|block|search)\Z")
+                              r"\|(files|queue|move)\|(none|block|search)\Z")
 
 
 def queue_row_id(r):
@@ -2025,17 +2025,20 @@ def queue_row_id(r):
 
 
 def queue_does(path):
-    """what a removal's DELETE does, for the confirm page's id: files (it leaves the download client with its files) or queue,
-    then none, block (blocklisted) or search (blocklisted, and searched again)"""
-    return ("files" if "removeFromClient=true" in path else "queue") + "|" + (
+    """what a removal's DELETE does, for the confirm page's id: files (it leaves the download client with its files), queue
+    (it stays there) or move (it stays, and goes to its post-import category), then none, block (blocklisted) or search (blocklisted, and searched again)"""
+    return ("files" if "removeFromClient=true" in path else "move" if "changeCategory=true" in path else "queue") + "|" + (
         "none" if "&blocklist=true" not in path else "search" if "&skipRedownload=false" in path else "block")
 
 
 def queue_does_changed(said, does):
     """why a removal that would do something else than the confirm page said isn't sent"""
-    if said.split("|")[0] != does.split("|")[0]:
-        return "its files would go now, the page said they stay" if does.startswith("files") else \
-            "it would stay in the client now, the page said it goes"
+    was, would = said.split("|")[0], does.split("|")[0]
+    if was != would:
+        return "its files would go now, the page said they stay" if would == "files" else \
+            "it would stay in the client now, the page said it goes" if was == "files" else \
+            "it would go to its post-import category now, and didn't when the page was made" if would == "move" else \
+            "it wouldn't go to its post-import category now, and did when the page was made"
     return "its blocklisting or new search isn't what the page said"
 
 
@@ -2056,7 +2059,7 @@ def queue_bulk_ids(args):
     if getattr(args, "max", None) != len(ids):
         die("--only-ids: --max must be the number of ids the confirm page listed: nothing was removed")
     if not all(QUEUE_BULK_ID_RX.match(x) for x in ids) or len({x.rsplit("|", 2)[0] for x in ids}) != len(ids):
-        die("--only-ids: an id is not library|download id|category|files or queue|none, block or search, or is listed "
+        die("--only-ids: an id is not library|download id|category|files, queue or move|none, block or search, or is listed "
             "twice: nothing was removed")
     return {x.rsplit("|", 2)[0]: x.split("|", 3)[3] for x in ids}
 
