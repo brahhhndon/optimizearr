@@ -97,7 +97,8 @@ already makes.
   A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
   gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
   file system, such as `/mnt/user` and `/mnt/disk1`), or when only one of the libraries has a storage folder. Copies and
-  `storage-audit` say how many there are, and why.
+  `storage-audit` say how many there are, and why. When none of a library's files was found, Copies asks whether its folder is
+  mounted (1.2.10).
   Without a storage folder for any of them nobody can look, and the page and To fix say so.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
@@ -201,7 +202,10 @@ and the turn-on confirm say the same.
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
 - A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
   must still be there, be a file of its own and not be empty. The confirm names it.
-- A video's subtitle files beside it go with it, each checked the same way.
+- A video's subtitle files beside it go with it, each checked the same way. They stay when another video there has the same
+  name (`Film.mkv` beside `Film.mp4`): they may be that one's (1.2.10).
+- A file left behind in a torrent folder goes only when every torrent client your apps name is set up here, and Deluge's own
+  file lists don't have it (1.2.10).
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →
   Quarantine) puts the files back exactly where they were for 30 days after the move, and refuses if something

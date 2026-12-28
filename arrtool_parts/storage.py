@@ -984,6 +984,16 @@ def copies_doubt_words(doubt):
             "uhd": "one is 4K and the other isn't: often kept on purpose"}.get(doubt, "")
 
 
+def _gb_once(side, shared):
+    """GB of these copies with each file once (1.2.10): a file that two of the libraries list was added for both. By file, as
+    a series can share only some"""
+    seen, twice = set(), 0
+    for r in side:
+        twice += sum(f.get("size") or 0 for _it, f in r["raw"] if seen & set(shared.get((r["instance"], f.get("id"))) or ()))
+        seen.add(r["instance"])
+    return round(sum(r["gb"] for r in side) - twice / 1e9, 2)
+
+
 def storage_duplicates(per, model=None, shared=None, disk=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
@@ -1058,11 +1068,11 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 kinds = {storage_rows_uhd(by[n]) for n in libs}
                 doubt = "uhd" if len(kinds) > 1 and len(side) == 2 else rule["doubt"]
                 dups.append(dict(base, copies=side, kept=[n for n in rule["kept"] if n in libs],
-                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side) if one else
-                                                             sum(r["gb"] for r in side), 2), **split,
+                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side), 2) if one else
+                                 _gb_once(side, shared), **split,
                                  **({"one_file": True} if one else {})))
         if hd and uhd:
-            copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
+            copies.append(dict(base, copies=hd + uhd, gb_4k=_gb_once(uhd, shared)))
         for r in rows:
             r.pop("names")
             r.pop("raw")
@@ -2548,7 +2558,41 @@ def quarantine_references(model, clients, snap, per=None):
             refs.add(os.path.normpath(lp))
             refs.add(os.path.realpath(lp))
             refs.add(os.path.normpath(lp) + ".!qB")
+        why = _deluge_references(snap, refs)
+        if why:
+            return None, why
     return refs, ""
+
+
+def _deluge_references(snap, refs):
+    """1.2.10 (H6-3): adds every file Deluge lists for its torrents to refs -> "" or why it can't be told. A name set by hand
+    in Deluge is only a label, so the path built from it may not be where the files are"""
+    rows = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"]
+    if not rows:
+        return ""
+    try:
+        lists = _snap_client(snap, rows[0][1]).all_files()
+    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+        return "Deluge's file lists couldn't be read, so a file it uses can't be ruled out"
+    pm = (snap.get("path_maps") or {}).get("deluge")
+    for h, t in rows:
+        save, files = lists.get(str(h).lower(), ("", []))
+        if not files and t.get("has_metadata") is False:
+            continue                                             # a magnet link with no file list yet: no files
+        paths = [_map_path(f"{save.rstrip('/')}/{x[0]}", pm) if save and x[0] and isinstance(x[0], str) else None for x in files]
+        if not paths or not all(paths):
+            return f"Deluge gives no file list or no path here for {str(t.get('name') or h)[:60]}, so a file it uses can't be ruled out"
+        for p in paths:
+            refs.update((os.path.normpath(p), os.path.realpath(p)))
+    return ""
+
+
+def _orphan_doubt(snap):
+    """1.2.10 (J1-2): why a file that "no torrent has" may still be a torrent's: a client Radarr or Sonarr names isn't read
+    here, or none is set up at all. "" when every client was asked"""
+    if not snap.get("configured"):
+        return "no torrent client is set up here, so a torrent that uses it can't be ruled out"
+    return _untold_client_reason(snap, {}).replace("a cross-seed can't", "a torrent that uses it can't")
 
 
 def _move_no_replace(src, dst):
@@ -2674,6 +2718,8 @@ def quarantine_sidecars(src):
     # another video here whose longer name starts with this one's: the subtitles named after it are its own
     longer = [os.path.splitext(x)[0] for x in names if x.lower().endswith(STORAGE_VIDEO_EXT) and x.startswith(base + ".")
               and x != me]
+    if base in longer:                  # 1.2.10 (H1-3): Film.mkv beside Film.mp4: they may be the other one's, so they stay
+        return []
     out = []
     for nm in names:
         if nm == me or not nm.lower().endswith(QUARANTINE_SIDECAR_EXT):
@@ -2755,7 +2801,7 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
     if refs is None:
         die(f"{why}: nothing was moved")
     day = day or f"{now():%Y%m%d}"
-    rows = []
+    rows, doubt = [], _orphan_doubt(snap) if any(cands[x]["source"] == "torrent-audit" for x in ids) else ""
     for x in ids:
         r = dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), source=cands[x]["source"])
         if r["source"] == "storage-audit":             # only a second copy leaves the library, and never on an old word
@@ -2764,6 +2810,8 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
                 r.update(ok=False, why=why)
         elif r["ok"]:                                  # an orphan in a torrent folder: nothing looked for another copy
             r["no_kept"] = True
+            if doubt:
+                r.update(ok=False, why=doubt)
         rows.append(r)
     rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
     if preview:

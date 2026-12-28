@@ -1100,8 +1100,22 @@ def copies_left_out_words(files):
     n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
     if not n:
         return ""
-    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
-    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
+    # 1.2.10 (102): whose files weren't found, of its files of the titles that two libraries list
+    of, lost, libs = collections.Counter(), collections.Counter(), collections.defaultdict(set)
+    keyed = [(r["lib"], (r.get("app"), r.get("tmdb") if r.get("app") == "radarr" else r.get("tvdb")), r.get("gone"))
+             for r in files if isinstance(r.get("lib"), str) and r["lib"]]
+    for lib, k, _gone in keyed:
+        libs[k].add(lib)
+    for lib, k, gone in keyed:
+        if gone or k[1] and len(libs[k]) > 1:
+            of[lib] += 1
+            lost[lib] += bool(gone) and (gone == "gone" or gone not in arrtool.LEFT_OUT_WORDS)
+    whose = [f"{x} {lost[x]:,} of {of[x]:,}" for x in sorted(of) if lost[x]]
+    all_ = [x for x in sorted(of) if lost[x] == of[x]]
+    why = ", ".join(f"{_int(n[k])} {w}" + (f" ({', '.join(whose[:10])})" if k == "gone" and whose else "")
+                    for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}." + (
+        f" Is the storage folder of {and_words(all_[:10])} mounted? Check, then run the Storage check again." if all_ else "")
 
 
 def copies_bytes(g, n):

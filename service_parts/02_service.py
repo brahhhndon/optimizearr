@@ -18593,7 +18593,7 @@ class Service(PushRetry):
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
-                f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
+                f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent in the clients set up here has it" +
                 (" (hardlinked: the library may still use it)" if o.get("hardlinked") else "") +
                 (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else ""),
                 "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",

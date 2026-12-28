@@ -189,11 +189,53 @@ class Move(unittest.TestCase):
         with self.assertRaises(T.Abort):
             self.act("quarantine-undo", batch)                         # once
 
+    CLIENT = {"configured": True, "ok": True, "path_maps": {}, "torrents": {}}
+
+    def test_an_orphan_needs_every_torrent_client(self):
+        """1.2.10 (J1-2): a client that isn't set up here may have it. A second copy in the library has nothing to do with that"""
+        lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
+        I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": lone, "gb": 1}]})
+        named = "Radarr also sends torrents to Deluge, which isn't set up here"
+        for snap, why in (({"configured": False}, "no torrent client is set up here"), (dict(self.CLIENT, untold=lambda: [named]), named),
+                          (dict(self.CLIENT, untold=lambda: None), "couldn't be read")):
+            self.act("quarantine", self.ids(lone, self.stray), preview=True, snap=snap)
+            a, b = self.out[-1]["preview"]["rows"]
+            self.assertEqual((a["ok"], b["ok"]), (False, True))
+            self.assertIn(why, a["why"])
+            self.assertIn("a torrent that uses it can't be ruled out", a["why"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=dict(self.CLIENT, untold=lambda: []))
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+
+    def test_a_deluge_torrent_with_a_name_set_by_hand(self):
+        """1.2.10 (H6-3): its path is built from that name; the files are where Deluge's own list says"""
+        lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
+        I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": lone, "gb": 1}]})
+        row = {"hash": "h", "name": "My own name", "save_path": "/data/torrents", "client_kind": "deluge"}
+
+        def snap(lists, **kw):
+            return dict(self.CLIENT, path_maps={"deluge": {"/data": self.root}}, torrents={"h": dict(row, **kw)},
+                        clients={"deluge": type("De", (), {"all_files": staticmethod(lists)})()})
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {"h": ("/data/torrents", [("Rare.1999.mkv", 64, 1)])}))
+        self.assertIn("torrent", self.out[-1]["preview"]["rows"][0]["why"])
+        self.assertFalse(self.out[-1]["preview"]["rows"][0]["ok"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {"h": ("/data/torrents", [("Other.mkv", 64, 1)])}))
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {}, has_metadata=False))      # a magnet link: no files yet
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists in (down, lambda: {}, lambda: {"h": ("/elsewhere", [("Rare.1999.mkv", 64, 1)])}, lambda: {"h": ("/data/torrents", [(None, 1, 1)])}):
+            with self.assertRaisesRegex(T.Abort, "Deluge.*a file it uses can't be ruled out: nothing was moved"):
+                self.act("quarantine", self.ids(lone), understood=True, snap=snap(lists))
+        self.assertTrue(os.path.exists(lone))
+
     def test_a_file_only_the_torrent_check_lists_says_that_no_other_copy_is_known(self):
         """1.2.6 (S3-3): nothing looked for another copy of an orphan in a torrent folder"""
         lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
         touch(os.path.join(self.root, "torrents", "Rare.1999.srt"))
         I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": p, "gb": 1} for p in (lone, self.kept)]})
+        self.snap = self.CLIENT
         self.act("quarantine", self.ids(lone, self.stray), preview=True)
         pv = self.out[-1]["preview"]
         self.assertEqual([(r["ok"], r.get("no_kept")) for r in pv["rows"]], [(True, True), (True, None), (True, None)])
@@ -233,6 +275,15 @@ class Move(unittest.TestCase):
         touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.en.srt"))
         touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.srt"))
         self.assertEqual(T.quarantine_sidecars(self.stray), [mine])
+
+    def test_two_videos_of_one_name_keep_the_subtitles(self):
+        """1.2.10 (H1-3): Film.mkv beside Film.mp4: nobody can tell whose they are"""
+        d = os.path.dirname(self.stray)
+        for n in ("Old.2001.srt", "Old.2001.en.srt"):
+            touch(os.path.join(d, n))
+        self.assertEqual(len(T.quarantine_sidecars(self.stray)), 2)
+        touch(os.path.join(d, "Old.2001.mp4"))
+        self.assertEqual(T.quarantine_sidecars(self.stray), [])
 
     def test_a_sidecar_an_arr_uses_stays(self):
         d = os.path.dirname(self.stray)
