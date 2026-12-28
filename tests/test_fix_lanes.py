@@ -3,7 +3,7 @@ the files' own custom formats, protected libraries left out, off (0) by default,
 listed (never searched), the bad-file lane's same-release and two-empty-searches rest, the config check of
 sweep.lanes, the search report and page words, and that nothing in these lanes can delete. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import copy, inspect, json, os, re, sys, time, unittest, urllib.parse
+import contextlib, copy, inspect, io, json, os, re, sys, time, unittest, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -109,6 +109,19 @@ class FixBase(RV.Base):
             T.write_json_atomic(T.state_path(self.model, "hdr-audit.json"), {"at": "2026-12-14T06:00:00",
                                                                                "instances": ha})
 
+    def on_its_way_out(self, arr, lane):
+        """what a fix search takes and lists once the library's delete_profiles names the profile its titles use"""
+        inst = self.model.c["instances"][arr.app]
+        inst["delete_profiles"] = ["HD"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                got = T.fix_lane_targets(self.model, {arr.app: (arr, arr.app, "5")}, dict(SW), {}, [lane])
+        finally:
+            del inst["delete_profiles"]
+        self.assertIn(f"{arr.app}: fix lanes: ", out.getvalue())
+        self.assertIn("not searched: the library's delete_profiles names their profile", out.getvalue())
+        return got
+
     def ic_row(self, item, fid, problems, season=None, title="T"):
         return {"title": title, "year": 2001, "season": season, "file": f"f{fid}.mkv", "item_id": item, "file_id": fid,
                 "problems": problems}
@@ -124,6 +137,10 @@ class LanguageLane(FixBase):
                            mfile(13, 3, [], 3000)], [p])
         self.write_reports(ic={"radarr": {"app": "radarr", "rows": [
             self.ic_row(2, 12, ["audio is rus; wanted English"], title="Untagged Dub")]}})
+
+    def test_a_profile_on_its_way_out_is_left_alone(self):
+        """1.2.11 (L6-8): L2-5 in this search; Sonarr's, HDR's and the bad files' are asked in their own tests"""
+        self.assertEqual(self.on_its_way_out(self.arr, "language"), ([], []))
 
     def test_tagged_file_is_searched_untagged_one_listed(self):
         rows, listed = T.fix_lane_targets(self.model, {"radarr": (self.arr, "radarr", "6")}, dict(SW), {},
@@ -204,6 +221,7 @@ class LanguageLane(FixBase):
         arr = FixArr("sonarr", series, files, [p], eps)
         rows, _ = T.fix_lane_targets(self.model, {"sonarr": (arr, "sonarr", "4")}, dict(SW), {}, ["language"])
         by = {r["season"]: r for r in rows}
+        self.assertEqual(self.on_its_way_out(arr, "language"), ([], []))
         self.assertEqual(by[1]["episodes"], [500, 501, 502])
         self.assertEqual(by[2]["episodes"], [503])
         T.search_target(self.model, arr, "sonarr", by[1], {})
@@ -304,6 +322,7 @@ class BadFileLane(FixBase):
     def test_targets_and_cant(self):
         rows, listed = T.fix_lane_targets(self.model, self.clients, dict(SW), {}, ["badfile"])
         self.assertEqual([r["title"] for r in rows], ["Broken"])
+        self.assertEqual(self.on_its_way_out(self.arr, "badfile"), ([], []))
         self.assertEqual(rows[0]["release"][0]["scene"], "Broken.2001.1080p-GRP")
         self.assertEqual([x["title"] for x in listed], ["Broken But Top"])
         self.assertIn("won't grab another copy", listed[0]["reason"])

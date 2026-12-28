@@ -3691,10 +3691,10 @@ def write_sweep_targets(model, plan):
     path = state_path(model, "sweep-targets.csv")
     buf = io.StringIO(newline="")
     w = csv.DictWriter(buf, fieldnames=["instance", "app", "id", "title", "season", "gbh", "lane", "gain", "reason",
-                                        "skip"], extrasaction="ignore")
+                                        "skip", "cls"], extrasaction="ignore")
     w.writeheader()
     for rs in plan.values():
-        w.writerows(rs)
+        w.writerows(dict(r, cls=skip_class(r) if r.get("skip") else "") for r in rs)      # cls: finish_group reads it
     try:
         with open(path, newline="") as fh:
             same = fh.read() == buf.getvalue()

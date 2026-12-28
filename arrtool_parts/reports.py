@@ -502,6 +502,9 @@ def cmd_audit(model, args):
         snap[n] = {"app": app, "files": files, "read_at": read_at, "unsure": files_unsure(app, live["items"], files),
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name")),
+                   # whether the app said of any file if it is below the quality cutoff (low_q): False is not "none are"
+                   "low_q_read": any(isinstance(f, dict) and isinstance(f.get("qualityCutoffNotMet"), bool) for f in (
+                       (it.get("movieFile") for it in live["items"]) if app == "radarr" else (f for fs in all_eps.values() for f in fs))),
                    # 1.1.3 (PROB-6): the library's own scored formats, so a file is scored offline as the arr scores it
                    "own": own_scored_formats(live, ops.get("foreign_scored"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)
@@ -683,6 +686,8 @@ def snapshot_file(it, f, profiles):
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
             "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": False if off else it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
+    if f.get("qualityCutoffNotMet") is True:
+        row["low_q"] = True            # 1.2.11 (M2-2): the arr wants it in a better quality, whatever it scores
     if f.get("dateAdded"):
         # which import it is (file_provenance): was it picked by hand? (the plan's FILES DEMOTED, what-if)
         row.update(fid=f.get("id"), added=f["dateAdded"])
@@ -1917,6 +1922,60 @@ def _write_estimate_cache(state_dir, libs):
         pass
 
 
+# 1.2.11 (M2-2): what each file of the Estimate is to the upgrade search, for Trends' "What is left": the first that fits
+FINISH_GROUPS = ("done", "profile", "close", "you", "waits", "asked", "can")
+FINISH_ASKED = 3                 # searches in a row that brought nothing better ("asked")
+FINISH_OPEN = ("", "resting", "searched recently", "retries spent", "grabbed recently", "looped")      # skip_class: asked, or soon again
+
+
+def finish_targets(state_dir):
+    """{"library:title id:season": [skip classes]} of the upgrade search's last list, None when there is none or it is from
+    before 1.2.11 (no classes in it). A season's missing episodes say nothing about its files: left out"""
+    out = collections.defaultdict(list)
+    try:
+        with open(os.path.join(state_dir, "sweep-targets.csv"), newline="", encoding="utf-8") as fh:
+            rd = csv.DictReader(fh)
+            if "cls" not in (rd.fieldnames or ()):
+                return None
+            for r in rd:
+                if r.get("lane") != "missing":
+                    out[f"{r.get('instance')}:{r.get('id')}:{r.get('season') or ''}"].append(r.get("cls") or "")
+    except (OSError, ValueError, csv.Error):
+        return None
+    return dict(out)
+
+
+def finish_streaks(model, state_dir):
+    """{"library:title id:season": its empty searches in a row}, from sweep-meta.json. {} when it can't be read, and when it is
+    from other rank data: the search then starts counting again (load_meta)"""
+    try:
+        with open(os.path.join(state_dir, "sweep-meta.json"), encoding="utf-8") as fh:
+            meta = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(meta, dict) or meta.get("_data_sha") != model.tool_info().get("data_sha"):
+        return {}
+    return {k: v["streak"] for k, v in meta.items() if isinstance(v, dict) and _cf_int(v.get("streak"))}
+
+
+def finish_group(line, score, lane, low_q, left, classes, streak):
+    """one file's group of FINISH_GROUPS. line: profile_line's answer. lane: search_lane's, None when the search has no use
+    for it. low_q: the arr wants a better quality. left: not monitored, or a special the search skips. classes: its title's
+    or season's in finish_targets ([]: not in the list). streak: its empty searches in a row"""
+    up, stop = line
+    if stop is not None and score >= stop and not (low_q and up):
+        return "done"
+    if not up:
+        return "profile"
+    if not lane and not low_q:
+        return "close"
+    if left:
+        return "you"
+    if not any(c in FINISH_OPEN for c in classes):
+        return "you" if classes and all(c in ("skipped by you", "handpicked") for c in classes) else "waits"
+    return "asked" if streak >= FINISH_ASKED else "can"
+
+
 def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     """what the library would look like under the config's scores, before anything is applied: the tier mix of the
     files the last audit saw, the files each upgrade lane would search for, and the space that could save, judged
@@ -1952,6 +2011,8 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
     cache = _read_estimate_cache(state_dir) if use_cache and files else {}
     sw = model.c.get("sweep") if isinstance(model.c.get("sweep"), dict) else {}
     min_gain, skip_sp = sw.get("cf_score_min_gain", 500), sw.get("skip_specials")
+    listed = finish_targets(state_dir) if files else None
+    asked = finish_streaks(model, state_dir) if listed is not None else {}
     new_cache = {}
     for n in sorted(((files or {}).get("instances") or {})):
         cfg = model.inst(n)
@@ -1996,6 +2057,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         lib_files = lib.get("files") if isinstance(lib.get("files"), list) else []
         noup = {str(x) for x in lib.get("noup_profiles") or []} if isinstance(lib.get("noup_profiles"), list) else set()
         noup_files = unmon_files = 0
+        finish = collections.Counter()
         ends = {}                        # {profile: (where its upgrades stop, its best rank's score)}
         for f in lib_files:
             if not isinstance(f, dict) or not isinstance(f.get("size"), (int, float)) or isinstance(f["size"], bool):
@@ -2040,7 +2102,12 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             # 1.1.8: the files the upgrade search takes, by its own rules: each against its own profile's line, a LQ or
             # unranked x265 file too, and none it never looks for (not monitored, a special it skips)
             lane = search_lane(f, score, stop, best, min_gain) if file_open(up, score, stop) else None
-            if lane and (f.get("monitored") is False or skip_sp and f.get("season") == 0):
+            left = f.get("monitored") is False or bool(skip_sp) and f.get("season") == 0
+            if listed is not None:
+                key = f"{n}:{f.get('item')}:{'' if f.get('season') is None else f['season']}"
+                finish[finish_group((up, stop), score, lane, f.get("low_q") is True, left, listed.get(key) or [],
+                                    asked.get(key) or 0)] += 1
+            if lane and left:
                 unmon_files += 1
                 lane = None
             rows.append({"label": label, "size": f["size"], "lane": lane, "x265": label in R["tier_cf"].values(),
@@ -2072,6 +2139,10 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
             "own_holds": None if own_missing or plan is None else own_holds_count(
                 b, R, own_rows, {p for p in noup if not plan_turns_upgrades_on(R, p)}),
             "own_missing": [list(x) for x in own_missing],
+            # 1.2.11 (M2-2): the files in FINISH_GROUPS, which add up to "files" (None: no list of the search to ask), and
+            # whether the audit asked which ones the arr wants in a better quality
+            "finish": None if listed is None else {g: finish[g] for g in FINISH_GROUPS},
+            "finish_quality": lib.get("low_q_read") is True,
             # in ladder order (the rank's own score, best first), "(no rank)" last; its score is kept for the page
             "mix": [{"tier": t, "files": c, "median_gb": round(_median(by_tier[t]) / 1e9, 2),
                      "score": R["scores"].get(t) if isinstance(R["scores"].get(t), int) else None}

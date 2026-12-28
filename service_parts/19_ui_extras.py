@@ -287,7 +287,7 @@ JOB_WORDS = {
                      "grabbed]]).",
     "detect-deletions": "Changes things: when a library has fewer files than at the last run (they were deleted "
                         "outside Radarr/Sonarr), tells that app to refresh the title so it notices. A refresh only, at "
-                        "most 20 a run, in Read only libraries too. It never deletes anything.",
+                        "most 20 a run. In a Read only library it only lists them. It never deletes anything.",
     "mover-pause": "Changes things in your torrent clients: shortly before the Unraid mover starts, stops the seeding "
                    "torrents whose files are on the cache (the mover can't move files a running torrent holds open), "
                    "and starts exactly those again when it is done. If one stays stopped, start it from [[fix:"

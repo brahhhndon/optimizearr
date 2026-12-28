@@ -237,10 +237,17 @@ class LsBase(unittest.TestCase):
         return rc or 0, (json.loads(lines[-1]) if lines else None), out.getvalue()
 
     def ls_delete(self, *sels, **kw):
-        """shown: the seasons the confirm page listed; without it every season of a per_season library, as if all were listed"""
-        libs = self.cfg["leaving_soon"]["libraries"]
-        kw.setdefault("shown", [f"{s}=0,1,2,3,4,5,6,7,8,9" for s in sels if T.LS_SEL_RX.match(s) and
-                                (libs.get(s.split(":")[0]) or {}).get("per_season")])
+        """shown: what the confirm page listed; without it every season of a per_season library, as if all were listed, and of
+        another library each title's size now"""
+        libs, fakes = self.cfg["leaving_soon"]["libraries"], dict(self.others, radarr=self.radarr, sonarr=self.sonarr)
+        shown = []
+        for s in sels if "shown" not in kw else ():
+            if not T.LS_SEL_RX.match(s):
+                continue
+            n, k = s.split(":", 1)
+            it = next((x for x in getattr(fakes.get(n), "items", ()) for a in ("radarr", "sonarr") if T.ls_key(a, x) == k), {})
+            shown.append(s + ("=0,1,2,3,4,5,6,7,8,9" if (libs.get(n) or {}).get("per_season") else "=" + T.ls_size_shown(T.ls_item_size(it))))
+        kw.setdefault("shown", shown)
         return self.run_cmd(T.cmd_ls_delete, sel=list(sels), **kw)
 
     def journal(self):

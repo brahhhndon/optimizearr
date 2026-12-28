@@ -618,6 +618,68 @@ class Sync(Base):
         self.run_ls(apply=True)
         self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))   # not added back
 
+    def test_monitored_again_starts_new_days(self):
+        """1.2.11 (soon-5): Leaving Soon unmonitored it, somebody monitored it again before the next run"""
+        self.run_ls(apply=True)
+        st = self.state()
+        for k in ("tmdb:101", "tmdb:102"):
+            st["instances"]["radarr"]["entries"][k].update(entered=NOW - 15 * DAY, deadline=NOW - DAY, warned=True)
+        st["instances"]["radarr"]["entries"]["tmdb:101"]["unmonitored_at"] = NOW - DAY
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        rc, out = self.run_ls(apply=True)
+        got = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual((rc, got["tmdb:101"]["status"], "unmonitored_at" in got["tmdb:101"]), (0, "in", False), out)
+        self.assertGreater(got["tmdb:101"]["deadline"], NOW + 13 * DAY)
+        self.assertEqual(got["tmdb:102"]["deadline"], NOW - DAY)                    # the other one keeps its date
+        self.run_ls(apply=True)
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["deadline"], got["tmdb:101"]["deadline"])
+
+    def test_monitored_again_never_brings_the_date_forward(self):
+        self.run_ls(apply=True)
+        st = self.state()
+        st["instances"]["radarr"]["entries"]["tmdb:101"].update(deadline=NOW + 90 * DAY, unmonitored_at=NOW - DAY)
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        self.run_ls(apply=True)
+        e = self.state()["instances"]["radarr"]["entries"]["tmdb:101"]
+        self.assertEqual((e["deadline"], "unmonitored_at" in e), (NOW + 90 * DAY, False))
+
+    def test_a_hold_survives_a_clock_that_ran_ahead(self):
+        """1.2.11 (W3-3)"""
+        self.run_ls(apply=True)
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].remove("12")
+        self.run_ls(apply=True)
+        held = lambda: self.state()["instances"]["radarr"]["held"].get("tmdb:102")          # noqa: E731
+        write = lambda at: T.write_ls_state(self.model(), {"radarr": self.state()["instances"]["radarr"]}, at)   # noqa: E731
+        write(NOW + 365 * DAY)                                                              # one run, a year ahead
+        self.assertTrue(T.ls_hold_over(held(), NOW + 365 * DAY))
+        self.run_ls(apply=True)
+        self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
+        self.assertNotIn("over", held())                                                    # the clock is right again
+        write(NOW + 31 * DAY)                                                               # its 30 days are really over
+        self.assertEqual(T.ls_delete_refusal(self.model(), T.leaving_soon_conf(self.model()), "radarr", "tmdb:102",
+                                             {"status": "in", "deadline": NOW, "id": 2}, {"tmdb:102": held()},
+                                             {"del_cands": {"tmdb:102": {"id": 2}}}, NOW + 32 * DAY), "")
+        write(NOW + 62 * DAY)
+        self.assertIsNone(held())
+
+    def test_a_hold_that_ended_is_no_hold(self):
+        self.run_ls(apply=True)
+        col = next(rk for rk, c in self.plex.collections.items() if c["section"] == "1")
+        self.plex.collections[col]["members"].remove("12")
+        self.run_ls(apply=True)
+        st = self.state()
+        st["instances"]["radarr"]["held"]["tmdb:102"]["at"] = NOW - 31 * DAY
+        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        _, out = self.run_ls(title="Bravo")
+        self.assertIn("held out:", out)
+        self.run_ls(apply=True)                                                             # this run ends it, the next takes it
+        _, out = self.run_ls(title="Bravo")
+        self.assertIn("## Bravo", out)
+        self.assertNotIn("held out:", out)
+        self.run_ls(apply=True)
+        self.assertIn("12", self.plex.members("Leaving Soon", "1"))
+
     def stopped(self, method):
         """a run --apply that dies right after Plex applied its first collection write of this method"""
         with mock.patch.object(T, "ls_plex_write", self.dying(T.ls_plex_write, method)):
