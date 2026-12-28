@@ -3865,8 +3865,8 @@ LS_PLEX_NOW_WAIT = 5            # seconds the extra look below waits for a Plex 
 
 def ls_playing_on_plex(model, conf, n, app, it, c):
     """is the title playing on a Plex the owner left out (watch_history false)? Asked right before its delete, as an extra: True
-    holds the title, and a Plex that doesn't answer (it is off) stops nothing and isn't asked again for this library (c). A title is
-    known by its id there, or by its name; of a series any episode counts"""
+    holds the title, and a Plex that doesn't answer, or answers with an error, stops nothing and isn't asked again for this
+    library (c). A title is known by its id there, or by its name; of a series any episode counts"""
     pc = model.c.get("plex")
     if not isinstance(pc, dict) or pc.get("watch_history") is not False or ls_server(conf, n) == "plex" or c.get("_plex_silent"):
         return False
@@ -4051,6 +4051,9 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         ours = e.get("unmonitored_seasons") if isinstance(e.get("unmonitored_seasons"), list) else seasons
         if seasons is not None and ls_monitored_seasons(cur, [s for s in seasons if s in ours]):
             return False, f"{r['title']}: monitored again since Leaving Soon unmonitored it; not deleted"
+    # before the reads below: a slow Plex puts no time between them and the delete
+    if ls_playing_on_plex(model, conf, n, app, cur, c):
+        return False, f"{r['title']}: it is playing on Plex now; not deleted"
     try:
         # the item as listed now, not as it entered: Jellyfin gives an upgraded movie a new id
         last2 = ls_last_played_now(model, conf, n, app, (c.get("plex") or {}).get(k, {}).get("rk") or e.get("rk"),
@@ -4062,8 +4065,6 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         return False, f"{r['title']}: its last play could not be read again ({redact(err)[:100]}); not deleted"
     if last2 and _ts(e.get("entered")) and last2 > e["entered"]:
         return False, f"{r['title']}: played since it entered Leaving Soon (read again just now); not deleted"
-    if ls_playing_on_plex(model, conf, n, app, cur, c):
-        return False, f"{r['title']}: it is playing on Plex now; not deleted"
     # that read asks for the media server's own item: a play the lists above missed (another title there) counts too
     extra["last_now"] = last2
     ok, why, _ = ls_judge(model, n, app, cur, c["profiles"], c["lib"], c["plex"], watch, seerr, now_ts, window, extra)

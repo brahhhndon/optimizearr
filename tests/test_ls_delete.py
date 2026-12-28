@@ -911,6 +911,20 @@ class SecondServerPlex(SecondServer):
         rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)            # another title plays
         self.assertEqual((rc, res["deleted"]), (0, 1), res)
 
+    def test_the_look_at_what_plays_comes_before_the_last_read_of_the_library(self):
+        self.leave_plex_out()
+        order, look, read = [], T.ls_playing_on_plex, T.ls_last_played_now
+        with mock.patch.object(T, "ls_playing_on_plex", lambda *a, **k: (order.append("Plex"), look(*a, **k))[1]), \
+                mock.patch.object(T, "ls_last_played_now", lambda *a, **k: (order.append("library"), read(*a, **k))[1]):
+            self.assertEqual(self.ls_delete("radarr:tmdb:102", understood=True)[0], 0)
+        self.assertEqual(order, ["Plex", "library"])
+
+    def test_the_untouched_switch_sends_no_extra_request(self):
+        real, asked = self.plex.handle, []
+        self.plex.handle = lambda m, p, *a: (asked.append(p), real(m, p, *a))[1]
+        self.assertEqual(self.ls_delete("radarr:tmdb:102", understood=True)[0], 0)
+        self.assertEqual(asked.count("/status/sessions"), 1)                       # the read every server gets (ls_last_played_now)
+
     def test_plex_is_left_out_only_by_false(self):
         self.play("movie")
         for on in (None, True):
