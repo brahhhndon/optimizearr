@@ -93,10 +93,17 @@ class StartedByHand(Space):
         self.fake.fail_write = None
         for h in (H1, H2):
             self.fake.torrents[h]["state"] = "downloading"
-        out = self.run_(10, 15)[1]
-        self.assertIn("2 torrents still downloading although a stop was sent: look in qBittorrent", out)
-        self.assertNotIn("holding", out)
+        self.assertNotIn("holding", self.run_(70, 15)[1])                  # between the levels: nothing to ask yet
         self.assertFalse(any(v.get("by_hand") for v in self.held().values()))
+
+    def test_one_that_goes_on_after_its_stop_is_said(self):
+        self.run_(10)
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "downloading"
+        self.fake.posts.clear()
+        out = self.run_(10, 1)[1]
+        self.assertIn("2 torrents still downloading although a stop was sent: look in qBittorrent", out)
+        self.assertEqual(self.fake.posts, [])
 
     def test_a_dry_run_marks_nothing(self):
         self.run_(10)
@@ -105,6 +112,65 @@ class StartedByHand(Space):
         self.assertNotIn("by_hand", self.held()[H1])
 
 
+class NoAnswer(Space):
+    """1.2.11 (V2-1): a stop that never arrived is sent again at the next run"""
+    def lost(self, *arrived):
+        self.fake.fail_write = 504
+        self.run_(10)
+        self.fake.fail_write = None
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "stoppedDL" if h in arrived else "downloading"
+        self.fake.posts.clear()
+
+    def test_it_is_sent_again_once_a_run(self):
+        self.lost()
+        self.assertEqual({v["sent"] for v in self.held().values()}, {False})
+        rc, out = self.run_(8, 15)
+        self.assertEqual((rc, sent(self.fake, "stop"), len(self.fake.posts)), (0, sorted([H1, H2]), 1))
+        self.assertIn("SPACE PAUSE: stopped 2 downloading torrents", out)
+        self.assertEqual({v["sent"] for v in self.held().values()}, {True})
+        self.fake.posts.clear()
+        self.run_(8, 30)
+        self.assertEqual(self.fake.posts, [])
+        self.run_(150, 45)
+        self.assertEqual((sent(self.fake, "start"), self.held()), (sorted([H1, H2]), {}))
+
+    def test_a_run_cut_off_at_the_send(self):
+        with mock.patch.object(T, "_pause_send", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_(10)
+        self.assertEqual(self.fake.posts, [])
+        self.run_(8, 15)
+        self.assertEqual(sent(self.fake, "stop"), sorted([H1, H2]))
+
+    def test_one_started_by_hand_after_it_arrived_is_left_alone(self):
+        self.lost(H1, H2)
+        self.run_(40, 15)                                   # seen standing still: the stop did arrive
+        self.fake.torrents[H1]["state"] = "downloading"
+        self.fake.posts.clear()
+        out = self.run_(8, 30)[1]
+        self.assertEqual(self.fake.posts, [])
+        self.assertIn("1 torrent left alone (started by hand)", out)
+
+    def test_what_it_leaves_alone_otherwise_it_leaves_alone_now(self):
+        self.lost()
+        self.fake.torrents[H1]["state"] = "forcedDL"
+        with open(os.path.join(self.tmp, T.SPACE_PAUSE_STATE), encoding="utf-8") as fh:
+            st = json.load(fh)
+        del st["paused"][H2]["sent"]                         # from before 1.2.7
+        T.write_json_atomic(os.path.join(self.tmp, T.SPACE_PAUSE_STATE), st)
+        self.run_(8, 15)
+        self.assertEqual(self.fake.posts, [])
+
+    def test_a_refusal_the_limit_and_a_dry_run(self):
+        self.lost()
+        self.assertIn("would stop 2 downloading torrents", self.run_(8, 15, apply=False)[1])
+        self.assertEqual(self.fake.posts, [])
+        self.c["qbit_writes"]["space_pause"]["max_per_run"] = 1
+        self.run_(8, 15)
+        self.assertEqual(len(sent(self.fake, "stop")), 1)
+        self.fake.fail_write = 403
+        self.run_(8, 30)
+        self.assertEqual([v["sent"] for v in self.held().values()], [True])      # the refused one isn't held
 class Address(Space):
     """W5-1: the client's address changed: its stopped torrents aren't "gone" """
     NEW = "http://other:8080"

@@ -3488,10 +3488,16 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         return 0
     cls, rows, paths, unread = mover_pause_qbit(model, qb, pause_kinds(model, held), readers)
     if apply:
+        for h, v in held.items():
+            # 1.2.11 (V2-1): its stop got no answer, and it stands still now: it is stopped. If it runs after this, someone
+            # started it, and it isn't stopped again
+            if v.get("sent") is False and str((_held_row(rows, held, h) or {}).get("state")) in SPACE_PAUSE_STOPPED:
+                v["sent"] = True
         held_mark_hand(held, rows, when)
     stuck, moved = held_unread(held, unread), held_moved(held, rows, cls)
-    # held ones that run now: started by hand, or their stop got no answer and never arrived
+    # held ones that run now: started by hand, or their stop got no answer and never arrived (again: asked once more)
     running = {h for h in held if str((_held_row(rows, held, h) or {}).get("state")) in SPACE_PAUSE_DOWNLOADING}
+    again = {h for h in running if held[h].get("sent") is False}
     n_held = len(set(held_ours(held)) - running)
     if free is None and not conf.get("path") and (qw.get("many_qbit") or "qbit" not in cls):
         free = (None, (not qw.get("many_qbit") and unread.get("qbit")) or space_pause_blind(model) or
@@ -3561,7 +3567,8 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
     elif (conf["enabled"] or not apply) and gb is not None and gb < lo:
         cand = []
         for h, t in sorted(rows.items(), key=lambda kv: str(kv[1].get("name") or "")):
-            if h in held or str(t.get("state")) not in SPACE_PAUSE_DOWNLOADING or (t.get("progress") or 0) >= 1:
+            if h in held and h not in again or str(t.get("state")) not in SPACE_PAUSE_DOWNLOADING or \
+                    (t.get("progress") or 0) >= 1:
                 continue
             if t.get("also_in") or (apply and tid(t) not in qw["kinds"]) or download_ignored(model.c, h, t):
                 continue

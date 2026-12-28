@@ -2316,7 +2316,10 @@ it wrongly.
     `server_state.free_space_on_disk`; unreadable: nothing is stopped. Below `pause_below_gb` it stops torrents
     downloading now (`downloading`, `stalledDL`, `metaDL`, `queuedDL`; never forced, finished or seeding ones, never
     one saved under `usenet`), at most `max_per_run` (hard max 1000). Each hash is written to
-    `state/space-pause.json` before the send and journaled. Above `resume_above_gb` (which must be higher), or once
+    `state/space-pause.json` before the send and journaled. A stop with no clear answer (`sent` false: a timeout, a run cut
+    off) is sent again by the next run, once a run, while the torrent still downloads (1.2.11, the owner's yes of
+    2026-12-28); one a run saw standing still counts as stopped, so a start by hand after that is left alone.
+    Above `resume_above_gb` (which must be higher), or once
     its switch `qbit_writes.space_pause.enabled` is off while the job still runs, it starts the recorded hashes
     qBittorrent still shows as stopped, and only those. A start that fails, or is held because its client's switch
     went off, is a high alert. SABnzbd and NZBGet are never touched. Turning the job itself off
