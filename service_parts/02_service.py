@@ -14588,7 +14588,7 @@ class Service(PushRetry):
                                       f"{split_said(why)[1] or why}\n")
             raise RuntimeError(why)
         part = act_part_words(do, r.stdout)                 # 1.2.10: it ended, and says it did none or only a part of it
-        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(part) if part else 'ok'}\n")
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(split_said(part)[0]) if part else 'ok'}\n")
         if do not in ACT_READS:
             # round 3: a button that changed a title drops its remembered title page answer (and every Why not), so
             # the next look reads it again; a library not in the config forgets every title's
@@ -14600,6 +14600,8 @@ class Service(PushRetry):
             self.recheck_after("act", do, scope=f.get("instance"), back=f.get("back"))
             return {"ok": True, "message": arrtool.redact(last.strip())[:300]}
         if part:
+            # what it did do is checked again; refs=[]: no row says "Fixed just now"
+            self.recheck_after("act", do, scope=f.get("instance"), item=f.get("item") or f.get("target"), back=f.get("back"), refs=[])
             raise RuntimeError(part)
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
@@ -14982,7 +14984,8 @@ class Service(PushRetry):
                 "Optimizearr support bundle\n\nWhat is inside: config.json (keys, tokens, passwords, user names and "
                 "webhook paths replaced; the host names of its addresses and every IP address replaced by host-N / ip-N, the "
                 "trackers and indexers it lists by tracker-N; URL paths dropped), versions.json, jobs.json (each job's last result), last-verify.txt and last-drift.txt, "
-                f"and the last {BUNDLE_LOG_LINES} lines of each log, passed through the same redaction.\n"
+                f"and the last {BUNDLE_LOG_LINES} lines of each log, passed through the same redaction. A tracker or an indexer that "
+                "isn't named in your settings can still be named in a log.\n"
                 "Never inside: secrets.json, any API key, the page token or password.\n" +
                 ("Library titles are INCLUDED (the box was ticked), with overlay.json.\n" if include_titles else
                  "Library titles were removed as far as the tool knows them ([title] / [release]); read the files "

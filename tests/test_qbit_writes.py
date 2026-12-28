@@ -705,8 +705,10 @@ class ToFix(SC.Page):
             for answer, garbled in (({"ok": False, "message": said}, False), ({"ok": False}, True), ({"ok": False, "message": 5}, True), ([], True)):
                 self.svc.act_at.clear()
                 self.svc.act_runner = lambda args, t, a=answer, **kw: subprocess.CompletedProcess(args, 0, json.dumps(a) + "\n", "")
-                with mock.patch.object(self.svc, "act_args", lambda f: (["act", f["do"]], f["do"])), self.assertRaises(RuntimeError) as e:
+                with mock.patch.object(self.svc, "act_args", lambda f: (["act", f["do"]], f["do"])), \
+                        mock.patch.object(self.svc, "recheck_after") as again, self.assertRaises(RuntimeError) as e:
                     self.svc.act(dict(f, understood="1", keep="files"))
+                self.assertEqual([c.kwargs["refs"] for c in again.call_args_list], [] if garbled else [[]])  # checked, never "Fixed"
                 shown = S.act_error_words(f, e.exception)
                 self.assertEqual("couldn't read from its own tool" in shown, garbled, shown)
                 self.assertEqual(said in shown, not garbled, shown)
