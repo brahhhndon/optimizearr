@@ -117,9 +117,12 @@ class Words(unittest.TestCase):
 
     def test_what_the_reader_gives_up_on(self):
         whole = ((r"(\w)\1x", r"(\w)\1x"), (r"(?i)foo", "(?i)foo"), (r"a(?#note)b", "a(?#note)b"), (r"\x41bc", r"\x41bc"),
-                 ("(a", "(a"), ("a{b", "a{b"))
+                 ("(a", "(a"), ("a{b", "a{b"), ("ab{}*cd", "ab{}*cd"), ("ab{1,2,3}{2}cd", "ab{1,2,3}{2}cd"))
         for v, part in whole:
             self.assertEqual(T.pattern_parts(v), ((part, None),), v)
+        # braces that are no repeat are plain text, and what follows them repeats the last one
+        for v, name in (("ab{}*cd", "ab{}}cd"), ("ab{1,2,3}{2}cd", "ab{1,2,3}}cd")):
+            self.assertTrue(T._title_hit(v, {"title": name}), v)
 
     def test_words_are_only_what_a_match_must_hold(self):
         for v, want in ((r"\bfoo\b|\bbar\b", ((r"\bfoo\b", ("foo",)), (r"\bbar\b", ("bar",)))),
