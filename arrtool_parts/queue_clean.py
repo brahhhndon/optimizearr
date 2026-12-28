@@ -2242,14 +2242,18 @@ def _cmd_queue_clean(model, args):
     try:
         with open(state_path(model, "verified.json")) as fh:
             vh = json.load(fh) or {}
-        vh, was_empty, to_move = vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ())
+        vh, was_empty, to_move, to_keep = (vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ()),
+                                           set(vh.get("to_keep") or ()))
     except (OSError, ValueError, AttributeError, TypeError):
-        vh, was_empty, to_move = None, set(), set()
+        vh, was_empty, to_move, to_keep = None, set(), set(), set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
                    if vh != desired_hash(model) else
                    # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
                    f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
-                   "held in every library until you apply it" if to_move else "")
+                   "held in every library until you apply it" if to_move else
+                   # 1.2.8: so does a title whose move to Keep is held: a removal could have it searched where it is
+                   f"a title in {', '.join(sorted(map(str, to_keep)))} can't move to Keep, so 'not an upgrade' is held in every "
+                   "library until that is fixed (the plan says what to change)" if to_keep else "")
     nu_hold = drift_hold or verify_hold
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
