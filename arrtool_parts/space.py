@@ -204,7 +204,7 @@ def space_quarantine(c, jdir, today=None):
             except OSError:
                 ok = False
                 continue
-            ok = ok and all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
+            ok = all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
         shut = shut or (not ok and os.path.isdir(root))                  # a quarantine is there, but closed to us
         if not ok:
             unread.append(str(root))

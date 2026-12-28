@@ -1461,7 +1461,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     rep["files_seen"] = w.seen
     if w.unread:
         rep["unread"], rep["unread_count"] = list(w.unread)[:UNREAD_MAX], len(w.unread)
-        rep["notes"].append(unread_words(rep["unread"], len(w.unread)) + ". What is in them is missing from these lists")
+        rep["notes"].append(shut_folders_words(rep["unread"], len(w.unread)) + ". What is in them is missing from these lists")
     if w.stopped:
         rep["stopped"] = (f"stopped walking after storage.max_files ({conf['max_files']}) files: the results are "
                           "partial. Raise max_files to see everything.")

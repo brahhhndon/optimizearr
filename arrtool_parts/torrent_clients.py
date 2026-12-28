@@ -1884,7 +1884,7 @@ def not_there(e):
     return isinstance(e, (FileNotFoundError, NotADirectoryError))
 
 
-def unread_words(paths, n=0):
+def shut_folders_words(paths, n=0):
     """"2 folders couldn't be read: a, b" for a report's notes. n: how many there are, when paths are the first of them"""
     n = max(n, len(paths))
     return f"{plural_n(n, 'folder')} couldn't be read: {', '.join(paths[:5])}" + (f" and {n - 5} more" if n > 5 else "")

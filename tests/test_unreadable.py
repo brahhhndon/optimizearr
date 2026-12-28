@@ -1,7 +1,7 @@
 """1.2.6: a folder that can't be read is never taken for an empty one: the two removals of queue cleaning that look at the
 disk (C: it never got a byte, D: below the limit), the torrent check, the storage check and the Quarantine page.
 Run: python3 -m unittest tests.test_unreadable"""
-import datetime, errno, os, shutil, sys, unittest
+import contextlib, datetime, errno, io, json, os, shutil, sys, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -191,6 +191,7 @@ class EveryOtherCaller(Breaks, DC._Folders):
         self.close(os.path.join(self.t, "movies/Film"), self.LISTED)
         for who, why in self.every().items():
             self.assertNotEqual(why, "", who)
+        self.assertIsNone(T._payload_files(os.path.join(self.t, "movies/Film")))       # by itself too, whatever the folders' walk says
 
 
 class TorrentCheck(Breaks, unittest.TestCase):
@@ -210,9 +211,9 @@ class TorrentCheck(Breaks, unittest.TestCase):
             fh.write("x" * 10)
         return p
 
-    def audit(self, roots=None):
-        snap = {"torrents": {}, "arr_clients": {}}
-        return T.torrent_audit(snap, {}, roots or self.dirs, min_age_days=0, max_orphan_share=1, check_links=False)
+    def audit(self, roots=None, torrents=(), pm=None):
+        snap = {"torrents": dict(torrents), "arr_clients": {}}
+        return T.torrent_audit(snap, pm or {}, roots or self.dirs, min_age_days=0, max_orphan_share=1, check_links=False)
 
     def test_read_whole(self):
         r = self.audit()
@@ -239,6 +240,25 @@ class TorrentCheck(Breaks, unittest.TestCase):
         self.assertEqual({os.path.basename(o["path"]): o.get("part") for o in r["orphans"]},
                          {"Old": True, "Old2": None, "setup.exe": None})
 
+    def test_inside_a_torrents_own_folder(self):
+        """it is nobody's leftover, so only the walk for dangerous names goes in"""
+        self.close(os.path.join(self.root, "a/Old"), 0)
+        own = {"h1": Q.torrent("h1", name="Old", save_path="/data/a", content_path="/data/a/Old")}
+        r = self.audit(torrents=own, pm={"/data": self.root})
+        self.assertEqual((r["unread"], {os.path.basename(o["path"]) for o in r["orphans"]}),
+                         ([os.path.join(self.root, "a/Old")], {"Old2", "setup.exe"}))
+
+    def test_a_listing_that_fails_once(self):
+        real, me = os.listdir, self.dirs[0]
+
+        def listdir(p="."):
+            if p == me:
+                raise OSError(errno.EIO, "Input/output error", p)
+            return real(p)
+        with mock.patch.object(os, "listdir", listdir):
+            r = self.audit()
+        self.assertEqual((r["unread"], r["roots"]), ([me], [self.dirs[1]]))
+
     def test_a_read_error_halfway(self):
         with self.breaks_halfway(os.path.join(self.root, "a/Old"), 0):
             self.assertEqual(self.audit()["unread"], [os.path.join(self.root, "a/Old")])
@@ -254,8 +274,31 @@ class TorrentCheck(Breaks, unittest.TestCase):
             self.assertEqual(self.audit()["unread"], [])
 
 
+class TorrentCommand(TorrentCheck):
+    test_read_whole = test_a_folder_that_cannot_be_listed = test_listed_only_and_not_here = test_a_subfolder = None
+    test_inside_a_torrents_own_folder = test_a_listing_that_fails_once = test_a_read_error_halfway = None
+    test_gone_while_it_looked_is_no_error = None
+
+    def test_the_log_and_the_report_say_it(self):
+        m = T.Model(config_path=LB.RV.I.CONFIG, need_overlay=False)
+        m.state_dir = self.root
+        snap = {"ok": True, "torrents": {}, "arr_clients": {}, "clients": {}}
+        gone, out = os.path.join(self.root, "gone"), io.StringIO()
+        with mock.patch.object(T, "torrent_block_confs", lambda *a: [("qbit", {"path_map": {"/data": self.root}, "torrent_roots": [gone]})]), \
+                mock.patch.object(T, "connect", lambda *a, **k: {}), mock.patch.object(T, "qbit_snapshot", lambda *a, **k: snap), \
+                mock.patch.object(T, "host_guards", lambda *a: []), mock.patch.object(T, "write_folder_detect", lambda *a: None), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(T.cmd_torrent_audit(m, types.SimpleNamespace(only=None)), 0)
+        self.assertIn(f"1 folder couldn't be read: {gone}. What is in them is in no list below", out.getvalue())
+        self.assertIn("1 folder not read. Nothing was changed.", out.getvalue())
+        with open(os.path.join(self.root, "torrent-audit.json")) as fh:
+            rep = json.load(fh)
+        self.assertEqual((rep["unread"], rep["unread_count"], rep["roots"]), ([gone], 1, []))
+
+
 class StorageCheck(TorrentCheck):
     """C15-2"""
+    test_inside_a_torrents_own_folder = test_a_listing_that_fails_once = None
 
     def audit(self, **kw):
         rec = {"id": 1, "path": "/m/Kept", "title": "Kept", "year": 2020}
@@ -326,6 +369,7 @@ class StorageCheck(TorrentCheck):
 
 class Quarantine(TorrentCheck):
     """C15-4"""
+    test_inside_a_torrents_own_folder = test_a_listing_that_fails_once = None
 
     def setUp(self):
         super().setUp()
@@ -386,6 +430,9 @@ class Quarantine(TorrentCheck):
     def test_space_counts_neither_folder_as_read(self):
         """the quarantine's older folder name is looked at second: it can't take back what the first one said"""
         os.makedirs(os.path.join(self.root, T.QUARANTINE_DIRS[1], "20261201"))
+        c = {"quarantine": {"enabled": True, "roots": [self.root]}}
+        with mock.patch.object(T.os, "access", lambda p, m: self.q not in p):
+            self.assertEqual(T.space_quarantine(c, self.root, datetime.date(2026, 12, 27))["unread"], [self.root])
         self.close(self.q, 0)
         got = T.space_quarantine({"quarantine": {"enabled": True, "roots": [self.root]}}, self.root, datetime.date(2026, 12, 27))
         self.assertEqual(got["unread"], [self.root])

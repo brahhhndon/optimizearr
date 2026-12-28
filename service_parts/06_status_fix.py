@@ -1429,14 +1429,10 @@ def folders_skipped(rep):
         str(fs.get("kept_at") or "") or None
 
 
-UNREAD_FIX = ("Let the container's user read them (the container's PUID and PGID), check that their disk or mount is there, then "
-              "run the check again.")
-
-
 def unread_folders(paths, n, what):
     """1.2.6: the amber line for folders a check couldn't read: never "0" or "empty" for what wasn't looked in. what: this
     file's own words, never a path or a name"""
-    paths = _strs(paths)
+    paths = [x for x in paths if isinstance(x, str)] if isinstance(paths, list) else []
     n = max(len(paths), _int(n))
     if not n:
         return ""

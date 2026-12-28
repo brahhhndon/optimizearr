@@ -602,7 +602,7 @@ def cmd_torrent_audit(model, args):
     rep["at"] = now().isoformat(timespec="seconds")
     write_json_atomic(state_path(model, "torrent-audit.json"), rep)
     if rep["unread"]:
-        print(f"  !! {unread_words(rep['unread'], rep['unread_count'])}. What is in them is in no list below")
+        print(f"  !! {shut_folders_words(rep['unread'], rep['unread_count'])}. What is in them is in no list below")
     if rep["stopped"]:
         print(f"SAFETY STOP: {rep['stopped']}")
     for o in rep["orphans"][:60]:
