@@ -2323,7 +2323,10 @@ it wrongly.
     one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
     snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
     its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
-    (hashes and sizes only). Not for malware: that row leaves the queue at once, and its torrent stays in the client.
+    (hashes and sizes only). Since 1.2.8 also a torrent that has only some of its files here (`_payload_short`: its folder holds
+    fewer bytes than the client has of it, or it has no folder of its own): the files its client lists are looked for by name,
+    and one that is missing and has a size of this torrent's files keeps it. For those the state file holds the names too, and
+    a kept name is asked for again before it keeps anything. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:

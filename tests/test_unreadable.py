@@ -371,6 +371,103 @@ class GoneMount(_Callers):
         self.torrents = {k: v for k, v in self.torrents.items() if k == "f1"}
         self.goes()
 
+    # 1.2.8: a torrent with only some of its files here, or that has no folder of its own
+    def write(self, name, n=3):
+        p = os.path.join(self.where, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write("n" * n)
+        return p
+
+    def test_a_torrent_without_a_folder_of_its_own(self):
+        """its path is the save folder, and a download that came later lies there: that says nothing about its own files"""
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(content_path="/data/other")
+        new = self.write("new.mkv")
+        self.all_keep(self.MISSING)
+        for own in ("Theirs/b.mkv", "Theirs/b.mkv.!qB"):
+            p = self.write(own)
+            self.goes()
+            os.remove(p)
+        for f in ({"priority": 0}, {"progress": 0}, {"size": 5}):         # one it doesn't want, has nothing of, or of another size
+            self.lists["o1"] = [dict({"name": "Theirs/b.mkv", "size": 1}, **f)]
+            self.forget()
+            self.goes()
+        os.remove(new)
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+
+    def test_its_own_folder_holds_some_other_file(self):
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(size=1000, amount_left=0)
+        self.write("Theirs/info.nfo", 20)
+        self.all_keep(self.MISSING)
+        with mock.patch.dict(o, amount_left=990):                          # it has 10 bytes, and 20 are here
+            self.goes()
+        for k in ("size", "amount_left"):
+            for v in (None, "1", True):
+                with mock.patch.dict(o, {k: v}):
+                    self.all_keep(self.MISSING)
+        os.symlink("/nowhere/at/all", os.path.join(self.where, "Theirs/b.mkv"))
+        self.all_keep(self.MISSING)
+        os.remove(os.path.join(self.where, "Theirs/b.mkv"))
+        self.write("Theirs/b.mkv", 1)
+        self.goes()
+
+    def test_one_with_all_its_bytes_here_is_not_asked(self):
+        self.gone()
+        self.torrents["o1"].update(size=3, amount_left=0)
+        self.write("Theirs/x.mkv", 3)
+        self.goes()
+        self.assertEqual(self.asked(), [])
+
+    def test_a_client_that_calls_the_folder_something_else(self):
+        """the list's first folder is the torrent's name in the client, and its folder here was renamed"""
+        self.gone()
+        self.torrents["o1"].update(content_path="/data/other/Renamed", size=1000, amount_left=0)
+        self.write("Renamed/info.nfo")
+        self.all_keep(self.MISSING)
+        self.write("Renamed/b.mkv", 1)
+        self.goes()
+
+    def test_kept_names_are_asked_again_before_they_keep_anything(self):
+        self.gone()
+        self.torrents["o1"].update(size=1000, amount_left=0)
+        self.write("Theirs/info.nfo")
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        self.goes()
+        self.assertEqual(self.asked(), ["o1"])                             # four snapshots, one read
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+        self.assertEqual(self.asked(), ["o1"] * 4)                         # what would keep it is asked for in each snapshot
+        s = self.snap()
+        for _ in range(3):
+            self.assertIn(self.MISSING, T.shared_payload_reason(self.torrents["f1"], s))
+        self.assertEqual(self.asked(), ["o1"])                             # and once in it
+        self.write("Theirs/c.mkv", 1)                                      # the client renamed the file since
+        self.lists["o1"] = [{"name": "Theirs/c.mkv", "size": 1}]
+        self.goes()
+        self.lists["o1"] = [{"name": "Theirs/d.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+        with mock.patch.object(T, "AWAY_SECONDS", 0):
+            self.all_keep(T.KEEP_LATE)
+        self.qb.fail = True
+        self.all_keep(T.KEEP_UNREAD)
+        self.qb.fail = False
+        for bad in ('{"qbit": {"o1": [1]}}', '{"qbit": {"o1": [["", 1]]}}', '{"qbit": {"o1": [["x", "1"]]}}', '{"qbit": {"o1": [["x"]]}}'):
+            with open(self.memory, "w") as fh:
+                fh.write(bad)
+            self.all_keep(self.MISSING)
+        for bad in ([], [{"name": "", "size": 5}], [{"size": 5}], [{"name": "Theirs/b.mkv"}], None):
+            self.lists["o1"] = bad
+            self.forget()
+            self.all_keep(self.MISSING)
+
     def test_each_list_is_read_once(self):
         self.gone()
         self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
