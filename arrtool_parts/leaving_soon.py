@@ -1094,6 +1094,8 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != ls_server(conf, n)}
         if lib.get("skip_watchlisted") and (opts.get("more") or {}).get("watchlist_note"):
             extra["notes"].append(opts["more"]["watchlist_note"])
+        extra["notes"] += [w for s, kind, w in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
+                           kind in (None, "movie" if app == "radarr" else "show")]
         if isinstance(pc, MediaServerClient) and (lib.get("keep_until_requester_watched") or
                                                   lib.get("require_all_users_watched") is not None):
             # per-user rules on Jellyfin/Emby: each user's own played state on the server (never Tautulli's)
@@ -1424,7 +1426,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                     if ls_stay_seasons(e, c["cands"][k]):
                         # 1.2.8 (H1-4): a season was announced, the whole series leaves now. A whole new grace period, said
                         # again. "entered" stays: a play since then still keeps it
-                        for x in ("warned_days", "shrink_said", "shrink_at"):
+                        # and what the tool unmonitored of it was the season's own round: this one is offered as new
+                        for x in ("warned_days", "shrink_said", "shrink_at", "unmonitored_at", "unmonitored_seasons"):
                             e.pop(x, None)
                         e.update(deadline=int(now_ts + grace), warned=False, unsaid=True)
                         if shrink is not None:
@@ -1900,7 +1903,7 @@ def ls_more_needs(conf, names):
 def _ls_more_inputs(model, conf, names, now_ts):
     """the other media servers' plays (ls_other_plays), and, read only when a rule needs them, the watchlists
     (skip_watchlisted) and each user's plays (the per-user rules). A source a rule needs that can't be read stops the run, as _leaving_soon_inputs does."""
-    need, out = ls_more_needs(conf, names), {"others": ls_other_plays(model, conf, names)}
+    need, out = ls_more_needs(conf, names), dict(zip(("others", "other_notes"), ls_other_plays(model, conf, names)))
     if need["watchlist"]:
         out["watchlist"], out["watchlist_note"] = ls_watchlists_known(model, now_ts)
     # per-user rules: a Plex library's plays come from Tautulli; Jellyfin's and Emby's from the server itself
@@ -1921,8 +1924,8 @@ def ls_server(conf, n):
 
 def ls_uncounted_plays(c, names=None):
     """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): every media server is
-    asked (ls_other_plays), but for a Jellyfin or Emby whose watch history the owner turned off. A library on that server still
-    reads its own. c: the config; names: these libraries only (the confirm page's)"""
+    asked (ls_other_plays), but for a Jellyfin or Emby whose watch history the owner turned off, and Plex alone dates only its
+    own account's plays (for a library on Plex the page says that in its own words). A library on that server still reads its own. c: the config; names: these libraries only (the confirm page's)"""
     c = c if isinstance(c, dict) else {}
     libs = (c.get("leaving_soon") if isinstance(c.get("leaving_soon"), dict) else {}).get("libraries")
     libs = libs if isinstance(libs, dict) else {}
@@ -1933,14 +1936,19 @@ def ls_uncounted_plays(c, names=None):
         if blind:
             out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}: Read watch history is "
                        "off for it.")
+    blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {"plex"}]
+    if blind and isinstance(c.get("plex"), dict) and c["plex"].get("url") and not c.get("tautulli"):
+        out.append("On Plex only the plays of the account its token belongs to are counted for libraries on "
+                   f"{' and '.join(blind)}. Add Tautulli to count everyone's.")
     return out
 
 
 def ls_other_plays(model, conf, names):
-    """1.2.8: what the media servers that aren't a library's own say of its titles -> {server: {state key: [each item's row, as
-    ls_plex_section gives it]}}. Every movie or TV library there is read. One that can't be read raises: its plays aren't known, and
-    not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
-    out = {}
+    """1.2.8: what the media servers that aren't a library's own say of its titles -> ({server: {state key: [each item's row, as
+    ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words)]). Every movie or TV library there is
+    read. One that can't be read raises, and so does a server that lists nothing (its disk can be away): its plays aren't known,
+    and not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
+    out, notes = {}, []
     for srv in (["plex"] if isinstance(model.c.get("plex"), dict) else []) + ms_watch_sources(model):
         want = {"movie" if model.inst(n)["app"] == "radarr" else "show" for n in names if ls_server(conf, n) != srv}
         if not want:
@@ -1949,14 +1957,32 @@ def ls_other_plays(model, conf, names):
             pc, got = ls_client(model, srv), collections.defaultdict(list)
             secs = [{"key": str(d.get("key")), "title": d.get("title"), "type": d.get("type")} for d in
                     plex_rows(pc.get("/library/sections"), "/library/sections", "Directory")] if srv == "plex" else ms_libraries(pc)
-            for sec in secs:
-                if sec["type"] in want:
+            kinds = {sec["type"] for sec in secs} & {"movie", "show"}
+            if not kinds:
+                raise RuntimeError("it lists no movie or TV library")
+            for kind in sorted(want):
+                word = "movie" if kind == "movie" else "TV"
+                if kind not in kinds:
+                    notes.append((srv, kind, f"{LS_LABEL[srv]} has no {word} library, so no play there can keep a title here."))
+                    continue
+                found = 0
+                for sec in [x for x in secs if x["type"] == kind]:
                     for k, r in ls_plex_section(pc, sec).items():
                         got[k] += r.get("rows") or [r]
+                        found += 1
+                    nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
+                    if nid and nid[2]:
+                        notes.append((srv, kind, f"{nid[2]} {nid[1]} in {LS_LABEL[srv]}: a play of one there can't keep a title here."))
+                if not found:
+                    raise RuntimeError(f"it lists no title it knows by id in its {word} libraries")
+            for name in getattr(pc, "mixed_libs", None) or ():
+                notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} mixes movies and TV: it isn't read, so no play there can "
+                              "keep a title here."))
         except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
-            raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title: {redact(str(e))[:120]}") from None
+            raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title: {redact(str(e))[:120]}. "
+                               f"{LS_LEAVE_OUT[srv]}") from None
         out[srv] = dict(got)
-    return out
+    return out, notes
 
 
 def ls_client(model, srv):
@@ -2079,6 +2105,8 @@ LS_SERVERS = ("plex", "jellyfin", "emby")
 # the library rules that read Seerr (skip_requested_days and skip_requesters are read as the first two)
 LS_SEERR_RULES = ("not_requested_within_days", "keep_requested_by", "keep_until_requester_watched", "skip_watchlisted")
 LS_LABEL = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
+LS_LEAVE_OUT = {"plex": "Start Plex again. If you don't use it any more, take it out on Settings → Integrations",
+                **{k: f"To leave {LS_LABEL[k]} out, turn its Read watch history off on Settings → Integrations" for k in ("jellyfin", "emby")}}
 
 
 def write_ls_report(model, args, now_ts, conf, report, error=None, journal=None, promote=None):

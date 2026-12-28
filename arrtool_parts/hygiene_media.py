@@ -1037,6 +1037,7 @@ class MediaServerClient:
         self.refresh_id = None           # ms-refresh: the one item ms_refresh_one checked, nothing else
         self.collection_ids = set()      # its id, once listed
         self.dtos = {}                   # item id -> its full DTO, read just before a date write
+        self.mixed_libs = []             # the names of the libraries that hold movies and series in one (ms_libraries skips them)
         self.no_ids = {}                 # library id -> (title, what, how many items no provider id matches)
         self.played_ok = True
         self.oldest_play = {}            # library id -> the oldest play ms_played saw there
@@ -1245,6 +1246,8 @@ def ms_libraries(mc):
     if mc.whole and not isinstance(rows, list):          # Leaving Soon: no list isn't "no library"
         raise RuntimeError(f"{mc.label} /Library/VirtualFolders: the answer has no list of libraries")
     out = []
+    mc.mixed_libs = [str(x.get("Name") or "?") for x in rows or [] if isinstance(x, dict) and
+                     str(x.get("CollectionType") or "mixed").lower() == "mixed"]
     for x in rows or []:
         if not isinstance(x, dict):
             continue

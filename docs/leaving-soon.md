@@ -46,6 +46,9 @@ below are the same settings in the config file.
    server counts for all its seasons. A server that is off or can't be read stops the sync and the delete, and the page
    says which one: a play there may be the reason to keep a title. To leave a Jellyfin or Emby out, turn its **Read watch
    history** off (`"watch_history": false`). The Leaving Soon page and the Delete confirm then say that its plays aren't counted.
+   Plex can't be left out while it is set up. Without Tautulli it tells only the plays of its token's own account, and both pages
+   say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   mixes movies and TV isn't read, and the page names it.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
