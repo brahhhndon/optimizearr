@@ -1259,12 +1259,16 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             extra["low_availability"] = low_note
         if cat is None:
             if str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
-                # the page's folded "Downloading normally": what the queue read already says, report only
+                # the page's folded "Downloading normally": what the queue read already says. queue-clean never acts on
+                # it; its queue id is for the page's own Remove… (1.2.8), and not there where this tool removes nothing
+                qid = r.get("id") if isinstance(r.get("id"), int) and not any(queue_grouped(x) for x in rs) else None
                 item = r.get("series") or r.get("movie") or {}
                 size, left = _qnum(r.get("size")), _qnum(r.get("sizeleft"))
                 ctx["normal"].append({"instance": n, "title": item.get("title") or "?", "release": r.get("title") or "",
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
-                                      "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
+                                      "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20],
+                                      "status": "downloading", "queue_id": qid, "downloadId": dl,
+                                      "qb": {"private": (t or {}).get("private")}})
             continue
         detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}

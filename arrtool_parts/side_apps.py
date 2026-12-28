@@ -560,6 +560,8 @@ def cmd_act_send(model, args):
             return out(ok=True, preview={"protocol": str(q.get("protocol") or "unknown")[:20],
                                          "release": str(q.get("title") or "?")[:160],
                                          "client": str(q.get("downloadClient") or "")[:100],
+                                         # 1.2.8: a row that said "downloading" may be done by now
+                                         "finished": str(q.get("status") or "").lower() == "completed",
                                          "keep": keep or None, "from_client": from_client, "blocklist": bl,
                                          "not_blocklisted": not_bl.lstrip("; ") or None})
         if from_client and not getattr(args, "understood", False):

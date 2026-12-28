@@ -9092,7 +9092,8 @@ class Service(PushRetry):
         except Exception:
             pass
         q = self.report("queue") or {}
-        for r in (q.get("rows") or []) + (q.get("delayed") or []):
+        out["report_at"]["queue"] = q.get("at")
+        for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
             if r.get("instance") == lib and queue_item(r) == item:
                 out["queue"].append(r)
         # 1.1.3 (LIB-2): when each area's own check made its rows: a size row is as old as its check, not as the upgrades
@@ -10401,6 +10402,18 @@ class Service(PushRetry):
 
     def backup_check(self):
         return clean_backup_check(read_json_or_none(os.path.join(self.state_dir, arrtool.BACKUP_CHECK_REPORT)))
+
+    def review_seen(self, back=""):
+        """1.2.8: {review_row_id: when} of the rows a review card's own button answered in the last hours, kept in memory
+        only. back: the card's address, when its button just did what it says"""
+        m, now = REVIEW_BACK_RX.match(str(back or "")), time.monotonic()
+        with self.lock:
+            seen = self.__dict__.setdefault("_review_seen", {})
+            if m and m.group(3):
+                seen[m.group(3)] = now
+            for k in [k for k, t in seen.items() if now - t > COMMAND_SENT_KEEP]:
+                del seen[k]
+            return dict(seen)
 
     def commands_sent(self, keep=None):
         """{(library, id): newest actions-journal row} of the page's commands in the last `keep` seconds"""
@@ -14369,7 +14382,7 @@ class Service(PushRetry):
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in (q.get("rows") or []) + (q.get("delayed") or []):
+            for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     p = str(r.get("protocol") or "").lower()
                     return p if p in ("torrent", "usenet") else None
@@ -14378,12 +14391,12 @@ class Service(PushRetry):
         return None
 
     def queue_row_context(self, instance, queue_id):
-        """{"why", "private"} for one queue entry as the last queue report saw it ({} when it isn't there): why it was
+        """{"why", "private", "unpacking", "downloading"} for one queue entry as the last queue report saw it ({} when it isn't there): why it was
         flagged and whether its torrent is private, for the confirm page's words only"""
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in q.get("rows") or []:
+            for r in (q.get("rows") or []) + (q.get("normal") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     qb = r.get("qb") if isinstance(r.get("qb"), dict) else {}
                     # a Needs you download: the plain why, and that it is probably fine (Import… keeps it)
@@ -14393,7 +14406,8 @@ class Service(PushRetry):
                     why = " ".join(x for x in (plain_ or str(r.get("detail") or "")[:300], queue_keep_words(r, app))
                                    if x)
                     return {"why": why, "private": bool(qb.get("private")),
-                            "unpacking": r.get("category") == "unpacking"}
+                            "unpacking": r.get("category") == "unpacking",
+                            "downloading": r.get("status") == "downloading" and r in (q.get("normal") or [])}
         except (ValueError, TypeError, AttributeError):
             pass
         return {}

@@ -290,7 +290,8 @@ class Routes(OX.Base):
 
         def card(url):
             page = self.req("GET", url, dict(self.origin, Accept="text/html"))[1].decode()
-            return next((n for n in names if f">{n}" in page.split("<main", 1)[1]), "done" if "reviewed." in page else page)
+            m = re.search(r"<section class='card rvcard'>.*?<h3>(?:<a[^>]*>)?(\w+)", page, re.S)     # not the line above it
+            return m.group(1) if m else "done" if "reviewed." in page else page
         with mock.patch.object(S.Handler, "_fix_rows", rows):
             for script in (True, False):
                 for at, want in ((0, "Bravo"), (2, "Delta"), (3, "done")):
@@ -304,6 +305,13 @@ class Routes(OX.Base):
                         else:
                             url = self.req("POST", "/fix/ignore", dict(self.origin, Accept="text/html"), form)[2]["Location"]
                         self.assertEqual(card(url), want)
+            # 1.2.8: rows answered before stay on the list, so they count: none is passed over, and the end is the end
+            for sent, at, want in (({"Alpha"}, 2, "Delta"), (set(names), 3, "done"), (set(names), 0, "Bravo")):
+                with self.subTest(sent=sorted(sent), at=at), mock.patch.object(
+                        S, "fix_done_html", lambda r, *a, _s=sent, **k: ("sent", True) if r["what"] in _s else ("", False)):
+                    self.svc.ignored.clear()
+                    a = self.js("/fix/ignore", {"id": f"hdr:{names[at]}", "days": "30", "review": "hdr", "i": str(at)})[1]
+                    self.assertEqual((card(a["link"]["href"]), a["link"]["label"]), (want, "Finish" if want == "done" else "Next card"))
             self.svc.ignored.clear()
             page = self.req("GET", "/fix/review?area=hdr&i=1", dict(self.origin, Accept="text/html"))[1].decode()
             nxt, prev = (re.search(rf"/fix/review\?area=hdr&amp;i=\d+&amp;{w}=[0-9a-f]{{12}}", page).group(0).replace("&amp;", "&")
@@ -314,11 +322,196 @@ class Routes(OX.Base):
             self.svc.ignored["hdr:Alpha"] = "2099-01-01T00:00:00"
             self.assertEqual(card(nxt), "Delta")                                  # its place, when the card itself is gone too
             with mock.patch.object(S, "render_fix_review", return_value="") as drawn:
-                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, ""):
+                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, "did=<x>&row=" + "g" * 12, ""):
                     self.req("GET", "/fix/review?area=hdr&i=0&" + q, dict(self.origin, Accept="text/html"))
-                    self.assertEqual(drawn.call_args[0][-2:], ("", ""), q)
+                    self.assertEqual(drawn.call_args[0][9:13], ("", "", "", ""), q)
                 self.req("GET", "/fix/review?area=hdr&i=0&after=" + "a" * 12, dict(self.origin, Accept="text/html"))
-                self.assertEqual(drawn.call_args[0][-2:], ("a" * 12, ""))
+                self.assertEqual(drawn.call_args[0][9:13], ("a" * 12, "", "", ""))
+
+    REVIEWED = ["Alpha", "Bravo", "Charlie", "Delta"]
+
+    def review(self, sent=None, ids=(1, 2, 3, 4)):
+        """rows of four files, the answers sent (library, id) -> phase, and a reader of the card a page shows. ids: the
+        title each row is of"""
+        def rows(_h=None):
+            return [r for r in ({"id": f"hdr:{n}", "area": "hdr", "what": n, "library": "radarr", "detail": "", "fix": "x",
+                                 "ignored": None, "link": None, "cmd": None, "new": False,
+                                 "acts": [{"do": "search", "instance": "radarr", "item": k, "title": n, "label": "Search now"}]}
+                                for k, n in zip(ids, self.REVIEWED)) if r["id"] not in self.svc.ignored]
+        marks = {} if sent is None else sent
+        self.enterContext(mock.patch.object(S.Handler, "_fix_rows", rows))
+        self.enterContext(mock.patch.object(S.Service, "commands_sent", lambda _s, keep=None: {
+            ("radarr", k): {"what": "Search: x", "at": "2026-12-28T00:00:00", "phase": p} for k, p in marks.items()}))
+
+        self.ck = self.set_password()
+
+        def get(url):
+            page = self.req("GET", url, dict(self.origin, **self.ck, Accept="text/html"))[1].decode()
+            m = re.search(r"<section class='card rvcard'>.*?<h3>(?:<a[^>]*>)?(\w+)", page, re.S)
+            return (m.group(1) if m else "done"), page
+        return get, marks
+
+    def answer(self, page, code=0, message="radarr: searching"):
+        """press the card's Search now, as a browser with or without script does -> the address it goes to"""
+        form = next(f for f in re.findall(r"<form.*?</form>", page, re.S) if "value='search'" in f)
+        self.assertNotIn("data-inplace", form)                            # a page load: the next card, never a toast
+        fields = dict(re.findall(r"name='?(\w+)'? value='([^']*)'", form))
+        fields = {k: v.replace("&amp;", "&") for k, v in fields.items()}
+
+        def act(_s, _f):
+            if code:
+                raise ValueError(message)
+            return {"ok": True, "message": message}
+        with mock.patch.object(S.Service, "act", act):
+            return self.req("POST", "/act", dict(self.origin, **self.ck, Accept="text/html"), fields)[2]["Location"]
+
+    def test_an_answer_goes_on_to_the_next_card(self):
+        """1.2.8 (X2-1): the card after the answered one, with what was done above it; a refusal stays on its card"""
+        get, sent = self.review()
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            name, page = get("/fix/review?area=hdr&i=1")
+            self.assertEqual(name, "Bravo")
+            url = self.answer(page)
+            name, after = get(url)
+            self.assertEqual(name, "Charlie")                             # the row keeps its place: no label yet
+            self.assertIn("radarr: searching", after)
+            sent[2] = "ok"                                                # now it carries the list's label
+            self.assertEqual(get(url)[0], "Charlie")
+            name, last = get("/fix/review?area=hdr&i=1")                  # and keeps its place
+            self.assertEqual(name, "Bravo")
+            self.assertRegex(last, r"<div class=rvdone> <span class='pill p-run'>Search sent")
+            url = self.answer(page, 1, "no route")
+            name, again = get(url)
+            self.assertEqual(name, "Bravo")
+            self.assertIn("no route", again)
+            # after the last card: how many were answered, and how many weren't
+            url = self.answer(get("/fix/review?area=hdr&i=3")[1])
+            name, end = get(url)
+            self.assertEqual(name, "done")
+            self.assertIn("All 4 rows reviewed. 2 of them were answered a short time ago", end)
+            self.assertIn(" 2 have no answer yet.", end)
+            self.assertIn("/fix/review?area=hdr&amp;i=0'>Go to the first without an answer", end)
+            self.assertEqual(get("/fix/review?area=hdr")[0], "Alpha")
+            for i in (0, 2):
+                url = self.answer(get(f"/fix/review?area=hdr&i={i}")[1])
+            self.assertEqual(get(url)[0], "Delta")
+            end = get("/fix/review?area=hdr&i=4&did=" + S.review_row_id({"id": "hdr:Delta"}))[1]
+            self.assertIn("4 of them were answered a short time ago", end)
+            self.assertNotIn("no answer yet", end)
+            self.assertIn("/fix/review?area=hdr&amp;i=0'>Look at them again", end)
+
+    def test_no_card_is_passed_over(self):
+        """1.2.8: an answer counts for its row, not for its title: here Alpha and Charlie are two files of one series"""
+        get, sent = self.review(ids=(7, 2, 7, 4))
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            seen, url = [], "/fix/review?area=hdr"
+            for press in (False, False, True, True):                      # Next, Next, then two answers
+                name, page = get(url)
+                seen.append(name)
+                if press:
+                    url = self.answer(page)
+                    sent[{"Charlie": 7, "Delta": 4}[name]] = "ok"
+                else:
+                    url = re.search(r"class='btn nav next' href='([^']+)'", page).group(1).replace("&amp;", "&")
+            self.assertEqual(seen, self.REVIEWED)
+            name, end = get(url)
+            self.assertEqual(name, "done")
+            self.assertIn("2 have no answer yet", end)
+            # Alpha has its title's label, but nobody answered it: a review opened again starts there
+            name, page = get("/fix/review?area=hdr")
+            self.assertEqual(name, "Alpha")
+            self.assertIn("Search sent", page)
+            # a second press is refused, on its own card, and Next goes on from there
+            url = self.answer(page)
+            self.assertEqual(get(url)[0], "Bravo")
+            name, page = get(self.answer(page, 1, "too soon"))
+            self.assertEqual(name, "Alpha")
+            nxt = re.search(r"class='btn nav next' href='([^']+)'", page).group(1).replace("&amp;", "&")
+            self.assertEqual(get(nxt)[0], "Bravo")
+            # looking at answered ones again: each is shown, also after an answer
+            self.answer(get("/fix/review?area=hdr&i=1")[1])
+            self.assertEqual(get("/fix/review?area=hdr")[0], "Alpha")
+            self.assertEqual(get(self.answer(get("/fix/review?area=hdr&i=0")[1]))[0], "Bravo")
+
+    def test_a_rename_that_was_refused_stays_on_its_card(self):
+        self.review()
+        back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
+        form = {"confirmed": "1", "back": back, "t0": S.rename_pick(("radarr", 1, None), [3])}
+        with mock.patch.object(S.Service, "auth_on", lambda _s: True):
+            for said, want in (("Renamed 0 titles. Not renamed (1): Bravo: no files", back), ("Renamed 1 title.", S.review_answered(back))):
+                with mock.patch.object(S.Service, "bulk_rename", lambda _s, _p, m=said: m):
+                    url = self.req("POST", S.BULK_RENAME_POST, dict(self.origin, **self.ck, Accept="text/html"), form)[2]["Location"]
+                self.assertTrue(url.startswith(want + "&"), url)
+        self.assertIn("a" * 12, self.svc.review_seen())
+
+    def test_a_card_is_found_again_when_a_row_before_it_left(self):
+        """1.2.8: a refusal names its row: the place in the address may be another row's by then"""
+        rows = [{"id": f"hdr:{n}"} for n in self.REVIEWED]
+        for k, r in enumerate(rows):
+            self.assertEqual(S.review_at(rows, 0, row=S.review_row_id(r)), k)
+        self.assertEqual(S.review_at(rows, 2, row="0" * 12), 2)
+
+    def test_a_quick_answer_goes_on_too(self):
+        """one that isn't waited for (not in SLOW_ACTS) has a way back of its own"""
+        self.review()
+        back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
+        self.assertNotIn("unmonitor", S.SLOW_ACTS)
+        with mock.patch.object(S.Service, "act", lambda _s, _f: {"ok": True, "message": "done"}):
+            url = self.req("POST", "/act", dict(self.origin, **self.ck, Accept="text/html"), {
+                "do": "unmonitor", "instance": "radarr", "item": "2", "title": "Bravo", "confirmed": "1", "back": back})[2]["Location"]
+        self.assertTrue(url.startswith(S.review_answered(back) + "&"), url)
+        self.assertIn("a" * 12, self.svc.review_seen())
+
+    def test_an_answer_that_failed_still_waits(self):
+        get, _ = self.review({1: "error", 2: "unknown"})
+        for n in ("Alpha", "Bravo"):
+            self.svc.review_seen("/fix/review?area=hdr&i=0&row=" + S.review_row_id({"id": f"hdr:{n}"}))
+        self.assertEqual(get("/fix/review?area=hdr")[0], "Alpha")          # answered, but the command failed since
+        self.assertEqual([get(f"/fix/review?area=hdr&i={k}")[0] for k in range(4)], self.REVIEWED)
+        self.assertIn("Search failed", get("/fix/review?area=hdr&i=0")[1])
+        checking = {"state": "checking", "job": "import-check"}
+        after = {"state": "after", "job": "import-check", "ran": "2026-12-28T00:00:00"}
+        with mock.patch.object(S, "RECHECK_FIX_JOBS", {"hdr": "import-check"}):
+            for st, first in ((checking, "Bravo"), (after, "Alpha")):      # still found after the fix: it waits again
+                with mock.patch.object(S, "recheck_state", lambda job, scope=None, do=None, item=None, row=None, s=st:
+                                       s if row == "hdr:Alpha" else None):
+                    self.assertEqual(get("/fix/review?area=hdr")[0], first)
+
+    def test_hide_says_which_row_and_offers_undo(self):
+        get, _ = self.review()
+        page = get("/fix/review?area=hdr&i=1")[1]
+        hide = next(f for f in re.findall(r"<form.*?</form>", page, re.S) if "/fix/ignore" in f)
+        self.assertNotIn("data-inplace", hide)
+        url = self.req("POST", "/fix/ignore", dict(self.origin, **self.ck, Accept="text/html"),
+                       {"id": "hdr:Bravo", "days": "30", "review": "hdr", "i": "1"})[2]["Location"]
+        name, page = get(url)
+        self.assertEqual(name, "Charlie")
+        self.assertIn("Bravo: hidden for 30 days", page)
+        self.assertRegex(page, r"value='hdr:Bravo'>.*?Undo: show it again")
+
+    def test_the_bar_has_the_main_answer_hide_and_next(self):
+        with mock.patch.object(S, "PAGE_AUTH_FN", lambda: True):
+            page = self.review()[0]("/fix/review?area=hdr&i=1")[1]
+        bar = page.split("<div class='acts revnav'>", 1)[1].split("</div>", 1)[0]
+        self.assertEqual(re.findall(r">([^<>]+)</(?:button|a)>", bar), ["Search now", "Hide 30 days", "Next ›"])
+        self.assertIn("aria-label=Previous", bar)
+        self.assertIn("Hide for good", page.split("<div class='acts rvacts'>", 1)[1].split("<div class='acts revnav'>")[0])
+        self.assertIn("section.rvcard div.revnav{position:sticky", S.CSS)
+
+    def test_a_staged_answer_goes_on_too(self):
+        back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
+        self.assertIn(f"value='{S._e(back)}'", S.overlay_buttons({"radarr": ["Keep"]}, "radarr", 5, "Bravo", back=back))
+        self.assertEqual(S.review_answered(back), "/fix/review?area=hdr&i=1&did=" + "a" * 12)
+        for other in ("/fix?tab=problems", "/fix/review?area=hdr&i=1", "/queue"):
+            self.assertEqual(S.review_answered(other), other)
+        self.assertEqual(S.act_back(back), back)
+        for bad in (back + "0", back[:-1], back.replace("aa", "G", 1), back + "\n"):
+            self.assertEqual(S.act_back(bad), "/fix", bad)
+        with mock.patch.object(S.Service, "stage_one", lambda *_a, **_k: {}), \
+                mock.patch.object(S.Service, "queue_plan_staged", lambda *_a: None):
+            url = self.req("POST", "/changes/overlay", dict(self.origin, Accept="text/html"), {
+                "instance": "sonarr", "variant": "Keep", "item": "5", "title": "Bravo", "back": back})[2]["Location"]
+        self.assertTrue(url.startswith(S.review_answered(back) + "&"), url)
 
     def test_setup_no_thanks_in_place(self):
         code, a = self.js("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"})

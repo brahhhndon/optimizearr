@@ -4937,9 +4937,15 @@ def queue_normal_cells(r):
     return pct, _gb2(size) if size else "", eta
 
 
-def render_queue_normal(rows, libs, q=None, open_=False):
-    """Queue: the downloads queue-clean found nothing wrong with, folded (report only, no buttons); open_ when nothing
-    else is on the page"""
+def queue_normal_words(r):
+    """a healthy download on its title's page: "7% of 14 GB, about 5.0 h left" (what is known of it)"""
+    pct, size, eta = queue_normal_cells(r)
+    return ", ".join(x for x in (f"{pct} of {size}" if pct else size, f"about {eta} left" if eta else "") if x)
+
+
+def render_queue_normal(rows, libs, q=None, open_=False, marks=None, flash=""):
+    """Queue: the downloads queue-clean found nothing wrong with, folded; open_ when nothing else is on the page. 1.2.8:
+    each has the Remove… of the other rows, for a wrong pick. marks: what the page did since the report"""
     q = q or {}
     rows = [r for r in rows if (not q.get("lib") or r.get("instance") == q["lib"])
             and (not q.get("q") or _match(q["q"], r.get("title"), r.get("release")))]
@@ -4950,14 +4956,18 @@ def render_queue_normal(rows, libs, q=None, open_=False):
         pct, size, eta = queue_normal_cells(r)
         pv = pct.rstrip("%")
         bar = (f"<span class=pbar style='--p:{_e(pv)}' aria-hidden=true></span>" if pct else "")
-        trs.append(f"<tr><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
+        mark, rid = queue_mark(r, marks), row_id("qn", r.get("instance"), r.get("downloadId") or r.get("release"))
+        trs.append(f"<tr id='{rid}'><td>{title_link(r.get('title') or '?', r.get('instance'), queue_item(r), libs)}"
                    f"<div class=mut>{_e(r.get('release') or '')}</div></td><td class=qlib>{_e(r.get('instance') or '')}"
                    f"<div>{proto_pill(r.get('protocol'))}</div></td><td class=num>{_e(pct)}{bar}</td>"
-                   f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td></tr>")
+                   f"<td class=num>{_e(size)}</td><td class=num>{_e(eta)}</td><td class='act fx'><div class=acts>"
+                   + (f"<span class='pill p-run'>{_e(mark)}</span>" if mark else "")
+                   + queue_act_cell(r, libs, marks, rid, q) + "</div></td></tr>")
     return fold_section("q-normal", "Downloading normally",
-                        "<p class=mut>Nothing wrong found with these at the last check. Nothing here is removed.</p>"
+                        flash + "<p class=mut>Nothing wrong found with these at the last check. Queue cleaning leaves them alone. "
+                        "Picked the wrong release? Remove… asks first.</p>"
                         "<table><tr><th>download</th><th>library</th><th class=num>done</th><th class=num>size</th>"
-                        "<th class=num>time left</th></tr>" + "".join(trs) + "</table>" + more_rows(len(rows), 200),
+                        "<th class=num>time left</th><th class=act><span class=sr>Actions</span></th></tr>" + "".join(trs) + "</table>" + more_rows(len(rows), 200),
                         count=len(rows), open_=open_)
 
 
@@ -5136,7 +5146,8 @@ def queue_act_cell(r, libs, marks, rid, q=None):
     (render_queue) where the owner lands"""
     acts = queue_acts(r, libs, marks)
     cat = str(r.get("category") or "")
-    back = row_back(queue_back_base(dict(q, open=cat if QUEUE_OPEN_RX.match(cat) else None)) if q is not None
+    back = row_back(queue_back_base(dict(q, open=cat if QUEUE_OPEN_RX.match(cat) else
+                                         "normal" if queue_healthy(r) else None)) if q is not None
                     else "/queue", rid)
     main, extra = acts, []
     if r.get("category") == "needs_you" and (acts or queue_untitled(r, marks)):
@@ -5549,6 +5560,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     # of the page out of view. Anything else (no group, or the group is empty now) says it here as before
     flash_cat = str(q.get("open") or "") if (note or err) and any(
         str(r.get("category") or "?") == str(q.get("open") or "") for r in rep["rows"]) else ""
+    if (note or err) and q.get("open") == "normal" and rep.get("normal"):
+        flash_cat = "normal"
     if (note or err) and not flash_cat:
         out.append(flash_html(note, err))
     if paused:
@@ -5689,7 +5702,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     jumps = [(f"q-{c}", queue_head(c), left_n[c], c in QUEUE_FIRST + QUEUE_OPEN or any(
         r.get("act") and not queue_gone(r, marks) for r in rs)) for c, rs in by.items() if left_n[c]]
     normal_html = render_queue_normal(rep.get("normal") or [], libs, q,
-                                      open_=not rep["rows"] or q.get("open") == "normal")
+                                      open_=not rep["rows"] or q.get("open") == "normal", marks=marks,
+                                      flash=flash_html(note, err) if flash_cat == "normal" else "")
     jumps += [(i, t, len(rep.get(k) or []), False) for i, t, k in (
         # review 6 (F1-6): a grab loop is a title grabbed again and again, not a download in the queue now: its chip
         # says titles, so the chips never seem to add up to more downloads than the headline counts
