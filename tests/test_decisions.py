@@ -840,9 +840,10 @@ class PlexCheck(unittest.TestCase):
         plex = FakePlex([pm("A", ["/media/movies/A/a.mkv"], rk=1)])
         arr = FakeRadarr([self.movie(1, self.A)])
         model = types.SimpleNamespace(c={"instances": {"radarr": {"app": "radarr"}}, "plex": self.CONF})
+        client = type("Client", (), {"__new__": lambda cls, conf: plex})         # a type: the check asks isinstance
 
         def run():
-            with mock.patch.object(T, "PlexClient", lambda c: plex), mock.patch.object(T, "banner", lambda *a: None), \
+            with mock.patch.object(T, "PlexClient", client), mock.patch.object(T, "banner", lambda *a: None), \
                     mock.patch.object(T, "connect", lambda *a: {"radarr": (arr, "radarr", "6")}), \
                     mock.patch.object(T, "state_path", lambda m, *p: os.path.join(d, *p)), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
