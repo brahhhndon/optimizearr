@@ -69,6 +69,8 @@ def _no_answer(why, known):
         bool(known and (_DNS_FAIL_RX.search(str(why)) or str(why).strip() == "name not found"))
 
 
+# the note of a run that went on without a library (connect, storage-audit)
+_LEFT_OUT_RX = re.compile(r"\s*note: (?:configured but not reachable: |[\w.-]+ not read \()")
 # these say in their last line which library they couldn't read (arrtool not_read_words): one that says none read them all
 READS_EVERY_LIBRARY = ("audit", "groups-report", "upgrade-report", "import-check", "hdr-audit", "group-audit")
 
@@ -1754,7 +1756,9 @@ class Service(PushRetry):
     def _libs_answered(self, name, rc, job, lines, owed):
         """the libraries a run that ended by itself had an answer from: those it had failed on since its last good run
         (owed), and every one a check that reads them all has read. The config check and Check for edits say it also when
-        they found a fault: only what they read"""
+        they found a fault: only what they read. A report that read the others names those it left out in a note"""
+        missed = [str(x) for x in lines if _LEFT_OUT_RX.match(str(x))]
+        owed = [n for n in owed if not any(_lib_named(n, x) for x in missed)]
         if name == "verify":
             read = rc == 0 or rc == 1 and any(str(x).startswith(("VERIFY FAILED", "VERIFY WAITING")) for x in lines) and \
                 not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
