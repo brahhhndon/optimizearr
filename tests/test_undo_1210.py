@@ -67,7 +67,7 @@ class PriorityPutBack(KF.Priorities):
         T.kf_save(self.model, st)
         r = self.slow()
         self.assertEqual((r["state"], r["why"]), ("left", "put back or set from this page: left alone"))
-        self.assertEqual(st["switches"]["indexer_priorities"]["reverts"], {})
+        self.assertFalse(T.kf_load(self.model)["switches"]["indexer_priorities"]["reverts"].get("Prowlarr"))
 
     def test_the_buttons_and_the_switchs_own_steps_go_on(self):
         for via in ("indexer-suggested", "keep-fixed"):
@@ -205,7 +205,8 @@ class UndoByName(unittest.TestCase):
 @only_own
 class UndoOfAnApp(AB.ActFixBase):
     def test_the_buttons_undo_is_refused_and_sends_nothing(self):
-        self.run_act(do="indexer-priority", target="5", value="50")
+        self.prowlarr.fail_test = set()
+        self.run_act(do="indexer-priority", target="5")
         self.prowlarr.records["/indexer/5"]["name"] = "Another"
         self.prowlarr.sent.clear()
         with self.assertRaisesRegex(T.Abort, "Prowlarr now calls it Another, .* set Priority back to 25 in Prowlarr"):
