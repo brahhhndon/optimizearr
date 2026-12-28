@@ -20,14 +20,14 @@ DAY = 86400
 
 def other_mount(real, seen):
     """the folder real also shows at seen, through another file system: its files have another device and inode there"""
-    st = os.stat
-
-    def fake(p, *a, **k):
-        if not str(p).startswith(seen):
-            return st(p, *a, **k)
-        s = st(real + str(p)[len(seen):], *a, **k)
-        return os.stat_result([s.st_mode, s.st_ino + 1, 77, *s[3:]])
-    return mock.patch.object(os, "stat", fake)
+    def fake(st):
+        def look(p, *a, **k):
+            if not str(p).startswith(seen):
+                return st(p, *a, **k)
+            s = st(real + str(p)[len(seen):], *a, **k)
+            return os.stat_result([s.st_mode, s.st_ino + 1, 77, *s[3:]])
+        return look
+    return mock.patch.multiple(os, stat=fake(os.stat), lstat=fake(os.lstat))        # 1.2.8: os.path.lexists asks lstat
 
 
 def mk(path, size, mtime=None, sparse=True):
@@ -274,14 +274,16 @@ class Duplicates(StorageBase):
         self.assertEqual((len(d), n), (1, 1))
         d, n = names(["S01E01"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (2,)})
         self.assertEqual((d, n), ([], 0))
+        self.assertEqual(names(["S01E01"], ["S01E01"], {("tv", 1): (1,)}), ([], 0))       # the other Sonarr named none for its file
         # what Sonarr says never makes a copy of a name that says something else
-        self.assertEqual(names(["S01E01 und 02"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (1,)}), ([], 0))
-        self.assertEqual(names(["S01E01", "S01E02"], ["S01E01-E02"], {("tv", 1): (1,), ("tv", 2): (2,), ("kids", 1): (1, 2)})[1], 2)
+        d, n = names(["S01E01 und 02"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (1,)})
+        self.assertEqual((d, n), ([], 1))                    # only the plain one is held by the other, never the file that may hold more
+        self.assertEqual(names(["S01E01", "S01E02"], ["S01E01-E02"], {("tv", 1): (1,), ("tv", 2): (2,), ("kids", 1): (1, 2)})[1], 1)      # the smaller one goes
 
     def test_only_a_series_kept_twice_costs_a_read(self):
         asked = []
         per = {n: {"app": "sonarr", "error": None, "items": [], "files": [
-            ({"id": i, "tvdbId": i if i < 3 else 1000 * k + i}, {"id": i, "size": 1}) for i in range(1, 2001)]} for k, n in enumerate(("a", "b"), 1)}
+            ({"id": i, "tvdbId": i if i < 3 else 10000 * k + i}, {"id": i, "size": 1}) for i in range(1, 2001)]} for k, n in enumerate(("a", "b"), 1)}
         arr = mock.Mock(get=lambda p: asked.append(p) or [])
         T.storage_episodes(per, {n: (arr, "sonarr", "4") for n in per})
         self.assertEqual(sorted(asked), ["/episode?seriesId=1"] * 2 + ["/episode?seriesId=2"] * 2)

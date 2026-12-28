@@ -344,12 +344,14 @@ def _was_here(la, lb, top=None):
     """can the file la be the one another library still lists as lb, which isn't there: renamed, and not read again by that
     app? Then la is in lb's own folder, also through two mounts, or, when lb's folder has a new name too, anywhere in the folder the
     title's own is in (top: that title's folder here). Never further up: a whole library that isn't there is a disk that is away. On two file systems
-    the folders are compared by name. The size isn't asked: what that app read last can be old (1.2.8, 108)"""
+    the folders are compared by name, and when lb's folder is gone nothing tells, so yes. The size isn't asked: what that app read last can be old (1.2.8, 108)"""
     a, b, stop = (os.path.realpath(x) for x in (os.path.dirname(la), os.path.dirname(lb), os.path.dirname(top or lb)))
     try:
         while not os.path.lexists(b) and _path_under(os.path.dirname(b), stop) and b != os.path.dirname(b):
             b = os.path.dirname(b)
         y = os.stat(b)
+        if b != os.path.realpath(os.path.dirname(lb)) and os.stat(a).st_dev != y.st_dev:
+            return True                          # one folder can have another name on each mount
         while True:
             x = os.stat(a)
             if x.st_ino == y.st_ino if x.st_dev == y.st_dev else _disk_name(a) == _disk_name(b):

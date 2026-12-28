@@ -154,7 +154,8 @@ class Delete(F.LsBase):
             self.assertIn("radarr-4k keeps its files", res["preview"]["refused"][0]["why"], path)
             rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
             self.assertEqual((rc, self.deletes(self.radarr)), (2, []), path)
-        # this machine sees the folder and the other library's file isn't in it: two apps, two "/movies"
+        # this machine sees the folder. 1.2.8 (108): also when the other library's file isn't in it, since that file can have a
+        # new name its app hasn't read yet (until 1.2.7 this passed for two apps with a "/movies" of their own)
         d = os.path.join(self.tmp, "movies")
         os.makedirs(os.path.join(d, "Alpha"))
         self.cfg["storage"] = {"path_map": {"/movies": d}}
@@ -164,6 +165,9 @@ class Delete(F.LsBase):
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(res["preview"]["rows"], [])
         os.remove(os.path.join(d, "Alpha", "Alpha.2160p.mkv"))
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertIn("Rescan it there first", res["preview"]["refused"][0]["why"])
+        uhd.items = []
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(len(res["preview"]["rows"]), 1)
 
