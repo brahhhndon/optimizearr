@@ -2340,7 +2340,7 @@ def threshold_stage_form(lb, flash=""):
         rows.append(f"<tr><td>{_e(words)}</td><td>{threshold_live_html(lb, live_k)}</td>"
                     f"<td class=num>{_e(conf)}</td><td>{stg}</td></tr>")
     # a div, never a section: the library's card is the section (its end is the card's end). ranks-15 (1.1.2): this
-    # block only reads; the one form that stages them is the Ladder's, under its Profiles line (the same
+    # block only reads; the one form that stages them is the Ladder's, in its card When upgrades stop (the same
     # /changes/profile route, back to the Ladder)
     return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
             "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
@@ -2354,7 +2354,7 @@ def threshold_stage_form(lb, flash=""):
 
 def threshold_quick_form(lib, can_reset=False):
     """1.1.2 (owner decision 3): the one place score thresholds are staged (ranks-15: Profiles only reads them), under
-    the Ladder's profile line: three blank fields and Stage (back to the Ladder); can_reset (the config or a staged
+    Change these scores in the Ladder's card When upgrades stop: three blank fields and Stage (back to the Ladder); can_reset (the config or a staged
     change sets them): a "back to the defaults" tick too. The current, config and staged values are on Profiles"""
     n = str(lib or "")
     if not n:

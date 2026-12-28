@@ -56,6 +56,13 @@ class WhyNot(RV.Base):
             T.WHY_NOT_MAX = old
         self.assertIn("add the year", str(cm.exception))
 
+    def test_it_says_whether_this_tool_sets_where_upgrades_stop(self):
+        """1.2.10: the page links to that score. Not for a profile that never upgrades (a Keep copy), nor in another kind of library"""
+        self.assertIs(self.one("Fast Five")["stop_ours"], True)
+        for p in self.radarr.profiles:
+            p["upgradeAllowed"] = False
+        self.assertIs(self.one("Fast Five")["stop_ours"], False)
+
     def test_no_match(self):
         rc, out = self.run_cmd(T.cmd_why_not, title="Nothing Like This", season=None, json=False)
         self.assertEqual(rc, 1)

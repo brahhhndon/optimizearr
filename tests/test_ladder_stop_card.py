@@ -57,7 +57,7 @@ class Card(unittest.TestCase):
         self.assertNotIn("Upgrades stop once", t)
 
     def test_a_staged_score_says_today_and_after(self):
-        cut = {"arr": 3700, "apply": 4100, "profiles": ["1080p"], "staged": True, "differs": True}
+        cut = {"arr": 3700, "apply": 4100, "profiles": ["1080p"], "staged": True, "differs": True, "read": True}
         L = card([prof("1080p", 4100, staged=True)], [cut])
         self.assertIn("3,700 points today, 4,100 after the next Apply", said(L))
         self.assertEqual([n.tag for n in L.all(class_="pill p-run lstg")[0].over()][0], "h2")       # in view, not in the fold
@@ -66,6 +66,30 @@ class Card(unittest.TestCase):
         self.assertIn("a file has 4,100 points after the next Apply,", said(card([prof("1080p", 4100, staged=True, until_staged=True)])))
         self.assertIn("a file has 3,700 points, and", said(card([prof("1080p", staged=True, until_staged=False)])))
         self.assertTrue(card([prof("1080p")], th_open=True).shown("lband"))
+
+    def test_the_apps_own_score_staged_is_no_change(self):
+        """the config says 4,100, the app was read at 3,700, and 3,700 is staged"""
+        for read, words in ((True, "a file has 3,700 points, and"), (False, "a file has 3,700 points after the next Apply, and")):
+            cuts = S._ladder_cut_staged(S._ladder_cut_merge([{"arr": 3700 if read else 4100, "apply": 4100, "read": read, "stale": False,
+                                                              "differs": read, "profiles": ["1080p"]}], []), [])
+            p = [prof("1080p", 3700, staged=True, until_staged=True)]
+            self.assertIn(words if read else "4,100 points today (from your config), 3,700 after the next Apply",
+                          said(card(p, S._ladder_cut_staged(cuts, p))))
+
+    def test_a_score_nobody_read_is_said_as_the_configs(self):
+        line = {"arr": 3700, "apply": 3700, "read": False, "stale": False, "differs": False, "profiles": ["1080p"]}
+        ps = [prof("1080p"), prof("720p")]
+        self.assertIn("a file has 3,700 points (from your config), and", said(card(ps[:1], [line])))
+        self.assertIn("a file has 3,700 points, and", said(card(ps[:1], [dict(line, stale=True)])))              # Apply set it since
+        L = card(ps, S._ladder_cut_merge([dict(line, read=True)], ps))                       # one line, one of its profiles read
+        self.assertEqual([x.text for x in L.all("li")], ["3,700 points in “1080p”", "3,700 points (from your config) in “720p”"])
+
+    def test_a_viewer_gets_the_table_and_no_word_of_a_change(self):
+        h = S._ladder_band({"library": "radarr", "profiles": [prof("1080p")], "cutoffs": [], "viewer": True})
+        self.assertNotIn("Change these scores", h)
+        self.assertNotIn("<form", h)
+        self.assertNotIn("Blank fields", h)
+        self.assertIn("upgrades stop at", h)
 
     def test_it_stands_over_the_table_once_with_the_same_form(self):
         v = {"library": "radarr", "libraries": ["radarr"], "rows": [], "levels": [], "profiles": [prof("1080p")], "cutoffs": []}
@@ -94,10 +118,10 @@ class Links(unittest.TestCase):
             self.assertNotIn("#lband", self.tail(res))
 
     def test_why_not_says_it_once(self):
-        t = {"instance": "radarr", "id": 7, "title": "Oak Tree", "monitored": True, "notes": [], "targets": [], "mode": "tiered",
+        t = {"instance": "radarr", "id": 7, "title": "Oak Tree", "monitored": True, "notes": [], "targets": [], "mode": "tiered", "stop_ours": True,
              "verdict": "not a sweep target: nothing to upgrade or fetch under the current rules"}
         self.assertEqual(S.why_not_sentence(t).count(LINK), 1)
-        self.assertNotIn("#lband", S.why_not_sentence(dict(t, mode="addon")))
+        self.assertNotIn("#lband", S.why_not_sentence(dict(t, stop_ours=False)))       # a Keep title, or a profile it doesn't score
         st = S.title_state(movie(cutoff_score=3700, stop_ours=True), {})
         self.assertEqual(S.why_not_sentence(t, state=st, lib="radarr").count(LINK), 1)
 

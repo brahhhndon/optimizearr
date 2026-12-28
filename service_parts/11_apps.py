@@ -2418,7 +2418,7 @@ def why_off_list_words(t, link=True):
                 "ones under the quality cutoff, and it is neither. Radarr/Sonarr upgrades it on its own")
     if v == "not a sweep target: nothing to upgrade or fetch under the current rules":
         return ("its file already meets your rules and nothing is missing, so there is nothing to search for"
-                + (f" ({stop_score_link(t['instance'])})" if t.get("mode") == "tiered" and t.get("instance") and link else ""))
+                + (f" ({stop_score_link(t['instance'])})" if t.get("stop_ours") is True and t.get("instance") and link else ""))
     if v.startswith("not a sweep target: "):
         return why_words_html(v[len("not a sweep target: "):])
     notes = _strs(t.get("notes"))

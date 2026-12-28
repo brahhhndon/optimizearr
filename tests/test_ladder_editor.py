@@ -221,6 +221,15 @@ class Pages(CH.Base):
         self.assertEqual(code, 200, path)
         return Ladder(body.decode())
 
+    def test_a_viewer_reads_when_upgrades_stop_and_no_word_of_a_change(self):
+        """1.2.10: the fold said Change these scores and how to fill the form in, with the form taken out"""
+        words = ("Change these scores", "Blank fields are left as they are")
+        for role, there in (("admin", True), ("viewer", False)):
+            with mock.patch.object(S.Handler, "_role", lambda h, role=role: role):
+                h = self.req("GET", "/ladder?lib=sonarr")[1].decode()
+            self.assertEqual([w in h for w in words], [there] * 2, role)
+            self.assertIn("upgrades stop at", h)
+
     def post(self, path, body, script=False):
         return self.req("POST", path, body, dict(self.origin, **(JS if script else HTML)))
 
