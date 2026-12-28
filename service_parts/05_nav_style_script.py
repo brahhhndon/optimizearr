@@ -3917,7 +3917,7 @@ def summary_text(text, semis=True):
         if mv.group(1) == "PASSED":
             return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else \
                 " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_lossless_said(t),
-                                     verify_empty_said(t)) if x)
+                                     verify_keep_said(t), verify_empty_said(t)) if x)
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")

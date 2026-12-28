@@ -1672,6 +1672,17 @@ def verify_empty(summary):
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
 
 
+LOSSLESS_HELD_TOO = " (when the plan holds the move back, it says what to change first)."
+
+
+def verify_keep_said(summary):
+    """1.2.8: the titles on the Keep list a passing config check found can't move there, as a sentence, or "" """
+    m = re.search(r"\((\d+) titles? can't move to Keep: run plan\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return "" if not n else (f"{n} title{' on your Keep list can' if n == 1 else 's on your Keep list can'}'t move to Keep: Changes, Run plan "
+                             f"says why. The upgrade search leaves {'it' if n == 1 else 'them'} alone until then.")
+
+
 def lossless_waits(summary):
     """"2 movies wait", from a passing config check's line, or "" """
     m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
@@ -1684,7 +1695,7 @@ def verify_lossless_said(summary):
     m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
     n = int(m.group(1)) if m else 0
     return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
-                             f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
+                             f"copy: Changes, Run plan, then Apply{LOSSLESS_HELD_TOO} The upgrade search leaves {'it' if n == 1 else 'them'} "
                              "alone until then, and queue cleaning's own removals are paused.")
 
 
@@ -1702,7 +1713,7 @@ def lossless_hold(summary, ver):
     m = re.search(r"\((\d+) movies? wait", str(summary or ""))
     n = n or int(m.group(1))
     return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
-            "and a removal can start a new search. Run plan on Changes, then press Apply. They start again once the config "
+            f"and a removal can start a new search. Run plan on Changes, then press Apply{LOSSLESS_HELD_TOO} They start again once the config "
             "check passes with no such movie")
 
 

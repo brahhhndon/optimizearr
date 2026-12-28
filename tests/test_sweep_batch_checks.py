@@ -240,7 +240,7 @@ class PlanGoesStale(_Sweep):
                     raise answers[p]
                 return answers[p]
             raise RuntimeError("HTTP 404")
-        answers = {"/series/1": series, "/episode?seriesId=1": eps}
+        answers = {"/series/1": series, "/episode?seriesId=1": eps, "/qualityprofile": []}
         cli = SimpleNamespace(get=get)
         return r, series, eps, answers, lambda: T.files_changed(self.model, cli, "sonarr", r)
 

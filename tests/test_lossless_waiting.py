@@ -296,6 +296,21 @@ class TheSearch(LosslessBase):
         rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264")])
         self.assertEqual(rows[0]["to_lossless"], T.LOSSLESS_WAIT_SKIP)
 
+    def test_a_held_move_still_counts_as_waiting(self):
+        """1.2.8 (writes-3): no plan moves it, its sound can be replaced all the same: the check, the drift and queue cleaning's
+        pause go on as they did for a planned one"""
+        self.settle()
+        self.arrives()
+        self.model.c["instances"]["radarr"]["delete_profiles"] = [LOSSLESS]
+        out = self.check(True, [SAID, f"warn  radarr: 1 title not moved into '{LOSSLESS}'"])
+        self.assertIn(f"({SAID})", out.strip().splitlines()[-1])
+        self.assertEqual(self.verified["to_lossless"], {"radarr": 1})
+        self.assertTrue(S.lossless_hold(out.strip().splitlines()[-1], {}))
+        self.assertIn("when the plan holds the move back, it says what to change first", S.lossless_hold("", self.verified))
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("radarr a move waits", out)
+
     def test_allow_an_upgrade_does_not_let_it_go(self):
         r = dict(self.row(9, "x264"), to_lossless=T.LOSSLESS_WAIT_SKIP)
         self.assertEqual(T.plan_skip(r, {T.target_key(r): {"allow": {"at": 1}}}, {}, None, set(), {}, 1), T.LOSSLESS_WAIT_SKIP)

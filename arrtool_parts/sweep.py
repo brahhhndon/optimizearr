@@ -1314,7 +1314,7 @@ def left_alone_now(model, cli, app, r):
             return f"its profile is '{prof['name']}' now", it
         if leaving_profile(lib, prof.get("name")):
             return leaving_profile(lib, prof.get("name")), it
-    return "", it
+    return keep_held_ids(model, r["instance"], cli, app, [it]).get(it["id"], ""), it
 
 
 def pack_first_now(model, cli, r):
@@ -3337,15 +3337,17 @@ def retries_spent_words(sw):
 def hold_lossless(model, clients, rows, items=None):
     """1.2.7 (C8-1): each row of a movie that waits to move to its Lossless copy is held (plan_skip says so), in every lane:
     until Apply has moved it, its profile still lets a smaller x265 release take its lossless sound. A library that can't
-    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them"""
+    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them.
+    1.2.8: so is a title on the Keep list whose move there is held (keep_held_ids)"""
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
-            ids, why = lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)), ""
+            ids, why = {**lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)),
+                        **keep_held_ids(model, n, cli, app, (items or {}).get(n))}, ""
         except Abort:
             raise
         except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
-            ids, why = None, f"whether it waits to move to a Lossless copy couldn't be read ({redact(str(e))[:80]})"
+            ids, why = None, f"whether it waits to move to a Lossless or Keep copy couldn't be read ({redact(str(e))[:80]})"
         for r in rows:
             if r["instance"] == n and (ids is None or r["id"] in ids):
                 r["to_lossless"] = why or ids[r["id"]]
