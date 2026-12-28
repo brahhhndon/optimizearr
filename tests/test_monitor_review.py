@@ -96,6 +96,13 @@ class Radarr(unittest.TestCase):
         cli = FakeArr("radarr", items, files, history)
         return T.monitor_review(FakeModel(overlay), "radarr", cli, "radarr"), cli
 
+    def test_a_title_that_any_keep_entry_names_is_not_offered(self):
+        """1.2.10: Standard first in a hand-edited file, Keep second"""
+        both = {"Standard": [{"title": "Low One", "tmdbId": 101}], "Keep": [{"title": "Low One"}]}
+        for overlay, n in ((None, 1), ({"radarr": {"variants": both}}, 0)):
+            res, _ = self.run_it([movie(1, "Low One", False)], [mfile(1, 3700)], overlay=overlay)
+            self.assertEqual(len(res["low"]), n)
+
     def test_unmonitored_well_under_until_is_listed_with_why(self):
         items = [movie(1, "Low One", False), movie(2, "Near One", False), movie(3, "Kept One", False, profile=2),
                  movie(4, "Monitored Low", True), movie(5, "No File", False, has=False),

@@ -177,7 +177,7 @@ class MSAmbiguousIds(MS.Base):
         self.assertEqual(sorted(sec["tvdb:428163"]["rks"]), sorted([s1, s2]))
         self.assertEqual(sec["tvdb:7"]["rk"], MS.hexid(53))
         p = {"tvdb:428163": sec["tvdb:428163"]}
-        with mock.patch.object(T, "_overlay_variant", lambda *a: None):
+        with mock.patch.object(T, "_overlay_variant", lambda *a, **k: None):
             ok, why, _ = T.ls_judge(None, "sonarr", "sonarr", {"tvdbId": 428163, "monitored": True,
                                                               "statistics": {"episodeFileCount": 3}},
                                     {}, {}, p, None, None, MS.NOW, 365)

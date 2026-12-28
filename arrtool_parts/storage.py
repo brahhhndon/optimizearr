@@ -4145,7 +4145,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs)
             profile = profiles.get(it.get("qualityProfileId"), "")
             variant = variant_of(profile)
-            listed = _overlay_variant(model, n, app, it)
+            listed = _overlay_variant(model, n, app, it, any_keep=True)
             w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
             unknown = bool(plays["why"]) or not plays["names"] and _plays_unknown(items_of(app, it))
             gbh = gb / hrs if hrs else 0

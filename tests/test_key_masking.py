@@ -89,6 +89,7 @@ class AppsOwnWords(unittest.TestCase):
                 self.assertNotIn(KEY, out)
                 self.assertTrue(out.startswith("failed: ") and out.endswith(" again"), out)
                 self.assertIn("fd00::1" if "fd00" in u else "t.example", out)
+        self.assertNotIn("ab", T.app_words("failed: https://:ab;cd@host again"))          # a login with no name
         for same in ("see https://qbit:8080; then", "http://a;", "a;b=c"):
             self.assertEqual(T.app_words(same), same)
 

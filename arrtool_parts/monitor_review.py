@@ -154,7 +154,7 @@ def monitor_review(model, name, cli, app, items=None, profiles=None, file_lists=
         if until is None:
             continue
         settled = (variant_of(pname) == "Keep" or p.get("upgradeAllowed") is False)
-        ov = _overlay_variant(model, name, app, it) if getattr(model, "o", None) is not None else None
+        ov = _overlay_variant(model, name, app, it, any_keep=True) if getattr(model, "o", None) is not None else None
         ranks, cut = profile_quality_ranks(p)
         base = {"item": it["id"], "title": str(it.get("title") or "")[:200], "year": _mr_int(it.get("year")),
                 "profile": pname[:100], "until": until}
