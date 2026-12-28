@@ -735,6 +735,8 @@ class Page(SC.Page):
         self.assertIn("… and 1 more", page)
         self.assertIn("c.mkv", page)
         self.assertNotIn("d.mkv", page)                                             # still only the first ones are listed
+        self.assertEqual(page.count("not listed (only the first 3 are)"), 3)       # d's, e's and f's folder
+        self.assertNotIn(">empty<", page)
 
     def test_one_folder_of_young_files_hides_no_expired_one_of_another(self):
         page, ids = self.expire_page(5, a=("a", "20991231", True), b=("a", "20991231", True), c=("a", "20991231", True),

@@ -1608,6 +1608,7 @@ def _storage_quarantine(d, q):
             lst = (f"<details><summary>{plural(_int(f.get('files')), 'file')}</summary><ul>" + "".join(
                 f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))})</span></li>" for r in rows) + more +
                 "</ul></details>") if rows else "<span class=warn>couldn't be read</span>" if f.get("unread") else \
+                f"<span class=mut>not listed (only the first {arrtool.QUARANTINE_LIST_MAX} are)</span>" if _int(f.get("files")) else \
                 "<span class=mut>empty</span>"
             # Move back…: the same button (same form, same journal id, same gate) as To fix → Storage ideas' row
             bs = quarantine_batches_in(f, undo) if on else []
