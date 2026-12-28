@@ -868,9 +868,9 @@ everywhere.
   200) holds the time, the target's kind and id (a hash of its type and its variables' names), the key, the level and an HTTP
   status or error kind: never a URL, topic or error text. A push that got no answer, 429 or 5xx waits in
   `state/service.json` with its text for up to 24 hours and goes again to that target only, by the settings of that moment
-  (removed, muted, high only): never a new kind of write, and nothing reaches an app.
+  (removed, muted, high only), sooner once that target takes a message: never a new kind of write, and nothing reaches an app.
 - **Notifications → Send test** (`POST /settings/notify-test`, `index` only) sends one test push to the one target the
-  config lists at that index, now; it writes nothing but the delivery log. A To fix row for a
+  config lists at that index, now; it writes nothing but the delivery log, and messages that wait for that target go at the next tick. A To fix row for a
   target that takes no messages has the same button. Undo: none needed.
 - **Keys → Save and test** (`POST /settings/key`, `env` and `value`; from an Integrations card also `card`) is the
   Keys gate: `save_key` saves one variable the config uses, for the addresses that use it, in `secrets.json` (0600),

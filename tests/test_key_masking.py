@@ -2,7 +2,7 @@
 address, stood readable in Python's own errors ("Invalid header value b'...'", "nonnumeric port: '...'"): on pages, in
 /api/status, in logs, state files, alerts and the support bundle. Every key and password here is made up.
 Run: python3 -m unittest tests.test_key_masking -v"""
-import argparse, contextlib, csv, http.client, http.server, io, json, os, subprocess, sys, unittest, urllib.error, urllib.request, zipfile
+import argparse, contextlib, csv, http.client, http.server, io, json, os, re, subprocess, sys, time, unittest, urllib.error, urllib.request, zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -71,10 +71,51 @@ class AppsOwnWords(unittest.TestCase):
             self.assertEqual(T.app_words(same), same)
         for name in ("passkey", "torrent_pass", "rsskey", "authkey"):                # the second net: no address around it
             self.assertEqual(T.redact(f"id=1&{name}={KEY}&x=2"), f"id=1&{name}=[redacted]&x=2")
-        import time
         t = time.monotonic()
         T.app_words("https://a]" * 2000 + "http:" * 2000)
         self.assertLess(time.monotonic() - t, 5)
+
+    def test_the_later_steps_never_keep_a_trackers_key_from_being_seen(self):
+        """1.2.10: the word "announce" stood in the part that the ; step takes away, so the encoded address beside it stayed"""
+        self.assertNotIn("madeupKEY", T.app_words("udp%3A%2F%2Ft.example%2FmadeupKEY,https://h.example;a=%2Fannounce"))
+
+    # app_words' first step as it was up to 1.2.9, kept here to compare with
+    OLD_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
+                        r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+    def test_what_follows_a_semicolon_after_the_host(self):
+        """1.2.10 (110)"""
+        for u in (f"https://t.example;jsessionid={KEY}", f"https://t.example;a=1;jsessionid={KEY}/x?y=1", f"https://t.example:80;{KEY}",
+                  f"https://[fd00::1]:80;s={KEY}", f"https://bob:{KEY}@t.example;s={KEY}", f"https://bob:{KEY};x@t.example;s={KEY}", f"https://t.example;a[1]={KEY}",
+                  f"https:\\/\\/t.example;s={KEY}\\/b"):
+            for text in (f"failed: [GET] at [{u}] again", f"failed: {u} again"):
+                out = T.app_words(text)
+                self.assertNotIn(KEY, out)
+                self.assertTrue(out.startswith("failed: ") and out.endswith(" again"), out)
+                self.assertIn("fd00::1" if "fd00" in u else "t.example", out)
+        self.assertNotIn("ab", T.app_words("failed: https://:ab;cd@host again"))          # a login with no name
+        for same in ("see https://qbit:8080; then", "http://a;", "a;b=c"):
+            self.assertEqual(T.app_words(same), same)
+
+    def test_no_bracket_is_left_over(self):
+        T.add_secret(KEY)
+        self.assertEqual(T.app_words(f"at [https://t.example/dl?x={KEY}] again"), "at [https://t.example/[address hidden]] again")
+
+    def test_it_never_shows_more_than_before(self):
+        """all it shows was shown before, in the same order: over the shapes and some thousand made-up texts"""
+        import random
+        rnd, mark = random.Random(110), "[address hidden]"
+        bits = ["http://", "https://", "udp:\\/\\/", "magnet:", "a.example", "[fd00::1]", ":80", "/", "\\/", "?", "#", ";", "]", "[", "&k=",
+                "\\u0026", " ", "'", '"', "<", "@", KEY, "[redacted]", "x", ";s=", "]]", mark]
+        texts = [f"at [{u}] x" for u in self.SHAPES] + ["".join(rnd.choices(bits, k=rnd.randint(2, 14))) for _ in range(20000)]
+        for text in texts:
+            rest = iter(self.OLD_RX.sub(r"\1/[address hidden]", T.redact(text)).replace(mark, "\0"))
+            new = T.app_words(text).replace(mark, "\0").replace("/\0", "")
+            self.assertTrue(all(c in rest for c in new.replace("\0", "")), text)
+        for text in ("https://a;" * 2000, "[redacted]" * 2000, "https://" + "a" * 20000, "https://" + "[a]" * 9000):
+            t = time.monotonic()
+            T.app_words(text)
+            self.assertLess(time.monotonic() - t, 5, text[:20])
 
     def client(self, answer, code=500, raw=None, version=None):
         class App(http.server.BaseHTTPRequestHandler):
@@ -264,7 +305,6 @@ class LoginInAnAddress(unittest.TestCase):
                      "`http://h:8989`", "http://h:8989&#39;", "[http://h:8989]"):
             self.assertEqual(T.shown(same), same)
             self.assertEqual(T.shown(json.dumps([same, "x@y"]), written=True), json.dumps([same, "x@y"]))
-        import time
         t = time.monotonic()
         T.shown("://a:b" * 40000 + "@", written=True)
         T.shown("[" + '"://a:b \\\\ nonnumeric port: ", ' * 40000 + "0]", written=True)

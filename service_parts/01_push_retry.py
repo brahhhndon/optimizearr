@@ -120,8 +120,18 @@ class PushRetry:
                 self._push_took(tid, key)
             if again and not over:
                 self._push_add(tid, key, level, title, msg, now, tries=1, unsure=int(unsure))
-            if level == "high" or again:
+            opened = ok and self._push_open(tid, now)
+            if level == "high" or again or opened:
                 self.save()
+
+    def _push_open(self, tid, now):
+        """1.2.10 (130): this target takes messages again, so what waits for it goes at the next tick, not at its own time up
+        to an hour away. Sends nothing itself (quiet hours and the rest are the tick's). Not one that may have arrived.
+        -> whether a time changed. Under self.lock"""
+        moved = [w for w in self.push_wait if w["id"] == tid and w["tries"] and not w["unsure"] and parse_iso(w["next"]) > now]
+        for w in moved:
+            w["next"] = iso(now)
+        return bool(moved)
 
     def _push_took(self, tid, key):
         for k, p in self.problems.items():

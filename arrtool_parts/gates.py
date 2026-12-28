@@ -259,10 +259,18 @@ def log_words(text):
         m.group(0)[len(m.group(1)):]) else m.group(0), text))
 
 
+# 1.2.10 (110): what follows a ; right after the host (";jsessionid=KEY"). A step of its own on the first one's result, so
+# it only ever takes away: a ; in the first pattern moved where its matches start, and it then hid less in some texts
+_HOST_PARAMS_RX = re.compile(r"(?i)\b((?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]{0,60}\]|[^\s/?#;\"'<>\\\[\]]){1,255})"
+                             r";(?:[^\s\"'<>\[\]]|\[(?!address hidden)|\](?=[\w/&=%.~-]))+(?:\[address hidden\])?")
+
+
 def app_words(text):
     """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
     is cut: half a key is no longer known as one"""
-    return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text)))
+    # the login and the ; go last: before _announce_bare they could take the word it looks for, and leave a key beside it
+    said = _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text)))
+    return _HOST_PARAMS_RX.sub(r"\1/[address hidden]", _ANY_URL_LOGIN_RX.sub("", said)).replace("[address hidden]]]", "[address hidden]]")
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many

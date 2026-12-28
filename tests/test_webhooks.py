@@ -205,6 +205,16 @@ class Http(D.HttpBase):
                          401)
         self.assertEqual(self.req("POST", S.WEBHOOK_POST, ck, {"source": "nzbget", "action": "create"})[0], 400)
 
+    def test_remove_needs_a_login_too(self):
+        """1.2.10 (W4-1): the login went and "No login on this network" was picked: anyone at home could press Remove"""
+        self.start()
+        self.make(self.login())
+        with mock.patch.object(self.svc, "auth_on", return_value=False), self.assertRaisesRegex(ValueError, "set a password first"):
+            self.svc.remove_webhook("radarr")
+        self.assertIn("radarr", self.svc._hooks(self.svc._store()))
+        self.svc.remove_webhook("radarr")
+        self.assertNotIn("radarr", self.svc._hooks(self.svc._store()))
+
     def test_a_slow_calls_log_line_holds_no_secret(self):
         self.start()
         path, _ = self.make(self.login())
