@@ -2643,6 +2643,18 @@ def old_lists_html(rows, soon=None):
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
+def press_cut_html(rows):
+    """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off by a stop at 14:02."""
+    out = []
+    for e in rows or []:
+        n, i = e.get("instance"), _int(e.get("item"))
+        t = _e(e.get("title") or "")
+        t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
+        out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
+                   f"({_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+    return "".join(out)
+
+
 def needs_you_html(st, hide=False):
     """Status' one answer to "is everything OK?": a verdict that counts exactly the list under it (Broken now,
     Problems, To decide, the Plan and apply step), and the list. Problems is the sidebar badge's number and To decide
@@ -2715,6 +2727,9 @@ def needs_you_html(st, hide=False):
             "own." if n_old == 1 else
             f"{n_old} lists on To fix are from before the update and not counted: Check again on each below, or they "
             "run again on their own.") + "</span>")
+    elif st.get("press_cut"):
+        cls = "warn"
+        verdict = "<b>Look at this.</b> <span class=vsub>Nothing else is waiting for you.</span>"
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
@@ -2733,6 +2748,8 @@ def needs_you_html(st, hide=False):
     # the Plan and apply step here, else the update note's own (after_update_html, main=)
     pri = "btn small" if lead else "btn pri"
     items = []
+    if st.get("press_cut"):
+        items.append(press_cut_html(st["press_cut"]))
     if red:
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
     if amber:

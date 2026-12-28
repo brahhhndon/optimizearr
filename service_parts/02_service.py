@@ -538,6 +538,7 @@ class Service(PushRetry):
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
         self.act_at, self.act_times = {}, collections.deque()
+        self._press_init(now)
         self._ui_extras_init()
         # Prowlarr indexer id -> (when, do, value read back): Set priority to 50 (lowest)…, Disable…, an Undo and Set the
         # suggested priorities… alike; laid over the Apps check and the scorecard until each reads Prowlarr again
@@ -2492,7 +2493,9 @@ class Service(PushRetry):
 
         def should_abort():
             self.take_signal()
-            if self.shutdown_at is not None and (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT:
+            # 1.2.9 (P6-1): a check that only reads ends at once: it keeps its last result and runs again after the start
+            if self.shutdown_at is not None and (recheck_ok_job(name) or
+                                                 (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT):
                 return True
             # elapsed time on the monotonic clock only: a wall clock stepped forward (NTP, the owner) is not a job
             # running past its limit, and a writer killed for it mid-send leaves half its work done
@@ -3081,10 +3084,18 @@ class Service(PushRetry):
             self.lookup_worker_stop()
 
     def finish_shutdown(self, sleep=time.sleep):
-        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch, then end it (SIGTERM, then SIGKILL): the
-        service exiting must not leave a sweep running on its own, still searching with nothing watching it"""
-        while self.sweep_alive() and (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
+        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch and for a pressed button's work (1.2.9,
+        C10-1), then end them (SIGTERM, then SIGKILL): the service exiting must not leave a sweep running on its own, still
+        searching with nothing watching it, nor cut a button off between its two steps"""
+        while (self.sweep_alive() or self.press_open) and \
+                (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
             sleep(1)
+        self.press_shut = True                          # a list of commands sends no next one
+        if self.press_open:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} a button's work didn't end within {SHUTDOWN_WAIT} s: "
+                                      "ending it (" + ", ".join(e["do"] for e in list(self.press_open.values())) + ")\n")
+        for c in list(ACT_PROCS):
+            end_child(c, 5)
         p = self.sweep.get("proc")
         if p is not None and p.poll() is None:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the upgrade search didn't end within {SHUTDOWN_WAIT} s: "
@@ -13609,9 +13620,87 @@ class Service(PushRetry):
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
-                              timeout=timeout, cwd=HERE, input=stdin,
-                              env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        p = subprocess.Popen(launch_argv(args), stdin=None if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, errors="backslashreplace", cwd=HERE,
+                             env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        ACT_PROCS.add(p)
+        try:
+            out, err = p.communicate(stdin, timeout=timeout)
+            return subprocess.CompletedProcess(args, p.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            # 1.2.9 (C10-2): told to stop first, so it can journal and say what it did; ended only if it doesn't
+            p.terminate()
+            try:
+                out, err = p.communicate(timeout=ACT_END_WAIT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out, err = p.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=out, stderr=err) from None
+        finally:
+            ACT_PROCS.discard(p)
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+    def _press_init(self, now):
+        """1.2.9 (C10-1): the presses that run now (press_open; press_shut: a stop has waited long enough), and those the
+        last stop cut off, from PRESS_FILE. Safe mode reads and writes nothing"""
+        self.press_local, self.press_open, self.press_shut, self.press_cuts = threading.local(), {}, False, []
+        if self.safe_mode:
+            return
+        d = read_json_or_none(os.path.join(self.state_dir, PRESS_FILE))
+        rows = d.get("presses") if isinstance(d, dict) else None
+        for e in rows if isinstance(rows, list) else []:
+            at = parse_iso(e.get("at")) if isinstance(e, dict) else None
+            if at and isinstance(e.get("do"), str) and abs((now - at).total_seconds()) < PRESS_CUT_DAYS * 86400:
+                self.press_cuts.append({k: str(e[k])[:200] for k in ("do", "name", "title", "instance", "item", "at") if e.get(k)})
+        self.press_cuts = self.press_cuts[-ACT_WAIT_MAX:]
+
+    def _press_save(self):
+        """call it with self.lock held. A disk that can't be written never stops a press"""
+        try:
+            self._write_json(os.path.join(self.state_dir, PRESS_FILE),
+                             {"presses": self.press_cuts + list(self.press_open.values())})
+        except OSError:
+            pass
+
+    def press_cut(self):
+        """the presses a stop cut off in the last PRESS_CUT_DAYS days, for Status"""
+        now = self.clock()
+        return [e for e in self.press_cuts if (at := parse_iso(e["at"])) and
+                (now - at).total_seconds() < PRESS_CUT_DAYS * 86400]
+
+    @contextlib.contextmanager
+    def press_running(self, f):
+        """around one press's work: a stop waits for it, and one that sends something is on PRESS_FILE while it runs. Once
+        the service is stopping no new one starts (BlockingIOError); the commands of a list that runs already go on until
+        the stop has waited SHUTDOWN_WAIT"""
+        do, inside = str(f.get("do") or ""), getattr(self.press_local, "on", False)
+        if do in ACT_READS or do == "queue-look" or do.endswith("-preview"):
+            yield
+            return
+        if self.press_shut or not inside and (self.shutdown_at is not None or self.signaled):
+            raise BlockingIOError(PRESS_STOPPING)
+        if inside:
+            yield
+            return
+        k = secrets.token_hex(8)
+        e = {"do": do, "name": act_wait_name(f) or str(f.get("label") or "").rstrip("…. "), "at": iso(self.clock())}
+        e.update({x: str(f[x])[:200] for x in ("title", "instance", "item") if f.get(x)})
+        with self.lock:
+            # pressed again: the one that was cut off is dealt with
+            self.press_cuts = [c for c in self.press_cuts if any(c.get(x) != e.get(x) for x in ("do", "instance", "item"))]
+            self.press_open[k] = e
+            self._press_save()
+        self.press_local.on = True
+        try:
+            yield
+        finally:
+            self.press_local.on = False
+            with self.lock:
+                if not self.press_shut:                  # ended by the stop: it stays on the file, for the next start
+                    self.press_open.pop(k, None)
+                    self._press_save()
 
     def act_args(self, f):
         """a button's form -> (arrtool arguments, rate-limit key), every value checked here (arrtool checks again)"""
@@ -14056,12 +14145,20 @@ class Service(PushRetry):
 
     def act_start(self, f, back, fn=None):
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
-        done within ACT_WAIT_FIRST seconds)"""
+        done within ACT_WAIT_FIRST seconds). 1.2.9 (X8-2): the same button on the same title while its first press still
+        runs sends nothing: that press's own token, so its Working… page opens"""
         tok = secrets.token_hex(8)
-        job = {"f": dict(f), "back": back, "start": time.monotonic(), "wall": int(time.time()), "done": False,
+        try:
+            same = None if fn else self.act_args(f)[1]
+        except (ValueError, KeyError):
+            same = None                                    # act() below refuses it, in its own words
+        job = {"f": dict(f), "back": back, "same": same, "start": time.monotonic(), "wall": int(time.time()), "done": False,
                "res": None, "err": ""}
         with self.lock:
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
+            runs = next((k for k, j in jobs.items() if same and not j["done"] and j.get("same") == same), None)
+            if runs:
+                return runs, False
             now = time.monotonic()
             for k in [k for k, j in jobs.items() if j["done"] and now - j["start"] > ACT_WAIT_KEEP]:
                 del jobs[k]
@@ -14076,7 +14173,8 @@ class Service(PushRetry):
 
         def run():
             try:
-                res, err = (fn() if fn else self.act(f)), ""
+                with self.press_running(f):
+                    res, err = (fn() if fn else self.act(f)), ""
             except subprocess.TimeoutExpired as e:
                 res, err = None, act_error_words(f, e)
             except (ValueError, RuntimeError, BlockingIOError) as e:
@@ -14111,6 +14209,10 @@ class Service(PushRetry):
         """one command from a page button (arrtool act, or import-as --apply; a subprocess: the keys stay out of this
         process). The confirm page comes first for CONFIRM_ACTS (the handler's job). -> {"ok", "message"} or, for an
         Interactive Search, the releases"""
+        with self.press_running(f):
+            return self._act(f)
+
+    def _act(self, f):
         args, key = self.act_args(f)
         do = f.get("do", "")
         if do == "import":
@@ -14187,7 +14289,7 @@ class Service(PushRetry):
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
                                     "arr-retest", "indexer-reject-blocklisted", "indexer-suggested", "queue-remove") + \
-                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
+                arrtool.CLIENT_ACTIONS else ACT_WRITE_LIMIT      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:

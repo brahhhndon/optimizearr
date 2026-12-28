@@ -393,11 +393,15 @@ class Launcher(unittest.TestCase):
         fake = lambda args, **kw: seen.append(args) or subprocess.CompletedProcess(args, 0, "", "")  # noqa: E731
         with unittest.mock.patch.object(S.subprocess, "run", side_effect=fake):
             S.Service._run_explain([sys.executable, S.ARRTOOL, "explain"])
-            S.Service._run_act([sys.executable, S.ARRTOOL, "act"], 5)
             S.Service._run_np([sys.executable, S.ARRTOOL, "now-playing"])
             S.Service._run_key_test([sys.executable, S.ARRTOOL, "test-key"])
             S.Service._run_import([sys.executable, S.ARRTOOL, "import"], b"")
-        self.assertEqual([a[1] for a in seen], [S.ARRTOOL_MAIN] * 5)
+        self.assertEqual([a[1] for a in seen], [S.ARRTOOL_MAIN] * 4)
+        act = unittest.mock.MagicMock()
+        act.return_value.communicate.return_value = ("", "")
+        with unittest.mock.patch.object(S.subprocess, "Popen", act):
+            S.Service._run_act([sys.executable, S.ARRTOOL, "act"], 5)
+        self.assertEqual(act.call_args[0][0], [sys.executable, S.ARRTOOL_MAIN, "act"])
         pop = unittest.mock.MagicMock()
         pop.return_value.stdout = io.StringIO("")
         log = unittest.mock.MagicMock()

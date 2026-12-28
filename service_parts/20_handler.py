@@ -1205,6 +1205,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 st["last_night"] = last_night_status(self.service)
             except Exception:                # noqa: BLE001  nor over this sentence
                 st["last_night"] = ""
+            st["press_cut"] = self.service.press_cut()
             st["reader"] = self._viewer
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
@@ -2504,17 +2505,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._body_peek = self._read_body(n)
         except ValueError:
             return False                           # _form says why
-        if not confirmed_form(self._body_peek) or (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
-            return False                           # no token: the same form may be a press of its own
-        mine, first = store.press(self._confirm_session(), path, self._body_peek)
+        if not confirmed_form(self._body_peek):
+            return False
+        keep = None
+        if (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
+            if path != ACT_POST:
+                return False                       # no token: the same form may be a press of its own
+            keep = ACT_EVERY                       # 1.2.9 (X8-1): act() refuses the same button that long
+        mine, first = store.press(self._confirm_session(), path, self._body_peek, keep)
+        if mine is None:
+            first["done"].wait(PRESS_WAIT)
+            if keep and self._press_failed(first["to"]):
+                store.drop(first)                  # it failed since: this press is a new try
+                mine, first = store.press(self._confirm_session(), path, self._body_peek, keep)
         if mine is not None:
             self._press_rec = mine
             return False
-        first["done"].wait(PRESS_WAIT)
         if not first["to"]:
             return False
         self._send(303, "pressed already", extra={"Location": first["to"]})
         return True
+
+    def _press_failed(self, to):
+        """whether the Working… page a first press opened has ended with an error"""
+        path, _q, tok = str(to or "").partition("?t=")
+        job = self.service.act_peek(tok) if path == ACT_WAIT_PATH else None
+        return bool(job and job["done"] and job["err"])
 
     def _press_landed(self, to):
         """this request's answer, for _pressed_again: where a confirmed form's first press sent the browser"""
@@ -3307,8 +3323,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_releases(res, job["f"], back, tok=tok, view=release_view(q)),
                               "text/html; charset=utf-8")
-        return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(
-            str(res.get("message") or "Done.")))})
+        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message") or "Done.")))
+        if job["f"].get("do") in ("queue-remove", "queue-keep"):
+            loc = queue_remove_landing(back, loc)         # as /act's own answer: back to its open group on Queue
+        return self._send(303, "ok", extra={"Location": loc})
 
     def _log_stream(self, q):
         """GET /ui/api/log-stream?job=&at=: a log's new lines as they are written (Server-Sent Events), for the Logs
@@ -3386,7 +3404,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f"{' in <b>' + _e(job['f'].get('instance')) + '</b>' if job['f'].get('instance') else ''}. "
                 f"This usually takes {_e(wait)}. This page checks again every 3 seconds and shows the result when it "
                 f"is in; started {int(job.get('age') or 0)} s ago.</p><p class=mut>Leaving this page doesn't stop it: "
-                f"Radarr/Sonarr finishes the command either way.</p></div><div class=dlg-f><a class=btn "
+                f"{ACT_WAIT_WHO.get(job['f'].get('do'), 'Radarr/Sonarr finishes the command')} either way.</p></div><div class=dlg-f><a class=btn "
                 f"href='{_e(job['back'])}'>Back</a></div></section>")
         self._readable = True
         # the heading names the action (the card says its state), as the confirm page before it did

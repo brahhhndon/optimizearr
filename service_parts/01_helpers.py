@@ -118,13 +118,22 @@ SEARCH_NOW_POST = "/act/search-now"
 ACT_EVERY = 30               # seconds: the same button on the same title once per 30 seconds
 ACT_BURST = (40, 600)        # at most 40 safe commands per 10 minutes, all buttons together
 QUEUE_ACTED_KEEP = 6 * 3600   # seconds the Queue page marks a row acted on (or until the next queue-clean report)
+ACT_WRITE_LIMIT = 200        # 1.2.9 (C10-2): seconds a button that sends something may take: longer than its app call's 180
+ACT_END_WAIT = 10            # seconds a button's command has to say what it did, once it is told to stop
+ACT_PROCS = set()            # the buttons' commands that run now (Service._run_act), for a stop of the service
+PRESS_FILE = "press-running.json"      # 1.2.9 (C10-1): the presses that send something and run now, and those a stop cut off
+PRESS_CUT_DAYS = 3           # days Status names a press that a stop cut off
+PRESS_STOPPING = "Optimizearr is stopping (a restart or an update). Nothing was sent: press it again once it is back."
 ACT_AT_ONCE = 3              # Interactive Searches take a minute or two: at most three commands run at the same time
 PAGE_ACTS = arrtool.SAFE_ACTIONS + ("import",)          # import: import-as --apply for one needs-you download
 CONFIRM_ACTS = arrtool.CONFIRM_ACTIONS + ("import",)    # these show a confirm page first
 # the buttons that can take a while (an Interactive Search asks every indexer; an import or a delete waits on the
 # arr): the press answers within ACT_WAIT_FIRST seconds, and a "Working…" page reloads itself until the result is in
 SLOW_ACTS = ("releases", "episode-releases", "import", "search", "episode-search", "delete-file", "replace-corrupt",
-             "force-import", "grab", "queue-grab")
+             "force-import", "grab", "queue-grab",
+             # 1.2.9 (X8-2): those that may take minutes too had no Working page, and their button looked unpressed
+             "plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
+             "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS
 ACT_WAIT_FIRST = 2.0           # seconds the POST waits for a slow button before it shows the Working… page
 ACT_WAIT_PATH = "/act/wait"
 ACT_WAIT_KEEP = 900            # seconds a finished result can still be shown (an Interactive Search's list)
@@ -170,6 +179,24 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                              "up to a few minutes"),
                   "fix-bulk": ("Sending the commands you confirmed, one after another, each checked again first",
                                "up to a few minutes")}
+_TORRENT_WAIT = ("Asking the torrent client, each torrent checked again first", "a few seconds")
+ACT_WAIT_WORDS.update({
+    "plex-fix-date": ("Putting the date added back in Plex and reading it again", "a few seconds"),
+    "ms-fix-date": ("Putting the date added back in the media server and reading it again", "a few seconds"),
+    "prowlarr-retest": ("Prowlarr is testing the indexers", "up to a few minutes"),
+    "arr-retest": ("Radarr/Sonarr is testing its indexers", "up to a few minutes"),
+    "indexer-reject-blocklisted": ("Changing the setting; the app tests each indexer before it saves it",
+                                   "up to a few minutes"),
+    "indexer-suggested": ("Setting the priorities in Prowlarr, which tests each indexer before it saves it",
+                          "up to a few minutes"),
+    "queue-remove": ("Radarr/Sonarr is taking the download off its queue", "a few seconds"),
+    **{k: _TORRENT_WAIT for k in arrtool.CLIENT_ACTIONS if k.startswith("qbit-")},
+    "quarantine": ("Moving the files to the quarantine, each checked again first", "up to a minute"),
+    "quarantine-undo": ("Moving the files back, each checked again first", "up to a minute"),
+    "quarantine-expire": ("Deleting the expired files, each checked again first", "up to a minute")})
+# who finishes it, for the ones that aren't Radarr/Sonarr's work
+ACT_WAIT_WHO = {"plex-fix-date": "it finishes", "ms-fix-date": "it finishes", "prowlarr-retest": "Prowlarr finishes the tests",
+                "indexer-suggested": "it finishes", **dict.fromkeys(arrtool.CLIENT_ACTIONS, "it finishes")}
 # the Working… page's heading: the action, as its button said it
 def act_error_words(f, e):
     """a row button's error leads with the button and the title, then the plain words, the exact error after them
@@ -183,8 +210,11 @@ def act_error_words(f, e):
     lead = (f"{name} of {title}: " if name != "That button" else f"{title}: ") if title else \
         f"{name}: " if name != "That button" else ""
     if isinstance(e, subprocess.TimeoutExpired):
-        return (lead + said_mid(timeout_words(lib, wrote=do not in ACT_READS))) if lead else \
-            timeout_words(lib, wrote=do not in ACT_READS)
+        # 1.2.9 (C10-2): what its command said as it was ended (cmd_act)
+        m = re.search(r"ended by SIGTERM \(([^()]{1,200}, nothing more was sent)\)", str(e.stderr or ""))
+        more = f" When it was ended: {m.group(1)}." if m else ""
+        return ((lead + said_mid(timeout_words(lib, wrote=do not in ACT_READS))) if lead else
+                timeout_words(lib, wrote=do not in ACT_READS)) + more
     why, detail = split_said(arrtool.redact(e))
     if re.match(r"^not found / not reachable: ", why):
         rest = why.split(": ", 1)[1]
@@ -475,7 +505,13 @@ ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interac
                   "reslabel": "Set the quality label", "replabel-preview": "Let the upgrade search replace",
                   "remuxlabel-preview": "Fix the label", "remuxlabel": "Fix the label",
                   "replabel": "Let the upgrade search replace", "realow-preview": "Let the upgrade search replace",
-                  "realow": "Let the upgrade search replace"}
+                  "realow": "Let the upgrade search replace",
+                  "queue-remove": "Remove", "monitor": "Monitor", "unmonitor": "Unmonitor",
+                  "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
+                  "prowlarr-retest": "Test the indexers", "arr-retest": "Test the indexers",
+                  "indexer-suggested": "Set the suggested priorities", "replace-corrupt": "Replace file",
+                  "quarantine": "Move to the quarantine", "quarantine-undo": "Move the files back",
+                  "quarantine-expire": "Delete the files for good"}
 
 
 def too_soon_words(name, last, title=None):
@@ -976,8 +1012,9 @@ class FirstPress:
         self.salt = secrets.token_bytes(32)
         self.seen = collections.OrderedDict()        # key -> {"done": Event, "to": Location or None, "at", "keep"}
 
-    def press(self, session, route, body):
-        """-> (this press's record, None) for the first press, (None, the first one's record) for the same again"""
+    def press(self, session, route, body, keep=None):
+        """-> (this press's record, None) for the first press, (None, the first one's record) for the same again. keep:
+        for a form with no token (1.2.9, X8-1): seconds after its answer the same form still is the same click"""
         key = hmac.new(self.salt, b"\0".join((session.encode(), route.encode(), body)), hashlib.sha256).digest()
         now = self.clock()
         with self.lock:
@@ -989,8 +1026,15 @@ class FirstPress:
             while len(self.seen) >= CONFIRM_TOKEN_KEEP:
                 self.seen.popitem(last=False)
             # its token is good for one press, so the same form is the same press for as long as the page was good
-            rec = self.seen[key] = {"done": threading.Event(), "to": None, "at": None, "keep": CONFIRM_TOKEN_TTL}
+            rec = self.seen[key] = {"done": threading.Event(), "to": None, "at": None, "keep": keep or CONFIRM_TOKEN_TTL,
+                                    "again": PRESS_AGAIN if keep is None else 0}
             return rec, None
+
+    def drop(self, rec):
+        """forget a press: the same form is a new one"""
+        with self.lock:
+            for k in [k for k, r in self.seen.items() if r is rec]:
+                del self.seen[k]
 
     def land(self, rec, to):
         """the first press answered: `to` is the page it sent the browser to (None: a page of its own, never kept)"""
@@ -1000,7 +1044,7 @@ class FirstPress:
                 if to is None:
                     rec["keep"] = 0
                 elif "error=" in to:
-                    rec["keep"] = PRESS_AGAIN        # refused: pressed later it is a new try, not the same click
+                    rec["keep"] = rec["again"]       # refused: pressed later it is a new try, not the same click
         rec["done"].set()
 
 
@@ -3491,6 +3535,17 @@ PROC_KEEP_LINES = 400
 PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
+
+
+def end_child(p, wait):
+    """tell a child process to stop, and end it when it hasn't after `wait` seconds; never an error"""
+    for end in (p.terminate, p.kill):
+        try:
+            end()
+            p.wait(wait)
+            return
+        except (OSError, subprocess.TimeoutExpired):
+            continue
 
 
 class Proc:

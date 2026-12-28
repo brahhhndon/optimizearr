@@ -204,6 +204,14 @@ def cmd_act(model, args):
     _ActJournal.sent_ok, _ActJournal.in_doubt, _ActJournal.part = [], "", ""
     try:
         return cmd_act_send(model, args)
+    except Terminated:
+        # 1.2.9 (C10-2): the button's time limit or a stop of the service: what went through, and that the rest wasn't sent
+        done, doubt = _ActJournal.sent_ok, _ActJournal.in_doubt
+        if done or doubt:
+            PART_WAY["words"] = "(" + ", ".join(
+                ([f"{plural_n(len(done), 'change')} went through"] if done else []) +
+                (["the last request has no answer yet"] if doubt else []) + ["nothing more was sent"]) + ")"
+        raise
     except NO_ANSWER_ERRORS as e:
         done, doubt = _ActJournal.sent_ok, _ActJournal.in_doubt
         if not (done or doubt):

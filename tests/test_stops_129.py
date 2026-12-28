@@ -1,0 +1,277 @@
+"""1.2.9: a stop of the service, a button's time limit, a double click and the slow buttons. Offline, made-up titles.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, json, os, subprocess, sys, threading, time, unittest
+from unittest import mock
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
+import _testenv  # noqa: E402,F401
+import arrtool  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_decisions as D  # noqa: E402
+
+SEARCH = {"do": "search", "instance": "radarr", "item": "7", "title": "Fake Movie"}
+
+
+def until(test, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def ok(args, *a, **kw):
+    return subprocess.CompletedProcess(args, 0, json.dumps({"ok": True, "message": "done"}), "")
+
+
+class AStopEndsAJob(C.ServiceBase):
+    """P6-1: a check that only reads ends at once on a stop; a writer keeps its 60 seconds"""
+    def asked(self, job, seconds):
+        svc = self.service(jobs={job: {"at": "05:00"}})
+        got = []
+
+        def run(name, args, log, should_abort=lambda: False):
+            got.append(should_abort())
+            svc.begin_shutdown()
+            self.clock.advance(seconds=seconds)
+            got.append(should_abort())
+            return 0, ["done"]
+        self.runner.run = run
+        svc.run_job(job)
+        return got[:2]
+
+    def test_a_check_ends_at_once(self):
+        self.assertTrue(S.recheck_ok_job("audit"))
+        self.assertEqual(self.asked("audit", 1), [False, True])
+
+    def test_a_writer_keeps_its_time(self):
+        self.assertFalse(S.recheck_ok_job("queue-clean"))
+        self.assertEqual(self.asked("queue-clean", 1), [False, False])
+        self.assertEqual(self.asked("queue-clean", S.SHUTDOWN_WAIT + 1), [False, True])
+
+
+class AStopWaitsForAPress(C.ServiceBase):
+    """C10-1: a stop waits for a pressed button's work, then ends it, and the next start names it"""
+    def pressing(self, form=SEARCH):
+        svc = self.service(jobs={})
+        go, inside = threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+
+        def run(args, *a, **kw):
+            inside.set()
+            go.wait(10)
+            return ok(args)
+        svc.act_runner = run
+        t = threading.Thread(target=lambda: svc.act(dict(form)), daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(10))
+        return svc, go, t
+
+    def on_file(self, svc):
+        with open(os.path.join(svc.state_dir, S.PRESS_FILE)) as fh:
+            return json.load(fh)["presses"]
+
+    def test_it_waits_until_the_press_is_done(self):
+        svc, go, t = self.pressing()
+        self.assertEqual([e["title"] for e in self.on_file(svc)], ["Fake Movie"])
+        svc.begin_shutdown()
+        naps = []
+
+        def sleep(s):
+            naps.append(s)
+            self.clock.advance(seconds=s)
+            if len(naps) == 3:
+                go.set()
+                t.join(10)
+        svc.finish_shutdown(sleep)
+        self.assertEqual(len(naps), 3)
+        self.assertEqual(self.on_file(svc), [])                  # nothing for the next start to name
+        self.assertEqual(self.service(jobs={}).press_cut(), [])
+
+    def test_after_the_wait_it_is_ended_and_the_next_start_names_it(self):
+        svc, go, t = self.pressing()
+        child = mock.MagicMock()
+        svc.begin_shutdown()
+        with mock.patch.object(S, "ACT_PROCS", {child}):
+            svc.finish_shutdown(lambda s: self.clock.advance(seconds=s))
+        child.terminate.assert_called_once()
+        go.set()
+        t.join(10)
+        cut = self.service(jobs={}).press_cut()
+        self.assertEqual([(e["do"], e["title"], e["item"]) for e in cut], [("search", "Fake Movie", "7")])
+        h = S.press_cut_html(cut)
+        self.assertIn("Fake Movie</a> was cut off when Optimizearr stopped", h)
+        self.assertIn("look before you press it again", h)
+        self.clock.advance(hours=24 * S.PRESS_CUT_DAYS + 1)
+        self.assertEqual(self.service(jobs={}).press_cut(), [])
+
+    def test_pressed_again_the_line_goes(self):
+        svc = self.service(jobs={})
+        svc.press_cuts = [{"do": "search", "instance": "radarr", "item": i, "at": S.iso(self.clock())} for i in ("7", "8")]
+        svc.act_runner = ok
+        svc.act(dict(SEARCH))
+        self.assertEqual([e["item"] for e in svc.press_cut()], ["8"])
+
+    def test_nothing_new_is_sent_once_it_stops(self):
+        svc = self.service(jobs={})
+        svc.act_runner = mock.Mock(side_effect=ok)
+        svc.begin_shutdown()
+        with self.assertRaises(BlockingIOError) as e:
+            svc.act(dict(SEARCH))
+        self.assertIn("Nothing was sent", str(e.exception))
+        svc.act_runner.assert_not_called()
+
+    def test_a_list_that_runs_goes_on_until_the_wait_is_over(self):
+        svc = self.service(jobs={})
+        with svc.press_running({"do": "fix-bulk"}):
+            svc.begin_shutdown()
+            with svc.press_running({"do": "search"}):
+                pass
+            svc.press_shut = True
+            with self.assertRaises(BlockingIOError), svc.press_running({"do": "search"}):
+                pass
+
+    def test_a_look_is_not_a_press(self):
+        svc = self.service(jobs={})
+        for do in ("releases", "queue-look", "undo-preview"):
+            with svc.press_running({"do": do}):
+                self.assertEqual(svc.press_open, {}, do)
+
+    def test_status_says_it_instead_of_the_all_clear(self):
+        e = {"do": "replace-corrupt", "name": "Replace file", "title": "Fake <Movie>", "at": S.iso(datetime.datetime.now())}
+        h = S.needs_you_html({"press_cut": [e]})
+        self.assertIn("Replace file</b> of Fake &lt;Movie&gt; was cut off", h)
+        self.assertNotIn("allclear", h)
+        self.assertIn("allclear", S.needs_you_html({}))
+
+
+class AButtonsTimeLimit(C.ServiceBase):
+    """C10-2: a button's command is told to stop before it is ended, and says what it did"""
+    def ended(self, code, wait=10):
+        with mock.patch.object(S, "launch_argv", lambda a: [sys.executable, "-c", code]), \
+                mock.patch.object(S, "ACT_END_WAIT", wait), self.assertRaises(subprocess.TimeoutExpired) as e:
+            S.Service._run_act(["x"], 1.5)
+        self.assertEqual(S.ACT_PROCS, set())
+        return e.exception
+
+    def test_it_may_say_what_it_did(self):
+        e = self.ended("import signal,sys,time\n"
+                       "def end(*a):\n"
+                       " print('STOP: ended by SIGTERM (1 change went through, nothing more was sent)', file=sys.stderr)\n"
+                       " sys.exit(143)\n"
+                       "signal.signal(signal.SIGTERM, end)\ntime.sleep(60)")
+        words = S.act_error_words({"do": "delete-file", "instance": "radarr", "title": "Fake Movie"}, e)
+        self.assertIn("took too long to answer", words)
+        self.assertIn("When it was ended: 1 change went through, nothing more was sent.", words)
+
+    def test_one_that_does_not_end_is_killed(self):
+        t = time.monotonic()
+        self.ended("import signal,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\ntime.sleep(60)", wait=0.3)
+        self.assertLess(time.monotonic() - t, 30)
+
+    def test_a_button_that_sends_something_outlasts_its_app_call(self):
+        svc = self.service(jobs={})
+        got = []
+        svc.act_runner = lambda args, t, **kw: got.append(t) or ok(args)
+        svc.act(dict(SEARCH))
+        self.assertGreater(got[0], 180)
+
+    def test_arrtool_says_what_went_through(self):
+        def sends(model, args):
+            arrtool._ActJournal.sent_ok.append("DELETE /moviefile/70")
+            arrtool._ActJournal.in_doubt = "POST /command"
+            raise arrtool.Terminated("SIGTERM")
+        with mock.patch.object(arrtool, "cmd_act_send", sends), mock.patch.dict(arrtool.PART_WAY, words=""), \
+                self.assertRaises(arrtool.Terminated):
+            try:
+                arrtool.cmd_act(None, mock.Mock(instance="radarr"))
+            finally:
+                words = arrtool.PART_WAY["words"]
+                arrtool._ActJournal.sent_ok, arrtool._ActJournal.in_doubt = [], ""
+        self.assertEqual(words, "(1 change went through, the last request has no answer yet, nothing more was sent)")
+
+
+class SlowButtons(C.ServiceBase):
+    """X8-2: every button that may take minutes has its Working page, and a second press opens the first one's"""
+    def test_each_slow_button_has_its_words(self):
+        for do in ("plex-fix-date", "ms-fix-date", "prowlarr-retest", "arr-retest", "indexer-reject-blocklisted",
+                   "indexer-suggested", "queue-remove") + arrtool.CLIENT_ACTIONS:
+            self.assertIn(do, S.SLOW_ACTS)
+            self.assertIn(do, S.ACT_WAIT_WORDS)
+
+    def test_the_same_button_opens_the_running_one(self):
+        svc = self.service(jobs={})
+        go, calls = threading.Event(), []
+        self.addCleanup(go.set)
+
+        def run(args, *a, **kw):
+            calls.append(args)
+            go.wait(10)
+            return ok(args)
+        svc.act_runner = run
+        with mock.patch.object(S, "ACT_WAIT_FIRST", 0.05):
+            tok, done = svc.act_start(dict(SEARCH), "/")
+            self.assertFalse(done)
+            self.assertEqual(svc.act_start(dict(SEARCH), "/"), (tok, False))
+            self.assertTrue(until(lambda: calls))
+            other, _ = svc.act_start(dict(SEARCH, item="8"), "/")
+            self.assertNotEqual(other, tok)
+            self.assertTrue(until(lambda: len(calls) == 2))
+            go.set()
+            self.assertTrue(until(lambda: svc.act_peek(tok)["done"]))
+        self.assertEqual(len(calls), 2)
+
+
+class ADoubleClick(D.HttpBase):
+    """X8-1: a confirmed button with no single-use token, clicked twice, shows the first click's result"""
+    FORM = {"do": "monitor", "instance": "radarr", "item": "7", "title": "Fake Movie", "confirmed": "1", "back": "/"}
+
+    def html(self, extra=None):
+        return dict(self.origin, Accept="text/html", **(extra or {}))
+
+    def set_password(self):
+        pw = "made-up password 129"
+        code, _, h = self.req("POST", "/settings/password", self.html(),
+                              {"code": self.svc.setup_code(), "new": pw, "again": pw})
+        self.assertEqual(code, 303)
+        return {"Cookie": h["Set-Cookie"].split(";")[0]}
+
+    def press(self, ck):
+        return self.req("POST", S.ACT_POST, self.html(ck), dict(self.FORM))
+
+    def ready(self, run):
+        self.start()
+        self.svc.act_runner = run
+        return self.set_password()
+
+    def test_the_second_click_shows_the_first_ones_result(self):
+        calls = []
+        ck = self.ready(lambda args, *a, **kw: calls.append(args) or ok(args))
+        one, two = self.press(ck), self.press(ck)
+        self.assertEqual(one[0], 303)
+        self.assertNotIn("error=", one[2]["Location"])
+        self.assertEqual(two[2]["Location"], one[2]["Location"])
+        self.assertEqual(len(calls), 1)
+        clock = self.svc.first_press.clock
+        self.clock.advance(seconds=S.ACT_EVERY + 1)
+        with mock.patch.object(self.svc.first_press, "clock", lambda: clock() + S.ACT_EVERY + 1):
+            self.press(ck)
+        self.assertEqual(len(calls), 2)                          # later it is a press of its own
+
+    def test_a_failed_one_can_be_pressed_again_at_once(self):
+        calls = []
+
+        def run(args, *a, **kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 2, "", "STOP: radarr refused it") if len(calls) == 1 else ok(args)
+        ck = self.ready(run)
+        self.assertIn("error=", self.press(ck)[2]["Location"])
+        time.sleep(0.05)
+        self.assertNotIn("error=", self.press(ck)[2]["Location"])
+        self.assertEqual(len(calls), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
