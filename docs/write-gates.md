@@ -2321,7 +2321,9 @@ it wrongly.
     2026-12-28); one a run saw standing still counts as stopped, so a start by hand after that is left alone.
     Above `resume_above_gb` (which must be higher), or once
     its switch `qbit_writes.space_pause.enabled` is off while the job still runs, it starts the recorded hashes
-    qBittorrent still shows as stopped, and only those. A start that fails, or is held because its client's switch
+    qBittorrent still shows as stopped, and only those. After more than 7 days without a run (`last.at`) it starts none of
+    those it held (`gap` on each row, 1.2.11): a high alert, and only the button below, a start by hand or a new stop ends
+    that. With the switch off it starts them. A start that fails, or is held because its client's switch
     went off, is a high alert. SABnzbd and NZBGet are never touched. Turning the job itself off
     (`service.jobs.space-pause.enabled`) leaves the torrents it stopped stopped. Undo: To fix → Storage ideas → **Start the
     torrents paused for low space…** (`qbit-space-resume`, `act_space_resume`, a plain confirm page with its `--preview` list; only while

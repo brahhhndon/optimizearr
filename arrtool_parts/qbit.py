@@ -3364,7 +3364,9 @@ def qbit_signals_run(model, apply, snap=None, clients=None, now_ts=None):
 # (docs/write-gates.md): off until qbit_writes.enabled, qbit_writes.space_pause.enabled and
 # service.jobs.space-pause.enabled are all on; stops only torrents downloading now (never a finished, forced or seeding
 # one), at most max_per_run a run; each hash is written to state/space-pause.json before the send and journaled; it
-# starts only the ones it stopped, and only while qBittorrent still shows them stopped. With its switch off, a run starts every
+# starts only the ones it stopped, and only while qBittorrent still shows them stopped. A stop that got no answer is sent
+# again at the next run while the torrent still downloads. After over a week without a run it starts nothing it held
+# before that (To fix's button does). With its switch off, a run starts every
 # one it still holds; the job turned off leaves them stopped, and To fix's Start the torrents paused for low space… (act_space_resume) starts
 # them. SABnzbd and NZBGet are never touched: they pause themselves on low disk.
 SPACE_PAUSE_DEFAULTS = {"enabled": False, "pause_below_gb": 50, "resume_above_gb": 100, "path": None,
@@ -3374,6 +3376,7 @@ SPACE_PAUSE_DOWNLOADING = ("downloading", "stalledDL", "metaDL", "queuedDL")
 SPACE_PAUSE_STOPPED = ("pausedDL", "stoppedDL")
 SPACE_PAUSE_FINISHED = ("pausedUP", "stoppedUP", "queuedUP", "checkingUP")      # done downloading: no longer its own
 SPACE_PAUSE_WAIT_H = 8               # hours a held torrent may be checking, moving or in error before it is an alert
+SPACE_PAUSE_GAP_DAYS = 7             # longer than this without a run: what it held before waits for a press
 
 
 def space_pause_conf_errors(sp):
@@ -3465,6 +3468,15 @@ def space_pause_load(model):
     return st
 
 
+def space_pause_gap(st, when):
+    """1.2.11 (J3-2): did the last run end more than SPACE_PAUSE_GAP_DAYS ago? A missing, unreadable or future time is no gap"""
+    try:
+        at = datetime.datetime.fromisoformat(str((st.get("last") or {}).get("at") or ""))
+        return (when - at).total_seconds() > SPACE_PAUSE_GAP_DAYS * 86400
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def cmd_space_pause(model, args):
     with _run_lock(state_path(model, "space-pause.lock"), wait=30) as mine:
         if not mine:
@@ -3494,6 +3506,11 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
             if v.get("sent") is False and str((_held_row(rows, held, h) or {}).get("state")) in SPACE_PAUSE_STOPPED:
                 v["sent"] = True
         held_mark_hand(held, rows, when)
+    if space_pause_gap(st, when):
+        # kept on the rows, for the next run has no gap any more. Ends with the button, a start by hand or a new stop
+        for v in held_ours(held).values():
+            v["gap"] = True
+    late = {h for h, v in held_ours(held).items() if conf["enabled"] and v.get("gap")}       # not started by itself
     stuck, moved = held_unread(held, unread), held_moved(held, rows, cls)
     # held ones that run now: started by hand, or their stop got no answer and never arrived (again: asked once more)
     running = {h for h in held if str((_held_row(rows, held, h) or {}).get("state")) in SPACE_PAUSE_DOWNLOADING}
@@ -3513,8 +3530,11 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
     if held and (not conf["enabled"] or (gb is not None and gb >= hi)):
         why = "space-pause is off" if not conf["enabled"] else f"{gb:.0f} GB free again"
         go, dropped, waiting = held_split(held, rows, stuck | moved, SPACE_PAUSE_STOPPED, SPACE_PAUSE_FINISHED)
+        late -= set(dropped) | moved
+        go, waiting, stuck = [h for h in go if h not in late], [h for h in waiting if h not in late], stuck - late
         if not apply:
-            lines.append(f"would start {plural_n(len(go), 'torrent')} again ({why})")
+            lines.append(f"would start {plural_n(len(go), 'torrent')} again ({why})" +
+                         (f"; {plural_n(len(late), 'torrent')} would wait for your press" if late else ""))
         elif not qw["any"] and held_ours(held):
             lines.append(f"SPACE PAUSE RESUME HELD: every torrent client's buttons are off (qbit_writes.enabled, and the "
                              f"writes of Transmission, Deluge and rTorrent), so {plural_n(len(held_ours(held)), 'torrent')} "
@@ -3542,6 +3562,11 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
             if moved:
                 lines.append(moved_words(moved, held, "SPACE PAUSE", "Start the torrents paused for low space…"))
                 rc = 1
+            if late:
+                lines.append(f"SPACE PAUSE RESUME HELD: {plural_n(len(late), 'torrent')} this job stopped stay stopped: it "
+                             f"didn't run for over {SPACE_PAUSE_GAP_DAYS} days, so you may not want them any more. To start "
+                             "them, use To fix → Start the torrents paused for low space…")
+                rc = 1
             if off:
                 lines.append(f"SPACE PAUSE RESUME HELD: {plural_n(len(off), 'torrent')} this job stopped stay "
                              "stopped: their client's writes are off; turn them on, or start them there")
@@ -3559,7 +3584,11 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         lines.append(f"holding {plural_n(n_held, 'torrent')}: free space can't be read ({where}); turn space-pause "
                      "off to start them again")
     elif n_held:
-        lines.append(f"holding {plural_n(n_held, 'torrent')}: {gb:.0f} GB free, starts them above {hi:g} GB")
+        n_late = len(late - running)
+        wait = f"held before over {SPACE_PAUSE_GAP_DAYS} days without a run: To fix starts them, not this job"
+        lines.append(f"holding {plural_n(n_held, 'torrent')}: {gb:.0f} GB free, " + (
+            f"starts them above {hi:g} GB" if not n_late else wait if n_late == n_held else
+            f"starts {n_held - n_late} of them above {hi:g} GB; {n_late} {wait}"))
     # 2. stop the downloading torrents while free space is below the floor
     if (conf["enabled"] or not apply) and gb is not None and gb < lo and unread:
         # a client that can't be read hides its torrents (and which of the others it shares): stop nothing
@@ -3591,7 +3620,8 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
         else:
             stamp = when.isoformat(timespec="seconds")
             for h in go:                       # recorded before the send: a run cut off mid-send still starts them
-                held[h] = _held_new(rows[h], cls.get(tid(rows[h])), stamp)
+                gap = (held.get(h) or {}).get("gap")
+                held[h] = dict(_held_new(rows[h], cls.get(tid(rows[h])), stamp), **({"gap": True} if gap else {}))
             write_json_atomic(state_path(model, SPACE_PAUSE_STATE), st, indent=1)
             j = _ActJournal(jpath, f"Space pause: stop {plural_n(len(go), 'downloading torrent')} "
                                    f"({gb:.1f} GB free, below {lo:g} GB)")
@@ -3603,6 +3633,7 @@ def space_pause_run(model, apply, qb=None, free=None, when=None, readers=None):
                 held.pop(h, None)
             for h in sent:
                 held[h]["sent"] = True
+                held[h].pop("gap", None)
             lines.append(f"SPACE PAUSE: stopped {plural_n(len(sent), 'downloading torrent')}: {gb:.1f} GB free, "
                          f"below {lo:g} GB" + (f"; {pause_clients_words(failed, rows)} refused {len(failed)}"
                                                if failed else "") +

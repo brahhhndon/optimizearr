@@ -171,6 +171,83 @@ class NoAnswer(Space):
         self.fake.fail_write = 403
         self.run_(8, 30)
         self.assertEqual([v["sent"] for v in self.held().values()], [True])      # the refused one isn't held
+
+
+class LongGap(Space):
+    """1.2.11 (J3-2): after over a week without a run, what it held waits for a press"""
+    DAY = 24 * 60
+
+    def test_nothing_starts_by_itself_then_nor_at_the_next_run(self):
+        self.run_(10)
+        self.fake.posts.clear()
+        for minute, gb in ((30 * self.DAY, 150), (30 * self.DAY + 15, 150), (30 * self.DAY + 30, 70), (30 * self.DAY + 45, 150)):
+            rc, out = self.run_(gb, minute)
+            self.assertEqual((rc, self.fake.posts), (1 if gb == 150 else 0, []))
+            if gb == 150:
+                self.assertRegex(out, r"(?m)^SPACE PAUSE RESUME HELD: 2 torrents this job stopped stay stopped: it didn't run for over 7 days")
+            else:
+                self.assertIn("holding 2 torrents: 70 GB free, held before over 7 days without a run: To fix starts them", out)
+        self.assertTrue(all(r["ok"] for r in self.button(preview=True)["preview"]["rows"]))
+        self.button()
+        self.assertEqual((sent(self.fake, "start"), self.held()), (sorted([H1, H2]), {}))
+
+    def test_space_still_low_after_the_gap_and_new_ones(self):
+        self.run_(10)
+        self.fake.torrents[H3].update(state="downloading", progress=0.1)
+        self.fake.posts.clear()
+        self.run_(10, 30 * self.DAY)
+        self.assertEqual(sent(self.fake, "stop"), [H3])
+        rc, _ = self.run_(150, 30 * self.DAY + 15)
+        self.assertEqual((rc, sent(self.fake, "start"), sorted(self.held())), (1, [H3], sorted([H1, H2])))
+
+    def test_one_started_by_hand_or_gone_is_let_go(self):
+        self.run_(10)
+        self.run_(70, 30 * self.DAY)
+        self.fake.torrents[H1]["state"] = "downloading"
+        del self.fake.torrents[H2]
+        self.fake.posts.clear()
+        self.assertEqual((self.run_(150, 30 * self.DAY + 15)[0], self.held(), self.fake.posts), (0, {}, []))
+
+    def test_no_gap(self):
+        """held for 30 days with a run every 15 minutes, a week exactly, no time of the last run, one in the future"""
+        p = os.path.join(self.tmp, T.SPACE_PAUSE_STATE)
+        late = 30 * self.DAY
+        for last in ((DT(2026, 12, 10, 12, 0) + datetime.timedelta(minutes=late - 15)).isoformat(),
+                     (DT(2026, 12, 10, 12, 0) + datetime.timedelta(minutes=late - 7 * self.DAY)).isoformat(),
+                     None, "2031-01-01T00:00:00", 5):
+            with self.subTest(last):
+                for h in (H1, H2):
+                    self.fake.torrents[h]["state"] = "downloading"
+                self.run_(10)
+                with open(p, encoding="utf-8") as fh:
+                    st = json.load(fh)
+                st["last"] = {"at": last}
+                T.write_json_atomic(p, st)
+                self.fake.posts.clear()
+                self.assertEqual((self.run_(150, late)[0], sent(self.fake, "start"), self.held()), (0, sorted([H1, H2]), {}))
+
+    def test_turned_off_it_starts_them(self):
+        self.run_(10)
+        self.run_(150, 30 * self.DAY)
+        self.c["qbit_writes"]["space_pause"]["enabled"] = False
+        self.fake.posts.clear()
+        self.assertEqual((self.run_(10, 30 * self.DAY + 15)[0], sent(self.fake, "start")), (0, sorted([H1, H2])))
+
+    def test_a_new_stop_ends_the_mark_once_it_goes_through(self):
+        self.fake.fail_write = 504
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = self.fake.torrents[H2]["state"] = "downloading"
+        self.run_(10, 30 * self.DAY)                                      # no answer again
+        self.assertEqual({v.get("gap") for v in self.held().values()}, {True})
+        self.fake.fail_write = None
+        self.fake.torrents[H1]["state"] = self.fake.torrents[H2]["state"] = "downloading"
+        self.run_(10, 30 * self.DAY + 15)
+        self.assertFalse(any("gap" in v for v in self.held().values()))
+        self.fake.posts.clear()
+        self.run_(150, 30 * self.DAY + 30)
+        self.assertEqual(sent(self.fake, "start"), sorted([H1, H2]))
+
+
 class Address(Space):
     """W5-1: the client's address changed: its stopped torrents aren't "gone" """
     NEW = "http://other:8080"
@@ -263,6 +340,18 @@ class Mover(unittest.TestCase):
         rc, out = self.run_(4, 0, url="http://other:8080")
         self.assertEqual((rc, sorted(self.held())), (1, sorted([H1, H2])))
         self.assertIn("MOVER PAUSE RESUME HELD: 2 torrents", out)
+
+    def test_after_a_month_off_it_starts_them_at_once(self):
+        """space pause's gap (J3-2) isn't for these: a seeding torrent left stopped can be removed with its files"""
+        self.run_(2, 50)
+        p = os.path.join(self.tmp, T.MOVER_PAUSE_STATE)
+        with open(p, encoding="utf-8") as fh:
+            st = json.load(fh)
+        st["last"] = dict(st.get("last") or {}, at="2026-11-09T04:00:00")
+        T.write_json_atomic(p, st)
+        self.fake.posts.clear()
+        self.run_(4, 0)
+        self.assertEqual(sent(self.fake, "start"), sorted([H1, H2]))
 
 
     def test_one_left_from_another_night_doesnt_start_tonights(self):
