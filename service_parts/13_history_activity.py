@@ -265,6 +265,50 @@ def disk_low_line(total=None, seen=None, lent=False):
     return max(DISK_LOW_NO_TOTAL, min(DISK_LOW_BYTES, DISK_LOW_SHARE * seen) if ok(seen) else 0)
 
 
+STEADY_CLEANUPS = 2                 # clean-ups the readings must show...
+STEADY_NIGHTS = 14                  # ...over at least so many nights...
+STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)
+STEADY_HOLD = 0.95                  # a low point holds at this share of the highest one before it
+STEADY_LATE = 1.5                   # a clean-up this many times later than the longest wait before it is missing
+
+
+def disk_steady(points, now):
+    """1.2.7 (M5-1): do regular clean-ups keep this disk where it is? -> {"n": clean-ups seen, "low": the least free space
+    before one of them}, or None. The forecast starts again after each clean-up, so it sees all of the use and none of the
+    space that comes back. points: disk_forecast's, with this disk's own totals; now: a unix time. Any doubt is None, and
+    None is the loud alert: a night missing or without free space or total, another size, too few nights or clean-ups, a
+    lower low point than before (tonight's too, so a clean-up that stops), one that is late, or less room at the lowest
+    point than one more night like the worst could use before the disk is nearly full"""
+    num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
+    pts = [(p[0], p[1]) for p in points if len(p) > 2 and num(p[1]) and num(p[2]) and p[2] > 0]
+    if len(pts) < len(points) or _nights(pts) < STEADY_NIGHTS:
+        return None
+    totals = [p[2] for p in points]
+    if max(totals) - min(totals) >= min(arrtool.RESIZE_BYTES, arrtool.RESIZE_SHARE * min(totals)):
+        return None
+    if now - pts[-1][0] > STEADY_GAP or any(b[0] - a[0] > STEADY_GAP for a, b in zip(pts, pts[1:])):
+        return None
+    ups = []                                                         # each clean-up's first and last jump
+    for i in free_jumps(pts):
+        if ups and pts[i][0] - pts[ups[-1][1]][0] <= STEADY_GAP:     # one that took two nights
+            ups[-1][1] = i
+        else:
+            ups.append([i, i])
+    if len(ups) < STEADY_CLEANUPS:
+        return None
+    begins = [pts[a][0] for a, _b in ups]
+    if now - begins[-1] > STEADY_LATE * max(b - a for a, b in zip(begins, begins[1:])):
+        return None
+    starts, ends = [0] + [b for _a, b in ups], [a for a, _b in ups] + [len(pts)]
+    lows = [min(y for _t, y in pts[a:b]) for a, b in zip(starts, ends)]                      # the last one: since then
+    if any(y < STEADY_HOLD * max(lows[:k]) for k, y in enumerate(lows) if k):
+        return None
+    worst = max(a[1] - b[1] for a, b in zip(pts, pts[1:]))
+    if min(lows) < disk_low_line(min(totals)) + max(0, worst):
+        return None
+    return {"n": len(ups), "low": min(lows[:-1])}
+
+
 def disk_low(free, total=None, seen=None, lent=False):
     """is a disk nearly full by its free space alone? seen: the most free space its readings show"""
     return isinstance(free, (int, float)) and not isinstance(free, bool) and free < disk_low_line(total, seen, lent)
@@ -311,7 +355,8 @@ def pace_words(v):
     """which pace a forecast (a library's trends() row, or disk_left's) uses, as the words after "about 8 weeks left" """
     p = v.get("pace") if isinstance(v, dict) else None
     n = v.get("nights") if isinstance(v, dict) else None
-    return ("at the pace before free space jumped" if p == "before" else
+    return ("without your next clean-up" if isinstance(v, dict) and v.get("steady") else
+            "at the pace before free space jumped" if p == "before" else
             "at the pace since free space jumped" if p == "after" else "at this rate") + (
                 f" (early estimate, from {plural(n, 'night')})" if n and n < FORECAST_NIGHTS else "")
 
@@ -321,6 +366,10 @@ def pace_long(v):
     j = v.get("jump") if isinstance(v, dict) else None
     if not j:
         return ""
+    st = v.get("steady")
+    if st:
+        return (f"Your clean-ups keep this disk steady: before each of the last {st['n']} it still had at least "
+                f"{size_text(st['low'])} free.")
     d = day_label(f"{datetime.datetime.fromtimestamp(j):%Y-%m-%d}")
     k = v.get("kind")
     why = (f"The disk's total size changed on {d}: a disk was added, removed or replaced." if k == "size" else
@@ -361,7 +410,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
     """per library series for /trends, /api/summary and /metrics. only: the libraries to read (Service.trends: the
     config's own, so a removed one is left out). soon: the alert's days (notify.disk_days). "early": the early
     estimate, only while it is under soon and shorter than the careful forecast (forecast_shown); "judged": there are
-    enough readings to say something about the disk; "low": nearly full by itself (disk_low)"""
+    enough readings to say something about the disk; "low": nearly full by itself (disk_low); "steady": disk_steady's"""
     hist = [r for r in load_history(state_dir, days, now) if only is None or r["instance"] in only]
     by = collections.OrderedDict()
     for r in hist:
@@ -392,6 +441,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
             span = max(1.0, (parse_iso(last["at"]) - parse_iso(b0["at"])).total_seconds() / 86400)
             burn = {"from": c0, "to": c1, "days": round(span),
                     "eta_days": round(c1 / ((c0 - c1) / span)) if c0 > c1 else None}
+        steady = None if lent else disk_steady(pts, (now or datetime.datetime.now()).timestamp())
         libs[n] = {"x265": [x265_share(r) for r in rows], "misscored": [r.get("misscored") for r in rows],
                    "codec": last.get("codec") if isinstance(last.get("codec"), dict) else {}, "burn": burn,
                    "cutoff_unmet": [r.get("cutoff_unmet") for r in rows], "free": [r.get("free_bytes") for r in rows],
@@ -401,7 +451,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    # each point's day, for the page script's hover values (spark_svg days=)
                    "days": [str(r.get("at") or "")[:10] for r in rows],
                    "days_left": fc.get("days"), "pace": fc.get("pace"), "jump": fc.get("jump"), "kind": fc.get("kind"),
-                   "early": ea, "judged": judged,
+                   "early": ea, "judged": judged, "steady": steady,
                    "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
                    "lent": lent,
                    "bytes": last.get("bytes")}
@@ -515,7 +565,7 @@ def weekly_numbers(state_dir, now, only=None, soon=DISK_SOON):
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
-                  "early": tr.get("early"), "low": tr.get("low"), "free": last.get("free_bytes"),
+                  "early": tr.get("early"), "low": tr.get("low"), "steady": tr.get("steady"), "free": last.get("free_bytes"),
                   # disk_forecast's own bar (a week of nights, since the last jump in free space)
                   "history_ok": tr.get("pace") is not None}
     for v in mark_old_readings(out, now, monday).values():
