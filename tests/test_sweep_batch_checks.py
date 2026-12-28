@@ -74,6 +74,12 @@ class Batch(_Sweep):
         self.assertEqual(self.calls, ["radarr:1:"], out)
         self.assertIn("already downloading: radarr Barbershop", out)
 
+    def test_a_hold_for_a_name_that_is_no_library_is_said_and_stops_nothing(self):
+        """1.2.10: a library renamed by hand in the config file"""
+        out = self.sweep(hold_hdr={"radarr-old": True}, hold_lossless={"radarr-old": True})
+        self.assertEqual(self.calls, ["radarr:3:", "radarr:1:"], out)
+        self.assertEqual(out.count("is set for radarr-old, which is no library in the config"), 1, out)
+
     def _gone(self, instance):
         lib = os.path.join(self.tmp, "lib")
         os.makedirs(lib, exist_ok=True)
