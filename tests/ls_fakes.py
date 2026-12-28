@@ -190,6 +190,10 @@ class LsBase(unittest.TestCase):
         return self.radarr if n == "radarr" else self.sonarr
 
     def save_state(self, held=None):
+        """the state, and the collections as the last sync left them: the delete reads them again (1.2.7)"""
+        for rk, sec, n in (("890", "1", "radarr"), ("891", "2", "sonarr")):
+            self.plex.collections[rk] = {"title": "Leaving Soon", "section": sec, "smart": False, "members": [
+                e["rk"] for e in self.entries[n].values() if e.get("status") in ("in", "owner")]}
         st = {"instances": {n: {"synced_at": NOW - 3600, "entries": es, "held": (held or {}).get(n, {})}
                             for n, es in self.entries.items()}}
         os.makedirs(self.cfg["state_dir"], exist_ok=True)

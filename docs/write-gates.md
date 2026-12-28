@@ -1123,8 +1123,8 @@ These may act on any library in the config, protect mode included, unless noted.
 **After a confirm page** (`CONFIRM_ACTS`):
 - monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
   changing). The Monitor… confirm says that monitoring also turns on the arr's own search for the title (missing
-  episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
-  that is monitored again counts as kept (see Leaving Soon below).
+  episodes or a missing film, new releases on RSS, the upgrade search) and that Leaving Soon can offer a
+  title it unmonitored again after a whole new grace period (only Keep holds it for good).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
   only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
   deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,
@@ -1785,12 +1785,17 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
-    server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
+    server and Tautulli), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
     comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.
+  - The collection is read again too (1.2.7, `ls_not_in_collection`), for the confirm page and as the last read before each
+    title's first write: one that is no longer in it was taken out by hand, and is kept. A collection that is gone, smart,
+    double or not read in full refuses every title that depends on it; the list the last sync saved never stands in for it.
+    Only a title Leaving Soon unmonitored and took out itself needs no collection.
+  - Plays on a second kind of media server aren't read (`ls_uncounted_plays`): the page and the confirm warn of it.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
@@ -3128,7 +3133,8 @@ rule at the top of this file.
   folders. Its buttons are existing ones: Stage: Efficient (pending overlay.json only), **Delete this copy…** (the
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
-  removes one. The download (`/storage/copy`) is for the admin role only: never open it to the viewer.
+  removes one. The download and the comparison with the current list (`/storage/copy`) are for the admin role only: never open
+  them to the viewer, and never give the comparison a search button.
   **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
   that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
