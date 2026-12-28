@@ -3108,12 +3108,15 @@ def name_fits(name, release, series, eps):
     stem = os.path.splitext(re.split(r"[\\/]", str(name or ""))[-1])[0].lower()
     title, said = _name_words(series.get("title")), _name_words(stem)
     whole = "".join(title)
+    own = [_name_words(_NAME_TAG_RX.sub(" ", str(e.get("title") or "").lower())) for e in eps]     # the episode's own title
+    if any(len("".join(w)) > 3 and "".join(w) in "".join(said) for w in own):
+        return "fits"
     mine = set(title) - _COMMON_WORDS or set(title)
     if _EPISODE_MARK_RX.search(stem) or set(said) & mine or whole and (whole in said or len(whole) > 3 and whole in "".join(said)):
         return "fits"
     left, rel = (_name_words(_NAME_TAG_RX.sub(" ", str(x or "").lower())) for x in (stem, release))
     words = lambda xs: {w for x in xs for w in re.findall(r"[^\W\d_]{3,}", x)}  # noqa: E731
-    if words(left) & (words(rel) | words(mine)):
+    if words(left) & (words(rel) | words(mine) | words(w for t in own for w in t) - _COMMON_WORDS):
         return "fits"
     if _CODED_RX.match(stem):
         return "coded"
@@ -3121,7 +3124,7 @@ def name_fits(name, release, series, eps):
         return "unrelated"
     nums = {int(x) for x in (re.sub(r"\A(\d+)v\d\Z", r"\1", w) for w in left) if re.match(r"[0-9]{1,8}\Z", x)}     # 17v2: a version
     good = {int(x) for x in rel if re.match(r"[0-9]{1,8}\Z", x)} - set(range(1900, 2100))       # a year says nothing
-    good |= {int(x) for x in title if re.match(r"[0-9]{1,8}\Z", x)}.union(*(episode_numbers(e) for e in eps))
+    good |= {int(x) for x in title + [w for t in own for w in t] if re.match(r"[0-9]{1,8}\Z", x)}.union(*(episode_numbers(e) for e in eps))
     return "fits" if nums & good else "unrelated"
 
 
@@ -3204,7 +3207,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
     for r in recs if early is not None and app == "sonarr" else ():
         # the file that is there now: an import of the same episode since then replaced it
         if et(r) == "downloadFolderImported" and str(r.get("date") or "") == got.get(r.get("episodeId")):
-            x = early_import(r, (by_dl.get(str(r.get("downloadId") or "").upper()) or {}).get("src"))
+            try:
+                x = early_import(r, (by_dl.get(str(r.get("downloadId") or "").upper()) or {}).get("src"))
+            except Exception as e:            # noqa: BLE001  only a report: the count of failed grabs below goes on without it
+                print(f"  one early import couldn't be judged ({type(e).__name__})")
+                continue
             if x:
                 early.append(x)
     if early:                                 # a file that was deleted since needs nobody

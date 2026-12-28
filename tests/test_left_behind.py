@@ -1,7 +1,7 @@
 """1.2.6: downloads left behind in the torrent client (backlog 125 to 127). A stuck torrent that must stay in its client
 stays in the app's queue too. Offline, on the adversarial tests' fake Radarr and Sonarr.
 Run: python3 -m unittest tests.test_left_behind"""
-import json, os, shutil, sys, time, types, unittest
+import contextlib, io, json, os, shutil, sys, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -834,8 +834,8 @@ class EarlyImport(unittest.TestCase):
 
     REL = "Quiet.Pines.S06E06.The.Long.Night.1080p.AMZN.WEB-DL.DDP5.1.H.264-GRP"
 
-    def fit(self, name, rel, title, **ep):
-        return T.name_fits(name + ".mkv", rel, {"title": title}, [ep])
+    def fit(self, name, rel, series, **ep):
+        return T.name_fits(name + ".mkv", rel, {"title": series}, [ep])
 
     def test_a_number_or_a_common_word_is_no_sign(self):
         """1.2.10: "1080", "264" and "web" are in nearly every release name, so these gave no row"""
@@ -878,6 +878,41 @@ class EarlyImport(unittest.TestCase):
             self.assertNotEqual(self.fit(f, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
             self.assertIsNone(T.early_import(self.rec(f + ".mkv"), self.REL), f)
         self.assertEqual(self.fit("kJ3hf82KslQ0pZx91mNb", self.REL, "Quiet Pines"), "coded")
+
+    def test_the_episodes_own_title_fits(self):
+        """the release often leaves it out, and a file inside is named by it alone"""
+        rel = "Quiet.Pines.S06E06.1080p.WEB.h264-GRP"
+        ep = {"seasonNumber": 6, "episodeNumber": 6, "title": "The Long Night"}
+        for f in ("The Long Night", "the.long.night.1080p", "thelongnight", "long_night-x265"):
+            self.assertEqual(self.fit(f, rel, "Quiet Pines", **ep), "fits", f)
+            self.assertEqual(self.fit(f, rel, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
+        self.assertEqual(self.fit("the 1080p", rel, "Quiet Pines", **ep), "unrelated")
+        self.assertEqual(self.fit("part 99", rel, "Quiet Pines", **dict(ep, title="99")), "fits")
+        self.assertEqual(self.fit("web", rel, "Quiet Pines", **dict(ep, title="The Web")), "unrelated")       # a tag says nothing
+        for t in (None, "", 7, "\u9032\u6483"):
+            self.assertEqual(self.fit("readme", rel, "Quiet Pines", **dict(ep, title=t)), "unrelated", t)
+
+    def test_an_error_here_never_switches_the_grab_loops_off(self):
+        """without them a removal searches again, however often the title failed"""
+        grab = dict(self.rec(""), eventType="grabbed", sourceTitle=self.REL, id=1)
+        recs = [grab, dict(self.rec("/data/readme.mkv"), id=2)]
+        for i in range(3):
+            recs += [dict(grab, id=10 + i, downloadId=f"F{i}", episodeId=9),
+                     {"id": 20 + i, "eventType": "downloadFailed", "downloadId": f"F{i}", "seriesId": 3, "episodeId": 9,
+                      "date": "2026-12-20T02:00:00Z", "data": {"message": "x"}}]
+
+        class Cli:
+            def get(self, path):
+                return [r for r in recs if f"eventType={r['eventType']}" in path]
+        now, early = T.parse_utc("2026-12-21T00:00:00Z"), []
+        good = T.grab_loops(Cli(), "sonarr", now_ts=now, early=early)
+        self.assertEqual((len(good), len(early)), (1, 1))
+        early, said = [], io.StringIO()
+        with mock.patch.object(T, "early_import", side_effect=TypeError("Quiet Pines")), contextlib.redirect_stdout(said):
+            self.assertEqual(T.grab_loops(Cli(), "sonarr", now_ts=now, early=early), good)
+        self.assertEqual(early, [])
+        self.assertIn("couldn't be judged (TypeError)", said.getvalue())
+        self.assertNotIn("Quiet", said.getvalue())
 
     def test_a_number_counts_only_when_it_is_the_episodes(self):
         for n, want in (("6", "fits"), ("606", "fits"), ("7", "unrelated"), ("1080", "unrelated"), ("2026", "unrelated")):
