@@ -519,7 +519,7 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
     if not _has_copy(app, it):
         return stop("file", "no file")
     note("file", True, "has a file")
-    if _overlay_variant(model, name, app, it) == "Keep" or variant_of(profiles.get(it.get("qualityProfileId")) or "") == "Keep":
+    if _overlay_variant(model, name, app, it, any_keep=True) == "Keep" or variant_of(profiles.get(it.get("qualityProfileId")) or "") == "Keep":
         return stop("Keep", "in Keep")
     note("Keep", True, "not in Keep")
     tagged = ls_keep_tagged(it, extra)
@@ -2382,7 +2382,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
             continue
         if (held.get(k) or {}).get("keep"):         # Keep on the Leaving Soon page: never offered
             continue
-        if _overlay_variant(model, name, app, it) == "Keep":
+        if _overlay_variant(model, name, app, it, any_keep=True) == "Keep":
             continue
         row = {"id": it["id"], "key": k, "title": it.get("title"), "year": it.get("year"),
                "entered": e.get("entered"), "deadline": e.get("deadline"), "reason": e.get("reason")}

@@ -217,7 +217,7 @@ def app_words(text):
     """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
     is cut: half a key is no longer known as one"""
     said = _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
-    return _HOST_PARAMS_RX.sub(r"\1/[address hidden]", said).replace("[address hidden]]]", "[address hidden]]")
+    return _HOST_PARAMS_RX.sub(r"\1/[address hidden]", _ANY_URL_LOGIN_RX.sub("", said)).replace("[address hidden]]]", "[address hidden]]")
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many

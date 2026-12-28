@@ -2514,7 +2514,8 @@ def overlay_finder(items, idk):
 def resolve_overlay(model, name, series, app="sonarr", twice=None):
     """-> {seriesId or movieId: variant} for the Keep/Efficient/Standard lists (overlay_finder), and the entries that
     name no title of the library: the caller fails closed on those. A title in two lists (a hand edit): an entry with its
-    id wins over one by name (1.2.10: the page always writes the id, so its press counts), else the later list.
+    id wins over one by name (1.2.10: the page always writes the id, so its press counts), else the later list. An entry by
+    name in a later Keep list still wins, as before: this never takes a title out of Keep.
     twice: a dict that gets {title: ([its lists], the one used)} of those"""
     idk = OVERLAY_ID_KEY.get(app, "tvdbId")
     find = overlay_finder(series, idk)
@@ -2528,7 +2529,7 @@ def resolve_overlay(model, name, series, app="sonarr", twice=None):
             named.setdefault(s["id"], (s, []))[1].append(v)
             if e.get(idk):
                 by_id.add(s["id"])
-            elif s["id"] in by_id:
+            elif s["id"] in by_id and v != "Keep":
                 continue
             out[s["id"]] = v
     if twice is not None:
@@ -2623,6 +2624,8 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         want, unresolved = resolve_overlay(model, name, items, app, twice)
         for t, (lists, used) in sorted(twice.items())[:8]:
             ops["notes"].append(f"{t} is in more than one list of overlay.json ({', '.join(lists)}): {used} is used")
+        if len(twice) > 8:
+            ops["notes"].append(f"{len(twice) - 8} more titles are in more than one list of overlay.json")
         # fail closed: if the overlay can't be fully resolved (a title renamed live, an ambiguous title), nothing is
         # moved OUT of Keep/Efficient (or a style) - an unresolved entry is indistinguishable from "remove this show
         # from Keep", and turning upgrades back on is the costly direction.

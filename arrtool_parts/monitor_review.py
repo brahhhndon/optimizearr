@@ -386,7 +386,7 @@ def efficient_refusals(model, name, cli, app, R, items, profiles, file_lists=Non
         p = profs.get(it.get("qualityProfileId")) or {}
         pname = str(p.get("name") or "")
         variant = variant_of(pname) or "Standard"
-        listed = _overlay_variant(model, name, app, it) if getattr(model, "o", None) is not None else None
+        listed = _overlay_variant(model, name, app, it, any_keep=True) if getattr(model, "o", None) is not None else None
         if variant == "Keep" or listed == "Keep":
             continue                                       # settled: upgrades off, nothing replaces its file
         if app == "radarr":

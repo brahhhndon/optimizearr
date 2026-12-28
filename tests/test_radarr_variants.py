@@ -118,6 +118,7 @@ class Resolve(RadarrVariants):
         items, by_hand = self.radarr.get("/movie"), {"title": "Barbershop"}
         for lists, want in (({"Keep": [self.entry(BARB)], "Efficient": [by_hand]}, "Keep"),
                             ({"Efficient": [by_hand], "Keep": [self.entry(BARB)]}, "Keep"),
+                            ({"Efficient": [self.entry(BARB)], "Keep": [by_hand]}, "Keep"),   # as before: never out of Keep
                             ({"Keep": [by_hand], "Efficient": [by_hand]}, "Efficient"),                      # as before
                             ({"Keep": [self.entry(BARB)], "Efficient": [self.entry(BARB)]}, "Efficient")):
             self.set_overlay(lists)
@@ -263,6 +264,17 @@ class OtherReaders(RadarrVariants):
         it = {"title": "Barbershop", "year": 2002, "tmdbId": TMDB[BARB]}
         self.assertEqual(T._overlay_variant(self.model, "radarr", "radarr", it), "Keep")
         self.assertIsNone(T._overlay_variant(self.model, "radarr", "radarr", dict(it, tmdbId=1)))
+        # in two lists, Efficient first (1.2.10): what asks before a delete hears Keep
+        self.set_overlay({"Efficient": [self.entry(BARB)], "Keep": [{"title": "Barbershop"}]})
+        self.assertEqual([T._overlay_variant(self.model, "radarr", "radarr", it, any_keep=k) for k in (False, True)], ["Efficient", "Keep"])
+
+    def test_the_plan_counts_the_titles_it_does_not_name(self):
+        for i in range(20, 31):
+            self.radarr.items.append(dict(self.radarr.items[0], id=i, title=f"Made Up {i}", tmdbId=9000 + i))
+        two = [self.entry(i) for i in range(20, 31)]
+        self.set_overlay({"Keep": two, "Efficient": two})
+        notes = [n for n in self.radarr_plan()[1]["notes"] if "more than one list" in n]
+        self.assertEqual((len(notes), notes[-1]), (9, "3 more titles are in more than one list of overlay.json"))
 
     def test_upgrade_search_skips_keep_and_efficient_at_its_until(self):
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)

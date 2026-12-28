@@ -82,7 +82,7 @@ class AppsOwnWords(unittest.TestCase):
     def test_what_follows_a_semicolon_after_the_host(self):
         """1.2.10 (110)"""
         for u in (f"https://t.example;jsessionid={KEY}", f"https://t.example;a=1;jsessionid={KEY}/x?y=1", f"https://t.example:80;{KEY}",
-                  f"https://[fd00::1]:80;s={KEY}", f"https://bob:{KEY}@t.example;s={KEY}", f"https://t.example;a[1]={KEY}",
+                  f"https://[fd00::1]:80;s={KEY}", f"https://bob:{KEY}@t.example;s={KEY}", f"https://bob:{KEY};x@t.example;s={KEY}", f"https://t.example;a[1]={KEY}",
                   f"https:\\/\\/t.example;s={KEY}\\/b"):
             for text in (f"failed: [GET] at [{u}] again", f"failed: {u} again"):
                 out = T.app_words(text)

@@ -64,7 +64,8 @@ of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVE
 list holds nothing back: with no list, no title leaves its copy, and a title you name under `Standard` leaves it.
 
 A title belongs in one list. When a file edited by hand has it in two, an entry with its id wins over one by name (1.2.10; the
-page always writes the id), else the later list does, and the plan says which one is used. `overlay-pin` leaves such a title alone.
+page always writes the id), else the later list does; a later `Keep` list always wins. The plan says which one is used, and
+Leaving Soon leaves a title alone that any `Keep` entry names. `overlay-pin` leaves such a title alone.
 
 **Radarr with Lossless as well.** Lossless goes by the file; Keep and Efficient go by your lists, and the lists win:
 

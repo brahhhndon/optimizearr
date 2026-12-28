@@ -3978,8 +3978,16 @@ def _watch_by_title(stats, app, title, year):
     return w
 
 
-def _overlay_variant(model, name, app, it):
-    """the Keep/Efficient list overlay.json puts this title in (None: neither)"""
+def _overlay_variant(model, name, app, it, any_keep=False):
+    """the Keep/Efficient list overlay.json puts this title in (None: neither), the first in the file. any_keep (1.2.10):
+    "Keep" when any Keep entry names it: a hand edit can have it in Efficient first, and what asks before a delete or an
+    unmonitor must not read only that"""
+    lists = list(_overlay_lists_of(model, name, app, it))
+    return "Keep" if any_keep and "Keep" in lists else lists[0] if lists else None
+
+
+def _overlay_lists_of(model, name, app, it):
+    """each list of overlay.json with an entry that names this title, in the file's order"""
     block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
     idk = WATCH_ID[app]
     for v, lst in block.items() if isinstance(block, dict) else []:
@@ -3988,12 +3996,11 @@ def _overlay_variant(model, name, app, it):
                 continue
             if e.get(idk) and it.get(idk):
                 if e[idk] == it[idk]:
-                    return v
+                    yield v
                 continue
             if str(e.get("title") or "").lower() == str(it.get("title") or "").lower() and \
                     (e.get("year") is None or e.get("year") == it.get("year")):
-                return v
-    return None
+                yield v
 
 
 def _has_copy(app, it):

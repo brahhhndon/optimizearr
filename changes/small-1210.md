@@ -8,8 +8,9 @@
 
 - **A key right after the host (`https://host;jsessionid=…`) is hidden** in an app's own error text too.
 - **Removing a webhook needs a page with a login,** as making one does. With "No login on this network" anyone at home could.
-- **A title in two lists of `overlay.json` (a hand edit):** the page's own Keep or Efficient now wins over an entry by name, and
-  the plan says which list is used.
+- **A title in two lists of `overlay.json` (a hand edit):** the page's own Keep or Efficient now wins over an entry by name,
+  except one in a later Keep list, as before. The plan says which list is used. Leaving Soon leaves a title alone that any
+  Keep entry names.
 
 **Pages and guides**
 
