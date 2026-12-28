@@ -425,7 +425,14 @@ def profilarr_ops(built, profile, data_version, warn):
             pname = profile if set_name == "default" else f"{profile} ({set_name})"
             thr = R.get("set_thresholds", {}).get(set_name, R["thresholds"])
             up = (R.get("set_fields", {}).get(set_name) or {}).get("upgradeAllowed", True) is not False
-            p = profiles.setdefault(pname, {"thr": thr, "up": up, "scores": {}})
+            p = profiles.setdefault(pname, {"thr": thr, "up": up, "scores": {}, "app": app})
+            if p["thr"]["cutoffFormatScore"] != thr["cutoffFormatScore"]:
+                # one Profilarr profile serves both apps: the lower line, which lets no more files be replaced in
+                # either; the description names the other
+                p["until"] = dict(p.get("until") or {p["app"]: p["thr"]["cutoffFormatScore"]},
+                                  **{app: thr["cutoffFormatScore"]})
+                low = min(p["until"].values())
+                p["thr"], thr = dict(p["thr"], cutoffFormatScore=low), dict(thr, cutoffFormatScore=low)
             if p["thr"] != thr or p["up"] != up:
                 warn.append(f"profilarr: {pname} thresholds differ between apps; {app}'s were not used")
             for cf, sc in scores.items():
@@ -441,7 +448,10 @@ def profilarr_ops(built, profile, data_version, warn):
                         # can carry); the description says when to turn them on (never on Keep)
                         [(pname, "Optimizearr scores; pick this profile's qualities in Profilarr. Upgrades are off "
                           "on import: check the new scores first, then turn them on" +
-                          ("" if p["up"] else " (Keep: leave them off)") + ".", 0,
+                          ("" if p["up"] else " (Keep: leave them off)") + "." + "".join(
+                              f" In {a.capitalize()}, set the upgrade until score to {v}."
+                              for a, v in sorted((p.get("until") or {}).items())
+                              if p["up"] and v != p["thr"]["cutoffFormatScore"]), 0,
                           p["thr"]["minFormatScore"], p["thr"]["cutoffFormatScore"],
                           max(1, p["thr"]["minUpgradeFormatScore"]))])
         lines += insert("quality_profile_custom_formats", ("quality_profile_name", "custom_format_name", "arr_type",

@@ -95,11 +95,16 @@ class ProfilarrExportTests(unittest.TestCase):
         profiles = {r[0]: r[1:] for r in self.db.execute(
             "SELECT name, minimum_custom_format_score, upgrade_until_score, upgrade_score_increment FROM quality_profiles")}
         self.assertIn("1080p", profiles)
+        said = dict(self.db.execute("SELECT name, description FROM quality_profiles"))
+        self.assertIn("In Radarr, set the upgrade until score to 4100.", said["1080p"])
+        self.assertNotIn("In Radarr", said["1080p (efficient)"])
         for app in ("radarr", "sonarr"):
             inst = [n for n, c in self.model.c["instances"].items() if c["app"] == app and c["mode"] == "tiered"]
             inst = ([n for n in inst if self.model.c["instances"][n].get("primary")] or inst)[0]
             R, sets = G.build_sets(self.model, inst)
-            thr = R["thresholds"]
+            # 1.2.10: one profile for both apps takes the lower line (TV's 3700) and its description names Radarr's 4100
+            thr = dict(R["thresholds"], cutoffFormatScore=3700)
+            self.assertEqual(R["thresholds"]["cutoffFormatScore"], {"radarr": 4100, "sonarr": 3700}[app])
             self.assertEqual(profiles["1080p"], (thr["minFormatScore"], thr["cutoffFormatScore"],
                                                  max(1, thr["minUpgradeFormatScore"])))
             scores = dict(self.db.execute("""SELECT custom_format_name, score FROM quality_profile_custom_formats
@@ -109,7 +114,9 @@ class ProfilarrExportTests(unittest.TestCase):
                 if v != "default":
                     self.assertIn(f"1080p ({v})", profiles)
                     # each variant keeps its own thresholds (Efficient: cutoff 2200, not the base 5600)
-                    vt = dict(thr, **T.Builder(self.model, inst).variant_scores(R, v.capitalize())[1])
+                    vt = dict(R["thresholds"], **T.Builder(self.model, inst).variant_scores(R, v.capitalize())[1])
+                    if v == "keep":
+                        vt["cutoffFormatScore"] = 3700      # both apps have one, as above; Lossless is Radarr's alone
                     self.assertEqual(profiles[f"1080p ({v})"], (vt["minFormatScore"], vt["cutoffFormatScore"],
                                                                max(1, vt["minUpgradeFormatScore"])), v)
             self.assertEqual(profiles["1080p (efficient)"][1], 2200)

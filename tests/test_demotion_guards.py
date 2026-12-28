@@ -15,7 +15,7 @@ import service as S  # noqa: E402
 import test_demotions as TD  # noqa: E402
 
 ADDED = "2026-11-14T10:00:00Z"
-AFTER = 650                         # what the demoted file scores after the plan (3760 before it)
+AFTER = 650                         # what the demoted file scores after the plan (4160 before it)
 
 
 class DriftAfterApply(TD.Demotions):
@@ -46,14 +46,14 @@ class DriftAfterApply(TD.Demotions):
         self.assertIn("--confirm-demotions", out.split("apply with:")[1])
         r = d["instances"][TD.RADARR]
         ex = r["causes"]["format changed"]["examples"][0]
-        self.assertEqual((ex["score_from"], ex["score_to"]), (3760, AFTER))
+        self.assertEqual((ex["score_from"], ex["score_to"]), (4160, AFTER))
         self.assertEqual(r.get("held") or {}, {ex["held"]: 1} if ex.get("held") else {})
         return ex.get("held"), d, out
 
     def test_past_the_line_is_marked_and_nothing_else_changes(self):
         got, plain, _ = self.held()                              # no grab history: nothing is known
         self.assertIsNone(got)
-        self.grabbed(3760)
+        self.grabbed(4160)
         got, d, out = self.held()
         self.assertEqual(got, "moved")
         self.assertEqual(d["digest"], plain["digest"])
@@ -85,7 +85,7 @@ class DriftAfterApply(TD.Demotions):
         self.assertNotIn(want, S.apply_confirm_text({}, {"libraries": [dict(lib, other_words=["quality sizes"])]}, {}))
 
     def test_the_line_is_the_guards_own(self):
-        for score in (900, AFTER + T.DRIFT_STEP, AFTER + T.DRIFT_STEP + 1, 3760):
+        for score in (900, AFTER + T.DRIFT_STEP, AFTER + T.DRIFT_STEP + 1, 4160):
             with self.subTest(grabbed=score):
                 index = self.grabbed(score)
                 f = {"id": 5, "dateAdded": ADDED, "customFormatScore": AFTER, "customFormats": []}
@@ -103,21 +103,21 @@ class DriftAfterApply(TD.Demotions):
                       S.render_demotions(S.plan_demotions_of({"demotions": d})))
 
     def test_the_guard_off_never_marks(self):
-        self.grabbed(3760)
+        self.grabbed(4160)
         self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, respect_score_drift=False)
         self.assertIsNone(self.held()[0])
 
     def test_it_works_with_the_hand_picked_guard_off(self):
-        self.grabbed(3760)
+        self.grabbed(4160)
         self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, respect_handpicked=False)
         self.assertEqual(self.held()[0], "moved")
 
     def test_a_hand_picked_file_keeps_its_own_words(self):
-        self.grabbed(3760, source="InteractiveSearch")
+        self.grabbed(4160, source="InteractiveSearch")
         self.assertEqual(self.held()[0], "handpicked")
 
     def test_an_upgrade_the_owner_allowed_is_not_held(self):
-        self.grabbed(3760)
+        self.grabbed(4160)
         key = f"{TD.RADARR}:{self.hacksaw['id']}:"
         self.put("sweep-meta.json", {key: {"allow": {"guards": ["drift"], "fp": "0" * 16, "at": ADDED}}})
         self.assertIsNone(self.held()[0])
@@ -125,11 +125,11 @@ class DriftAfterApply(TD.Demotions):
         self.assertEqual(self.held()[0], "moved")
 
     def test_another_files_import_marks_nothing(self):
-        self.grabbed(3760, fid=6)
+        self.grabbed(4160, fid=6)
         self.assertIsNone(self.held()[0])
 
     def test_an_audit_that_kept_no_file_date_marks_nothing(self):
-        self.grabbed(3760)
+        self.grabbed(4160)
         self.snapshot()
         self.assertIsNone(self.held()[0])
 

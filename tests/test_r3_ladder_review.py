@@ -90,7 +90,12 @@ class RealCounts(AC.Base):
 
     def setUp(self):
         super().setUp()
-        self.config(score_profiles=["1080p"])
+        # these tests move files over the line at x265 QxR: movies stop at 4100 from 1.2.10, so the line is set here
+        c = self.live_cfg()
+        c["instances"]["radarr-disney"]["thresholds"] = {"cutoffFormatScore": 3700}
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        self.config(score_profiles=["1080p"], thresholds={"cutoffFormatScore": 3700})
 
     def config(self, **over):
         c = self.live_cfg()

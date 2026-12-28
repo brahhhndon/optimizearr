@@ -367,11 +367,17 @@ class StopLines(Served):
 
     def test_a_staged_until_score_shows_on_its_profile(self):
         for lib in LIBS:
-            L = self.until(lib, "4200")
-            self.assertEqual({p["until"] for p in L.profiles.values() if p["staged"] and not p["never"]}, {4200}, lib)
+            # Careful names a rank the line passes: QxR in TV, Sartre for movies (from 1.2.10 QxR is under 4,100 already)
+            was, to, rank = ("4,100", "4,700", "x265 Sartre (4,200)") if lib.startswith("radarr") else ("3,700", "4,200", "x265 QxR (3,700)")
+            L = self.until(lib, to.replace(",", ""))
+            self.assertEqual({p["until"] for p in L.profiles.values() if p["staged"] and not p["never"]}, {int(to.replace(",", ""))}, lib)
             self.assertEqual(len(L.staged_list), 1)
-            self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from 3,700 to 4,200", L.said[0])
+            self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from " + was + " to " + to, L.said[0])
+            self.assertIn("over " + rank, L.said[0])
             self.svc.discard()
+            if lib.startswith("radarr"):                  # 4,100 to 4,200 passes no rank: nothing to be careful about
+                self.assertNotIn("Careful", self.until(lib, "4200").said[0])
+                self.svc.discard()
 
     def test_a_staged_until_score_draws_its_line(self):
         """CHG-3: the lines are built from the live config, so a staged until score draws none: the table keeps the old

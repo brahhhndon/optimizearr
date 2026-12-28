@@ -4150,7 +4150,7 @@ class Service(PushRetry):
         except (arrtool.Abort, OSError, ValueError, KeyError, TypeError, AttributeError):
             d = {}
         if mode == "tiered":
-            th = (d or {}).get("thresholds")
+            th = arrtool.shipped_thresholds(d, ic.get("app"))
         elif mode == "ladder":
             th = {}
         elif mode == "addon" and ic.get("pack"):

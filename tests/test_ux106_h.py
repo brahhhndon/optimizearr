@@ -24,6 +24,12 @@ def ladder(lib="radarr"):
     return S.legacy_ladder(T.Model(data_path=TIERS, config_path=I.CONFIG), lib)
 
 
+def ladder_bonus():
+    """the smallest bonus a release can bring, from the built Radarr scores"""
+    sc = T.Builder(T.Model(data_path=TIERS, config_path=I.CONFIG), "radarr").build()["scores"]
+    return min(v for k, v in sc.items() if 0 < v < 200 and not k.startswith("Legacy"))
+
+
 class PlaceMath(unittest.TestCase):
     """legacy_place_score against the real tiers.json numbers (radarr: the default ladder, no overrides)"""
 
@@ -35,7 +41,7 @@ class PlaceMath(unittest.TestCase):
         return S.legacy_place_score(self.lv, p, self.cut, self.gap)
 
     def test_default_ladder_numbers(self):
-        self.assertEqual((self.cut, self.gap), (3700, 100))          # 1.1.1: upgrades stop at QxR
+        self.assertEqual((self.cut, self.gap), (4100, 100))          # 1.2.10: between QxR and Sartre
         self.assertEqual([lv["name"] for lv in self.lv],
                          ["x265 Prof", "x265 SEV", "x265 Sartre", "x265 QxR", "x265 Tier 5 (TAoE, NAN0, SQS, Vialle)",
                           "x265 Tier 6 (Tigole, DarQ, LSt, HONE)", S.LARGE264_LEVEL_NAME, "x265 Tier 7 (all three ranks)",
@@ -43,9 +49,9 @@ class PlaceMath(unittest.TestCase):
         # 1.0.9: the x264 tiers are 1800 / 1750 / 1700, under one upgrade step apart on purpose, and each is still
         # its own level: just above x264 Tier 2 (1700) a Tier 1 release (1800) replaces the file, a Tier 2 (1750)
         # doesn't
-        above = {"prof": 5500, "sev": 5100, "sartre": 4600, "qxr": 4100, "taoe": 3600, "tigole": 3100,
+        above = {"prof": 5500, "sev": 5100, "sartre": 4600, "qxr": 4099, "taoe": 3600, "tigole": 3100,
                  "large264": 2600, "mid": 2350, "t1": 2100, "t2": 1700, "t3": 1650, "compact": 1600}
-        below = {"prof": 5100, "sev": 4600, "sartre": 4100, "qxr": 3600, "taoe": 3100, "tigole": 2600,
+        below = {"prof": 5100, "sev": 4600, "sartre": 4099, "qxr": 3600, "taoe": 3100, "tigole": 2600,
                  "large264": 2350, "mid": 2100, "t1": 1700, "t2": 1650, "t3": 1600, "compact": 500}
         for k, v in above.items():
             self.assertEqual(self.place(f"above:{k}"), v, k)
@@ -54,7 +60,7 @@ class PlaceMath(unittest.TestCase):
         # a rank that shares a level places the same (Tier 7's three formats, Tier 8's two)
         self.assertEqual(self.place("above:midweb"), 2350)
         self.assertEqual(self.place("above:compact2"), 1600)
-        self.assertEqual(self.place("never"), 3700)
+        self.assertEqual(self.place("never"), 4100)
         self.assertIsNone(self.place("default"))
 
     def test_upgrade_gap_holds_for_every_place(self):
@@ -84,6 +90,34 @@ class PlaceMath(unittest.TestCase):
                 self.assertLess(self.lv[i + 1]["hi"] - b, self.gap, k)        # the rank under doesn't
                 if not close(lv, self.lv[i + 1]):
                     self.assertGreaterEqual(b, self.lv[i + 1]["hi"], k)
+
+    def test_a_place_between_ranks_follows_the_stop_score_in_use(self):
+        """1.2.10: where the rank under it is under the stop score, the place is too, whatever that score is"""
+        for cut, want in ((3700, 4100), (3701, 3700), (4000, 3999), (4100, 4099), (4101, 4100), (5600, 4100)):
+            for p in ("above:qxr", "below:sartre"):
+                self.assertEqual(S.legacy_place_score(self.lv, p, cut, self.gap), want, (cut, p))
+        self.assertEqual(S.legacy_place_score(self.lv, "above:sartre", 4600, self.gap), 4599)
+        self.assertEqual(S.legacy_place_score(self.lv, "above:prof", 5300, self.gap), 5500)       # no rank above it
+        tv = ladder("sonarr")
+        self.assertEqual((tv["cutoff"], S.legacy_place_score(tv["levels"], "above:qxr", tv["cutoff"], tv["gap"])),
+                         (3700, 4100))
+
+    def test_the_place_just_under_the_stop_score_reads_back_as_itself(self):
+        w = lambda sc: S.legacy_where_words(sc, self.lv, self.cut, self.gap)
+        self.assertEqual(w(4099), "sits above x265 QxR: a release ranked x265 Sartre or higher replaces it; x265 QxR doesn't. "
+                                  "A file with a bonus (service, edition, repack, lossless sound) reaches 4,100, where "
+                                  "upgrades stop, and is kept")
+        self.assertNotIn("bonus", w(4098))
+        # and that is what the scores do: a plain file is open to Sartre, the smallest bonus (+10) takes it to the line
+        self.assertTrue(4099 < self.cut and 4200 - 4099 >= self.gap)
+        self.assertGreaterEqual(4099 + ladder_bonus(), self.cut)
+        # a label placed there before 1.2.10 has 4,100 saved: it was never replaced, it still isn't, and the page says so
+        self.assertEqual(w(4100), "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading")
+        pl = S.organizer_places(self.L)
+        self.assertEqual([(t, sc) for t, _, sc in pl if 3700 < sc < 4200], [("never", 4100), ("above:qxr", 4099)])
+        self.assertIn("between x265 Sartre and x265 QxR", next(x for t, x, _ in pl if t == "above:qxr"))
+        self.assertEqual(S.organizer_step(pl, 4100, False), ("above:qxr", 4099))
+        self.assertEqual(S.organizer_step(pl, 4099, True), ("never", 4100))
 
     def test_close_ranks_are_one_level(self):
         # MeGusta/fallback 650 and Tier 8 600 are 50 apart: neither replaces the other, so one step
@@ -169,12 +203,30 @@ class Staging(CH.Base):
         self.svc.unstage(0)
         self.assertEqual(self.edits(), [])
 
+    def test_a_label_between_qxr_and_sartre_and_one_saved_there_before(self):
+        """1.2.10: the page's words for the place a press stages, and for the 4,100 an older version saved"""
+        where = lambda: next(r["where"] for r in self.svc.legacy_view("radarr")["labels"] if r["key"] == "legacy264")
+        words = self.svc.stage_legacy("legacy264", "radarr", "above:qxr")
+        self.assertEqual(words, ["radarr: Legacy import x264 (LEGACY264) ranks just above x265 QxR (score 4,099)"])
+        self.assertIn("above x265 QxR: a release ranked x265 Sartre or higher replaces it", where())
+        self.svc.discard()
+        c = self.live_cfg()
+        c["instances"]["radarr"]["score_overrides"] = {"legacy264": 4100}
+        with open(self.cpath, "w") as fh:
+            json.dump(c, fh)
+        self.assertTrue(where().startswith("never replaced: it is at the cutoff"), where())
+        self.svc.stage_legacy_step("legacy264", "radarr", "down")
+        self.assertEqual(self.edits()[0]["value"], 4099)
+        self.svc.stage_legacy_step("legacy264", "radarr", "up")
+        self.assertEqual(self.edits(), [])
+
     def test_never_and_all_libraries(self):
         words = self.svc.stage_legacy("legacy264", "*", "never")
         self.assertEqual({e["instance"] for e in self.edits()}, {"radarr", "radarr-disney", "sonarr", "sonarr-kids"})
-        self.assertTrue(all(e["value"] == 3700 and e["place"] == "never" for e in self.edits()))
+        self.assertTrue(all(e["value"] == (4100 if e["instance"].startswith("radarr") else 3700)
+                            and e["place"] == "never" for e in self.edits()))
         self.assertIn("sonarr: Legacy import x264 (LEGACY264) is never replaced (score 3,700)", words)
-        # LEGACY265 is at 5600 by default, over the 3,700 cutoff: "never" doesn't lower it, so nothing is staged
+        # LEGACY265 is at 5600 by default, over the cutoff: "never" doesn't lower it, so nothing is staged
         self.assertEqual(self.svc.stage_legacy("legacy265", "radarr", "never"),
                          ["radarr: Legacy import x265 (LEGACY265) is at its default already"])
 
