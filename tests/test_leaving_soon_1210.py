@@ -97,7 +97,7 @@ class Franchise(unittest.TestCase):
     def test_its_newest_play_counts(self):
         self.assertEqual(self.last(None), [None, None])
         self.assertEqual(self.last({"jellyfin": {"tmdb:102": [{"last": 50}, {"last": 70}]}}), [None, 70])
-        self.assertEqual(self.last({"jellyfin": {"tmdb:102": [{"played": True}]}}), [None, None])
+        self.assertEqual(self.last({"jellyfin": {"tmdb:102": [{"played": True}]}}), [None, T.LS_PLAY_UNKNOWN])   # 1.2.8's rule: as now
 
     def test_a_plex_item_with_tautullis_play_of_it(self):
         others = {"plex": {"tmdb:101": [{"rk": "5", "last": 10}]}}
