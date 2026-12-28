@@ -312,6 +312,16 @@ class UrlBaseLeftOut(KeysBase):
         self.assertIn(f"radarr answers at {TYPED}/radarr, not at {TYPED}", page)
         self.assertIn(f"value='base~radarr'>Use {TYPED}/radarr<", page)
 
+    def test_next_again_goes_on_from_an_old_address_with_a_question_mark(self):
+        """the state keeps such an address without its ? part: it is the one said, so the second Next goes on"""
+        self.svc.cfg["instances"]["radarr"]["url"] = TYPED + "/?x=1"
+        self.svc.url_ping = lambda u: 200 if "x=1" not in u else None
+        self.svc.url_base = lambda u: ""
+        _, _, h = self.go(go="next")
+        self.assertIn("step=2&error=", h["Location"])
+        _, _, h = self.go(go="next")
+        self.assertIn("step=3", h["Location"])
+
     def test_a_saved_state_offers_only_the_same_server(self):
         for to, kept in ((TYPED + "/radarr", True), ("http://10.0.0.6:7878/radarr", False), ("javascript:x", False),
                          ("http://u:p@10.0.0.5:7878/radarr", True)):
