@@ -1,3 +1,5 @@
+**Deletes and quarantine**
+
 - **Kept twice goes by the episodes Sonarr says a file holds**, not only by its name ("S01E01 Folge2" may hold two). One more read for each
   series kept in two libraries. When Sonarr doesn't answer, nothing of that series is named.
 - **A movie's copy that failed the last integrity scan is the one to go**, whatever its score: on Copies, To fix and Free up space.
