@@ -807,6 +807,13 @@ def sweep_hold_strays(sw, libs):
     return sorted({n for v in maps if isinstance(v, dict) for n, x in v.items() if x is True and n not in (libs or {})})
 
 
+def say_hold_strays(model, sw):
+    """a line of the search's log for each name of sweep_hold_strays"""
+    for n in sweep_hold_strays(sw, model.c.get("instances")):
+        print(f"  the hold on files with HDR or lossless sound is set for {n}, which is no library in the config: it holds nothing "
+              "(renamed? Tick the hold for its new name on Settings → Schedule)", flush=True)
+
+
 def sweep_holds_on(model, sw, n):
     """for hold_reasons' ctx: "keeps", the guards of SWEEP_HOLDS the owner turned on for library n, and what lossless is"""
     maps = {g: (sw or {}).get(k) for g, k in SWEEP_HOLDS.items()}
@@ -4654,9 +4661,7 @@ def _cmd_sweep(model, args):
     if sweep_priority(sw):
         print("  searched first in each turn (sweep.library_priority): " + ", ".join(
             f"{k} {v}" for k, v in sorted(sweep_priority(sw).items(), key=lambda x: (-x[1], x[0]))), flush=True)
-    for n in sweep_hold_strays(sw, model.inst):
-        print(f"  the hold on files with HDR or lossless sound is set for {n}, which is no library in the config: it holds nothing "
-              "(renamed? Tick the hold for its new name on Settings → Schedule)", flush=True)
+    say_hold_strays(model, sw)
     n_held = sum(1 for rs in plan.values() for r in rs if r.get("guard"))
     print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip']) - n_held} target(s) skipped for now (recently "
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "

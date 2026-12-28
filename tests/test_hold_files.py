@@ -318,6 +318,12 @@ class Form(unittest.TestCase):
         self.assertEqual(T.sweep_hold_strays(sw, {"bravo": {}, "old": {"mode": "protect"}}), [])
         for none in ({}, None, {"hold_hdr": True}):
             self.assertEqual(T.sweep_hold_strays(none, {}), [])
+        model = T.Model.__new__(T.Model)
+        model.c, out = {"instances": {"bravo": {}}}, io.StringIO()
+        with redirect_stdout(out):
+            T.say_hold_strays(model, sw)                        # what the search's own run calls
+        self.assertEqual(out.getvalue().count("no library in the config"), 1)
+        self.assertIn("is set for old,", out.getvalue())
         h = S.sweep_pace_cell(sw, libs=["bravo"], strays=["old"])
         self.assertIn("there is no library called old: it holds nothing", h)
         self.assertNotIn("no library called", S.sweep_pace_cell(sw, libs=["bravo"]))
