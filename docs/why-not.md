@@ -80,7 +80,8 @@ it again. The libraries that don't hold the title are folded under it. `--json` 
 A name has no size, but Radarr and Sonarr also give points for size once they see the release. Explain reads the
 profile's formats that ask for a size and works out the lowest and highest score this release can have. When that could
 turn a no into a yes, or a yes into a no, it says so: "Can't tell without the release's size: by its name it scores 75,
-and its size can bring that up to 1,365. Your file scores 600."
+and its size can bring that up to 1,365. Your file scores 600." A format that also asks for a language goes by the
+languages the app found for the title (1.2.10).
 
 The scores are the ones the app has now. When you saved a change to this library's points or goals and didn't apply it yet, the
 answer starts with "It depends on the Apply". Look again after it.

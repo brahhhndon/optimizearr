@@ -162,9 +162,12 @@ python3 arrtool.py apply <plan file>
 ```
 
 `--apply` adds new candidates and takes out titles that no longer match (watched, requested, put in Keep, unmonitored
-or gone since). It only ever takes out titles it put in: one you added by hand stays. The state is saved after each
+or gone since). It only ever takes out titles it put in: one you added by hand stays. So does one it added itself when an
+older copy of `/config` came back since, for it no longer knows it: take it out by hand, and it is held out like any other. The state is saved after each
 title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
 collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
+Choosing another Plex library is no such hold: titles that still match start again there with new days, and the old library's
+collection stays as it is until you delete it in Plex.
 The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
@@ -296,7 +299,7 @@ Per library, each optional, and it only reads:
   whenever it was; a play with no date, or one stopped halfway, doesn't count). The names are compared hashed, in memory, and never written.
 - `sonarr_status`: `ended`, `continuing` or `any` (default). A series whose status Sonarr doesn't give stays out.
 - `keep_franchise_watched_days` (Radarr): a movie stays out while another movie of its Radarr collection (the same
-  `collection.tmdbId`) was played in the last N days.
+  `collection.tmdbId`) was played in the last N days, on any media server Leaving Soon reads.
 - `min_size_gb`: only titles at least this big on disk. A title whose size is unknown stays out.
 - `order_by`: the order titles enter in when more match than may enter: `activity` (oldest play or add first, the
   default), `size` (largest first) or `gbh` (most GB per hour of video first; Radarr's `runtime`, or Sonarr's episode

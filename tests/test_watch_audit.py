@@ -186,6 +186,13 @@ class Suggestions(Base):
             self.assertEqual(mem.writes, [])
         self.assertIn("grouping=1", self.urls[0])
 
+    def test_a_title_that_any_keep_entry_names_is_not_suggested(self):
+        """1.2.10: Standard first in a hand-edited file, Keep second"""
+        self.assertIn(("sonarr", "Big Show"), self.by_kind(self.audit()[2])["efficient"])
+        self.model.o.setdefault("instances", {})["sonarr"] = {"variants": {
+            "Standard": [{"title": "Big Show", "tvdbId": 400}], "Keep": [{"title": "Big Show"}]}}
+        self.assertNotIn(("sonarr", "Big Show"), self.by_kind(self.audit()[2]).get("efficient", []))
+
     def test_a_file_efficient_would_not_replace_frees_nothing(self):
         """WHO-SMALL-2: Efficient stops at Tier 7's score, so a big file already there stays"""
         prof = next(p for p in self.sonarr.profiles if p["id"] == 1)

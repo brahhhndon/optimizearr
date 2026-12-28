@@ -27,6 +27,9 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
+An episode already imported more than two days before it airs isn't in the queue any more. When the file's name fits
+neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed.
+
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
 download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
 (`min_progress_reset_pct`) asks for more. For a slow one, a good speed does. Queue says when
@@ -107,8 +110,10 @@ slow rules on, look at **Queue** once after updating: they work now.
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
+  A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
+  A stall that only the torrent client knows of isn't listed for Lidarr.
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
-  that library (the safety stop, a high alert).
+  that library (the safety stop, a high alert). "Not an upgrade" downloads that a hold keeps count too (1.2.10).
 - **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue
   cleaning still lists that library's "not an upgrade" downloads but removes none of them while the last **Check for
   edits** (`drift`):
@@ -124,7 +129,8 @@ slow rules on, look at **Queue** once after updating: they work now.
   So does a check from an older version, which doesn't say each library's result.
   The Queue page says why, one line per library.
   Before the first check has run, the config check's own guard (verify passed on this config) still applies, to
-  every library.
+  every library. A config check of one library (`verify --only`, `--exclude` or `--app`) vouches for no other: the ones it
+  left out are held until a full one passes.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own
