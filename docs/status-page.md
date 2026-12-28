@@ -52,7 +52,8 @@ Welcome's sentence and links back to the steps before it.
    address until you press it. On a new setup a library that still has the example address has **I don't use this
    one**: the last step's Save then leaves it out (**Use it after all** brings it back). **Add one by hand** sits
    above Back and Next. A library the last Apps check couldn't read (at the address it still has) gets an amber note on
-   its row: a pill by the kind of error (**not reachable** when nothing answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
+   its row: a pill by the kind of error (**not reachable** when nothing answered, **key refused**, **answered with an error**,
+   else **couldn't be read**) and the reason; a line under the
    table says the notes are from the last Apps check and that Save and test on the row (static) or Check apps again
    on Apps reads it again. A key test that passes on this step after that check clears the row's note. The step bar
    marks step 2 amber while a note is left.
@@ -2043,7 +2044,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 Other places on the page:
 
 - **Support bundle** (System → Tasks and logs → About and support, once the page has a login): a .zip for an issue report with
-  the config (keys, passwords, host names, listed trackers and IPs replaced), versions, job results, the output of the last config check and of Edits in Radarr or Sonarr
+  the config (keys, passwords, host names, listed trackers and IPs replaced), versions, job results, the output of the last
+  config check and of Edits in Radarr or Sonarr
   and the end of each log, all redacted. Library titles are taken out as far as the tool knows them, unless you tick the box; never `secrets.json` or a key.
   Read it before sharing.
 - **For dashboards:** `/api/summary` (JSON) and `/metrics` (Prometheus); pages send an ETag, so a dashboard polling

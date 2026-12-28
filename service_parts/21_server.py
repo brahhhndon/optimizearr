@@ -600,7 +600,7 @@ def take_service_lock(state_dir):
         return None
     except OSError as e:
         fh.close()
-        raise NoFileLocks(e.strerror or str(e)) from None
+        raise NoFileLocks(e.strerror or type(e).__name__) from None
     return fh
 
 
