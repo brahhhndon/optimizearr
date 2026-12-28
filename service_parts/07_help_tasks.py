@@ -1430,10 +1430,38 @@ def job_overdue(n, j, now=None):
         return False
 
 
+MISSED_RUN_H = 48              # an hourly check after a night's restart has missed nothing to speak of
+
+
+def job_missed(n, j, configured=None, now=None):
+    """1.2.10 (X1-1): job_overdue, and its last run is over MISSED_RUN_H old. Counted from its new schedule when that was
+    changed since (sched_at: a job just turned back on missed nothing). Not one due again in a moment, nor one whose app
+    isn't set up. A cron line's job is never counted: how often it runs isn't known"""
+    if not job_overdue(n, j, now) or j.get("due_again") or job_missing_app(n, configured):
+        return False
+    last, sched = local_dt(j.get("last")), local_dt(j.get("sched_at"))
+    if sched and sched > last:
+        if not job_overdue(n, dict(j, last=j["sched_at"]), now):
+            return False
+        last = sched
+    return ((local_dt(now) if now else datetime.datetime.now(last.tzinfo)) - last).total_seconds() > MISSED_RUN_H * 3600
+
+
+def missed_runs(st):
+    """the jobs that missed their runs, by name: one count for Status' verdict, its Tasks tile and Tasks' Overdue"""
+    st = st or {}
+    return [n for n, j in (st.get("jobs") or {}).items() if job_missed(n, j, st.get("configured"), st.get("now"))]
+
+
+def missed_words(n):
+    """"5 checks missed their runs" """
+    return f"{plural(n, 'check')} missed {'its' if n == 1 else 'their'} runs"
+
+
 def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show? configured: the apps set
     up (job_missing_app), so Writers counts the jobs its headings list (review 6, F1-5: a writer waiting for its app
-    sits under Needs an app first, as on Settings → Schedule). now: the page's time, for Overdue (job_overdue)"""
+    sits under Needs an app first, as on Settings → Schedule). now: the page's time, for Overdue (job_missed)"""
     if not show or show == "all":
         return True
     if show == "needs":
@@ -1447,7 +1475,7 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     if show == "ood":
         return bool(x[3].get("ood"))
     if show == "overdue":
-        return job_overdue(x[2], x[3], now)
+        return job_missed(x[2], x[3], configured, now)
     if show == "writers":
         return schedule_group(x[2], job_missing_app(x[2], configured)) == SCHEDULE_WRITERS_GROUP
     return not is_on
@@ -2590,10 +2618,11 @@ def split_words(split):
                      ([plural(m, "more problem") if b else plural(m, "problem")] if m else []))
 
 
-def problems_age_words(st):
+def problems_age_words(st, probs=True):
     """R2 S05-16, S10-08: Status' Problems header's words beside its number (HTML): what it counts and how old the
     checks behind it are ("things to fix · from checks up to 10 hours old"), and the checks that missed their runs
-    (job_overdue) with the way to see them. Never "wrong now": a report can be days old"""
+    (missed_runs) with the way to see them. Never "wrong now": a report can be days old. probs: False while nothing is
+    counted: only the missed runs are said"""
     jobs = (st or {}).get("jobs") or {}
     now = local_dt((st or {}).get("now"))
     names = {fix_check_job(a, lambda n_: jobs.get(n_)) for a in FIX_TABS["problems"][1]} - {None}
@@ -2607,12 +2636,14 @@ def problems_age_words(st):
             h = None
         if h is not None:
             said += f" · from checks up to {search_age_words(h) if h >= 1 else 'an hour'} old"
-    late = [n for n, j in jobs.items() if job_overdue(n, j, (st or {}).get("now"))]
+    late = missed_runs(st)
     if not late:
-        return _e(said)
-    return (_e(f"{said} · {plural(len(late), 'check')} missed {'its' if len(late) == 1 else 'their'} runs: ")
-            + f"<a href='{_e(page_url('/system/tasks', show='overdue'))}'>see {'it' if len(late) == 1 else 'them'} "
-            "on Tasks</a>")
+        return _e(said) if probs else ""
+    return _e(f"{said} · " if probs else "") + _e(missed_words(len(late))) + ": " + missed_link(len(late))
+
+
+def missed_link(n):
+    return f"<a href='{_e(page_url('/system/tasks', show='overdue'))}'>see {'it' if n == 1 else 'them'} on Tasks</a>"
 
 
 def step_update_words(st):
@@ -2656,6 +2687,26 @@ def press_cut_html(rows):
     return "".join(out)
 
 
+def sweep_held_long(st):
+    """1.2.10 (X1-1): how long there was no upgrade search ("30 hours"), when it is on and something holds it, both for over
+    SWEEP_STALL_H; "" else. Never for the owner's own stop, Report only, quiet hours, a day limit or nothing to search.
+    The age is the last search's, not the hold's: say "no upgrade search for", never "held for" """
+    sw = st.get("sweep") or {}
+    if sw.get("enabled") is not True or sweep_report_only_now(sw) or \
+            setup_waiting(((st.get("jobs") or {}).get("verify") or {}).get("summary")) == "none":
+        return ""
+    sn = sweep_now(st)
+    if not sn["stalled"] or not (sn["check_config"] or sn["word"] in ("held", "error", "waiting on a safety check")):
+        return ""
+    # where the hold's own start is known it must be as old: one from a minute ago held up nothing yet
+    since = local_dt(st.get("verify_stale_at") if sn["check_config"] else
+                     sw.get("waiting_since") if sn["word"] == "waiting on a safety check" else None)
+    now = local_dt(st.get("now"))
+    if since and now and (now - since).total_seconds() <= SWEEP_STALL_H * 3600:
+        return ""
+    return sn["age"]
+
+
 def needs_you_html(st, hide=False):
     """Status' one answer to "is everything OK?": a verdict that counts exactly the list under it (Broken now,
     Problems, To decide, the Plan and apply step), and the list. Problems is the sidebar badge's number and To decide
@@ -2674,6 +2725,7 @@ def needs_you_html(st, hide=False):
     gauge = ""                 # 1.0.8 (F4): the x265 share is a tile like the others now (status_tiles)
     jobs = st.get("jobs") or {}
     ran = library_checked(jobs)
+    late, quiet, said_late = missed_runs(st), sweep_held_long(st), False
     # 1.1.2 (owner, 2026-12-21, decision 6): the verdict is Status' one line of counts ("2 broken now · 124 more
     # problems · 20 to decide"), each a link to its place on To fix; the Problems and To decide lists are To fix's
     # own (this reverses Round 6's "Status keeps Problems"). To decide counts lists, each once (decide_count)
@@ -2728,6 +2780,15 @@ def needs_you_html(st, hide=False):
             "own." if n_old == 1 else
             f"{n_old} lists on To fix are from before the update and not counted: Check again on each below, or they "
             "run again on their own.") + "</span>")
+    elif late or quiet:
+        # 1.2.10 (X1-1): nothing is broken, but nothing looked either: not "All good". (Why the search is held is said in
+        # its own card under the tiles, sweep_status_line)
+        cls, said_late = "warn", True
+        find = "<a class=nw href='/search'>Upgrade search</a>" if quiet else ""
+        no_search = f"no upgrade search for {_e(quiet)}"
+        verdict = "<b>Nothing is broken, but " + (missed_words(len(late)) if late else f"there was {no_search}") + (
+            ".</b> <span class=vsub>" + (missed_link(len(late)).replace(">see ", ">See ") + "." if late else find)
+            + (f" And {no_search}: {find}" if late and quiet else "") + "</span>")
     elif st.get("press_cut"):
         cls = "warn"
         verdict = "<b>Look at this.</b> <span class=vsub>Nothing else is waiting for you.</span>"
@@ -2792,9 +2853,8 @@ def needs_you_html(st, hide=False):
             "to your phone.") + "</li>")
     more = f"<ol class=todo>{''.join(items)}</ol>" if items else ""
     # R2 S05-16: checks that missed their runs are said under the verdict (the counts may be old), with where to look
-    late = [n for n, j in jobs.items() if job_overdue(n, j, st.get("now"))] if (n_more or n_dec) else []
-    if late:
-        more = f"<p class='mut vage'>{problems_age_words(st)}</p>" + more
+    if late and not said_late:
+        more = f"<p class='mut vage'>{problems_age_words(st, probs=bool(n_more or n_dec))}</p>" + more
     if lead and hide:
         lead = f"<div class=nsrow>{lead}{setup_hide_form(short=True)}</div>"
     if cls == "ok":            # S3: nothing needs you, said with the all-clear card
@@ -3086,13 +3146,14 @@ def status_tiles(st):
     found = [n for n in on if job_pill(n, jobs[n])[0] == "findings"]
     # 1.0.9 (16): every count here names its jobs, all of them on hover. Review 2 (5): the line names as many whole
     # names as fit TILE_SUB_MAX and counts the rest ("+6 more"), never a name cut mid-word
-    named = [job_label(n)[0] for n in (failing or setup or found)]
+    late = [] if failing or setup else missed_runs(st)          # 1.2.10 (X1-1): never "all OK" beside them
+    named = [job_label(n)[0] for n in (failing or setup or late or found)]
     # review 7 (15): "on", Tasks' word for the same jobs ("22 jobs on"), never "scheduled"
     sched = plural(n_on, word) + " on" + (": " + ", ".join(job_label(n)[0] for n in on) if on else "")
     # 1.0.10 (16): a count of failing jobs opens Tasks showing just those (show=failed also holds those needing setup)
     # (one job: its own row)
     one_ = (failing or setup)[0] if len(failing or setup) == 1 else ""
-    if found and not (failing or setup):
+    if found and not (failing or setup or late):
         # findings only: the jobs on come first (the number Tasks shows as "N jobs on"), then which found something
         # review 8 (12): "with findings" is the value above it: the line names the jobs without saying it twice
         line = fit_names(f"{plural(n_on, word)} on · found by: ", named)
@@ -3102,17 +3163,19 @@ def status_tiles(st):
         line = fit_names(plural(n_on, word) + " on: ", [job_label(n)[0] for n in on])
     else:
         line = sched if not jobs else "all jobs off"
-    whole = ("Failing: " if failing else "Need setup: " if setup else "With findings: ") + ", ".join(named)
+    whole = ("Failing: " if failing else "Need setup: " if setup else "Missed: " if late else "With findings: ") + ", ".join(named)
     plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed#jobs" if failing or setup
+         else "/system/tasks?show=overdue#jobs" if late
          else "/system/tasks?show=findings#jobs" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
+         plural(len(late), "missed run") if late else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
          line,
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)
-         "bad" if failing else "warn" if setup or found else "ok" if ran else "warn",
-         (whole + " · " + sched if found and not (failing or setup) else whole) if named and plain_ != whole
+         "bad" if failing else "warn" if setup or late or found else "ok" if ran else "warn",
+         (whole + " · " + sched if found and not (failing or setup or late) else whole) if named and plain_ != whole
          else sched if on and plain_ != sched else "", whole=True, counts={"on": n_on})
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))

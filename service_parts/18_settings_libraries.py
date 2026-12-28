@@ -695,12 +695,12 @@ def config_mutation(f, cfg):
                 sv.pop("jobs")
         return mutate, "schedule"
     if sec == "notify":
-        base, dig, qh = f.get("base_url", "").strip(), f.get("digest_at", "").strip(), f.get("quiet_hours", "").strip()
+        base, dig, qh = f.get("base_url", "").strip(), typed_hhmm(f.get("digest_at", "")), f.get("quiet_hours", "").strip()
         typed_url_check("status page address", base, (cfg.get("notify") or {}).get("base_url"))
         if base and not _url_ok(base):
             raise ValueError("status page address: an http(s) address such as http://192.168.1.10:8484")
         if dig and not _HHMM.match(dig):
-            raise ValueError("digest: a time as HH:MM")
+            raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
 

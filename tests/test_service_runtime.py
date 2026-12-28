@@ -1,7 +1,7 @@
 """The service's runtime under stress: config reloads, child processes, notifications, proxies, the page's commands.
 Each test is one failure mode from the deep review of f2f807c. Offline fakes only.
 Run: python3 -m unittest discover -s tests -v"""
-import http.client, io, json, os, subprocess, sys, threading, time, unittest, urllib.parse, urllib.request
+import datetime, http.client, io, json, os, subprocess, sys, threading, time, unittest, urllib.parse, urllib.request
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -51,6 +51,22 @@ class ConfigReload(C.ServiceBase):
         os.utime(self.cpath, ns=(m, m))
         svc._maybe_reload(svc.clock())
         self.assertEqual(svc.sweep_pause, 1234)
+
+    def test_a_changed_schedule_is_remembered(self):
+        """1.2.10 (X1-1): a job turned back on after weeks missed nothing; the page counts from then (job_missed)"""
+        svc = self.service({"drift": {"at": "04:00"}, "audit": {"at": "05:00"}})
+        old = S.iso(svc.clock() - datetime.timedelta(days=20))
+        for n in ("drift", "audit"):
+            svc.jobs[n].update(last=old, rc=0)
+        jobs = {"drift": {"at": "04:30"}, "audit": {"at": "05:00", "note": "x"}, "fleet": {"enabled": False}}
+        self.write(json.dumps(dict(self.cfg, service={"jobs": jobs})))
+        svc._maybe_reload(svc.clock(), force=True)
+        self.assertIsNone(svc.config_error)
+        self.assertEqual(svc.jobs["drift"]["sched_at"], S.iso(svc.clock()))
+        self.assertNotIn("sched_at", svc.jobs["audit"])                         # its times are the same
+        self.assertNotIn("sched_at", svc.jobs["fleet"])                         # it never ran
+        with svc.lock:
+            self.assertEqual(svc._job_view("drift")["sched_at"], S.iso(svc.clock()))
 
     def test_save_config_reloads_under_the_lock(self):
         svc = self.service({"drift": {"enabled": False}})

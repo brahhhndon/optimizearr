@@ -1257,7 +1257,7 @@ def _ladder_score_form(r, v, sc):
     hint = "Blank: back to its place" if mine else "Type a score of your own"
     return (f"<form class='inline lscore' method=post action='/changes/score'><input type=hidden name='instance' "
             f"value='{_e(lib)}'><input type=hidden name='key' value='{_e(k)}'><input type=hidden name='back' "
-            f"value='{LADDER_BACK}'><input name=value inputmode=numeric pattern='{LADDER_SCORE_PATTERN}' maxlength=6 size=6 "
+            f"value='{LADDER_BACK}'><input name=value pattern='{LADDER_SCORE_PATTERN}' maxlength=6 size=6 "
             f"value='{_int(sc) if isinstance(sc, int) else ''}' aria-label='Score of {_e(r['name'])}' title='{hint}'>"
             f"<button class=small aria-label='Stage this score for {_e(r['name'])}'>Set</button></form>")
 

@@ -82,7 +82,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   - Pressing the buttons works as before.
 - **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that a person
   didn't press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it instead.
-  `"report"` is the default. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
+  `"report"` is the default. Safari doesn't send the header that says a person pressed, so `"enforce"` refuses every confirm
+  opened in Safari over HTTPS: leave it on `"report"` if anyone uses Safari. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
 - **Search now in place.** With the page script on, Search now, Search season and an episode's Search now run without
   a page load. They send one title, one season or one episode in one library, with the same checks, limits and
   journal as the page.

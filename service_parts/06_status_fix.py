@@ -90,7 +90,7 @@ def alert_fix(key):
     m = _NEW_TO_FIX_RX.match(k)
     if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):
         src = "" if m.group(1) == "scan" else f" (from the {job_label(m.group(1))[0]})"
-        return (f"New on To fix{src}", "/fix", "To fix")
+        return (f"New on To fix{src}", f"/fix?tab={FIX_NEW_TAB}", "To fix")
     return (k, "", "")
 
 
@@ -6374,7 +6374,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             # 1.1.3 (A-02): folders not looked in are no all-clear
             none_ = "No storage ideas from what was checked." if tab == "storage" and folders_note("/fix", True) else \
                 fix_empty_words(tab, lib)
-            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}</section>")
+            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}"
+                       # a "New on To fix" message opens this tab: its rows may have left it since
+                       + (" <a href='/fix'>See all of To fix →</a>" if tab == FIX_NEW_TAB else "") + "</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}

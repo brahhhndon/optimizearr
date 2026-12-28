@@ -1369,6 +1369,9 @@ class Service(PushRetry):
         for n in JOB_ORDER:
             row = self.job_spec(n)
             off = row.get("enabled") is False
+            if self.jobs[n].get("last") and any(row.get(k) != rows_before[n].get(k) for k in (
+                    "enabled", "at", "weekday", "cron", "every_hours")):
+                self.jobs[n] = dict(self.jobs[n], sched_at=iso(now))       # its missed runs count from here (job_missed)
             if off and n in self.queue and rows_before[n].get("enabled") is not False:
                 self._unqueue(n)             # turned off while it waited: it doesn't run once more
                 self.log("service").write(f"{now:%m-%d %H:%M} {n} was turned off while it waited: not run\n")

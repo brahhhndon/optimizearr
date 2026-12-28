@@ -3369,7 +3369,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
             else:
                 stage = (f"<form class=ctl method=post action='{TRASH_FORMAT_POST}'>{hid}"
                          f"<input type=hidden name=format value='{_e(f['id'])}'>{pick}"
-                         "<input name=score inputmode=numeric maxlength=6 size=6 value='0' "
+                         "<input name=score maxlength=6 size=6 value='0' "
                          f"aria-label='score for {_e(f['name'])}' title='{_e(rng)}'><button class=stg>Stage</button>"
                          f"<span class=hint>{_e(rng)}</span></form>")
             body.append(f"<tr><td><span class=t>{_e(f['name'])}</span>"

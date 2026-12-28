@@ -2764,6 +2764,7 @@ def schedule_unpicked(n, f, spec):
     without a word. spec: the job as saved, which the untouched fields still say. An emptied field loses nothing"""
     unit, every = every_drawn(spec)
     said = {k: re.sub(r"\s+", " ", str(f.get(f"{k}_{n}") or "").strip()) for k in ("at", "wd", "every", "unit", "cron")}
+    said["at"] = typed_hhmm(said["at"])
     was = {"at": str(spec.get("at") or "04:00"), "wd": str(spec.get("weekday") or "")[:3].lower(), "every": every,
            "unit": unit, "cron": re.sub(r"\s+", " ", str(spec.get("cron") or "").strip())}
     for kind, button, keys in (("at", "at", ("at", "wd")), ("every", "time between runs", ("every", "unit")),
@@ -2817,9 +2818,9 @@ def schedule_timing(n, f, spec=None):
                                      "15 minutes).", n)
         timing = {"every_hours": h}
     else:
-        at = f.get(f"at_{n}", "")
+        at = typed_hhmm(f.get(f"at_{n}", ""))
         if not _HHMM.match(at):
-            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
+            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 0330 or 03:30 (24-hour clock).", n)
         timing = {"at": at}
         if f.get(f"wd_{n}"):
             if f[f"wd_{n}"] not in WEEKDAYS:

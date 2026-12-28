@@ -2276,7 +2276,7 @@ THRESHOLD_PATTERN = "-?[0-9,]{1,8}"
 
 def _threshold_inputs(prefix=""):
     """the three fields of a score thresholds form, each labeled, blank (a blank field is left as it is)"""
-    return "".join(_fl(words, f"<input name={fld} inputmode=numeric maxlength=8 pattern='{THRESHOLD_PATTERN}'"
+    return "".join(_fl(words, f"<input name={fld} maxlength=8 pattern='{THRESHOLD_PATTERN}'"
                        f" aria-label='{_e(prefix + words)}'>")
                    for _k, fld, words in THRESHOLD_FIELDS)
 
@@ -2549,7 +2549,7 @@ def profile_forms(lb, prefill=False, kept=None, flash=""):
                _fl("Use Usenet", _fsel("enable_usenet", LEAVE)) + _fl("Use torrents", _fsel("enable_torrent", LEAVE)) +
                _fl("Bypass if highest quality", _fsel("bypass_if_highest_quality", LEAVE)) +
                _fl("Bypass above a score", _fsel("bypass_if_above_score", LEAVE)) +
-               _fl("Bypass score", "<input name=minimum_score inputmode=numeric maxlength=8>", "the score that "
+               _fl("Bypass score", "<input name=minimum_score maxlength=8>", "the score that "
                    "bypasses the delay") + stop("delay_profiles") + "</span><button aria-label='Stage this delay profile'>Stage</button>"
                "<span class=hint>Matched by its tags: if no delay profile has these tags, the plan creates one. "
                "Nothing is ever deleted.</span></form>")
@@ -2657,7 +2657,7 @@ def quality_sizes_form(lb, hid, prefill=False):
     n = str(lb.get("instance"))
     return (f"<form id='qs-{_e(n)}' class='frow pstage' method=post action='/changes/profile'><b>Quality size</b>"
             + hid + "<input type=hidden name=section value=sizes><span class=ctl>" + q +
-            "".join(_fl(f"{k.capitalize()} (MB/min)", f"<input name={k} inputmode=decimal maxlength=8"
+            "".join(_fl(f"{k.capitalize()} (MB/min)", f"<input name={k}{' inputmode=decimal' if k == 'min' else ''} maxlength=8"
                         + (f" value='{sug:g}'" if sug and k == "preferred" else "") + ">",
                         "none: no limit" if k != "min" else "")
                     for k in ("min", "preferred", "max")) +

@@ -2492,8 +2492,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         self.close_connection = True           # its body may be unread
         self._refused_page(403, "This confirm has to be pressed on the page. The browser said this request didn't "
-                                "come from a person pressing the button, so nothing was done. Open the confirm "
-                                "page again and press its button.", self._referer_back("/"))
+                                "come from a person pressing the button, so nothing was done. "
+                                + ("Safari never says who pressed: use Chrome or Firefox on a computer, or set "
+                                   "service.fetch_metadata_gate to report. " if "Sec-Fetch-User none" in why else "")
+                                + "Open the confirm page again and press its button.", self._referer_back("/"))
         return True
 
     def _pressed_again(self, path):

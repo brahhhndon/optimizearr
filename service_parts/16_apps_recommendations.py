@@ -593,7 +593,7 @@ def confirm_dialog_note_html():
     refuses the dialog without fetch_metadata_gate enforce)"""
     return ("<p class=mut id=dialog-note>The confirm box on the page is on (service.confirm_dialog).<br>"
             "It needs service.fetch_metadata_gate set to enforce.<br>"
-            "A confirm no person pressed is then refused.</p>")
+            "A confirm no person pressed is then refused.<br>Safari can't use it.</p>")
 
 
 def render_detect_bar(v):

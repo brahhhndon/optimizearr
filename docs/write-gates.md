@@ -2935,8 +2935,8 @@ rule at the top of this file.
   before its handler runs: it must be `Sec-Fetch-Mode: navigate` with `Sec-Fetch-User: ?1` (a form a person submitted
   with a click or a key press), and `Sec-Fetch-Site`, when sent, `same-origin` (as `_same_origin()` already asks).
   Page script can't set these headers, so a `fetch()` or a script's `form.submit()` can't confirm by itself.
-  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default until the check in
-  Chrome, Firefox and Safari) writes one line in the service log (the path and the header values, nothing from the
+  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default: Safari sends
+  no `Sec-Fetch-User`, so `"enforce"` refuses every confirm opened in it) writes one line in the service log (the path and the header values, nothing from the
   form) and lets it go on; `"enforce"` answers 403 and sends nothing. A request with no Fetch Metadata at all (plain
   HTTP, curl, an older browser) and a press that passes are never read ahead and behave exactly as before. Import's
   **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn

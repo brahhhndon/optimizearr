@@ -2524,6 +2524,15 @@ SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="librari
 INTEGRATION_SECTIONS = ("integration", "integration_remove", "integration_add", "integration_server",
                         "integration_server_remove")
 _HHMM = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d\Z")
+HHMM_TYPED = "([01]?[0-9]|2[0-3]):?[0-5][0-9]"      # a time field's pattern: the iPhone's number pad has no colon
+
+
+def typed_hhmm(s):
+    """a time typed without its colon (330, 0330) as HH:MM (03:30); anything else as it is, for _HHMM to judge"""
+    s = str(s or "").strip()
+    return f"{s[:-2]:0>2}:{s[-2:]}" if re.match(r"[0-9]{3,4}\Z", s) else s
+
+
 _HOST_RX = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\Z")
 
 
@@ -4299,8 +4308,8 @@ def _render_config_tab(tab, v, auth):
                         "Change</summary>"
                         f"<label><input type=radio name='kind_{n}' value=at{' checked' if kind_t == 'at' else ''}> at "
                         f"<input name='at_{n}' value='{_e(tv(f'at_{n}', spec.get('at') or '04:00'))}' size=5 "
-                        "maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
-                        f"placeholder='HH:MM' title='24-hour clock, for example 03:30' aria-label='{lbl}: time of day'"
+                        "maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
+                        f"placeholder='HH:MM' title='24-hour clock, for example 0330 or 03:30' aria-label='{lbl}: time of day'"
                         f"{was(f'at_{n}', spec.get('at') or '04:00')}> "
                         f"<select name='wd_{n}' aria-label='{lbl}: day of the week'{was(f'wd_{n}', wd)}><option value=''>every day</option>" +
                         days.replace(f"value={_e(wd_t)}>", f"value={_e(wd_t)} selected>") + "</select></label>"
@@ -4519,8 +4528,8 @@ def _render_config_tab(tab, v, auth):
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
                    # "08:00 AM" in some browsers)
                    f"<label>Daily digest at <input name=digest_at value='{_e(nt.get('digest_at') or '08:00')}' "
-                   "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
-                   "title='24-hour clock, for example 08:00'>"
+                   "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
+                   "title='24-hour clock, for example 0800 or 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
                    "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest, "
                    "and a digest due inside them goes out when they end "
