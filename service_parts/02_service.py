@@ -12581,13 +12581,14 @@ class Service(PushRetry):
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
             unread = []
+            # 1.2.11 (117): every file is walked, so the oldest that may go is found however many others wait there
             folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"],
-                                                   unread=unread)
-            if qc["cleanup_enabled"]:
-                arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
+                                                   list_max=10 ** 9, unread=unread)
+            rest = arrtool.quarantine_for_page(folders, os.path.join(self.state_dir, "journals") if qc["cleanup_enabled"] else None,
+                                               qc["max_per_confirm"])
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": folders, "unread": unread,
+                                 "folders": folders, "rest": rest, "unread": unread,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate

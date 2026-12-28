@@ -1632,22 +1632,30 @@ def _storage_quarantine(d, q):
         n = max(len(expired_rows), exp_files)                  # the folders' own totals: listings stop early
         gb = max(sum(_int(r.get("size")) for r in expired_rows), exp_bytes)
         if conf.get("cleanup_enabled"):
+            rest = qd.get("rest") or {}                                    # the expired files past those listed
             stay = [r for r in expired_rows if r.get("stays")]             # it may be the only copy: never in a press
-            go = [r for r in expired_rows if not r.get("stays")]
-            n, gb, take = n - len(stay), gb - sum(_int(r.get("size")) for r in stay), go[:cap]
-            more = f" This press takes the oldest {len(take)}. Press again for the rest." if n > len(take) else ""
+            go = [r for r in expired_rows if not r.get("stays")] + (rest.get("go") or [])
+            left, unknown = len(stay) + _int(rest.get("stay")), _int(rest.get("unknown"))
+            least = "At least " if unknown else ""                         # some weren't looked at: they may go, or stay
+            if unknown:
+                n, gb = len(go), sum(_int(r.get("size")) for r in go)
+            else:
+                n, gb = n - left, gb - sum(_int(r.get("size")) for r in stay) - _int(rest.get("stay_bytes"))
+            take = go[:cap]
+            more = f" This press takes the oldest {len(take)}. Press again for the rest." if n > len(take) or unknown else ""
             if take:
-                out.append(f"<section class=warn><p><b>{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
+                out.append(f"<section class=warn><p><b>{least}{plural(n, 'expired file')}</b> ({_gb2(gb)}) past "
                            f"{exp} days.{_e(more)} " +
                            act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
                                      "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
                                     "danger") + "</p></section>")
             if stay:
-                out.append(f"<details class=hfold><summary>{plural(len(stay), 'expired file')} Empty expired… leaves: "
+                out.append(f"<details class=hfold><summary>{least}{plural(left, 'expired file')} Empty expired… leaves: "
                            "each may be your only copy</summary><p class=mut>Delete them by hand when you're sure.</p><ul>"
                            + "".join(f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))}): {_e(r['stays'])}"
                                      "</span></li>" for r in stay[:200])
-                           + (f"<li class=mut>… and {len(stay) - 200} more</li>" if len(stay) > 200 else "") + "</ul></details>")
+                           + (f"<li class=mut>… and {left - len(stay[:200])} more</li>" if left > len(stay[:200]) else "")
+                           + "</ul></details>")
         else:
             out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off: "
                        f"turn it on on {EXPIRE_WHERE_HTML}, behind a red confirm. Or delete them by hand when you're sure.</p>")
