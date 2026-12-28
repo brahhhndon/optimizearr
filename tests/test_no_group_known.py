@@ -112,10 +112,17 @@ class Watch(unittest.TestCase):
     def test_it_is_no_group_to_place(self):
         self.assertTrue(T.not_a_group("NOGRP") and T.not_a_group("NoGroup"))
 
+    def test_fakes_under_the_name_suggest_no_block(self):
+        rows = [{"group": g, "resolved": 5, "removed_by": {"fake": 4}} for g in ("NOGRP", "NoGroup", "ZZSPAM")]
+        self.assertEqual([r["group"] for r in T.lq_candidates(model(), rows)], ["ZZSPAM"])
+
     def test_an_owner_can_still_block_it(self):
-        m = model()
-        m.d = T.apply_moves(copy.deepcopy(m.d), [("NoGroup", "lq")])
-        self.assertLess(Lib(m, "radarr").release(("BluRay", "x264"), "NOGRP", 9.6), -9000)
+        """moving NoGroup blocks both spellings, moving NOGRP only that one"""
+        for moved, blocked in (("NoGroup", {"NOGRP", "NoGroup"}), ("NOGRP", {"NOGRP"})):
+            m = model()
+            m.d = T.apply_moves(copy.deepcopy(m.d), [(moved, "lq")])
+            lib = Lib(m, "radarr")
+            self.assertEqual({g for g in ("NOGRP", "NoGroup") if lib.release(("BluRay", "x264"), g, 9.6) < -9000}, blocked)
 
 
 class NextApply(FO.Case):

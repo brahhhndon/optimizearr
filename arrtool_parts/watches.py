@@ -2494,14 +2494,14 @@ BAD_RELEASE = ("fake", "malware", "failed_import")
 
 def lq_candidates(model, grp_rows):
     """groups queue-clean removed as fake, malware or unimportable for at least half their finished grabs, that no
-    list ranks. A plain downloadFailed doesn't count: in a live test all of them in 30 days were Cleanuparr's
+    list ranks. Never a word that names no group (NOGRP, x265): many posters share it. A plain downloadFailed doesn't count: in a live test all of them in 30 days were Cleanuparr's
     "Manually marked as failed" (stalls mostly), which says nothing about the release."""
     lq = {x.lower() for x in model.d["lq_groups"] + model.d["lq_soft"]}
     out = []
     for r in grp_rows:
         g = str(r["group"])
         bad = sum(v for k, v in r["removed_by"].items() if k in BAD_RELEASE)
-        if g == "?" or g.lower() in lq or tier_rank_of_group(model, g) or bad < 3:
+        if g == "?" or not_a_group(g) or g.lower() in lq or tier_rank_of_group(model, g) or bad < 3:
             continue
         if bad / max(1, r["resolved"]) >= 0.5:
             out.append(dict(r, bad=bad, why=f"{bad} of {r['resolved']} finished grabs removed as fake, malware or "

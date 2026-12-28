@@ -156,7 +156,8 @@ LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, STUTTERSHIT, RU4HD, RG
 
 **NoGroup and NOGRP** (1.2.10) are not on the list: the name says that nobody knows the group, not that it is a bad one. Such a release
 or file scores like one from any unknown group. TRaSH's own `LQ` format in Radarr still matches the name; in a Managed
-library the plan sets that format to 0, because `LQ groups (block)` does its job.
+library the plan sets that format to 0, because `LQ groups (block)` does its job. To block them
+yourself, move the group to LQ: moving `NoGroup` blocks both spellings, moving `NOGRP` only that one.
 
 ## Bonuses (tie-breakers only)
 
