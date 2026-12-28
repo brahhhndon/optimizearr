@@ -67,6 +67,12 @@ After the update: nothing to apply. No score, format or profile changed.
 - **Turning on the upgrade search names the day of its file counts.** They can be two weeks old.
 - **"No answer from Optimizearr"** also shows when a login page answers in its place, and no longer after one slow answer.
 
+**Docs**
+
+- **README and the guides match this version again:** what to do after an update, which buttons delete torrent files, how many
+  servers of each kind you can add, and which apps can send webhooks.
+- **20 of the README's pictures are new,** taken of the pages as they are in this version, with made-up data.
+
 ## Version 1.2.10 (2026-12-28)
 
 Movies now stop upgrading at 4,100 instead of 3,700, and releases named NOGRP are no longer blocked. **Run the plan and press Apply

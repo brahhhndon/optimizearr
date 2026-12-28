@@ -951,7 +951,7 @@ def storage_hogs_summary(files, libs=None):
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(count, 'file')}</b>{ro}.<br>{shrink}To free space "
-            "now, see <a href='/storage?view=space'>Free up space →</a> What upgrades saved so far is on "
+            "now, see <a href='/storage?view=space'>Free up space →</a><br>What upgrades saved so far is on "
             "<a href='/upgrades'>Upgrades →</a></p>")
 
 
