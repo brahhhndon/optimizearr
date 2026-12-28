@@ -1057,7 +1057,7 @@ def _fix_tests(res, names):
         if r.get("isValid") is False:
             msgs = [str(x.get("errorMessage") or "") for x in r.get("validationFailures") or [] if isinstance(x, dict)]
             nm = names.get(r.get("id"), f"#{r.get('id')}")
-            bad.append(nm + (f" ({redact(msgs[0])[:100]})" if msgs and msgs[0] else ""))
+            bad.append(nm + (f" ({app_words(msgs[0])[:100]})" if msgs and msgs[0] else ""))
     return sum(1 for r in rows if r.get("isValid") is True), bad
 
 

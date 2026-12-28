@@ -828,7 +828,7 @@ def queue_removal_row(name, r):
     item = next((o[k] for k in ("movieId", "seriesId") if isinstance(o.get(k), int) and not isinstance(o[k], bool)
                  and o[k] > 0), None)
     return {"title": arrtool.redact(o["title"] + (f" {ep.group(0).upper()}" if ep else ""))[:200], "item": item,
-            "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
+            "change": arrtool.app_words(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
                                         str(r.get("path") or "") else "")

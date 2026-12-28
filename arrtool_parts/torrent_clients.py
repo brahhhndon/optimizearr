@@ -2864,7 +2864,7 @@ def queue_block_message(rs):
         for sm in (r.get("statusMessages") or []) if isinstance(r, dict) else []:
             for m in (sm.get("messages") or []) if isinstance(sm, dict) else []:
                 if isinstance(m, str) and m.strip():
-                    return m.strip()[:200]
+                    return app_words(m.strip())[:200]
     return ""
 
 
@@ -2972,7 +2972,7 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
         elif e == "downloadFolderImported":
             imported.add(dl)
         elif e == "downloadFailed":
-            failed[dl] = str((r.get("data") or {}).get("message") or "")[:200]
+            failed[dl] = app_words((r.get("data") or {}).get("message") or "")[:200]
             fail_at[dl] = max(fail_at.get(dl, ""), at)
     for r in recs if early is not None and app == "sonarr" else ():
         # the file that is there now: an import of the same episode since then replaced it
@@ -3134,7 +3134,7 @@ def queue_messages_prune(d, days, t_now=None):
     for n, m in d.items():
         if not isinstance(m, dict):
             continue
-        keep = sorted(((str(k)[:100], {"msg": str(v.get("msg"))[:200], "at": str(v.get("at") or "")})
+        keep = sorted(((str(k)[:100], {"msg": app_words(v.get("msg"))[:200], "at": str(v.get("at") or "")})
                        for k, v in m.items() if isinstance(v, dict) and v.get("msg") and
                        str(v.get("at") or "") >= cut), key=lambda x: x[1]["at"], reverse=True)[:QUEUE_MESSAGES_MAX]
         if keep:
@@ -3171,7 +3171,7 @@ def tracker_errors(snap, arr_cats, limit=30):
         kind = "unregistered" if any(QB_UNREGISTERED.search(m) for m in msgs) else \
             "tracker down" if any(QB_TRACKER_DOWN.search(m) for m in msgs) else "tracker error"
         out.append({"hash": t["hash"], "name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
-                    "kind": kind, "message": (msgs[0] if msgs else "")[:150], "private": t.get("private"),
+                    "kind": kind, "message": _tracker_message(msgs[0] if msgs else ""), "private": t.get("private"),
                     "progress": t.get("progress"), "client": snap_label(snap, tid(t))})
     return out
 

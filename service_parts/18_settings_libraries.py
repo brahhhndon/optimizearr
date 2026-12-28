@@ -5948,6 +5948,8 @@ def clean_report(kind, rep):
     if not isinstance(rep, dict):
         return None
     rep = dict(rep)
+    if kind in ("queue", "torrents", "blocklist", "regret", "usenet"):    # one from before 1.2.6 can hold a tracker's address, passkey and all
+        rep = {k: v if k == "settings" else arrtool.no_addresses(v) for k, v in rep.items()}
     if kind == "fleet":
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {}

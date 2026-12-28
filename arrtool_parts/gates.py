@@ -204,13 +204,46 @@ def redact(text):
 # what follows the host in an address: a tracker's or an indexer's key can stand anywhere in it, under any name. In a JSON
 # text an & is often \u0026 and a / \/. After a masked login ([redacted]@host) the host still follows
 _ADDRESS_REST_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
-                              r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+                              r"(?!/\[address hidden\])(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+
+# what a torrent client asks a tracker at. The same without a scheme (a host with a dot, or an IP address, never a folder's
+# path), and percent-encoded, as in a magnet's tr=
+_ANNOUNCE_RX = re.compile(r"/announce(?:\.php)?(?![\w-])", re.I)
+_BARE_ADDRESS_RX = re.compile(r"(?i)(?<![^\s\"'<>()\[=,;])((?://)?(?:(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})"
+                              r"(?::\d{1,5})?)(\\?/[^\s\"'<>]*)")
+_ENCODED_RX = re.compile(r"(?i)(?<![^\s\"'<>])[^\s\"'<>%]*%[^\s\"'<>]*")
+
+
+def _announce(rest):
+    """is this, what follows the host in an address, more than a plain /announce? Then it can hold a passkey"""
+    t = urllib.parse.unquote(urllib.parse.unquote(rest)).replace("\\/", "/")
+    return bool(_ANNOUNCE_RX.search(t)) and t.strip("/").lower() not in ("announce", "announce.php")
+
+
+def _announce_bare(text):
+    """text without a tracker's address that has no scheme, or is percent-encoded"""
+    if "announce" not in text.lower():
+        return text
+    text = _BARE_ADDRESS_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(m.group(2)) else m.group(0), text)
+    return _ENCODED_RX.sub(lambda m: "[address hidden]" if re.search("%(?:25)*2f", m.group(0), re.I) and _announce(m.group(0))
+                           else m.group(0), text) if "%" in text else text
+
+
+def log_words(text):
+    """redact, for a line that is only read (a log, a summary, an alert), never for a value that is saved
+    or sent to an app: a tracker's own address is cut to its host too, as it can hold a private tracker's passkey"""
+    text = redact(text)
+    if "announce" not in text.lower():
+        return text
+    return _announce_bare(_ADDRESS_REST_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(
+        m.group(0)[len(m.group(1)):]) else m.group(0), text))
 
 
 def app_words(text):
     """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
     is cut: half a key is no longer known as one"""
-    return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
+    return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text)))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many

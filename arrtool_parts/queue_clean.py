@@ -1256,6 +1256,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
                                       "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
             continue
+        detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}
         if app == "lidarr":
             ar, al = (r.get("artist") or {}).get("artistName"), (r.get("album") or {}).get("title")
@@ -1384,8 +1385,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if tr:
             row["tier"] = tr[0]
         if t is not None:
-            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "tracker", "category",
+            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "category",
                                                "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
+            row["qb"]["tracker"] = _tracker_host(t.get("tracker"))      # never its address: a private one's holds the passkey
             if snap.get("many_qbit") or tid(t) != "qbit":
                 # several qBittorrents: which one it is in; another client by its own name (1.1.10)
                 row["qb"]["client"] = snap_label(snap, tid(t))
@@ -2085,7 +2087,7 @@ def queue_look_keep(prev, rep, missed, failed):
     """1.2.6, --look: the report with what the one before it (prev) said of the libraries that didn't answer now (missed),
     and "kept": {library: when it was read}. failed: one of them broke off while its queue was read, so which torrents
     only one side knows can't be told either: those lists stay as they were"""
-    prev = prev if isinstance(prev, dict) else {}
+    prev = no_addresses(prev) if isinstance(prev, dict) else {}
     lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
     was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
     kept = {}
