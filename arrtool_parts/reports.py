@@ -502,7 +502,9 @@ def cmd_audit(model, args):
         snap[n] = {"app": app, "files": files, "read_at": read_at, "unsure": files_unsure(app, live["items"], files),
                    "noup_profiles": sorted(str(p.get("name")) for p in live["profiles"]
                                            if p.get("upgradeAllowed") is False and p.get("name")),
-                   "low_q_read": True,        # its files say low_q (an audit before 1.2.11 didn't ask)
+                   # whether the app said of any file if it is below the quality cutoff (low_q): False is not "none are"
+                   "low_q_read": any(isinstance(f, dict) and isinstance(f.get("qualityCutoffNotMet"), bool) for f in (
+                       (it.get("movieFile") for it in live["items"]) if app == "radarr" else (f for fs in all_eps.values() for f in fs))),
                    # 1.1.3 (PROB-6): the library's own scored formats, so a file is scored offline as the arr scores it
                    "own": own_scored_formats(live, ops.get("foreign_scored"))}
         mism[n] = mismatch_report(n, app, mis, files, remux)

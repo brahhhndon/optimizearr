@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_adversarial as RV  # noqa: E402
 import test_estimate_speed as E  # noqa: E402
 
 GROUPS = T.FINISH_GROUPS
@@ -124,6 +125,21 @@ class Estimate(unittest.TestCase):
     def test_what_the_audit_keeps_of_a_file(self):
         for f, want in (({"id": 5, "qualityCutoffNotMet": True}, True), ({"id": 5, "qualityCutoffNotMet": False}, None), ({"id": 5}, None)):
             self.assertIs(T.snapshot_file({"id": 1, "title": "A", "monitored": True}, f, {}).get("low_q"), want)
+
+
+class Audit(RV.Base):
+    def test_whether_the_app_said_anything_about_the_quality(self):
+        """True and False both count as said. An app that never sends it: Trends says these files aren't counted"""
+        for val, want in ((None, False), (False, True), (True, True)):
+            for f in (*self.radarr.files, *self.sonarr.files):
+                f.pop("qualityCutoffNotMet", None)
+                if val is not None:
+                    f["qualityCutoffNotMet"] = val
+            rc, out = self.run_cmd(T.cmd_audit)
+            self.assertEqual(rc, 0, out)
+            insts = T.read_snapshot(self.model.state_dir, "snapshot-files.json.gz")["instances"]
+            self.assertEqual((insts["radarr"]["low_q_read"], insts["sonarr"]["low_q_read"]), (want, want), val)
+            self.assertEqual(any(f.get("low_q") for f in insts["sonarr"]["files"]), val is True)
 
 
 def est(quality=True, **why):

@@ -1192,13 +1192,13 @@ def what_is_left_why(est, rows):
                    f"<td class=num>{w['asked']:,}</td><td class=num><a href='/search'>{w['waits']:,}</a></td>"
                    f"<td class=num><a href='/profiles'>{w['profile'] + w['you']:,}</a>" + small(w["profile"], "on profiles with upgrades off")
                    + small(w["you"], "not monitored, specials, skipped or picked by you") + "</td></tr>")
-    blind = [n for n in rows if est["instances"][n].get("finish_quality") is not True]
+    blind = [n for n in rows if rows[n]["files"] and est["instances"][n].get("finish_quality") is not True]
     out.append("</table><p class=mut>Asked 3 times or more: the last three searches or more found nothing better. The search asks "
                "again, with longer rests.</p><p class=mut>Waits: a safety check holds the file, its kind of search is off, or it "
                "isn't in the search's list yet.</p>")
     if blind:
         out.append(f"<p class=mut>{_e(', '.join(blind[:20]))}: not counting the files Radarr or Sonarr want in a better quality. "
-                   "The next audit asks for them.</p>")
+                   "The last audit didn't say which.</p>")
     return "".join(out)
 
 
