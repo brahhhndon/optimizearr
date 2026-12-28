@@ -5856,9 +5856,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if qbs.get("state"):
                 # several qBittorrents, or another client: the server the torrent is in ("qBittorrent (qbit2)", "Deluge")
                 srv = qbs.get("client") if isinstance(qbs.get("client"), str) else "qBittorrent"
-                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
-                             "availability "
-                             f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
+                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}"
+                             + (f", availability {availability_text(qbs['availability'])}"        # not every client says it
+                                if qbs.get("availability") is not None else "") + (", private" if qbs.get("private") else ""))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
             notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
             # the command line only where the row has no Import… button doing the same job, and never where Import…

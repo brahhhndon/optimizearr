@@ -883,7 +883,7 @@ class EarlyImport(unittest.TestCase):
         """the release often leaves it out, and a file inside is named by it alone"""
         rel = "Quiet.Pines.S06E06.1080p.WEB.h264-GRP"
         ep = {"seasonNumber": 6, "episodeNumber": 6, "title": "The Long Night"}
-        for f in ("The Long Night", "the.long.night.1080p", "thelongnight", "long_night-x265"):
+        for f in ("The Long Night", "the.long.night.1080p", "thelongnight", "long_night-x265", "night.1080p"):
             self.assertEqual(self.fit(f, rel, "Quiet Pines", **ep), "fits", f)
             self.assertEqual(self.fit(f, rel, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
         self.assertEqual(self.fit("the 1080p", rel, "Quiet Pines", **ep), "unrelated")
@@ -918,6 +918,8 @@ class EarlyImport(unittest.TestCase):
         for n, want in (("6", "fits"), ("606", "fits"), ("7", "unrelated"), ("1080", "unrelated"), ("2026", "unrelated")):
             self.assertEqual(self.fit(n, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), want, n)
         self.assertEqual(self.fit("1071", self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated")
+        self.assertEqual(self.fit("2026", "Quiet.Pines.2026.S06E06.1080p.WEB-GRP", "Quiet Pines", seasonNumber=6, episodeNumber=6),
+                         "unrelated")                       # the release's year is in any file of that year
         self.assertEqual(self.fit("x", self.REL, "", seasonNumber=None, episodeNumber=None), "unrelated")     # nothing known
 
     def test_from_the_same_history_as_the_grab_loops(self):

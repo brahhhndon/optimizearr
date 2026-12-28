@@ -1058,7 +1058,7 @@ def plain_protocol_word(p):
     return m.group(1).lower() if m else str(p or "").lower()
 
 
-READ_ONLY_TORRENT = "only listed: queue cleaning doesn't act on what the torrent client says of a Lidarr download"
+READ_ONLY_TORRENT = "a Lidarr torrent, only listed"
 
 
 def read_only_torrent_row(model, n, app, dl, rs, cfg, told):

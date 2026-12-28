@@ -198,11 +198,11 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
         T.write_json_atomic(T.state_path(self.model, "verified.json"),
                             dict(T.read_json_quiet(T.state_path(self.model, "verified.json")), instances=["sonarr"]))
 
-        def clean(bad, **kw):
+        def clean(bad, held=5):
             self.radarr.writes.clear()
             self.radarr.queue = [F.blocked(i, "Caution: Found executable file with extension: '.exe'") for i in range(1, bad + 1)] + [
-                F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 106)]
-            rc, out = self.run_clean(apply=True, **kw)
+                F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 101 + held)]
+            rc, out = self.run_clean(apply=True)
             return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
         rc, out, gone = clean(21)
         self.assertEqual((rc, gone), (1, 0), out)
@@ -213,7 +213,7 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
             "radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)"]))
         rc, out, gone = clean(20)                          # 25 in all: the limit itself
         self.assertEqual((rc, gone), (0, 20), out)
-        rc, out, gone = clean(0)                           # nothing would go: nothing to stop
+        rc, out, gone = clean(0, held=30)                  # nothing would go: nothing to stop
         self.assertEqual((rc, gone), (0, 0), out)
         p = T.state_path(self.model, "verified.json")      # the other holds count too: a title whose move to Keep is held
         T.write_json_atomic(p, dict(T.read_json_quiet(p), instances=sorted(self.model.c["instances"]), to_keep={"sonarr": 1}))
