@@ -10318,13 +10318,16 @@ class Service(PushRetry):
                   .get("url") or "")
         return ok, words, url
 
-    def wizard_save(self):
+    def wizard_save(self, mark=None):
         """the wizard's Save: one write of Optimizearr's own config through save_config (the model check, the copy
         in state/config-backups, the reload), then the read-only first look (Apps check, audit, a plan). Never an
-        arr write and never a writer switch: wizard_forms only uses Settings sections that refuse them."""
+        arr write and never a writer switch: wizard_forms only uses Settings sections that refuse them. mark: the
+        answers its confirm page listed (wizard_draft_mark); others are refused, compared on the draft saved here"""
         d = self.wizard_load()
         if not d.get("draft"):
             raise ValueError("the wizard has nothing to save: start it again")
+        if mark is not None and mark != wizard_draft_mark(d["draft"]):
+            raise ValueError(WIZ_OTHER_ANSWERS)
         forms = wizard_forms(d["draft"], self.cfg or {})
         noted = PRIVATE_TRACKERS_ID in (self.ignored or {})
         if not forms and not wizard_notes_no_trackers(d["draft"], noted):

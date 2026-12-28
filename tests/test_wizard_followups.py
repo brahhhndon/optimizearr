@@ -317,6 +317,43 @@ class TypedAndNotNow(W.Page):
         self.assertEqual(h["Location"], "/wizard?step=3")
 
 
+class AnswersChangedUnderTheConfirm(W.Page):
+    """Save saves the answers its confirm page listed, never the ones another tab gave since"""
+    def confirm(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "6", "go": "back", "job~backup": "on"})
+        page = self.post({"step": "7", "go": "save"})[1].decode()
+        return re.search(r"name='?answers'? value='?([0-9a-f]{16})", page).group(1)
+
+    def file(self):
+        with open(self.svc.config_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_another_tabs_answers_are_refused_and_kept_in_the_draft(self):
+        mark, before = self.confirm(), self.file()
+        self.post({"step": "6", "go": "back", "job~backup": "on", "job~hygiene-audit": "on"})       # the second tab
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": mark})
+        self.assertIn("/wizard?step=7&error=", h["Location"])
+        self.assertIn(S._e(S.WIZ_OTHER_ANSWERS), self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual(self.file(), before)
+        self.assertIn("hygiene-audit", self.state()["draft"]["jobs"])
+
+    def test_the_answers_it_listed_are_saved(self):
+        mark, before = self.confirm(), self.file()
+        self.req("GET", "/wizard?step=6", self.h)                       # looking around changes no answer
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": mark})
+        self.assertEqual(h["Location"], "/wizard?done=1")
+        self.assertNotEqual(self.file(), before)
+
+    def test_the_draft_that_is_saved_is_the_one_compared(self):
+        mark = self.confirm()
+        st = self.svc.wizard_load()
+        self.svc.wizard_store(dict(st, draft=dict(st["draft"], jobs=[])))
+        with self.assertRaisesRegex(ValueError, "answers changed"):
+            self.svc.wizard_save(mark)
+
+
 class ConfigChangedUnderTheDraft(W.Page):
     """answers given over an older config never put its settings back"""
     def change(self):

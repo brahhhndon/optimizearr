@@ -4480,7 +4480,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 noted = PRIVATE_TRACKERS_ID in (svc.ignored or {})
                 if not forms and not wizard_notes_no_trackers(draft, noted):
                     raise ValueError("nothing to change: the config already says all of this")
-                svc.wizard_store(dict(state, draft=dict(draft, started=True), step=7))
+                kept = svc.wizard_store(dict(state, draft=dict(draft, started=True), step=7))
                 if f.get("confirmed") != "1":
                     if not html_:
                         raise ValueError("add confirmed=1 to save: nothing was changed")
@@ -4490,9 +4490,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_confirm("Confirm", wizard_confirm_body(
                         draft, svc.cfg or {}, noted, sv_, svc.profile_usage_cached(),
                         {r.get("kind") for r in slots_ if r.get("login_asked")}),
-                                                          WIZARD_POST, {"step": "7", "go": "save"}, "Save the setup",
+                                                          WIZARD_POST, {"step": "7", "go": "save",
+                                                                        "answers": wizard_draft_mark(kept["draft"])},
+                                                          "Save the setup",
                                                           "/wizard?step=7"), "text/html; charset=utf-8")
-                svc.wizard_save()
+                svc.wizard_save(f.get("answers"))
                 if not html_:
                     return self._send(200, "saved\n")
                 return self._send(303, "saved", extra={"Location": "/wizard?done=1"})
