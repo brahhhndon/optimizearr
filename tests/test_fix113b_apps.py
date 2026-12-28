@@ -379,6 +379,13 @@ class Findable(unittest.TestCase):
                     self.assertEqual(len(re.findall(rf"\bid=['\"]?{re.escape(anchor)}(?=['\"\s>])", pages[tab])), 1, anchor)
         self.assertGreater(n, 30)
 
+    def test_strikes_set_for_each_kind_of_problem_have_their_place_too(self):
+        """1.2.10 (X4-1): that card shows a line of text where the field would be"""
+        for strikes in (3, {"default": 3, "stalled": 5}):
+            h = S._integration_card("queue_clean", {"strikes": strikes}, None, None)
+            self.assertEqual(h.count("id='queue_clean-strikes'"), 1, strikes)
+        self.assertIn("set for each kind of problem in the config file (default 3, stalled 5)", h)
+
     def test_every_card_list_joins_on_its_own(self):
         hrefs = {h for _l, h, _w in S.jump_index()["p"]}
         for _g, blocks in S.INTEGRATION_GROUPS:

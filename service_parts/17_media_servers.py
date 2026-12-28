@@ -452,7 +452,8 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # writes it so): shown, with no field, so a save leaves it as it is
             out_rows.append(help_line(f"{label}: set for each kind of problem in the config file ("
                                       + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in val.items()
-                                                  if not str(k).startswith("_")) + "); change it there."))
+                                                  if not str(k).startswith("_")) + "); change it there.").replace(
+                                "<span ", f"<span id='{_e(fid)}' ", 1))        # 1.2.10: the search box opens the card here
         else:
             env = kind == "env"
             # 6.2: no gray example that reads as a value: the example is the line under the field. A number's
