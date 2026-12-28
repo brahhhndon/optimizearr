@@ -1875,6 +1875,15 @@ class _LinkIndex(collections.defaultdict):
         self.links = []
 
 
+UNREAD_MAX = 50                       # folders a report names that couldn't be read; its count is of them all
+
+
+def shut_folders_words(paths, n=0):
+    """"2 folders couldn't be read: a, b" for a report's notes. n: how many there are, when paths are the first of them"""
+    n = max(n, len(paths))
+    return f"{plural_n(n, 'folder')} couldn't be read: {', '.join(paths[:5])}" + (f" and {n - 5} more" if n > 5 else "")
+
+
 def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
     """({(st_dev, st_ino): [paths]} for every file with more than one link under the torrent roots, "") or
     (None, why) when a folder could not be read or the walk passed max_files. The Usenet folders are never walked.
@@ -1908,8 +1917,10 @@ def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
                 p = os.path.join(d, f)
                 try:
                     s = os.lstat(p)
-                except OSError:
+                except FileNotFoundError:
                     continue                    # gone mid-walk (a .!qB renamed on completion)
+                except OSError:                 # 1.2.6: there, and what it links to can't be told
+                    return None, f"{p} could not be read"
                 if (s.st_mode & 0o170000) == 0o120000:
                     try:
                         os.readlink(p)
@@ -1930,16 +1941,18 @@ def _xseed_index(st):
             # the walk leaves the Usenet folders out, but a torrent saved there may symlink into another's files
             # (1.2.6: one whose folder isn't here or can't be read may too: then nobody can tell)
             for lp in [p for p in st["by_local"] if usenet_forbidden(p)]:
-                errs = []
+                errs, found = [], [lp]
                 for d, dirs, files in os.walk(lp, onerror=errs.append):
-                    idx.links += [(p, os.path.realpath(p)) for p in (os.path.join(d, x) for x in dirs + files)
-                                  if os.path.islink(p)]
-                if not os.path.isdir(os.path.dirname(lp)) or any(
-                        not isinstance(e, (FileNotFoundError, NotADirectoryError)) for e in errs):
+                    found += [os.path.join(d, x) for x in dirs + files]
+                for p in found:                     # lstat, not islink: that says "no link" of one it can't look at
+                    try:
+                        if stat.S_ISLNK(os.lstat(p).st_mode):
+                            idx.links.append((p, os.path.realpath(p)))
+                    except OSError as e:
+                        errs.append(e)
+                if not os.path.isdir(os.path.dirname(lp)) or not all(not_there(e) for e in errs):
                     st["index"] = None, "a torrent's folder under a usenet folder could not be read"
                     break
-                if os.path.islink(lp):
-                    idx.links.append((lp, os.path.realpath(lp)))
     return st["index"]
 
 
@@ -1956,8 +1969,10 @@ def _payload_files(lp, max_files=CROSS_SEED_MAX_FILES):
             p = os.path.join(d, f)
             try:
                 s = os.lstat(p)
-            except OSError:
+            except FileNotFoundError:           # gone mid-walk
                 continue
+            except OSError:
+                return None
             if (s.st_mode & 0o170000) == 0o100000:
                 out.append((p, s))
             if len(out) > max_files:
@@ -2198,13 +2213,21 @@ def _map_entry(p, pm):
 def _map_proven(t, snap, folders):
     """1.2.6: is path_map known to be right for this torrent's folders (the client's own paths, its save path first)? An empty
     folder says nothing when it is the wrong one. The proof is another finished torrent of the same client, with the very
-    same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry"""
+    same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry, and
+    not lack what the client has there: the bare folder under a mount that is gone looks empty too"""
     pm = (snap.get("path_maps") or {}).get(tid(t)) or {}
     norm = lambda p: os.path.normpath(str(p or ""))  # noqa: E731
     save, h = norm(folders[0]), str(t.get("hash") or "").lower()
     entry = _map_entry(save, pm)
     if entry is None or any(_map_entry(norm(p), pm) != entry for p in folders):
         return False
+    for o, x in torrent_rows_all(snap):
+        at = norm(x.get("content_path"))
+        if o != h and tid(x) == tid(t) and x.get("completed") != 0 and any(
+                _path_under(at, norm(p)) and at != norm(p) for p in folders[1:]):
+            lp = _local_payload(x, pm)
+            if not lp or not (os.path.lexists(lp) or os.path.lexists(lp + PARTIAL_EXT)):
+                return False
     for o, x in torrent_rows_all(snap):
         size = x.get("size")
         if o == h or tid(x) != tid(t) or x.get("progress") != 1 or norm(x.get("save_path")) != save or \

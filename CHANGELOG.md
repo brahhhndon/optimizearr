@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Version 1.2.6 (2026-12-27)
+## Version 1.2.6 (2026-12-28)
 
 Queue cleaning and deletes with fewer surprises, finished downloads that nothing imported, and two small score changes. After the
 update one plan runs by itself and only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and Radarr
@@ -132,6 +132,25 @@ rTorrent: read the first line below. No job or option is turned on for you.
 
 - **An episode imported days before it airs, from a file with an unrelated name,** gets a row: it may be a fake, so play it
   first. Early files with a fitting name are left out.
+
+**Buttons and confirms**
+
+- **A torrent stays when a file in the torrent folders can't be looked at.** An older fault: in a folder that could be listed
+  but not opened, a file shared with another torrent went unseen, so this torrent's files could be deleted. A hardlinked
+  copy survived that, a symlink lost its data.
+- **Queue says what to do when a folder keeps torrents in their client** because it can't be read.
+
+**Leaving Soon**
+
+- **A title stays when its folder can't be looked at here** and another library may keep files in it. Until now that check
+  found nothing then, and the delete could take the other library's files too.
+
+**Storage**
+
+- **The Storage check names the folders it couldn't read** on Storage and To fix. Until now their files were missing from the
+  lists as if all was well, and a Recycle Bin that couldn't be read counted as 0 GB.
+- **The torrent check names them too,** on To fix, instead of saying 0 left behind and 0 dangerous files.
+- **Quarantine no longer says it is empty** when its folder can't be opened.
 
 ## Version 1.2.5 (2026-12-27)
 

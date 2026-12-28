@@ -1497,7 +1497,9 @@ def _storage_quarantine(d, q):
                + (" Move back… is off too until then: the files below wait where they are." if folders else "")
                + "</p>",
                f"<details class=hfold><summary>About the quarantine</summary>{about}{cfg_fold}</details>"]
-    if not folders:
+    out.append(unread_folders(qd.get("unread"), 0, "files that wait there aren't listed" if folders else
+                              "whether files wait there isn't known"))
+    if not folders and not qd.get("unread"):
         out.append("<p>The quarantine is empty.</p>")
     by_root = collections.OrderedDict()
     for f in folders:
@@ -1519,7 +1521,8 @@ def _storage_quarantine(d, q):
             more = "" if f.get("listed_all") else f"<li class=mut>… and more (only the first {arrtool.QUARANTINE_LIST_MAX} files are listed)</li>"
             lst = (f"<details><summary>{plural(_int(f.get('files')), 'file')}</summary><ul>" + "".join(
                 f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))})</span></li>" for r in rows) + more +
-                "</ul></details>") if rows else "<span class=mut>empty</span>"
+                "</ul></details>") if rows else "<span class=warn>couldn't be read</span>" if f.get("unread") else \
+                "<span class=mut>empty</span>"
             # Move back…: the same button (same form, same journal id, same gate) as To fix → Storage ideas' row
             bs = quarantine_batches_in(f, undo) if on else []
             if bs:

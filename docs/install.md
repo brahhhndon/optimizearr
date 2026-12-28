@@ -318,6 +318,8 @@ the top of the [changelog](../CHANGELOG.md).
 3. Radarr and Sonarr keep the formats and scores the newer version applied. To take those back too, **Restore…** the
    first pre-apply backup made after the update (**Changes to apply → Undo an apply**): it holds what the app had right
    before the newer version's first Apply. Or run a plan with the older version, read it and Apply.
+4. Before 1.2.3, **Empty expired…** doesn't look whether the kept copy of a file still exists. Turn it off
+   (`quarantine.cleanup_enabled`) before you go back to 1.2.2 or older.
 
 Settings an older version refuses if they are in your `instances.json`, also when they are turned off there:
 

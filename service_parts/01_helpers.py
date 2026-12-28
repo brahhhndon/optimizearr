@@ -3046,6 +3046,11 @@ def wbr_path(p):
     return wrap_path(p)
 
 
+# 1.2.6: what to do about folders a check could not read (Storage, To fix)
+UNREAD_FIX = ("Let the container's user read them (the container's PUID and PGID), check that their disk or mount is there, then "
+              "run the check again.")
+
+
 def short_path(p):
     """a path as the owner knows it: the container's /host/ mount prefix dropped (/host/media/tv/X -> media/tv/X)"""
     return _HOST_PREFIX.sub("", str(p or ""))

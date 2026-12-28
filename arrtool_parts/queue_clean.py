@@ -2628,10 +2628,31 @@ def imported_by_hand(t, was, app, recs, imports):
 LEFT_LOOKUPS = 60                   # history reads a run for torrents that finished after they were taken off
 
 
+def not_there(e):
+    """1.2.6: does this error say that the file or folder isn't there (gone while a check walked)? Any other one says that
+    it is and can't be read: a report names it, and never counts it as empty"""
+    return isinstance(e, (FileNotFoundError, NotADirectoryError))
+
+
+def nothing_there(lp):
+    """1.2.6: is it certain that this download isn't on the disk? Only when looking says "not there" (a file that can't be
+    looked at is there) in a folder that holds something else: a mount that is gone leaves a bare one"""
+    try:
+        os.lstat(lp)
+        return False
+    except OSError as e:
+        if not not_there(e):
+            return False
+    try:
+        return bool(os.listdir(os.path.dirname(lp)))
+    except OSError:
+        return False
+
+
 def left_finished(model, snap, seen, clients):
     """1.2.6: {hash: (row, took_off, kind)}: the torrents queue cleaning took off a queue as stuck and left in their client,
     and that are complete there now, though no app waits for them. kind: "finished" (never imported: the library's history
-    has no import of that download, none from its folder and none of its movie or episodes since), "nofile" (complete with nothing on disk: a fake) or "unread" (its library's history couldn't be
+    has no import of that download, none from its folder and none of its movie or episodes since), "nofile" (complete, and surely nothing on disk: a fake) or "unread" (its library's history couldn't be
     read). One that was imported since, or came back into a queue, is none. Reads only"""
     done = {h: t for h, t in (snap.get("torrents") or {}).items()
             if isinstance(t.get("progress"), (int, float)) and t["progress"] >= 1 and h not in seen}
@@ -2660,7 +2681,7 @@ def left_finished(model, snap, seen, clients):
             except Exception:                       # noqa: BLE001  not read: said as that, never as "not imported"
                 kind = "unread"
         lp = _xseed_state(snap)["local"].get(h.lower())
-        if kind == "finished" and lp and os.path.isdir(os.path.dirname(lp)) and not os.path.lexists(lp):
+        if kind == "finished" and lp and nothing_there(lp):
             kind = "nofile"
         out[h.lower()] = (t, was, kind)
     return out
