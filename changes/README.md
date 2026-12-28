@@ -17,5 +17,6 @@ never meet in `CHANGELOG.md`. At a release `tools/release.py` moves every note t
 - **Leave out** how the code does it, test counts, names of functions, review or finding numbers, and anything fixed
   before it was ever released. No note at all is right for a change nobody would notice.
 - `**For contributors**` is only for what someone changing the code must do differently.
-- `_intro.md` is the release's opening paragraph (at most 600 characters), written at the release.
+- `_intro.md` is the release's opening paragraph (at most 600 characters), written at the release. What to do with the plan and Apply
+  is a line of its own, written by the script (`--apply`), so leave it out here.
 - No real titles, host names, paths or library names.
