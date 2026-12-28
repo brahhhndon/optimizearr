@@ -81,7 +81,7 @@ class Run(L.Base):
         self.clean(self.removal())
         jd = os.path.join(self.model.state_dir, "journals")
         olds = [json.loads(x)["old"] for f in os.listdir(jd) if f.startswith("queue-clean-")
-                for x in open(os.path.join(jd, f))]
+                for x in _testenv.read(os.path.join(jd, f)).splitlines()]
         self.assertTrue(olds)
         self.assertEqual({o["qb"]["tracker"] for o in olds}, {"t.example"})
 
@@ -103,6 +103,26 @@ class Run(L.Base):
         self.assertTrue([w for w in self.radarr.writes if w[0] == "DELETE"])
         self.clean()
         self.assertIn("NZB from https://ix.example/[address hidden]", self.report()["rows"][0]["release"])
+
+    def test_a_removal_that_fails(self):
+        """refused, or no clear answer: that journal line holds the same row"""
+        name = f"Trying to fetch NZB from https://ix.example/api?t=get&r={KEY}"
+        for e, phase in ((RuntimeError("HTTP 404"), "error"), (TimeoutError("timed out"), "unknown")):
+            self.radarr.queue = [dict(F.blocked(1, "Caution: Found executable file with extension: '.exe'", downloadId="H1", downloadClient="c"), title=name)]
+            with mock.patch.object(self.radarr, "delete", side_effect=e):
+                self.go(self.qb(tracker=ADDR))
+            self.clean()
+            jd = os.path.join(self.model.state_dir, "journals")
+            lines = [json.loads(x) for f in os.listdir(jd) for x in _testenv.read(os.path.join(jd, f)).splitlines()]
+            self.assertIn("https://ix.example/[address hidden]", [x for x in lines if x["phase"] == phase][0]["old"]["release"])
+
+    def test_a_download_that_goes_well(self):
+        """it is listed by its name too"""
+        self.radarr.queue = [F.qrec(1, f"Trying to fetch NZB from https://ix.example/api?t=get&r={KEY}", status="downloading",
+                                    downloadId="N1", downloadClient="sab", protocol="usenet", timeleft="00:10:00", sizeleft=1e9)]
+        self.go(self.qb(tracker=ADDR))
+        self.clean()
+        self.assertEqual([x["release"] for x in self.report()["normal"]], ["Trying to fetch NZB from https://ix.example/[address hidden]"])
 
     def test_a_torrent_with_no_tracker(self):
         for none in (None, "", "(no tracker message)"):
@@ -283,6 +303,11 @@ class Health(unittest.TestCase):
         for why in (T.health_guard({"radarr": (Cli(), "radarr", "6")}), T.dl_unhealthy(Cli())):
             self.assertIn("DownloadClientCheck: Unable to connect", why)
             self.assertNotIn(KEY[:6], why)
+
+    def test_bazarr(self):
+        class Cli:
+            def get(self, path, *a, **k): return {"data": [{"object": "Sonarr", "issue": f"refused by http://s:8989/{KEY}/x"}]} if "health" in path else {}
+        self.assertEqual(T.bazarr_report(Cli())["health"], ["Sonarr: refused by http://s:8989/[address hidden]"])
 
     def test_a_line_without_words(self):
         self.assertEqual(T.health_row({"source": "x"}), {"source": "x", "type": None, "message": None})
