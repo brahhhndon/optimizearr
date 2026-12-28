@@ -3565,8 +3565,9 @@ def ls_not_in_collection(model, conf, n, k, e, comp, read=None):
         return col
     if col["smart"]:
         return f"the {name!r} collection in {label} is a smart one now, so nobody can tell what is still in it"
-    rks = {str(x) for x in (e.get("rk"), ((comp.get("plex") or {}).get(k) or {}).get("rk")) if x}
-    return "" if rks & col["members"] else f"taken out of the {name!r} collection in {label}"
+    # by the id its server gives the title now: the one saved when it entered can be another title's by now
+    rk = ((comp.get("plex") or {}).get(k) or {}).get("rk")
+    return "" if rk and str(rk) in col["members"] else f"taken out of the {name!r} collection in {label}"
 
 
 def _ls_delete_run(model, args, conf, sels, names, jpath, out):

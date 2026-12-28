@@ -3153,6 +3153,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if do == "sweep-allow":
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
+                    if do in arrtool.CLIENT_ACTIONS:
+                        f["target"] = client_confirm_target(f, preview)
                 elif do == "queue-remove":
                     f.pop("keep", None)                      # only the confirm page's own dry run sets it
                     proto_ = svc.queue_protocol(f.get("instance"), f.get("queue"))
@@ -3181,7 +3183,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     act_text, ACT_POST,
                     {k: f[k] for k in ACT_FIELDS + ("back",)
                                                                         if f.get(k) and k != "understood"},
-                    act_button_label(f, preview), back,
+                    None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
                     do in ("grab", "sweep-allow", "queue-keep") else None,

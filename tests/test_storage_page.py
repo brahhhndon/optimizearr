@@ -93,6 +93,20 @@ class Expire(unittest.TestCase):
         with open(self.jpath) as fh:
             return [json.loads(x) for x in fh]
 
+    def test_the_press_never_deletes_one_the_page_left_alone(self):
+        """1.2.8 (151): its kept copy was away just for the page. The press sends the page's own list"""
+        away = self.kept + ".away"
+        moved(self.m.state_dir, (self.old, [self.kept]), (self.old2, [self.kept + ".2"]))
+        os.rename(touch(self.kept + ".2"), away)
+        ids = self.ids(self.old, self.old2)
+        self.go(ids, preview=True)
+        pv = self.out[-1]["preview"]
+        self.assertEqual([r["ok"] for r in pv["rows"]], [True, False])
+        target = S.client_confirm_target({"do": "quarantine-expire", "target": ",".join(ids)}, pv)
+        os.rename(away, self.kept + ".2")
+        self.go(target.split(","), understood=True)
+        self.assertEqual((os.path.exists(self.old), os.path.exists(self.old2)), (False, True))
+
     def test_inventory(self):
         os.makedirs(os.path.join(self.q, "notadate"))
         os.makedirs(os.path.join(self.q, "20261399"))                          # not a real date

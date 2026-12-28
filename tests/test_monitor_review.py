@@ -378,7 +378,6 @@ class Confirm(unittest.TestCase):
         self.assertIn("required> I checked the list: monitor these 2 titles or seasons; each may download a new "
                       "copy</label>", h)
         self.assertIn("At most 25 a press.", h)
-        self.assertIn("it can offer it again after a whole new grace period", h)          # 1.2.7 (H4-2)
         on = "turns on every episode of the season, also ones you turned off by hand"                 # 1.2.8 (H2-4)
         self.assertIn(on, h)
         self.assertIn(on, S.FIX_BULK_ACTS["unmonitor"]["undo"])
@@ -386,6 +385,7 @@ class Confirm(unittest.TestCase):
             f = {"do": do, "instance": "sonarr", "title": "Harbor", "item": "7"}
             self.assertIn(on, S.confirm_flat(S.act_confirm_text(dict(f, season="1"))))
             self.assertNotIn(on, S.confirm_flat(S.act_confirm_text(f)))              # a whole series changes only its own flag
+        self.assertIn("give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row", h)          # 1.2.7 (H4-2)
         self.assertIn("3 more are not in this press", h)
         self.assertIn("Unmonitor the ticked…", h)                  # the undo
         self.assertIn("What can't be undone:", h)

@@ -2950,7 +2950,8 @@ def delete_file_label(f):
 MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
                       "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
-                      "after a whole new grace period. To keep it for good, press Keep on the Leaving Soon page.")
+                      "later. To keep it for good, give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row "
+                      "once the Leaving Soon page lists it again.")
 
 # 1.2.8 (H2-4): turning a season on, said where a season is meant (a whole series changes only its own flag)
 SEASON_ALL_ON_WORDS = "Sonarr turns on every episode of the season, also ones you turned off by hand."
@@ -3515,6 +3516,20 @@ def kept_copy_html(r):
         return ""
     more = f" and {plural(len(ks) - 1, 'more file')}" if len(ks) > 1 else ""
     return f"<div class=mut>Kept: {wrap_path(short_path(ks[0]))}{more}</div>"
+
+
+def client_confirm_target(f, p):
+    """1.2.8 (151): the ids a torrent client's or quarantine's confirm sends: only the rows it says it does. One it shows as left
+    alone was sent too, and done when its reason was gone by the press. A button that names a batch or a list keeps its own"""
+    raw = str(f.get("target") or "")
+    if f.get("do") not in arrtool.CLIENT_ACTIONS or f["do"] in CLIENT_TARGET_NOT_ROWS:
+        return raw
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    ok = {str(r.get("id") or r.get("hash") or "").lower() for r in rows if isinstance(r, dict) and r.get("ok")}
+    return ",".join(x.strip() for x in raw.split(",") if x.strip() and x.strip().lower() in ok)
+
+
+CLIENT_TARGET_NOT_ROWS = ("qbit-undo", "qbit-mover-resume", "qbit-space-resume", "quarantine-undo")
 
 
 def client_confirm_text(f, p):
@@ -4465,8 +4480,9 @@ FIX_BULK_ACTS = collections.OrderedDict([
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
                          "looks at its files again. For a season, " + SEASON_ALL_ON_WORDS + " Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
-                          "Soon unmonitored a title, it can offer it again after a whole new grace period: Keep on the "
-                          "Leaving Soon page keeps it for good.",
+                          "Soon unmonitored a title, it can offer it again later. To keep one for good, give it a "
+                          "keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row once the Leaving Soon page "
+                          "lists it again.",
                  "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
                          "season. A download that started stays until you remove it on Queue.",
                  "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "

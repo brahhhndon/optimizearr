@@ -2950,7 +2950,7 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
     day = day or f"{now():%Y%m%d}"
     rows = []
     for x in ids:
-        r = dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), source=cands[x]["source"])
+        r = dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), id=x, source=cands[x]["source"])
         if r["source"] == "storage-audit":             # only a second copy leaves the library, and never on an old word
             r["kept_files"], why = quarantine_second(cands[x], per, _storage_conf(model)["path_map"])
             if r["ok"] and why:
