@@ -19041,8 +19041,9 @@ class Service(PushRetry):
         while True:
             with _PAGE_MEMO_LOCK:
                 got = self.__dict__.setdefault("_page_memo", {}).get(name)
-                # the same key, or made from the files as they were after this request looked: as new as its own would be
-                if got is not None and (got[0] == key or got[1] >= asked) and time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE:
+                # the same key, or made from the files as they were after this request looked: as new as its own would be,
+                # also when the page itself takes longer than PAGE_CACHE_MAX_AGE
+                if got is not None and (got[1] >= asked or got[0] == key and time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE):
                     val = got[2]
                     break
                 flying = self.__dict__.setdefault("_page_flying", {})

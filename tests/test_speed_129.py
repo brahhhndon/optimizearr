@@ -215,6 +215,16 @@ class OneBuild(C.ServiceBase):
             self.assertEqual(self.svc.page_memo("list", read), "new " + first)
             S.Service.page_request_end()
 
+    def test_a_page_that_takes_long_builds_it_once(self):
+        built = []
+        with mock.patch.object(S, "PAGE_CACHE_MAX_AGE", -1):                     # everything is too old at once
+            for want in (1, 2):                                                  # and the next request makes its own
+                S.Service.page_request_begin()
+                for _ in range(3):
+                    self.svc.page_memo("slow", lambda: built.append(1) or "x")
+                S.Service.page_request_end()
+                self.assertEqual(len(built), want)
+
     def test_a_slow_answer_does_not_replace_a_newer_one(self):
         def slow():
             was = self.read()
@@ -290,6 +300,18 @@ class SearchStart(unittest.TestCase):
             fh.write(old)
         self.assertAlmostEqual(self.read_to(), self.now, delta=1)
         self.assertIn(3, [r[2 + 1] for r in self.read(12 * self.DAY)["radarr"]["7"]])
+
+    def test_a_clock_that_ran_ahead(self):
+        """its date must not win over the right one: a file picked by hand meanwhile would never be learned, so never held"""
+        self.read()
+        self.recs.append(self.rec(3, "downloadFolderImported", 0))
+        self.read(30 * self.DAY)                                     # wrong by a month, and written with something new
+        self.read(self.DAY)
+        self.assertEqual(self.wrote, [T.PROV_FILE])
+        self.assertAlmostEqual(self.read_to(), self.now + self.DAY, delta=1)
+        self.recs.append(self.rec(4, "downloadFolderImported", -10))              # ten days from now
+        for day in (11, 31, 32):
+            self.assertIn(4, [r[3] for r in self.read(day * self.DAY)["radarr"]["7"]], day)
 
     def test_a_damaged_small_file_and_an_app_that_is_down(self):
         self.read()
@@ -381,6 +403,24 @@ class Wanted(unittest.TestCase):
             self.assertLessEqual(apps[n].most, 2)
         self.assertEqual((got["down"]["error"], got["wrong"]["error"]), ("down: not reachable", "ValueError: odd"))
         self.assertFalse(hasattr(model, "connect_urls"))                      # each read had a model of its own
+
+    def test_two_at_once_when_each_looks_the_server_over(self):
+        """ssh-discovery: every library opens a session and searches the folders"""
+        now, most, lock = [0], [0], threading.Lock()
+
+        def read(m, n, *a):
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(0.02)
+            with lock:
+                now[0] -= 1
+            return {"instance": n}
+        model = type("M", (), {"c": {"instances": {}, "connection": {"method": "ssh-discovery"}}, "inst": lambda s, n: {"app": "radarr"}})()
+        args = type("A", (), {"all": True, "libs": ",".join(f"radarr-{i}" for i in range(8)), "no_collections": True})()
+        with mock.patch.object(T, "wanted_read", read), contextlib.redirect_stdout(io.StringIO()):
+            T.cmd_wanted(model, args)
+        self.assertEqual(most[0], 2)
 
 
 if __name__ == "__main__":
