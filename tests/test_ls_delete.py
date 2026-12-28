@@ -803,6 +803,14 @@ class SecondServer(F.LsBase):
         items.update(kept)
         self.assertEqual(self.ls_delete("radarr:tmdb:101", understood=True)[0], 0)
 
+    def test_the_way_out_is_said_before_a_long_error(self):
+        """1.2.8 (L1-3): the confirm page shows the start of the message"""
+        with mock.patch.object(T, "ls_plex_section", side_effect=RuntimeError("x" * 300)):
+            m = self.model()
+            with self.assertRaises(RuntimeError) as cm:
+                T.ls_other_plays(m, T.leaving_soon_conf(m), ["radarr"])
+        self.assertIn("on Settings → Integrations", str(cm.exception)[:200])
+
     def test_a_server_with_only_movies_does_not_stop_the_shows(self):
         if self.OWN == "plex":
             self.ms.libs = [x for x in self.ms.libs if x["CollectionType"] != "tvshows"]
@@ -814,7 +822,7 @@ class SecondServer(F.LsBase):
         conf = T.leaving_soon_conf(m)
         with self.patched():
             _others, notes = T.ls_other_plays(m, conf, ["radarr", "sonarr"])
-        self.assertEqual([(k, w) for _s, k, w in notes],
+        self.assertEqual([(k, w) for _s, k, w, _warn in notes],
                          [("show", f"{self.OTHER} has no TV library, so no play there can keep a title here.")])
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
         self.assertEqual(rc, 0, res)
@@ -846,7 +854,7 @@ class SecondServerPlex(SecondServer):
         words = ("On Plex only the plays of the account its token belongs to are counted for libraries on Jellyfin. Add Tautulli to "
                  "count everyone's.")
         _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
-        self.assertEqual(res["preview"]["uncounted"], [words])
+        self.assertEqual(res["preview"]["uncounted"][0], words)
         self.assertIn(S._e(words), S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
         self.assertEqual(T.ls_uncounted_plays(dict(self.cfg, tautulli={"url": "http://t"})), [])
 
@@ -905,6 +913,17 @@ class KeepsNothing(F.LsBase):
 
 
 class SecondServerJellyfin(SecondServer):
+    def test_one_empty_library_beside_a_full_one_is_named(self):
+        """1.2.8 (L1-2): its disk may be away. Said in the run and on the confirm page; the other library still counts"""
+        self.ms.libs.append({"Name": "More movies", "CollectionType": "movies", "ItemId": "d" * 32, "Locations": ["/n"]})
+        words = "Jellyfin's library More movies lists no title (its disk may be away), so no play there can keep a title here."
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual((rc, res["preview"]["uncounted"]), (0, [words]))
+        self.assertIn(S._e(words), S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
+        rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(words, out)
+
     def test_what_is_not_read_there_is_said(self):
         """1.2.8 (L1-2): a library of movies and TV in one, and movies without an id"""
         self.ms.libs.append({"Name": "Everything", "CollectionType": None, "ItemId": "e" * 32, "Locations": ["/m"]})

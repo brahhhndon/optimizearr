@@ -1096,8 +1096,10 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != ls_server(conf, n)}
         if lib.get("skip_watchlisted") and (opts.get("more") or {}).get("watchlist_note"):
             extra["notes"].append(opts["more"]["watchlist_note"])
-        extra["notes"] += [w for s, kind, w in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
-                           kind in (None, "movie" if app == "radarr" else "show")]
+        others = [(w, warn) for s, kind, w, warn in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
+                  kind in (None, "movie" if app == "radarr" else "show")]
+        extra["notes"] += [w for w, _warn in others]
+        extra["unseen"] = [w for w, warn in others if warn]
         if isinstance(pc, MediaServerClient) and (lib.get("keep_until_requester_watched") or
                                                   lib.get("require_all_users_watched") is not None):
             # per-user rules on Jellyfin/Emby: each user's own played state on the server (never Tautulli's)
@@ -1947,7 +1949,8 @@ def ls_uncounted_plays(c, names=None):
 
 def ls_other_plays(model, conf, names):
     """1.2.8: what the media servers that aren't a library's own say of its titles -> ({server: {state key: [each item's row, as
-    ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words)]). Every movie or TV library there is
+    ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words,
+    True when a play there can be missed: the Delete confirm says those too)]). Every movie or TV library there is
     read. One that can't be read raises, and so does a server that lists nothing (its disk can be away): its plays aren't known,
     and not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
     out, notes = {}, []
@@ -1965,24 +1968,28 @@ def ls_other_plays(model, conf, names):
             for kind in sorted(want):
                 word = "movie" if kind == "movie" else "TV"
                 if kind not in kinds:
-                    notes.append((srv, kind, f"{LS_LABEL[srv]} has no {word} library, so no play there can keep a title here."))
+                    notes.append((srv, kind, f"{LS_LABEL[srv]} has no {word} library, so no play there can keep a title here.", False))
                     continue
                 found = 0
                 for sec in [x for x in secs if x["type"] == kind]:
-                    for k, r in ls_plex_section(pc, sec).items():
+                    rows = ls_plex_section(pc, sec)
+                    for k, r in rows.items():
                         got[k] += r.get("rows") or [r]
-                        found += 1
+                    found += len(rows)
                     nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
                     if nid and nid[2]:
-                        notes.append((srv, kind, f"{nid[2]} {nid[1]} in {LS_LABEL[srv]}: a play of one there can't keep a title here."))
+                        notes.append((srv, kind, f"{nid[2]} {nid[1]} in {LS_LABEL[srv]}: a play of one there can't keep a title here.", True))
+                    elif not rows:
+                        notes.append((srv, kind, f"{LS_LABEL[srv]}'s library {sec.get('title')} lists no title (its disk may be away), "
+                                      "so no play there can keep a title here.", True))
                 if not found:
                     raise RuntimeError(f"it lists no title it knows by id in its {word} libraries")
             for name in getattr(pc, "mixed_libs", None) or ():
                 notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} mixes movies and TV: it isn't read, so no play there can "
-                              "keep a title here."))
+                              "keep a title here.", True))
         except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
-            raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title: {redact(str(e))[:120]}. "
-                               f"{LS_LEAVE_OUT[srv]}") from None
+            raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title. "
+                               f"{LS_LEAVE_OUT[srv]}. The error: {redact(str(e))[:120]}") from None
         out[srv] = dict(got)
     return out, notes
 
@@ -2348,7 +2355,7 @@ def leaving_soon_explain(model, args, conf, names):
             comps.update(leaving_soon_compute(model, clients, ls_client(model, srv), conf, ns, now_ts, watch, seerr,
                                               {"more": more, "trace": trace}))
     except RuntimeError as e:
-        die(f"the rules could not be read ({redact(e)[:200]})")
+        die(f"the rules could not be read ({redact(e)[:400]})")
     st = read_ls_state(model)
     found = 0
     for (n, k), tr in sorted(trace["out"].items()):
@@ -3625,7 +3632,7 @@ def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):
             comps.update(leaving_soon_compute(model, clients, ls_client(model, srv), conf, ns, now_ts, watch, seerr,
                                               {"deletable": dk, "more": more}))
     except RuntimeError as e:
-        die(f"the rules could not be checked again ({redact(e)[:200]}); nothing was deleted")
+        die(f"the rules could not be checked again ({redact(e)[:400]}); nothing was deleted")
     return clients, comps, watch, seerr, ls_window(conf, model)
 
 
@@ -3702,7 +3709,9 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         if freed is not None and len(whole) < len(rows):
             freed["partial"] = len(rows) - len(whole)        # per-season rows: their seasons' files aren't counted
         return out(ok=True, preview={"rows": rows, "refused": refused, "recycle": recycle, "total": total,
-                                     "freed": freed, "uncounted": ls_uncounted_plays(model.c, {r["instance"] for r in rows}),
+                                     "freed": freed, "uncounted": ls_uncounted_plays(model.c, {r["instance"] for r in rows}) + [
+                                         x for x in dict.fromkeys(w for r in rows for w in
+                                                                  (comps[r["instance"]].get("extra") or {}).get("unseen") or [])],
                                      "keeps_nothing": [x for n in dict.fromkeys(r["instance"] for r in rows)
                                                        for x in (comps[n].get("extra") or {}).get("keeps_nothing") or []],
                                      "seerr": bool(model.c.get("seerr")), "cap": min(conf["delete"]["max_per_batch"],
