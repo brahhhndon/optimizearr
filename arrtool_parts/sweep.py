@@ -3255,8 +3255,44 @@ def retries_spent_words(sw):
             "(sweep.recent_release_retry.max_per_day) are spent")
 
 
+def hold_lossless(model, clients, rows, items=None):
+    """1.2.7 (C8-1): each row of a movie that waits to move to its Lossless copy is held (plan_skip says so), in every lane:
+    until Apply has moved it, its profile still lets a smaller x265 release take its lossless sound. A library that can't
+    be read for it holds every row. items: only these movies of a library ({library: [movie]}), else all of them"""
+    for n in {r["instance"] for r in rows}:
+        cli, app = clients[n][:2]
+        try:
+            ids, why = lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)), LOSSLESS_WAIT_SKIP
+        except Abort:
+            raise
+        except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
+            ids, why = None, f"whether it waits to move to a Lossless copy couldn't be read ({redact(str(e))[:80]})"
+        for r in rows:
+            if r["instance"] == n and (ids is None or r["id"] in ids):
+                r["to_lossless"] = why
+    return rows
+
+
+def lossless_now(model, n, cli, app, r):
+    """"" unless this movie waits to move to its Lossless copy now: asked right before its search, since a file can be read
+    by Radarr, or a movie put in another profile, after the run's list was made"""
+    if app != "radarr" or model.protected(n) or model.inst(n).get("mode") != "tiered":
+        return ""
+    try:
+        it = cli.get(f"/movie/{int(r['id'])}")
+        if not isinstance(it, dict) or it.get("id") != r["id"] or not it.get("qualityProfileId"):
+            raise RuntimeError("the answer isn't that movie")
+        return LOSSLESS_WAIT_SKIP if lossless_waiting_ids(model, n, cli, app, [it]) else ""
+    except Abort:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        return f"it can't be read again ({redact(str(e))[:80]})"
+
+
 def plan_skip(r, meta, state, recent, blocked, sw, now_ts):
     """why the sweep doesn't search this target now, or "" """
+    if r.get("to_lossless"):                    # before the guards: Allow an upgrade… doesn't let it go
+        return r["to_lossless"]
     k = target_key(r)
     m = meta.get(k) if isinstance(meta.get(k), dict) else {}
     if r.get("guard") and sweep_allow_apply(r, m):   # 1.1.1: a guard holds it (hold_reasons): never searched
@@ -3372,6 +3408,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
         rows += fr
         if listed is not None:
             listed += fl
+    hold_lossless(model, clients, rows)
     blocked = naming_blocked(model, clients, sw)
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
@@ -4555,7 +4592,8 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
-                why = "" if r.get("pack_first") else files_changed(cli, app, r)     # pack-first re-checks its own
+                why = "" if r.get("pack_first") else files_changed(cli, app, r) or \
+                    lossless_now(model, r["instance"], cli, app, r)                 # pack-first re-checks its own
                 if why:
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
                           flush=True)
