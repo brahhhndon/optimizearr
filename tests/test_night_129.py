@@ -68,8 +68,9 @@ class ANightWithoutASearch(unittest.TestCase):
         self.assertIn("It is off now", self.search("off"))
 
     def test_only_then(self):
-        self.assertEqual(self.search("running"), "The search looked for nothing")
-        self.assertEqual(self.search(None), "The search looked for nothing")
+        # "for nothing" reads as "nothing left to look for", whatever it does now; "waiting" could be a plain pause
+        for word in ("running", "waiting", "stopping", None):
+            self.assertEqual(self.search(word), "The search looked for no title", word)
         self.assertEqual(self.search("held", filtered=True), "No search matches the filter")
         one = [{"at": "2026-12-15T01:30:00", "result": "nothing", "instance": "sonarr", "title": "Dark"}]
         self.assertEqual(self.search("held", searches=one), "The search looked for 1 title and grabbed none")
@@ -95,6 +96,20 @@ class StatusSaysLastNight(C.ServiceBase):
                          "Last night: no file came in. The search looked for no title. It is held now (Upgrade search →). "
                          "No job failed.")
         self.assertTrue(text(self.said(imports=0, searches=[], jobs={})).endswith(" No job ran."))
+
+    def test_a_search_that_is_off_is_not_said_every_day(self):
+        self.assertEqual(text(self.said(imports=0, searches=[], jobs={}, reads={"search": "off"})),
+                         "Last night: no file came in. No job ran.")
+        self.assertIn("The search looked for 3 titles", text(self.said(reads={"search": "off"})))      # turned off since
+
+    def test_a_library_that_was_not_read_is_named(self):
+        _ev, (rows, start, end) = night_of_rows(imports=0)
+        rep = {"at": "2026-12-15T09:00:00", "instances": {"radarr": {"recent": []}, "son<arr": {"recent": [], "not_read": True}}}
+        reads = S.night_reads("/none", rep, [], [], [], start, end)
+        h = S.night_status_html(rows, reads, end, NIGHT_NOW)
+        self.assertIn("no file came in <span class=mut>(the last upgrade report couldn't read son&lt;arr)</span>. ", h)
+        del rep["instances"]["son<arr"]["not_read"]
+        self.assertNotIn("unread", S.night_reads("/none", rep, [], [], [], start, end))
 
     def test_the_night_still_going(self):
         self.assertTrue(text(self.said(now=datetime.datetime(2026, 12, 15, 6, 30))).startswith("Last night so far: "))
