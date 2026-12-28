@@ -1276,7 +1276,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   and your own styles, where each stops upgrading and how many titles are in it. It also shows where the library's
   upgrades stop, its best ranks, **the upgrade search's guards** (on or off, with the config key) and the libraries that
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
-  list and stages a move for the ones you tick.
+  list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
+  and says how many.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
   this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank

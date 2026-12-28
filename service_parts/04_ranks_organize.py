@@ -1160,7 +1160,8 @@ def styles_source_words(r, app):
 
 def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected.
-    select_all: every row not staged yet starts ticked; hide_staged: rows already staged are left out (1.1.2)"""
+    select_all: every row not staged yet starts ticked; hide_staged: styles_view left out the
+    titles staged already (1.1.2)"""
     lib = v.get("library")
     out = [flash_html(note, err)]
     if lib is None:
@@ -1224,11 +1225,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                     page=v.get("page") if _int(v.get("page")) > 1 else "")
     fid = "bulk-styles"
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
-    rows = v.get("rows") or []
-    hidden = 0
-    if hide_staged:
-        hidden = sum(1 for r in rows if r.get("staged"))
-        rows = [r for r in rows if not r.get("staged")]
+    rows, hidden = v.get("rows") or [], _int(v.get("hidden"))
+    hid = f"{plural(hidden, 'staged title')} hidden" if hidden else ""
     # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
     bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
                    "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
@@ -1237,7 +1235,10 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                    + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
         if v.get("stage") and rows else ""
     if not rows:
-        out.append(nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
+        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"))
+        out.append(f"<p class='mut emptyl'>Every title listed here is staged already: {_e(hid)}. "
+                   f"<a href='{_e(shown)}'>Show staged titles</a></p>" if hidden else
+                   nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
                    (v.get("q") or v.get("src") or v.get("mostly")) else
                    f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
     else:
@@ -1259,8 +1260,7 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                    "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
                    + "".join(body) + "</table>" + bar)
         n_, pg, pages = _int(v.get("total")), _int(v.get("page")) or 1, _int(v.get("pages")) or 1
-        nav = [f"{_e(plural(n_, 'title'))}"] + ([f"{_e(plural(hidden, 'staged title'))} hidden on this page"]
-                                                 if hidden else [])
+        nav = [f"{_e(plural(n_, 'title'))}"] + ([_e(hid)] if hid else [])
         if pages > 1:
             nav.append(f"page {pg} of {pages}")
 

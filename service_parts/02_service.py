@@ -11496,12 +11496,13 @@ class Service(PushRetry):
 
     # -- 1.1.2 (backlog 45): Titles by style, GET /styles. Read only: its one button is the existing bulk staging
     # (BULK_POST, the pending overlay.json), so Changes → plan → Apply makes a move real
-    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1):
+    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1, hide_staged=False):
         """the Titles by style page's data, offline (no arr call): every Managed library, and for one its titles by
         list (Standard, Keep, Efficient, Lossless, its styles) from the last audit's profiles, each with its files,
         size, x264/x265 counts, main groups and where the choice comes from (picked in the arr, overlay.json, a
         staged change). q, src, mostly, sort and pg filter, order and page the list (each checked against a fixed
-        set; anything else is the default)"""
+        set; anything else is the default). hide_staged: titles staged already are left out before the pages are cut
+        (1.2.10: cut first, a page of staged ones was empty while more titles waited)"""
         model = self.load_model()
         insts = model.c["instances"]
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
@@ -11523,7 +11524,7 @@ class Service(PushRetry):
         mostly = mostly if mostly in STYLES_MOSTLY else ""
         sort = sort if sort in STYLES_SORTS else STYLES_SORTS[0]
         words = find_words(q)
-        rows = []
+        rows, hidden = [], 0
         for r in got["rows"]:
             if r["style"] != style:
                 continue
@@ -11534,6 +11535,9 @@ class Service(PushRetry):
             if mostly == "x265" and not (r["x265"] and r["x265"] >= r["x264"]):
                 continue
             if words and find_match(words, f"{r['title']} {r['year'] or ''}") is None:
+                continue
+            if hide_staged and r.get("staged"):
+                hidden += 1
                 continue
             rows.append(r)
         if sort == "size":
@@ -11547,7 +11551,7 @@ class Service(PushRetry):
         pg = min(max(1, _int(pg) or 1), pages)
         ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
-                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows),
+                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
                     if lib in ov else [], stageable=lib in ov)
