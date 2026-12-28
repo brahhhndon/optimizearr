@@ -352,10 +352,25 @@ class Tables(unittest.TestCase):
                       bar)                                                    # the pills keep lib, q and category
         html = S.render_queue(rep, "report only", "cmd", q={"sort": "download", "dir": "asc", "lib": "radarr"})
         self.assertLess(html.index("Abe"), html.index("Zed"))
-        self.assertIn("href='/queue?lib=radarr&amp;sort=download&amp;dir=desc'", html)
+        self.assertIn("href='/queue?lib=radarr&amp;sort=download&amp;dir=desc&amp;open=stalled#q-stalled'", html)
         html = S.render_queue(rep, "report only", "cmd", q={"sort": "download", "dir": "desc"})
         self.assertLess(html.index("Zed"), html.index("Abe"))
         self.assertIn("<span class='pill p-torrent'>Torrent</span>", html)
+
+    def test_a_queue_heading_opens_its_own_group(self):
+        """1.2.10 (X3-1): each group's headings hold that group, not the last one's, and the filters stay"""
+        cats = ("needs_you", "stalled", "malware")
+        rep = {"rows": [{"instance": "radarr", "title": f"x {c}", "category": c, "protocol": "torrent"} for c in cats]}
+        q = {"q": "x", "lib": "radarr", "kind": "k", "proto": "torrent"}
+        h = S.render_queue(rep, "report only", "cmd", q=q)
+        for c in cats:
+            i = h.index(f"id='q-{c}'")
+            links = re.findall(r"class='srt[^']*' href='([^']*)'", h[i:h.index("</table>", i)])
+            self.assertEqual(len(links), 2, c)
+            for x in links:
+                self.assertRegex(x, rf"^/queue\?q=x&amp;lib=radarr&amp;kind=k&amp;proto=torrent&amp;sort=\w+&amp;dir=\w+&amp;open={c}#q-{c}\Z")
+            got = dict(urllib.parse.parse_qsl(links[0].replace("&amp;", "&").split("?")[1].split("#")[0]))
+            self.assertRegex(S.queue_back_base(got), S.QUEUE_BACK_RX)
 
     def test_queue_removes_keep_their_words(self):
         S.PAGE_AUTH_FN = lambda: "password"

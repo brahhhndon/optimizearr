@@ -1141,10 +1141,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if data is None:
                 return self._send(404, "not found")
             return self._send(200, data, JS_TYPE, cache="public, max-age=31536000, immutable")
-        if path == JUMP_PATH:
+        if path in (JUMP_PATH, JUMP_FIELDS_PATH):
             # 1.1.2 (R11-01): the jump box's fixed index (page names, Settings places, ranks and groups: nothing of
-            # this install), a year in the cache under its own hash, a day under any other
-            data, h = jump_bytes()
+            # this install), a year in the cache under its own hash, a day under any other. 1.2.10: the settings' names too
+            data, h = jump_bytes() if path == JUMP_PATH else jump_fields_bytes()
             if not data:
                 return self._send(404, "not found")
             v = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("v") or [""])[0]

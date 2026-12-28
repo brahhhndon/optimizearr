@@ -153,6 +153,51 @@ test("Trends: the readout names the values of the day pointed at, not another da
   assert.match(read.textContent, /films 20$/);
   svg.fire("pointermove", { clientX: 100 });
   assert.match(read.textContent, /films 30 · shows 9$/);
+
+  // 1.2.10 (X7-1): a tap, a finger lifted, the keys, and what a screen reader is told
+  const resting = "Tap or point at the chart for each day's values. The arrow keys work too.";
+  svg.fire("pointerleave", { pointerType: "mouse" });
+  assert.equal(read.textContent, resting);
+  svg.fire("pointerdown", { clientX: 50 });
+  svg.fire("pointerleave", { pointerType: "touch" });
+  assert.match(read.textContent, /films 20$/);
+  svg.fire("blur", {});
+  assert.equal(read.textContent, resting);
+  assert.deepEqual([svg.attrs.role, svg.attrs.tabindex], ["slider", "0"]);
+  assert.deepEqual([svg.attrs["aria-valuemin"], svg.attrs["aria-valuemax"]], ["0", "2"]);
+  const key = (/** @type {string} */ k, /** @type {Record<string, boolean>} */ held = {}) => {
+    let stopped = false;
+    svg.fire("keydown", { key: k, ...held, preventDefault: () => (stopped = true) });
+    return stopped;
+  };
+  /** @type {[string, string, RegExp][]} */
+  const steps = [
+    ["Home", "0", /films 10 · shows 7$/],
+    ["ArrowLeft", "0", /films 10 · shows 7$/],
+    ["ArrowRight", "1", /films 20$/],
+    ["End", "2", /films 30 · shows 9$/],
+    ["ArrowRight", "2", /films 30 · shows 9$/],
+    ["ArrowDown", "1", /films 20$/],
+    ["ArrowUp", "2", /films 30 · shows 9$/],
+  ];
+  for (const [k, now, said] of steps) {
+    assert.equal(key(k), true, k);
+    assert.equal(svg.attrs["aria-valuenow"], now, k);
+    assert.match(svg.attrs["aria-valuetext"], said, k);
+    assert.equal(read.textContent, svg.attrs["aria-valuetext"], k);
+  }
+  key("Home");
+  assert.equal(key("Tab"), false);
+  for (const held of ["altKey", "ctrlKey", "metaKey"]) {
+    assert.equal(key("End", { [held]: true }), false, held);
+  }
+  assert.equal(svg.attrs["aria-valuenow"], "0");
+  // a library taken away: the last day is picked again; with none left a key does nothing
+  const toggles = /** @type {any[]} */ (made).filter((e) => e.className === "small tcleg");
+  toggles[0].fire("click", {});
+  assert.deepEqual([svg.attrs["aria-valuenow"], svg.attrs["aria-valuemax"]], ["2", "2"]);
+  toggles[1].fire("click", {});
+  assert.deepEqual([key("Home"), svg.attrs["aria-valuetext"], svg.attrs["aria-valuemax"]], [false, "No library picked", "0"]);
 });
 
 test("a table with only part of its list leaves the sort to the server; the filter box says what it can't show", async () => {

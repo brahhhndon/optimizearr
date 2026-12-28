@@ -24,7 +24,8 @@ html.js svg.spark .spdot{fill:var(--hi)}
 html.js .tchart .tcbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 html.js .tchart button[aria-pressed=false]{opacity:.6}
 html.js .tchart button[aria-pressed=true]{border-color:var(--accent);color:var(--hi)}
-html.js .tcsvg{display:block;width:100%;height:auto;max-height:240px;overflow:visible}
+html.js .tcsvg{display:block;width:100%;height:auto;max-height:240px;overflow:visible;cursor:crosshair;touch-action:pan-y}
+html.js .tcsvg:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 html.js .tcl{stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 html.js .tccross{stroke:var(--mut);stroke-width:1;vector-effect:non-scaling-stroke}
 html.js .tcl.c0,html.js .tcleg.c0{stroke:var(--accent);border-left:4px solid var(--accent)}

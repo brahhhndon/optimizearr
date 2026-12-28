@@ -127,6 +127,9 @@ class TrendsChart(unittest.TestCase):
         for i in range(1, 6):
             self.assertRegex(c, rf"html\.js \.tchart \.tcl\.c{i}\{{stroke-dasharray:[0-9 ]+\}}")
         self.assertIn("html.js .tchart .tcsvg{grid-column:2;grid-row:1;width:100%;height:200px;max-height:none}", c)
+        c = css("19-js-power.css")
+        self.assertRegex(c, r"html\.js \.tcsvg\{[^}]*touch-action:pan-y")          # 1.2.10: a slide reads, a scroll scrolls
+        self.assertIn("html.js .tcsvg:focus-visible{outline:2px solid var(--focus)", c)
 
 
 class WhatIf(unittest.TestCase):
