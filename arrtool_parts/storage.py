@@ -3300,14 +3300,13 @@ def quarantine_mark_kept(folders, jdir):
     return folders
 
 
-def quarantine_for_page(folders, jdir=None, cap=0, list_max=QUARANTINE_LIST_MAX):
-    """1.2.11 (117): cut quarantine_inventory's folders (every file listed, oldest day first) to the list_max files a page
-    shows -> what it must know of the expired files past those: {"go": the rows Empty expired… may take, "stay": how many it
+def quarantine_for_page(folders, jdir=None, cap=0):
+    """1.2.11 (117): cut quarantine_inventory's folders (every file listed, oldest day first) to the QUARANTINE_LIST_MAX files a
+    page shows -> what it must know of the expired files past those: {"go": the rows Empty expired… may take, "stay": how many it
     leaves, "stay_bytes", "unknown": how many weren't looked at}. With jdir (cleanup is on) the listed ones say "stays"
     too, and those past them are looked at, oldest first, only until one press (cap) is full"""
-    rest, ready = {"go": [], "stay": 0, "stay_bytes": 0, "unknown": 0}, 0
-    rows = [r for f in folders if f["expired"] for r in f["rows"]]
-    seen = 0
+    rest = {"go": [], "stay": 0, "stay_bytes": 0, "unknown": 0}
+    rows, list_max, seen, ready = [r for f in folders if f["expired"] for r in f["rows"]], QUARANTINE_LIST_MAX, 0, 0
     for r in quarantine_stays(rows, jdir) if jdir else ():
         seen += 1
         ready += not r["stays"]

@@ -2241,7 +2241,8 @@ its table. The script never presses a button for you.
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
   and Running and queued and the Working page follow their jobs. When Optimizearr doesn't answer, a message says since
-  when, with **Try again**; it goes once there is an answer.
+  when, with **Try again**; it goes once there is an answer. One slow answer is no reason yet, two in a row are. A login page
+  in front of Optimizearr is no answer of its own (1.2.11).
   - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
     in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops
