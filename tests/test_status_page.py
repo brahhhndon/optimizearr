@@ -113,6 +113,72 @@ class OneList(unittest.TestCase):
         self.assertNotIn("All good", S.needs_you_html(st(jobs={"audit": {"enabled": True, "rc": 0}},
                                                           to_fix={"storage": 1})))
 
+    NOW = "2026-12-20T10:00:00"
+
+    def ran(self, hours, every=24.0, **kw):
+        at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours or 0)
+        return dict({"enabled": True, "rc": 0, "every_h": every, "last": at.isoformat()}, **kw)
+
+    def test_missed_runs_are_not_all_good(self):
+        """1.2.10 (X1-1): "All good" after a week in which no check ran"""
+        five = ("audit", "fleet", "drift", "import-check", "trash-watch")
+        s = st(now=self.NOW, jobs={n: self.ran(168) for n in five})
+        h = S.needs_you_html(s)
+        self.assertNotIn("All good", h)
+        self.assertIn("Nothing is broken, but 5 jobs missed their runs", h)
+        self.assertEqual(h.count("show=missed"), 1)
+        self.assertNotIn("role=status", h)                      # only the all-clear card is read out by itself
+        tiles = "".join(S.status_tiles(s))
+        self.assertIn("5 missed runs", tiles)
+        self.assertNotIn("all OK", tiles)
+        rows = [(0, 0, n, j, "ok", "") for n, j in s["jobs"].items()]
+        self.assertEqual(sum(S.tasks_filter_ok("missed", x, True, None, self.NOW) for x in rows), 5)       # the link's list
+        for j, missed in ((self.ran(47), False), (self.ran(49), True), (self.ran(47, every=1.0), False),
+                          (self.ran(13 * 24, every=168.0), False), (self.ran(15 * 24, every=168.0), True),
+                          (self.ran(168, every=None), False), (self.ran(168, enabled=False), False),
+                          (self.ran(168, queued=True), False), (self.ran(168, due_again=True), False),
+                          (dict(self.ran(168), last=None), False),
+                          (self.ran(168, sched_at="2026-12-20T08:00:00"), False),           # turned back on just now
+                          (self.ran(168, sched_at="2026-12-17T08:00:00"), True)):
+            with self.subTest(j=j):
+                s = st(now=self.NOW, jobs={"audit": self.ran(1), "drift": j})
+                self.assertEqual(S.missed_runs(s), ["drift"] if missed else [])
+                self.assertEqual("All good" in S.needs_you_html(s), not missed)
+        s = st(now=self.NOW, configured=[], jobs={"audit": self.ran(1), "plex-check": self.ran(168)})
+        self.assertIn("All good", S.needs_you_html(s))          # it waits for its app
+        both = S.needs_you_html(st(now=self.NOW, to_fix={"misscored": 3}, jobs={n: self.ran(168) for n in five}))
+        self.assertIn("3 problems", re.sub("<[^>]+>", "", both))
+        self.assertEqual(both.count("missed their runs"), 1)
+
+    def test_a_search_held_for_over_a_day_is_not_all_good(self):
+        """1.2.10 (X1-1)"""
+        def page(hours=30, held=26, **sw):
+            since = (datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=held)).isoformat()
+            sw = dict({"held_since": since}, **sw)
+            at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours or 0)
+            sw = dict({"enabled": True, "state": "stopped", "blocked": "verify passed for a different tool/data/config"}, **sw)
+            return S.needs_you_html(st(now=self.NOW, jobs={"audit": self.ran(1)}, sweep=sw,
+                                       recent_searches=[{"at": at.isoformat()}] if hours else []))
+        h = page()
+        self.assertNotIn("All good", h)
+        self.assertIn("there was no upgrade search for 30 hours", h)
+        self.assertIn("href='/search'", h)
+        self.assertNotIn("held for", h)
+        self.assertIn("there was no upgrade search yet", page(hours=None))                       # it never searched
+        self.assertIn("there was no upgrade search for over a day", page(hours=None, done=3))
+        mover = {"state": "waiting", "blocked": "", "reason": "mover is running", "waiting_on": "mover"}
+        # another check a minute ago took over: the hold itself is old
+        self.assertIn("for 5 days", page(120, waiting_since="2026-12-20T09:59:00", **mover))
+        for ok in (page(hours=20), page(enabled=False), page(120, state="waiting", blocked="", reason="restarts at 06:00"),
+                   page(120, held=1, **mover), page(hours=None, held=1), page(120, held_since=None), page(stop_requested=True)):
+            self.assertIn("All good", ok)
+        with mock.patch.object(S, "REPORT_ONLY_FN", lambda: True):
+            self.assertIn("All good", page())
+        cut = st(now=self.NOW, jobs={"audit": self.ran(168)}, press_cut=[{"name": "Replace file", "at": self.NOW}])
+        h = S.needs_you_html(cut)                               # 1.2.9's cut-off press stays in the list
+        self.assertIn("Nothing is broken, but 1 job missed its runs", h)
+        self.assertIn("Replace file", h)
+
     def test_one_app_down_is_one_row(self):
         probs = [{"key": "verify failed", "since": "2026-12-10T09:00:00",
                   "msg": f"Config check failed: ABORT: cleantree-anime: cannot reach it: {DOWN}"},

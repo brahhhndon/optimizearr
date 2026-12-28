@@ -523,12 +523,14 @@ class Service(PushRetry):
                       "reason": "", "started": None, "restart_at": now, "blocked": None, "user_stopped": False,
                       "user_stopped_at": None, "state_lost": False,      # held as after a Stop: nobody pressed it
                       "stopping_for_verify": False, "stopping_for_apply": None, "wait_guard": None, "wait_since": None, "blocked_verified": 0,
+                      "held_since": None,
                       "searches": collections.deque(st.get("sweep_searches") or [], maxlen=15)}
         hold = st.get("sweep_hold") if isinstance(st.get("sweep_hold"), dict) else {}
         if hold.get("user_stopped"):        # a Stop from the page outlasts a restart (a nightly backup stops it)
             self.sweep["user_stopped"] = True
             self.sweep["user_stopped_at"] = parse_iso(hold.get("user_stopped_at")) or now
             self.sweep["state_lost"] = hold.get("state_lost") is True
+        self.sweep["held_since"] = parse_iso(hold.get("held_since"))
         if isinstance(hold.get("blocked"), str) and hold["blocked"]:      # so does a sweep that stopped on an error
             self.sweep["blocked"] = hold["blocked"][:400]
             self.sweep["blocked_verified"] = float(hold.get("blocked_verified") or 0)
@@ -1369,6 +1371,9 @@ class Service(PushRetry):
         for n in JOB_ORDER:
             row = self.job_spec(n)
             off = row.get("enabled") is False
+            if self.jobs[n].get("last") and any(row.get(k) != rows_before[n].get(k) for k in (
+                    "enabled", "at", "weekday", "cron", "every_hours")):
+                self.jobs[n] = dict(self.jobs[n], sched_at=iso(now))       # its missed runs count from here (job_missed)
             if off and n in self.queue and rows_before[n].get("enabled") is not False:
                 self._unqueue(n)             # turned off while it waited: it doesn't run once more
                 self.log("service").write(f"{now:%m-%d %H:%M} {n} was turned off while it waited: not run\n")
@@ -2303,6 +2308,7 @@ class Service(PushRetry):
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
                                    "state_lost": bool(self.sweep.get("state_lost")),
                                    "blocked": self.sweep.get("blocked"),
+                                   "held_since": iso(self.sweep.get("held_since")),
                                    "blocked_verified": self.sweep.get("blocked_verified") or 0}}
             data.update(self._webhook_state())
             tmp = self.state_path + ".tmp"
@@ -2339,8 +2345,20 @@ class Service(PushRetry):
             # the sweep's own line: "searched [x264]: radarr Title". No [kind], or "tier": older logs
             if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)|pack-first: .+)(?: \[\w+\])?: ", line):
                 self.sweep["searches"].append(line.strip())
-                self.sweep["wait_guard"] = self.sweep["wait_since"] = None
+                self.sweep["wait_guard"] = self.sweep["wait_since"] = self.sweep["held_since"] = None
                 self.sweep["state"], self.sweep["reason"] = "running", ""
+
+    def _note_hold(self, now):
+        """1.2.10 (X1-1): since when something has kept the upgrade search from searching (held_since; wait_since is one
+        check's own and starts again with each). It outlasts the nightly stop, a restart, quiet hours and another check
+        taking over. A search ends it, a round with nothing left, a limit of its own, and the owner: off, a Stop, Report only"""
+        sw = self.sweep
+        word = sweep_reason_words(sw["state"], sw["reason"])[0] if sw["state"] == "waiting" else ""
+        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "making room"):
+            sw["held_since"] = None
+        elif not sw["held_since"] and (sw["blocked"] or word and word not in SWEEP_NORMAL_WAITS):
+            sw["held_since"] = now
+            self.save()
 
     def request_stop(self, by_user=False):
         """ask the upgrade search to end after its current search (it reads sweep.stop between searches). The file can't be
@@ -2393,6 +2411,8 @@ class Service(PushRetry):
             if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
                 idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
+                if idle:
+                    sw["held_since"] = None         # nothing to search: nothing held it (_note_hold)
                 sw["restart_at"] = now + datetime.timedelta(
                     seconds=max(self.sweep_pause, arrtool.SWEEP_IDLE_SECS if idle else 0))
             else:
@@ -3065,6 +3085,7 @@ class Service(PushRetry):
             now = self.clock()
         with self._quiet_lock():
             self._sweep_maybe_start(now)
+            self._note_hold(now)
 
     def _end_stuck_sweep(self, now):
         """the config check at the front of the queue waits for the upgrade search to end its batch, and every job
@@ -19684,7 +19705,7 @@ class Service(PushRetry):
                 j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
-                     "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]),
+                     "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]), "held_since": iso(sw["held_since"]),
                      "searches": list(sw["searches"])[-10:], "stop_requested": os.path.exists(self.stop_file),
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}

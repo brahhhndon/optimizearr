@@ -105,6 +105,10 @@ class Gate(D.HttpBase):
         code, body, _ = self.req("POST", "/logout", dict(self.origin, Accept="text/html", **FETCHED), {"confirmed": "1"})
         self.assertEqual(code, 403)
         self.assertIn("pressed on the page", body.decode())
+        self.assertNotIn("Safari", body.decode())
+        # 1.2.10 (X12-1): Safari's own headers are the same as a script's form.submit(): still refused, and it says why
+        code, body, _ = self.req("POST", "/logout", dict(self.origin, Accept="text/html", **SCRIPTED), {"confirmed": "1"})
+        self.assertEqual((code, "Safari never says who pressed" in body.decode()), (403, True))
         self.assertEqual(self.logout(PRESSED), 303)                 # a person's press
         self.assertEqual(self.logout({}), 303)                      # plain HTTP, curl: exactly as before
 

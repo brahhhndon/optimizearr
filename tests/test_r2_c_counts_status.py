@@ -280,7 +280,8 @@ class OverdueAndAges(unittest.TestCase):
         w = S.problems_age_words(st)
         self.assertNotIn("wrong now", w)
         self.assertIn("things to fix · from checks up to", w)
-        self.assertIn("show=overdue", w)
+        self.assertIn("show=missed", w)
+        self.assertTrue(S.TASKS_SHOW_RX.match("missed"))
         self.assertTrue(S.TASKS_SHOW_RX.match("overdue"))
 
     def test_summary_agrees_with_status(self):

@@ -316,6 +316,11 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
+  *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
+  held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
+  with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
+  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
@@ -326,7 +331,7 @@ A few things work the same on every page:
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
   (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
-  row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
+  row's **Hide** buttons sit in its More menu. When a job missed its runs, a gray line under any other verdict says so,
   with a link to them on Tasks.
 - **Problems** are listed on To fix most important first (downloads waiting, files that won't play, replaced with worse
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
@@ -1864,7 +1869,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   sentence that it renames files, in every library that isn't Read only, and the row names those libraries.
   - A fold with a recommended job that is off says so by name ("1 recommended job off: Format and profile backup")
     and opens. Each row shows its last run (its result, linked to that run in the job's log) and its next run in one
-    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM, and under an hour reads in minutes ("every 15
+    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM or HHMM, and under an hour reads in minutes ("every 15
     minutes"). The When column has one width in every fold and doesn't wrap.
   - Pause torrents for the mover, Pause torrents when space is low and Move finished torrents' category say **Not
     set up: does nothing yet** in gray, with a link to their section of
@@ -2362,11 +2367,13 @@ moment. It can't read the answer.
 - Over HTTPS (and on localhost), browsers tell the page whether a person pressed a button. With
   `"service": {"fetch_metadata_gate": "enforce"}`, a confirm's final button that a script sent instead is refused.
   The default, `"report"`, only writes a line in the service log. Plain HTTP is never affected
-  ([SECURITY.md](../SECURITY.md)).
+  ([SECURITY.md](../SECURITY.md)). Safari (iPhone, iPad and Mac) doesn't send the header that says a person pressed
+  (`Sec-Fetch-User`), so with `"enforce"` every confirm opened in Safari over HTTPS is refused. Other browsers on an iPhone
+  use the same engine. If anyone confirms there, leave it on `"report"`.
 - Over HTTPS (and on localhost), `"service": {"confirm_dialog": true}` opens a button's confirm in a box on the
   page instead of a new page. The confirm, its checks and its button are the same. It needs
   `"fetch_metadata_gate": "enforce"` too: the config check refuses it without. It is off by default until it
-  has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
+  has been checked in Chrome and Firefox. It isn't for Safari, for the same reason. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
 - `"service": {"bind": "127.0.0.1"}` (an IPv4 address) limits the page, and the Cloudflare cache on 8191 when it runs, to the host.

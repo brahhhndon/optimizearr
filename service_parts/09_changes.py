@@ -3730,7 +3730,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         ovs = choices.get("overrides") or {}
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key required "
-                   f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
+                   f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value "
                    "placeholder='score' aria-label=score class=w140" + (" autofocus" if ov_key else "")
                    + "></span><button aria-label='Stage the score override'>Stage score"
                    "</button><span class=hint>Sets one format's score in one library. Leave it blank to remove your "

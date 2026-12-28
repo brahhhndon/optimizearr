@@ -105,12 +105,14 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - One answer is different: the confirm page that the in-page confirm dialog frames (the dialog is off by default). It
   gets `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`, so only Optimizearr's own page can frame it.
 - Browsers send Fetch Metadata headers (`Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-User`) to HTTPS and
-  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none.
+  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none. Safari sends the first two and not
+  `Sec-Fetch-User`.
 - Where they are sent, the final POST of a confirm page (`confirmed=1`, or a danger tick box's `understood=1`) must
   be a navigation a person started: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-User: ?1`, and a same-origin
   `Sec-Fetch-Site`. A script's `fetch()` or `form.submit()` doesn't pass.
 - `service.fetch_metadata_gate` sets what happens to one that doesn't pass. `"report"`, the default for now, writes
-  a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
+  a line in the service log and lets it go on. `"enforce"` refuses it with a 403, and with it every confirm opened in
+  Safari over HTTPS. That is on purpose: "can't tell" doesn't count as a press.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
 - Page script may POST only to a short fixed list of 19 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and

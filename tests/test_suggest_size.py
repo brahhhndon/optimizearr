@@ -52,10 +52,14 @@ class ProfilesHint(unittest.TestCase):
         self.assertIn("action='/changes/profile'", form)
         self.assertIn("<input type=hidden name=section value=sizes>", form)
         self.assertIn("<option value='Bluray-1080p' selected>Bluray-1080p (now 5 / 1999 / 2000)</option>", form)
-        self.assertIn("<input name=preferred inputmode=decimal maxlength=8 value='95'>", form)
+        self.assertIn("<input name=preferred maxlength=8 value='95'>", form)
         self.assertIn("<input name=min inputmode=decimal maxlength=8>", form)
-        self.assertIn("<input name=max inputmode=decimal maxlength=8>", form)
+        self.assertIn("<input name=max maxlength=8>", form)
         self.assertIn("Press Stage to stage it.", form)
+        # 1.2.10 (X5-1): the iPhone's number pads have no minus and no letters: a score or "none" couldn't be typed
+        for name in ("min_score", "until_score", "minimum_score", "preferred", "max"):
+            self.assertNotRegex(h, f"<input name={name} [^>]*inputmode")
+        self.assertNotRegex(_testenv.service_source(), r"name=(?:value|score|minimum_score|\{fld\}) inputmode")
         self.assertNotIn("confirmed", form)
         # 1.1.2: the other library isn't drawn (one library a page), only its line
         self.assertNotIn("<form id='qs-sonarr'", h)
