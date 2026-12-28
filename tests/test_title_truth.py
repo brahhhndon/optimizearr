@@ -174,6 +174,7 @@ class SameAnswer(RV.Base, Quiet):
     def setUp(self):
         super().setUp()
         self.model.c["sweep"] = {"skip_keep": True, "skip_specials": True}
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
 
     def look(self):
         r = T.title_info(self.model, "radarr", self.radarr, "radarr", 1, why=True)
@@ -218,6 +219,7 @@ class ThreeAnswers(RV.Base, Quiet):
     def setUp(self):
         super().setUp()
         self.sw = self.model.c["sweep"] = {}
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
         get = self.radarr.get
         self.radarr.get = lambda p: [{"id": 4, "label": "leave"}] if p == "/tag" else get(p)
 

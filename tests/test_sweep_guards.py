@@ -447,6 +447,7 @@ class Provenance(unittest.TestCase):
 # ---------------------------------------------------------------- the preview and its JSON
 class Preview(_Radarr):
     def test_preview_counts_and_json(self):
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
         self.movie_x265(3, 650)
         self.radarr.history = [grab(1, 3, "ABC", 3760, "Search"), imported(2, 3, "ABC")]
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), {}, {})

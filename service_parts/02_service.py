@@ -928,11 +928,11 @@ class Service(PushRetry):
         if not isinstance(d, dict) or "rc" not in d:
             return None
         rc = d.get("rc")
-        if rc == 0:
-            return None
-        if rc == 1 and self.not_upgrade_libs() is not None:
+        if rc in (0, 1) and self.not_upgrade_libs() is not None:         # 0: a movie waits to move (1.2.7), nothing else
             return ("the last Edits in Radarr or Sonarr check didn't check this library, so 'not an upgrade' can't "
                     "be trusted there yet")
+        if rc == 0:
+            return None
         if rc == 1:
             return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr (or couldn't read "
                     "a library) and didn't say which libraries, so 'not an upgrade' can't be trusted yet")
@@ -940,11 +940,11 @@ class Service(PushRetry):
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|update|down|key}, for queue-clean's
-        --not-upgrade-libs, or None (every library holds then): only from a run that ended with its result (1) and
+        """the last drift's result per library, {library: clean|edits|update|move|down|key}, for queue-clean's
+        --not-upgrade-libs, or None (every library holds then; none after a 0): only from a run that ended with its result and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
-        if not isinstance(d, dict) or d.get("rc") != 1:
+        if not isinstance(d, dict) or d.get("rc") not in (0, 1):
             return None
         libs = d.get("libraries")
         if not isinstance(libs, dict) or not libs or len(libs) > DRIFT_LIBS_MAX:
@@ -995,7 +995,7 @@ class Service(PushRetry):
         if self.sweep.get("blocked"):
             # "not an upgrade" is the arr's verdict; with the live formats wrong it would blocklist good releases
             return "removals paused: the last config check failed, so the live formats may be wrong"
-        return None
+        return lossless_hold(last.get("summary"), self.read_verified())
 
     def qbit_tag_apply_hold(self):
         """None when qbit-tag may add tags this run; else why it runs report-only"""
@@ -1764,7 +1764,7 @@ class Service(PushRetry):
                 not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
             return set(owed) | set(read_only_libs(self.cfg)[1]) if read else set()
         if name == "drift" and (rc != 0 or job.get("libraries")):
-            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update")}
+            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update", "move")}
         if name in READS_EVERY_LIBRARY:
             return set(owed) | {n for n in self._lib_names() if not arrtool._archived_folder(n)}
         return set(owed)
@@ -7633,6 +7633,9 @@ class Service(PushRetry):
         if d_at is not None and drift.get("rc") not in (0, None) and (p_at is None or d_at > p_at):
             return None
         if ver.get("rc") not in (0, None):
+            return None
+        # 1.2.7: nor while a movie waits for its Lossless copy: both checks pass then, and the plan has to show its move
+        if lossless_hold(ver.get("summary"), self.read_verified()) or "move" in (drift.get("libraries") or {}).values():
             return None
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}

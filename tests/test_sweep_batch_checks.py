@@ -333,7 +333,7 @@ class CountsSearches(_Sweep):
             for lane in p:
                 p[lane] = []
             p["missing"] = [dict(rows[0], id=1000 + i, lane="missing", skip="", guard=None, hot=False) for i in range(5)]
-        with mock.patch.object(T, "files_changed", lambda *a: ""):
+        with mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""):
             out = self.sweep(search=search, plan_hook=five, lanes={"missing": 20})
         self.assertEqual((len(tries), self.counted()), (3, 3), out)
         self.assertIn("3 searches in a row got no clear answer; ending this run", out)
@@ -385,6 +385,7 @@ class CostlySearches(_Sweep):
             return p
         with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
+                    T, "lossless_now", lambda *a: ""), mock.patch.object(          # the made-up titles aren't in the arr
                     T, "queued_targets", lambda clients, failed, stuck=(): failed.update(unread) or set()), \
                 mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(time, "time", lambda: clock[0]):
