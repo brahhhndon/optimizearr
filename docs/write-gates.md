@@ -1811,7 +1811,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
     around it, also when it is mounted here twice (through another file system: a folder of the same name with a
-    file of the same name, or of the size of one that isn't there under its listed name), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    file of the same name, or whose listed file isn't there. The size counts only where that folder isn't mapped here), when the same title's
+    folder there is gone, or lacks a listed file, and this one can be it under a new name (1.2.8), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.

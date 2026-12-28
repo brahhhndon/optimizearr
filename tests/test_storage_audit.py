@@ -280,6 +280,13 @@ class Duplicates(StorageBase):
         self.assertEqual((d, n), ([], 1))                    # only the plain one is held by the other, never the file that may hold more
         self.assertEqual(names(["S01E01", "S01E02"], ["S01E01-E02"], {("tv", 1): (1,), ("tv", 2): (2,), ("kids", 1): (1, 2)})[1], 1)      # the smaller one goes
 
+    def test_the_check_itself_looks_for_damaged_files(self):
+        """1.2.8 (124): through the command, not the function alone"""
+        with mock.patch.object(T, "storage_damaged") as marks:
+            self.audit()
+        self.assertEqual(marks.call_count, 1)
+        self.assertIn("radarr", marks.call_args.args[0])
+
     def test_only_a_series_kept_twice_costs_a_read(self):
         asked = []
         per = {n: {"app": "sonarr", "error": None, "items": [], "files": [
@@ -287,6 +294,12 @@ class Duplicates(StorageBase):
         arr = mock.Mock(get=lambda p: asked.append(p) or [])
         T.storage_episodes(per, {n: (arr, "sonarr", "4") for n in per})
         self.assertEqual(sorted(asked), ["/episode?seriesId=1"] * 2 + ["/episode?seriesId=2"] * 2)
+        # 1.2.8 (L4-7): one that hangs is asked once; an error for one series says nothing of the next
+        for err, n in ((TimeoutError("timed out"), 1), (RuntimeError("GET /episode: HTTP 500"), 2)):
+            arr = mock.Mock(get=mock.Mock(side_effect=err))
+            self.assertEqual(T.storage_episodes(per, {n: (arr, "sonarr", "4") for n in per}), {"a": ["?"] * 2, "b": ["?"] * 2})
+            self.assertEqual(arr.get.call_count, 2 * n, err)
+            self.assertEqual({tuple(f["eps"]) for d in per.values() for it, f in d["files"] if "eps" in f}, {()})
 
     def test_a_series_split_between_libraries_is_no_duplicate(self):
         def per(a, b):

@@ -85,12 +85,13 @@ already makes.
   scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
   rule and the same GB, and its first button is for that copy.
   Since 1.2.8 a copy that failed the last **integrity scan** is the one to go, whatever its score (this needs the storage folders). When
-  every copy failed, none is named. Every check before a delete stays the same.
+  every copy failed, none is named. Of a series one damaged episode doesn't change which library stays: the page names that episode, to
+  replace first. Every check before a delete stays the same.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays. It is
+  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays (unless none of its files plays). It is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of

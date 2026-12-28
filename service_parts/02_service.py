@@ -17873,7 +17873,9 @@ class Service(PushRetry):
             only = ", ".join(f"{c.get('instance')} may be the only one with {str(c['only'])[:200]}" for c in own)
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
-            no_whole = shared or (many and not full) or bool(own and len(own) == len(cps))
+            # 1.2.8 (L4-2): the copy to keep has a damaged episode that another one holds whole
+            hurt = next((c for c in cps if isinstance(c.get("replace"), list) and len(c["replace"]) == 2), None)
+            no_whole = shared or (many and not full) or bool(own and len(own) == len(cps)) or bool(hurt)
             # 1.2.6: which copy goes is the check's own rule (arrtool.copies_rule), the one Copies side by side has; a
             # report from before it, or one whose copy to keep was deleted since, names none
             kept = [x for x in _strs(d.get("kept")) if x in {str(c.get("instance")) for c in cps}]
@@ -17911,6 +17913,9 @@ class Service(PushRetry):
                  f"Only the separate {'copy' if apart == 1 else 'copies'} can be deleted." if apart else
                  "Don't delete a whole copy: some of these files are one file that two libraries list, so deleting it in "
                  "one deletes the other's too." if shared else
+                 f"Don't delete a whole copy yet. Damaged in {hurt.get('instance')}: {str(hurt['replace'][0])[:200]}. "
+                 f"A whole one is in {' and '.join(_strs(hurt['replace'][1]))}. First replace the file in "
+                 f"{hurt.get('instance')}: To fix → Files that won't play." if hurt else
                  f"Keep {full.get('instance')}: it has every episode the others have. Delete the others in their app (the "
                  "title → Delete, with its files)." if full else
                  "Don't delete a whole copy: no library is known to have every episode the others have. An episode that two "

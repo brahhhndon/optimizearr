@@ -160,9 +160,22 @@ class Rule(FH.Hub):
 
     def test_a_damaged_episode_is_no_copy_of_a_good_one(self):
         big, small = episodes(0, (1, 5), (2, 5)), episodes(10, (1, 2), (2, 2))
-        dups, row, _page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=small))
+        # 1.2.8 (L4-2): the biggest stays, and its damaged episode is named: one bad file is no reason to delete nine good ones
+        dups, row, page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=small))
         back = {c["instance"]: c["back_gb"] for c in dups[0]["copies"]}
-        self.assertEqual(back, {"sonarr": 10.0, "sonarr-b": 0})              # the library with every episode whole stays
+        self.assertEqual((back, dups[0]["kept"]), ({"sonarr": 0, "sonarr-b": 2.0}, ["sonarr"]))
+        self.assertIn("Don't delete a whole copy yet. Damaged in sonarr: S01E02. A whole one is in sonarr-b.", row["fix"])
+        self.assertNotIn("Delete the other", row["fix"])
+        self.assertFalse(row.get("acts"))                                    # no Unmonitor for a whole library either
+        self.assertIn("damaged: S01E02. Replace it first", page)
+        # three libraries: one that holds every episode whole isn't the one to keep for that
+        dups, row, _page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=small, sonarr_c=episodes(20, (1, 1), (2, 1))))
+        self.assertIn("A whole one is in sonarr-b and sonarr-c.", row["fix"])
+        self.assertNotIn("Keep sonarr-b", row["fix"])
+        # replaced: the ordinary words again
+        dups, row, page, _h = self.both(per("sonarr", sonarr=big, sonarr_b=small))
+        self.assertNotIn("replace", dups[0]["copies"][0])
+        self.assertNotIn("amaged", row["fix"] + page.split("About this list")[0])
         dups, row, _page, _h = self.both(per("sonarr", sonarr=big, sonarr_b=[small[0], dict(small[1], bad=True)]))
         self.assertEqual({c["instance"]: c["back_gb"] for c in dups[0]["copies"]}, {"sonarr": 0, "sonarr-b": 4.0})
         # one damaged episode in each: the good ones stay on both sides

@@ -129,7 +129,7 @@ everything under the map counts as Usenet, and the page says to set it to the cl
 Since 1.2.8 a map of NZBGet that names the whole share keeps every torrent under it, also with a folder named `usenet` beside
 them. NZBGet's real folder isn't known: the call that tells it also tells its passwords, so Optimizearr never makes it. Set
 `nzbget.path_map` to NZBGet's own download folder, and only that folder counts. If SABnzbd saves in another folder than the one named
-`usenet`, set its map to that folder, or run `usenet-audit` once.
+`usenet`, set its map to that folder, or run `usenet-audit` once: without either, a torrent saved in SABnzbd's real folder can be deleted.
 
 **Layouts that keep every torrent:** an app whose root folder is the whole share (`/data` or `/downloads` itself), and a
 Usenet client's map that covers the torrents with no Usenet folder found beside them, or with a second Usenet client.

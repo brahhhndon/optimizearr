@@ -168,6 +168,14 @@ class Delete(F.LsBase):
         os.remove(os.path.join(d, "Alpha", "Alpha.2160p.mkv"))
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertIn("Rescan it there first", res["preview"]["refused"][0]["why"])
+        self.assertIn("If radarr-4k means another folder by this path, delete the title in Radarr", res["preview"]["refused"][0]["why"])
+        # 1.2.8 (L4-1): its title folder has another name, and is still there: only the title's id tells
+        os.makedirs(os.path.join(d, "Alpha (2010)"))
+        uhd.items[0].update(path="/movies/Alpha (2010)", movieFile={"id": 70, "path": "/movies/Alpha (2010)/Old.mkv", "size": 5})
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertIn("Set its new folder there first", res["preview"]["refused"][0]["why"])
+        rc, why, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), why)
         uhd.items = []
         rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
         self.assertEqual(len(res["preview"]["rows"]), 1)
