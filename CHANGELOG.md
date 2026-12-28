@@ -3,91 +3,12 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
-## Version 1.2.9 (2026-12-28)
-
-Pages open faster with a large library, and a stop of the container no longer cuts off a button's work at once. Status says what
-last night did. **If the upgrade search is on, read "Upgrade search" first:** it also searches files that reached their score but
-are under the quality their profile wants, at most 2 a day unless you changed that.
-No score changes, and nothing new is turned on.
-
-**Speed**
-
-- **Pages open faster with a large library.** In a test with 44,000 made-up files, Storage's file list took a quarter of
-  the time or less, and Status, Search, Tasks, Trends and most of Settings about half to two thirds.
-- **Why not and Check again on Apps ask your apps side by side.** In a test with eight made-up libraries that each took
-  0.15 seconds to answer, Why not took 6 instead of 18 seconds, and the Apps check 9 instead of 44, with half the data.
-
-**Queue cleaning**
-
-- **A long message from an app can't leave part of a key behind.** Queue cleaning now hides a key in it before it cuts the message
-  short, not after. No real message with one is known.
-
-**Status**
-
-- **Status says what last night did, in short.** The green card counts the files that came in, what the upgrade
-  search looked for and grabbed, and the jobs that failed. The files, the grabs and the failed jobs link to their lines.
-
-**Activity**
-
-- **Last night no longer misses files that came in after 05:00.** The upgrade report reads once more at 08:05, when the
-  night is over.
-- **A night without a search says so.** When the upgrade search is held, paused or off now, Last night tells you, with a
-  link to the reason.
-- **Last night names a library that didn't answer** the last upgrade report, as its files may be missing.
-
-**Upgrade search**
-
-- **The confirm that turns the search on says what it costs:** searches a day, how many files are x264 or below the
-  wanted quality, about how much that is to download, that a seeding torrent keeps the old file, and which library has
-  no Recycle Bin.
-- **GB to keep free is a field on Settings → Schedule.** The search waits while a library's disk has less. A new install
-  starts with 50 GB. Your setup keeps what it has: 10 GB unless you changed it.
-- **A file under the quality its profile wants is searched even when its score is high enough,** x265 files too. It is in
-  the **Cutoff unmet** list and starts by itself where the upgrade search is on. That list's limit stays (2 a day, unless
-  you changed it). A file you picked by hand is left alone.
-- **Radarr and Sonarr look at quality before score,** so a 1080p file with a lower score may replace a good 720p one, also
-  one with lossless sound or HDR. **Keep** or **Skip** on a title prevents it.
-- **How a search ended is told better:** the same torrent grabbed again counts for the later search, a season is followed
-  until its last download is in (14 days at most), the release named is the one that came in, and a title you removed
-  keeps its result.
-
-**Indexers**
-
-- **Stalled torrents:** a new table on Indexers counts, for each torrent indexer, the grabs that queue cleaning found
-  stalled, beside the Minimum Seeders Radarr and Sonarr use for it. It only reads, and it says when queue cleaning couldn't
-  count. It fills with the next Indexers report.
-
-**Buttons and confirms**
-
-- **A stop of the container waits up to 60 seconds for a button's work** instead of cutting it off. If that isn't
-  enough, Status names the button and the title for 3 days, so you can look before you press again.
-- **A tip for Unraid, not needed:** Settings → Docker → Docker Stop Timeout at 70 gives a button that time with Unraid's own
-  Stop and Update too. They use that number (10 seconds unless you changed it), not the template's. The field may only
-  show while Docker is stopped.
-- **22 more buttons that can take minutes show a Working… page,** such as Remove from queue, the indexer tests and the
-  torrent buttons. Pressed again while it runs, a button opens that page and sends nothing.
-- **A double click on a confirm shows the result** of the first click, no longer "wait 30 seconds".
-- **A result that came after you left is said.** Search now's message stays until the result is in, and any page you
-  open next names what is done and what ended with an error, with a link.
-- **A button waits as long as the app may need:** up to 200 seconds, not 90. When its time is over it says what went
-  through and what was not sent.
-
-**Pages**
-
-- **A page says when Optimizearr stops answering,** and since when, with a Try again button. A button that gets no answer
-  within 30 seconds says that it may still have been done.
-
-**Alerts and jobs**
-
-- **A check that only reads ends at once when the container stops,** so it no longer alerts about apps that stop
-  at the same time. It keeps its last result and runs again after the start.
-
 ## Version 1.2.8 (2026-12-28)
 
 A removal does what its confirm page said, or nothing. A play on any of your media servers keeps a title out of Leaving Soon, and one missing quality
 profile no longer stops plan and Apply for the other libraries. **With two media servers, read "Leaving Soon" first:** one that is off now stops its
 sync and its Delete. **If the upgrade search or queue cleaning is on, read "Upgrade search" first:** it can start again by itself.
-No score changes, no new setting, and nothing new is turned on.
+No score changes, one new setting (for Plex), and nothing new is turned on.
 
 **Notifications**
 
@@ -176,12 +97,15 @@ No score changes, no new setting, and nothing new is turned on.
 - **A play on any of your media servers now keeps a title.** With Plex and Jellyfin (or Emby) both set up, a library asked only
   its own server, so a movie watched yesterday on the other one could still be deleted. Without Tautulli, Plex tells only its
   own account's plays, and the page says so.
-- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a Jellyfin or Emby
-  out, turn its **Read watch history** off. The page then says that its plays aren't counted. Plex can't be left out.
+- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a server
+  out, turn its **Read watch history** off. The page then says that its plays aren't counted.
 - **On Jellyfin 12, a title in a collection should no longer vanish from Leaving Soon's list.** It asks for the titles themselves now, not
   the collections. Not tried on a real Jellyfin 12 yet.
 - **What a server can't tell is named:** Plex titles without an id, home video libraries, and played episodes under no show. For
   Leaving Soon, a title that was started counts as played even when the server's play count says 0.
+- **Plex can be left out too:** Settings → Integrations → Plex → **Read watch history**, on until you turn it off. Off, your
+  libraries on Jellyfin or Emby don't wait for a Plex that is off, and a title watched only on Plex can be deleted.
+- **Turn Read watch history on again for Plex before you go back to 1.2.7 or older:** those refuse a config that has it off.
 - **A label, collection or tag that keeps nothing is now named.** When one you keep titles by was renamed or is gone, its titles
   could leave without a word. The page, the run and the Delete confirm now say "No label 'Never delete' in Movies: it keeps
   nothing."
