@@ -3343,6 +3343,13 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             # (Manual Import from there) can't work until the client finishes
             unpack = ("<p><b>It is still unpacking.</b> After it is removed from the queue, Radarr/Sonarr won't import it "
                       "by itself, even once the unpacking is done.</p>")
+        elif pv.get("downloading") and proto == "usenet":
+            # 1.2.8: a download that goes fine: only the queue entry goes, and nothing is in the completed folder yet
+            unpack = ("<p><b>The download client goes on downloading it.</b> Stop it there (SABnzbd or NZBGet) if you don't "
+                      "want it. Radarr/Sonarr won't import it.</p>")
+            undo = ("nothing is lost: the download client goes on with it. Once it is done, bring it in with Radarr/Sonarr's "
+                    "Wanted → Manual Import, pointed at the client's completed folder.")
+        if pv.get("unpacking") and not queue_remove_stays(f, preview):
             undo = {"usenet": "nothing is lost: the download client keeps it and finishes unpacking it. Once it is "
                               "done, bring it in with Radarr/Sonarr's Wanted → Manual Import, pointed at the client's "
                               "completed folder.",
@@ -3353,6 +3360,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                                  "unpacked, can't be brought back.",
                     "unknown": "if the client keeps it, wait until it finishes unpacking, then use Radarr/Sonarr's Wanted → "
                                "Manual Import. Files the client deletes can't be brought back."}[kind]
+        if pv.get("downloading") and plan.get("finished"):
+            unpack = "<p><b>It has finished since the last check</b> and waits to be imported.</p>" + unpack
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
                 "ratio.</p>" if pv.get("private") and not queue_remove_stays(f, preview) else "")
         # the item first: the release and its library, and why it is listed; then What happens, What stays, Undo

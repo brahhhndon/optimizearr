@@ -332,7 +332,8 @@ class Queue(unittest.TestCase):
         one, two, old = re.findall(r"<tr id='r-qn-.*?</tr>", fold, re.S)
         for w in ("Remove…", "Remove and blocklist…", "keep the torrent…", "value='queue-remove'", "open=normal"):
             self.assertIn(w, one)
-        self.assertNotIn("class='bad", one)                          # nothing wrong with it: no red button
+        plain = next(b for b in re.findall(r"<button[^>]*>[^<]*", one) if b.endswith(">Remove…"))
+        self.assertNotRegex(plain, r"class='[^']*\bdel\b")           # nothing wrong with it: Remove… isn't red
         self.assertIn("Remove…", two)
         self.assertNotIn("blocklist", two)                           # Usenet: never blocklisted
         self.assertNotIn("Remove", old)                              # a report from before, or a grouped record
@@ -343,6 +344,27 @@ class Queue(unittest.TestCase):
         fold = h[h.index("id='q-normal'"):]
         self.assertIn("removed just now", re.search(r"<tr id='r-qn-.*?</tr>", fold, re.S).group(0))
         self.assertEqual((h.count("gone from it"), "gone from it" in fold), (1, True))
+
+    def test_the_confirm_says_what_goes_on_and_what_has_finished(self):
+        """1.2.8: a healthy Usenet download goes on in its client; a torrent may be done since the last check"""
+        f = {"do": "queue-remove", "instance": "radarr", "title": "Film 6", "item": "6", "queue": "6"}
+
+        def text(**p):
+            return S.confirm_flat(S.act_confirm_text(f, dict({"protocol": "usenet", "downloading": True}, **p)))
+        self.assertIn("The download client goes on downloading it.</b> Stop it there (SABnzbd or NZBGet)", text())
+        self.assertIn("the download client goes on with it", text())
+        for p in ({"downloading": False}, {"downloading": False, "unpacking": True}, {"protocol": "torrent"}):
+            self.assertNotIn("goes on", text(**p), p)
+        done = "It has finished since the last check</b> and waits to be imported."
+        plan = {"protocol": "torrent", "from_client": True, "keep": None, "finished": True}
+        self.assertIn(done, text(protocol="torrent", plan=plan))
+        self.assertNotIn(done, text(protocol="torrent", plan=dict(plan, finished=False)))
+        self.assertNotIn(done, text(protocol="torrent", plan=plan, downloading=False))   # it said so already
+
+        class Svc:
+            report = staticmethod(lambda k: {"rows": [qrow(8, "stalled", status="downloading")], "normal": [self.healthy(6)]})
+        self.assertTrue(S.Service.queue_row_context(Svc(), "radarr", "6")["downloading"])
+        self.assertFalse(S.Service.queue_row_context(Svc(), "radarr", "8")["downloading"])
 
     @mock.patch.object(S, "PAGE_AUTH_FN", lambda: True)
     def test_the_titles_page_says_it_is_on_its_way(self):

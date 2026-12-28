@@ -197,6 +197,7 @@ class Act(SC.Act):
                 p = res["preview"]
                 self.assertEqual((p["keep"], p["from_client"], p["blocklist"]), want)
                 self.assertEqual(bool(p["not_blocklisted"]), bl and not want[2])
+                self.assertIs(p["finished"], False)
                 self.assertEqual(sent, [])
                 self.assertFalse(os.path.isdir(os.path.join(self.tmp, "journals")) and self.journal())
         for why, rf, bl in (("", None, True), (self.KEPT, True, True), (self.KEPT, False, True)):

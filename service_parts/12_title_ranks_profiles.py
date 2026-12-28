@@ -3844,46 +3844,58 @@ def review_row_id(it):
     return hashlib.sha256(str(it.get("id")).encode("utf-8", "replace")).hexdigest()[:12]
 
 
-def review_at(rows, i, after="", before="", did="", row="", open_n=0):
+def review_at(rows, i, after="", before="", did="", row=""):
     """1.2.7: which card a review link opens. after / before: the row it was pressed on (review_row_id). While that row
     is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row.
-    1.2.8: row: that very card (a refusal, Cancel). did: the row just answered: the one after it while it keeps its
-    place among the open_n open ones; gone, or last in the list with the answered ones, its place holds the next"""
+    1.2.8: did: the row just answered, the same way. row: that very card (a refusal, Cancel). The rows keep the list's
+    order and none is passed over: a label on a row says what was done to its title, not that this row was looked at"""
     for k, r in enumerate(rows):
         if row and review_row_id(r) == row:
             return k
-        if did and review_row_id(r) == did:
-            return k + 1 if k < open_n else i
-        if after and review_row_id(r) == after:
+        if review_row_id(r) in (after or "-", did or "-"):
             return k + 1
         if before and review_row_id(r) == before:
             return max(0, k - 1)
     return max(0, i - 1) if after else i
 
 
+def review_waiting(rows, sent=None, seen=()):
+    """1.2.8: the places of a review's rows that have no answer yet. seen: the rows a review card's own button answered
+    (Service.review_seen), by review_row_id and never by title: one title can have a row for each file. A command that
+    failed since, or a row still found after the fix, waits again"""
+    out = []
+    for k, r in enumerate(rows):
+        label, done = fix_done_html(r, sent)
+        if review_row_id(r) not in seen or (label and not done):
+            out.append(k)
+    return out
+
+
 def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before="",
-                      did="", row="", sent=None):
+                      did="", row="", sent=None, seen=()):
     """/fix/review: one To fix row at a time, as a full card with all its buttons, and Previous / Hide / Next with a
     progress bar. Writes nothing itself (Hide is the usual /fix/ignore: the service's own state). area "all": every
     open problem, one after another. 1.2.8 (X2-1): an answer goes on to the next card, with what was done above it (did);
-    rows answered already carry the list's label (sent: commands_sent) and come last"""
+    a row whose title got a command carries the list's label (sent: commands_sent). i None (the link that opens a review):
+    the first row that has no answer yet (seen: review_waiting)"""
     rows = fix_review_rows(items, area)
-    marks = {r["id"]: fix_done_html(r, sent) for r in rows}
-    rows = [r for r in rows if not marks[r["id"]][1]] + [r for r in rows if marks[r["id"]][1]]
-    open_n = sum(1 for r in rows if not marks[r["id"]][1])
+    wait = review_waiting(rows, sent, seen)
+    if i is None:
+        i = wait[0] if wait else 0
     every = area in FIX_REVIEW_TABS
     lbl = FIX_REVIEW_TAB_WORDS[FIX_REVIEW_TABS[area]] if every else FIX_AREAS.get(area, area)
     back_list = f"/fix?tab={FIX_REVIEW_TABS[area]}" if every else f"/fix?area={area}"
     out = [flash_html(note, err)]
-    i = review_at(rows, i, after, before, did, row, open_n)
-    if not rows or (i >= len(rows) if after else i >= open_n if did else done and i >= open_n - 1):
+    i = review_at(rows, i, after, before, did, row)
+    if not rows or (i >= len(rows) if after or did else done and i >= len(rows) - 1):
         said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after or did) and rows else "Nothing left to review here.")
-        n_ = len(rows) - open_n
+        n_ = len(rows) - len(wait)
         said += (f" {n_:,} of them {'was' if n_ == 1 else 'were'} answered a short time ago and {'leaves' if n_ == 1 else 'leave'} the "
                  "list once the next check finds nothing." if n_ else "")
+        said += f" {len(wait):,} {'has' if len(wait) == 1 else 'have'} no answer yet." if n_ and wait else ""
         out.append(f"<section class=ok><h2>{_e(lbl)}</h2><p>{_e(said)}</p><p>"
-                   + (f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={open_n}'>Look at {'it' if n_ == 1 else 'them'} again</a> "
-                      if n_ else "") +
+                   + (f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={wait[0] if wait else 0}'>"
+                      f"{'Go to the first without an answer' if wait else 'Look at them again'}</a> " if n_ else "") +
                    f"<a class=btn href='{_e(back_list)}'>Back to the list</a></p></section>")
         return page("Review", "".join(out), h1=REVIEW_H1, current="/fix")
     i = min(max(0, i), len(rows) - 1)
@@ -3899,7 +3911,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    me = review_row_id(it)
+    me, label = review_row_id(it), fix_done_html(it, sent)[0]
     back = f"/fix/review?area={area}&i={i}&row={me}"
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
     # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
@@ -3930,7 +3942,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"
                f"{where}<h3>{kind_tag(it)}{' ' if it.get('kind') else ''}{what}{legacy_tag() if it.get('legacy') else ''}{pills}</h3>"
-               + (f"<div class=rvdone>{marks[it['id']][0]}</div>" if marks[it["id"]][0] else "") +
+               + (f"<div class=rvdone>{label}</div>" if label else "") +
                f"<p class=mut>{_e(it.get('library') or '')}{' · ' if it.get('library') and it.get('detail') else ''}"
                f"{_e(plural_fix(it.get('detail')))}{' · ' + fix_titles_html(it, libs) if it.get('titles') else ''}"
                f"</p>{means}"

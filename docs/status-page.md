@@ -522,12 +522,14 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows. Every answer (a search, a Skip, a Stage, a confirmed
-  Remove… or Replace file…, Hide) goes on to the card that comes after, with one line above it that says what was done;
-  Hide has its Undo there. A refusal and Cancel stay on the card. A row answered a short time ago has the list's label
-  ("Search sent 2 min ago", "Fixed just now") and comes last; one whose command failed, or that is still found after the
-  fix, keeps its place. After the last open card the review says it is done, and how many answered ones still wait for their
-  check. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
+  tab; an area's own page has **Review one by one →** for its rows. A button that acts on the title (a search, a Skip,
+  Stage as Keep or Efficient, a confirmed Remove… or Replace file…) and Hide go on to the card that comes after, with
+  one line above it that says what was done; Hide has its Undo there. A button that opens another page (a rank to
+  stage, Fix the label…) leads there, and a refusal and Cancel stay on the card. The cards keep the list's order and
+  none is passed over: a row whose title got a command a short time ago only has the list's label ("Search sent 2 min
+  ago", "Fixed just now"). A review opened again starts at the first row that has no answer yet; one whose command
+  failed, or that is still found after the fix, counts as such. After the last card the review says how many rows were
+  answered and how many weren't. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -768,8 +770,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   compare".
 - *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
   picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
-  is and the time left. A row from a check made before 1.2.8 has no button until Queue is checked again. After Remove,
-  Import or Grab now the row says so at once.
+  is and the time left. A Usenet download goes on in its client, and the confirm says so. A row from a check
+  made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
 
