@@ -42,7 +42,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
 - **A Managed library takes a fixed list of writes too (1.1.8)**, `MANAGED_WRITES` in `gates.py`: the writes of plan →
   apply, restore, the file fixes, queue cleaning and the upgrade search, by app, method, path and the body's shape.
   `Client._req` refuses anything else (a file or title delete, `/system/...`, the app's own login settings). A new
-  write needs its own row.
+  write needs its own row (or, as Restore's monitoring, a gate of its own that is bound for that one send).
 - From 1.1.0 every journal row is also written to the state database (`<state>/optimizearr.db`, `statedb.py`):
   the file first, as before, then the database, both before the write is sent. The files stay the record during
   1.1.0 and every Undo still reads its journal file. Retention drops a journal's database rows only after the file
@@ -85,7 +85,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   [Fix the label…](#fix-a-remux-label-from-to-fix-the-pages-fix-the-label) ·
   [Set to 1080p…](#set-the-quality-label-from-to-fix-the-pages-set-to-1080p)
 - [Download clients](#download-clients): torrents and Usenet;
-  [bulk queue removal](#queue-removal-the-pages-bulk-button) · [Undo this search run…](#undo-this-search-run-112)
+  [Queue: Check now](#queue-check-now) · [bulk queue removal](#queue-removal-the-pages-bulk-button) ·
+  [Undo this search run…](#undo-this-search-run-112)
 - [Files on disk](#files-on-disk): quarantine and its emptying;
   [Let the upgrade search replace…](#give-files-a-low-score-from-to-fix-the-pages-let-the-upgrade-search-replace) ·
   [the same for a real release group](#give-a-file-with-a-real-release-group-a-low-score-to-fix--dubbed-foreign-language-and-audio-language-108)
@@ -1177,11 +1178,14 @@ These may act on any library in the config, protect mode included, unless noted.
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
     name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
-    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty or not
-    the size its app gives (`on_disk`); the confirm's "Keeps:" names only copies read then, never the storage
+    that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
+    the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
-    storage folder covers either library's path, nobody looked whether it is on the disk: the confirm names that library
+    storage folder covers either library's path, one with the same file name is refused whatever its size (1.2.6: an app
+    can list an old size); for any other name nobody looked whether it is on the disk: the confirm names that library
     and says so (1.2.1, `unchecked`), with the link to the folders. Words only: no tick, no refusal, nothing else sent.
+  - **One title's file at a time** (1.2.6, `delete_lock`): this delete, Replace corrupt file…, Leaving Soon's delete and
+    Empty expired… take one lock (`delete-file.lock`), so two presses can't each count on the other's copy. A new delete of a title's file takes it too.
   - **Also blocklist the release** (`--blocklist`, Replace file… only): one more tick box on that confirm,
     shown only when `blocklist_release_check` (it only reads, run for the confirm page) finds in the arr's history the
     import of this file and the grab with the same download id, and that grab was a torrent. Refused in code, and
@@ -1238,7 +1242,8 @@ These may act on any library in the config, protect mode included, unless noted.
   `searchForCutoffUnmetEpisodes`, false; Sonarr's `monitor` all or none; the path inside the root folder), built from
   a fresh lookup of the picked id and held in `Client.add_title`. Refused on a protected library (in the client too),
   for a folder under the Usenet folders (a `usenet` component or `sab`/`nzbget.path_map`), a folder no root folder of
-  that library holds, a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
+  that library holds, a folder in a Recycle Bin (this app's, read then; the others' from the last storage check; 1.2.6),
+  a folder or a title the library already has, a link, and Sonarr 3. Journaled (attempt → ok,
   without the seasons list). Undo: by hand: remove the title in the arr and don't tick Delete files.
 - **Allow an upgrade…** (`act --do=sweep-allow`, 1.1.1): the owner's release of one
   upgrade-search target the guards hold (a movie, or one season: `<library>:<id>:` / `<library>:<seriesId>:<season>`,
@@ -1669,7 +1674,34 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   (rank-moves.json, instances.json) and points to Settings → General → Config backups, where both copies the Apply
   kept roll back; for any other backup it says the config doesn't change and to roll it back too if it asks for
   something the backup lacks. Undo: the page links **Restore…** for the pre-restore backup that run
-  took.
+  took. The confirm also counts and names the titles the restore monitors again, says that the app looks for them again
+  and may download, and repeats the count in its tick sentence (next).
+- **Restore monitors again what an Apply unmonitored** (1.2.6; approved by the owner on 2026-12-27): a write of its own,
+  only inside a restore (the page's Restore… or `restore --apply --understood`), never on a schedule.
+  - **The list.** Before an Apply unmonitors anything (Leaving Soon), it saves each title's library, id, tmdb or tvdb id,
+    title and seasons as "planned" in `unmonitored.jsonl` in its pre-apply folder (it stops there if it can't), then
+    "done" for each the app took. For a series with seasons on that list it first reads the episodes (one `GET
+    /episode?seriesId=` each) and saves which were off already. The file isn't a `.json`: restore reads every `*.json` there as a library's backup.
+  - **Which titles.** Those "done" in the list of the Apply that took this backup and of each later one, only while the
+    app has the same tmdb or tvdb id under that number and still has the title (or season) off. One only "planned" (the
+    Apply was cut off) is named and left alone, and so is one that is gone or replaced. An Apply made before 1.2.6 has no
+    list: the restore says how many titles stay unmonitored, as before.
+  - **A season with an episode that was off before the Apply stays off.** Sonarr turns on every episode of a season with
+    it, and that one could then be downloaded. The confirm and the result name the season and the episodes: turn the
+    season on in Sonarr, then those off again. The same when the list doesn't say which were off.
+  - **When.** The library's last write, and only after it read back as in the backup. A restore that stops never turns
+    monitoring on. A request that fails ends it: nothing more is sent, and the library counts as not right.
+  - **Exact shapes** (`Client._monitor_again_write`): `PUT /movie/editor {movieIds, monitored: true}` or `PUT
+    /series/editor {seriesIds, monitored: true}`, at most 200 ids, and `PUT /series/<id>` with Sonarr's own record as it
+    is now and only listed seasons going from off to on. `restore_monitor` alone binds the ids (`monitor_again`), each is
+    sent once, and while they are bound every other write is refused. Never on a Read only library, never for a page
+    command. Report only refuses the whole restore. `MANAGED_WRITES`
+    is unchanged: its editor row never takes `monitored: true`.
+  - **After it.** The titles are read back (one still off is named, exit 1), and each one that is on gets a "back" row in
+    the list, so another restore of that backup leaves it alone. One that was on already when a restore looked gets that
+    row too. What the list can't know: a title you turned on and off again by hand with no restore in between. The
+    restore turns it on; the confirm names it first. Journal: the pre-restore backup's, as every restore write.
+  - Undo: **Unmonitor…** on the title. Restoring the pre-restore backup leaves them monitored.
 - **Undo this Apply… → pick the library** (1.1.2, live review core-19, the owner's approval of 2026-12-21): an Apply
   (or Restore) that changed two libraries or more has one **Undo this Apply…** (on Undo, the Apply's card on Changes
   and its result), a link to `GET /undo/apply?backup=<name>` (`UNDO_APPLY_PICK_PATH`, `render_undo_apply_pick`). That
@@ -1689,7 +1721,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     `state/rename-format.json` (a local file, no arr write) so the page keeps step 2 done. Undo: set the old format
     back in the arr; the confirm page and step 2 show it. No backup is taken for this step.
   - **Rename this one…**: a title from the rename plan's own list, picked by its index (never a name from the
-    request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`. No undo by button.
+    request); a confirm, then `rename-apply --pilot=<title> --only <library> --apply`, with `--pilot-id=<id>` (1.2.6) when two titles
+    there have that name; it only picks which of them. No undo by button.
   - A file labeled `LEGACYREPLACE` keeps its name in every rename of rename-apply (pilot, batches, every title): the
     naming format carries `{Release Group}`, so a rename would write the label into the file name. `rename-plan`
     lists such files in `rename-plan.json` (`tool_labels`) with that reason; they are never in its mis-scored list.
@@ -2038,11 +2071,21 @@ it wrongly.
     they are moved; the confirm page runs the same check, so a row it would refuse says why before the press), `d.stop`
     then `d.close` (ruTorrent's Stop) and `d.start` (the pause jobs alone), `d.check_hash`, `d.custom1.set` (an existing
     label only: a form some torrent stores now is written as is, else the label as most torrents with it store it,
-    ruTorrent's URL-encoded or the arrs' plain; so Undo writes the old stored value back exactly), `f.priority.set` (`HASH:fN`, 0-2) followed by
+    ruTorrent's URL-encoded or the arrs' plain; so Undo writes the old stored value back exactly; a label no torrent
+    has any more: the write below), `f.priority.set` (`HASH:fN`, 0-2) followed by
     `d.update_priorities`. Remove with files: with quarantine on, the torrent is erased and its files moved into the
     quarantine (the same checks and Move back… as above); with quarantine off the button removes the torrent only and
     says so. No tags, no per-torrent seed limits, so no Tag by tracker, Tag obsolete, signal tags or Seed without
     limit.
+  - **rTorrent, the Undo of a category move whose old label is gone** (1.2.6; approved by the owner on 2026-12-27): a
+    write of its own, `RTorrentLabelUndo` with `rt_label_undo_refusal`; `RTorrentWriter`'s gate still takes an existing
+    label only. rTorrent has a label only while some torrent has it, so a move can take the last one away. Exact shape:
+    `d.custom1.set` with the hash and the old label (as it was stored) of one `qbit-category-move` row of this tool's
+    own journal (`rt_label_undo_want`); the caller names only the torrent, never a label. One torrent a write, only from
+    Undo on To fix (its usual confirm), never a schedule. Read again right before: the torrent must still have the label
+    the move gave it. Everything else `label_move_block` checks still refuses, and so do rTorrent's switch being off and
+    Report only. Journaled as `torrents/undoCategory` with the undone batch (`undo_of`). Undo: none of its own; category
+    moves, while on, move it again.
   - A write that takes several calls (rTorrent's stop of many torrents, its file priorities, Deluge's remove of
     several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
@@ -2155,14 +2198,16 @@ it wrongly.
     only after `checks` (3) runs in a row, and never tagged, only listed, when the client still names the failing
     tracker (qBittorrent 5.1 and newer always does); and noHL (finished at least `nohl_min_hours` ago, no file with a link
     outside the torrent folders, `_outside_link`; unreadable files are skipped; `nohl_exclude_tags`,
-    `nohl_categories`). Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
+    `nohl_categories`). That wait counts from the time the torrent finished, as each client gives it; not known: not
+    tagged, and noted. Newest first, at most `qbit_writes.max_per_confirm` a run. It never removes a tag, a torrent
     or a file. Off (`service.jobs.qbit-signals.enabled`), report-only until `service.jobs.qbit-signals.apply` and
     its client's switch are both true; never in `RUN_NOW`, `CATCH_UP_JOBS`, `WEBHOOK_JOBS` or Turn on and run now.
   - **Category moves** (`qbit-category`, `qbit_writes.category_moves`): a finished torrent
     whose category is a rule's `from` (and tracker, when the rule lists `trackers`) goes to the rule's `to` with
     `torrents/setCategory`, one torrent a write, at most `qbit_writes.max_per_confirm` a run, journaled as
     `qbit-category-move` (the old and new category) under one batch. Refused: a torrent an arr still has in its
-    queue (or any queue unread), one not finished or finished under `min_hours` ago, a category qBittorrent doesn't
+    queue (or any queue unread), one not finished or finished under `min_hours` ago (a finish time that isn't known: it
+    stays, unless `min_hours` is 0), a category qBittorrent doesn't
     have (never created), and anything `category_move_block` refuses (its payload shared or not known to be unshared,
     Automatic Torrent Management on while the new category saves elsewhere, anything unread): a cross-seed keeps its
     category. The torrent is read again right before its send. A new category can bring that category's share
@@ -2228,7 +2273,8 @@ it wrongly.
   strikes (and hours) a download needs, by torrent privacy (unknown counts as private; Usenet matches only `any`)
   and new or upgrade; `queue_clean.ignore_clients` holds every download of the named arr download clients out of
   every rule; inside `queue_clean.quiet_hours` the scheduled run removes nothing (strikes still count; the page's own
-  Remove buttons are the owner's and still work).
+  Remove buttons are the owner's and still work). "Far too small" with no length known in the app is only listed, and
+  counts no strike.
   - The `slow` category (off by default) removes since 1.1.8 (before, any small progress started its strikes again): a
     strike only for a speed measured slow over at least `slow_window_minutes`, once for a whole download; one good
     measurement takes them all back. Unknown bytes left, size or progress, 95% done, a paused torrent, a client that
@@ -2253,6 +2299,36 @@ it wrongly.
     known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
     Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
     to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
+  - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
+    torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
+    only, and only when all of this holds:
+    - its state is a waiting one, or a finished one with a size of 0 (qBittorrent skipped its only file). Checking,
+      waiting for a check, moving, stopped halfway or in error: it stays;
+    - `progress`, `completed`, `downloaded` and `uploaded` are all there and 0;
+    - `path_map` is proven right (`_map_proven`): another finished torrent with the same save path is found through it with
+      all its bytes. A cross-seed not checked yet also says 0 bytes, and a wrong folder looks empty too. Another torrent's
+      data that isn't in the folder for unfinished files disproves it (a mount that is gone leaves a bare folder). With no
+      other torrent in that folder the two look the same, and only the first two points speak for the removal;
+    - the client says where it is (`content_path`), and nothing has its name, with or without `.!qB`, in its save folder and qBittorrent's folder for unfinished files. Both
+      can be read here; a broken symlink counts as something.
+  - **An unfinished file in qBittorrent's own folder for unfinished files** (`temp_path`, or the torrent's
+    `download_path`; 1.2.6, the owner's yes of 2026-12-27) counts as in a torrent folder for queue cleaning only while
+    `queue_clean.never_above_percent` is set and the torrent is known to be below it, in every category. Not when that
+    folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. With 0, the default, or at or over the
+    limit, every unfinished torrent in that folder stays, a season's folder and a file without `.!qB` too (before 1.2.6
+    those could go), and so does one of which that folder can't be told.
+  - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed
+    guard still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search
+    run, the category move and the torrent buttons never use them, and right before the `DELETE` the client and the
+    disk are read again (`queue_still_goes`). A run spends at most `QUEUE_RECHECK_SECONDS` (5 minutes) on that and
+    leaves the rest for the next one (the page's own removal says to press Check now, then remove the rest). A torrent
+    whose progress isn't known stays, for every caller. The request is
+    the same `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
+  - **A stuck, unfinished upgrade whose torrent must stay in its client stays in the queue too** (`queue_stays_too`,
+    1.2.6: it removes less; only when every title it covers is known to have a file): no `DELETE` goes out for it,
+    nor its category move, unless the removal would still blocklist it (Remove Failed known to be off) or the
+    owner's own setting keeps it in the client. While queue cleaning removes, the upgrade search doesn't count one
+    whose strikes ran out (`queue_stuck_ids`), as when it was taken off.
   - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
     `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
     files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or
@@ -2303,6 +2379,14 @@ it wrongly.
 - **Only read:** Unpackerr (`unpackerr.url`: `GET /metrics`, or `unpackerr.log_path`: its log file) and cross-seed's
   `GET /api/ping`, and with `cross_seed.config_path` its `config.js`, from which only `linkType` and `linkDirs` are
   taken (never `apiKey` or a tracker URL).
+
+### Queue: Check now
+
+- **Check now on Queue and Strikes** (`QUEUE_LOOK_POST` = `/queue/look`) only reads. It runs `queue-clean --look` with the
+  job's own "not an upgrade" holds and no other argument: nothing from the form reaches the command, and arrtool refuses
+  `--look` with `--apply`, `--only-ids` or `--preview`. No removal, no search, no strike, also while the job may remove.
+  Same origin and the owner's login (never a viewer, a bearer token or a GET), once in `QUEUE_LOOK_EVERY` (120)
+  seconds, never beside the job (the same lock). The queue cleaning job itself stays out of `RUN_NOW`.
 
 ### Queue removal: the page's bulk button
 
@@ -2399,7 +2483,8 @@ it wrongly.
     again from what Radarr, Sonarr and the disk say now.
   - Right before the move it looks at each kept file once more (`kept_refusal`): it is there, a regular file, not a link,
     not the same file under another name, not empty, and at least 1/20 of the size. A refusal says which of these failed.
-    The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check.
+    The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check:
+    its row in the confirm says that no other copy is known (`no_kept`).
   - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
     it, and only when the owner presses it.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
@@ -2409,7 +2494,7 @@ it wrongly.
     100) a confirm.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
-- **Empty expired…** (off until `quarantine.cleanup_enabled`, set in the config file only; no page switch:
+- **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own on Settings → Rules → Quarantine rules:
   `quarantine.enabled` doesn't turn it on). On Storage → Quarantine, which lists each `<root>/.optimizearr-quarantine/
   <YYYYMMDD>/` folder as a list only (date, age, file count, size, the files folded). It **permanently deletes** quarantined
   files whose dated folder is older than `quarantine.expire_days` (default 30; the code never takes less than 7):
@@ -2429,7 +2514,8 @@ it wrongly.
     (`_unlink_checked`).
   - 1.2.3: never the last copy (`quarantine_only_copy`, at the confirm page and again right before the unlink). The move's
     journal row names the kept files it was a second copy of (`kept_files`; a subtitle has its video's). Each must pass
-    `kept_refusal` now: there, a file of its own, not empty, not far smaller. A row without them (an orphan, a removed
+    `kept_refusal` now: there, a file of its own, not empty, not far smaller; and none may have failed the last integrity
+    scan (`integrity_failed`: the scan's cache, same size and time; a "couldn't check" is no failure). A row without them (an orphan, a removed
     torrent's files, a move by 1.2.2 or older), no row, or another size or date than the row's is a refusal. The page
     lists those files apart, and no press takes them.
   - Journaled before each unlink (`quarantine_delete`: batch, path, day, size, mtime; attempt, then ok / error).
@@ -2751,11 +2837,13 @@ rule at the top of this file.
   verified); takes a pre-restore backup first. It puts back the backup's custom formats (`POST`/`PUT`/`DELETE
   /customformat`), quality profiles (`PUT`, or `POST` for one deleted since), delay and release profiles, quality
   definitions (not on Sonarr 5), naming, media management and title profiles (`PUT /movie|series/editor`, live ids
-  only). A backup file with an id that is not a whole number is refused. After the last write it reads
+  only). A backup file with an id that is not a whole number is refused. After these it reads
   the library back (reads only, waiting up to 15 s for a slow app) and says `restored and checked`, or lists what is
   not as in the backup and exits 1. It doesn't count what a restore leaves alone: profiles made since, settings the
   app's other version lacks, and sizes where Sonarr 4 and 5 keep them apart. On Sonarr 5 a release profile for any indexer
-  is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries. Undo: restore the pre-restore backup.
+  is skipped and said (Sonarr issue 9418); `plan` refuses to save one there. Last, it monitors again what the Applies since
+  that backup unmonitored ("Restore monitors again", above). Journal: `<pre-restore backup>/journal.jsonl`, bodies as summaries.
+  Undo: restore the pre-restore backup.
 - **The sweep** (`sweep --apply`, or the container's job): per target `POST /command` `MoviesSearch {movieIds: [one]}`,
   `SeasonSearch` or `EpisodeSearch`; a `RefreshMovie` / `RefreshSeries` for a title whose file is gone; with
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
@@ -3037,7 +3125,7 @@ rule at the top of this file.
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
   removes one. The download (`/storage/copy`) is for the admin role only: never open it to the viewer.
-  **Free up space** (`?view=space`, `space_steps`) only adds up saved reports: never give it a button, a tick box or a form
+  **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
   that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
   and prints the restore dry run. Never add another restore button or endpoint.

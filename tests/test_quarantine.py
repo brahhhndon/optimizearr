@@ -189,6 +189,21 @@ class Move(unittest.TestCase):
         with self.assertRaises(T.Abort):
             self.act("quarantine-undo", batch)                         # once
 
+    def test_a_file_only_the_torrent_check_lists_says_that_no_other_copy_is_known(self):
+        """1.2.6 (S3-3): nothing looked for another copy of an orphan in a torrent folder"""
+        lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
+        touch(os.path.join(self.root, "torrents", "Rare.1999.srt"))
+        I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": p, "gb": 1} for p in (lone, self.kept)]})
+        self.act("quarantine", self.ids(lone, self.stray), preview=True)
+        pv = self.out[-1]["preview"]
+        self.assertEqual([(r["ok"], r.get("no_kept")) for r in pv["rows"]], [(True, True), (True, None), (True, None)])
+        h = S.client_confirm_text({"do": "quarantine"}, pv)
+        self.assertLess(h.index("No other copy is known"), h.index("Kept: "))
+        self.assertEqual(h.count("No other copy is known: this may be your only copy"), 1)
+        self.assertLess(h.index("Rare"), h.index("No other copy is known"))
+        self.act("quarantine", self.ids(lone), understood=True)                       # the move itself stays as it was
+        self.assertFalse(os.path.exists(lone))
+
     def test_subtitle_sidecars_go_with_their_video_and_come_back_with_undo(self):
         d = os.path.dirname(self.stray)
         subs = [touch(os.path.join(d, n)) for n in ("Old.2001.srt", "Old.2001.en.srt", "Old.2001.en.forced.ass")]

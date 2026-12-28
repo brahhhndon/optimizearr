@@ -2,7 +2,8 @@
 
 Read from each project's public README (Notifiarr: its wiki; Cleanuparr's malware lists and dry run: its docs; momentarr: its Unraid Community
 Apps listing) on
-2026-12-11. **Y** yes, **P** partly (see the note under the table), **-** no, **?** the README doesn't say. Projects
+2026-12-11. Recyclarr, Configarr, Cleanuparr and Rangarr, Profilarr's drift check and Maintainerr's login were read again on
+2026-12-27. **Y** yes, **P** partly (see the note under the table), **-** no, **?** the README doesn't say. Projects
 change fast; if a row is wrong, open an issue with the link. Where each tool is better than Optimizearr is in the
 [FAQ](FAQ.md#how-does-it-compare-with-the-tools-it-replaces); [switching.md](switching.md) walks through moving
 from each one.
@@ -12,7 +13,7 @@ has or lacks (web UI, logins, notifications).
 
 **Apps each tool writes to.** Optimizearr: Radarr and Sonarr; once you turn them on, qBittorrent, Transmission,
 Deluge and rTorrent, and Plex, Jellyfin and Emby (dates added, the Leaving Soon collection). Recyclarr, Profilarr, Notifiarr: Radarr and Sonarr.
-Configarr: Radarr and Sonarr, plus four experimental. Houndarr: Radarr, Sonarr, Lidarr, Readarr, Whisparr. Huntarr2:
+Configarr: Radarr and Sonarr, plus Whisparr, Readarr, Chaptarr, Lidarr and Seerr (experimental). Houndarr: Radarr, Sonarr, Lidarr, Readarr, Whisparr. Huntarr2:
 Radarr, Sonarr, Lidarr, Whisparr (NewtArr adds Readarr). Cleanuparr: 8 arrs. Decluttarr: 6 arrs. qbit_manage:
 qBittorrent. Maintainerr: Radarr, Sonarr, Sportarr, Seerr, Ombi, and the download client as a rule action. Janitorr: Radarr, Sonarr. Checkrr: Radarr, Sonarr,
 Lidarr. Swaparr: Radarr and Sonarr, plus Lidarr, Readarr and Whisparr (experimental). Rangarr: Radarr, Sonarr, Lidarr,
@@ -63,7 +64,7 @@ Not in any tool on this page, by their public docs on 2026-12-11. If one does it
 | TRaSH formats as written (HDR, audio, any resolution) | P (1) | Y | Y | Y | Y |
 | Quality profiles and sizes | Y | Y | Y | Y | Y |
 | Change proved by the arr's parser after sync | Y | - | P (2) | ? | ? |
-| Drift check for edits made in the arr | Y | ? | ? | ? | ? |
+| Drift check for edits made in the arr | Y | ? | Y (reports only) | ? | ? |
 | Naming fix / bulk rename with preview | Y (pilot first) | P (3) | Y | ? | - |
 | Imports another tool's settings | Y (12 importers, 13 tools) | - | - | P (4) | - |
 
@@ -77,9 +78,9 @@ format; doesn't rename files. (4) Reads Recyclarr templates.
 | Capability | Optimizearr | Houndarr | Huntarr2 / NewtArr | Cleanuparr (Seeker) | Decluttarr | Profilarr | Nudgarr | Rangarr | Upgradinatorr | qBitrr |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Missing and cutoff unmet | Y | Y | Y | Y | Y | Y | Y | Y | P (upgrades) | Y |
-| By score past the cutoff | Y (x264 → x265 lane) | Y | - | Y | - | ? | Y (CF score pass) | ? | ? | ? |
+| By score past the cutoff | Y (x264 → x265 lane) | Y | - | Y | - | ? | Y (CF score pass) | Y | ? | ? |
 | Hourly search cap | Y | Y | Y | ? | P | P (cooldowns) | Y | ? | P (N a run) | ? |
-| Waits for the queue | Y | Y | ? | ? | ? | ? | P (skips queued titles) | ? | ? | ? |
+| Waits for the queue | Y | Y | ? | Y (active download limit) | ? | ? | P (skips queued titles) | Y (`max_queue_size`, off by default) | ? | ? |
 | Waits for disk, indexer limits, mover, parity | Y (mover, parity: Unraid) | - | - | - | - | - | - | - | - | P (free space) |
 
 ## Queue and torrents
@@ -89,7 +90,7 @@ format; doesn't rename files. (4) Reads Recyclarr templates.
 | Queue clean: stalled, slow, failed import, strikes | Y | Y | Y | - | P (stalled and slow, strikes) | Y (stalled and failed) |
 | Malware blocking | Y (list ships in the image) | Y (list from the internet) | P (risky extensions) | - | - | ? |
 | Cross-seeds kept on removal | Y | Y | ? | Y | - | ? |
-| Torrent clients it writes to | qBittorrent, Transmission, Deluge, rTorrent (as far as each API goes: no tags in Deluge or rTorrent, no categories in Transmission) | qBittorrent, Transmission, Deluge, µTorrent, rTorrent | qBittorrent | qBittorrent | - (through the arr) | qBittorrent |
+| Torrent clients it writes to | qBittorrent, Transmission, Deluge, rTorrent (as far as each API goes: no tags in Deluge or rTorrent, no categories in Transmission) | qBittorrent, Transmission, Deluge, µTorrent, rTorrent, aMule (and SABnzbd, for Usenet) | qBittorrent | qBittorrent | - (through the arr) | qBittorrent |
 | Tracker and not-hardlinked tags | Y (qBittorrent, Transmission) | - | - | Y | - | ? |
 | Remove torrents at ratio / seed time on a schedule | - (a button) | Y | Y | Y | - | Y |
 | Orphaned files | P (5) | Y | - | Y | - | ? |
@@ -128,12 +129,12 @@ format; doesn't rename files. (4) Reads Recyclarr templates.
 
 | Capability | Optimizearr | Recyclarr | Profilarr | Configarr | Notifiarr | Houndarr | Huntarr2 / NewtArr | Cleanuparr | Decluttarr | qbit_manage | Maintainerr | Janitorr | Checkrr |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Web UI | Y (works without JavaScript) | Y | Y | ? | Y (hosted) | Y | Y | Y | - | ? | Y | - | Y |
-| Viewer login | Y | ? | ? | - | ? | - | - | ? | - | - | ? | - | - |
-| Single sign-on | P (forward auth) | ? | Y (OIDC) | - | ? | - | - | ? | - | - | ? | - | - |
-| Notifications | Y (8) | ? | Y | ? | Y (Discord) | ? | ? | Y | ? | Y (Notifiarr, Apprise) | Y | ? | ? |
-| Prometheus metrics | Y | - | - | - | - | - | - | ? | - | - | P (health) | - | P (InfluxDB) |
-| Journal of every write | Y (Undo where one exists) | - | - | - | - | - | - | - | - | - | - | - | - |
+| Web UI | Y (works without JavaScript) | Y | Y | - | Y (hosted) | Y | Y | Y | - | ? | Y | - | Y |
+| Viewer login | Y | ? | ? | - | ? | - | - | ? | - | - | - (no login of its own) | - | - |
+| Single sign-on | P (forward auth) | Y (OIDC) | Y (OIDC) | - | ? | - | - | Y (OIDC) | - | - | - | - | - |
+| Notifications | Y (8) | Y (Apprise) | Y | ? | Y (Discord) | ? | ? | Y | ? | Y (Notifiarr, Apprise) | Y | ? | ? |
+| Prometheus metrics | Y | Y | - | - | - | - | - | ? | - | - | P (health) | - | P (InfluxDB) |
+| Journal of every write | Y (each one before it is sent, Undo where one exists) | P (sync history) | - | - | - | - | - | - | - | - | - | - | - |
 | Server hardware monitoring | - | - | - | - | Y | - | - | - | - | - | - | - | - |
 
 (8) ntfy, Apprise, Discord, Gotify, Pushover, Telegram, Slack, webhook. Searches, renames and removals have no Undo
@@ -145,6 +146,6 @@ download while **Check for edits** finds your formats differ from the config), c
 parser, a journal with Undo, one import door, and a cookie cache built in that the upgrade search waits on.
 **Where it ties:** queue cleaning and Leaving Soon, on Radarr and Sonarr with qBittorrent, Transmission, Deluge or
 rTorrent.
-**Where it loses:** other arrs and µTorrent, TRaSH's full format set as written for any resolution,
+**Where it loses:** other arrs, µTorrent and aMule, TRaSH's full format set as written for any resolution,
 library-file deletes and ratio/seed-time torrent removals that run on their own, poster overlays, native OIDC. Most of
 those are on purpose: see the [FAQ](FAQ.md#what-doesnt-it-do-on-purpose).

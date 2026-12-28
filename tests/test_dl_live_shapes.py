@@ -164,41 +164,45 @@ RT_TRACKERS = T.RTorrentClient.D_TRACKERS
 RT_ROWS = [
     ["8F7BA7B075CA626C4749BF845184164EB5958A8E", "Live.Show.S01.1080p.WEB-DL.x265-LIVE", 1, 1, 1, 450700, 0, 0,
      "sonarr", "/downloads/torrents/sonarr/Live.Show.S01.1080p.WEB-DL.x265-LIVE",
-     "/downloads/torrents/sonarr/Live.Show.S01.1080p.WEB-DL.x265-LIVE", 1, 0, "", 0, 0, 0, 1797019572, 0, 0,
+     "/downloads/torrents/sonarr/Live.Show.S01.1080p.WEB-DL.x265-LIVE", 1, 0, "", 0, 0, 0, 1797019572, 0, 1797019572, 0,
      [["http://tracker:6969/announce", 1, 3, 0]]],
     ["A8DB5D053BA945CF94818A91A512F4198561366E", "Live.Dead.2018.720p.WEB-DL.x264-LIVE.mkv", 1, 1, 1, 120000, 0, 0,
      "radarr", "/downloads/torrents/radarr", "/downloads/torrents/radarr/Live.Dead.2018.720p.WEB-DL.x264-LIVE.mkv", 0,
-     0, "Tracker: [v4 : Could not connect to server]", 0, 0, 0, 1797019572, 0, 0, [["http://127.0.0.1:1/announce", 1, 0, 8]]],
+     0, "Tracker: [v4 : Could not connect to server]", 0, 0, 0, 1797019572, 0, 1797019572, 0, [["http://127.0.0.1:1/announce", 1, 0, 8]]],
     ["14B034FB034BD71F7D1C84985C3C0190910F00B7", "Live.Unreg.2017.1080p.WEB-DL.x265-LIVE.mkv", 1, 1, 1, 130000, 0, 0,
      "radarr", "/downloads/torrents/radarr", "/downloads/torrents/radarr/Live.Unreg.2017.1080p.WEB-DL.x265-LIVE.mkv", 0,
-     1, 'Tracker: [v4 : Failure reason "Unregistered torrent"]', 0, 0, 0, 1797019572, 0, 0,
+     1, 'Tracker: [v4 : Failure reason "Unregistered torrent"]', 0, 0, 0, 1797019572, 0, 1797019572, 0,
      [["http://tracker:6969/unreg/announce", 1, 0, 8]]],
     # its file deleted under it: stopped and started again ...
     ["9A936961C5F00D95843B7B489A645BF817A187F2", "Live.Missing.2016.1080p.WEB-DL.x265-LIVE.mkv", 1, 0, 0, 140000,
      140000, 0, "sonarr", "/downloads/torrents/sonarr",
      "/downloads/torrents/sonarr/Live.Missing.2016.1080p.WEB-DL.x265-LIVE.mkv", 0, 1,
-     "Could not resume download: Could not open file: No such file or directory", 0, 0, 0, 1797019572, 0, 0,
+     "Could not resume download: Could not open file: No such file or directory", 0, 0, 0, 1797019572, 0, 1797019572, 0,
      [["http://127.0.0.1:1/announce", 1, 0, 6]]],
 ]
 # a magnet still fetching its metadata (rTorrent's meta download: d.is_meta 1, named "<HASH>.meta", 1 byte)
 H_MAGNET = "5d3b5e0c6f4b1a2e9c8d7f6a5b4c3d2e1f0a9b8c"
 RT_MAGNET = [H_MAGNET.upper(), H_MAGNET.upper() + ".meta", 1, 1, 0, 1, 1, 0, "radarr", "/downloads/torrents/radarr",
-             "/downloads/torrents/radarr/" + H_MAGNET.upper() + ".meta", 0, 0, "", 0, 0, 0, 1797019572, 0, 1,
+             "/downloads/torrents/radarr/" + H_MAGNET.upper() + ".meta", 0, 0, "", 0, 0, 0, 1797019572, 0, 0, 1,
              [["http://tracker:6969/announce", 1, 0, 0]]]
 # ... or closed and opened: the hash check fails
 RT_HASH_FAILED = RT_ROWS[3][:13] + ["Download registered as completed, but hash check returned unfinished chunks."] + \
     RT_ROWS[3][14:]
 
 
-def rtorrent(rows=RT_ROWS, nested=True, is_meta=True):
+def rtorrent(rows=RT_ROWS, nested=True, is_meta=True, finished=True):
     calls = []
 
     def answer(method, params):
         if method == "d.multicall2":
             if "d.is_meta=" in params and not is_meta:
                 raise xmlrpc.client.Fault(-506, 'Method "d.is_meta" not defined')
+            if "d.timestamp.finished=" in params and not finished:
+                raise xmlrpc.client.Fault(-506, 'Method "d.timestamp.finished" not defined')
             out = [list(r) for r in rows]
             if "d.is_meta=" not in params:
+                out = [r[:-2] + r[-1:] for r in out]
+            if "d.timestamp.finished=" not in params:
                 out = [r[:-2] + r[-1:] for r in out]
             if RT_TRACKERS in params:
                 if not nested:

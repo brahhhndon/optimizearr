@@ -23,6 +23,17 @@ def top_keys(text):
     return {m.group(1) for m in re.finditer(r"^([A-Za-z][A-Za-z0-9]*):", text, re.M)}
 
 
+class InstallCommand(unittest.TestCase):
+    def test_every_docker_run_gives_the_service_time_to_stop(self):
+        """docker's own 10 s would cut an upgrade search's batch short (S16-2)"""
+        docs = {"README.md": read(ROOT, "README.md")}
+        docs.update((f, read(ROOT, "docs", f)) for f in sorted(os.listdir(os.path.join(ROOT, "docs"))) if f.endswith(".md"))
+        found = [(f, c) for f, t in docs.items() for c in re.findall(r"(?m)^\s*docker run -d(?:.*\\\n)*.*", t)]
+        self.assertTrue(found)
+        for f, c in found:
+            self.assertIn("--stop-timeout 70", c, f)
+
+
 class DeployTests(unittest.TestCase):
     def setUp(self):
         self.dep = read(CHART, "templates", "deployment.yaml")

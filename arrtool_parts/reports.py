@@ -2987,6 +2987,27 @@ def explain_file(cli, app, live, title=""):
         f"Counts as an upgrade for only {ups} of its {len(rows)} episodes, so Sonarr refuses it.{tell}"))
 
 
+# explain_file's answers that hang on no score: quality, a proper or repack, or no file to compare with
+EXPLAIN_NOT_BY_SCORE = ("no file", "not allowed", "off", "quality", "quality goal", "proper", "propers off", "repack")
+
+
+def explain_waits(b, R, prof, why):
+    """1.2.6 (C7-1): can an Apply that waits change explain_file's answer (why)? The saved config's points and goals for this
+    title's profile against the ones the app has now. Not a promise that it does: the file's points after it aren't known"""
+    if not (left_out_4k(b.cfg, prof) or prof.get("name") in R["delete_profiles"]) and (
+            any(fi.get("score") for fi in prof.get("formatItems") or [])
+            or scored_by_name(prof.get("name"), b.cfg.get("score_profiles"))):
+        then = copy.deepcopy(prof)
+        scores, th, fields = profile_target(R, then, b)
+        apply_profile(then, scores, th, fields, R)
+        if any(then.get(k) != prof.get(k) for k in ("upgradeAllowed", "cutoff", "items", "minFormatScore")):
+            return True
+        have = {fi.get("name") for fi in prof.get("formatItems") or []}
+        return why not in EXPLAIN_NOT_BY_SCORE and (
+            any(then.get(k) != prof.get(k) for k in ("formatItems", *th)) or any(scores.get(c) for c in R["cfs"] if c not in have))
+    return False
+
+
 def explain_title(model, n, cli, app, title, file=True):
     """what the arr itself says about a release title (GET /parse, its own parser and scores) next to what arrtool's
     formats expect. A difference means the live formats are not what the data/config describe (run plan). file: also
@@ -3012,6 +3033,11 @@ def explain_title(model, n, cli, app, title, file=True):
                            "tier": "" if lab == "(no rank)" else lab, "scores": {c: sc.get(c, 0) for c in sorted(exp)}}
         managed = set(R["cfs"])
         out["mismatch"] = sorted(set(got) & managed ^ exp)
+        at = (live.get("movie") or live.get("series") or {}).get("qualityProfileId")
+        prof = next((p for p in _explain_profiles(cli) if p.get("id") == at), None) if out.get("file") else None
+        if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
+            out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
+                               "can change the answer. Before it: " + out["file"]["words"])
         # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the
         # library's scored profile, so the page can say what they add beside "expects" (read only: one GET, kept)
         own = [f for f in got if f not in managed]

@@ -9,7 +9,8 @@ AGENTS.md and [CONTRIBUTING.md](../CONTRIBUTING.md), not this guide.
 The owner is probably someone a friend pointed here, with one Radarr and one Sonarr. Go in this order and don't skip
 ahead. (If the owner's config already exists and `doctor` passes, start at step 4.)
 
-1. **Run the tests** (`python3 -m unittest discover -s tests`). All must pass before anything else.
+1. **Start from a release** (`git checkout v<VERSION>`, the newest on the Releases page). Its tests already ran before it
+   was published. Run the suite yourself (about 25 minutes) only if you changed the code or use a commit that is no release.
 2. **Ask, in one short message:**
    - the Radarr and Sonarr URLs as reachable from this machine
    - whether they run any other Radarr/Sonarr (4K, kids, anime). Those stay untouched unless the owner adds them
@@ -22,10 +23,13 @@ ahead. (If the owner's config already exists and `doctor` passes, start at step 
 3. **Write `config/instances.json`** from `config/instances.example.json` with their URLs. Delete the instance they
    don't have. Ask which quality profile(s) their titles use and name them in each instance's `score_profiles` (a
    fresh Radarr/Sonarr has no profile with format scores; `doctor` lists the live profiles when it is missing). Tell
-   them the exact `export RADARR_API_KEY=… SONARR_API_KEY=…` line to type themselves.
+   them the exact `export RADARR_API_KEY=… SONARR_API_KEY=…` line to type themselves, and to start you from that same
+   terminal: a key exported in another window doesn't reach your commands. Never ask for a key in the chat.
 4. **Read-only audit:** `doctor`, `audit`, `rename-plan`, `plan`. Summarize in plain words:
    - how many files would score wrong today and why (usually the naming)
-   - which of their existing custom formats and profiles the plan would replace, rename or delete
+   - that the first setup has two parts. The first plan lists only what comes first and how many changes are held, so its
+     "none" lines are not the whole answer: don't tell the owner that nothing gets worse yet
+   - from the second plan: which of their existing custom formats and profiles it would replace, rename or delete
    - which profiles get **Upgrades Allowed** turned on (`Upgrades Allowed: off -> on` under a profile), and that a
      profile with it off is never searched by the upgrade search
    - anything `doctor` warns about
@@ -38,16 +42,23 @@ ahead. (If the owner's config already exists and `doctor` passes, start at step 
 
 ```bash
 git clone https://github.com/brahhhndon/optimizearr.git && cd optimizearr
-python3 -m unittest discover -s tests -v                 # must be all ok
+git checkout v<VERSION>                                  # the newest release
 cp config/instances.example.json config/instances.json   # edit: instances, urls, score_profiles, api_key_env names
 cp config/overlay.example.json config/overlay.json       # optional per-title Keep / Efficient lists
 export RADARR_API_KEY=... SONARR_API_KEY=...             # the owner types these, not you
 python3 arrtool.py doctor
 python3 arrtool.py audit
-python3 arrtool.py plan            # review this with the owner
+python3 arrtool.py plan                                   # part 1: review it with the owner
 python3 arrtool.py apply <plan file printed by plan>
+python3 arrtool.py plan                                   # part 2: the names, deletes and files that score lower
+python3 arrtool.py apply <plan file> --confirm-demotions  # the flag only if it is asked for, after the owner read each !! line
 python3 arrtool.py verify
 ```
+
+`verify` between the two parts says `VERIFY WAITING` and exits 1: that is expected, go on with part 2.
+
+**After an update:** read the version's part of [CHANGELOG.md](../CHANGELOG.md) with the owner, run `doctor`, `audit` and
+`plan`, show them the plan, and apply only on their yes.
 
 Then work through the naming fix (`rename-plan`, `rename-apply --set-format`, `--pilot`, then batches of
 `--affected --limit N`, each the owner's own confirm), then

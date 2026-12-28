@@ -899,6 +899,24 @@ class PlanApply(I.Integration):
         self.assertEqual(len(self.radarr.files), 3)
         st = T.read_ls_state(self.model)["instances"]["radarr"]["entries"]["tmdb:501"]
         self.assertTrue(st.get("unmonitored_at"))
+        # 1.2.6 (F4-1): Undo turns it on again, and the plan right after it doesn't offer it once more
+        bdir = next(d for d in glob.glob(os.path.join(self.model.state_dir, "pre-apply-*")))
+        with mock.patch.object(T, "_settle_sleep", lambda s: None):
+            rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        self.assertEqual((rc, self.radarr.items[0]["monitored"]), (0, True), out)
+        self.assertNotIn("UNMONITOR   Fast Five", self.run_cmd(T.cmd_plan)[1])
+
+    def test_a_season_monitored_again_is_not_offered_once_more(self):
+        show = self.sonarr.items[2]
+        show.update(tvdbId=77, seasons=[{"seasonNumber": 0, "monitored": True}, {"seasonNumber": 1, "monitored": True}])
+        self.model.c["leaving_soon"]["libraries"]["sonarr"] = {"section": "TV", "watched_more_than_days": 365}
+        e = {"title": "x", "id": 3, "entered": NOW - 20 * DAY, "deadline": NOW - DAY, "status": "in", "seasons": [0, 1]}
+        for more, want in (({}, [0, 1]), ({"unmonitored_at": 1, "unmonitored_seasons": [1]}, [0]),
+                           ({"unmonitored_at": 1, "unmonitored_seasons": [0, 1]}, []), ({"unmonitored_at": 1}, [])):
+            I.wjson(os.path.join(self.model.state_dir, T.LEAVING_SOON_STATE), {"instances": {"sonarr": {
+                "synced_at": NOW - 3600, "held": {}, "entries": {"tvdb:77": dict(e, **more)}}}})
+            rows, _notes = T.leaving_soon_unmonitor(self.model, "sonarr", "sonarr", {"items": self.sonarr.items})
+            self.assertEqual([r["seasons"] for r in rows], [want] if want else [])
 
 
 class Service(unittest.TestCase):

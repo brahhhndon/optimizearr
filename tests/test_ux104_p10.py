@@ -55,7 +55,7 @@ class Auth(unittest.TestCase):
 # ---------------------------------------------------------------- 4.2 Copies
 def frow(lib, item, fid, title, size, tmdb, res="1920x1080", quality="Bluray-1080p"):
     return {"lib": lib, "app": "radarr", "item": item, "file": fid, "title": title, "size": size, "tmdb": tmdb,
-            "res": res, "quality": quality, "path": f"/media/{lib}/{title}/{title}.mkv"}
+            "res": res, "quality": quality, "score": 100, "points": "same", "path": f"/media/{lib}/{title}/{title}.mkv"}
 
 
 class Copies(Auth):

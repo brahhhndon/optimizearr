@@ -12,16 +12,20 @@
 - 3.F22: Explain says "no rank matched" and shows its What if link (arrtool's answer has an empty rank for none).
 - 5.F11: a movie release pasted into Find is explained in the Radarr libraries only (an episode in Sonarr's), the
   library holding the title first."""
+import copy
 import html
+import json
 import os
 import re
 import subprocess
+import tempfile
 import time
 import sys
 import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -199,6 +203,41 @@ class ExplainAnswer(unittest.TestCase):
         r = T.explain_title(self.model, "radarr", FakeCli(live), "radarr", "Some.Film.2020.1080p.BluRay.x265-SEV")
         self.assertIn("x265 SEV", r["expected"]["tier"])
         self.assertTrue(T.explain_unscored(r))
+
+    def test_a_change_that_waits_for_an_apply_is_said(self):
+        """1.2.6 (C7-1): Smallest files is saved and not applied, and the app still scores as before"""
+        cfg = json.load(open(I.CONFIG))
+        now = T.Builder(self.model, "radarr").build()
+        prof = dict(copy.deepcopy(ReleaseOverFile.PROF), name="HD Bluray + WEB", formatItems=[
+            {"format": i, "name": n, "score": now["scores"].get(n, 0)} for i, n in enumerate(sorted({*now["cfs"], *now["scores"]}))])
+        T.apply_profile(prof, *T.profile_target(now, prof, T.Builder(self.model, "radarr")), now)        # as the last Apply left it
+        q = {"quality": {"id": 7, "name": "Bluray-1080p"}, "revision": {"version": 1}}
+
+        def ask(model, score, fscore):
+            live = {"parsedMovieInfo": {"releaseGroup": "PSA", "quality": q}, "customFormats": [], "customFormatScore": score,
+                    "movie": {"id": 1, "qualityProfileId": 1, "hasFile": True}}
+            got = {"/qualityprofile": [prof], "/moviefile?movieId=1": [{"id": 70, "quality": q, "customFormatScore": fscore}], "/customformat": []}
+            cli = type("Cli", (), {"get": staticmethod(lambda p: live if p.startswith("/parse") else got[p])})()
+            return T.explain_title(model, "radarr", cli, "radarr", "A.Film.2020.1080p.BluRay.x265-PSA")["file"]
+        before = ask(self.model, 100, 2860)
+        self.assertEqual(before["words"], "Your file scores 2,860, this one 100: it isn't an upgrade.")
+        self.assertNotIn("waits", before)
+        S.set_small_files(cfg, "radarr", "smallest")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "instances.json")
+            with open(path, "w") as fh:
+                json.dump(cfg, fh)
+            model = T.Model(config_path=path)
+            after = ask(model, 100, 2860)
+            self.assertIs(after["waits"], True)
+            self.assertTrue(after["words"].startswith("It depends on the Apply: this library has changes that wait for one"), after["words"])
+            self.assertTrue(after["words"].endswith("Before it: " + before["words"]))
+            for gap in ("items", "name"):                                  # an answer cut short: today's words, no error
+                with mock.patch.dict(prof):
+                    del prof[gap]
+                    self.assertNotIn("waits", ask(model, 100, 2860), gap)
+            prof["items"][-1]["allowed"], prof["cutoff"] = False, 3         # a refused quality hangs on no points
+            self.assertNotIn("waits", ask(model, 100, 2860))
 
     def test_unscored_only_when_the_formats_match_and_no_title(self):
         base = {"live": {"formats": ["x265 SEV"], "score": 0, "matched_title": False},

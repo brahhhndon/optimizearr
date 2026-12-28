@@ -65,7 +65,8 @@ Every write command is a dry run without `--apply`. "Writes" names what a comman
 | `relabel-replace` | Legacy-labeled files a new copy would fix (audio language, starved LEGACY265) | Writes group labels | To fix → Audio language and Files far smaller than usual: Let the upgrade search replace… |
 | `relabel-real` | Files with a real release group that are dubbed, or foreign-language with no subtitle | Writes group labels (off until `sub_audit.low_score_real_groups`) | To fix → Dubbed and Subtitles: Let the upgrade search replace… |
 | `relabel-lo` / `relabel-hq` / `label-imports` / `label-fragments` | Legacy group labels for old files | Writes group labels | Command line only |
-| `relabel-groups` / `relabel-files` | A group stored under the wrong name | Writes group labels | Command line only |
+| `relabel-files` | One library's files whose stored group isn't the one in their name | Writes group labels | To fix → Relabel… |
+| `relabel-groups` | A group you gave another name in the config (`group_relabel`) | Writes group labels | Command line only |
 | `undo-labels JOURNAL` | Puts a labels or rename journal's old values back | Writes | Command line only |
 | **Upgrade search** | | |
 | `sweep` | The upgrade search | Sends searches | Upgrades → Upgrade search |
@@ -124,7 +125,9 @@ Each one:
   `service.lookup_worker: false` runs each lookup as a run of its own instead.
 - `wanted --instance NAME [--page N] [--sort newest|oldest|title] [--no-collections]` (only reads): one library's
   missing and cutoff-unmet lists in the arr's own order (Sonarr: air date or series title; Radarr: cinema date or
-  title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`.
+  title), a 14-day calendar (a movie shows the release date inside it) and Radarr collection gaps, for `/wanted`. Rows below
+  the cutoff say the file's quality and the profile's. A list that couldn't be read has the total `null`.
+  `--whole missing|cutoff` gives every row of that one list, at most 20,000 (the page's find box).
 - `discover [--host H]` (only reads): every Radarr, Sonarr, Lidarr, Readarr and Prowlarr the local or SSH discovery finds in the
   appdata share, each asked for its `/system/status` with a client that only reads: folder, app, version, address, whether
   it answers, whether it is already a library, and folders that reach the same arr. Never a key. With a static
@@ -162,8 +165,9 @@ Each one:
   server, needed when there are several).
 - `act --do ACTION …`: one page button (search, refresh, grab, rename, the Apps fixes, the torrent and quarantine
   buttons, …), each behind its own gate in [write-gates.md](write-gates.md). The page shows a preview and a confirm
-  page first; by hand, add `--preview` and it only reads. With several qBittorrents a torrent button may name its server
-  (`--client=qbit2`): a torrent found in another server is then refused.
+  page first; by hand it sends at once, with no dry run. `--preview` only reads, for the buttons that have a preview.
+  With several qBittorrents a torrent button may name its server (`--client=qbit2`): a torrent found in another server
+  is then refused.
 - `ls-delete --sel LIBRARY:KEY … [--preview]`: Leaving Soon's **Delete ticked…** (danger confirm, below). Without the
   page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` only reads.
 
@@ -311,7 +315,9 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   is on (the default; Settings → Rules → Queue cleaning rules → **Keep files in the client…**). With it off, only the arr's queue
   record goes. Turning it back on is a red confirm.
 - **Flags:** `--preview` is the run without `--apply` with nothing saved (no strikes, no report), ending in one JSON
-  line of the downloads it would remove. `--apply --only-ids=LIB|ID|CATEGORY,… --max=N --understood` removes only
+  line of the downloads it would remove. `--look` reads every queue once and saves the report alone: it removes nothing,
+  gives no strike and saves none, so the next run counts as if nobody had looked. A library that doesn't answer keeps its
+  last rows, with their time (`kept` in the report). `--apply --only-ids=LIB|ID|CATEGORY,… --max=N --understood` removes only
   those (at most 25), each only if the run still flags it for that category: the Queue page's **Remove the N flagged
   downloads…** ([write-gates.md](write-gates.md#queue-removal-the-pages-bulk-button)).
   `--hold-not-upgrade REASON` lists "not an upgrade" downloads but removes none. With it,
@@ -350,7 +356,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   removes is blocklisted and searched again (`slow_blocklist`, on; [how it is judged](queue-cleaning.md#slow-downloads)). While qBittorrent's
   alternate speed limits are on, or it runs at 80% of its global
   download limit, slow strikes pause (`slow_pause_on_limits`, on). `never_above_percent` never strikes a download that
-  far along as stalled or slow; `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`
+  far along as stalled or slow, and with it set a stuck torrent below it may go with its unfinished file from qBittorrent's
+  incomplete folder ([what it never removes](queue-cleaning.md#what-it-never-removes)); `min_progress_reset_pct` is how much of the size must move before `reset_on_progress`
   starts the strikes again (0: any progress, for a slow one only a good speed; on the page: Settings → Rules → Queue cleaning rules, **Progress to reset
   strikes (%)**). Removal is unchanged: strikes, the dry run, the safety stop.
 - With a `qbit` block, queue-clean reads qBittorrent (never writes): stalls count only when qBittorrent agrees and freeze while it is firewalled or unreachable, or while none of its torrents has a peer or a speed (the internet or its VPN may be down), an executable inside a torrent is malware before import, private torrents and ones below their seed target stay in the client, and titles grabbed 3+ times without an import stop being searched again. See `_qbit_example` in the example config.

@@ -204,13 +204,46 @@ def redact(text):
 # what follows the host in an address: a tracker's or an indexer's key can stand anywhere in it, under any name. In a JSON
 # text an & is often \u0026 and a / \/. After a masked login ([redacted]@host) the host still follows
 _ADDRESS_REST_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
-                              r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+                              r"(?!/\[address hidden\])(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+
+# what a torrent client asks a tracker at. The same without a scheme (a host with a dot, or an IP address, never a folder's
+# path), and percent-encoded, as in a magnet's tr=
+_ANNOUNCE_RX = re.compile(r"/announce(?:\.php)?(?![\w-])", re.I)
+_BARE_ADDRESS_RX = re.compile(r"(?i)(?<![^\s\"'<>()\[=,;])((?://)?(?:(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})"
+                              r"(?::\d{1,5})?)(\\?/[^\s\"'<>]*)")
+_ENCODED_RX = re.compile(r"(?i)(?<![^\s\"'<>])[^\s\"'<>%]*%[^\s\"'<>]*")
+
+
+def _announce(rest):
+    """is this, what follows the host in an address, more than a plain /announce? Then it can hold a passkey"""
+    t = urllib.parse.unquote(urllib.parse.unquote(rest)).replace("\\/", "/")
+    return bool(_ANNOUNCE_RX.search(t)) and t.strip("/").lower() not in ("announce", "announce.php")
+
+
+def _announce_bare(text):
+    """text without a tracker's address that has no scheme, or is percent-encoded"""
+    if "announce" not in text.lower():
+        return text
+    text = _BARE_ADDRESS_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(m.group(2)) else m.group(0), text)
+    return _ENCODED_RX.sub(lambda m: "[address hidden]" if re.search("%(?:25)*2f", m.group(0), re.I) and _announce(m.group(0))
+                           else m.group(0), text) if "%" in text else text
+
+
+def log_words(text):
+    """redact, for a line that is only read (a log, a summary, an alert), never for a value that is saved
+    or sent to an app: a tracker's own address is cut to its host too, as it can hold a private tracker's passkey"""
+    text = redact(text)
+    if "announce" not in text.lower():
+        return text
+    return _announce_bare(_ADDRESS_REST_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(
+        m.group(0)[len(m.group(1)):]) else m.group(0), text))
 
 
 def app_words(text):
     """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
     is cut: half a key is no longer known as one"""
-    return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
+    return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text)))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
@@ -978,6 +1011,48 @@ class Client:
                     _plain_int(body["seasonNumber"])
         return False
 
+    # set by restore_monitor alone (1.2.6, approved by the owner on 2026-12-27): {"titles": ids, "seasons": {series id:
+    # season numbers}}, what the Applies' own lists say this restore may monitor again. Each is taken by its one send
+    monitor_again = None
+
+    def _monitor_again_write(self, method, path, body):
+        """Restore: monitoring back on for what an Apply unmonitored, on a Managed library. Exactly PUT /movie/editor
+        {movieIds, monitored: true} or /series/editor {seriesIds, monitored: true} with 1 to 200 bound ids, or one bound
+        series' own record as Sonarr has it now (read here) with only bound seasons going from off to on"""
+        m = self.monitor_again
+        if not isinstance(m, dict) or self.protect or self.safe_actions or method != "PUT" or not isinstance(body, dict):
+            return False
+        path_, key = {"radarr": ("/movie/editor", "movieIds"), "sonarr": ("/series/editor", "seriesIds")}.get(
+            self.app, (None, None))
+        if path_ and path == path_:
+            ids = body.get(key)
+            if set(body) != {key, "monitored"} or body["monitored"] is not True or not _mw_ids(ids) or \
+                    len(set(ids)) != len(ids) or not set(ids) <= set(m.get("titles") or ()):
+                return False
+            m["titles"] = set(m["titles"]) - set(ids)
+            return True
+        hit = re.match(r"^/series/(\d+)\Z", path) if self.app == "sonarr" else None
+        may = (m.get("seasons") or {}).get(int(hit.group(1))) if hit else None
+        if not may or body.get("id") != int(hit.group(1)):
+            return False
+        try:
+            cur = self.get(path)
+        except Exception:                           # noqa: BLE001  not read: refused
+            return False
+        rows, was = body.get("seasons"), cur.get("seasons") if isinstance(cur, dict) else None
+        if not all(isinstance(x, list) and all(isinstance(s, dict) for s in x) for x in (rows, was)) or \
+                len(rows) != len(was):
+            return False
+        turned = [b.get("seasonNumber") for a, b in zip(was, rows) if a != b]
+        want = [dict(a, monitored=True) if a.get("seasonNumber") in turned else a for a in was]
+        if not turned or not set(turned) <= set(may) or not _json_eq(rows, want) or \
+                any(a.get("monitored") is not False for a in was if a.get("seasonNumber") in turned) or \
+                not _json_eq({k: v for k, v in body.items() if k not in ("seasons", "statistics")},
+                             {k: v for k, v in cur.items() if k not in ("seasons", "statistics")}):
+            return False
+        m["seasons"] = {k: v for k, v in m["seasons"].items() if k != int(hit.group(1))}
+        return True
+
     pack_grab = None           # set by sweep_pack_grab alone, right before the send: the one {"guid", "indexerId"}
 
     def _pack_grab_write(self, method, path, body):
@@ -1297,6 +1372,10 @@ class Client:
         retest = method != "GET" and self.indexer_retest is not None and self._indexer_retest_write(method, path, body)
         if method != "GET" and self.indexer_retest is not None and not retest:
             die(f"BLOCKED: {method} {path} on {self.name}: while the indexer test is bound, only that one test may be sent")
+        again = method != "GET" and self.monitor_again is not None and self._monitor_again_write(method, path, body)
+        if method != "GET" and self.monitor_again is not None and not again:
+            die(f"BLOCKED: {method} {path} on {self.name}: while a restore turns monitoring on again, only the titles and "
+                "seasons in the Apply's own list may be sent, each once")
         if method != "GET" and self.pack_grab is not None and not self._pack_grab_write(method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: while the sweep's pack grab is bound, only that one season "
                 "pack may be sent")
@@ -1321,7 +1400,7 @@ class Client:
         if method != "GET" and self.protect and not self.safe_actions and not self._rename_write(method, path, body) \
                 and not self._sweep_search_write(method, path, body) and not retest:
             die(f"BLOCKED: {method} {path} on protected instance {self.name} (no code path may write here)")
-        if method != "GET" and not self.protect and not self.safe_actions and not retest and \
+        if method != "GET" and not self.protect and not self.safe_actions and not retest and not again and \
                 not managed_write_ok(self.app, method, path, body):
             die(f"BLOCKED: {method} {path} on {self.name}: not one of the writes this tool makes to a Managed library")
         if method != "GET" and self.write_block:

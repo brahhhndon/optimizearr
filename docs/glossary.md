@@ -228,7 +228,7 @@ Moves a file aside into a dated folder in the same share instead of deleting it.
 
 ## Read only and Managed (library type)
 
-Whether this tool may change a library's formats and scores. Read only: never changed by plan and Apply. Reports still read it and the page's one-title buttons (Search now, Rescan files) still work. Managed: its formats and scores follow the ladder after you apply a plan. Language guards only: the library keeps its own formats. Only the language guards are added. Managed (4K) and Managed (anime): the library keeps its own formats and profiles. TRaSH's 2160p or anime formats are added and scored (the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In the config file: protect, tiered, addon, addon with "pack": "uhd" or "anime", and ladder.)
+Whether this tool may change a library's formats and scores. Read only: never changed by plan and Apply. Reports still read it. The page's one-title buttons still work: Search, Grab, Rescan files, Remove…, Replace file…, Delete this copy… and the Apps fixes. So you can still delete a file there yourself (a button ending in … asks first). Managed: its formats and scores follow the ladder after you apply a plan. Language guards only: the library keeps its own formats. Only the language guards are added. Managed (4K) and Managed (anime): the library keeps its own formats and profiles. TRaSH's 2160p or anime formats are added and scored (the 4K and anime packs). Managed, own ladder: a kids or cartoon ladder of its own, set in the config file. (In the config file: protect, tiered, addon, addon with "pack": "uhd" or "anime", and ladder.)
 
 ## Recommendation
 

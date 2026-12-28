@@ -234,6 +234,11 @@ Each delete is journaled before it is sent and again with its outcome in `journa
 size, recycle bin; never a key or the arr's record), and shows on the Activity log. There is no undo here: restore from the
 arr's Recycle Bin. The arr client allows only these exact paths, and only the ones this run named.
 
+**When a torrent still holds the space.** A file hardlinked from a download is one file with two names. Deleting the
+library's name frees nothing while the torrent still uses the other. The confirm page says so ("Frees 0.0 GB of
+12.4 GB; … stays on disk"). The space comes back when that torrent and its files are removed, which
+Leaving Soon never does: remove it in your torrent client once it has seeded enough.
+
 **Clear in Seerr.** The confirm page has "also clear its request in Seerr" (on when a `seerr` block is set): each of the
 title's requests (`DELETE /api/v1/request/<id>`), then its media entry (`DELETE /api/v1/media/<id>`, Seerr's Clear
 Data), so it can be requested again. While another library still has the title with a file, only the requests of this

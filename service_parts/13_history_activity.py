@@ -828,7 +828,7 @@ def queue_removal_row(name, r):
     item = next((o[k] for k in ("movieId", "seriesId") if isinstance(o.get(k), int) and not isinstance(o[k], bool)
                  and o[k] > 0), None)
     return {"title": arrtool.redact(o["title"] + (f" {ep.group(0).upper()}" if ep else ""))[:200], "item": item,
-            "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
+            "change": arrtool.app_words(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
                                         str(r.get("path") or "") else "")
@@ -2252,11 +2252,46 @@ def restore_titles_words(n):
             f"{n} titles go back to the profile they had then")
 
 
+# arrtool restore's dry-run line of what it monitors again (RESTORE_AGAIN): the count, as restore_again_words has it
+RESTORE_AGAIN_RX = re.compile(r"^  " + re.escape(arrtool.RESTORE_AGAIN) + r"((?:\d{1,7} titles?|seasons of \d{1,7} series"
+                              r"|\d{1,7} titles? and seasons of \d{1,7} series)) an Apply unmonitored", re.M)
+
+
+def restore_again(text):
+    """what the dry run says is monitored again -> (its words or "", the names, None when they aren't all there)"""
+    m = RESTORE_AGAIN_RX.search(str(text or ""))
+    if not m:
+        return "", []
+    lines = str(text).splitlines()
+    i = next((k for k, x in enumerate(lines) if x.strip() == arrtool.RESTORE_AGAIN_HEAD), None)
+    if i is None or RESTORE_CUT in lines:
+        return m.group(1), None
+    out = []
+    for x in lines[i + 1:]:
+        if not x.startswith("    + "):
+            break
+        out.append(x[6:])
+    return m.group(1), out
+
+
+def restore_again_html(text):
+    """the Restore… confirm's paragraph of the titles it monitors again: how many, what follows, their names in a fold"""
+    words, names = restore_again(text)
+    if not words:
+        return ""
+    return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
+            "them again and may download. To undo that later: Unmonitor… on the title.</p>"
+            + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
+               "<details><summary>Which ones</summary><ul class=rvals>"
+               + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
+
+
 def restore_understood(text):
-    """the Restore… confirm's tick sentence: RESTORE_UNDERSTOOD, and the titles that change profile when the dry run
-    counted some"""
-    n = restore_titles(text)
-    return RESTORE_UNDERSTOOD + (f", and {restore_titles_words(n)}" if n else "")
+    """the Restore… confirm's tick sentence: RESTORE_UNDERSTOOD, the titles that change profile when the dry run
+    counted some, and what is monitored again"""
+    n, again = restore_titles(text), restore_again(text)[0]
+    more = [restore_titles_words(n)] * bool(n) + [f"{again} {'is' if again == '1 title' else 'are'} monitored again"] * bool(again)
+    return RESTORE_UNDERSTOOD + "".join(f", and {x}" for x in more)
 
 
 def restore_values(text):
@@ -2306,7 +2341,7 @@ def restore_dry_run_html(text, inst):
               "<p><b>Titles:</b> each title also goes back to the quality profile the backup has it in.</p>")
     warns = "".join(f"<li>{_e(w.strip())}</li>" for w in RESTORE_WARN_RX.findall(str(text or ""))[:10])
     return ((f"<p>{said}</p>{listed}<p>Nothing has been restored yet.</p>" if listed else
-             f"<p>{said} Nothing has been restored yet.</p>") + titles
+             f"<p>{said} Nothing has been restored yet.</p>") + titles + restore_again_html(text)
             + (f"<p>Not touched:</p><ul>{kept}</ul>" if kept else "")
             + (f"<p class=warn>Warnings:</p><ul>{warns}</ul>" if warns else "")
             + "<details open><summary>The dry run's own output (what you are ticking that you read)</summary>"
@@ -2327,7 +2362,7 @@ def restore_refused_html(text, inst):
 BATCH_UNDERSTOOD = ("I checked the pilot title in my media server, and I understand these renames have no undo "
                     "button")
 RENAME_CHECKED = "rename-pilot-checked.json"   # {instance: pilot hash}: the owner ticked "I checked the pilot"
-NAMING_ORDER_MAX = 300                         # titles offered as a pilot
+NAMING_ORDER_MAX = 300                         # titles offered as a pilot, for each library
 NAMING_BATCHES = arrtool.RENAME_BATCHES        # titles per confirmed batch (the cap per confirm; arrtool too)
 NAMING_STEP = {"plan": "rename-plan", "set-format": "rename-format", "pilot": "rename-pilot", "batch": "rename-batch"}
 NAMING_DONE = {"plan": "rename-plan is queued: it only reads", "set-format": "Setting the naming format is queued",

@@ -27,7 +27,7 @@ class FakeArr:
 
     def __init__(self, app, roots, have=(), lookup=()):
         self.app, self.roots, self.have, self.lookup = app, list(roots), list(have), list(lookup)
-        self.sent, self.terms = [], []
+        self.sent, self.terms, self.bin = [], [], ""
 
     def send(self, m, p, d):
         b = json.loads(d) if d else None
@@ -37,6 +37,8 @@ class FakeArr:
             return [{"path": r} for r in self.roots]
         if m == "GET" and p == kind:
             return self.have
+        if m == "GET" and p == "/config/mediamanagement":
+            return {"recycleBin": self.bin}
         if m == "GET" and p == "/qualityprofile":
             return [{"id": 4, "name": "1080p"}, {"id": 6, "name": "Efficient <x>"}]
         if m == "GET" and p.startswith(kind + "/lookup?"):
@@ -130,6 +132,26 @@ class Act(unittest.TestCase):
         self.report([(u, ["radarr"])])
         self.radarr.roots = ["/data"]
         self.refused("Usenet", target=self.fid(u), preview=True)
+
+    def test_a_folder_in_a_recycle_bin_is_refused(self):
+        """1.2.6 (F8-2): the bin's own cleanup would delete the file of a title added there"""
+        f = touch(os.path.join(self.lib, "movies", ".recycle", "Film (2020)", "Film.2020.mkv"))
+        self.report([(f, ["radarr"])])
+        kw = {"key": "tmdb:12", "profile": 4, "monitored": "no"}
+        self.radarr.bin = "/data/movies/.recycle/"
+        self.refused("in a Recycle Bin", target=self.fid(f), preview=True)
+        self.refused("in a Recycle Bin", target=self.fid(f), **kw)
+        self.radarr.bin = ""                          # another app's bin, from the last storage check
+        p = os.path.join(self.model.state_dir, "storage-audit.json")
+        with open(p) as fh:
+            rep = json.load(fh)
+        rep["fs"]["recycle_bins"] = {"arch": {"path": "/data/movies/.recycle"}, "x": {"path": ""}, "y": 3}
+        with open(p, "w") as fh:
+            json.dump(rep, fh)
+        self.refused("in a Recycle Bin", target=self.fid(f), preview=True)
+        self.report([(self.film, ["radarr"])])        # a bin beside the folder refuses nothing
+        self.radarr.bin = "/data/movies/.recycle"
+        self.assertTrue(self.run_act(target=self.fid(self.film), preview=True)["ok"])
 
     def test_a_folder_the_arr_sees_in_the_usenet_folders_is_refused(self):
         # here it has no "usenet" in its path, but the arr's own path for it does

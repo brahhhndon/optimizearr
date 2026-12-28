@@ -1613,7 +1613,7 @@ def _title_info(lib, item):
             "seasons": season_rows, "episodes": episodes, "files": files, "files_total": len(files), "history": hist}
 
 
-def wanted(lib, page_n=1, sort="newest"):
+def wanted(lib, page_n=1, sort="newest", fresh=False):
     if VARIANT["big"] and lib in ("radarr", "sonarr"):
         return big_wanted_answer(lib, page_n, sort)
     app = APP.get(lib, "radarr")
@@ -1627,7 +1627,8 @@ def wanted(lib, page_n=1, sort="newest"):
         # review 7 (17): every missing title the count says (2), none of them a film the library has a file of
         miss = [{"item": m[0], "title": m[1], "year": m[2], "monitored": True, "has_file": False,
                  "date": f"{m[2]}-0{k + 3}-14", "kind": "digital"} for k, m in enumerate(MISSING_MOVIES.values())]
-        cut = [{"item": 7, "title": "The Dark Knight", "year": 2008, "date": "2008-12-09"}]
+        cut = [{"item": 7, "title": "The Dark Knight", "year": 2008, "date": "2008-12-09", "have": "WEBDL-720p",
+                "want": "Bluray-1080p"}]
     else:
         # a series library lists episodes (arrtool's own row): Severance S01E07, the episode its title page shows
         # without a file, and the library's first x264 episode for the cutoff
@@ -1658,10 +1659,18 @@ def wanted(lib, page_n=1, sort="newest"):
                                             "monitored": True, "hasFile": True,
                                             "airDateUtc": f"{air.isoformat()}T02:00:00Z",
                                             "series": {"title": title, "year": year}})]
+            cut[0].update(have="HDTV-720p", want="Bluray-1080p")
     return {"instance": lib, "app": app, "page": page_n, "page_size": 50, "at": at(0, 0, 3), "errors": [],
             "missing": {"total": n_miss, "rows": miss if n_miss else []},
             "cutoff": {"total": n_cut, "rows": cut if n_cut else []},
             "calendar": cal, "collections": []}
+
+
+def wanted_whole(lib, which):
+    """the find box's list: every row the demo has of it"""
+    d = wanted(lib)
+    return {"instance": lib, "app": d["app"], "list": which, "at": d["at"], "total": len(d[which]["rows"]), "cut": False,
+            "rows": d[which]["rows"]}
 
 
 def now_playing(wait=False):
@@ -4618,6 +4627,7 @@ def build(tmp, broken=False, unraid=False, big=False, state=None, jellyfin=False
     svc.password_set = lambda: True               # a page password exists, and we are logged in (DemoHandler._role)
     svc.title_info = title_info
     svc.wanted = wanted
+    svc.wanted_whole = wanted_whole
     svc.now_playing = now_playing
     S.NOW_PLAYING_FN = now_playing
     for s_ in T.secret_slots(svc.cfg):

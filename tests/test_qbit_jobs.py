@@ -71,6 +71,29 @@ class CategoryRun(unittest.TestCase):
                 "clients": {"qbit": QW.qb_client(self.fake)}}
         return quiet(T.qbit_category_run, self.m, apply, snap=snap, tracked=frozenset())
 
+    def test_rules_in_a_circle_move_nothing_and_say_why(self):
+        """1.2.6: each run would move the same torrents again"""
+        def rule(a, b, *trackers):
+            return dict({"from": a, "to": b}, **({"trackers": list(trackers)} if trackers else {}))
+        two, back = [rule("radarr", "seed"), rule("seed", "radarr")], rule("radarr-seeding", "radarr")
+        for rules, way in ((two, "radarr → seed → radarr"),
+                           ([rule("a", "b"), rule("b", "c"), rule("c", "a"), rule("radarr", "a")], "a → b → c → a"),
+                           # a tail before the circle, and a circle for the torrents of one tracker only
+                           ([rule("a", "b"), rule("b", "c"), rule("c", "b")], "b → c → b"),
+                           ([rule("a", "b"), rule("b", "a", "one.example")], "a → b → a"),
+                           ([rule("a", "b", "example"), rule("b", "a", "one.example")], "a → b → a")):
+            self.assertEqual(T.category_moves_circle(rules), way, rules)
+        for rules in ([], [rule("a", "b"), rule("b", "c"), rule("x", "c")],
+                      [rule("a", "b", "one.example"), rule("b", "a", "two.example")],      # no torrent has both
+                      [rule("a", "b"), rule("b", "c", "one.example"), rule("b", "d"), rule("c", "e")], None, ["x", {}]):
+            self.assertEqual(T.category_moves_circle(rules), "", rules)
+        self.c["qbit_writes"]["category_moves"]["rules"].append(back)
+        self.assertEqual(T.qbit_writes_conf_errors(self.c), [])                 # saved already: nothing else stops on it
+        for apply in (True, False):
+            rc, out = self.run_(apply)
+            self.assertEqual((rc, self.fake.posts), (0, []), out)
+            self.assertIn("nothing was moved: the rules go in a circle (radarr → radarr-seeding → radarr)", out)
+
     def test_report_only_sends_nothing(self):
         rc, out = self.run_(False)
         self.assertEqual(rc, 0)

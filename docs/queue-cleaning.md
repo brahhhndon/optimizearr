@@ -11,7 +11,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
 | malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip | yes | at once |
-| fake | grabbed before the episode was out (a season pack: before any of its episodes was), or far too small | yes | after strikes |
+| fake | grabbed before the episode was out (a season pack: before any of its episodes was), or far too small (length unknown: only listed) | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
@@ -89,6 +89,19 @@ slow rules on, look at **Queue** once after updating: they work now.
 - **Cross-seeds.** A torrent that shares files with another torrent (same path, one inside the other, or hardlinked)
   stays in the client; only the arr's queue record goes. The same when the client can't be read
   ([download-clients.md](download-clients.md#cross-seeds)).
+  Two exceptions, for qBittorrent and only when queue cleaning removes:
+  - A torrent that never got a byte, when both qBittorrent and the disk say so, is removed and blocklisted. Another
+    finished torrent of the same folder must be found here first, which shows that `path_map` is right. One limit: when no
+    other torrent is in qBittorrent's folder for incomplete torrents, a missing mount there looks like an empty folder, and
+    only qBittorrent's own word is left (0 bytes over the torrent's whole life, and no check running or waiting).
+  - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
+    (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
+    such a torrent stays, a season's folder too.
+- **A stuck upgrade whose torrent has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
+  finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
+  is gone it is removed. The upgrade search doesn't wait for it. A title with no file yet (or a pack with one such episode)
+  leaves the queue as before and its torrent stays in the client, because Radarr and Sonarr take no equal release while one
+  waits in the queue. Without a `path_map` no torrent can be checked, so there no stuck upgrade leaves by itself.
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
@@ -136,6 +149,9 @@ removed. Queue and Strikes say why, and no download is given a removal time.
    are private, suggesting the indexer names it sees. Their torrents then keep seeding after a removal.
 3. **Watch the report for a week.** The job runs every 30 minutes and only reports: the **Queue** page lists every
    download it flags, why, and how many strikes it has. Check it doesn't flag something you want.
+   Fixed something and don't want to wait for the next run? **Check now** on Queue and Strikes reads the queues once. It
+   only looks: nothing is removed and no strike is given, also when the job removes on its own. Once in 2 minutes, and
+   not while the job runs. A library that doesn't answer keeps its last downloads, with their age.
 4. **Remove by hand, if you like.** **Remove the N flagged downloads…** on the Queue page checks the queue again and
    removes the ones it still flags, after a danger confirm (at most 25 a press). It needs a page password and a
    `queue_clean` block in the config (saving Settings → Rules → Queue cleaning rules writes one), and it is hidden

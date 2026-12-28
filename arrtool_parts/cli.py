@@ -60,6 +60,8 @@ def cli_parser():
     sp.add_argument("--preview", action="store_true",
                     help="the run without --apply, it only reads and saves nothing (strikes, report): one JSON line of "
                          "the downloads a run would remove now (the page's bulk confirm)")
+    sp.add_argument("--look", action="store_true",
+                    help="read every queue once and save the report alone: removes nothing and gives no strike")
     sp.add_argument("--only-ids", metavar="IDS", default=None,
                     help="with --apply, --understood and --max: remove only these downloads (library|download id|"
                          "category, comma separated, at most 25), each only if a fresh run still flags it for that "
@@ -174,6 +176,7 @@ def cli_parser():
     sp.add_argument("--all", action="store_true", help="page 1 of several libraries in one run (every Radarr/Sonarr, "
                                                        "or --libs)")
     sp.add_argument("--libs", help="with --all: the libraries to read, comma-separated")
+    sp.add_argument("--whole", choices=("missing", "cutoff"), help="with --instance: every row of this one list")
     sp.add_argument("--sort", choices=WANTED_SORTS, default="newest",
                     help="missing and cutoff-unmet order: newest first (default), oldest first, or title A-Z")
     sp = p("discover", help="only reads: every app the local or SSH discovery finds (app, version, address, "
@@ -278,6 +281,7 @@ def cli_parser():
     sp.add_argument("--key", help="the KEY the look without --apply printed: stops when anything changed since")
     sp = p("rename-plan"); sp.add_argument("--all-instances", action="store_true")
     sp = p("rename-apply"); sp.add_argument("--set-format", action="store_true"); sp.add_argument("--pilot")
+    sp.add_argument("--pilot-id", type=int, metavar="ID", help="with --pilot TITLE: that title's id in the --only library, when two have its name")
     sp.add_argument("--affected", action="store_true"); sp.add_argument("--limit", type=int, default=0)
     sp.add_argument("--every-title", action="store_true",
                     help="rename every title of the --only libraries (for rename-only libraries such as 4K)")
@@ -366,6 +370,8 @@ def main(argv=None):
         ap.error("explain needs --title (repeat it for several) or --titles-file")
     if a.cmd == "rename-apply" and not (a.set_format or a.pilot or a.affected or a.every_title):
         ap.error("rename-apply needs --set-format, --pilot TITLE, --affected or --every-title")
+    if a.cmd == "rename-apply" and a.pilot_id is not None and not (a.pilot and len(a.only or ()) == 1):
+        ap.error("--pilot-id needs --pilot TITLE and --only with one library")
     if a.cmd == "lookup-worker":
         return lookup_worker(a)              # no Model and no saved key here: each request reads them afresh
     return run_parsed(a)
@@ -505,7 +511,7 @@ def lookup_worker_args(req, libraries):
     if "collections" in req and not isinstance(req["collections"], bool):
         die("refused: collections is true or false")
     return argparse.Namespace(**base, instance=inst, page=req["page"], sort=req["sort"],
-                              no_collections=req.get("collections") is not True, all=False, libs=None)
+                              no_collections=req.get("collections") is not True, all=False, libs=None, whole=None)
 
 
 def lookup_worker_libraries(a):

@@ -92,7 +92,7 @@ files are not shared with another torrent**. They count as shared when:
 - another client reaches the same folder here under a second path (a folder mounted twice);
 - one of its files is hardlinked to a file somewhere else in the torrent folders. Optimizearr walks the folders the
   clients save to (through `path_map`) and `torrent_roots`. It never walks the Usenet folders.
-- a symlink anywhere in those torrent folders points into its files, or its files sit inside a symlinked folder
+- a symlink anywhere in those torrent folders points into its files, or its own file or folder there is a symlink
   (cross-seed's `linkType: symlink`). A link that can't be read counts as shared;
 - another library's queue (an HD and a 4K Radarr, say) still tracks the same download. If any library's queue
   can't be read, every torrent counts as shared.
@@ -101,7 +101,8 @@ A hardlink outside the torrent folders, such as the arr's import into the librar
 
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
 path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
-Readarr that couldn't be read, a torrent folder that couldn't be walked, any torrent
+Readarr that couldn't be read, a torrent folder that couldn't be walked, a
+torrent saved under a `usenet` folder that can't be read here, any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue.
 
@@ -275,7 +276,8 @@ The `qbit-signals` job tags torrents worth a look, in qBittorrent and Transmissi
 - **dead** (`dead_tag`): stalled with no seeders and under one full copy, or the tracker says unregistered, for
   `checks` (3) runs in a row; not while most of a tracker's torrents say unregistered at once (an outage).
 - **noHL** (`nohl_tag`): finished `nohl_min_hours` (24) ago or more, and no file has a link outside the torrent
-  folders, so no library copy shares its space. `nohl_exclude_tags` and `nohl_categories` narrow it.
+  folders, so no library copy shares its space. A torrent whose finish time the client doesn't say is left alone, and
+  the job's log says how many (`nohl_min_hours: 0` checks without the wait). `nohl_exclude_tags` and `nohl_categories` narrow it.
 - **tracker error** (`tracker_error_tag`, "issue"): no tracker works, for `checks` runs.
 
 qBittorrent 5.1 and newer names a torrent's tracker even when it fails. Torrents found that way (dead because
@@ -293,7 +295,10 @@ out. Each run is one Undo on To fix.
 `trackers`) moves a finished torrent that no arr still has in its queue to another category, so it keeps seeding
 outside the arr's, in qBittorrent, Deluge or rTorrent (their labels; Transmission has no categories). Never a torrent
 whose files another torrent shares (or isn't known not to), never one whose Automatic Torrent Management would move
-its files, never into a category (or label) the client doesn't have. A new category
+its files, never into a category (or label) the client doesn't have. rTorrent keeps no list of labels: it has one once
+some torrent carries it. Undo puts a torrent's old label back there even when no torrent has it any more. A torrent waits `min_hours` (1) after it finished; when the client doesn't say when that was, it
+stays, and the job's log says so (`min_hours: 0` moves without the wait). Rules that go in a circle (`radarr` to `seed`
+and `seed` to `radarr`) move nothing until one of them is gone: the job and Schedule say so, and turning category moves on is refused. A new category
 can bring that category's share limits (qBittorrent 5.2+). Report only until `category_moves.enabled`,
 a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and `service.jobs.qbit-category.apply`
 (Settings → Schedule: its write tick, behind the danger confirm); each run is one Undo on To fix.
@@ -303,7 +308,9 @@ a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and
 `qbit_writes.space_pause` (`enabled`, `pause_below_gb` 50, `resume_above_gb` 100, optional `path`, `max_per_run`)
 with `service.jobs.space-pause.enabled` (every 15 minutes): below the floor it stops the torrents downloading now
 (never finished, forced or Usenet ones); above the resume level it starts exactly those again, and so does its next
-run after you set `space_pause.enabled` back to false. Turning the job itself off leaves them stopped: To fix lists
+run after you set `space_pause.enabled` back to false. It has to know how much room is left: one qBittorrent tells it.
+With several, or with Transmission, Deluge or rTorrent alone, set `path` to the download folder as Optimizearr sees it;
+until then it stops nothing, says so, and counts as not set up. Turning the job itself off leaves them stopped: To fix lists
 what it holds, with **Start the torrents paused for low space…** to start them at once. SABnzbd and NZBGet are never touched. A
 start that fails is a high alert ("torrents still stopped"). If you turn the job off while that alert is up, it is
 resolved once space-pause holds no torrent it stopped; until then it stays up and names the torrents it still holds.
@@ -376,7 +383,7 @@ parity check.
     multicalls run whatever commands they are given, so each command string must also be one of a fixed list of
     getters (the nested tracker getter is one fixed string too). `d.erase=` and `execute=` can't be sent. One of
     the getters, `d.is_meta=`, marks a magnet still fetching its metadata (an rTorrent older than 0.9.7 without it
-    is read without it).
+    is read without it), and `d.timestamp.finished=` says when it finished.
   - NZBGet: `version`, `status`, `listgroups` and `history`. `config` is never called, because its answer contains
     NZBGet's passwords.
 - These RPCs all use POST. A redirected POST is refused, and so is a redirect to another host or from https to

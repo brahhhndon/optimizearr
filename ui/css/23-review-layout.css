@@ -74,3 +74,4 @@ section.empty.msempty>.eic{margin-left:0;margin-right:0}
 section.empty.msempty>:is(p,ul,details,div,form){max-width:640px;margin-left:0;margin-right:0}
 section.empty.msempty div.pline.offbtn{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:6px}
 section.empty.msempty div.pline.offbtn>span.mut{display:block;max-width:100%}
+.qlook{margin:6px 0 14px}

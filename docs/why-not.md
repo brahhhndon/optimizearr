@@ -81,6 +81,9 @@ profile's formats that ask for a size and works out the lowest and highest score
 turn a no into a yes, or a yes into a no, it says so: "Can't tell without the release's size: by its name it scores 75,
 and its size can bring that up to 1,365. Your file scores 600."
 
+The scores are the ones the app has now. When you saved a change to this library's points or goals and didn't apply it yet, the
+answer starts with "It depends on the Apply". Look again after it.
+
 When a release matched a format it shouldn't, that is a regex bug: [diagnostics.md](diagnostics.md#why-did-it-grab-that).
 
 ## The naming trap

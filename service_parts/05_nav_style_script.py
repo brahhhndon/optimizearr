@@ -90,7 +90,7 @@ NOT_FOUND_GUESS = {"/system": ("/system/tasks", "Tasks"), "/tasks": ("/system/ta
 # 1.1.3 (RANKS-7): the addresses only a form's POST answers (a confirm, a refusal, a result shown there): the browser's
 # Back asks for them again with a GET, which gets the page the form is on, never "Not found". Fixed addresses
 POST_ONLY_HOME = {"/changes/apply": "/changes#apply", "/backups/restore": "/backups", "/act": "/", "/act/search-now": "/",
-                  "/undo/run": "/undo", "/undo/search-run": "/undo", "/queue/remove-flagged": "/queue",
+                  "/undo/run": "/undo", "/undo/search-run": "/undo", "/queue/remove-flagged": "/queue", "/queue/look": "/queue",
                   "/relabel/run": "/fix", "/leaving-soon/delete": "/leaving-soon", "/naming/act": "/naming",
                   "/mismatches/rename-bulk": "/mismatches", "/apps/apply-all": "/apps", "/apps/undo-all": "/apps",
                   "/apps/recommendation": "/apps", "/problem/check-again": "/", "/status/hide-setup": "/",

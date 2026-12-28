@@ -2075,7 +2075,10 @@ def _qbm_cat_change(res, cc):
         if d:
             r["min_hours"] = min(8760, int(math.ceil(d / 60)))
         rules.append(r)
-    if rules:
+    circle = category_moves_circle_words(rules[:50])
+    if circle:
+        res.miss("cat_change", circle.partition(". Take")[0])
+    elif rules:
         res.put("qbit_writes.category_moves", "rules", rules[:50], "cat_change",
                 "here only finished torrents no app still queues move, never a cross-seed's shared files; delay "
                 "minutes rounded up to hours. Turn category_moves on yourself")

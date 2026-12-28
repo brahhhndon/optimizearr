@@ -919,7 +919,7 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
         undo="Restore… on <a href='/backups'>Undo an apply</a> puts each app back (each library's backup is taken "
              "right before its changes, and a confirm page shows what it would change). The config files it copied in "
              "roll back separately, on <a href='/settings?tab=general#config-backups'>Settings → General → Config "
-             "backups</a>." + (" Titles this Apply unmonitors (Leaving Soon) stay unmonitored: turn them on again in the app."
+             "backups</a>." + (" Restore… also monitors the titles again that this Apply unmonitors (Leaving Soon)."
                                if any("unmonitored" in w for x in libs for w in _strs(x.get("other_words"))) else ""))]
     warn_ = [lib_health_note(n, health) for n in names if lib_health_note(n, health)]
     if warn_:
@@ -4408,15 +4408,10 @@ MISMATCH_SORTS = {"file": lambda x: (str(x.get("title") or "").lower(), str(x.ge
                   "group": lambda x: (str(x.get("group") or "").lower(), str(x.get("title") or "").lower(),
                                       str(x.get("season") or "")),
                   "tier": lambda x: str(x.get("tier") or "")}
-MISMATCH_CODEC_RX = re.compile(r"(?<![A-Za-z0-9])(?:x\.?265|h\.?265|hevc)(?![A-Za-z0-9])", re.I)
-
-
 def name_has_group_codec(x):
     """a mis-scored row whose name already carries the x265 codec and its release group: renaming it changes nothing
     the arr scores, so it gets no Rename… (a page choice only; the rename gate is the same)"""
-    name, g = str(x.get("name") or ""), str(x.get("group") or "").strip()
-    return bool(g and name and MISMATCH_CODEC_RX.search(name) and
-                re.search(r"(?<![A-Za-z0-9])" + re.escape(g) + r"(?![A-Za-z0-9])", name, re.I))
+    return arrtool.name_says_codec_group(x.get("name"), x.get("group"))
 
 
 def rename_key(n, x, libs):
@@ -4956,7 +4951,20 @@ def queue_where_words(k, x):
         return str(x.get("instance") or "")
     if x.get("kind"):
         return str(x["kind"])
-    return f"category {x['category']}" if x.get("category") else ""
+    where = f"category {x['category']}" if x.get("category") else ""
+    if x.get("left_kind") and x.get("folder"):       # one to import by hand: which library, and where it is
+        return " · ".join(w for w in (str(x.get("library") or ""), str(x["folder"])) if w)
+    return where
+
+
+def qb_only_group(x):
+    """1.2.6: which list a torrent only qBittorrent has stands in: "done" (finished, not imported), "unread", "fake", "left"
+    (taken off by this tool, still unfinished) or "" (nobody knows)"""
+    if not qb_left_words(x):
+        return ""
+    if x.get("left_kind") == "nofile" or x["took_off"].get("category") in ("malware", "fake"):
+        return "fake"
+    return {"finished": "done", "unread": "unread"}.get(x.get("left_kind"), "left")
 
 
 def qb_left_words(x):
@@ -4976,6 +4984,13 @@ def qb_left_words(x):
             + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
 
 
+QB_ONLY_DONE = ("Finished, but never imported: Optimizearr took these off an app's queue while they were stuck, so "
+                "Radarr/Sonarr doesn't look at them any more. Check first that you still want it, because your library may "
+                "have a copy by now. Then import it in that app: Wanted → Manual Import, and pick the folder")
+QB_ONLY_FAKE = ("Fakes: taken off the queue as a fake or malware, or finished with no file on disk. Remove them in "
+                "qBittorrent")
+QB_ONLY_UNREAD = ("Finished in qBittorrent, but the app's history couldn't be read, so it isn't known whether they were "
+                  "imported. The next check says")
 QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
                 "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
 QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
@@ -5423,9 +5438,32 @@ def queue_run_counts(rows):
             "waiting": sum(1 for r in rows if r.get("waiting"))}
 
 
-def queue_run_words(applied, n):
+def queue_kept(rep):
+    """1.2.6: {library: when its rows were read} for the libraries that didn't answer the last look (Check now)"""
+    k = rep.get("kept") if isinstance(rep, dict) else None
+    return {str(n): at for n, at in k.items() if local_dt(at)} if isinstance(k, dict) else {}
+
+
+def queue_kept_html(rep):
+    """which libraries' rows are older than the check they stand under, "" when none"""
+    return "<br>".join(f"{_e(n)} didn't answer the last check. Its downloads here are from {when_text(at)}."
+                       for n, at in sorted(queue_kept(rep).items()))
+
+
+def queue_look_html(rep, back="/queue", when=True):
+    """"Checked 12 min ago · Check now", and what a press does. when: False where the page says the time itself. All but
+    the time is in the form, so a viewer sees only that"""
+    return ("<div class='mut qlook'>" + (f"Checked {when_text(rep.get('at'))}" if when else "")
+            + f"<form class=inline method=post action='{QUEUE_LOOK_POST}'>{' · ' if when else ''}"
+              f"<input type=hidden name=back value='{_e(back)}'><button class=small>Check now</button> "
+              "Only looks. Nothing is removed.</form></div>")
+
+
+def queue_run_words(applied, n, look=False):
     """"That run removed none. 23 are waiting." from queue_run_counts: a run that was allowed to remove may well have
-    removed nothing"""
+    removed nothing. look: Check now, which only reads"""
+    if look:
+        return "That check only looked: it removed nothing and gave no strike."
     if not applied:
         return "That run removed nothing."
     out = "That run removed " + (plural(n["removed"], "download") if n["removed"] else "none") + "."
@@ -5475,7 +5513,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         stale_report_html("queue-clean", rep.get("at")), ""]
     about.append(
         f"<p class=mut>Checked {when_text(rep.get('at'))}. " +
-           queue_run_words(applied, rep.get("run_counts") or queue_run_counts(rep["rows"])) +
+           queue_run_words(applied, rep.get("run_counts") or queue_run_counts(rep["rows"]), rep.get("look") is True) +
            (f" Next runs: removals are on ({sched})." if hold is None else
             " Next runs: removals are paused (why is below)." if paused else
             # the answer above already says it only reports: here only where removals turn on
@@ -5507,6 +5545,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
+    if queue_kept(rep):
+        notes.append(("warn", queue_kept_html(rep)))
     if trackers and not usenet_only:        # private trackers are about torrents: not on the Usenet-only view
         # the sentence, then its two ways on a row of their own (a phone never splits "or answer on Setup")
         notes.append(("warn", f"<b>Private trackers?</b> List them so their torrents keep seeding.<div class=btnrow>"
@@ -5546,11 +5586,16 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
     # 1.2.1: the one cause that keeps every torrent, and its way out, once and not on every row
     for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
-        inside = said.startswith("It is in")
+        inside, shut = said.startswith("It is in"), said.startswith("A file or folder")
         notes.append(("warn", f"<b>{'A torrent stays' if inside else 'Torrents stay'} in {'its' if inside else 'their'} client.</b> "
                               f"{_e(said)}. {'' if inside else 'Another torrent there may use the same files. '}{_e(todo)} "
-                              + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside else
+                              + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside or shut else
                                  "<a class='btn small' href='/settings?tab=integrations'>Integrations →</a>")))
+    if _int(rep.get("later")):
+        # after the page's own removal no run takes the rest: its button is back once a check flags them again
+        left = "not reached.</b> Press Check now, then remove the rest." if rep.get("by_hand") is True else "left for the next run.</b>"
+        notes.append(("warn", f"<b>{plural(_int(rep['later']), 'removal')} {left} Before each of these, the "
+                              "torrent folders are checked again, and a run stops after 5 minutes of that."))
     for x in _lst(rep.get("safety_stop")):
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -5612,6 +5657,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                   if isinstance(v, dict))
     out[answer_at] = queue_summary_html(dict(rep, blocked_n=bl_good), by, hold, paused, acts, filt, marks) + (
         "<details class='hfold qabout'><summary>About queue cleaning</summary>" + "".join(about) + "</details>")
+    out.insert(answer_at + 1, queue_look_html(rep, queue_back_base(q)))
     on = (rep.get("settings") if isinstance(rep.get("settings"), dict) else {}).get("categories")
     on = on if isinstance(on, dict) else {}
     left_n = {c: sum(1 for r in rs if not queue_gone(r, marks)) for c, rs in by.items()}      # APPS-5
@@ -5912,9 +5958,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         + fold_rows(("queue", key), "<tr><th>download</th></tr>", trs) + more_rows(len(rows), 100))
             if k == "qb_only":
                 # OPS-4: the ones this tool took off the queue apart from the ones really lost
-                left = [x for x in rep[k] if qb_left_words(x)]
-                lost = [x for x in rep[k] if not qb_left_words(x)]
-                body_ = (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
+                by_ = {g: [x for x in rep[k] if qb_only_group(x) == g] for g in ("done", "unread", "fake", "left", "")}
+                left, lost = by_["left"], by_[""]
+                body_ = "".join(part(by_[g], w, f"qb_{g}") for g, w in (
+                    ("done", QB_ONLY_DONE), ("unread", QB_ONLY_UNREAD), ("fake", QB_ONLY_FAKE)) if by_[g])
+                body_ += (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
                     lost, QB_ONLY_LOST if all("took_off" in x for x in lost) else QB_ONLY_OLD, k) if lost else "")
             else:
                 body_ = part(rep[k], what, k)

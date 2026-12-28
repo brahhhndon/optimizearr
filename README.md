@@ -20,8 +20,8 @@
 
 <p align="center">
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
-  Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts Radarr and
-  Sonarr back as they were, and removing the container removes everything else.<br>
+  Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts the formats,
+  profiles and naming settings back. <a href="docs/install.md#undoing-and-uninstalling">What to undo before you remove it</a>.<br>
   <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
@@ -69,6 +69,8 @@
   the mover and parity.
 - **A queue cleaner that keeps your seeds.** Report mode first; never deletes or blocklists a Usenet download; private
   and [cross-seeded](docs/glossary.md#cross-seed) torrents stay in the client.
+- **Fake downloads taken out.** An `.exe` in place of the episode is listed on the next check, and removed so the title
+  can be searched again once you turn removing on ([queue cleaning](docs/queue-cleaning.md)).
 - **A setup that works itself out.** **Recommended setup** lists every change it would make, pre-ticked with a reason,
   for you to confirm once; **Apply to all** does one fix in several libraries; checks that only read re-run by themselves
   after each fix; **Keep it fixed** (off until you turn it on) repeats a fix when the problem comes back.
@@ -85,8 +87,8 @@
 - **Other tools named for you.** **Apps → Recommendations** finds tools that do one of its jobs (queue cleaners,
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.
 - **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
-- **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every delete
-  is a button you press.
+- **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every
+  delete of a library file is a button you press.
 
 <table>
   <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>
@@ -133,8 +135,7 @@ internet (it is built for your LAN; webhooks refuse public addresses).
 
 ### 1. Install
 
-*Unraid:* **Apps** tab → search **Optimizearr** → **Install**. (Not listed yet? The Apps listing can take a while to
-show a new app: install it from its Template URL instead, as [install.md](docs/install.md#unraid) shows.) It mounts
+*Unraid:* **Apps** tab → search **Optimizearr** → **Install** ([step by step](docs/install.md#unraid)). It mounts
 appdata and the cache pool read-only and reads each app's key from its `config.xml`. One choice before the upgrade
 search can run: on **Settings → General → Safety checks**, pick **This server has none** for the mover
 check, or fill in the template's empty **Host /var/run** path and pick **Check it, reading:** there ([why it's
@@ -146,7 +147,7 @@ folder's owner, so the container can write its own files there ([what they are](
 
 ```bash
 docker run -d --name optimizearr \
-  --restart unless-stopped -p 8484:8484 \
+  --restart unless-stopped --stop-timeout 70 -p 8484:8484 \
   -e TZ=UTC -e PUID=1000 -e PGID=1000 \
   -v "$PWD/optimizearr-config:/config" \
   ghcr.io/brahhhndon/optimizearr:latest
@@ -164,8 +165,9 @@ with an AI assistant ([the guide it follows](docs/assistant-guide.md), under the
 ### 2. Run the setup wizard
 
 Open `http://<server IP>:8484`. The first page asks how the page is protected: set a password, with the setup code from
-the log (on Unraid: the Docker tab → the container's **Logs**). The wizard then finds
-your Radarr and Sonarr, and asks:
+the log (on Unraid: the Docker tab → the container's **Logs**). On Unraid the wizard then finds your Radarr and Sonarr.
+Elsewhere, have each app's address (`http://<server IP>:7878`, Sonarr `:8989`) and API key (in the app: Settings →
+General) ready. It asks:
 
 - what you want: the best encoders, still small, or the smallest files, whether titles with lossless audio move to a Lossless copy of their profile,
   and whether dubs matter
@@ -203,10 +205,10 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
 | **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
 | **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
-| **My indexers?** | 5 searches every 15 minutes by default; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
+| **My indexers?** | 5 searches every 15 minutes by default, at most 150 a day; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
-| **The page?** | Every setting and button works without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. No HTTPS of its own |
+| **The page?** | Every setting and button works without JavaScript; its own small script only, under a strict CSP (no inline script, no eval), same-origin POSTs, a setup code for the first password, a viewer login. If you turn it on, people at home can [look without a password](docs/status-page.md#password-for-me-home-can-look). No HTTPS of its own |
 | **Before a password is set?** | The page is locked: it shows only how to set one. **No login on this network** (your choice, with the setup code) lets anyone on your LAN read every page, stage changes, run jobs that only read, hide rows and stop the upgrade search; no press changes an app and Settings can't be saved. Jobs you turned on keep running |
 | **A bad config?** | [Safe mode](docs/diagnostics.md#safe-mode-the-config-was-refused-at-start): the page is up, nothing runs, **Roll back…** works |
 
@@ -302,6 +304,9 @@ source) only break ties.
 Per title: **Keep** never upgrades, **Efficient** settles for a compact x265 ([cutoff](docs/glossary.md#cutoff) 2200), **Lossless** keeps x264
 with lossless audio until a top x265 encode, or QxR (3700 or more), turns up. Not your taste? Try **What if**, then
 `score_overrides`. Every rank and group: [docs/tiers.md](docs/tiers.md).
+
+Short on space? **Smallest files** is a second order you can pick per library: small x265 files come first, and picture
+quality goes down ([its ranks](docs/tiers.md#smallest-files-125)).
 
 The full 1080p ladder, rank by rank: [dist/scores.md](dist/scores.md) and [docs/tiers.md](docs/tiers.md).
 

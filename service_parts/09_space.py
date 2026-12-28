@@ -65,8 +65,10 @@ def space_bars_html(sf, libs=None, opened=True, ro=()):
 # ---- Free up space: (name, how sure its number is, the job whose report it comes from)
 SPACE_WORDS = collections.OrderedDict([
     ("bins", ("Already in the Recycle Bins", "measured", "storage-audit")),
-    ("copies", ("Second copies in your library folders", "up to: proven copies, links not checked", "storage-audit")),
+    ("quarantine", ("Already in the quarantine", "measured", None)),     # listed when the page opens, no job
+    ("copies", ("Old files no app uses", "measured", "storage-audit")),
     ("torrents", ("Torrents done seeding", "measured", "torrent-audit")),
+    ("twice", ("The same title in two libraries, same resolution", "up to: links not checked", "storage-audit")),
     ("leaving", ("Leaving Soon titles past their date", "up to: links not checked", "leaving-soon")),
     ("uhd", ("4K copies nobody played, the HD copy stays", "up to: links not checked", "watch-audit")),
     ("x264", ("x264 files the upgrade search could replace", "a guess from your own replacements", "storage-audit"))])
@@ -99,6 +101,27 @@ def _space_step_words(s, d):
             out.append("No Recycle Bin could be measured: Radarr and Sonarr have none set, or its folder isn't in Folders.")
         if st in ("ok", "empty") and s["missing"]:
             out.append(f"Not measured for {_e(', '.join(str(x) for x in s['missing'][:6]))}.")
+    elif i == "quarantine":
+        exp = plural(s["expire_days"], "day")
+        if st == "ok":
+            out.append(f"{plural(s['n'], 'file')} there longer than {exp}. " + (
+                "Empty expired… deletes them for good." if s["cleanup"] else "Empty expired… is off, so nothing deletes them."))
+        elif st == "empty":
+            out.append(f"No file there that would free space has waited {exp}." if s["wait"] or s["linked"] or s["stays"] else
+                       "The quarantine is empty.")
+        if s["wait"]:
+            out.append(f"{plural(s['wait'], 'more file' if st == 'ok' else 'file')}, {_e(size_text(s['wait_bytes']))}, still "
+                       f"{'waits' if s['wait'] == 1 else 'wait'}: the first is due in "
+                       f"{plural(max(1, s['next']), 'day')}.")
+        if s["linked"]:
+            out.append(f"{plural(s['linked'], 'file')} there {'is' if s['linked'] == 1 else 'are'} also linked somewhere else, so "
+                       "deleting frees nothing.")
+        if s["stays"]:
+            out.append(f"{plural(s['stays'], 'file')} past that time may be your only copy, so {'it adds' if s['stays'] == 1 else 'they add'} "
+                       "nothing here.")
+        if s["unread"]:
+            out.append(f"Not read: {_e(', '.join(short_path(x) for x in s['unread'][:6]))}.")
+        out.append("<a href='/storage?view=quarantine'>Quarantine →</a>")
     elif i == "copies":
         if st == "ok":
             out.append("Radarr and Sonarr keep another copy of each. Quarantine… moves them away first. The space comes back "
@@ -106,7 +129,10 @@ def _space_step_words(s, d):
         elif st == "off":
             out.append(folders)
         elif st == "empty":
-            out.append("The last check proved no second copy.")
+            out.append("No old file in your library folders is sure to free space.")
+        if s["linked"] and st in ("ok", "empty"):
+            out.append(f"{plural(s['linked'], 'more old file' if st == 'ok' else 'old file')} {'is' if s['linked'] == 1 else 'are'} also "
+                       "linked somewhere else, such as by a torrent, so deleting frees nothing.")
         if s["unsure"] and st in ("ok", "empty"):
             out.append(f"{plural(s['unsure'], 'more file')} may be your only copy, so {'it adds' if s['unsure'] == 1 else 'they add'} "
                        "nothing here.")
@@ -120,13 +146,24 @@ def _space_step_words(s, d):
         if s["linked"] and st in ("ok", "empty"):
             out.append(f"{plural(s['linked'], 'more torrent')} {'adds' if s['linked'] == 1 else 'add'} nothing: the files are also "
                        "in your library, another torrent uses them, or they couldn't be checked.")
+    elif i == "twice":
+        if st == "ok":
+            out.append(f"{plural(s['titles'], 'title')}, when only the copy to keep stays. "
+                       "<a href='/storage?view=copies'>Copies side by side →</a>")
+            if s["doubt"]:
+                out.append(f"For {s['doubt']:,} of them Optimizearr can't tell which copy is better, so the smaller number counts.")
+        elif st == "empty":
+            out.append("No title is kept twice at the same resolution.")
     elif i == "leaving":
         if st == "ok":
             out.append(f"{plural(s['titles'], 'title')} whose grace period ended. <a href='/leaving-soon'>Leaving Soon →</a>")
         elif st == "off":
             out.append("Leaving Soon is off. <a href='/leaving-soon'>What it would list →</a>")
         elif st == "empty":
-            out.append("No title is past its date that may be deleted.")
+            out.append("No other title is past its date that may be deleted." if s["above"] else
+                       "No title is past its date that may be deleted.")
+        if s["above"] and st in ("ok", "empty"):
+            out.append(f"{plural(s['above'], 'title')} past the date {'is' if s['above'] == 1 else 'are'} counted above already.")
         if s["held"] and st in ("ok", "empty"):
             out.append(f"{plural(s['held'], 'title')} past the date {'is' if s['held'] == 1 else 'are'} kept back (played again, kept "
                        "or no longer a match).")
@@ -139,6 +176,7 @@ def _space_step_words(s, d):
         elif st == "empty":
             out.append("No 4K copy is sure to have gone unplayed that long. The pairs left out, and why, are below."
                        if _int(s["kept"].get("unmatched")) or _int(s["kept"].get("poor")) else
+                       "The 4K copies nobody played are counted above already." if s["above"] else
                        "No 4K copy with an HD copy went unplayed that long.")
         elif st == "unknown":
             out.append(f"Can't say yet: {_e(s['why'])}. " + (
@@ -162,7 +200,7 @@ def _space_step_words(s, d):
             out.append("The search replaces a few titles a day, and not every file has a better copy. "
                        "<a href='/search'>Upgrade search →</a>")
         elif st == "empty":
-            out.append("No x264 file in a library the upgrade search covers (Managed ones).")
+            out.append("No other x264 file in a library the upgrade search covers (Managed ones).")
     return " ".join(out)
 
 

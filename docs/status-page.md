@@ -537,7 +537,8 @@ Dictionarry differences, and titles that never find anything.
   gets **Add to** *library*… (the arr's lookup of the folder's name, then the match, quality profile and monitored
   you pick on the confirm page; nothing is searched, and the undo is removing it in the arr without ticking Delete
   files). Each untracked file says **second copy**, **not matched** or **not in any app** (1.1.3). Only a proven second
-  copy counts as space to free and can have **Quarantine**; the others may be your only copy
+  copy counts as space to free and can have **Quarantine**.
+  What waits in an app's Recycle Bin inside a library folder isn't listed; the others may be your only copy
   ([storage.md](storage.md)). A file stored twice says why it isn't hardlinked: library and download on different file systems or mounts,
   the arr set to copy, a Usenet download, a file rewritten after import, no import in the arr's history, or another
   download imported it. With that torrent client's buttons on, a row whose torrent copy belongs to a torrent that met its seed
@@ -699,6 +700,8 @@ starts its strikes again (a slow one only once it is fast enough); when that kee
 (Settings → Rules → Queue cleaning rules) lets small moves not count. A download the last check removed is counted apart ("8 were removed
 at 13:53"), not as stalled; its row stays until the next check, and Strikes lists it in a fold of its own.
 
+- **Checked 12 min ago · Check now**, on Queue and Strikes, reads the queues once and shows what it found. It only looks:
+  it removes nothing, searches for nothing and gives no strike.
 - **A season's downloads are one row** when three or more of one season are in the same state. The row says how many,
   why, what happens next and where the torrents stay; the fold under it has each download with its own buttons.
   The row has no **Remove…** of its own: press it on the download you mean. The counts still count downloads.
@@ -732,8 +735,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In qBittorrent only:** unfinished torrents in an app category but in no app queue. The ones Optimizearr took off
-  the queue come first, each with when and why it stayed; the rest were lost some other way. Nothing here is removed.
+- **In qBittorrent only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+  and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
+  took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
   trackers?** step isn't answered), a banner asks about them: list them on Settings → Rules → Queue cleaning rules
   (the indexer names your queues and Prowlarr report are suggested; ones Prowlarr marks public are left out and
@@ -1116,8 +1120,8 @@ backups, where Optimizearr's own settings are kept.
   numbers open those files. **Free up space** adds up what could come back, surest first, for the space you type, and
   links each way to its page ([how](storage.md#the-storage-page)). **Copies side by side** puts a title kept in more
   than one library in columns with **Delete this copy…** for a movie (a series pair links to the title and to Sonarr,
-  where a series is deleted); the smaller copy is marked with a blue *smaller: N GB back* and only its button has the red
-  outline. On a wide screen the summary table is the list and a title's link opens its comparison under it; on a
+  where a series is deleted); the copy that can go is marked with a blue *lower score: N GB back* (or *smaller:*, when the
+  scores are equal). On a wide screen the summary table is the list and a title's link opens its comparison under it; on a
   phone the comparisons are the list. **Integrity scan** shows how much of each library has been checked ("Nothing
   checked yet" after a run that checked nothing). **Quarantine** says whether quarantine is on, then lists each
   dated quarantine folder with **Move back…** beside a recent move (the same button as To fix's); with no media

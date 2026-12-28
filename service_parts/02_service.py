@@ -213,6 +213,36 @@ def small_files_edit_words(n, i, value):
     return " ".join(out)
 
 
+def naming_pick_key(t):
+    """1.2.6: the pilot's confirm carries which title it showed (library and id), not only its place in the list: a new
+    preview in between may put another title there"""
+    return f"{t.get('instance')}:{_int(t.get('id'))}" if isinstance(t, dict) else ""
+
+
+WANTED_WHOLE_KEEP = 3  # whole lists the find box keeps
+
+
+def wanted_total(x, k):
+    """how many titles list k ("missing", "cutoff" or "calendar") of a Wanted read holds, or None when that list
+    couldn't be read: never 0 then (1.2.6)"""
+    part = x.get(k) if isinstance(x, dict) else None
+    if k == "calendar":
+        return len([r for r in part if isinstance(r, dict)]) if isinstance(part, list) else None
+    n = part.get("total") if isinstance(part, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def wanted_keep(new, old):
+    """1.2.6: a new Wanted read (new) in which one list failed keeps that list from the read before (old), so a failed
+    read never replaces a good one. "kept": {list: when it was read}"""
+    kept = {}
+    for k in ("missing", "cutoff", "calendar"):
+        if wanted_total(new, k) is None and wanted_total(old, k) is not None:
+            kept[k] = (old.get("kept") or {}).get(k) or str(old.get("at") or "")
+            new = dict(new, **{k: old[k]})
+    return dict(new, kept=kept) if kept else new
+
+
 class Service:
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -368,6 +398,7 @@ class Service:
         self.manual = set()              # queued from the page's Run now
         self.queued_at = {}              # job -> when the schedule queued it
         self.run_now_at = {}
+        self.queue_looking = False       # Check now is reading the queues (queue_look)
         self.queue_src = {}              # job -> what queued it ("Run now", "Run all out of date", a webhook...)
         self.running_src = None
         self.running_at = None           # when the running job started
@@ -2636,6 +2667,8 @@ class Service:
                     self.queued_at[n] = now
                     self.next[n] = None              # set again when it has run
             job = self.queue[0] if self.queue else None
+            if job == "queue-clean" and self.queue_looking:
+                job = None               # Check now holds the job's lock for a moment: it would only fail on it
             if job == "verify" and self.sweep_alive():
                 if not self.sweep["stopping_for_verify"]:
                     self.sweep["stopping_for_verify"] = True
@@ -7928,7 +7961,13 @@ class Service:
         pilots = pilots if isinstance(pilots, dict) else {}
         checked = arrtool.read_json_quiet(os.path.join(self.state_dir, RENAME_CHECKED))
         checked = checked if isinstance(checked, dict) else {}
-        order = [t for t in (rp or {}).get("order") or [] if isinstance(t, dict)][:NAMING_ORDER_MAX]
+        # 1.2.6: the menu's cap is for each library: over all, the first library's titles left the next one no pilot
+        order, order_n = [], collections.Counter()
+        for t in (rp or {}).get("order") or []:
+            if isinstance(t, dict):
+                order_n[str(t.get("instance"))] += 1
+                if order_n[str(t.get("instance"))] <= NAMING_ORDER_MAX:
+                    order.append(t)
         ok = {n for n, p_ in pilots.items() if isinstance(p_, dict) and p_.get("hash") and checked.get(n) == p_["hash"]}
         pend = {n: d for n, d in ((rp or {}).get("naming") or {}).items() if d}
         # the format step, kept on disk by arrtool (rename-format.json): a library whose format was set under the
@@ -7946,7 +7985,7 @@ class Service:
             return bool(made and at and at >= made)
         fset = sorted(n for n in pend if hashes.get(n) and (fr.get(n) or {}).get("hash") == hashes.get(n)
                       and set_since(n))
-        return {"plan": rp, "order": order, "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
+        return {"plan": rp, "order": order, "order_n": dict(order_n), "pilots": pilots, "checked": checked, "pilot_ok": sorted(ok),
                 "pending_format": pend, "format_set": fset,
                 "format_old": {n: {k: v for k, v in (r.get("old") or {}).items()
                                    if isinstance(v, (str, bool))}
@@ -7986,6 +8025,8 @@ class Service:
             i = meta.get("i")
             if not isinstance(i, int) or not 0 <= i < len(st["order"]):
                 return "pick a title from the list"
+            if "t" in meta and meta["t"] != naming_pick_key(st["order"][i]):
+                return "the list of titles changed since that page: pick the title again. Nothing was renamed"
         if kind == "rename-batch":
             if meta.get("limit") not in NAMING_BATCHES:
                 return f"a batch is {', '.join(map(str, NAMING_BATCHES))} titles"
@@ -8016,7 +8057,10 @@ class Service:
         st = self.naming_state()
         if kind == "rename-pilot":
             t = st["order"][meta["i"]]
-            return ["rename-apply", f"--pilot={t['title']}", "--only", t["instance"], "--apply"]
+            if meta.get("t") != naming_pick_key(t):       # the title the confirm page showed, and no other
+                raise ValueError("the list of titles changed since that page: pick the title again. Nothing was renamed")
+            return ["rename-apply", f"--pilot={t['title']}", f"--pilot-id={_int(t.get('id'))}", "--only", t["instance"],
+                    "--apply"]
         if kind == "rename-batch":
             return ["rename-apply", "--affected", "--limit", str(meta["limit"]), "--only"] + st["pilot_ok"] + \
                 ["--apply", "--understood"]
@@ -9019,14 +9063,18 @@ class Service:
                    if isinstance(v, dict) and v.get("app") in ("radarr", "sonarr") and n not in cfg)
 
     def wanted_forget(self, lib=None):
-        """drop the cached Wanted reads of one library (every library: None), so the next view reads the arr again:
-        its lists, a failed read kept for WANTED_FAIL_TTL and its collection gaps"""
+        """make the cached Wanted reads of one library (every library: None) old, so the next view reads the arr again:
+        its lists and its collection gaps. 1.2.6: aged, never dropped: when that read fails, the last good one is still
+        shown, with its age. A failed read kept for WANTED_FAIL_TTL is dropped"""
+        old = time.monotonic() - max(WANTED_TTL, WANTED_GAPS_TTL)
         with self.lock:
-            for k in [k for k in self.wanted_cache if lib is None or k[0] == lib]:
-                self.wanted_cache.pop(k, None)
-            for d in (getattr(self, "_wanted_fail_cache", None) or {}, getattr(self, "_wanted_gap_cache", None) or {}):
-                for k in [k for k in d if lib is None or k == lib]:
-                    d.pop(k, None)
+            for d in (self.wanted_cache, getattr(self, "_wanted_gap_cache", None) or {}, getattr(self, "_wanted_whole_cache", None) or {}):
+                for k, v in list(d.items()):
+                    if lib is None or (k[0] if isinstance(k, tuple) else k) == lib:
+                        d[k] = (min(v[0], old), v[1])
+            fails = getattr(self, "_wanted_fail_cache", None) or {}
+            for k in [k for k in fails if lib is None or k == lib]:
+                fails.pop(k, None)
             # Check again reads a library the last Apps check found down too, for a minute
             self._wanted_force = (lib, time.monotonic())
 
@@ -9039,6 +9087,20 @@ class Service:
                 self.wanted_cache[(lib, 1, "newest")] = (min(hit[0], time.monotonic() - WANTED_TTL), hit[1])
             self._wanted_fails().pop(lib, None)
             self._wanted_force = (lib, time.monotonic())
+
+    def wanted_last_good(self, lib, page_n=1, sort="newest", err=None):
+        """1.2.6: the last good read of this page of a library's Wanted lists after a read that failed (err: its words),
+        with the failure as a note on its age, or None when there is none"""
+        with self.lock:
+            hit = self.wanted_cache.get((lib, page_n, sort))
+        now = time.monotonic()
+        return self._wanted_noted(hit[1], (now, str(err or "no answer")), now) if hit else None
+
+    def wanted_gaps_last(self, lib):
+        """the last good read of a library's collection gaps, however old, or None (never reads)"""
+        with self.lock:
+            hit = self._wanted_gaps().get(lib)
+        return hit[1] if hit else None
 
     def _wanted_forced(self, lib):
         """Check again was pressed for this library (or every one) in the last minute"""
@@ -9116,6 +9178,7 @@ class Service:
         now = time.monotonic()
         with self.lock:
             if isinstance(res, dict):
+                res = wanted_keep(res, (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1])
                 self.wanted_cache[(lib, 1, "newest")] = (now, res)
                 self._wanted_fails().pop(lib, None)
             else:
@@ -9366,6 +9429,7 @@ class Service:
             raise RuntimeError(tool_garbled_words("wanted"))
         self.note_read(lib, True)
         with self.lock:                        # two page requests may finish at once
+            res = wanted_keep(res, (self.wanted_cache.get((lib, page_n, sort)) or (0, None))[1])
             self.wanted_cache[(lib, page_n, sort)] = (now, res)
             if first:
                 self._wanted_fails().pop(lib, None)
@@ -9408,8 +9472,51 @@ class Service:
             self._wanted_gaps()[lib] = (now, out)
             # the lists came with it: a fresh page 1 for the other tabs too
             if res.get("app") and isinstance(res.get("missing"), dict):
-                self.wanted_cache[(lib, 1, "newest")] = (now, dict(res, collections=None))
+                self.wanted_cache[(lib, 1, "newest")] = (now, wanted_keep(
+                    dict(res, collections=None), (self.wanted_cache.get((lib, 1, "newest")) or (0, None))[1]))
         return out
+
+    def wanted_whole(self, lib, which):
+        """1.2.6: every row of one library's Missing or Below cutoff list, for its find box -> `arrtool.py wanted --whole`'s
+        JSON, read once and reused for WANTED_TTL seconds (the last WANTED_WHOLE_KEEP lists: they can be long). A read
+        that fails shows the list before it, noted as failed. Errors as wanted()"""
+        if lib not in self.wanted_libs() or which not in ("missing", "cutoff"):
+            raise ValueError("lib: not a Radarr or Sonarr library in the config")
+        now = time.monotonic()
+        with self.lock:
+            cache = getattr(self, "_wanted_whole_cache", None)
+            if cache is None:
+                cache = self._wanted_whole_cache = collections.OrderedDict()
+            hit = cache.get((lib, which))
+        if hit and now - hit[0] < WANTED_TTL:
+            return hit[1]
+        try:
+            down = None if self._wanted_forced(lib) else self.apps_check_down(lib)
+            if down:
+                raise WantedDown(lib, down)
+            if not self.extras_lock.acquire(timeout=WANTED_LOCK_WAIT):
+                raise BlockingIOError(busy_words("Wanted read"))
+            try:
+                r = self.explain_runner([sys.executable, ARRTOOL] + self.flags() + ["wanted", f"--instance={lib}", f"--whole={which}"])
+            finally:
+                self.extras_lock.release()
+            if r.returncode != 0:
+                raise RuntimeError(stop_words((r.stdout or "") + (r.stderr or ""), rc=r.returncode, cmd="wanted"))
+            res = tool_json(((r.stdout or "").strip().splitlines() or [""])[-1])
+            if not isinstance(res, dict) or (res.get("instance"), res.get("list")) != (lib, which) or not isinstance(res.get("rows"), list):
+                raise RuntimeError(tool_garbled_words("wanted"))
+        except (WantedDown, BlockingIOError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+            if not hit:
+                raise
+            return self._wanted_noted(hit[1], (now, timeout_words(lib) if isinstance(e, subprocess.TimeoutExpired) else
+                                               arrtool.redact(e)), now)
+        self.note_read(lib, True)
+        with self.lock:
+            cache[(lib, which)] = (now, res)
+            cache.move_to_end((lib, which))
+            while len(cache) > WANTED_WHOLE_KEEP:
+                cache.popitem(last=False)
+        return res
 
     def discover_arrs(self, fresh=False, host=None):
         """`arrtool.py discover` -> its JSON (reused for DISCOVER_TTL seconds unless fresh): every arr the local or SSH
@@ -11827,11 +11934,13 @@ class Service:
                 if at and (local_dt(e.get("at")) or at) > at and _int(e.get("item")) > 0}
 
     def space_steps(self):
-        """Free up space's numbers (arrtool.space_steps) from the saved reports. No arr call"""
+        """Free up space's numbers (arrtool.space_steps) from the saved reports and a listing of the quarantine folders. No
+        arr call"""
         libs, files = self.libs(), self.storage_files()
         gone = self.deleted_since((files or {}).get("at")) | self.deleted_since((self.report("watch") or {}).get("at"))
         reps = {k: self.report(k) for k in ("storage", "torrents", "watch", "upgrades")}
-        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)))
+        reps.update(files=files, leaving=read_json_or_none(os.path.join(self.state_dir, arrtool.LEAVING_SOON_REPORT)),
+                    quarantine=arrtool.space_quarantine(self.cfg or {}, os.path.join(self.state_dir, "journals"), self.clock().date()))
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         return arrtool.space_steps(reps, {
             "leaving": bool(conf.get("enabled")), "covers": {n for n in libs if storage_search_covers(libs, n)},
@@ -11874,12 +11983,14 @@ class Service:
         if view == "quarantine":
             qc = arrtool.quarantine_conf(self.cfg or {})
             today = self.clock().date()
-            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"])
+            unread = []
+            folders = arrtool.quarantine_inventory(qc["roots"], arrtool.quarantine_forbid(self.cfg or {}), today, qc["expire_days"],
+                                                   unread=unread)
             if qc["cleanup_enabled"]:
                 arrtool.quarantine_mark_kept(folders, os.path.join(self.state_dir, "journals"))
             out["quarantine"] = {"conf": {k: qc[k] for k in ("enabled", "cleanup_enabled", "expire_days",
                                                              "max_per_confirm", "roots")},
-                                 "folders": folders,
+                                 "folders": folders, "unread": unread,
                                  # the moves To fix → Storage ideas offers Move back… for (the same journal ids, the
                                  # same 30 days), shown by their dated folder here too; only while quarantine is on,
                                  # as the button's gate
@@ -13009,10 +13120,50 @@ class Service:
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + ["queue-clean"] + extra, QUEUE_BULK_TIMEOUT)
         finally:
             self.act_slots.release()
-        res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
+        try:
+            res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
+        except RuntimeError:
+            if not r.returncode:
+                raise
+            res = None                   # it stopped: its STOP line says why, never "an answer it couldn't read"
         if not isinstance(res, dict) or not res.get("ok"):
-            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote=True))
+            raise ValueError(stop_words(r.stdout + r.stderr, rc=r.returncode, cmd="queue-clean", wrote="--apply" in extra))
         return res
+
+    def queue_look(self):
+        """Queue and Strikes → Check now: queue-clean --look, which reads the queues and renews the report, and nothing
+        else (no removal, no search, no strike), also where the job may remove. Never beside the job or another look,
+        and once in QUEUE_LOOK_EVERY seconds -> {"ok", "message"}"""
+        if getattr(self, "safe_mode", None):
+            raise ValueError(SAFE_MODE_REFUSAL)
+        if self.job_waits_setup("queue-clean"):
+            raise ValueError("Checking the queue waits for setup: finish the setup wizard (or press Start the jobs on "
+                             "Settings → Libraries) first.")
+        now = self.clock()
+        with self.lock:
+            if self.queue_looking or self.running == "queue-clean" or "queue-clean" in self.queue:
+                raise BlockingIOError(QUEUE_LOOK_BUSY)
+            last = self.act_at.get(("queue-look",))
+            left = QUEUE_LOOK_EVERY - (now - last).total_seconds() if last is not None else 0
+            if left > 0:
+                raise BlockingIOError(f"The queue was checked from this page at {last:%H:%M:%S}: wait "
+                                      f"{max(1, round(left))} seconds before pressing it again.")
+            self.act_at[("queue-look",)] = now
+            self.queue_looking = True
+        try:
+            res = self._queue_bulk_exec(["--look"] + self.not_upgrade_args())
+        except ValueError as e:
+            if "is running now" in str(e):           # a run from the command line holds the lock
+                raise BlockingIOError(QUEUE_LOOK_BUSY) from e
+            raise
+        finally:
+            with self.lock:
+                self.queue_looking = False
+        self.log("service").write(f"{now:%m-%d %H:%M} the queue was checked from the page (Check now): only read\n")
+        kept = sorted(map(str, res["kept"])) if isinstance(res.get("kept"), dict) else []
+        return {"ok": True, "message": "Checked the queue. It only looked: nothing was removed." + (
+            f" {', '.join(kept)} didn't answer: the downloads shown for {'it' if len(kept) == 1 else 'them'} are from "
+            "an earlier check." if kept else "")}
 
     def mover_pause_preview(self):
         """1.0.7: mover pause's dry run for its turn-on confirm: `mover-pause` without --apply (reads only: the
@@ -15127,6 +15278,8 @@ class Service:
                           + (f"{plural(fs_count('untracked'), 'untracked file')}, "
                              f"{fs_count('not_linked')} not hardlinked" + (
                                  f" (folders last checked {when_plain(fsk[2])})" if fsk else "")
+                             + (f", {plural(_int(fsr.get('unread_count')), 'folder')} couldn't be read"
+                                if _int(fsr.get("unread_count")) else "")
                              if not fsk or fsk[2] else "folders not checked")
                           + (f", in the report. On To fix: {plural(n_sto, 'row')}" if n_sto else ""))
             links.append("/storage")
@@ -15405,6 +15558,27 @@ class Service:
                     "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
+        done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
+            if isinstance(q.get("qb_only"), list) else []
+        for x in q.get("early_imports") or [] if isinstance(q.get("early_imports"), list) else []:
+            if not isinstance(x, dict) or not x.get("file"):
+                continue
+            sn_, en_ = x.get("season"), x.get("episode")
+            ep_ = f" S{_int(sn_):02d}E{_int(en_):02d}" if isinstance(sn_, int) and isinstance(en_, int) else ""
+            add("queue", x.get("instance"), f"early:{x.get('episodeId')}:{text_id(x['file'])}", f"{x.get('title')}{ep_}",
+                f"Imported {plural(max(2, _int(x.get('days'))), 'day')} before it airs, from a file called {x['file']}. The name "
+                f"doesn't fit the release ({x.get('release')}), so it may be a fake.",
+                "Play it before you trust it. If it is a fake, delete the file in Sonarr, so the episode is searched for again "
+                "once it airs. Nothing was changed.",
+                link=title_href(x.get("instance"), x["seriesId"]) if _int(x.get("seriesId")) > 0 else "/queue")
+        if done_:
+            names_ = [str(x.get("name") or "")[:200] for x in done_]
+            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in qBittorrent but "
+                f"{'was' if len(done_) == 1 else 'were'} never imported",
+                ", ".join(names_[:3]) + (f" and {len(names_) - 3} more" if len(names_) > 3 else ""),
+                "Queue lists them with their folders, under In qBittorrent only. Import the ones you want in Radarr/Sonarr "
+                "(Wanted → Manual Import), and remove the others in qBittorrent.",
+                link="/queue#q-qb_only")["hide_for"] = hide_set(names_)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
                 if r.get("category") == "needs_you" or r.get("removed") or not (r.get("act") or _strikes_out(r)):
@@ -17286,7 +17460,12 @@ class Service:
             keep = [full] if full else own if not many and len(own) < len(cps) else []    # the copy to keep gets no button
             # "Don't delete a whole copy" (below): no Unmonitor either, which would stop one library's new episodes too
             no_whole = shared or (many and not full) or bool(own and len(own) == len(cps))
-            for c in cps:
+            # 1.2.6: which copy goes is the check's own rule (arrtool.copies_rule), the one Copies side by side has; a
+            # report from before it, or one whose copy to keep was deleted since, names none
+            kept = [x for x in _strs(d.get("kept")) if x in {str(c.get("instance")) for c in cps}]
+            ruled = bool(kept) and all("back_gb" in c for c in cps)
+            goes = [c for c in cps if c.get("goes") is True] if ruled and not d.get("doubt") else []
+            for c in goes + [c for c in cps if not any(c is g for g in goes)]:        # the first button is for that copy
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
                     continue
@@ -17297,9 +17476,19 @@ class Service:
                                      label=f"Delete {ci}'s copy…"))
                 elif not no_whole:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
-            add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
-                "in " + ", ".join(f"{c.get('instance')} ({gb_words(c.get('gb'))})" for c in cps)
-                + (f"; {only}" if only else ""),
+            back = round(sum(_num(c.get("back_gb")) for c in cps), 2) if ruled else None
+            said = "" if not ruled or d.get("app") != "radarr" else \
+                f"; {arrtool.copies_doubt_words(d['doubt'])}" if isinstance(d.get("doubt"), str) and d["doubt"] else \
+                "".join(f"; {c.get('instance')}'s copy is the one to go"
+                        + (" (the lower score)" if all(c.get("score") != k.get("score") for k in cps if str(k.get("instance")) in kept)
+                           else " (the same score, but smaller)") + f": {gb_words(c.get('back_gb'))} back"
+                        for c in goes if any(a["do"] == "delete-file" for a in acts)) or ""
+            fid = f"cp-{d.get('app')}-{_int(d.get('id'))}"
+            it_ = add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
+                "in " + ", ".join(f"{c.get('instance')} ("
+                                  + ", ".join([gb_words(c.get("gb"))] + [str(c[k])[:60] for k in ("quality", "codec") if c.get(k)]
+                                              + ([f"score {c['score']:,}"] if _is_int(c.get("score")) else [])) + ")" for c in cps)
+                + (f"; {only}" if only else "") + said,
                 # a movie's own Delete says it on its confirm page; a delete in the app has nothing of ours before it. First,
                 # because a phone folds a long sentence after three lines
                 (f"Optimizearr can't check that the files of {' and '.join(blind)} are on the disk, because no storage folder is set "
@@ -17317,11 +17506,21 @@ class Service:
                  len(own) == len(cps) else
                  f"Keep {' and '.join(str(c.get('instance')) for c in own)}: it may have episodes the other doesn't. "
                  "Delete the other in its app (the title → Delete, with its files)." if only else
+                 "Keep the better copy: Compare the copies, then delete the other one here (asks first), or in its app (the "
+                 "title → Delete, with its files). Deleting it here also unmonitors it in its app."
+                 if ruled and any(a["do"] == "delete-file" for a in acts) else
                  "Keep one copy: Delete the other copy here (asks first), or in its app (the title → Delete, with its "
                  "files). Deleting it here also unmonitors it in its app." if any(a["do"] == "delete-file" for a in acts)
                  else "Keep one copy: delete the other in its app (the title → Delete, with its files). Unmonitor here "
                  "only stops it being upgraded." if acts else
-                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts)
+                 "Keep one copy: delete the other in its app (the title → Delete, with its files)."), acts=acts,
+                link=page_url("/storage", view="copies", q=str(d.get("title") or "")[:80] or None,
+                              show4k="1" if d.get("doubt") == "uhd" else None, open=fid) + "#" + fid if ruled else None,
+                go="Compare the copies" if ruled else None)
+            if ruled:
+                it_["free_gb"] = back
+                if not goes and any(a["do"] == "delete-file" for a in acts):
+                    it_["link_first"] = True             # no copy is named: look first, the deletes are under More
         fs = st.get("fs") if isinstance(st.get("fs"), dict) else {}
         for k, what, fix in (
                 ("untracked", "", ""),                 # UNTRACKED_WHY: by what the check found of each file
@@ -17770,12 +17969,21 @@ class Service:
         self._torrent_job_fix_items(add)
         # quarantine: torrent-audit's orphaned files, the moves Undo can take back, and the mount
         qr = arrtool.quarantine_conf(self.cfg or {})
+        shut = _strs(ta.get("unread"))
+        if shut:                                 # 1.2.6: said and not counted: what is in them is in no list
+            n_ = max(len(shut), _int(ta.get("unread_count")))
+            it_ = add("storage", None, "torrents-unread", f"{plural(n_, 'torrent folder')} couldn't be read",
+                "The torrent check couldn't look in " + ("it" if n_ == 1 else "them") + " (or not in all of "
+                + ("it" if n_ == 1 else "them") + "), so files left behind and dangerous names there aren't listed.",
+                UNREAD_FIX, files=[short_path(x) for x in shut])
+            it_["info"], it_["files_noun"] = True, "folder"
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
                 f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
-                (" (hardlinked: the library may still use it)" if o.get("hardlinked") else ""),
+                (" (hardlinked: the library may still use it)" if o.get("hardlinked") else "") +
+                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else ""),
                 "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
                 acts=self._quarantine_acts([o["path"]]) if o.get("file") and not o.get("hardlinked") else None)

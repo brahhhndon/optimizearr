@@ -34,7 +34,7 @@
   "repack_any": "\\b(?:Repack|Proper|Rerip)\\d?\\b",
   "multi_episode": "\\bS\\d+E\\d+(?:-?E\\d+|-\\d+)",
   "multi_season": "\\bS\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*S?\\d{1,4}\\b(?![ ._-]?E\\d)|\\bSeasons?[ ._-]?\\d{1,4}[ ._-]*(?:-|to|thru)[ ._-]*\\d{1,4}\\b|\\bComplete[ ._-](?:Series|Collection)\\b",
-  "tracker_suffix": "(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA)))?",
+  "tracker_suffix": "(?:[\\s._-]*[\\[{](?:[ti]m|tv)db(?:id)?[-=]\\w+[\\]}])*(?:[\\s._-]*(?:\\[(?:TGx|EZTV\\S*|rartv|rarbg|ettv|PublicHD)]|_nzb|\\b(?:EZTV|TGx|4P|4Planet|AsRequested|BUYMORE|Chamele0n|GEROV|iNC0GNiTO|NZBGeek|Obfuscated|postbot|Rakuv|WhiteRev|xpost|WRTEAM|CAPTCHA|Scrambled|RePACKPOST))){0,2}",
   "extras": "^(?!.*[ \\[]QxR\\]?\\s*$)(?:(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b[12]\\d{3}\\b(?:(?!\\b(?:480|576|720|1080|2160)[pi]\\b).)*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(Extras?|Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Extended[ ._-]Clips?|Special[ ._-]Features?|Featurettes?)\\b(?![ ._-]*\\((?:480|576|720|1080|2160)p\\b)|.*?\\b(?:480|576|720|1080|2160)[pi]\\b.*?\\b(?<!-)(?<![+&][ ._-])(?<![+&])(?<!\\bwith[ ._-])(?<!\\band[ ._-])(?<!\\bplus[ ._-])(?<!\\bincl[ ._-])(?<!\\bincl\\.[ ._-])(?<!\\binc[ ._-])(?<!\\bincluding[ ._-])(?:Bonus[ ._-]?(?:Disc|Features?|Material|Content)|Special[ ._-]Features?|Featurettes?)\\b)"
  },
  "ai_dub_template": "(?:\\b(?:{codes}|ENG)[ ._-]+AI\\b(?![ ._-]*(?:upscal|enhanc|remaster|regrad))|\\bAI[ ._-]?(?:DUB(?:BED|BING|S)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO)\\b|\\b(?:DUB(?:BED|BING)?|LEKTOR|VOICE[ ._-]?OVER|SYNCHRO|DOBLAJE|DOBLADO|DUBLADO|DUBLAGEM|DOUBLAGE|DOPPIAGGIO|DUBBING)[ ._-]?(?:AI|IA|KI)\\b|\\bKI[ ._-]?(?:SYNCHRO|DUB|VERTONUNG)\\b|\\bIA[ ._-]?(?:DOBLAJE|DOBLADO|DOUBLAGE|DUBLAGEM|DOPPIAGGIO|DUB)\\b)",
@@ -1721,13 +1721,15 @@
      ["{base}.2160p.AMZN.WEB-DL.DDP5.1.Atmos.DV.H.265-FLUX", ["WEB Tier 01", "DD+ ATMOS", "DV (w/o HDR fallback)"], ["HDR", "Remux Tier 01"]],
      ["{base}.IMAX.2160p.DSNP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX", ["IMAX Enhanced", "WEB Tier 01", "DV Boost", "HDR"], ["IMAX", "DV (w/o HDR fallback)"]],
      ["{base}.2160p.UHD.BluRay.x265.SDR.DTS-HD.MA.5.1-HiDt", ["UHD Bluray Tier 02", "SDR (no WEBDL)", "DTS-HD MA"], ["HDR", "WEB Tier 02"]],
-     ["{base}.2160p.AMZN.WEB-DL.DDP5.1.HDR10+.H.265-NTb", ["WEB Tier 01", "HDR", "HDR10+ Boost", "DD+"], ["DV Boost", "DD+ ATMOS", "SDR (no WEBDL)"]]
+     ["{base}.2160p.AMZN.WEB-DL.DDP5.1.HDR10+.H.265-NTb", ["WEB Tier 01", "HDR", "HDR10+ Boost", "DD+"], ["DV Boost", "DD+ ATMOS", "SDR (no WEBDL)"]],
+     ["{base}.2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.H265.MP4-FLUX", ["MP4 release", "WEB Tier 01", "DV Boost", "HDR"], ["DV (w/o HDR fallback)"]]
     ],
     "sonarr": [
      ["{base}.S01E01.2160p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX", ["WEB Tier 01", "DV Boost", "HDR", "DD+ ATMOS"], ["DV (w/o HDR fallback)"]],
      ["{base}.S01E01.2160p.NF.WEB-DL.DDP5.1.DV.H.265-NTb", ["WEB Tier 01", "DV (w/o HDR fallback)"], ["HDR"]],
      ["{base}.S01E01.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-FraMeSToR", ["Remux Tier 01", "DV Boost", "HDR", "TrueHD ATMOS"], ["WEB Tier 01", "SDR (no WEBDL)"]],
-     ["{base}.S01E01.2160p.BluRay.x265.SDR.DTS-HD.MA.5.1-HiDt", ["SDR (no WEBDL)", "DTS-HD MA"], ["HDR"]]
+     ["{base}.S01E01.2160p.BluRay.x265.SDR.DTS-HD.MA.5.1-HiDt", ["SDR (no WEBDL)", "DTS-HD MA"], ["HDR"]],
+     ["{base}.S01E01.2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.H265.MP4-FLUX", ["MP4 release", "WEB Tier 01", "DV Boost", "HDR"], ["DV (w/o HDR fallback)"]]
     ]
    },
    "formats": [
@@ -2083,6 +2085,19 @@
      "trash": {"file": "docs/json/{app}/cf/hdr10plus-boost.json", "trash_id": {"radarr": "caa37d0df9c348912df1fb1d88f9273a", "sonarr": "0c4b99df9206d2cfac3c05ab897dd62a"}, "score": 100},
      "specs": [
       ["title", "HDR10+", "\\b(HDR10(?=[+]|P(lus)?))", false, false]
+     ]
+    },
+    {
+     "name": "MP4 release",
+     "role": "penalty",
+     "score": -125,
+     "why": "POLICY: not in TRaSH. The same release as MKV wins: 125 is HDR10+ Boost (100) plus the upgrade step (25). An MP4 can't hold TrueHD or Blu-ray subtitles. HDR and Dolby Vision releases only (not HLG alone), so no SDR release falls under the minimum of 0. The file extension doesn't count",
+     "trash": null,
+     "specs": [
+      ["resolution", "2160p", 2160, false, true],
+      ["title", "MP4 in the release name", "\\bMP4\\b(?!(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?$)", false, true],
+      ["title", "HDR or Dolby Vision", "\\bHDR(\\b|10)|\\bPQ\\b|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b", false, true],
+      ["title", "Not HLG", "\\bHLG\\b", true, true]
      ]
     },
     {

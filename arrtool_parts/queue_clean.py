@@ -26,7 +26,9 @@ QUEUE_CLEAN_DEFAULTS = {
     "slow_blocklist": True,       # a slow torrent it removes is blocklisted and searched again (needs categories.slow)
     "slow_pause_on_limits": True, # qBittorrent: no slow strikes while its alternate speed limits are on, or it runs
                                   # at 80% or more of its global download limit (a cap, not a bad torrent)
-    "never_above_percent": 0,     # never strike a download this far along as stalled or slow (0 = off)
+    # never strike a download this far along as stalled or slow (0 = off), nor take a stuck torrent this far along out of
+    # its client; only with it set may an unfinished file in qBittorrent's incomplete folder go (queue_clean_shared_reason)
+    "never_above_percent": 0,
     "min_progress_reset_pct": 0,  # with reset_on_progress: how much of the size (%) must move to reset (0 = any)
     "content_blocker": True,      # qBittorrent: an executable inside a torrent makes it malware before import
     "manualimport_max": 10,       # /manualimport reads per run (each one scans the download folder)
@@ -102,7 +104,7 @@ _RX_PART_IMPORTED = re.compile(r"episodes? expected in this release w(as|ere) no
 _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import required|unknown (series|movie)|"
                            # setup or passing trouble, not a bad release (CompletedDownloadService texts)
                            r"not a valid local path|remote path mapping|unable to parse download|"
-                           r"automatic import is not possible|not enough free space|file is locked|access .*denied|"
+                           r"automatic import is not possible|not enough free space|file is locked|locked file|access .*denied|"
                            r"permission|"
                            # Radarr 7 / Sonarr 5 score the renamed file too: losing the formats on rename is a naming
                            # problem, not a worse release (ImportRejectionReason.NotCustomFormatUpgradeAfterRename)
@@ -114,6 +116,7 @@ _RX_NEEDS_YOU = re.compile(r"matched to (series|movie) by id|manual import requi
                            r"failed to import", re.I)
 _RX_JUNK = re.compile(r"no files found are eligible|\bsample\b|no video files|no audio tracks|"
                       r"password|encrypted|archive|rar file|unpack|not a valid video file|0 bytes|corrupt", re.I)
+_RX_SAMPLE_NAME = re.compile(r"(\A|[-.])sample\.\w{2,4}\Z", re.I)       # sample.mkv, x-sample.mkv: never "The.Sample.2022.mkv"
 _RX_STALLED = re.compile(r"stalled|no connections|downloading metadata|metadata", re.I)
 # 6: downloads waiting on extraction. The arr's own text for a download that is still archives ("Found archive file,
 # might need to be extracted"), Unpackerr's and SABnzbd's post-processing words. Never for an archive that can't be
@@ -131,7 +134,7 @@ _RX_VIDEO_NAME = re.compile(r"\.(mkv|mp4|m4v|avi|ts|m2ts|wmv|mov|webm|iso|flac|m
 def unpack_wait(r):
     """one queue record -> why it is waiting to be unpacked, or "" (not waiting, or an archive that can't be)"""
     msgs = queue_messages(r)
-    if _RX_UNPACK_FAILED.search(msgs):
+    if _RX_UNPACK_FAILED.search(queue_said(r)):
         return ""
     m = _RX_UNPACK_WAIT.search(msgs)
     if m:
@@ -304,6 +307,47 @@ QUEUE_NOT_UNMATCHED = QUEUE_SPEED_CATEGORIES + ("fake", "not_upgrade", "failed_i
 QUEUE_FREEZE_CATEGORIES = ("stalled", "slow", "missing_files", "metadata_stuck", "low_availability")
 
 
+def known_progress(t):
+    """how far along the client says this torrent is, 0 to 1, or None when it doesn't say (missing, text, true/false)"""
+    p = (t or {}).get("progress")
+    return p if isinstance(p, (int, float)) and not isinstance(p, bool) and p == p else None
+
+
+def queue_stays_too(row, t, cfg, cli, ctx, kind=""):
+    """1.2.6: True when a stuck, unfinished torrent that must stay in its client (keep_in_client) stays in the app's queue
+    too. Taken off, it isn't blocklisted (Remove Failed would delete it), so no other release is searched, and nobody
+    imports it when it finishes. Not when the removal would still blocklist it (Remove Failed known off), nor where the
+    owner chose that torrents only leave the queue (remove_from_client off, keep_in_client_indexers). And only for an
+    upgrade (kind: queue_upgrade_kind's answer): while it waits in the queue, the app takes no equal release, so a title
+    with no file yet, a pack with one such episode, or one it isn't known of is taken off as before"""
+    if kind != "upgrade":
+        return False
+    if row["category"] not in QUEUE_SPEED_CATEGORIES or not row.get("keep_in_client") or t is None or \
+            (known_progress(t) or 0) >= 1 or cfg.get("remove_from_client") is not True or \
+            row["indexer"] in (cfg.get("keep_in_client_indexers") or []):
+        return False
+    if not queue_blocklists(row["category"], cfg):
+        return True
+    n, cache = row["instance"], ctx.setdefault("_remove_failed", {})
+    if n not in cache:
+        dcs = _safe_get(cli, "/downloadclient", None)
+        cache[n] = {d.get("name") or "": d.get("removeFailedDownloads") for d in dcs if isinstance(d, dict)} \
+            if isinstance(dcs, list) else {}
+    return cache[n].get(row.get("client") or "", True) is not False
+
+
+QUEUE_STAYS_WORDS = "stays in the queue until it finishes, because its torrent has to stay in the client"
+
+
+def queue_hold_staying(rows):
+    """1.2.6: hold each row whose torrent stays in the queue too (queue_stays_too), as the run's other holds do: never
+    removed, and never listed as about to go. One that something else holds keeps that reason"""
+    for r in rows:
+        if r.get("stays") and not r.get("held"):
+            r.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
+    return rows
+
+
 def queue_strikes(cfg, cat):
     """the strikes a download in this category needs (queue_clean.strikes, per category where set)"""
     return (cfg.get("strikes_by_category") or {}).get(cat, cfg["strikes"])
@@ -397,7 +441,7 @@ def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
     status = str(r.get("status") or "").lower()
-    if status in ("completed", "paused", "delay") or (t.get("progress") or 0) >= 1:
+    if status in ("completed", "paused", "delay") or (known_progress(t) or 0) >= 1:
         return None, ""
     state = str(t.get("state") or "")
     if cfg["categories"].get("metadata_stuck") and cat in (None, "stalled") and \
@@ -427,11 +471,17 @@ def parse_timeleft(s):
 
 def _all_junk(r):
     """every file the arr reported on was rejected as junk (a rejected sample next to a good file is not junk)"""
-    per_file = [" | ".join([sm.get("title") or ""] + (sm.get("messages") or [])) for sm in r.get("statusMessages") or []
-                if sm.get("messages")]
+    per_file = [sm for sm in r.get("statusMessages") or [] if sm.get("messages")]
     if not per_file:
-        return bool(_RX_JUNK.search(queue_messages(r)))
-    return all(_RX_JUNK.search(x) for x in per_file)
+        return bool(_RX_JUNK.search(queue_said(r)))
+    return all(_junk_file(r, sm) for sm in per_file)
+
+
+def _junk_file(r, sm):
+    """is this file junk, by what the arr says about it or by a sample's file name? Not by any other word in its name: a
+    film called Password isn't locked"""
+    said = _without_names(r, " | ".join(str(x) for x in sm.get("messages") or []))
+    return bool(_RX_JUNK.search(said) or _RX_SAMPLE_NAME.search(str(sm.get("title") or "").strip()))
 
 
 def _not_an_upgrade(app, rs):
@@ -445,7 +495,7 @@ def _not_an_upgrade(app, rs):
         said = sm.get("messages") or []
         left = [x for x in said if not _RX_PART_IMPORTED.search(x)]
         about = " | ".join([sm.get("title") or ""] + left)
-        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _RX_JUNK.search(about):
+        if (left or not said) and not _RX_NOT_UPGRADE.search(about) and not _junk_file(rs[0], dict(sm, messages=left)):
             return False
     return True
 
@@ -460,6 +510,35 @@ def queue_messages(r):
         out.append(sm.get("title") or "")
         out += sm.get("messages") or []
     return " | ".join(x for x in out if x)
+
+
+def _without_names(r, text):
+    """an arr's text without the names it can quote: the release, its files, the last part of its folder"""
+    names = [r.get("title"), str(r.get("outputPath") or "").replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]]
+    names += [sm.get("title") for sm in r.get("statusMessages") or [] if sm.get("messages")]
+    for x in sorted({str(x) for x in names if len(str(x or "")) > 3}, key=len, reverse=True):
+        text = text.replace(x, " ")
+    return text
+
+
+def queue_said(r):
+    """queue_messages in the arr's (and the client's) own words alone: without the names of the release and its files,
+    which can hold any word. A line without messages under it is the arr's own text, unless it is a name"""
+    out = [r.get("errorMessage") or ""]
+    for sm in r.get("statusMessages") or []:
+        t = str(sm.get("title") or "")
+        out += sm.get("messages") or ([t] if " " in t and not (_RX_VIDEO_NAME.search(t) or _RX_ARCHIVE_NAME.search(t))
+                                      else [])
+    return _without_names(r, " | ".join(str(x) for x in out if x))
+
+
+LENGTH_UNKNOWN = "length unknown"
+
+
+def _usual_length(app, rs):
+    if app != "sonarr":
+        return "a film"
+    return "an episode" if len(rs) == 1 else f"{len(rs)} episodes"
 
 
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
@@ -490,10 +569,14 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
     size = r.get("size") or 0
     item = r.get("series") or r.get("movie") or {}
-    runtime = 0 if app == "lidarr" else item.get("runtime") or (45 if app == "sonarr" else 100)   # music: no floor
+    known = item.get("runtime")
+    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
+    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
     per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
     hevc = re.search(r"x265|hevc|h\.?265|av1", title, re.I)
     if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+        if not known:                    # it may be a short: reported only (queue_rows holds it)
+            return "fake", f"{size / 1048576:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
         return "fake", f"{size / 1048576:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
     if state in ("importblocked", "importpending", "importfailed", "failedpending", "failed") or \
             (status == "completed" and (r.get("trackedDownloadStatus") or "").lower() in ("warning", "error")):
@@ -1016,11 +1099,13 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
     loops = {}
     if ctx.get("loops_on") and app != "lidarr":
         try:
+            early = []
             loops = grab_loops(cli, app, cfg.get("grab_loop_days", 7), queued=list(by_dl),
                                min_count=cfg.get("grab_loop_max", 3), ours=ctx.get("loop_ours"),
                                blocks={k: v.get("msg") for k, v in ((bm or {}).get(n) or {}).items()},
                                left=(ctx.get("left") or {}).get(n), gone=ctx.setdefault("gone", {}).setdefault(n, {}),
-                               came=ctx.setdefault("came", {}).setdefault(n, {}))
+                               came=ctx.setdefault("came", {}).setdefault(n, {}), early=early)
+            ctx.setdefault("early", []).extend(dict(x, instance=n) for x in early)
         except Exception as e:                       # a report: never a reason to skip the queue
             print(f"  {n}: grab loops not checked ({str(e)[:80]})")
         ctx.setdefault("loops", {})[n] = loops
@@ -1093,7 +1178,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 vc, vd, fs = import_verdict(items)
                 if app in ("radarr", "sonarr") and force_import_candidates(items):
                     extra["force_import"] = True
-                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_messages(r)):
+                if vc == "failed_import" and "ArchiveFile" in vd and not _RX_UNPACK_FAILED.search(queue_said(r)):
                     if unpack_over:
                         extra["unpack_waited"] = f"waited {waited:.0f} h to be unpacked"
                     else:
@@ -1171,6 +1256,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
                                       "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
             continue
+        detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}
         if app == "lidarr":
             ar, al = (r.get("artist") or {}).get("artistName"), (r.get("album") or {}).get("title")
@@ -1183,6 +1269,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             not_seen(key)
         elif quiet and cat in QUEUE_SPEED_CATEGORIES:
             held = f"strikes frozen: {quiet}"         # not clear whether anything could download: count nothing
+            not_seen(key)
+        elif cat == "fake" and detail.endswith(LENGTH_UNKNOWN):
+            held = "the app doesn't know how long it is, so nobody can tell whether it is too small: only reported"
             not_seen(key)
         elif cat == "slow" and capped:
             held = capped                             # everything is slow under a speed cap: count nothing
@@ -1202,8 +1291,11 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 if not s["count"]:
                     s["first"] = run_at              # its hours start with its first strike
             s["left"] = left
-            s["count"] += 1
-            strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
+            # one that stays in the queue has all its strikes: no more of them, check after check
+            # a look (Check now) shows the strikes the runs gave, and gives none
+            if not ctx.get("look") and not (s.get("stays") and s["count"] >= s["stays"]):
+                s["count"] += 1
+                strike_log_add(ctx.get("strike_log"), f"{n}:{dl}", run_at, cat, s["count"])
         s["seen"] = run_at
         enabled = cat not in ("needs_you", "will_resolve", "early") and cfg["categories"].get(cat, False)
         needs = QUEUE_CATEGORIES[cat][2]
@@ -1293,20 +1385,37 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if tr:
             row["tier"] = tr[0]
         if t is not None:
-            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "tracker", "category",
+            row["qb"] = {k: t.get(k) for k in ("state", "availability", "num_seeds", "private", "category",
                                                "last_activity", "amount_left", "ratio", "seeding_time", "progress")}
+            row["qb"]["tracker"] = _tracker_host(t.get("tracker"))      # never its address: a private one's holds the passkey
             if snap.get("many_qbit") or tid(t) != "qbit":
                 # several qBittorrents: which one it is in; another client by its own name (1.1.10)
                 row["qb"]["client"] = snap_label(snap, tid(t))
         # keep in the client: private torrents, unknown privacy, and below the indexer's seed target
         if proto == "torrent":
-            why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n, dc_name=row["client"])
+            clean = {"limit": cfg.get("never_above_percent") or 0}
+            why = torrent_keep_reason(row["indexer"], t, snap, ctx, seed, n, dc_name=row["client"], clean=clean)
+            pct = download_percent(t, r)
+            if not why and clean["limit"] and cat in QUEUE_SPEED_CATEGORIES and pct is not None and \
+                    clean["limit"] <= pct < 100:
+                why = f"{pct:.0f}% done, at or over your {clean['limit']:g}% limit"
+            if not why and clean.get("exception"):
+                row["exception"] = clean["exception"]        # asked again right before the removal (queue_still_goes)
+                if clean["exception"] == "empty" and app == "sonarr" and none_aired(rs, run_at):
+                    row["no_research"] = "no episode of it has aired yet"
             if why:
                 row["keep_in_client"] = why
+            s.pop("stays", None)
+            if enabled and queue_stays_too(row, t, cfg, cli, ctx, queue_upgrade_kind(app, rs)):
+                # queue_hold_staying holds it. stays_over: its strikes ran out, so the upgrade search doesn't wait for it
+                row.update(stays=True, stays_over=row["act"])
+                if row["act"]:
+                    s["stays"] = s["count"]
         # stop re-searching a title that keeps failing
         lk = row_loop_key(app, rs)
         if lk and lk in loops and loops[lk]["failed"] >= cfg.get("grab_loop_max", 3):
-            row["no_research"] = f"{loops[lk]['failed']} grabs without an import in {cfg.get('grab_loop_days', 7)} d"
+            row["no_research"] = row.get("no_research") or \
+                f"{loops[lk]['failed']} grabs without an import in {cfg.get('grab_loop_days', 7)} d"
         if cat == "slow":
             row["loop_ids"] = slow_loop_ids(app, rs)         # journaled with a removal: what the limit below counts
             why = slow_loop_reason(cli, app, rs, cfg, (ctx.get("slow_searched") or {}).get(n),
@@ -1389,7 +1498,7 @@ def slow_loop_reason(cli, app, rs, cfg, past, days):
     return f"{n} slow downloads removed without an import in {days:g} d" if n >= most else ""
 
 
-def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_name=None):
+def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_name=None, clean=None):
     """why a torrent must stay in the download client ("" = it may go). Fails closed: it may go only when
     qBittorrent was read and says it is not private, Prowlarr was read and doesn't list its indexer as private, and
     a finished torrent has met the indexer's seed target, no other library's queue still has it (ctx["queue_owners"]
@@ -1397,7 +1506,8 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
     shared with another torrent (cross-seeds: removal_shared_reason). seed_targets: a callable -> {indexer: (ratio,
     minutes)}. Any torrent client works (qbit_snapshot reads them all). Several qBittorrents: the torrent must be in
     the one the arr's download client (dc_name, the queue record's downloadClient) points at, else it stays
-    (wrong_client_reason)."""
+    (wrong_client_reason). clean: queue cleaning's own call ({"limit": never_above_percent}): the two exceptions of
+    queue_clean_shared_reason, for no other caller; it gets "exception", which one let the torrent go."""
     lbl = snap.get("label") or "qBittorrent"
     if snap.get("configured") and not snap.get("ok"):
         return f"{lbl} not readable, so its private flag is unknown"
@@ -1416,6 +1526,8 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         return f"private indexer ({ctx['private_indexers'][indexer]} in Prowlarr)"
     if ctx.get("prowlarr_down") or "private_indexers" not in ctx:
         return "Prowlarr not readable, so the indexer's privacy is unknown"
+    if not meta_only and known_progress(t) is None:
+        return "its progress is unknown"            # so whether its seed target counts yet isn't either
     if (t.get("progress") or 0) >= 1:
         targets = seed_targets()
         if targets is None:
@@ -1428,7 +1540,9 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         if t.get("also_in"):
             return "also in " + ", ".join(snap_label(snap, k) for k in t["also_in"])
         return other_queue_reason(ctx, t.get("hash"), instance)
-    return removal_shared_reason(t, snap) or other_queue_reason(ctx, t.get("hash"), instance)
+    # clean only where it is given: no other caller can get the exceptions
+    return (removal_shared_reason(t, snap) if clean is None else removal_shared_reason(t, snap, clean=clean)) or \
+        other_queue_reason(ctx, t.get("hash"), instance)
 
 
 def metadata_only_torrent(t):
@@ -1723,11 +1837,12 @@ def category_move_block(t, snap, target):
     return ""
 
 
-def label_move_block(t, snap, target):
+def label_move_block(t, snap, target, own_move=None):
     """Deluge and rTorrent (qbit-category and its Undo): "" when giving this torrent the label `target` can't move,
     stop or remove it; else why. Fails closed: the client or its labels not read, a label it doesn't have (never
     made), the payload shared or not known to be unshared (shared_payload_reason), a Deluge label that moves
-    completed files or stops or removes at a ratio (its Label plugin options), anything unread."""
+    completed files or stops or removes at a ratio (its Label plugin options), anything unread. own_move: the
+    journal row an Undo puts back; in rTorrent alone no torrent need have that row's label now (RTorrentLabelUndo)"""
     if not isinstance(snap, dict) or not snap.get("ok"):
         return "the torrent client couldn't be read"
     if not isinstance(t, dict):
@@ -1746,7 +1861,7 @@ def label_move_block(t, snap, target):
     if labels is None:
         return f"{DL_CLIENT_LABELS[kind]}'s labels can't be read" + (" (is the Label plugin on?)" if kind == "deluge"
                                                                    else "")
-    if target not in labels:
+    if target not in labels and not (own_move and cl.label_comes_back(own_move, target)):
         return f"{DL_CLIENT_LABELS[kind]} has no label {target!r} (this tool never makes one)"
     if kind == "deluge":
         o = cl.label_options(target)
@@ -1773,14 +1888,14 @@ def torrent_label_ok(kind, label, raw=""):
     return False
 
 
-def torrent_category_block(t, snap, target):
+def torrent_category_block(t, snap, target, own_move=None):
     """qbit-category and its Undo, any client: qBittorrent's category_move_block, Deluge's and rTorrent's
     label_move_block, Transmission refused (no categories)"""
     kind = (t or {}).get("client_kind") or "qbit"
     if kind == "qbit":
         return category_move_block(t, snap, target)
     why = torrent_can(kind, "category")
-    return why or label_move_block(t, snap, target)
+    return why or label_move_block(t, snap, target, own_move=own_move)
 
 
 def with_change_category(path, row, cats, snap=None):
@@ -1801,6 +1916,33 @@ def with_change_category(path, row, cats, snap=None):
         row["category_kept"] = f"category not changed: {why}"
         return path
     return new
+
+
+def none_aired(rs, now_ts):
+    """True when every episode of this download is known to air later: a search now mostly finds the next fake"""
+    airs = [_utc((x.get("episode") or {}).get("airDateUtc")) for x in rs]
+    return bool(airs) and all(a is not None and a > utc_from_ts(now_ts) for a in airs)
+
+
+QUEUE_RECHECK_SECONDS = 300          # a run spends no more than this on queue_still_goes, one check over it at the most
+QUEUE_LATER_WORDS = ("waits for the next run: checking the torrent folders again before each such removal has taken "
+                     f"{QUEUE_RECHECK_SECONDS // 60} minutes in this one")
+# the page's own removal (--only-ids): no run comes that removes the rest. The page shows 80 characters of a reason
+QUEUE_LATER_BY_HAND = ("not reached. Press Check now, then remove the rest: checking the torrent folders again before each "
+                       f"such removal has taken {QUEUE_RECHECK_SECONDS // 60} minutes")
+
+
+def queue_still_goes(model, clients, r, cfg, ctx):
+    """right before the removal of a torrent that goes by an exception (row["exception"]): the client and the disk are read
+    once more. "" when the whole check still says that it may go, and by the same exception; else why it stays"""
+    try:
+        snap = qbit_snapshot(model, clients)
+    except Exception as e:                          # noqa: BLE001  anything at all: it stays
+        return f"the check right before the removal failed ({redact(str(e))[:80]})"
+    clean = {"limit": cfg.get("never_above_percent") or 0}
+    t = (snap.get("torrents") or {}).get(str(r.get("downloadId") or "").lower())
+    why = torrent_keep_reason(r["indexer"], t, snap, ctx, lambda: None, r["instance"], dc_name=r["client"], clean=clean)
+    return why or ("" if clean.get("exception") == r["exception"] else "it changed right before the removal")
 
 
 def queue_delete_path(row, cfg, remove_failed=None):
@@ -1851,6 +1993,17 @@ def queue_sends_words(path):
     return "blocklisted, " + ("searched again" if "&skipRedownload=false" in path else "no new search")
 
 
+def no_addresses(v):
+    """a report's value (JSON-able) as it may be shown or saved: each address in a text down to its host, and what stands under
+    "tracker" the host alone. A report from before 1.2.6 holds a torrent's tracker address whole. Without redact: an id of
+    32 signs is no key here"""
+    if isinstance(v, str):
+        return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", v) if ":" in v else v)
+    if isinstance(v, dict):
+        return {k: _tracker_host(x) if k == "tracker" and isinstance(x, str) else no_addresses(x) for k, x in v.items()}
+    return [no_addresses(x) for x in v] if isinstance(v, list) else v
+
+
 def dl_unhealthy(cli):
     """why removals pause on this library (its download client check is in error: import failures then aren't the
     release's fault), or None. A /health that can't be read pauses them too."""
@@ -1858,7 +2011,7 @@ def dl_unhealthy(cli):
         b = health_blockers(get_list(cli, "/health"), ("DownloadClient",))
     except Exception as e:
         return f"cannot read health ({str(e)[:80]})"
-    return f"{b[0].get('source')}: {str(b[0].get('message') or '')[:100]}" if b else None
+    return f"{b[0].get('source')}: {app_words(b[0].get('message') or '')[:100]}" if b else None
 
 
 # the page's "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): a run
@@ -1941,16 +2094,53 @@ def not_upgrade_lib_hold(n, general, per_lib, verify_hold):
     return drift or verify_hold or ""
 
 
+def queue_look_keep(prev, rep, missed, failed):
+    """1.2.6, --look: the report with what the one before it (prev) said of the libraries that didn't answer now (missed),
+    and "kept": {library: when it was read}. failed: one of them broke off while its queue was read, so which torrents
+    only one side knows can't be told either: those lists stay as they were"""
+    prev = no_addresses(prev) if isinstance(prev, dict) else {}
+    lists = lambda d, k: [x for x in d.get(k) or [] if isinstance(x, dict)] if isinstance(d.get(k), list) else []  # noqa: E731
+    was = prev.get("kept") if isinstance(prev.get("kept"), dict) else {}
+    kept = {}
+    for k in ("rows", "delayed", "normal", "queued", "grab_loops", "early_imports"):
+        old = [x for x in lists(prev, k) if x.get("instance") in missed]
+        rep[k] = [x for x in lists(rep, k) if x.get("instance") not in missed] + old
+        kept.update({x["instance"]: str(was.get(x["instance"]) or prev.get("at") or "") for x in old})
+    # one that broke off after its queue was read shows its old rows: read whole only if those were
+    rep["queued_libs"] = [n for n in rep["queued_libs"] if n not in missed]
+    for n in prev.get("queued_libs") or [] if isinstance(prev.get("queued_libs"), list) else []:
+        if n in missed:
+            rep["queued_libs"] = sorted(rep["queued_libs"] + [n])
+    held = prev.get("not_upgrade_held") if isinstance(prev.get("not_upgrade_held"), dict) else {}
+    rep["not_upgrade_held"] = dict({n: w for n, w in held.items() if n in missed}, **rep["not_upgrade_held"])
+    stops = prev.get("safety_stop") if isinstance(prev.get("safety_stop"), list) else []
+    rep["safety_stop"] = rep["safety_stop"] + [x for x in stops if str(x).split(": ", 1)[0] in missed]
+    if failed:
+        for k in ("qb_only", "arr_only"):
+            rep[k] = lists(prev, k)
+    else:
+        # one that finished after it was taken off is told by its library's history: not read now, as it was
+        old = {str(x.get("name")): x for x in lists(prev, "qb_only") if x.get("left_kind")}
+        rep["qb_only"] = [old.get(str(x.get("name")), x) if x.get("left_kind") == "unread" and x.get("library") in missed
+                          else x for x in lists(rep, "qb_only")]
+    rep["kept"] = kept
+    return rep
+
+
 def cmd_queue_clean(model, args):
     """one run at a time (a CLI run beside the container's): two at once would each send the same removals, each
     count their own max_removals, and the last to write queue-strikes.json would lose the other's strikes. A run
     without --apply counts strikes too (so its list shows what would go when the strikes are reached).
-    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it."""
+    --preview: the same run, read-only, with nothing saved (no strikes, no report): the page's bulk confirm lists it.
+    --look (1.2.6, Check now): reads every queue once and saves the report alone. It gives no strike and saves none, so
+    the next run counts as if nobody had looked; under the same lock, so never beside a run"""
     if getattr(args, "preview", False):
-        if args.apply or getattr(args, "only_ids", None) is not None:
-            die("--preview only reads: not with --apply or --only-ids")
+        if args.apply or getattr(args, "look", False) or getattr(args, "only_ids", None) is not None:
+            die("--preview only reads: not with --apply, --look or --only-ids")
         not_upgrade_libs(args)
         return _cmd_queue_clean(model, args)
+    if getattr(args, "look", False) and (args.apply or getattr(args, "only_ids", None) is not None):
+        die("--look only reads: not with --apply or --only-ids")
     if getattr(args, "only_ids", None) is None and (getattr(args, "max", None) is not None or
                                                     getattr(args, "understood", False)):
         die("--max and --understood belong to --only-ids (the page's bulk removal)")
@@ -1963,13 +2153,18 @@ def cmd_queue_clean(model, args):
 
 
 def _cmd_queue_clean(model, args):
-    preview = bool(getattr(args, "preview", False))
+    preview, look = bool(getattr(args, "preview", False)), bool(getattr(args, "look", False))
     only = queue_bulk_ids(args)
     banner(model, "queue-clean")
     cfg = queue_clean_settings(model)
     clients = connect(model, args.only, queue_clean=True)
+    missed, failed = [], []                          # Lidarrs that didn't answer; libraries whose own read broke off
     if cfg.get("lidarr", True):
-        clients.update(connect_lidarr(model, args.only))
+        clients.update(connect_lidarr(model, args.only, missed))
+    if look:
+        need_an_answer(model, clients)
+        for cli, *_ in clients.values():
+            cli.write_block = "queue-clean --look only reads"
     sp = state_path(model, "queue-strikes.json")
     try:
         with open(sp) as fh:
@@ -1978,7 +2173,7 @@ def _cmd_queue_clean(model, args):
         strikes = {}
     # another shape (a hand edit, a bad restore) counts as none, as the strike log below does
     strikes = {k: v for k, v in strikes.items() if isinstance(v, dict)} if isinstance(strikes, dict) else {}
-    if preview:
+    if preview or look:
         strikes = copy.deepcopy(strikes)     # counted as a run would, never saved
     slp = state_path(model, QUEUE_STRIKE_LOG)
     try:
@@ -1988,8 +2183,9 @@ def _cmd_queue_clean(model, args):
     except (OSError, ValueError):
         slog = {}
     run_at = time.time()
-    journal = None if preview else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
-    out, removed, stopped = [], 0, []
+    journal = None if preview or look else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
+    out, removed, stopped, checked, later = [], 0, [], 0, 0
+    later_words = QUEUE_LATER_WORDS if only is None else QUEUE_LATER_BY_HAND
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
     # Malware, fake, stalled and failed downloads don't depend on the formats and are still removed.
@@ -2008,10 +2204,19 @@ def _cmd_queue_clean(model, args):
     nu_hold = drift_hold or verify_hold
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
-    ctx["strike_log"] = slog
+    ctx["strike_log"], ctx["clients"] = slog, clients
+    if look:
+        ctx.update(look=True, content_path=None, block_path=None)
     try:
         for n, (cli, app, ver) in clients.items():   # every library is reported; only allowed ones are cleaned
-            rows = queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx)
+            try:
+                rows = queue_hold_staying(queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx))
+            except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                if not look:
+                    raise
+                print(f"  {n}: not read ({redact(str(e))[:120]}): its last rows stay")
+                failed.append(n)
+                continue
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
                 if n in was_empty else ""))
@@ -2071,6 +2276,18 @@ def _cmd_queue_clean(model, args):
                       + (f" (no new search: {r['no_research']})" if r.get("no_research") else "")
                       + f"\n         {r['release'][:100]}")
             for r in todo:
+                if args.apply and r.get("exception"):
+                    if checked >= QUEUE_RECHECK_SECONDS:      # each check walks the torrent folders: the rest go next time
+                        r.update(act=False, held=later_words)
+                        later += 1
+                        continue
+                    t0 = time.monotonic()
+                    why = queue_still_goes(model, clients, r, cfg, ctx)
+                    checked += time.monotonic() - t0
+                    if why:                          # something arrived since: the next run looks at it afresh
+                        r.update(act=False, keep_in_client=why, held=f"it changed right before the removal ({why})")
+                        print(f"  {r['title']}: not removed: {why}")
+                        continue
                 path = with_change_category(queue_delete_path(r, cfg, remove_failed), r, cats, ctx.get("snap"))
                 r["path"] = path
                 if "changeCategory=true" in path:
@@ -2079,24 +2296,24 @@ def _cmd_queue_clean(model, args):
                     print(f"         {r['category_kept'][:200]}")
                 if args.apply:
                     # attempt, then the outcome: a refused DELETE never stays in the journal as a removal
-                    journal.write(n, "DELETE", path, None, old=r, phase="attempt")
+                    journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="attempt")
                     try:
                         cli.queue_move_category = path if "changeCategory=true" in path else None
                         cli.delete(path)
                         r["removed"] = True
                         removed += 1
                         strikes.pop(f"{n}:{r['downloadId']}:{r['category']}", None)
-                        journal.write(n, "DELETE", path, None, old=r, phase="ok")
+                        journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="ok")
                     except (RuntimeError, urllib.error.URLError, http.client.HTTPException, OSError) as e:
                         if write_outcome(e) == "error":
                             r["error"] = str(e)[:200]
-                            journal.write(n, "DELETE", path, None, old=r, phase="error", error=r["error"])
+                            journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="error", error=r["error"])
                             print(f"  could not remove {r['title']}: {r['error']}")
                             continue
                         # no clear answer: the arr may or may not have removed it. Say so, and send nothing more here.
                         why = redact(str(e))[:120] if isinstance(e, RuntimeError) else type(e).__name__
                         r["error"] = f"no answer ({why}): it may or may not have been removed"
-                        journal.write(n, "DELETE", path, None, old=r, phase="unknown",
+                        journal.write(n, "DELETE", path, None, old=no_addresses(r), phase="unknown",
                                       error=f"{type(e).__name__}: {e}"[:300])
                         print(f"  {r['title']}: {r['error']}; no more removals in {n} this run")
                         break
@@ -2104,7 +2321,7 @@ def _cmd_queue_clean(model, args):
     except BaseException:
         # a library that couldn't be read, or a stop: keep every strike counted so far (unfiltered: the
         # libraries not reached this run keep theirs), so the next run doesn't start them over
-        if not preview:
+        if not preview and not look:
             for k, v in strikes.items():        # the time until a run reads them again is not time seen stuck
                 if v.get("seen") != run_at and k.split(":", 1)[0] not in (ctx.get("read") or ()):
                     v["unread"] = True
@@ -2115,20 +2332,37 @@ def _cmd_queue_clean(model, args):
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
                           "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX}))
         return 0
-    # forget strikes for downloads that are gone or fine now
-    strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
-    write_json_atomic(sp, strikes)
-    if "slow_searched" in ctx:
-        write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
-    slog = strikes_kept(slog, run_at, ctx.get("read") or ())
-    write_json_atomic(slp, slog)
+    if not look:
+        # forget strikes for downloads that are gone or fine now
+        strikes = strikes_kept(strikes, run_at, ctx.get("read") or ())
+        write_json_atomic(sp, strikes)
+        if "slow_searched" in ctx:
+            write_json_atomic(state_path(model, QUEUE_SLOW), ctx["slow_searched"])     # this run's own are in its journal
+        slog = strikes_kept(slog, run_at, ctx.get("read") or ())
+        write_json_atomic(slp, slog)
+    last = read_json_quiet(state_path(model, "queue-clean.json"))
     extra = queue_clean_extras(model, ctx, args)
-    write_json_atomic(state_path(model, "queue-clean.json"),
-                      dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
-                            # without the malware list: the owner's own patterns are compiled in it
-                            "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                            "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
-                            "not_upgrade_held": nu_held}, **extra))
+    report = dict({"at": now().isoformat(timespec="seconds"), "applied": bool(args.apply),
+                   # do queue cleaning's own runs remove? A look and the page's own removal say what the last run said
+                   "removes": bool(args.apply) if not look and only is None else
+                   isinstance(last, dict) and last.get("removes") is True,
+                   # without the malware list: the owner's own patterns are compiled in it
+                   "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
+                   "rows": no_addresses(out), "safety_stop": stopped, "later": later, "by_hand": only is not None,
+                   "not_upgrade_hold": nu_hold,
+                   "not_upgrade_held": nu_held}, **no_addresses(extra))
+    if later:
+        print(f"\n  {later} not removed in this run: {later_words}")
+    if look:
+        rp = state_path(model, "queue-clean.json")
+        prev, unread = read_json_quiet(rp), {*model.c["instances"], *missed} - set(clients) | set(failed)
+        if "?" in missed and isinstance(prev, dict):         # no Lidarr could be looked for: what isn't in the config stays
+            unread |= {str(x.get("instance")) for x in prev.get("rows") or [] if isinstance(x, dict)} - set(clients)
+        report = dict(queue_look_keep(prev, report, unread, failed), look=True)
+        write_json_atomic(rp, report)
+        print(json.dumps({"ok": True, "look": True, "kept": report["kept"]}))
+        return 0
+    write_json_atomic(state_path(model, "queue-clean.json"), report)
     acts = sum(1 for r in out if r["act"])
     for n, why in sorted(nu_held.items()):
         if any(r.get("held") == why and r.get("category") == "not_upgrade" and r.get("instance") == n for r in out):
@@ -2304,13 +2538,19 @@ def queue_clean_extras(model, ctx, args):
         qb_names = {d.get("name") for d in dcs.values()}
         if not getattr(args, "only", None):
             alone = {h: t for h, t in snap["torrents"].items()
-                     if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen}
+                     if t.get("category") in cats and (known_progress(t) or 0) < 1 and h not in seen}
             ours = torrents_we_left(model, alone)
             # took_off: the removal of this tool's that took it off the queue (OPS-4), null when none did
             out["qb_only"] = [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
                                "progress": t.get("progress"), "added_on": t.get("added_on"),
                                "took_off": ours.get(str(h).upper())}
                               for h, t in sorted(alone.items(), key=lambda x: x[1].get("added_on") or 0)]
+            # 1.2.6: the ones that finished since: they left this list the moment they needed somebody
+            out["qb_only"] += [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),
+                                "progress": t.get("progress"), "added_on": t.get("added_on"), "took_off": was,
+                                "left_kind": kind, "library": was.get("instance"),
+                                "folder": str(t.get("content_path") or t.get("save_path") or "")[:500]}
+                               for t, was, kind in left_finished(model, snap, seen, ctx.get("clients") or {}).values()]
         out["arr_only"] = [dict(v, downloadId=h) for h, v in sorted(seen.items())
                            if v["protocol"] == "torrent" and v["client"] in qb_names and h not in snap["torrents"]]
         out["tracker_errors"] = tracker_errors(snap, cats)
@@ -2319,8 +2559,9 @@ def queue_clean_extras(model, ctx, args):
     for n, L in (ctx.get("loops") or {}).items():
         for k, v in L.items():
             loops.append(dict(v, instance=n, key=k))
-    old = update_grab_loops_seen(state_path(model, "grab-loops-seen.json"),
-                                 {f"{x['instance']}|{x['key']}" for x in loops})
+    # a look tells nobody: a new loop stays new, for the run that alerts about it
+    old = {f"{x['instance']}|{x['key']}" for x in loops} if ctx.get("look") else update_grab_loops_seen(
+        state_path(model, "grab-loops-seen.json"), {f"{x['instance']}|{x['key']}" for x in loops})
     new = [x for x in loops if f"{x['instance']}|{x['key']}" not in old]
     out["gone"] = {n: m for n, m in (ctx.get("gone") or {}).items() if m}
     n_at = collections.Counter(at for m in out["gone"].values() for at in m.values())
@@ -2330,6 +2571,7 @@ def queue_clean_extras(model, ctx, args):
         if k >= REMOVED_TOGETHER_MIN:
             x["together"] = k
     out["grab_loops"] = loops
+    out["early_imports"] = ctx.get("early") or []
     out["removals"] = removal_outcome(model, ctx.get("came") or {}, ctx.get("block_days", 7))
     by_title = collections.OrderedDict()
     for x in loops:
@@ -2376,6 +2618,86 @@ SEARCH_UNDO_GRAB_SOURCES = ("InteractiveSearch",)         # what the run's own P
 SEARCH_UNDO_UNTICKED = ("undo-search-run --apply needs --understood (the confirm page's tick box): nothing was "
                         "removed")
 SEARCH_UNDO_JOURNAL_READ_MAX = 8 << 20
+
+
+def imported_by_hand(t, was, app, recs, imports):
+    """1.2.6: was this torrent imported after it was taken off (was: torrents_we_left's)? Radarr and Sonarr often write a
+    Manual Import without the download's id. imports: the library's imports since. One counts that came from the torrent's
+    own file or folder, by its name in droppedPath (a Move takes it away, so the disk can't say). So do later imports of
+    all it was grabbed for (recs: its own history): the movie, or every episode of it"""
+    off, key = _local_iso_ts(was["at"]), "movieId" if app == "radarr" else "episodeId"
+    save = str(t.get("save_path") or "").rstrip("/") + "/"
+    at = str(t.get("content_path") or "")
+    names = {str(t.get("name") or ""), at[len(save):].split("/")[0] if at.startswith(save) else ""} - {"", ".", ".."}
+    later = [r for r in imports if (parse_utc(r.get("date")) or 0) > (off or 0)]
+    for r in later:
+        d = r.get("data") if isinstance(r.get("data"), dict) else {}
+        if names & set(re.split(r"[\\/]", str(d.get("droppedPath") or ""))):
+            return True
+    want = {r.get(key) for r in recs} - {None, 0}
+    return bool(want) and want <= {r.get(key) for r in later}
+
+
+LEFT_LOOKUPS = 60                   # history reads a run for torrents that finished after they were taken off
+
+
+def not_there(e):
+    """1.2.6: does this error say that the file or folder isn't there (gone while a check walked)? Any other one says that
+    it is and can't be read: a report names it, and never counts it as empty"""
+    return isinstance(e, (FileNotFoundError, NotADirectoryError))
+
+
+def nothing_there(lp):
+    """1.2.6: is it certain that this download isn't on the disk? Only when looking says "not there" (a file that can't be
+    looked at is there) in a folder that holds something else: a mount that is gone leaves a bare one"""
+    try:
+        os.lstat(lp)
+        return False
+    except OSError as e:
+        if not not_there(e):
+            return False
+    try:
+        return bool(os.listdir(os.path.dirname(lp)))
+    except OSError:
+        return False
+
+
+def left_finished(model, snap, seen, clients):
+    """1.2.6: {hash: (row, took_off, kind)}: the torrents queue cleaning took off a queue as stuck and left in their client,
+    and that are complete there now, though no app waits for them. kind: "finished" (never imported: the library's history
+    has no import of that download, none from its folder and none of its movie or episodes since), "nofile" (complete, and surely nothing on disk: a fake) or "unread" (its library's history couldn't be
+    read). One that was imported since, or came back into a queue, is none. Reads only"""
+    done = {h: t for h, t in (snap.get("torrents") or {}).items()
+            if isinstance(t.get("progress"), (int, float)) and t["progress"] >= 1 and h not in seen}
+    out, asked, since, ours = {}, 0, {}, torrents_we_left(model, done)
+    for h, was in sorted(ours.items()):
+        t = done.get(h.lower())
+        if t is None or was["by"] != "queue-clean" or not was["left"] or was.get("category") not in QUEUE_SPEED_CATEGORIES:
+            continue
+        cli, app = (clients.get(was.get("instance")) or (None, None))[:2]
+        kind = "unread"
+        if cli is not None and app in ("radarr", "sonarr") and asked < LEFT_LOOKUPS:
+            asked += 1
+            try:
+                r = cli.get(f"/history?page=1&pageSize=200&downloadId={urllib.parse.quote(h)}")
+                recs = r["records"]
+                num = HISTORY_TYPES[app]["downloadFolderImported"]
+                if any(x.get("eventType") in ("downloadFolderImported", num, str(num)) for x in recs):
+                    continue
+                if was["instance"] not in since:       # one read a library, back to the oldest removal
+                    first = min(_local_iso_ts(w["at"]) for w in ours.values() if w.get("instance") == was["instance"])
+                    since[was["instance"]] = history_since(cli, utc_from_ts(first).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                                           ["downloadFolderImported"])
+                if imported_by_hand(t, was, app, recs, since[was["instance"]]):
+                    continue
+                kind = "finished"
+            except Exception:                       # noqa: BLE001  not read: said as that, never as "not imported"
+                kind = "unread"
+        lp = _xseed_state(snap)["local"].get(h.lower())
+        if kind == "finished" and lp and nothing_there(lp):
+            kind = "nofile"
+        out[h.lower()] = (t, was, kind)
+    return out
 
 
 def _local_iso_ts(v):

@@ -4,7 +4,7 @@
 # uhd_unplayed is watch-audit's list of 4K copies nobody played while an HD copy stays. space_steps adds up, from
 # the reports that are there, what each way to free space can give back, surest first, a file never counted twice.
 # Both only read and only list: nothing here deletes, moves, searches or stages anything.
-SPACE_STEPS = ("bins", "copies", "torrents", "leaving", "uhd", "x264")
+SPACE_STEPS = ("bins", "quarantine", "copies", "torrents", "twice", "leaving", "uhd", "x264")
 SPACE_OLD_DAYS = 8                       # a weekly report and a day: an older one is said and adds nothing
 # why a 4K copy with an HD copy isn't on the list
 UHD_KEPT = ("played", "new", "one_file", "episodes", "unread", "poor", "unmatched")
@@ -187,9 +187,37 @@ def _uhd_clean(t):
             "unchecked": t.get("unchecked") is True} if fl else None
 
 
+def space_quarantine(c, jdir, today=None):
+    """1.2.6: what already waits in the quarantine, listed now as the Quarantine page lists it (read-only) -> {"folders":
+    quarantine_inventory's, an expired file that may be the only copy marked "stays"; "unread": the media roots whose
+    quarantine couldn't be read; "expire_days", "cleanup"}, or None when there is no quarantine to speak of"""
+    conf, forbid = quarantine_conf(c), quarantine_forbid(c)
+    unread, shut, closed = [], False, []
+    folders = quarantine_inventory(conf["roots"], forbid, today, conf["expire_days"], unread=closed)
+    for root in conf["roots"]:
+        ok = os.path.isdir(root) and not any(_path_under(x, os.path.realpath(root)) for x in closed)
+        for qd in [os.path.join(os.path.realpath(root), d) for d in QUARANTINE_DIRS]:
+            if not ok or os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
+                continue
+            try:
+                days = [os.path.join(qd, x) for x in os.listdir(qd) if quarantine_day(x)]
+            except OSError:
+                ok = False
+                continue
+            ok = all(os.access(x, os.R_OK | os.X_OK) for x in days if not os.path.islink(x))
+        shut = shut or (not ok and os.path.isdir(root))                  # a quarantine is there, but closed to us
+        if not ok:
+            unread.append(str(root))
+    if not folders and not shut and not conf["enabled"]:
+        return None                              # off and nothing in it
+    return {"folders": quarantine_mark_kept(folders, jdir), "unread": unread, "expire_days": conf["expire_days"],
+            "cleanup": conf["cleanup_enabled"] is True}
+
+
 def space_steps(reps, conf, now_ts=None):
     """what each way to free space can give back, surest first (SPACE_STEPS) -> {"steps": [...], "bytes": all of them}.
     reps: the saved reports: storage, files (storage-audit's file list), torrents, leaving, watch, upgrades; None: missing.
+    quarantine: space_quarantine's answer; None: no quarantine, so no step.
     conf: "leaving": is Leaving Soon on; "covers": the libraries whose x264 files the upgrade search looks for; "gone":
     {(library, title id)} deleted since the reports. A step: "id", "bytes", "n" (files or torrents), "state": "ok",
     "empty", "missing", "damaged", "old", "earlier" (made before 1.2.0), "off" or "unknown" (only "ok" adds bytes), "at", "total" (so far), and its own
@@ -208,6 +236,7 @@ def space_steps(reps, conf, now_ts=None):
         of[(r.get("lib"), r.get("item"))].append(r)
         now_ids.add((r.get("lib"), r.get("file")))
     taken, whole, out = set(), set(), []         # files, and titles whose files aren't known, an earlier step has
+    left, stay = set(), {}                       # files Leaving Soon has; a copy that goes -> the copy that stays for it
 
     def step(i, rep, at, **kw):
         s = dict({"id": i, "bytes": 0, "n": 0, "state": _space_age(rep, at, now_ts), "at": at}, **kw)
@@ -231,13 +260,32 @@ def space_steps(reps, conf, now_ts=None):
         if s["state"] == "empty" and b["bytes"] is None:
             s["state"] = "unknown"               # no bin set, or none that could be measured
 
-    s = step("copies", st, walked, unsure=0, least=False)
+    qr = reps.get("quarantine")
+    if isinstance(qr, dict):
+        fo = lst(qr.get("folders"))
+        unread = [x for x in qr.get("unread") if isinstance(x, str)] if isinstance(qr.get("unread"), list) else []
+        due = [r for f in fo if f.get("expired") for r in lst(f.get("rows")) if (_num(r.get("links")) or 1) <= 1]
+        free, wait = [r for r in due if not r.get("stays")], [f for f in fo if not f.get("expired")]
+        num = lambda f, k: size(f.get(k)) - size(f.get("linked" if k == "files" else "linked_bytes"))      # noqa: E731
+        s = {"id": "quarantine", "at": None, "bytes": round(sum(size(r.get("size")) for r in free)), "n": len(free), "state": "",
+             "least": bool(unread) or any(f.get("expired") and f.get("listed_all") is False for f in fo),
+             "stays": len(due) - len(free), "linked": sum(size(f.get("linked")) for f in fo),
+             "wait": sum(num(f, "files") for f in wait), "wait_bytes": round(sum(num(f, "bytes") for f in wait)),
+             "next": min([size(qr.get("expire_days")) + 1 - size(f.get("age_days")) for f in wait if num(f, "files")] or [0]),
+             "unread": unread, "expire_days": size(qr.get("expire_days")), "cleanup": qr.get("cleanup") is True}
+        out.append(s)
+        done(s)
+        if s["state"] == "empty" and unread:
+            s["state"] = "unknown"
+
+    s = step("copies", st, walked, unsure=0, linked=0, least=False)
     if not s["state"]:
         loose = [r for r in lst(fs.get("untracked")) if isinstance(r.get("path"), str)
                  and not set(QUARANTINE_DIRS) & set(r["path"].split("/"))]
         two = {os.path.normpath(r["path"]): r for r in loose if untracked_why(r) == "second"}
-        s.update(bytes=round(sum(size(r.get("gb")) for r in two.values()) * 1e9), n=len(two), unsure=len(loose) - len(two),
-                 least=(_num(fs.get("untracked_count")) or 0) > len(lst(fs.get("untracked"))) or bool(fs.get("stopped")))
+        free = [r for r in two.values() if not r.get("linked")]            # a hardlink elsewhere (a torrent's): nothing comes back
+        s.update(bytes=round(sum(size(r.get("gb")) for r in free) * 1e9), n=len(free), linked=len(two) - len(free), unsure=len(loose) - len(two),
+                 least=(_num(fs.get("untracked_count")) or 0) > len(lst(fs.get("untracked"))) or bool(fs.get("stopped") or fs.get("unread")))
         done(s, off=never)
 
     ta = reps.get("torrents")
@@ -251,8 +299,22 @@ def space_steps(reps, conf, now_ts=None):
         if s["state"] == "empty" and not seen and (s["note"] or not isinstance(qc.get("done_seeding"), list)):
             s["state"] = "unknown"
 
+    s = step("twice", sf, dct(sf).get("at"), titles=0, doubt=0)
+    if not s["state"]:
+        for (app, _id), by in copies_by_title(rows).items():               # Storage → Copies' own number, by its own rule
+            rule = copies_rule(app, by)
+            marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
+            going = {n: fs_ for n, (fs_, _own) in rule["twice"].items() if fs_}
+            for n, fs_ in going.items():
+                taken |= {(n, f.get("file")) for f in fs_}
+                keep = next(k for k in rule["kept"] if marks[k] == marks[n])
+                stay.update({(n, f.get("item")): (keep, by[keep][0].get("item")) for f in fs_})
+                s["bytes"], s["n"] = s["bytes"] + sum(size(f.get("size")) for f in fs_), s["n"] + len(fs_)
+            s["titles"], s["doubt"] = s["titles"] + bool(going), s["doubt"] + bool(going and rule["doubt"])
+        done(s)
+
     ls = reps.get("leaving")
-    s = step("leaving", ls, dct(ls).get("at"), titles=0, held=0)
+    s = step("leaving", ls, dct(ls).get("at"), titles=0, held=0, above=0)
     if not conf.get("leaving") or dct(ls).get("preview") is True:
         s["state"] = "off"
     if not s["state"]:
@@ -265,34 +327,39 @@ def space_steps(reps, conf, now_ts=None):
                     s["held"] += 1
                     continue
                 ss = r.get("seasons") if isinstance(r.get("seasons"), list) else None
-                mine = [f for f in of.get(k, ()) if (ss is None or f.get("season") in ss) and (k[0], f.get("file")) not in taken]
+                mine = [f for f in of.get(k, ()) if (ss is None or f.get("season") in ss) and (k[0], f.get("file")) not in taken
+                        and (k[0], f.get("file")) not in left]
                 if k[0] in read:
-                    taken |= {(k[0], f.get("file")) for f in mine}
+                    left |= {(k[0], f.get("file")) for f in mine}
                     got = sum(size(f.get("size")) for f in mine)
                 else:                            # no file list to say which files: the report's size, the title as a whole
                     got = 0 if k in whole else size(r.get("size"))
                     whole.add(k)
                 if got:
                     s["bytes"], s["n"], s["titles"] = s["bytes"] + got, s["n"] + max(1, len(mine)), s["titles"] + 1
+                elif k in stay:
+                    s["above"] += 1
         done(s)
+        taken |= left
 
     wa = reps.get("watch")
     u = dct(wa).get("uhd_unplayed")
-    s = step("uhd", wa, dct(wa).get("at"), titles=[], since=dct(u).get("since"), why=str(dct(u).get("why") or ""),
+    s = step("uhd", wa, dct(wa).get("at"), titles=[], above=0, since=dct(u).get("since"), why=str(dct(u).get("why") or ""),
              kept=dct(dct(u).get("kept")), young=dct(u).get("young") is True,
              not_read=[x for x in dct(u).get("not_read") if isinstance(x, str)] if isinstance(dct(u).get("not_read"), list) else [], window=dct(u).get("window_days"))
     if not s["state"] and not isinstance(u, dict):
         s["state"] = "earlier"                   # a report from before 1.2.0
     if not s["state"]:
-        going = {k for k in whole} | {(f.get("lib"), f.get("item")) for f in rows if (f.get("lib"), f.get("file")) in taken}
+        going = {k for k in whole} | {(f.get("lib"), f.get("item")) for f in rows if (f.get("lib"), f.get("file")) in left}
         for t in filter(None, map(_uhd_clean, lst(u.get("titles")))):
             k, hd = (t["lib"], t["item"]), (t["hd"], t["hd_item"])
-            if k in gone or k in whole or hd in gone or hd in going:
+            if k in gone or k in whole or hd in gone or hd in going or stay.get(hd) in going:
                 continue                         # no HD copy would stay
             fl = [(k[0], f[0], size(f[1])) for f in t["files"]]
             # the file list no longer has it: replaced or deleted since
             if k[0] in read and _space_newer(dct(sf).get("at"), dct(wa).get("at")):
                 fl = [f for f in fl if f[:2] in now_ids] if hd in of or hd[0] not in read else []
+            s["above"] += bool(fl and all(f[:2] in taken for f in fl))
             fl = [f for f in fl if f[:2] not in taken]
             if fl:
                 taken |= {f[:2] for f in fl}

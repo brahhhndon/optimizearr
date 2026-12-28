@@ -3,6 +3,164 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.6 (2026-12-28)
+
+Queue cleaning and deletes with fewer surprises, finished downloads that nothing imported, and two small score changes. After the
+update one plan runs by itself and only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and Radarr
+and Sonarr score as before. **If queue cleaning removes downloads for you, read "Queue" first:** it now also removes torrents that
+never got any data and, only with "Leave alone past" set, stuck ones in the incomplete folder. Category moves on Deluge or
+rTorrent: read the first line below. No job or option is turned on for you.
+
+- **Category moves now work on Deluge and rTorrent.** If you have them on, finished torrents there really move to the
+  rule's category from the first run after this update. Before, the tool didn't read when a torrent finished, so none
+  was ever moved. No move without that time.
+- **Private trackers: only the tracker's name is kept now.** Since 1.0.0 the queue report held a listed torrent's full
+  tracker address, often with your passkey, and `/api/queue` showed it to all who can read your pages. If that is only
+  you, do nothing. If not, get a new passkey after this update.
+- **Old reports are cut when they are read.** Old queue cleaning journals and the state database are not changed: they
+  hold the old address until they expire (180 days unless you changed it). No page shows it. Don't share a copy of
+  `/config`.
+- **Keys in an app's own words are hidden too.** Three reports could show SABnzbd's API key or an indexer's. If others can
+  read your pages, make new keys after this update. Then put SABnzbd's in Radarr, Sonarr and Optimizearr, and the
+  indexer's wherever you use it, or downloads stop.
+
+**Torrent clients**
+
+- **Category rules that go in a circle move nothing.** With `radarr` to `seed` and `seed` to `radarr`, the same torrents
+  were moved again at every run. Now the job says which rules, turning it on is refused, and an import leaves them out.
+- **Undo of a category move works on rTorrent when the old label is gone.** rTorrent has a label only while a torrent has
+  it, so after moving the last one Undo put nothing back. It now puts back the label that torrent had, and no other.
+- **A torrent that just finished in Transmission is no longer tagged "noHL".** The 24-hour wait counted from when it was
+  added, not from when it finished. If a client doesn't say when a torrent finished, it isn't tagged, and the log says
+  so.
+- **Space pause says when it can't tell how much room is left.** Without qBittorrent, or with several, it needs `path`
+  in its settings. Without it, it did nothing and still counted as set up. The turn-on page, Schedule and the job's
+  result now say so.
+- **A torrent under a `usenet` folder that can't be read here keeps the others in the client.** It may link to their
+  files, so nobody can tell whether they are shared.
+
+**Storage and deletes**
+
+- **The delete button is for the worse copy.** For a movie in two libraries, To fix and Copies side by side now name the same one:
+  the lower score, or the smaller file when the scores are equal. No copy is named when that can't be told, or when the
+  libraries give points in different ways.
+- **"GB to free" is right for titles kept twice.** It counts what really comes back: every copy but the one to keep, and of a series
+  only the episodes both libraries have.
+- **Same file name, no storage folders set:** Delete this copy… is now refused also when the sizes differ, because an app can list an
+  old size. Set the storage folders to let Optimizearr look.
+- **Two deletes never cross.** Delete this copy…, Replace corrupt file…, Leaving Soon's delete and Empty expired… now wait for each
+  other, so two presses at once can't delete both copies of a title.
+- **A damaged file no longer counts as the copy that stays.** When the last integrity scan found that the other copy won't play,
+  Delete this copy… and Empty expired… now refuse, and say why.
+- **A Recycle Bin inside a library folder** no longer shows up as files that no app has, and a folder in it can't be added as a title.
+- **Quarantine says when a file may be your only copy:** a leftover file from a torrent folder says so on the confirm page. Every page
+  now says that Empty expired… is turned on under Settings → Rules → Quarantine rules.
+
+**Docs**
+
+- **README and install say what stays behind when you remove the container,** and what to undo first.
+- **The README's `docker run` gives the container 70 seconds to stop,** so an update no longer cuts an upgrade search short.
+- **The FAQ answers "Why does it grab the same release again?" and other common troubles,** and the comparison page is up to
+  date for Recyclarr, Configarr, Cleanuparr and Rangarr.
+- **The assistant guide starts with `doctor`,** not the whole test suite, and covers both parts of the first setup.
+
+**Explain**
+
+- **"Would it replace your file?" says when that depends on an Apply:** with saved changes that you haven't applied yet, such as
+  Smallest files, it no longer says a plain no about a release that may be an upgrade after the Apply.
+
+**Naming fix**
+
+- **The pilot renames the title you confirmed, and no other.** Two titles of one name in a library were both renamed. When
+  the list changed since the page was drawn, it asks you to pick again.
+- **A pilot that renamed nothing no longer unlocks the batches.** It says so, and you pick another title.
+- **It lists only files a rename can help.** Files whose names already have the codec and the group are counted in one line
+  that links to Mis-scored files.
+- **Every library can get its pilot.** The menu stopped at 300 titles over all libraries, so a second library could be left
+  out. The counts are of all titles now.
+
+**Free up space**
+
+- **Already in the quarantine is one of the ways.** It shows the space of files whose time is over, and how much still
+  waits. Files that are linked somewhere else, or that may be your only copy, are counted apart and add nothing.
+- **Titles kept in two libraries are now one of the ways,** with the same number Copies side by side shows and a link to it. Before,
+  the page left them out and said that no second copy was found.
+- **An old file that a torrent or another folder still links to adds nothing now,** because deleting it frees no space. The page says how
+  many there are.
+
+**Queue cleaning**
+
+- **A word in a release's name no longer makes it a failed import.** A finished download called "Password…" or "The
+  Sample…" that only waited, for example on a locked file, could be removed. Now only what Radarr or Sonarr says counts,
+  or a sample's file name.
+- **"Far too small" no longer guesses a length.** With no length known in Radarr or Sonarr, a small download was judged
+  as a 100-minute film or a 45-minute episode and could be removed. Now it is only listed, with "length unknown".
+
+**Queue**
+
+- **Check now on Queue and Strikes:** reads the queues once and shows what it finds, without waiting for the next run. It
+  only looks: nothing is removed, no search starts and no strike is given, also when queue cleaning removes on its own.
+- **`queue-clean --look` renews the report and does nothing else:** no removal, no strike, no search. Queue and Strikes say
+  so, and how old the downloads of a library are that didn't answer.
+- **Queue cleaning now removes and blocklists a torrent that never downloaded anything** (qBittorrent only). qBittorrent and
+  the disk must both say so, and `path_map` must be shown right by another torrent. No new search before the episode airs.
+- **Downloads that finished after they were taken off the queue are listed,** with their folder, under In qBittorrent only,
+  and as one row on To fix. Fakes left in qBittorrent have their own list there.
+- **Your limit "Leave alone past" now also decides about unfinished torrents in qBittorrent's incomplete folder.** With no
+  limit they all stay: a stuck season pack there could be removed before, and isn't now. With one, stuck ones below it are
+  deleted with the part they have.
+- **If you already set `never_above_percent`, that deleting starts with this update.** Set it to 0 (Settings → Rules → Queue
+  cleaning rules → Leave alone past) if you don't want it.
+- **A stuck upgrade whose torrent has to stay in its client now stays in the queue too,** so Radarr/Sonarr still imports it when
+  it finishes. This is only so when every title in it is known to have a file.
+- **Any other stuck torrent that must stay in its client leaves the queue as before,** so another release can come. If it
+  finishes later, nothing imports it by itself: To fix lists it, and you import it by hand.
+- **Without a `path_map`, no stuck upgrade leaves the queue by itself any more,** because its files can't be checked. Set it under
+  Settings → Integrations, at your torrent client ([how](docs/download-clients.md#cross-seeds)).
+
+**Changes to apply**
+
+- **Undoing an Apply also monitors the titles again that it unmonitored (Leaving Soon).** Restore… names them first:
+  the app looks for them again and may download. A season that had an episode off before stays off, and is named.
+  For an Apply made before this version it only says how many stay off.
+
+**Wanted**
+
+- **A list that couldn't be read says "not read", never 0.** The last good list stays, with its age. Check again no longer
+  throws the lists away before it reads.
+- **Below cutoff says what the file is and what it should be:** "WEBDL-720p, wants Bluray-1080p".
+- **Find a title** on one library's Missing or Below cutoff list. It says how many titles it looked through.
+- **"In the queue" on titles that are there,** so you don't search them again. It says when the queue was checked.
+
+**Scores**
+
+- **4K: an MP4 release ranks below the same one in MKV.** Managed (4K) libraries get one more format, "MP4 release" at -125; Dolby Vision, HDR or a listed group still counts for more. It needs an Apply. A 4K file you have from an MP4 release can be replaced by the MKV.
+- **More Usenet re-posts keep their encoder's rank.** This is for encoders whose name counts only at the end: `-Scrambled`, `-RePACKPOST`, and two such tags in a row, such as `-xpost-Obfuscated`. It needs an Apply.
+
+**To fix**
+
+- **An episode imported days before it airs, from a file with an unrelated name,** gets a row: it may be a fake, so play it
+  first. Early files with a fitting name are left out.
+
+**Buttons and confirms**
+
+- **A torrent stays when a file in the torrent folders can't be looked at.** An older fault: in a folder that could be listed
+  but not opened, a file shared with another torrent went unseen, so this torrent's files could be deleted. A hardlinked
+  copy survived that, a symlink lost its data.
+- **Queue says what to do when a folder keeps torrents in their client** because it can't be read.
+
+**Leaving Soon**
+
+- **A title stays when its folder can't be looked at here** and another library may keep files in it. Until now that check
+  found nothing then, and the delete could take the other library's files too.
+
+**Storage**
+
+- **The Storage check names the folders it couldn't read** on Storage and To fix. Until now their files were missing from the
+  lists as if all was well, and a Recycle Bin that couldn't be read counted as 0 GB.
+- **The torrent check names them too,** on To fix, instead of saying 0 left behind and 0 dangerous files.
+- **Quarantine no longer says it is empty** when its folder can't be opened.
+
 ## Version 1.2.5 (2026-12-27)
 
 Score fixes, a "Smallest files" order you can pick, and an answer to "would this release replace my file?". After the

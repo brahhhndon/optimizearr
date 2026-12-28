@@ -150,6 +150,51 @@ class Expire(unittest.TestCase):
         return mock.patch.object(T, "quarantine_expire_refusal", lambda p, *a, **k: (
             (None, None, "changed since") if p in paths else real(p, *a, **k)))
 
+    def test_it_waits_for_another_delete(self):
+        """1.2.6: else a Replace beside it could take the kept copy right after it was looked for, and both files are gone"""
+        real, ids = T._run_lock, self.ids(self.old)
+        with real(T.state_path(self.m, "delete-file.lock")) as held, mock.patch.object(T, "_run_lock", lambda p, wait=0: real(p)):
+            self.assertTrue(held)
+            with self.assertRaisesRegex(T.Abort, "another file is being deleted right now"):
+                self.act(ids, understood=True)
+            self.assertTrue(os.path.exists(self.old))
+            T.act_quarantine(self.m, argparse.Namespace(do="quarantine-expire", target=ids[0], preview=True, understood=False),
+                             self.jpath, lambda **r: self.out.append(r))                                  # only a look
+        os.unlink(self.kept)                                                    # what the other press deleted meanwhile
+        with self.assertRaisesRegex(T.Abort, "none of them may be deleted"):
+            self.act(ids, understood=True)
+        self.assertTrue(os.path.exists(self.old))
+
+    def test_a_kept_copy_that_failed_the_integrity_scan_is_none(self):
+        """1.2.6: the only good copy could go while the scan had already found the kept one damaged"""
+        st = os.stat(self.kept)
+        key, words = f"{st.st_size}:{int(st.st_mtime)}", "failed the last integrity scan: this may be your only good copy"
+        cache = os.path.join(self.m.state_dir, T.INTEGRITY_CACHE)
+        for case, row, bad in (("fails", {"ok": False, "kind": "decode_errors", "key": key}, True),
+                               ("fails, no length", {"ok": False, "kind": "zero_duration", "key": key}, True),
+                               ("changed since: size", {"ok": False, "kind": "decode_errors", "key": f"1:{int(st.st_mtime)}"}, False),
+                               ("changed since: time", {"ok": False, "kind": "decode_errors", "key": f"{st.st_size}:1"}, False),
+                               ("couldn't check", {"ok": False, "kind": "timeout", "key": key}, False),
+                               ("plays", {"ok": True, "key": key}, False),
+                               ("no scan", None, False)):
+            with self.subTest(case):
+                if row:
+                    with open(cache, "w") as fh:
+                        json.dump({self.kept: row}, fh)
+                else:
+                    os.unlink(cache)
+                self.go(self.ids(self.old), preview=True)
+                r = self.out[-1]["preview"]["rows"][0]
+                self.assertEqual((r["ok"], words in r["why"]), (not bad, bad))
+                inv = T.quarantine_mark_kept(T.quarantine_inventory([self.root], (), TODAY, 30), os.path.dirname(self.jpath))
+                self.assertEqual([words in x["stays"] for f in inv if f["expired"] for x in f["rows"]], [bad, bad])
+                if bad:
+                    with self.assertRaisesRegex(T.Abort, words):
+                        self.go(self.ids(self.old), understood=True)
+                    self.assertTrue(os.path.exists(self.old))
+        self.go(self.ids(self.old), understood=True)
+        self.assertFalse(os.path.exists(self.old))
+
     def test_a_refused_row_is_kept_and_the_others_go(self):
         with self.refuse({self.old2}):
             self.go(self.ids(self.old, self.old2), understood=True)
@@ -363,7 +408,7 @@ class AuditWritesTheFileList(SA.StorageBase):
 def row(lib, app, item, file, title, size, codec="x264", hours=2.0, **kw):
     return dict({"lib": lib, "app": app, "item": item, "file": file, "title": title, "year": 2020, "season": None,
                  "tmdb": kw.pop("tmdb", None), "tvdb": None, "size": size, "hours": hours, "codec": codec,
-                 "video": codec, "res": "1920x1080", "hdr": "", "audio": "AC3 6", "score": 10, "quality": "Bluray-1080p",
+                 "video": codec, "res": "1920x1080", "hdr": "", "audio": "AC3 6", "score": 10, "points": "same", "quality": "Bluray-1080p",
                  "path": f"/data/{lib}/{title}/{title}.mkv"}, **kw)
 
 

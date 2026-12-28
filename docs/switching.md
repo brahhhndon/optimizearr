@@ -30,7 +30,9 @@ are never imported.
    renamed, rewritten or deleted.
 3. **Turn off its scores** for the profiles you put in `score_profiles`: take the `assign_scores_to` of those profiles
    out of its config, and `reset_unmatched_scores`, which sets Optimizearr's scores to 0. Its formats may stay. With the
-   scores left on, each sync puts back what the plan set to 0, and both count.
+   scores left on, each sync puts back what the plan set to 0, and both count. Recyclarr 9 syncs on its own schedule, each
+   midnight unless you change it, and no longer reads `CRON_SCHEDULE`. To stop it: `enabled: false` on the instance (9.1
+   or newer), or `enabled: false` under `server` → `schedule` in its `settings.yml`.
 4. **Turn on:** make one library Managed first and leave the rest Read only, apply the plan, and wait for the
    config check to pass.
 5. **Keep it?** Yes, if you want it for formats Optimizearr doesn't manage (HDR, audio, streaming): press **Keep it

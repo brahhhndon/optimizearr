@@ -144,6 +144,7 @@ ACT_WAIT_WORDS = {"releases": ("Asking every indexer for releases (Radarr/Sonarr
                                       "a few seconds"),
                   "queue-bulk-preview": ("Checking the queue again for the downloads that would go", "up to a minute"),
                   "queue-bulk": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
+                  "queue-look": ("Reading every library's queue and the download clients once", "up to a minute"),
                   "search-undo-preview": ("Matching the run's searches to Radarr/Sonarr's grab history and queue (a "
                                           "dry run)", "up to a minute"),
                   "search-undo": ("Removing the downloads you confirmed, each checked again first", "up to a minute"),
@@ -232,7 +233,7 @@ def short_key_words(slot):
 # journal; arrtool's sweep_snooze / sweep_snooze_series, never an app), so it still works while Report only is on
 # Hold again (sweep-hold, 1.1.1) too: it only puts the guards back. Its Allow an upgrade… is refused
 ACT_REPORT_ONLY_OK = ("snooze", "unsnooze", "snooze-series", "unsnooze-series", "sweep-hold")
-ACT_READS = ("releases", "episode-releases", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
+ACT_READS = ("releases", "episode-releases", "queue-look", "queue-bulk-preview", "undo-preview", "search-undo-preview", "relabel-preview",
              "reslabel-preview", "replabel-preview", "remuxlabel-preview", "realow-preview")
 
 # a message in two parts, for a flash or a "Not done" page: the plain sentence, then the exact error after this line
@@ -464,6 +465,7 @@ def busy_words(what, n=None):
 
 ACT_WAIT_NAMES = {"releases": "Interactive Search", "episode-releases": "Interactive Search", "import": "Import",
                   "search": "Search now", "episode-search": "Search now", "grab": "Grab", "queue-grab": "Grab now",
+                  "queue-look": "Check now",
                   "queue-bulk-preview": "Remove the flagged downloads", "queue-bulk": "Remove the flagged downloads",
                   "undo-preview": "Undo this run", "undo": "Undo this run",
                   "search-undo-preview": "Undo this search run", "search-undo": "Undo this search run", "relabel-preview": "Relabel files",
@@ -517,6 +519,11 @@ QUEUE_BULK_FORM_MAX = 16384        # bytes: 25 ids (library|download id|category
 QUEUE_BULK_TIMEOUT = 600           # seconds: a queue-clean run reads every library's queue and the download clients
 QUEUE_BULK_UNDERSTOOD = ("I understand these downloads leave the queue now: torrents not kept seeding lose their files "
                          "in the download client, and none of this can be undone here")
+# Queue and Strikes → "Check now" (1.2.6, F3-4): queue-clean --look, its arguments fixed here. It reads the queues and
+# renews the report: no removal, no search, no strike. Its own address, never RUN_NOW (that job may remove)
+QUEUE_LOOK_POST = "/queue/look"
+QUEUE_LOOK_EVERY = 120             # seconds between two presses
+QUEUE_LOOK_BUSY = "A check is running now. This page shows it when it is done."
 # To fix → "Release group stored wrong" → Relabel… (docs/write-gates.md, "Relabel files from To fix"): owner-pressed
 # only (never a schedule, Run now or webhook); the row is named by its To fix id, mapped back to (library, stored,
 # found) from the group-audit report the service read (never from the request text); a dry run (`relabel-files
@@ -810,10 +817,10 @@ GUARDS_SIDEBAR_MAX_S = 600      # the sidebar and header use a safety-check read
 HEALTH_TICK_MAX = 300    # /healthz fails when the scheduler hasn't ticked for this long (and no job explains it)
 
 class _Redactor:
-    """SECRET_RX.sub(_, text) is arrtool.redact(text): one redactor for every page, summary and alert"""
+    """SECRET_RX.sub(_, text) is arrtool.log_words(text): one redactor for every log, summary and alert"""
     @staticmethod
     def sub(_repl, text):
-        return arrtool.redact(text)
+        return arrtool.log_words(text)
 
 
 SECRET_RX = _Redactor()
@@ -3015,6 +3022,11 @@ def wbr_path(p):
     breaks it between words, not inside them): wrap_path, the one break helper (review5-crowding: codec tokens such
     as "x264" and "H.264" and the -GROUP suffix stay whole)"""
     return wrap_path(p)
+
+
+# 1.2.6: what to do about folders a check could not read (Storage, To fix)
+UNREAD_FIX = ("Let the container's user read them (the container's PUID and PGID), check that their disk or mount is there, then "
+              "run the check again.")
 
 
 def short_path(p):

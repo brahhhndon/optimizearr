@@ -215,6 +215,26 @@ STATIC_GUARDS_WORDS = ("Static connection: Unraid's cache, mover and parity chec
                        "free space still pause searches.")
 
 
+STUCK_REPORT_HOURS = 24           # an older queue-clean report says nothing about what is stuck now
+
+
+def queue_stuck_ids(model, now_ts=None):
+    """1.2.6: {(library, download id, lower case)}: the stuck torrents queue cleaning would have taken off the queue, had
+    they been allowed to leave their client (queue_stays_too), from its last report. While they wait there they don't
+    count as downloading for the upgrade search: neither against sweep.max_queue nor against a better release of the same
+    title, as when they were taken off. Only while queue cleaning's own runs remove ("removes"), and from a fresh report"""
+    rep = read_json_quiet(state_path(model, "queue-clean.json")) if getattr(model, "state_dir", None) else None
+    try:
+        at = datetime.datetime.fromisoformat(str(rep["at"])).timestamp()
+    except (TypeError, ValueError, KeyError):
+        return set()
+    if rep.get("removes") is not True or \
+            abs((now_ts or time.time()) - at) > STUCK_REPORT_HOURS * 3600 or not isinstance(rep.get("rows"), list):
+        return set()
+    return {(r.get("instance"), str(r.get("downloadId") or "").lower()) for r in rep["rows"]
+            if isinstance(r, dict) and r.get("stays_over") is True and r.get("downloadId") and not r.get("report_only")}
+
+
 def sweep_guards(model, clients, sw, state=None):
     """-> reason to skip this batch, or None"""
     if sw.get("quiet_hours") and in_quiet_hours(sw["quiet_hours"]):
@@ -256,11 +276,12 @@ def sweep_guards(model, clients, sw, state=None):
         if sw.get("wait_on_queue_errors") and st.get("errors"):
             return f"{n} queue has errors"
     if total > sw["max_queue"]:
-        total, exact = 0, True
+        total, exact, stuck = 0, True, queue_stuck_ids(model)
         for n, (cli, app, ver) in clients.items():
             try:
                 q = queue_read(cli, app)
-                total += len({r.get("downloadId") or r.get("id") for r in q.get("records") or []})
+                total += len({r.get("downloadId") or r.get("id") for r in q.get("records") or []
+                              if (n, str(r.get("downloadId") or "").lower()) not in stuck})
             except Exception as e:
                 return f"cannot read {n} queue ({e})"
             if queue_truncated(q):
@@ -4452,7 +4473,7 @@ def _cmd_sweep(model, args):
             except Exception as e:
                 print(f"  Remux check skipped: {e}", flush=True)
             q_failed = set()
-            inq = queued_targets(clients, q_failed)
+            inq = queued_targets(clients, q_failed, queue_stuck_ids(model))
             left, taken = ready, 0                     # what this batch hasn't looked at; the targets it has dealt with
             front, held, held_cost, held_at = [], None, 0, 0    # those that wait for room; the first of them, and since when
             out_now.clear()

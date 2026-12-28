@@ -307,12 +307,12 @@ class Deluge(unittest.TestCase):
 
 # ================================================================= rTorrent
 RT_ROW = ["EEEE" * 10, "Movie.2019", 1, 1, 1, 1000, 0, 1500, "radarr%20movies", "/rt/done/Movie.2019",
-          "/rt/done/Movie.2019", 1, 1, "", 0, 0, 5, 1700000000, 3, 0]
+          "/rt/done/Movie.2019", 1, 1, "", 0, 0, 5, 1700000000, 3, 1700000900, 0]
 
 
 def rt_answer(method, params):
     rows = [RT_ROW, ["FFFF" * 10, "Dead", 1, 1, 0, 0, 0, 0, "", "/rt/x", "", 0, 0,
-                     'Tracker: [Failure reason "Unregistered torrent"]', 0, 0, 0, 0, 0, 0]]
+                     'Tracker: [Failure reason "Unregistered torrent"]', 0, 0, 0, 0, 0, 0, 0]]
     if T.RTorrentClient.D_TRACKERS in params:          # each row's trackers, from the nested t.multicall
         rows = [rows[0] + [[["https://pt.example/announce", 1, 3, 0]]], rows[1] + [[["https://pt/announce", 1, 0, 4]]]]
     return {"system.client_version": "0.9.8",

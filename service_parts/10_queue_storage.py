@@ -66,6 +66,11 @@ def strike_stays(r, sets=None):
     if r.get("protocol") == "usenet":
         return "Only leaves the queue: its files stay in the download client."
     why = queue_stays_words(r, sets)
+    if r.get("stays") and r.get("removed") is not True:
+        limit = " Queue cleaning takes such a torrent out only when you set a limit for how far along it may be (Settings → " \
+                "Rules → Queue cleaning rules → Leave alone past), and only below it." \
+            if any(w in why for w in (arrtool.NOT_TORRENT_FOLDER_WORDS, arrtool.UNFINISHED_WORDS)) and not (sets or {}).get("never_above_percent") else ""
+        return f"Stays in the queue too until it finishes: its torrent has to stay in the client ({why}).{limit}"
     return f"Only leaves the queue: the torrent stays in the client ({why})." if why else ""
 
 
@@ -231,9 +236,10 @@ def render_queue_strikes(rep, hold, libs=None):
                                                    "runs.", "queue-clean", "/queue/strikes"))
     if not ents:
         return page("Strikes", intro + all_clear("No strikes.", f"No download has a strike at the last check "
-                                                                f"({when_text(rep.get('at'))})."))
+                                                                f"({when_text(rep.get('at'))}).")
+                    + queue_look_html(rep, "/queue/strikes", when=False))
     # APPS-5: what is still in the queue first, then what that check already removed, under a heading of its own
-    trs, done = [], []
+    trs, done, kept = [], [], queue_kept(rep)
     nd = local_dt(time.time())
     for ts, r, log in ents:
         times = "".join(f"<li><span class=nw title='{d:%Y-%m-%d %H:%M}'>{_e(short_when(d, nd))}</span> "
@@ -248,14 +254,15 @@ def render_queue_strikes(rep, hold, libs=None):
                       if times else "") +
                    f"</td><td>{strike_pill(r.get('category'))}</td>"
                    f"<td class=num>{strike_count_words(r)}</td>{_strike_time(ts)}"
-                   f"<td>{_e(strike_when(r, hold, rep.get('at')))}"
+                   f"<td>{_e(strike_when(r, hold, kept.get(str(r.get('instance'))) or rep.get('at')))}"
                    + (f"<div class=mut>{_e(stays)}</div>" if (stays := strike_stays(r, rep.get("settings"))) else "")
                    + "</td></tr>")
     head = ("<table class=strikes><tr><th>download</th><th>reason</th><th class=num>strikes</th>"
             "<th>last strike</th><th>removed when</th></tr>")
     if str(hold or "").startswith("removals paused"):
         intro += f"<section class=warn id=strikes-paused><p>{_e(paused_sentence(hold))}</p><p><a class='btn small' href='/queue'>Queue →</a></p></section>"
-    return page("Strikes", intro + f"<p class=mut>From the check {when_text(rep.get('at'))}.</p>"
+    return page("Strikes", intro + queue_look_html(rep, "/queue/strikes")
+                + (f"<p class=mut>{queue_kept_html(rep)}</p>" if kept else "")
                 + (head + "".join(trs) + "</table>" if trs else
                    all_clear("No strikes left.", "Every download with a strike was removed by that check."))
                 + (fold_section("strikes-removed", f"Removed{_e(queue_at_words(rep.get('at')))}",
@@ -1018,18 +1025,9 @@ def variant_unavailable(n, want, libs, ov):
 def storage_copies(files, lib=""):
     """titles with files in more than one library (the same TMDB or TVDB id), biggest first -> [{"app", "id", "title",
     "year", "bytes", "copies": {library: [rows]}}]"""
-    groups = collections.OrderedDict()
-    for r in files or []:
-        if r.get("gone"):
-            continue                             # listed, but not on the disk when the check looked: no copy of anything
-        app = r.get("app")
-        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
-        if not isinstance(k, int) or isinstance(k, bool) or k <= 0:
-            continue
-        groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
     out = []
-    for (app, k), by in groups.items():
-        if len(by) < 2 or (lib and lib not in by):
+    for (app, k), by in arrtool.copies_by_title(files).items():
+        if lib and lib not in by:
             continue
         first = next(iter(by.values()))[0]
         out.append({"app": app, "id": k, "title": first.get("title"), "year": first.get("year"),
@@ -1075,36 +1073,20 @@ def copies_is_4k_pair(g):
 
 
 def copies_twice(g):
-    """{library: (its files a bigger copy holds too, its files no other copy at its resolution holds)} for the
-    libraries of a copies group that are not the biggest of their resolution (HD or 4K). A movie's file is always
-    held; a series may be split, with other seasons in each library"""
-    marks = copies_uhd_marks(g)
-    out = {}
-    for kind in (False, True):
-        ns = sorted((n for n in g["copies"] if marks[n] == kind), key=lambda n: copies_bytes(g, n))
-        eps = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in g["copies"][n]] for n in ns}
-        for n in ns[:-1]:
-            # one file two libraries list is no second copy: nothing comes back for it
-            rs = [r for r in g["copies"][n] if ns[-1] not in (r.get("shared") or ())]
-            if g.get("app") != "sonarr":
-                out[n] = (rs, [])
-                continue
-            eps[n] = [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in rs]
-            both = arrtool.files_kept_twice(eps[n], eps[ns[-1]])
-            any_ = arrtool.files_kept_twice(eps[n], [x for o in ns if o != n for x in eps[o]])
-            out[n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(eps[n], any_) if not t])
-    return out
+    """{library: (its files that can go, its files no other copy at its resolution holds)} for the libraries of a copies
+    group whose copy isn't the one to keep (arrtool.copies_rule, the rule To fix has too)"""
+    return arrtool.copies_rule(g.get("app"), g["copies"])["twice"]
 
 
 def copies_same_kind(g):
-    """the libraries of a copies group that are not the biggest of their resolution (HD or 4K) and hold something the
-    biggest holds too: the copies kept twice at the same resolution, smallest first. [] for a 1080p + 4K pair, and
-    for a series whose libraries hold different episodes"""
+    """the libraries of a copies group whose copy isn't the one to keep and holds something that can go: the copies kept
+    twice at the same resolution, smallest first. [] for a 1080p + 4K pair, and for a series whose libraries hold
+    different episodes"""
     return sorted((n for n, (both, _own) in copies_twice(g).items() if both), key=lambda n: copies_bytes(g, n))
 
 
 def copies_twice_bytes(g, n):
-    """the bytes of library n's files that the biggest copy at its resolution holds too"""
+    """the bytes of library n's files that can go, because the copy to keep holds them too"""
     return sum(_int(r.get("size")) for r in copies_twice(g).get(n, ((), ()))[0])
 
 
@@ -1118,14 +1100,19 @@ def copies_back(g):
 
 
 def copies_smaller_words(g):
-    """'Delete the radarr copy: 17.0 GB back' (the copies kept twice at the same resolution, not the biggest one of
-    each), '' when nothing comes back. A series has no one-press delete here (one confirm per file): '22.2 GB back if
+    """'The radarr copy: 17.0 GB back' (the copies that go, by arrtool.copies_rule), why none is named, or '' when nothing
+    comes back. A series has no one-press delete here (one confirm per file): '22.2 GB back if
     the sonarr copy goes (a whole series is deleted in Sonarr)'"""
     twice = copies_twice(g)
     each = copies_same_kind(g)
     back = sum(copies_twice_bytes(g, n) for n in each)
+    doubt = arrtool.copies_rule(g.get("app"), g["copies"])["doubt"]
+    if doubt and back:
+        return f"At least {_gb2(back)} back, but {arrtool.copies_doubt_words(doubt)}"
     if twice and not each and g.get("app") == "sonarr":
         return COPIES_SPLIT_WORDS
+    if twice and not each and any(r.get("shared") for n in twice for r in g["copies"][n]):
+        return "Only the copy to keep is a file of its own: nothing to delete here"
     if not back or not each:
         return ""
     own = [f"{n} may be the only one with {arrtool.season_files_words(eps)}" for n, (_both, eps) in twice.items() if eps]
@@ -1252,7 +1239,7 @@ def _storage_copies(d, q):
     if not show4k:
         groups = same
     # a series with other seasons in each library stays in the list, and is not counted as kept twice
-    split = [g for g in same if not copies_same_kind(g)]
+    split = [g for g in same if not copies_same_kind(g) and g.get("app") == "sonarr"]
     same = [g for g in same if copies_same_kind(g)]
     pages = max(1, -(-len(groups) // COPIES_PAGE))
     p = min(max(1, _int(q.get("page", 1)) or 1), pages)
@@ -1272,7 +1259,7 @@ def _storage_copies(d, q):
         choice = (f" {plural(len(split), 'series', 'series')} {'is' if len(split) == 1 else 'are'} split between "
                   "libraries, with different episodes in each or file names without a clear episode." + choice)
     lead = (f"<p class=pans><b>{plural(len(same), 'title')} kept twice at the same resolution</b>"
-            + (f".<br>{'The second copies of their files take' if any(g.get('app') == 'sonarr' for g in same) else 'Deleting the smaller copy of each would free'}"
+            + (f".<br>{'The second copies of their files take' if any(g.get('app') == 'sonarr' for g in same) else 'Keeping the better copy of each would free'}"
                f" about {_e(size_text(back_all))}" if back_all else "")
             + f".{choice}</p>" if same else
             f"<p class=pans>No title is kept twice at the same resolution.{choice}</p>" if n4k or split else "")
@@ -1299,6 +1286,9 @@ def _storage_copies(d, q):
                 "A 4K library next to an HD one (1080p or less) is usually on purpose: those pairs are hidden until "
                 "you show them, and the headline counts only titles kept twice at the same resolution (a title in "
                 "three libraries with two HD copies counts, for its HD copies).",
+                "Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. When a "
+                "score or a resolution isn't known, or the best score has the lower resolution, no copy is named. "
+                "Of a series, the biggest copy is the one to keep. To fix → Storage ideas uses the same rule.",
                 Html("<b>Delete this copy…</b> asks first: Radarr/Sonarr deletes the one file (into its Recycle Bin if "
                      "it has one) and unmonitors the title in that library, so it isn't downloaded again.")]) +
            "</details>"]
@@ -1328,7 +1318,7 @@ def _storage_copies(d, q):
     pairs_only = all(copies_is_4k_pair(g) for g in shown)
     out.append("<section class=cpsumc><table class=cpsum><tr>" + sort_th("title", "title", srt, dd, chref)
                + sort_th("copies", "size", srt, dd, chref)
-               + ("" if pairs_only else sort_th("smaller copy", "back", srt, dd, chref))
+               + ("" if pairs_only else sort_th("what can go", "back", srt, dd, chref))
                + "</tr>" + "".join(
         f"<tr><td><a href='{_e(copies_fold_href(keep, srt, dd, p, g))}'>{_e(_row_title(dict(g, season=None)))}</a></td>"
         f"<td>{' · '.join(f'{_e(n)} {_gb2(copies_bytes(g, n))}' for n in g['copies'])}</td>"
@@ -1337,12 +1327,17 @@ def _storage_copies(d, q):
         for g in shown) + "</table></section>")
     for gi, g in enumerate(shown):
         names = list(g["copies"])
-        # the copies kept twice at the same resolution (not the biggest of each): the suggested ones to delete
-        smaller = set(copies_same_kind(g))
+        # the suggested ones to delete (arrtool.copies_rule); none when the rule can't tell
+        rule = arrtool.copies_rule(g["app"], g["copies"])
+        smaller, best = set(rule["goes"]), {n: [r.get("score") for r in g["copies"][n]] for n in rule["kept"]}
+
+        def goes_words(n, g=g, best=best):
+            low = g["app"] == "radarr" and not any(g["copies"][n][0].get("score") in v for v in best.values())
+            return "lower score" if low else "smaller"
         head = "<tr><th><span class=sr>Select</span></th>" + "".join(
             f"<th>{title_link(n, n, g['copies'][n][0].get('item'), libs)}"
             # G7: a suggestion, so the blue finding pill p-note (amber means "needs you")
-            + (f"<div><span class='pill p-note'>smaller: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
+            + (f"<div><span class='pill p-note'>{goes_words(n)}: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
                if n in smaller else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
@@ -1358,7 +1353,7 @@ def _storage_copies(d, q):
                     return "<span class=mut>not in this tool's config</span>" if n not in libs else ""
                 if isinstance(r.get("shared"), list) and r["shared"]:
                     return f"<span class=mut>the same file as in {_e(', '.join(str(x) for x in r['shared']))}</span>"
-                # every copy's button has the red outline: each deletes a file (H2). The blue "smaller: N GB back"
+                # every copy's button has the red outline: each deletes a file (H2). The blue "lower score: N GB back"
                 # pill in the column head alone marks the suggested copy (the same gate and confirm page either way)
                 return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
                                  "file": str(_int(r["file"])), "after": "unmonitor",
@@ -1422,15 +1417,19 @@ QUARANTINE_WHAT = ("a holding folder for files no Radarr or Sonarr title uses, s
                    "tool's own buttons remove are moved there instead of deleted")
 
 
+EXPIRE_WHERE = "Settings → Rules → Quarantine rules"
+EXPIRE_WHERE_HTML = f"<a href='/settings?tab=rules&amp;open=quarantine#int-quarantine'>{EXPIRE_WHERE}</a>"
+
+
 def quarantine_expire_words(exp, cleanup):
-    """what happens to quarantined files later, truthfully: Empty expired… is the one delete, and it has no switch on
-    the page (the config file turns it on)"""
+    """what happens to quarantined files later, truthfully: Empty expired… is the one delete, off until its own switch
+    on Settings turns it on"""
     exp = _int(exp)
     if cleanup:
         return (f"Once a dated folder is older than {exp} days, Empty expired… on Storage → Quarantine deletes its "
                 "files for good (it asks first), but only while the copy they were a second one of is still there.")
     return (f"Files in the quarantine aren't deleted: Empty expired… (the one delete, for folders older than {exp} "
-            "days) is off, and only the config file turns it on.")
+            f"days) is off until you turn it on on {EXPIRE_WHERE}.")
 
 
 def quarantine_undo_link(words=None):
@@ -1477,16 +1476,14 @@ def _storage_quarantine(d, q):
     expire = (f"After {exp} days a dated folder is <b>expired</b>. "
               + ("Empty expired… below deletes its files for good: it asks first, with a tick box, and can't be "
                  "undone. It leaves each file whose kept copy isn't in the library now, or isn't known." if conf.get("cleanup_enabled") else
-                 "Empty expired… (it deletes those files for good) is off: turn it on on <a href='/settings?tab=rules"
-                 "&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>, behind a red confirm. "
+                 f"Empty expired… (it deletes those files for good) is off: turn it on on {EXPIRE_WHERE_HTML}, behind a red confirm. "
                  "Until then expired files stay until you delete them by hand."))
     about = help_list(
         [Html(f"Move back… puts a move's files back where they were, for {QUARANTINE_UNDO_DAYS} days after the move: "
               f"beside each dated folder below, and on <a href='{QUARANTINE_UNDO_HREF}'>To fix → Storage ideas</a>."),
          Html(expire), QUARANTINE_CATCHES])
-    cfg_fold = ("<p class=mut>How many days a folder waits ({exp} now) and Empty expired… are on <a href='/settings?"
-                "tab=rules&amp;open=quarantine#int-quarantine'>Settings → Rules → Quarantine rules</a>.</p>"
-                ).replace("{exp}", str(exp))
+    cfg_fold = ("<p class=mut>How many days a folder waits ({exp} now) and Empty expired… are on "
+                + EXPIRE_WHERE_HTML + ".</p>").replace("{exp}", str(exp))
     if on:
         out = [f"<p class=pans><b>Quarantine is on.</b> Files this tool's Quarantine… buttons take out of the library "
                f"wait here, in {where} at the top of each media folder, until you move them back or empty them.</p>",
@@ -1497,7 +1494,9 @@ def _storage_quarantine(d, q):
                + (" Move back… is off too until then: the files below wait where they are." if folders else "")
                + "</p>",
                f"<details class=hfold><summary>About the quarantine</summary>{about}{cfg_fold}</details>"]
-    if not folders:
+    out.append(unread_folders(qd.get("unread"), 0, "files that wait there aren't listed" if folders else
+                              "whether files wait there isn't known"))
+    if not folders and not qd.get("unread"):
         out.append("<p>The quarantine is empty.</p>")
     by_root = collections.OrderedDict()
     for f in folders:
@@ -1519,7 +1518,8 @@ def _storage_quarantine(d, q):
             more = "" if f.get("listed_all") else f"<li class=mut>… and more (only the first {arrtool.QUARANTINE_LIST_MAX} files are listed)</li>"
             lst = (f"<details><summary>{plural(_int(f.get('files')), 'file')}</summary><ul>" + "".join(
                 f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))})</span></li>" for r in rows) + more +
-                "</ul></details>") if rows else "<span class=mut>empty</span>"
+                "</ul></details>") if rows else "<span class=warn>couldn't be read</span>" if f.get("unread") else \
+                "<span class=mut>empty</span>"
             # Move back…: the same button (same form, same journal id, same gate) as To fix → Storage ideas' row
             bs = quarantine_batches_in(f, undo) if on else []
             if bs:
@@ -1560,9 +1560,8 @@ def _storage_quarantine(d, q):
                                      "</span></li>" for r in stay[:200])
                            + (f"<li class=mut>… and {len(stay) - 200} more</li>" if len(stay) > 200 else "") + "</ul></details>")
         else:
-            out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off, and "
-                       "this page has no switch for it: only the config file turns it on (see Config file under "
-                       "About the quarantine). Or delete them by hand when you're sure.</p>")
+            out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off: "
+                       f"turn it on on {EXPIRE_WHERE_HTML}, behind a red confirm. Or delete them by hand when you're sure.</p>")
     return "".join(out)
 
 

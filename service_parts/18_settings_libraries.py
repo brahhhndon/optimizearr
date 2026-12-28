@@ -1920,7 +1920,10 @@ def render_naming(st, err="", note=""):
     if busy:
         note = ""                      # the line under the steps says it is queued or running, and refreshes
     rp = st.get("plan") or {}
-    n_order = len(st.get("order") or [])
+    order_n = st.get("order_n") if isinstance(st.get("order_n"), dict) else {}
+    n_order = sum(order_n.values()) or len(st.get("order") or [])       # all of them: the menu holds the first 300 a library
+    named = rp.get("named") if isinstance(rp.get("named"), dict) else {}
+    n_named = sum(_int(x) for x in named.values())
     # the plain answer: how many it helps, what it does, and that watch history stays (the pilot checks it)
     lead = (f"<b>{plural(n_order, 'title')} {'has' if n_order == 1 else 'have'} files that score wrong</b> because "
             "their names leave out the codec or the release group." if n_order else
@@ -1970,8 +1973,11 @@ def render_naming(st, err="", note=""):
     if busy and (run.get("queued_kind") or run.get("kind")) == "rename-plan":
         b1 = "<p class=warn>Preview running… (about a minute).<br>This page checks again by itself.</p>"
     else:
-        b1 = "<p>" + (f"Made {when_text(rp.get('made'))}: {plural(len(order), 'title')} to rename." if rp else
-                      "No preview yet: press Preview the renames.") + "</p>" + naming_scope_html(rp) + "".join(
+        b1 = "<p>" + (f"Made {when_text(rp.get('made'))}: {plural(n_order, 'title')} to rename." if rp else
+                      "No preview yet: press Preview the renames.") + "</p>" + (
+                          f"<p class=mut>{plural(n_named, 'mis-scored file')} left out: the name already has the codec and "
+                          "the group, so a rename won't change the score. <a href='/mismatches'>Mis-scored files</a> says "
+                          "why each one scores wrong.</p>" if n_named else "") + naming_scope_html(rp) + "".join(
             f"<div class='warn errbox'>{_e(n)} was not read: {error_fix_html(w, None, n)}</div>"
             for n, w in sorted(unread.items())[:10] if isinstance(w, str))
     out.append(step(0, "Preview the renames", b1 + f"<div class=pline>{form('plan', 'Preview again' if rp else 'Preview the renames', cls='' if rp else 'pri', dis=wait)} "
@@ -2010,10 +2016,16 @@ def render_naming(st, err="", note=""):
                        f"({_e(t.get('instance'))})</option>" for k, (i, t) in enumerate(pick_ok))
         pick = f"<select name=i aria-label='Title to rename first'>{opts}</select> "
         b3.append(f"<div class=pline>{form('pilot', 'Rename this one…', pick, dis=off)}</div>")
+        cut = [(n, k) for n, k in sorted(order_n.items()) if k > NAMING_ORDER_MAX]
+        if cut:
+            b3.append("<p class=mut>The menu holds " + ", ".join(
+                f"the first {NAMING_ORDER_MAX} of {k:,} titles in {_e(n)}" for n, k in cut) + ". The batches rename "
+                "the rest too.</p>")
     else:
         b3.append("<p class=mut>After step 2 for " + _e(", ".join(sorted(set(pend) - fmt_ready)))
                   + ": the pilot uses the new format.</p>"
-                  if order else "<p class=mut>After the preview: it lists the titles to rename.</p>")
+                  if order else "<p class=mut>The preview found no title that a rename would help.</p>" if rp and not
+                  none_read else "<p class=mut>After the preview: it lists the titles to rename.</p>")
     for n, p_ in sorted(pilots.items()):
         if not isinstance(p_, dict):
             continue
@@ -2031,7 +2043,7 @@ def render_naming(st, err="", note=""):
     if ok:
         sel = "<select name=limit aria-label='Titles in this batch'>" + "".join(f"<option>{b}</option>" for b in NAMING_BATCHES) + "</select> titles "
         b4 = (f"<div class=pline>In {_e(', '.join(sorted(ok)))}: {form('batch', 'Rename the next batch…', sel, 'danger', off)}</div>"
-              + (f"<p class=mut>{plural(len(order), 'title')} in the last preview.</p>" if order else "")
+              + (f"<p class=mut>{plural(n_order, 'title')} in the last preview.</p>" if order else "")
               + "<p class=mut>Each batch renames the next titles that still have files to rename. Press it again "
               "for the next. <a href='/mismatches'>Mis-scored files</a> shows what is left after the next audit.</p>")
     else:
@@ -5936,6 +5948,8 @@ def clean_report(kind, rep):
     if not isinstance(rep, dict):
         return None
     rep = dict(rep)
+    if kind in ("queue", "torrents", "blocklist", "regret", "usenet"):    # from before 1.2.6: an address, key and all
+        rep = {k: v if k == "settings" else arrtool.no_addresses(v) for k, v in rep.items()}
     if kind == "fleet":
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {}
@@ -5945,6 +5959,7 @@ def clean_report(kind, rep):
             v = dict(v)
             for key in ("health", "findings"):
                 v[key] = [x for x in v.get(key) or [] if isinstance(x, dict)] if isinstance(v.get(key), list) else []
+            v["health"] = [arrtool.health_row(h) for h in v["health"]]
             if isinstance(v.get("ui"), str):            # a report from before 1.2.4 can hold an address with a key in it
                 v["ui"] = arrtool.link_base(v["ui"])
             rep["instances"][str(k)] = v
@@ -5955,6 +5970,7 @@ def clean_report(kind, rep):
             pr = dict(pr)
             for key in ("health", "findings"):
                 pr[key] = [x for x in pr.get(key) or [] if isinstance(x, dict)] if isinstance(pr.get(key), list) else []
+            pr["health"] = [arrtool.health_row(h) for h in pr["health"]]
             if isinstance(pr.get("ui"), str):
                 pr["ui"] = arrtool.link_base(pr["ui"])
         rep["prowlarr"] = pr
@@ -5997,7 +6013,7 @@ def clean_report(kind, rep):
     if kind in ("queue", "trash"):
         rep["rows"] = [r for r in rep.get("rows") or [] if isinstance(r, dict)] \
             if isinstance(rep.get("rows"), list) else []
-        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal"):
+        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "early_imports"):
             rep[k] = [r for r in rep.get(k) or [] if isinstance(r, dict)] if isinstance(rep.get(k), list) else []
         for x in rep["grab_loops"]:
             # why each grab left the queue ([text, count] pairs), the arr's own messages, one hint

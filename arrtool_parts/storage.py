@@ -70,6 +70,12 @@ class StorageWalker:
         self.max_files, self.seen, self.stopped = max_files, 0, False
         self.forbid = [os.path.normpath(x) for x in forbid]
         self.entered = []                  # every folder walked, for the tests
+        self.unread = {}                   # 1.2.6: the folders that couldn't be read, or not whole, in the order met
+
+    def failed(self, e, folder=None):
+        """os.walk's onerror, and a file of folder that can't be looked at: gone since it was listed is no failure"""
+        if not not_there(e):
+            self.unread[os.path.normpath(str(folder or e.filename))] = True
 
     def forbidden(self, path):
         return usenet_forbidden(path, self.forbid) or \
@@ -83,7 +89,7 @@ class StorageWalker:
                 self.forbidden(os.path.realpath(root)) or not os.path.isdir(root):
             return
         prune = {os.path.normpath(x) for x in prune}
-        for d, dirs, files in os.walk(root, followlinks=False):
+        for d, dirs, files in os.walk(root, followlinks=False, onerror=self.failed):
             self.entered.append(d)
             dirs[:] = sorted(x for x in dirs if not self.forbidden(os.path.join(d, x))
                              and os.path.normpath(os.path.join(d, x)) not in prune
@@ -96,7 +102,8 @@ class StorageWalker:
                 p = os.path.join(d, f)
                 try:
                     st = os.lstat(p)
-                except OSError:
+                except OSError as e:
+                    self.failed(e, d)
                     continue
                 if (st.st_mode & 0o170000) == 0o100000:
                     yield p, st
@@ -349,11 +356,12 @@ def _was_here(la, lb, size):
 def same_file(sc, a, b):
     """are two libraries' files, each (arr path, size), one file on the disk? "yes", "" (no: with storage folders for both,
     b is proven to be another file, and whole), "half" (only one of them has a storage folder, so nobody can look, and
-    an app can list an old name), "unsure" (neither has one, the same name and no other size), "alike" (they can be one file
+    an app can list an old name), "unsure" (neither has one and the name is the same: an app can list
+    an old size), "alike" (they can be one file
     seen through two file systems, such as a pool and one of its disks), "moved" (b isn't there, and a can be that file under
     a new name), or on_disk's "gone", "unread" or "cut" (b is no copy of anything). A hardlink is a file of its own (deleting one name keeps the other), but one name reached through two mounts is not. The sizes are what each app
     last read, so another size never proves another file"""
-    (pa, sa), (pb, sb) = a, b
+    (pa, _sa), (pb, sb) = a, b
     if not pa or not pb:
         return "unsure"
     if _both_paths(sc, pa) & _both_paths(sc, pb):
@@ -383,14 +391,15 @@ def same_file(sc, a, b):
             if named:
                 return "alike"
         return there
-    return "unsure" if named and (not sa or not sb or sa == sb) else ""
+    return "unsure" if named else ""
 
 
 def file_delete_check(model, cli, n, app, it, f, copy=False):
     """what the app's other libraries say, read now, before one file of title it goes -> {"refused": why not ("" when it
     may; always for one in a Usenet folder), "kept": [[library, quality, bytes]], "unchecked": [the kept libraries whose file no storage folder covers, so
     nobody looked whether it is on the disk], "unchecked_words": that as a sentence}. Refused when another library lists this same file or can't be read; for
-    Delete this copy… (copy) also when no other library has a copy of all of it now"""
+    Delete this copy… (copy) also when no other library has a copy of all of it now, or only one that failed the last
+    integrity scan"""
     others, unread = others_now(model, n, app)
     places = {}
     sc, key, ap = _storage_conf(model), WATCH_ID[app], _arr_file_path(it, f)
@@ -398,6 +407,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
     found, kept, unchecked = collections.defaultdict(list), [], []
+    scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
     for x, (c, _a, items) in others.items():
         try:
             for o in items:
@@ -413,6 +423,8 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 blind = {g.get("id") for (p, g), s in zip(fs, said) if not s and not (sc and _map_path(str(p), sc["path_map"]))}
                 if not twin or not own or not copy:
                     continue
+                bad = {g.get("id") for p, g in fs if g.get("id") in own and sc and
+                       integrity_failed(scan, _map_path(str(p), sc["path_map"]) or "")}
                 if app == "sonarr":
                     have = {(e.get("seasonNumber"), e.get("episodeNumber")): e["episodeFileId"]
                             for e in c.get(f"/episode?seriesId={int(o['id'])}") or []
@@ -420,6 +432,12 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                     if not eps or not eps <= set(have):
                         continue
                     blind &= {have[e] for e in eps}
+                    bad &= {have[e] for e in eps}
+                elif set(own) - bad:                 # another file of the movie there is fine
+                    own, bad = {i: g for i, g in own.items() if i not in bad}, set()
+                if bad:
+                    found["bad"].append(x)
+                    continue
                 big = max(own.values(), key=lambda g: g.get("size") or 0)
                 q = ((big.get("quality") or {}).get("quality") or {}) if isinstance(big.get("quality"), dict) else {}
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
@@ -444,7 +462,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
         why = (f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no storage folder set, so nobody can look whether {n} and {', '.join(found['half'])} list this "
                f"same file. Set the folder for {', '.join(bare)} first: Settings → General → Folders.")
     elif found["unsure"]:
-        why = (f"{', '.join(found['unsure'])} has a file of the same name and size, and it can't be told from here whether it is this "
+        why = (f"{', '.join(found['unsure'])} has a file of the same name, and it can't be told from here whether it is this "
                "same file: set the storage folders first (Settings, storage.path_map).")
     elif found["alike"]:
         why = (f"{', '.join(found['alike'])} has a file of the same name, and nothing here proves that it is another file and "
@@ -452,6 +470,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     elif found["unread"]:
         why = (f"{', '.join(found['unread'])} lists a file of it that can't be read here just now, so it may be this same file, or "
                "this may be your only copy. Check that disk first.")
+    elif copy and not kept and found["bad"]:
+        why = (f"The copy in {', '.join(found['bad'])} failed the last integrity scan, so this may be your only good copy. See "
+               "To fix → Files that won't play.")
     elif copy and not kept and found["gone"]:
         why = (f"{', '.join(found['gone'])} lists a copy of it, but that file isn't on the disk here, so this may be your only copy. "
                "Check first that the disk it should be on is there.")
@@ -543,6 +564,12 @@ def folder_delete_refusal(model, path, others, unread):
     mine = _both_paths(sc, path)
     lp = _map_path(str(path), sc["path_map"]) if sc else None
     here, places = bool(lp) and os.path.isdir(lp), {}
+    if lp and not here and any(o.get("path") for _c, _a, items in others.values() for o in items):
+        try:
+            os.stat(lp)
+        except OSError as e:                         # 1.2.6: it is there and can't be looked at: the checks below would see nothing
+            if not not_there(e):
+                return "its folder can't be read here, and another library may use the same one"
     for x, (cli, app, items) in others.items():
         for o in items:
             if not o.get("path"):
@@ -826,6 +853,114 @@ def season_files_words(files):
                      for s, n in sorted(by.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))
 
 
+def _copy_res(r):
+    """a copy's resolution class (2160, 1080, 720, 480; 0: not known), its measured frame first"""
+    m = re.search(r"(?<!\d)(2160|1080|720|576|540|480)(?!\d)", f"{r.get('res') or ''} {r.get('quality') or ''}")
+    label = int(m.group(1)) if m else 0
+    return measured_res({"resolution": r.get("res")}, 480 if 0 < label < 720 else label)
+
+
+def copies_points(cli, app, items):
+    """1.2.6: how each movie's score is made up, as a short mark on its item ("points"): the same mark in two libraries means
+    that their profiles give the same points to the same conditions, so the two scores can be compared. "": the profile gives
+    no points at all. None: not known. GET only"""
+    if app != "radarr":
+        return
+    try:
+        cfs = {c["id"]: norm(c)[1] for c in get_list(cli, "/customformat")}
+        marks = {}
+        for p in get_list(cli, "/qualityprofile"):
+            pts = [(cfs[fi["format"]], fi["score"]) for fi in p["formatItems"] if fi["score"]]
+            marks[p["id"]] = stable_hash(sorted(pts, key=repr)) if pts else ""
+    except Exception as e:                               # noqa: BLE001  not known: then no copy is called the worse one
+        print(f"  note: custom formats not read ({redact(str(e))[:80]}): copies in two libraries aren't compared by score")
+        return
+    for it in items:
+        it["points"] = marks.get(it.get("qualityProfileId"))
+
+
+def copies_rule(app, by):
+    """1.2.6: the one rule for which copy of a title can go, for To fix, Storage → Copies and the audit's own report. by:
+    {library: [its file rows (storage_file_row, with "shared" and "lib_4k")]}. HD and 4K copies are never compared.
+    A movie: the copy with the lower score goes; equal scores: the smaller one. Nothing is named ("doubt") when a score
+    or a resolution isn't known ("score", "res"), when the libraries don't give the same points (copies_points: "points", none
+    at all: "none", not known: "unread") or when the copy with the best score has the lower resolution ("less"): the
+    space is then what keeping the biggest would give back, the least there is. A series: the biggest is kept, and only
+    a file it holds too can go. A file another library lists too (shared) is no copy of its own: nothing comes back.
+    -> {"kept": [libraries], "goes": [libraries, the one to go first in front], "doubt": "" or one of those words, "twice": {library:
+    (its files that can go, its files no other copy at its resolution holds)}}"""
+    marks = {n: storage_rows_uhd(rs) for n, rs in by.items()}
+    size = {n: sum(_num(r.get("size")) or 0 for r in rs) for n, rs in by.items()}
+    out = {"kept": [], "goes": [], "doubt": "", "twice": {}}
+    for kind in (False, True):
+        ns = sorted((n for n in by if marks[n] == kind), key=lambda n: size[n])
+        if not ns:
+            continue
+        doubt = ""
+        if app != "sonarr" and len(ns) > 1:
+            top = {n: max(by[n], key=lambda r: _num(r.get("size")) or 0) for n in ns}
+            points = {r.get("points") for r in top.values()}
+            if not all(_cf_int(r.get("score")) for r in top.values()):       # one below 0 is a score as any other
+                doubt = "score"
+            elif None in points:
+                doubt = "unread"
+            elif len(points) > 1:
+                doubt = "points"
+            elif "" in points:
+                doubt = "none"
+            elif not all(_copy_res(r) for r in top.values()):
+                doubt = "res"
+            else:
+                best = sorted(ns, key=lambda n: (top[n]["score"], size[n]))
+                if _copy_res(top[best[-1]]) < max(_copy_res(r) for r in top.values()):
+                    doubt = "less"
+                else:
+                    ns = best
+        keep = ns[-1]
+        out["kept"].append(keep)
+        out["doubt"] = out["doubt"] or doubt
+        names = {n: [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in by[n]] for n in ns}
+        for n in ns[:-1]:
+            if app != "sonarr":
+                # a file two libraries list can't go from one of them, whichever copy is kept
+                rs = [] if any(r.get("shared") for r in by[n]) else list(by[n])
+                out["twice"][n] = (rs, [])
+            else:
+                rs = [r for r in by[n] if keep not in (r.get("shared") or ())]
+                names[n] = [(r.get("season"), os.path.basename(str(r.get("path") or ""))) for r in rs]
+                both = files_kept_twice(names[n], names[keep])
+                any_ = files_kept_twice(names[n], [x for o in ns if o != n for x in names[o]])
+                out["twice"][n] = ([r for r, t in zip(rs, both) if t], [e for e, t in zip(names[n], any_) if not t])
+            if out["twice"][n][0] and not doubt:
+                out["goes"].append(n)
+    return out
+
+
+def copies_by_title(files):
+    """the storage check's file rows of the titles with files in more than one library (the same TMDB or TVDB id), for Storage →
+    Copies and Free up space -> {(app, id): {library: [rows]}}"""
+    groups = collections.OrderedDict()
+    for r in files or []:
+        if r.get("gone"):
+            continue                             # listed, but not on the disk when the check looked: no copy of anything
+        app = r.get("app")
+        k = r.get("tmdb") if app == "radarr" else r.get("tvdb") if app == "sonarr" else None
+        if _plain_int(k) and k > 0:
+            groups.setdefault((app, k), collections.OrderedDict()).setdefault(str(r.get("lib")), []).append(r)
+    return collections.OrderedDict((k, by) for k, by in groups.items() if len(by) > 1)
+
+
+def copies_doubt_words(doubt):
+    """why no copy of a movie is called the one to go"""
+    return {"score": "a copy has no score, so Optimizearr can't tell which one is better",
+            "points": "the libraries don't give the same points, so their scores can't be compared",
+            "none": "the libraries give no points, so Optimizearr can't tell which one is better",
+            "unread": "this check didn't read how the libraries give points, so their scores can't be compared",
+            "res": "the resolution of a copy isn't known, so Optimizearr can't tell which one is better",
+            "less": "the copy with the best score has the lower resolution, so Optimizearr can't tell which one is better",
+            "uhd": "one is 4K and the other isn't: often kept on purpose"}.get(doubt, "")
+
+
 def storage_duplicates(per, model=None, shared=None, disk=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
@@ -834,16 +969,19 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
     to a non-4K one is expected: a 4K copy. shared (storage_shared): a copy with a file another library lists too says
     so ("shared": those libraries), and a duplicate where nothing else is left is "one_file": no second copy at all.
     disk (storage_disk): a file that isn't proven to be a whole one of its own counts for nothing; a copy with one nobody could look for says
-    "unchecked\""""
+    "unchecked". 1.2.6 (copies_rule): each copy of a duplicate says how much its delete gives back ("back_gb") and if it
+    is the one to go ("goes"); the duplicate says which are "kept", or the "doubt" that keeps the check from choosing"""
     shared, disk = shared or {}, disk or {}
     groups = collections.defaultdict(list)
     for n, d in sorted(per.items()):
         key = "tmdbId" if d["app"] == "radarr" else "tvdbId"
         size, fids, names = collections.Counter(), collections.defaultdict(list), collections.defaultdict(list)
+        raw = collections.defaultdict(list)
         for it, f in d["files"]:
             if it and not disk.get((n, f.get("id"))):
                 size[it.get("id")] += f.get("size") or 0
                 fids[it.get("id")].append(f.get("id"))
+                raw[it.get("id")].append((it, f))
                 names[it.get("id")].append((f.get("seasonNumber"), os.path.basename(str(f.get("relativePath")
                                                                                         or f.get("path") or ""))))
         for it in d["items"]:
@@ -852,7 +990,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 continue
             groups[(d["app"], k)].append({"instance": n, "title": it.get("title"), "year": it.get("year"),
                                           "path": it.get("path"), "gb": round(size[it["id"]] / 1e9, 2),
-                                          "item": it.get("id"), "names": names[it["id"]],
+                                          "item": it.get("id"), "names": names[it["id"]], "raw": raw[it["id"]],
                                           "file": fids[it["id"]][0] if len(fids[it["id"]]) == 1 else None})
             both = sorted({x for i in fids[it["id"]] for x in shared.get((n, i)) or ()})
             if both:
@@ -866,6 +1004,17 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
         hd = [r for r in rows if not is_4k(r["instance"], model)]
         uhd = [r for r in rows if is_4k(r["instance"], model)]
         base = {"app": app, "id": k, "title": rows[0]["title"], "year": rows[0]["year"]}
+        by = {r["instance"]: [dict(x, path=x["path"] or str(f.get("relativePath") or ""), lib_4k=is_4k(r["instance"], model),
+                                   shared=shared.get((r["instance"], f.get("id"))))
+                              for it, f in r["raw"] for x in (storage_file_row(r["instance"], app, it, f),)] for r in rows}
+        rule = copies_rule(app, by)
+        for r in rows:
+            r["back_gb"] = round(sum(x["size"] for x in rule["twice"].get(r["instance"], ((), ()))[0]) / 1e9, 2)
+            if r["instance"] in rule["goes"]:
+                r["goes"] = True
+            if app == "radarr":
+                one_ = max(by[r["instance"]], key=lambda x: x["size"])
+                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"])
         for side in (hd, uhd):
             split = {}
             if app == "sonarr" and len(side) >= 2:
@@ -883,13 +1032,17 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 # one file only when each copy is the same file as every other: four libraries can share two files in pairs
                 libs = {r["instance"] for r in side}
                 one = all(libs - {r["instance"]} <= r.get("whole", set()) for r in side)
-                dups.append(dict(base, copies=side, gb=round(max(r["gb"] for r in side) if one else
+                kinds = {storage_rows_uhd(by[n]) for n in libs}
+                doubt = "uhd" if len(kinds) > 1 and len(side) == 2 else rule["doubt"]
+                dups.append(dict(base, copies=side, kept=[n for n in rule["kept"] if n in libs],
+                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side) if one else
                                                              sum(r["gb"] for r in side), 2), **split,
                                  **({"one_file": True} if one else {})))
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
         for r in rows:
             r.pop("names")
+            r.pop("raw")
             r.pop("twice", None)
             r.pop("whole", None)
     return dups, copies
@@ -1177,7 +1330,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     pm, exts = conf["path_map"], conf["video_ext"]
     w = walker or StorageWalker(conf["max_files"], forbid)
     rep = {"untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [], "stopped": None, "files_seen": 0,
-           "roots": []}
+           "roots": [], "unread": [], "unread_count": 0}
     tracked = {}                           # local path -> (instance, item, file)
     for n, d in sorted(per.items()):
         for it, f in d["files"]:
@@ -1213,10 +1366,14 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     skip = lambda name: name.lower() in STORAGE_SKIP_DIRS or name.lower() in _USENET_DIR_NAMES or \
         name in QUARANTINE_DIRS                       # files already quarantined are not "untracked" again
     lib_stat, loose = {}, {}
+    # 1.2.6: an app's Recycle Bin inside a library folder holds what was deleted or replaced: counted as the bin's below,
+    # never listed as a file no app has. A bin that is a library folder, or holds one, hides nothing
+    bins = [b for d in per.values() for b in [_map_path(d.get("recycle_bin"), pm) if d.get("recycle_bin") else None]
+            if b and not any((r + os.sep).startswith(os.path.normpath(b) + os.sep) for r in roots)]
     for lr in walk_roots:
         owners = sorted({n for r, ns in roots.items() if r == lr or r.startswith(lr + os.sep) for n in ns})
         found, n_video = [], 0
-        for p, st in w.files(lr, skip):
+        for p, st in w.files(lr, skip, prune=bins):
             if not p.lower().endswith(exts):
                 continue
             n_video += 1
@@ -1302,7 +1459,15 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
             oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
         rep["recycle_bins"][n] = {"path": rb, "gb": round(size / 1e9, 2), "files": count,
                                   "oldest_days": round((now_ts - oldest) / 86400) if oldest is not None else None}
+        shut = [x for x in w.unread if _path_under(x, os.path.normpath(lr))]
+        if shut and not count:                       # 1.2.6: nothing of it could be read: that isn't an empty bin
+            rep["recycle_bins"][n] = {"path": rb, "note": "couldn't be read: not measured"}
+        elif shut:
+            rep["recycle_bins"][n]["part"] = True
     rep["files_seen"] = w.seen
+    if w.unread:
+        rep["unread"], rep["unread_count"] = list(w.unread)[:UNREAD_MAX], len(w.unread)
+        rep["notes"].append(shut_folders_words(rep["unread"], len(w.unread)) + ". What is in them is missing from these lists")
     if w.stopped:
         rep["stopped"] = (f"stopped walking after storage.max_files ({conf['max_files']}) files: the results are "
                           "partial. Raise max_files to see everything.")
@@ -1481,6 +1646,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
                and re.match(r"^[a-z0-9-]{1,200}\Z", it["titleSlug"]) else {})}
@@ -1752,6 +1918,7 @@ def cmd_storage_audit(model, args):
     for n, (cli, app, ver) in sorted(clients.items()):
         try:
             items, files, profs, roots, rb = storage_read(cli, app)
+            copies_points(cli, app, items)
         except Exception as e:
             print(f"  note: {n} not read ({redact(str(e))[:80]}): left out")
             per[n] = {"app": app, "items": [], "files": [], "profiles": {}, "roots": [], "recycle_bin": None,
@@ -1774,7 +1941,7 @@ def cmd_storage_audit(model, args):
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
-          "stopped": None, "files_seen": 0, "roots": []}
+          "stopped": None, "files_seen": 0, "roots": [], "unread": [], "unread_count": 0}
     par_why = storage_parity_running(model) if conf else ""
     if not conf:
         fs["skipped"] = "no storage block, so no folder was walked"
@@ -1865,7 +2032,7 @@ def cmd_storage_audit(model, args):
             if "note" in b:
                 print(f"  RECYCLE BIN {n}: {b['path']} {b['note']}")
             else:
-                print(f"  RECYCLE BIN {n}: {b['gb']:.1f} GB in {b['files']} file(s)"
+                print(f"  RECYCLE BIN {n}: {'at least ' if b.get('part') else ''}{b['gb']:.1f} GB in {b['files']} file(s)"
                       + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else ""))
         for note in f["notes"]:
             print(f"  note: {note}")
@@ -1875,7 +2042,9 @@ def cmd_storage_audit(model, args):
     found = bool(dups or fs["ran"] and (f["untracked_count"] or f["not_linked_count"]))
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
-             f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
+             f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)"
+             + (f", {plural_n(f['unread_count'], 'folder')} not read" if f["unread_count"] else "")
+             if fs["ran"] else "file-system checks not run")
           + ". It only reads: nothing was deleted, moved or renamed.")
     return 1 if found else 0
 
@@ -2232,6 +2401,14 @@ def act_add_title(model, args, jpath, out):
                 root, arr_folder = rp, rp + "/" + os.path.relpath(local, lr).replace(os.sep, "/")
     if not root:
         die(f"that folder is not inside any of {n}'s root folders")
+    # 1.2.6: never a folder in a Recycle Bin: that app empties it by itself. This app's bin now, the others' by the check
+    fs_ = (read_json_quiet(state_path(model, "storage-audit.json")) or {}).get("fs")
+    fs_ = fs_.get("recycle_bins") if isinstance(fs_, dict) and isinstance(fs_.get("recycle_bins"), dict) else {}
+    bins = [str(b.get("path") or "") for b in fs_.values() if isinstance(b, dict)]
+    bins.append(str((cli.get("/config/mediamanagement") or {}).get("recycleBin") or ""))
+    for b in {_map_path(x.rstrip("/"), conf["path_map"]) for x in bins if x.strip("/ ")} - {None}:
+        if any(_path_under(x, y) for x in (local, os.path.realpath(local)) for y in (os.path.normpath(b), os.path.realpath(b))):
+            die("that folder is in a Recycle Bin, which its app empties by itself: move it out first, if you want to keep it")
     if usenet_forbidden(arr_folder) or ".." in arr_folder.split("/"):
         die("that folder is inside the Usenet download folders: never added from here")
     idk = ADD_TITLE_IDK[app]
@@ -2515,7 +2692,10 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
     """Quarantine (move untracked/orphaned files into the quarantine folder) or its Undo. --preview reads only"""
     do = args.do
     if do == "quarantine-expire":
-        return act_quarantine_expire(model, args, jpath, out)
+        if getattr(args, "preview", False):
+            return act_quarantine_expire(model, args, jpath, out)
+        with delete_lock(model):                       # else a Replace could take the kept copy after it was looked for
+            return act_quarantine_expire(model, args, jpath, out)
     preview = bool(getattr(args, "preview", False))
     conf = quarantine_conf(model)
     if not conf["enabled"]:
@@ -2557,6 +2737,8 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
             r["kept_files"], why = quarantine_second(cands[x], per, _storage_conf(model)["path_map"])
             if r["ok"] and why:
                 r.update(ok=False, why=why)
+        elif r["ok"]:                                  # an orphan in a torrent folder: nothing looked for another copy
+            r["no_kept"] = True
         rows.append(r)
     rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
     if preview:
@@ -2608,41 +2790,63 @@ def quarantine_forbid(model_or_c):
     return usenet_client_dirs(model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {}))
 
 
-def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX):
+def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX, unread=None):
     """read-only: every dated quarantine folder under the media roots -> [{"root", "day", "date", "age_days",
-    "expired", "files", "bytes", "rows": [{"id", "path", "rel", "size", "mtime"}], "listed_all"}], oldest first.
+    "expired", "files", "bytes", "linked" and "linked_bytes": those of them with another hardlink, "rows": [{"id", "path",
+    "rel", "size", "mtime", "links"}], "listed_all"}], oldest first. unread: a list that gets each folder that couldn't be
+    read, or not whole (1.2.6): a media root that isn't here, its quarantine, a dated folder or one inside it.
     Symlinked folders are not entered, symlinks are not listed, Usenet folders are never walked."""
     today = today or datetime.date.today()
-    out, listed = [], 0
+    out, listed, shut = [], 0, {}
+
+    def is_dir(p):
+        """a folder that is here; one that can't be looked at is named"""
+        try:
+            return stat.S_ISDIR(os.lstat(p).st_mode)
+        except OSError as e:
+            if not not_there(e):
+                shut[p] = True
+            return False
+    for x in sorted({os.path.realpath(x) for x in roots}):
+        if not os.path.isdir(x):
+            shut[x] = True
     for root, qname in [(r, d) for r in sorted({os.path.realpath(x) for x in roots}) for d in QUARANTINE_DIRS]:
         qd = os.path.join(root, qname)
-        if os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
+        if usenet_forbidden(qd, forbid) or not is_dir(qd):
             continue
         try:
             days = sorted(os.listdir(qd))
         except OSError:
+            shut[qd] = True
             continue
         for day in days:
             dd = os.path.join(qd, day)
             dt = quarantine_day(day)
-            if dt is None or os.path.islink(dd) or not os.path.isdir(dd):
+            if dt is None or not is_dir(dd):
                 continue
             age = (today - dt).days
             f = {"root": root, "dir": qname, "day": day, "date": dt.isoformat(), "age_days": age,
                  "expired": age > expire_days,
-                 "files": 0, "bytes": 0, "rows": [], "listed_all": True}
+                 "files": 0, "bytes": 0, "linked": 0, "linked_bytes": 0, "rows": [], "listed_all": True}
             w = StorageWalker(10 ** 9, forbid)
             for p, st in w.files(dd):
                 f["files"] += 1
                 f["bytes"] += st.st_size
+                if st.st_nlink > 1:                  # deleting it frees nothing
+                    f["linked"], f["linked_bytes"] = f["linked"] + 1, f["linked_bytes"] + st.st_size
                 if listed < list_max:
                     listed += 1
                     f["rows"].append({"id": quarantine_id(p), "path": p, "rel": os.path.relpath(p, dd),
-                                      "size": st.st_size, "mtime": int(st.st_mtime)})
+                                      "size": st.st_size, "mtime": int(st.st_mtime), "links": st.st_nlink})
                 else:
                     f["listed_all"] = False
+            if w.unread:
+                f["unread"] = len(w.unread)
+                shut.update(w.unread)
             out.append(f)
     out.sort(key=lambda x: (x["day"], x["root"]))
+    if unread is not None:
+        unread += list(shut)
     return out
 
 
@@ -2738,24 +2942,28 @@ def quarantine_kept(jdir):
     return out
 
 
-def quarantine_only_copy(path, st, moves):
+def quarantine_only_copy(path, st, moves, scan):
     """why a quarantined file (st: its lstat) may be the last copy, or "": the move on record is this very file's and
-    every kept file it names is on the disk now, whole (kept_refusal). Not known is a no"""
+    every kept file it names is on the disk now, whole (kept_refusal), and not one the integrity scan (scan: its cache)
+    found damaged. Not known is a no"""
     q = moves.get(path) or {}
     kept = q.get("kept_files")
     if not isinstance(kept, list) or not kept or not all(isinstance(k, str) for k in kept) or \
             (q.get("size"), q.get("mtime")) != (st.st_size, int(st.st_mtime)):
         return QUARANTINE_NO_KEPT
-    return kept_refusal(path, kept)
+    bad = next((k for k in kept if integrity_failed(scan, k)), None)
+    return kept_refusal(path, kept) or (f"the kept copy ({os.path.basename(bad)}) failed the last integrity scan: this may be "
+                                        "your only good copy" if bad else "")
 
 
 def quarantine_mark_kept(folders, jdir):
     """for the page: each listed file of an expired folder says why Empty expired… would leave it ("stays"), or nothing"""
     rows = [r for f in folders if f.get("expired") for r in f["rows"]]
     moves = quarantine_kept(jdir) if rows else {}
+    scan = read_json_quiet(os.path.join(os.path.dirname(jdir), INTEGRITY_CACHE)) if rows else None
     for r in rows:
         try:
-            r["stays"] = quarantine_only_copy(r["path"], os.lstat(r["path"]), moves)
+            r["stays"] = quarantine_only_copy(r["path"], os.lstat(r["path"]), moves, scan)
         except OSError:
             r["stays"] = "not there any more"
     return folders
@@ -2789,9 +2997,10 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
     if missing:
         die(f"{plural_n(len(missing), 'file')} not an expired file in the quarantine now: look at the page again")
     rows, moves = [], quarantine_kept(os.path.dirname(jpath))
+    scan = read_json_quiet(state_path(model, INTEGRITY_CACHE))
     for x in ids:
         day, st, why = quarantine_expire_refusal(found[x]["path"], conf["roots"], forbid, today, exp)
-        why = why or quarantine_only_copy(found[x]["path"], st, moves)
+        why = why or quarantine_only_copy(found[x]["path"], st, moves, scan)
         rows.append({"id": x, "path": found[x]["path"], "day": found[x]["day"], "age_days": found[x]["age_days"],
                      "size": st.st_size if st else found[x]["size"], "links": st.st_nlink if st else None,
                      "ok": not why, "why": why})
@@ -2810,7 +3019,7 @@ def act_quarantine_expire(model, args, jpath, out, today=None):
             refused += 1
             continue
         day, st, why = quarantine_expire_refusal(r["path"], conf["roots"], forbid, today, exp)  # again, right before
-        why = why or quarantine_only_copy(r["path"], st, moves)
+        why = why or quarantine_only_copy(r["path"], st, moves, scan)
         if why:
             failed.append(f"{os.path.basename(r['path'])}: {why}")
             continue
@@ -2859,6 +3068,21 @@ IMAGE_SUB_CODECS = ("hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub")
 # only these kinds are "fails to decode" (To fix, with Delete the file): a timeout or an ffprobe that could not open the
 # file says nothing certain about the file, so it shows as "couldn't check", is not cached, and is tried again next run
 INTEGRITY_FAIL_KINDS = ("zero_duration", "decode_errors")
+
+
+def integrity_failed(cache, path):
+    """1.2.6: did the last integrity scan find this very file (path: here on the disk) failing to play, and is it unchanged
+    since (size and time)? cache: INTEGRITY_CACHE as read. A "couldn't check", a file not scanned or no scan is a no"""
+    for p in dict.fromkeys((os.path.normpath(path), os.path.realpath(path))) if isinstance(cache, dict) else ():
+        c = cache.get(p)
+        if isinstance(c, dict) and not c.get("ok") and c.get("kind") in INTEGRITY_FAIL_KINDS:
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
+                return True
+    return False
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"

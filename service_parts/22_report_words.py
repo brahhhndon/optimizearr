@@ -1050,12 +1050,13 @@ def plex_lead(d, jobs, now=None, card=False):
             "<a href='/settings?tab=integrations'>Settings → Integrations</a>.</p>")
 
 
-def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(), read=(), split=None):
+def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(), read=(), split=None, unread=None):
     """Wanted: its plain answer, how many titles are missing and how many are below the quality goal, and who works
     through them. tab: the list shown; Calendar and Collection gaps get their own answer (n_tab: how many it holds),
     since their rows have no Search now (1.0.6 M21). failed: libraries that couldn't be read (read: those that were):
     never "Nothing is wanted" then, but which ones the counts leave out. split: (cutoff in Managed libraries, in
-    Read only ones), said when both have some (Trends counts the first only)"""
+    Read only ones), said when both have some (Trends counts the first only). 1.2.6: a list that couldn't be read is None
+    in missing, cutoff and n_tab: "not read", never 0; unread: {list's name: the libraries whose list the counts leave out}"""
     where = f"in {lib}" if lib else f"across {plural(n_libs, 'library', 'libraries')}" if n_libs > 1 else ""
     where_ = f" {_e(where)}" if where else ""
     failed = [str(x) for x in failed or ()]
@@ -1069,6 +1070,12 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
         only = ", ".join(str(x) for x in list(read)[:6]) + (f" and {len(read) - 6} more" if len(read) > 6 else "")
         gap = (f"<span class=ln>{_e(names)} couldn't be read, so this covers only "
                f"{_e(only) if only else 'the others'}.</span>")
+    for what, ns in (unread or {}).items():
+        gap += (f"<span class=ln>The {_e(what)} of {_e(', '.join(ns[:6]))}{f' and {len(ns) - 6} more' if len(ns) > 6 else ''} couldn't be read, "
+                "so it isn't counted.</span>")
+    if n_tab is None and tab in ("calendar", "gaps"):
+        return (f"<p class=pans><b>{'The calendar' if tab == 'calendar' else 'The collection gaps'} couldn't be read</b>{where_}. The "
+                f"reason is below.{' ' + gap if gap else ''}</p>")
     if tab == "calendar":
         if not n_tab:
             return (f"<p class=pans><b>Nothing monitored comes out</b> in the next {arrtool.CALENDAR_DAYS} days{where_}."
@@ -1080,6 +1087,11 @@ def wanted_lead(missing, cutoff, n_libs, lib=None, tab=None, n_tab=0, failed=(),
         return (f"<p class=pans><b>{plural(n_tab, 'collection')} with movies you don't have</b>{where_}. This page "
                 "never adds titles: add one in Radarr if you want it.</p>" if n_tab else
                 f"<p class=pans><b>No collection gaps</b>{where_}.</p>")
+    if missing is None or cutoff is None:
+        say = lambda n, w: f"<b>{w} not read</b>" if n is None else f"<b>{n:,} {w}</b>"                     # noqa: E731
+        return (f"<p class=pans{data_counts(**{k: v for k, v in (('missing', missing), ('cutoff', cutoff)) if v is not None})}>"
+                f"<span class=ln>{say(missing, 'missing')} and {say(cutoff, 'below cutoff')}{where_}, as Radarr and Sonarr say "
+                f"now.</span> <span class=ln>A list that couldn't be read is not counted.</span>{' ' + gap if gap else ''}</p>")
     if not missing and not cutoff:
         if gap:
             return (f"<p class=pans><span class=ln><b>Nothing is wanted in the libraries that were read</b>: every "

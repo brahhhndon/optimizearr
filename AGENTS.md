@@ -85,8 +85,8 @@ versions.
   in the same libraries, and `quality_repair.rename_only_libraries` for repair-quality's quality fix on a
   rename-only library. The tool blocks the rest; don't remove the block. Never add a library to any of these lists
   for the owner.
-- **Deleting media.** Never delete media files, empty a recycle bin, or run `rm` on a library path. The deletes that
-  exist are page buttons the owner presses, each behind a confirm page: **Delete this copy…** (one file, through the
+- **Deleting media.** Never delete media files, empty a recycle bin, or run `rm` on a library path. The deletes of
+  library files that exist are page buttons the owner presses, each behind a confirm page: **Delete this copy…** (one file, through the
   arr), **Replace file…** (one file, through the arr, then a search; for a file integrity-scan found failing it is one
   danger confirm, off until `integrity_scan.replace_corrupt`), **Leaving Soon Delete ticked…** (after the grace period, capped, every title re-checked), a torrent
   client's **Remove with files** (qBittorrent, Transmission, Deluge; rTorrent only into the quarantine; only payloads
@@ -96,6 +96,9 @@ versions.
   Never add another delete, never pass `deleteFiles` outside those gates, and never schedule any of them. One may be
   proposed for this project, with a card (Page writes, below); it is built only after the maintainer (the project's
   owner) said yes to that very card.
+- **A download's own files** (a torrent's, in the client; never a Usenet download's) go with these buttons too, each behind
+  its confirm page: Queue's **Remove…** and **Remove the N flagged downloads…**, and **Undo this search run…**. Queue
+  cleaning removes them on its schedule only after the owner's standing yes (`service.jobs.queue-clean.apply`).
 - **Usenet downloads.** Never delete, move or quarantine anything under `usenet/complete` or `usenet/incomplete`, and
   never make the tool delete a Usenet download's files from the download client: that includes blocklisting one,
   because a blocklisted download counts as failed and the arr's Remove Failed then deletes its data. The code
@@ -104,6 +107,10 @@ versions.
   hardlinked), queue-clean, queue-review and the page's Remove… keep it in the client and remove only the arr's queue
   record (`removeFromClient=false`; blocklisted only when the arr's Remove Failed is known to be off). If the client
   can't be read, or the torrent isn't found, they fail safe the same way. Never weaken this guard.
+  The owner approved two exceptions on 2026-12-27, for queue-clean and qBittorrent only (`queue_clean_shared_reason`;
+  [docs/write-gates.md](docs/write-gates.md)): a torrent that never got a byte, when the client and the disk both say so and
+  `path_map` is proven right; and an unfinished file in qBittorrent's own incomplete folder, only below the owner's
+  `never_above_percent`. Never widen them to another caller, client or case.
 - **Queue removal** (`queue-review --apply`, `queue-clean --apply`) only after the owner has seen the list from a run
   without `--apply`. `service.jobs.queue-clean.apply: true` is the owner's standing approval; never set it.
 - **Credentials and logins.** Never change download-client, indexer or Prowlarr credentials or any login or
@@ -157,10 +164,11 @@ The page (service.py and `service_parts/`) writes only through the gates in docs
 - **Destructive means:** off by default; a page button the owner presses, never a schedule, Run now or webhook unless
   the maintainer's yes to its card says so (the exceptions today, by design: `mover-pause` stops and starts its own
   seeding torrents and `space-pause` its own downloading ones on a schedule, as docs/write-gates.md says; and
-  `queue_clean.remove_from_client` is on by default (turning it on is a writer switch with a danger confirm): it only
-  decides whether queue cleaning's removals, themselves off until `service.jobs.queue-clean.apply`, take the torrent's
-  files too); a danger confirm (red banner, a tick box the service and arrtool both check); a cap per confirm,
-  enforced in the service and in arrtool; everything re-checked right before each send; and a stated undo, or "none"
+  `queue_clean.remove_from_client` and `queue_clean.slow_blocklist` are on by default (turning one on is a writer switch
+  with a danger confirm): they only decide whether queue cleaning's removals, themselves off until
+  `service.jobs.queue-clean.apply`, take the torrent's files too and blocklist a slow torrent); a danger confirm (red
+  banner, a tick box the service and arrtool both check); a cap per confirm, enforced in the service and in arrtool;
+  everything re-checked right before each send; and a stated undo, or "none"
   said plainly on the page.
 - **Journal first.** Every write is journaled (attempt → ok / error / unknown) before it is sent, with ids, names,
   fields and before/after only: never a full record, a key, a cookie or a password. Don't lower journal retention

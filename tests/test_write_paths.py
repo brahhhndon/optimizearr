@@ -67,7 +67,7 @@ class SweepFailsClosed(unittest.TestCase):
     def test_history_and_queue_errors_are_seen(self):
         src = _testenv.arrtool_source()
         self.assertIn('recent_grabs(clients, sw.get("skip_recent_grab_days", 3), hist_failed)', src)
-        self.assertIn("inq = queued_targets(clients, q_failed)", src)
+        self.assertIn("inq = queued_targets(clients, q_failed, queue_stuck_ids(model))", src)
 
 
 class ProwlarrVersionGate(unittest.TestCase):

@@ -727,6 +727,406 @@ class RestoreSaysWhatItDoes(RV.Base):
             self.restore()
 
 
+class RestoreMonitorsAgain(RV.Base):
+    """1.2.6 (F4-1): an Apply saves which titles and seasons it unmonitors; a Restore over that Apply turns exactly those
+    on again, last, and only once the library read back right"""
+    HEAD = "  " + T.RESTORE_AGAIN
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(T, "_settle_sleep", lambda s: None)
+        p.start()
+        self.addCleanup(p.stop)
+        for m in self.radarr.items:
+            m["tmdbId"] = 500 + m["id"]
+        for m in self.sonarr.items:
+            m["tvdbId"] = 700 + m["id"]
+        self.sonarr.episodes = [{"id": 10 * s + e, "seriesId": 1, "seasonNumber": s, "episodeNumber": e, "monitored": True}
+                                for s in (0, 1) for e in (1, 2, 3)]
+        self.sent = []                                          # (library, path, body) of each PUT, in order
+        for n, m in (("radarr", self.radarr), ("sonarr", self.sonarr)):
+            def put(path, body, _f=m.put, _m=m, _n=n):
+                self.sent.append((_n, path, copy.deepcopy(body)))
+                hit = re.match(r"/series/(\d+)\Z", path)
+                if hit:                                         # MemArr has no series PUT
+                    i = next(k for k, x in enumerate(_m.items) if x["id"] == int(hit.group(1)))
+                    _m.items[i] = copy.deepcopy(body)
+                    return body
+                return _f(path, body)
+            m.put = put
+        self.bdir = self.folder("20261201-010101")
+
+    def folder(self, stamp, libs=("radarr", "sonarr")):
+        d = _testenv.quiet(T.backup, self.model, {n: self.clients[n] for n in libs}, "x")
+        return shutil.move(d, os.path.join(os.path.dirname(d), "pre-apply-" + stamp))
+
+    def unmonitor(self, n, rows, folder=None):
+        """as an Apply does it: rows (id, or (id, seasons)) -> its UnmonitorList"""
+        cli, app, _v = T.connect(self.model)[n]
+        folder = folder or self.bdir
+        cli.journal = T.SummaryJournal(os.path.join(folder, "journal.jsonl"))
+        key = lambda i: f"tmdb:{500 + i}" if app == "radarr" else f"tvdb:{700 + i}"  # noqa: E731  as plan's rows have it
+        ops = {"instance": n, "app": app, "unmonitor": [
+            {"id": r[0], "key": key(r[0]), "title": "t", "seasons": r[1]} if isinstance(r, tuple) else
+            {"id": r, "key": key(r), "title": "t"} for r in rows]}
+        saved = T.UnmonitorList(folder, n, app)
+        try:
+            T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
+        finally:
+            cli.journal = None
+            self.sent.clear()
+        return saved
+
+    def restore(self, apply=True, only=None, folder=None):
+        rc, out = self.run_cmd(T.cmd_restore, dir=folder or self.bdir, apply=apply, understood=apply, only=only)
+        return rc, out
+
+    def on(self, m):
+        return {x["id"]: x["monitored"] for x in m.items}
+
+    def monitoring(self):
+        """the PUTs that write a monitored flag"""
+        return [x for x in self.sent if "monitored" in x[2]]
+
+    def test_movies(self):
+        self.radarr.items[2]["monitored"] = False                # off before the Apply: not its doing
+        self.unmonitor("radarr", [1, 2, 3])
+        rc, out = self.restore(apply=False)
+        self.assertEqual((rc, self.sent), (0, []), out)
+        self.assertIn(self.HEAD + "2 titles an Apply unmonitored (Leaving Soon). Radarr looks for them again and may "
+                      "download", out)
+        self.assertIn("    + Fast Five\n    + Hacksaw Ridge\n", out)
+        self.assertNotIn("turn monitoring on again in", out)
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.on(self.radarr), {1: True, 2: True, 3: False})
+        self.assertEqual(self.monitoring(), [("radarr", "/movie/editor", {"movieIds": [1, 2], "monitored": True})])
+        self.assertEqual(self.sent[-1][0], "sonarr")              # radarr's was radarr's last write
+        self.assertEqual([x for x in self.sent if x[0] == "radarr"][-1], self.monitoring()[0])
+        self.assertIn(self.HEAD + "2 titles. To undo that: Unmonitor… on the title", out)
+        self.assertIn("radarr: restored and checked", out)
+
+    def test_a_whole_series_and_seasons_only(self):
+        self.unmonitor("sonarr", [2, (1, [1])])
+        self.assertEqual(self.sonarr.items[0]["seasons"][1]["monitored"], False)
+        rc, out = self.restore(apply=False)
+        self.assertIn(self.HEAD + "1 title and seasons of 1 series an Apply", out)
+        self.assertIn("    + Example Sitcom\n    + Example Keep Show: season 1, every episode\n", out)
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.on(self.sonarr), {1: True, 2: True, 3: True})
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, True])
+        got = self.monitoring()
+        self.assertEqual([x[1] for x in got], ["/series/1", "/series/editor"])
+        self.assertEqual(got[1][2], {"seriesIds": [2], "monitored": True})
+
+    def test_201_titles_go_in_two_requests(self):
+        self.radarr.items += [{"id": i, "title": f"M{i}", "tmdbId": 500 + i, "qualityProfileId": 1, "monitored": True}
+                              for i in range(4, 202)]
+        self.unmonitor("radarr", list(range(1, 202)))
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([len(x[2]["movieIds"]) for x in self.monitoring()], [200, 1])
+        self.assertTrue(all(self.on(self.radarr).values()))
+
+    def test_only_the_same_title_that_is_still_off(self):
+        self.unmonitor("radarr", [1, 2, 3])
+        self.radarr.items[0]["tmdbId"] = 999                       # another title under the same number
+        self.radarr.items[1]["monitored"] = True                   # by hand, since
+        del self.radarr.items[2]                                   # gone
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.monitoring(), [])
+        self.assertEqual(self.on(self.radarr), {1: False, 2: True})
+        self.assertIn("not restored: monitoring of 1 title no longer in Radarr", out)
+        self.assertIn("not restored: monitoring of 1 title: Radarr has another title under its number now", out)
+        self.assertNotIn(self.HEAD, out)
+
+    def test_this_apply_and_the_later_ones_not_an_earlier(self):
+        early, late = self.folder("20261130-010101"), self.folder("20261202-010101")
+        self.unmonitor("radarr", [1], early)
+        self.unmonitor("radarr", [2])
+        self.unmonitor("radarr", [3], late)
+        self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        self.assertEqual(self.on(self.radarr), {1: False, 2: True, 3: True})
+
+    def test_once_turned_on_again_it_is_done_with(self):
+        """the undo of this is Unmonitor… on the title: a second restore of the same backup leaves that alone"""
+        self.unmonitor("radarr", [1, 2])
+        self.restore(only=["radarr"])
+        self.radarr.items[0]["monitored"] = False
+        self.sent.clear()
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.monitoring(), self.on(self.radarr)[1]), (0, [], False), out)
+        self.assertNotIn("not restored", out)
+        self.unmonitor("radarr", [2], self.folder("20261203-010101"))        # a new Apply is a new row
+        self.restore(only=["radarr"])
+        self.assertEqual(self.on(self.radarr), {1: False, 2: True, 3: True})
+
+    def test_on_already_is_done_with_too(self):
+        """the review's three cases: a restore that finds the title on notes it, so the owner's later "off" stays"""
+        def then_off():
+            self.radarr.items[0]["monitored"] = False
+            self.sent.clear()
+            rc, out = self.restore(only=["radarr"])
+            self.assertEqual((rc, self.monitoring(), self.on(self.radarr)[1]), (0, [], False), out)
+        # cut off right after the app took the write
+        self.unmonitor("radarr", [1])
+        with mock.patch.object(T, "restore_noted", side_effect=lambda ag, n, app, key, on=None: (_ for _ in ()).throw(
+                KeyboardInterrupt()) if key == "rows" else None), self.assertRaises(KeyboardInterrupt):
+            self.restore(only=["radarr"])
+        self.assertTrue(self.on(self.radarr)[1])
+        self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        then_off()
+        # sent, but not read back; then a good restore
+        self.radarr.items[0]["monitored"] = True
+        self.unmonitor("radarr", [1], self.folder("20261203-010101"))
+        read = T.read_until
+
+        def unread(*a, **k):
+            if self.on(self.radarr)[1]:
+                raise RuntimeError("no answer")
+            return read(*a, **k)
+        with mock.patch.object(T, "read_until", unread):
+            rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.on(self.radarr)[1]), (1, True), out)
+        self.assertEqual(self.restore(only=["radarr"])[0], 0)
+        then_off()
+        # turned on by hand, then a restore; the dry run notes nothing
+        self.radarr.items[0]["monitored"] = True
+        saved = self.unmonitor("radarr", [1], self.folder("20261204-010101"))
+        self.radarr.items[0]["monitored"] = True
+        with open(saved.path, encoding="utf-8") as fh:
+            before = fh.read()
+        self.restore(False, ["radarr"])
+        with open(saved.path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), before)
+        self.restore(only=["radarr"])
+        then_off()
+
+    def test_a_season_turned_on_by_hand_is_done_with(self):
+        self.unmonitor("sonarr", [(1, [0, 1])])
+        self.sonarr.items[0]["seasons"][1]["monitored"] = True
+        self.restore(only=["sonarr"])                               # turns season 0 on, notes both
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, True])
+        self.sonarr.items[0]["seasons"][1]["monitored"] = False
+        self.sent.clear()
+        self.restore(only=["sonarr"])
+        self.assertEqual((self.monitoring(), self.sonarr.items[0]["seasons"][1]["monitored"]), ([], False))
+
+    def test_a_season_that_had_an_episode_off_stays_off(self):
+        """Sonarr turns every episode on with its season: such a season is named and left, the others go back"""
+        self.sonarr.episodes[4]["monitored"] = False                 # season 1, episode 2: off by the owner
+        saved = self.unmonitor("sonarr", [(1, [0, 1])])
+        with open(saved.path, encoding="utf-8") as fh:
+            self.assertEqual([json.loads(x).get("off") for x in fh], [{"0": [], "1": [2]}, None])
+        words = ("not restored: monitoring of Example Keep Show, season 1: episode 2 was off before that Apply, and Sonarr "
+                 "turns on every episode with the season. Turn the season on in Sonarr, then that one off again")
+        rc, out = self.restore(False, ["sonarr"])
+        self.assertIn(words, out)
+        self.assertIn("    + Example Keep Show: season 0, every episode\n", out)
+        self.assertIn(f"<li>{html.escape(words)}</li>", S.restore_dry_run_html(out, "sonarr"))
+        rc, out = self.restore(only=["sonarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn(words, out)
+        self.assertEqual([s["monitored"] for s in self.sonarr.items[0]["seasons"]], [True, False])
+        self.assertEqual([x[1] for x in self.monitoring()], ["/series/1"])
+
+    def test_a_season_whose_episodes_are_not_known_stays_off(self):
+        """no "off" in the list, the read refused, a season without episodes, a damaged answer, or a value that is no
+        list of numbers: left and named, and the Apply itself goes on"""
+        get, eps = T.Client.get, self.sonarr.episodes
+        saved = self.unmonitor("sonarr", [(1, [1])])
+        with open(saved.path, encoding="utf-8") as fh:
+            rows = [json.loads(x) for x in fh]
+        def again(first):
+            with open(saved.path, "w", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(x) + "\n" for x in (first, rows[1])))
+        def left():
+            self.sent.clear()
+            rc, out = self.restore(only=["sonarr"])
+            self.assertEqual((rc, self.monitoring(), self.sonarr.items[0]["seasons"][1]["monitored"]), (0, [], False), out)
+            self.assertIn("season 1: which of its episodes were off before that Apply isn't known", out)
+        for off in ({}, {"off": None}, {"off": {"1": None}}, {"off": {"1": ["2"]}}, {"off": [1]}):
+            again({k: v for k, v in rows[0].items() if k != "off"} | off)
+            left()
+        cli = T.connect(self.model)["sonarr"][0]
+        for bad in ([], [dict(eps[3], monitored=None)], {"error": "x"}):
+            with mock.patch.object(cli, "get", lambda p, b=bad: b if p.startswith("/episode?") else get(cli, p)):
+                self.assertEqual(T.seasons_off(cli, 1, [1]), {})
+        with mock.patch.object(cli, "get", side_effect=RuntimeError("GET /episode: HTTP 500")):
+            self.assertEqual(T.seasons_off(cli, 1, [1]), {})
+
+    def test_episodes_are_read_only_for_a_series_with_a_season_on_the_list(self):
+        asked, get = [], self.sonarr.get
+        with mock.patch.object(self.sonarr, "get", lambda p: asked.append(p) or get(p)):
+            self.unmonitor("sonarr", [2, 3])
+            self.assertEqual([p for p in asked if p.startswith("/episode?")], [])
+
+    def test_a_read_only_library_is_never_written(self):
+        saved = T.UnmonitorList(self.bdir, "radarr", "radarr")
+        saved.write("planned", [(1, "tmdb:501", "Fast Five", None)])
+        saved.write("done", [(1, "tmdb:501", "Fast Five", None)])
+        self.radarr.items[0]["monitored"] = False
+        with mock.patch.object(self.model, "protected", lambda n: n in ("radarr", "radarr-archive")):
+            rc, out = self.restore(only=["radarr"])
+        self.assertIn("radarr: protected, skipped", out)
+        self.assertEqual((self.sent, self.on(self.radarr)[1]), ([], False))
+
+    def test_a_restore_that_stops_turns_nothing_on(self):
+        """library 1 of 2 doesn't come back right: no monitor write in it, and none in the next"""
+        self.unmonitor("radarr", [1])
+        self.unmonitor("sonarr", [2])
+        self.radarr.profiles[0]["minFormatScore"] = 77
+        put = self.radarr.put
+        cli = T.connect(self.model)["radarr"][0]
+        for broken in (lambda p, b: {}, lambda p, b: (_ for _ in ()).throw(RuntimeError("PUT /x: HTTP 500"))):
+            with mock.patch.object(cli, "put", lambda p, b, f=broken: f(p, b) if p.startswith("/qualityprofile/") else put(p, b)):
+                rc, out = self.restore()
+            self.assertEqual((rc, self.monitoring()), (1, []), out)
+            self.assertFalse(self.on(self.radarr)[1] or self.on(self.sonarr)[2])
+
+    def test_report_only_sends_nothing(self):
+        self.unmonitor("radarr", [1])
+        with mock.patch.object(T, "report_only_gate", side_effect=T.Abort("Report only is on")), \
+                self.assertRaisesRegex(T.Abort, "Report only"):
+            self.restore()
+        self.assertEqual((self.sent, self.on(self.radarr)[1]), ([], False))
+
+    def test_a_backup_without_a_list_keeps_the_count(self):
+        self.unmonitor("radarr", [1, 2])
+        os.remove(os.path.join(self.bdir, T.UNMONITORED_FILE))
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual((rc, self.monitoring()), (0, []), out)
+        self.assertIn("not restored: 2 titles an Apply unmonitored (Leaving Soon): turn monitoring on again in Radarr", out)
+
+    def test_an_apply_that_was_cut_off(self):
+        """a title with no "done" row, or with the last line cut: named, never turned on"""
+        saved = self.unmonitor("radarr", [1, 2, 3])
+        with open(saved.path, encoding="utf-8") as fh:
+            rows = fh.readlines()
+        self.assertEqual([json.loads(x)["phase"] for x in rows], ["planned"] * 3 + ["done"] * 3)
+        with open(saved.path, "w", encoding="utf-8") as fh:
+            fh.write("".join(rows[:4]) + rows[4][:40])
+        rc, out = self.restore(only=["radarr"])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.on(self.radarr), {1: True, 2: False, 3: False})
+        self.assertIn("not restored: monitoring of 2 titles: that Apply was cut off", out)
+        self.assertIn("Look in Radarr: Barbershop, Hacksaw Ridge", out)
+        with open(saved.path, "w", encoding="utf-8") as fh:
+            fh.write("".join(rows[:3]) + "{}\n" + "".join(rows[4:]))
+        self.assertIn("not restored: monitoring in 1 line of the Apply's list", self.restore(False, ["radarr"])[1])
+
+    def test_the_list_is_on_the_disk_before_the_write(self):
+        saved = T.UnmonitorList(self.bdir, "radarr", "radarr")
+        cli, ops = T.connect(self.model)["radarr"][0], {"instance": "radarr", "app": "radarr", "unmonitor": [{"id": 1, "key": "tmdb:501"}]}
+        with mock.patch.object(T, "append_line", side_effect=OSError(28, "No space left")), self.assertRaises(OSError):
+            T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
+        self.assertEqual((self.sent, self.on(self.radarr)[1]), ([], True))
+        with mock.patch.object(cli, "put", side_effect=RuntimeError("PUT /movie/editor: HTTP 500")), \
+                self.assertRaises(RuntimeError):
+            T.execute_unmonitor(cli, ops, lambda s: None, saved=saved)
+        self.assertEqual(T.restore_saved(self.bdir, "radarr"), ({(1, "tmdb:501", None): ["Fast Five", "planned", []]}, 0))
+
+    def test_an_app_that_refuses_or_drops_it(self):
+        self.unmonitor("radarr", [1])
+        self.unmonitor("sonarr", [2])
+        cli, put = T.connect(self.model)["radarr"][0], self.radarr.put
+        for how in (lambda: {}, lambda: (_ for _ in ()).throw(RuntimeError("PUT /movie/editor: HTTP 400 no"))):
+            self.sent.clear()
+            with mock.patch.object(cli, "put", lambda p, b, h=how: h() if "monitored" in b and "editor" in p else put(p, b)):
+                rc, out = self.restore()
+            self.assertEqual(rc, 1, out)
+            self.assertIn("radarr: restored, but 1 title is not monitored again: run the restore again", out)
+            self.assertIn("still not monitored: Fast Five", out)
+            self.assertIn(f"{T.APPLY_STOPPED_AT} done: none; failed its check: radarr; not touched: sonarr", out)
+            self.assertEqual([x for x in self.sent if x[0] == "sonarr"], [])
+        rc, out = self.restore()                                    # run again: it is still in the list
+        self.assertEqual((rc, self.on(self.radarr)[1], self.on(self.sonarr)[2]), (0, True, True), out)
+
+    def test_the_confirm_names_them(self):
+        self.radarr.items[0]["title"] = "Fast <b>Five"
+        self.unmonitor("radarr", [1, 2])
+        out = self.restore(False, ["radarr"])[1]
+        h = S.restore_dry_run_html(out, "radarr")
+        self.assertIn("<b>Monitored again:</b> 2 titles an Apply unmonitored", h)
+        self.assertIn("may download", h)
+        self.assertIn("Unmonitor… on the title", h)
+        self.assertIn("<details><summary>Which ones</summary><ul class=rvals><li>Fast &lt;b&gt;Five</li><li>Hacksaw Ridge</li>", h)
+        self.assertTrue(S.restore_understood(out).endswith(", and 2 titles are monitored again"))
+        self.assertEqual(S.restore_values(out), [])
+        cut = out[:out.index(T.RESTORE_AGAIN_HEAD)] + "\n\n" + S.RESTORE_CUT
+        self.assertIn("too many to show here", S.restore_dry_run_html(cut, "radarr"))
+        self.assertIn("monitored again", S.restore_understood(cut))
+        self.radarr.items[0]["monitored"] = self.radarr.items[1]["monitored"] = True
+        out = self.restore(False, ["radarr"])[1]
+        self.assertNotIn("onitored again", S.restore_dry_run_html(out, "radarr") + S.restore_understood(out))
+
+
+class MonitorAgainGate(unittest.TestCase):
+    """1.2.6: the gate of that write, on the real client"""
+    SHOW = {"id": 5, "title": "Show", "monitored": True, "path": "/tv/x", "statistics": {"sizeOnDisk": 1}, "seasons": [
+        {"seasonNumber": 1, "monitored": False}, {"seasonNumber": 2, "monitored": False}, {"seasonNumber": 3, "monitored": True}]}
+
+    def cli(self, app="radarr", protect=False, bound=True):
+        c = T.Client("http://fake", "k" * 32, app, "lib", protect, retry_waits=[])
+        c.sent = []
+        c._send = lambda m, p, d: copy.deepcopy(self.SHOW) if m == "GET" else c.sent.append((m, p)) or {}
+        if bound:
+            c.monitor_again = {"titles": set(range(1, 300)), "seasons": {5: {1}}}
+        return c
+
+    def refused(self, c, *a, method="put"):
+        n = len(c.sent)
+        with self.assertRaisesRegex(T.Abort, "BLOCKED"):
+            getattr(c, method)(*a)
+        self.assertEqual(len(c.sent), n)
+
+    def show(self, *on, **other):
+        r = copy.deepcopy(self.SHOW)
+        r.pop("statistics")
+        for s in r["seasons"]:
+            s["monitored"] = s["monitored"] or s["seasonNumber"] in on
+        return dict(r, **other)
+
+    def test_the_editor(self):
+        path = "/movie/editor"
+        for c in (self.cli(bound=False), self.cli(protect=True)):
+            self.refused(c, path, {"movieIds": [1], "monitored": True})
+        page = self.cli()
+        page.safe_actions = True
+        self.refused(page, path, {"movieIds": [1], "monitored": True})
+        for c in (page, self.cli(protect=True)):                    # its own word, whatever the gates around it say
+            self.assertFalse(c._monitor_again_write("PUT", path, {"movieIds": [1], "monitored": True}))
+        c = self.cli()
+        for body in ({"movieIds": [1, 300], "monitored": True}, {"movieIds": [1, 1], "monitored": True},
+                     {"movieIds": [], "monitored": True}, {"movieIds": list(range(1, 202)), "monitored": True},
+                     {"movieIds": [1], "monitored": 1}, {"movieIds": [1], "monitored": False}, {"seriesIds": [1], "monitored": True},
+                     {"movieIds": [1], "monitored": True, "qualityProfileId": 1}, {"movieIds": ["1"], "monitored": True}):
+            self.refused(c, path, body)
+        self.refused(c, "/series/editor", {"seriesIds": [1], "monitored": True})
+        self.refused(c, "/command", {"name": "MoviesSearch", "movieIds": [1]}, method="post")      # nothing else while bound
+        self.refused(c, "/customformat/1", method="delete")
+        c.put(path, {"movieIds": [1, 2], "monitored": True})
+        self.refused(c, path, {"movieIds": [2], "monitored": True})                                # each once
+        self.assertEqual(c.sent, [("PUT", path)])
+
+    def test_the_seasons(self):
+        c = self.cli("sonarr")
+        path = "/series/5"
+        off = self.show(1)
+        off["seasons"][2]["monitored"] = False
+        more = self.show(1)
+        more["seasons"][0]["images"] = []
+        for body in (self.show(1, 2), self.show(2), self.show(), off, more, self.show(1, monitored=False), self.show(1, path="/tv/y"),
+                     self.show(1, id=6), self.show(1, seasons=self.show(1)["seasons"][:1])):
+            self.refused(c, path, body)
+        self.refused(c, "/series/6", self.show(1, id=6))
+        c.put(path, self.show(1))
+        self.refused(c, path, self.show(1))
+        self.refused(self.cli("sonarr", protect=True), path, self.show(1))
+
+
 class RestoreStopsAtTheFirstThatIsNotRight(RV.Base):
     """1.2.3: three libraries, a Read only one between them. The second doesn't come back right: nothing is sent to the
     third, and the result names those done, not right and not touched"""

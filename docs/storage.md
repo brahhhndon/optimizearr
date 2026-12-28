@@ -22,7 +22,9 @@ the quarantine is a separate button, off by default, never sooner than 7 days.
 
    `path_map` maps the arrs' root folders to the same folders as this container sees them, mounted read-only
    ([download-clients.md](download-clients.md#path_map-the-same-folder-as-each-side-sees-it)). The walk never enters
-   the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000).
+   the Usenet folders, pauses during an Unraid parity check, and stops after `max_files` (500,000). A folder it can't
+   read is named on Storage and To fix, never counted as empty: let the container's user (PUID and PGID) read it. Leaving Soon deletes nothing
+   there while another library could be using the same folder.
 2. **Read the Storage page** after the Sunday `storage-audit`, or press **Check again** on Storage (or **Run now** on Tasks).
 3. **Quarantine** (optional): make the media share writable (Unraid template: *Media share* `/host/media` →
    Read/Write; Compose: drop `:ro`), then **Settings → General → Quarantine**. To fix says so while the share is
@@ -50,12 +52,17 @@ already makes.
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.
 - **Free up space:** type how much you need. The page adds up what could come back, surest first: what is in the
-  Recycle Bins, proven second copies, torrents done seeding, Leaving Soon titles past their date, 4K copies nobody
-  played, and x264 files the upgrade search could replace. A file counts once, in the first way that has it.
+  Recycle Bins, files in the quarantine whose time is over, old files no app uses that are proven second copies,
+  torrents done seeding, titles kept in two libraries at the same resolution (the number **Copies side by side** has),
+  Leaving Soon titles past their date, 4K copies nobody played, and x264 files the upgrade search could replace.
+  A file counts once, in the first way that has it.
   - It only adds up. Each way links to the page that has its button.
   - The total says "up to": a file that a torrent still seeds, or that is linked somewhere else, frees nothing when it
-    is deleted. Torrents are the exception, because their links are checked.
-  - The numbers come from the last reports. A report that is missing, damaged or older than 8 days adds nothing, and
+    is deleted. Torrents and old files are the exceptions, because their links are checked: a linked one adds nothing.
+  - **Already in the quarantine** is listed when you open the page. Only files older than the days you set add space. It
+    also says how much still waits. A file that is linked somewhere else, or that may be your only copy, adds nothing. A
+    folder that can't be read is named. With the quarantine off and empty there is no such row.
+  - The other numbers come from the last reports. A report that is missing, damaged or older than 8 days adds nothing, and
     the page says which job to run.
   - **4K copies nobody played** come from `watch-audit`: the title is in one HD and one 4K library, the HD copy has every
     episode, the 4K file is older than **Unwatched after (days)**, and neither copy was played in that time. The history
@@ -69,12 +76,16 @@ already makes.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess.
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
-  quality, codec, resolution, HDR, audio, size, score and path, and what keeping only the biggest copy would free.
+  quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
+  Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. No copy is named when a score or a
+  resolution isn't known, when the copy with the best score has the lower resolution, or when the libraries don't give the same points:
+  scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
+  rule and the same GB, and its first button is for that copy.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
-  twice at the same resolution (with the space the smaller copies take), and a shown pair says "HD + 4K: kept on
+  twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only the smaller copy of the same resolution counts. A series is
+  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays. It is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
@@ -88,7 +99,8 @@ already makes.
   With three or more libraries, To fix says which copy to keep only when one of them has every episode. Where it says
   "Don't delete a whole copy", no copy has an Unmonitor button. For a movie, **Delete this copy…** removes one copy
   through its arr (a confirm page; the arr's Recycle Bin is the undo) and unmonitors that title there, after
-  reading that another library still has its own copy. Without a storage folder for either it can't look whether the
+  reading that another library still has its own copy. A copy that failed the last integrity scan, and hasn't changed since,
+  doesn't count. Without a storage folder for either it can't look whether the
   file is really on the disk, and the confirm page says so. With a folder set for one or both it is refused unless the other copy is
   proven to be another file, and a whole one. A folder set for only one of the two is not enough: the page then names the
   library whose folder to set. That holds for **Replace file…** too, so also for a title in an HD and a 4K library. One file that two libraries list is no second copy: the page
@@ -204,8 +216,9 @@ red confirm with a tick box (**Turn off…** is a plain save). Turning quarantin
 `quarantine.expire_days` (30; never less than 7). A red confirm page lists each file and says it can't be undone; you
 tick the box; at most `quarantine.max_per_confirm` files a press. Every file is checked again right before it goes:
 still inside a dated quarantine folder of a media root, no symlink, not in a Usenet folder, past its expiry, and the copy
-your library kept is still on the disk. When that copy is gone, or isn't known (orphans, a removed torrent's files, files
-moved by 1.2.2 or older), the file stays and the page lists it: delete it by hand when you're sure. Never scheduled. Move back… can't bring these back.
+your library kept is still on the disk. When that copy is gone, isn't known (orphans, a removed torrent's files, files
+moved by 1.2.2 or older), or failed the last integrity scan and hasn't changed since, the file stays and the page lists it: delete it by hand when you're sure. It waits for a Delete or
+Replace that is running, so the kept copy can't go at the same moment. Never scheduled. Move back… can't bring these back.
 
 ## Integrity scan
 

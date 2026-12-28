@@ -54,6 +54,8 @@ def queue_clean_removals(model, unclear=False):
                             # Radarr/Sonarr search again only for a download the removal blocklisted
                             "searched": "blocklist=true" in str(e.get("path") or "")
                                         and "skipRedownload=false" in str(e.get("path") or "")})
+                # a journal from before 1.2.6 can quote a tracker's address there
+                out[-1].update({k: app_words(out[-1][k]) for k in ("detail", "kept_why") if isinstance(out[-1][k], str)})
     return out
 
 
@@ -117,7 +119,7 @@ def cmd_blocklist_report(model, args):
         for b in bl:
             src = b.get("sourceTitle") or ""
             j = blocklist_removal(b, mine[n], "movieId" if app == "radarr" else "seriesId")
-            reason = f"queue-clean: {j['category']}" if j else (b.get("message") or "?")[:60]
+            reason = f"queue-clean: {j['category']}" if j else app_words(b.get("message") or "?")[:60]
             by_reason[reason] += 1
             ix = b.get("indexer") or "?"
             by_ix[ix] += 1
@@ -129,7 +131,7 @@ def cmd_blocklist_report(model, args):
                 stalled_good.append({"release": src, "why": j["category"], "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
                                      "item": b.get("movieId") if app == "radarr" else b.get("seriesId"),
                                      "title": ((b.get("movie") or b.get("series") or {}).get("title")),
-                                     "protocol": b.get("protocol"), "message": (b.get("message") or "")[:200]})
+                                     "protocol": b.get("protocol"), "message": app_words(b.get("message") or "")[:200]})
         total += len(bl)
         out["instances"][n] = {"count": len(bl), "by_reason": by_reason.most_common(), "by_indexer": by_ix.most_common(),
                                "indexer_gone": dict(gone), "stalled_good_tier": stalled_good[:100]}
@@ -276,9 +278,16 @@ def _size_or_0(path):
 
 
 def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0.5, check_links=True, now_ts=None):
-    """-> report dict. Reads the file system only; never deletes, moves or renames."""
+    """-> report dict. Reads the file system only; never deletes, moves or renames. "unread": the folders that couldn't be
+    read, or not whole (1.2.6), a torrent folder that isn't here too: what is in them is in no list. "roots": the torrent
+    folders that were looked in"""
     now_ts = now_ts or time.time()
-    rep = {"orphans": [], "bait": [], "not_linked": [], "roots": [], "stopped": None}
+    rep = {"orphans": [], "bait": [], "not_linked": [], "roots": [], "stopped": None, "unread": [], "unread_count": 0}
+    unread = {}
+
+    def failed(e, folder=None):
+        if not not_there(e):
+            unread[os.path.normpath(str(folder or e.filename))] = True
     dcs = snap.get("arr_clients") or {}
     cats = {d["category"] for d in dcs.values() if d.get("category")}
     # holders: every folder a torrent's files are inside of (qBittorrent's "Create subfolder" puts a one-file torrent in
@@ -300,14 +309,16 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
                 save_dirs.add(os.path.normpath(lp))
     roots = [os.path.normpath(r) for r in (roots or sorted(save_dirs))]
     # never the Usenet folders, however they are capitalized ("/Usenet/")
-    roots = [r for r in roots if "/usenet/" not in (r + "/").lower() and os.path.isdir(r)]
-    rep["roots"] = roots
+    roots = [r for r in roots if "/usenet/" not in (r + "/").lower()]
+    unread.update((r, True) for r in roots if not os.path.isdir(r))
+    roots = [r for r in roots if r not in unread]
     hashes = set(snap["torrents"])
     entries = 0
     for root in roots:
         try:
             names = sorted(os.listdir(root))
         except OSError:
+            unread[root] = True
             continue
         for nm in names:
             p = os.path.join(root, nm)
@@ -318,7 +329,8 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
                 continue
             try:
                 st = os.stat(p)
-            except OSError:
+            except OSError as e:
+                failed(e, root)
                 continue
             age = (now_ts - st.st_mtime) / 86400
             if age < min_age_days:
@@ -326,17 +338,20 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             # files come and go while qBittorrent works (a .!qB renamed on completion): a file gone mid-walk is
             # skipped, not a crash
             lf = _largest_file(p)
-            links = _stat_or_none(lf).st_nlink if lf and _stat_or_none(lf) else 1
+            links, was = _stat_or_none(lf).st_nlink if lf and _stat_or_none(lf) else 1, len(unread)
             size = _size_or_0(p) if os.path.isfile(p) else sum(
-                _size_or_0(os.path.join(d, f)) for d, _, fs in os.walk(p) for f in fs)
+                _size_or_0(os.path.join(d, f)) for d, _, fs in os.walk(p, onerror=failed) for f in fs)
             rep["orphans"].append({"path": p, "gb": round(size / 1e9, 2), "age_days": round(age), "hardlinked": links > 1,
-                                   "file": os.path.isfile(p) and not os.path.islink(p)})
+                                   "file": os.path.isfile(p) and not os.path.islink(p),
+                                   **({"part": True} if len(unread) > was else {})})
     if entries and len(rep["orphans"]) / entries > max_orphan_share:
         rep["stopped"] = (f"{len(rep['orphans'])} of {entries} entries look orphaned: qbit.path_map is probably wrong. "
                           "Nothing reported.")
         rep["orphans"] = []
     for root in roots:
-        for d, dirs, files in os.walk(root):
+        if root in unread:
+            continue
+        for d, dirs, files in os.walk(root, onerror=failed):
             if "/usenet/" in (d + "/").lower():
                 dirs[:] = []
                 continue
@@ -345,6 +360,8 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
                 if _dangerous_name(f):
                     fp = os.path.join(d, f)
                     rep["bait"].append({"path": fp, "mb": round(_size_or_0(fp) / 1e6, 1)})
+    rep["roots"] = [r for r in roots if r not in unread]
+    rep["unread"], rep["unread_count"] = list(unread)[:UNREAD_MAX], len(unread)
     if check_links:
         for t in snap["torrents"].values():
             if t.get("category") not in cats or (t.get("progress") or 0) < 1:
@@ -586,10 +603,13 @@ def cmd_torrent_audit(model, args):
     rep["seed_value"] = seed_value(snap)
     rep["at"] = now().isoformat(timespec="seconds")
     write_json_atomic(state_path(model, "torrent-audit.json"), rep)
+    if rep["unread"]:
+        print(f"  !! {shut_folders_words(rep['unread'], rep['unread_count'])}. What is in them is in no list below")
     if rep["stopped"]:
         print(f"SAFETY STOP: {rep['stopped']}")
     for o in rep["orphans"][:60]:
-        print(f"  ORPHAN {o['gb']:7.2f} GB {o['age_days']:4} d{' (hardlinked)' if o['hardlinked'] else ''}  {o['path']}")
+        print(f"  ORPHAN {o['gb']:7.2f} GB {o['age_days']:4} d{' (hardlinked)' if o['hardlinked'] else ''}"
+              f"{' (not all of it could be read)' if o.get('part') else ''}  {o['path']}")
     for b in rep["bait"][:30]:
         print(f"  BAIT   {b['mb']:7.1f} MB  {b['path']}")
     for x in rep["not_linked"][:60]:
@@ -626,7 +646,8 @@ def cmd_torrent_audit(model, args):
           f"({sum(o['gb'] for o in rep['orphans']):.1f} GB), {len(rep['bait'])} bait file(s), "
           f"{len(rep['not_linked'])} seeding without a hardlink, {len(rep['cross_seed']['groups'])} cross-seed "
           f"group(s), {len(rep['unregistered'])} unregistered, {len(rep['orphan_torrents'])} orphaned and "
-          f"{len(rep['untracked'])} untracked torrent(s). Nothing was changed.")
+          f"{len(rep['untracked'])} untracked torrent(s)"
+          + (f", {plural_n(rep['unread_count'], 'folder')} not read" if rep["unread_count"] else "") + ". Nothing was changed.")
     return 1 if rep["stopped"] or rep["bait"] else 0
 
 
@@ -1082,7 +1103,8 @@ def free_change(state_dir, days, end, only=None):
 def recycle_bins_total(rep, lib=None):
     """1.1.8: what the Recycle Bins hold, from the storage report: {"bytes", "at", "missing", "part"}. bytes None:
     not known (no folder check yet, or no bin it could measure). at: when they were measured. missing: the libraries
-    whose bin could not be measured. part: the folder check stopped early, so it is at least this much. Two libraries
+    whose bin could not be measured. part: the folder check stopped early or couldn't read all of a bin, so it is at least
+    this much. Two libraries
     on one folder, or a bin inside another's, count once. lib: that one's only"""
     fs = rep.get("fs") if isinstance(rep, dict) and isinstance(rep.get("fs"), dict) else {}
     kept = fs.get("kept_at")
@@ -1095,6 +1117,7 @@ def recycle_bins_total(rep, lib=None):
             continue
         if isinstance(b.get("gb"), (int, float)) and not isinstance(b["gb"], bool):
             got[str(b.get("path") or n).rstrip("/") + "/"] = b["gb"]
+            out["part"] = out["part"] or b.get("part") is True
         else:
             out["missing"].append(str(n))
     if got:
