@@ -10,6 +10,7 @@
 **Leaving Soon**
 
 - **Turning off per-season rules gives the whole series a new grace period.** It kept the old date of its one season.
+- **The Delete confirm says "1 season" when only a season goes.** Its heading and button called it a title.
 
 **Buttons and confirms**
 

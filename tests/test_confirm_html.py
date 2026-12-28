@@ -155,6 +155,25 @@ class LeavingSoonDelete(unittest.TestCase):
         html = S.render_ls_delete_confirm("seerr", {"title": "Alpha"}, ["radarr:tmdb:1"], True)
         self.assertEqual(re.findall(r"name=sel value='([^']*)'", html), ["radarr:tmdb:1"])
 
+    def test_the_heading_the_warning_and_the_button_name_seasons(self):
+        """1.2.8: a title kept by season goes only in part, and the page called it a title"""
+        title, season = self.P["rows"][0], dict(self.P["rows"][0], title="Show One", key="tvdb:501", seasons=[1])
+        for rows, head, warn, label in (
+                ([title], "Delete 1 title and its files?", "This title and its files are deleted.", "Delete 1 title"),
+                ([title, title], "Delete 2 titles and their files?", "These titles and their files are deleted.",
+                 "Delete 2 titles"),
+                ([season], "Delete 1 season and its files?", "This season and its files are deleted.", "Delete 1 season"),
+                ([dict(season, seasons=[1, 2])], "Delete 2 seasons and their files?",
+                 "These seasons and their files are deleted.", "Delete 2 seasons"),
+                ([title, season], "Delete 1 title and 1 season, with their files?",
+                 "These titles and seasons, with their files, are deleted.", "Delete 1 title and 1 season")):
+            html = S.render_ls_delete_confirm("delete", dict(self.P, rows=rows), [], False)
+            with self.subTest(head):
+                self.assertIn(f"<title>{head} · Optimizearr</title>", html)
+                self.assertRegex(html, rf"<h\d[^>]*>{re.escape(head)}</h\d>")
+                self.assertIn(f"<b>{warn}</b>", html)
+                self.assertRegex(html, f"<button[^>]*>{label}</button>")
+
     def test_the_no_recycle_bin_tick_is_a_sentence(self):
         html = S.render_ls_delete_confirm("delete", self.P, ["radarr:tmdb:1"], False)
         self.assertIn("name=no_recycle value=1 required> I understand radarr has no Recycle Bin: its files are gone "
