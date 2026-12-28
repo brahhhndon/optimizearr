@@ -1291,7 +1291,8 @@ def _storage_copies(d, q):
                 "three libraries with two HD copies counts, for its HD copies).",
                 "Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. When a "
                 "score or a resolution isn't known, or the best score has the lower resolution, no copy is named. "
-                "Of a series, the biggest copy is the one to keep. To fix → Storage ideas uses the same rule.",
+                "Of a series, the biggest copy is the one to keep. A copy that failed the last integrity scan goes "
+                "before all that. To fix → Storage ideas uses the same rule.",
                 Html("<b>Delete this copy…</b> asks first: Radarr/Sonarr deletes the one file (into its Recycle Bin if "
                      "it has one) and unmonitors the title in that library, so it isn't downloaded again.")]) +
            "</details>"]
