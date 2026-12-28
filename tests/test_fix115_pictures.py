@@ -101,7 +101,7 @@ class Ladder(unittest.TestCase):
         self.assertNotIn("<b class=lph>Move</b>", row)
 
     def test_what_is_counted_is_said(self):
-        self.assertRegex(words(page("/ladder?lib=radarr&tab=groups")), r"611 groups in 17 lists of radarr \(each rank, and LQ\)")
+        self.assertRegex(words(page("/ladder?lib=radarr&tab=groups")), r"610 groups in 17 lists of radarr \(each rank, and LQ\)")
         self.assertRegex(words(page("/styles/about?lib=radarr")), r"\d+ rows on its ladder \(ranks, legacy labels, no rank and LQ\)")
 
     def test_what_if_beside_the_move_form(self):

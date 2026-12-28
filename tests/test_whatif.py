@@ -85,14 +85,15 @@ class WhatIf(RV.Base):
     def test_each_file_goes_by_its_own_profile(self):
         """1.1.9 (P3-6): the line of a file's own profile, and a profile that never upgrades"""
         keep = "1080p" + T.SEP + "Keep"
-        f = [snap_file("Film A", "Film.A.2020.1080p.BluRay.x265-Ghost", "Ghost"),
-             snap_file("Film B", "Film.B.2020.1080p.BluRay.x265-Ghost", "Ghost", profile=keep)]
-        self.assertEqual(self.line_counts([("Ghost", "compact")], f),
+        f = [snap_file("Film A", "Film.A.2020.1080p.BluRay.x265-Kira", "Kira"),
+             snap_file("Film B", "Film.B.2020.1080p.BluRay.x265-Kira", "Kira", profile=keep)]
+        self.assertEqual(self.line_counts([("Kira", "compact")], f),
                          {"files_down": 2, "files_start": 1, "files_stop": 0, "files_down_kept": 1})
         # to a rank that is over the line too
-        self.assertEqual(self.line_counts([("Ghost", "sev")], f)["files_start"], 0)
+        self.assertEqual(self.line_counts([("Kira", "prof")], f)["files_start"], 0)
         prof = [snap_file("Film C", "Film.C.2020.1080p.BluRay.x265-ZZNEW", "ZZNEW")]
-        self.assertEqual(self.line_counts([("ZZNEW", "qxr")], prof)["files_stop"], 1)
+        self.assertEqual(self.line_counts([("ZZNEW", "sev")], prof)["files_stop"], 1)
+        self.assertEqual(self.line_counts([("ZZNEW", "qxr")], prof)["files_stop"], 0)   # 1.2.10: movies stop at 4100, over QxR
 
     def test_the_verdict_promises_no_replacement_that_cannot_come(self):
         """1.1.9: files that score lower and are still over their line are never replaced"""
@@ -118,7 +119,7 @@ class WhatIf(RV.Base):
         self.assertEqual(res["counts"], {"files_up": 1, "files_down": 0, "grabs_up": 1, "grabs_down": 0,
                                          "files_checked": 1, "grabs_checked": 1, "files_changed": 1,
                                          "grabs_changed": 1, "files_stacked": 0, "grabs_stacked": 0,
-                                         "files_start": 0, "files_stop": 1, "files_down_kept": 0})
+                                         "files_start": 0, "files_stop": 0, "files_down_kept": 0})
         f = res["files"][0]
         self.assertEqual((f["title"], f["from"], f["to"]), ("New Group Film", "(no rank)", "x265 QxR"))
         self.assertGreater(f["score_to"], f["score_from"])
