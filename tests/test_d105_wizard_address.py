@@ -194,7 +194,7 @@ class Page(W.Page):
         self.assertIn(f"address: {OLD} → {NEW}", body.decode())
         self.assertNotIn("seerr-key-old-12345", body.decode())
         self.assertEqual(json.loads(_testenv.read(self.svc.config_path))["seerr"]["url"], OLD)
-        c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        c, _, h = self.confirm_save()
         self.assertEqual(h["Location"], "/wizard?done=1")
         saved = json.loads(_testenv.read(self.svc.config_path))
         self.assertEqual(saved["seerr"], {"url": NEW, "api_key_env": "SEERR_API_KEY"})

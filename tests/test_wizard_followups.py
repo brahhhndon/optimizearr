@@ -245,6 +245,70 @@ class TypedAndNotNow(W.Page):
         c, _, h = self.post({"step": "2", "go": "back"})
         self.assertNotIn("typed", self.state())
 
+    KEY, LOGIN = "madeupkey0123456789", "madeuplogin"
+
+    def draft_text(self):
+        with open(self.svc.wizard_path(), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_an_address_the_draft_cant_hold_is_refused_in_words(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+        code = "0123456789abcdef" * 2
+        for f in ({"step": "2", "go": "next", "url~radarr": "http://10.0.0.5:7878/a@b"},
+                  {"step": "2", "go": "next", "url~radarr": f"http://10.0.0.5:7878/{code}"},
+                  {"step": "2", "go": "addhand", "new_name": "mine", "new_app": "radarr", "new_url": f"http://10.0.0.5:1/{code}"},
+                  {"step": "5", "go": "update", "app~seerr": "url", "appurl~seerr": f"http://10.0.0.5:5055/{code}"}):
+            with self.subTest(f):
+                _, _, h = self.post(f)
+                self.assertIn("/wizard?step=" + f["step"] + "&error=", h["Location"])
+                self.assertIn(S._e("can't be told from a login or a key"), self.req("GET", h["Location"], self.h)[1].decode())
+                self.assertNotIn(code, self.draft_text())
+
+    def test_a_refused_address_leaves_no_key_and_no_login_in_the_draft_file(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+        for step, field, url, shown in (
+                ("2", "url~radarr", f"http://10.0.0.5:7878/?apikey={self.KEY}", "http://10.0.0.5:7878/"),
+                ("2", "url~radarr", f"http://bob:{self.LOGIN}@10.0.0.5:7878", "http://10.0.0.5:7878"),
+                ("5", "appurl~seerr", f"http://10.0.0.5:5055/?apikey={self.KEY}", "http://10.0.0.5:5055/"),
+                ("5", "appurl~plex", f"http://bob:{self.LOGIN}@10.0.0.5:32400", "http://10.0.0.5:32400"),
+                ("5", "appurl~plex", f"http://10.0.0.5:32400/#{self.KEY}", "http://10.0.0.5:32400/")):
+            with self.subTest(url=url, step=step):
+                _, _, h = self.post({"step": step, "go": "next", field: url})
+                self.assertIn(f"/wizard?step={step}&error=", h["Location"])
+                kept = self.draft_text()
+                self.assertNotIn(self.KEY, kept)
+                self.assertNotIn(self.LOGIN, kept)
+                self.assertEqual(self.state()["typed"]["fields"][field], shown)      # the rest of it comes back
+                body = self.req("GET", h["Location"], self.h)[1].decode()
+                self.assertIn(S._e(S.WIZ_SHORTENED), body)
+                self.assertNotIn(self.KEY, body)
+                self.assertNotIn(self.LOGIN, body)
+
+    def test_an_address_as_the_draft_may_hold_it(self):
+        for typed, kept in (("http://h:5055/?apikey=x", "http://h:5055/"), ("http://bob:pw@h:1/x", "http://h:1/x"),
+                            ("bob:pw@h", "h"), ("http://u:p@w@h:1", "http://h:1"),
+                            # where the login ends can't be told: nothing is kept
+                            ("http://bob:p#w@h", ""), ("http://bob:p/w@h", ""), ("http://bob:p?w@h", ""),
+                            ("http://bob:hunter", ""),
+                            ("not an address", "not an address"), ("10.0.0.2", "10.0.0.2"),
+                            ("http://[::1]:78/a", "http://[::1]:78/a"), ("http://radarr:7878/radarr",) * 2):
+            self.assertEqual(S.wiz_plain_address(typed), kept, typed)
+        self.assertEqual(S.wiz_shortened_words({"url~radarr": "not an address", "host": " 10.0.0.2 "}), "")
+
+    def test_a_draft_an_older_version_saved_is_cleaned_when_it_is_read(self):
+        bad = f"http://10.0.0.5:7878/?apikey={self.KEY}"
+        c = S.wizard_clean({"keytest": {"radarr": {"ok": True, "url": bad}}, "warned": [bad],
+                            "typed": {"step": 5, "fields": {"appurl~seerr": bad}},
+                            "draft": {"libs": {"radarr": {"app": "radarr", "url": bad}}, "apps": {"seerr": bad},
+                                      "manual": [{"name": "r2", "app": "radarr", "url": bad, "env": "R2_API_KEY"}]}})
+        self.assertNotIn(self.KEY, json.dumps(c))
+        self.assertEqual(c["draft"]["libs"]["radarr"]["url"], "http://10.0.0.5:7878")
+        self.assertEqual(c["draft"]["manual"][0]["url"], "http://10.0.0.5:7878")
+
     def test_not_now_keeps_the_step_edits(self):
         self.start(W.fixture())
         self.post({"step": "1", "go": "start"})
@@ -266,6 +330,148 @@ class TypedAndNotNow(W.Page):
         self.assertIn("Next again", body)
         c, _, h = self.post({"step": "2", "go": "next"})                  # Next again goes on
         self.assertEqual(h["Location"], "/wizard?step=3")
+
+
+class NotUsed(W.Page):
+    """a first start with only Radarr, or only Sonarr: the other example library is left out on step 2, and Save writes
+    a config without it"""
+    def first(self, **conf):
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json"), encoding="utf-8") as fh:
+            cfg = dict(json.load(fh), _seeded_by="first start", **conf)
+        self.start(cfg)
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+
+    def step2(self):
+        return self.req("GET", "/wizard?step=2", self.h)[1].decode()
+
+    def saved(self):
+        with open(self.svc.config_path, encoding="utf-8") as fh:
+            return json.load(fh)["instances"]
+
+    def test_either_one_is_left_out_and_save_writes_the_other(self):
+        for gone, kept in (("sonarr", "radarr"), ("radarr", "sonarr")):
+            with self.subTest(gone=gone):
+                self.setUp()
+                self.first()
+                self.assertIn(f"value='unuse~{gone}'", self.step2())
+                url = f"http://10.0.0.5:{'7878' if kept == 'radarr' else '8989'}"
+                self.post({"step": "2", "go": f"unuse~{gone}", f"url~{kept}": url})
+                draft = self.state()["draft"]
+                self.assertEqual((draft["unused"], draft["libs"][kept]["url"]), ([gone], url))     # the other answer stays
+                self.assertIn(gone, self.saved())                                                  # nothing before Save
+                page = self.step2()
+                self.assertIn(f"value='reuse~{gone}'", page)
+                self.assertNotIn(f"name='key~{gone}'", page)
+                self.assertNotIn(gone, self.svc.wizard_lib_keys())
+                forms = S.wizard_forms(draft, self.svc.cfg)
+                self.assertIn({"section": "instance_remove", "instance": gone}, forms)
+                self.assertFalse([k for f in forms for k in f if gone in k])
+                self.svc.wizard_save()
+                self.assertEqual(sorted(n for n in self.saved() if not n.startswith("_")), [kept])
+
+    def test_the_last_one_stays(self):
+        self.first()
+        self.post({"step": "2", "go": "unuse~sonarr"})
+        _, _, h = self.post({"step": "2", "go": "unuse~radarr"})
+        self.assertIn("radarr is the only library left", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual(self.state()["draft"]["unused"], ["sonarr"])
+
+    def test_the_one_added_by_hand_stays_when_it_is_the_last(self):
+        self.first()
+        self.post({"step": "2", "go": "addhand", "new_name": "mine", "new_app": "radarr", "new_url": "http://10.0.0.5:7878"})
+        for n in ("radarr", "sonarr"):
+            self.post({"step": "2", "go": f"unuse~{n}"})
+        self.assertEqual(self.state()["draft"]["unused"], ["radarr", "sonarr"])
+        _, _, h = self.post({"step": "2", "go": "drop", "name": "mine"})
+        self.assertIn("mine is the only library left", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual([m["name"] for m in self.state()["draft"]["manual"]], ["mine"])
+        self.post({"step": "2", "go": "reuse~sonarr"})
+        self.post({"step": "2", "go": "drop", "name": "mine"})
+        self.assertFalse(self.state()["draft"].get("manual"))
+
+    def test_a_key_typed_in_another_row_is_said_not_kept(self):
+        self.first()
+        key = "k" * 32
+        for go in ("unuse~sonarr", "reuse~sonarr"):
+            _, _, h = self.post({"step": "2", "go": go, "key~radarr": key, "key~sonarr": key})
+            page = self.req("GET", h["Location"], self.h)[1].decode()
+            self.assertIn(S._e("The key you typed for radarr wasn't saved: paste it again."), page)
+            self.assertNotIn(key, page)
+        self.assertFalse(self.svc._store().get("keys"))
+        _, _, h = self.post({"step": "2", "go": "unuse~sonarr"})
+        self.assertNotIn("paste it again", self.req("GET", h["Location"], self.h)[1].decode())
+
+    def test_it_comes_back(self):
+        self.first()
+        self.post({"step": "2", "go": "unuse~sonarr"})
+        self.post({"step": "2", "go": "reuse~sonarr"})
+        self.assertFalse(self.state()["draft"].get("unused"))
+        self.assertIn("name='key~sonarr'", self.step2())
+
+    def test_a_library_named_elsewhere_stays_and_says_where(self):
+        self.first(bazarr={"url": "http://10.0.0.5:6767", "api_key_env": "BAZARR_API_KEY", "instances": ["sonarr"]})
+        _, _, h = self.post({"step": "2", "go": "unuse~sonarr"})
+        self.assertIn("sonarr is still named in", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertFalse(self.state()["draft"].get("unused"))
+
+    def test_only_an_example_library_of_a_first_start(self):
+        self.first()
+        seeded = self.svc.cfg
+        real = json.loads(json.dumps(seeded))
+        real["instances"]["sonarr"]["url"] = "http://10.0.0.5:8989"
+        later = {k: v for k, v in seeded.items() if k != "_seeded_by"}
+        for cfg, may in ((seeded, True), (real, False), (later, False)):
+            self.assertEqual(S.wiz_may_unuse(cfg, "sonarr"), may)
+            self.assertEqual(len(S.wizard_libraries({"unused": ["sonarr"]}, cfg)), 1 if may else 2)      # a mark alone
+        with self.assertRaisesRegex(ValueError, "example address"):
+            S.wizard_unuse("sonarr", True, {}, {}, {"cfg": real})
+
+
+class AnswersChangedUnderTheConfirm(W.Page):
+    """Save saves the answers its confirm page listed, never the ones another tab gave since"""
+    def confirm(self):
+        self.start(W.local())
+        self.post({"step": "1", "go": "start"})
+        self.post({"step": "6", "go": "back", "job~backup": "on"})
+        page = self.post({"step": "7", "go": "save"})[1].decode()
+        return re.search(r"name='?answers'? value='?([0-9a-f]{16})", page).group(1)
+
+    def file(self):
+        with open(self.svc.config_path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_another_tabs_answers_are_refused_and_kept_in_the_draft(self):
+        mark, before = self.confirm(), self.file()
+        self.post({"step": "6", "go": "back", "job~backup": "on", "job~hygiene-audit": "on"})       # the second tab
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": mark})
+        self.assertIn("/wizard?step=7&error=", h["Location"])
+        self.assertIn(S._e(S.WIZ_OTHER_ANSWERS), self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual(self.file(), before)
+        self.assertIn("hygiene-audit", self.state()["draft"]["jobs"])
+
+    def test_a_browsers_form_without_the_mark_is_refused_and_a_script_may_leave_it_out(self):
+        _mark, before = self.confirm(), self.file()
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        self.assertIn("/wizard?step=7&error=", h["Location"])
+        self.assertEqual(self.file(), before)
+        script = {k: v for k, v in self.h.items() if k != "Accept"}
+        self.assertEqual(self.post({"step": "7", "go": "save", "confirmed": "1"}, script)[0], 200)
+        self.assertNotEqual(self.file(), before)
+
+    def test_the_answers_it_listed_are_saved(self):
+        mark, before = self.confirm(), self.file()
+        self.req("GET", "/wizard?step=6", self.h)                       # looking around changes no answer
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": mark})
+        self.assertEqual(h["Location"], "/wizard?done=1")
+        self.assertNotEqual(self.file(), before)
+
+    def test_the_draft_that_is_saved_is_the_one_compared(self):
+        mark = self.confirm()
+        st = self.svc.wizard_load()
+        self.svc.wizard_store(dict(st, draft=dict(st["draft"], jobs=[])))
+        with self.assertRaisesRegex(ValueError, "answers changed"):
+            self.svc.wizard_save(mark)
 
 
 class ConfigChangedUnderTheDraft(W.Page):

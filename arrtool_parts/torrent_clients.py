@@ -2391,7 +2391,7 @@ def shared_payload_reason(t, snap, partial=None, empty=False):
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
-    return _away_reason(h, snap, st, files) or _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
+    return _away_reason(t, snap, st, files) or _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
 
 
 def _untold_client_reason(snap, st):
@@ -2482,9 +2482,44 @@ def _listed_files(listed, names):
         return False
 
 
+def _had_data(x):
+    """1.2.10: does the client say that this torrent ever had data? One checked again while its disk was away starts over at
+    0%, and says 0 completed like one that never got a byte: what it moved and seeded over its whole life is left"""
+    return any(isinstance(x.get(k), (int, float)) and not isinstance(x[k], bool) and x[k] > 0
+               for k in ("completed", "downloaded", "uploaded", "seeding_time")) or \
+        hours_since_finished(x, time.time()) is not None
+
+
+def _started_over(x):
+    """1.2.10: is this torrent below 100% though its client says that it finished or seeded before, or at 0% though it had data?
+    Then what lies at its path may be new pieces in the bare folder of a disk that is away: it says nothing of its old files"""
+    p = known_progress(x)
+    return (p is None or p < 1) and (_had_data({"seeding_time": x.get("seeding_time"), "completion_on": x.get("completion_on")}) or
+                                     p == 0 and _had_data(x))
+
+
+def _own_sizes(t, snap, st):
+    """1.2.10: (the sizes of the files this torrent's own client lists, ""): an unfinished file is smaller here than the file it
+    will be, and another torrent lists that one. (None, why it stays) when they can't be read now. Asked once a snapshot"""
+    h = str(t.get("hash") or "").lower()
+    own = st.setdefault("away_own", {})
+    if h not in own:
+        if st["away_left"] <= 0:
+            return None, f"cross-seed check incomplete ({plural_n(1, 'file list')} {KEEP_LATE}"
+        t0 = time.monotonic()
+        try:
+            own[h] = _listed_files(_snap_client(snap, t).get("torrents/files", hash=h), False)
+        except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+            own[h] = None
+        st["away_left"] -= time.monotonic() - t0
+    if own[h] is None:
+        return None, f"cross-seed check incomplete (the file list of {_xs_names({h}, snap)} {KEEP_UNREAD}"
+    return (own[h], "") if own[h] else (None, "cross-seed check incomplete (its own file list gives no sizes)")
+
+
 def _away_rows(snap):
     """[[hash, row, what is known of its files or None, where they could be or None]] of every torrent whose files are missing
-    here and that may have some: it isn't a magnet link without metadata, nor one that waits at 0%. What an earlier
+    here and that may have some: it isn't a magnet link without metadata, nor one that waits at 0% and never had any. What an earlier
     snapshot read is filled in: a hash stands for one list of files. Known of one with nothing here: its files' sizes.
     1.2.8: something is there, but not all of it (_payload_short): their names and sizes, and the fourth is set. Deluge's
     own are left to _deluge_files_reason: it has every list in one answer, and asks the same of each file"""
@@ -2494,11 +2529,11 @@ def _away_rows(snap):
         pm = (snap.get("path_maps") or {}).get(tid(x))
         lp = _local_payload(x, pm)
         if not lp or x.get("has_metadata") is False or (x.get("state") in MAGNET_STATES and not known_progress(x)) or \
-                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES):
+                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES and not _had_data(x)):
             continue
         dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
                                               if isinstance(x.get(k), str) and x[k]) if p]
-        gone = _payload_gone(lp)
+        gone = _payload_gone(lp) or _started_over(x)          # no name or size here speaks for one that started over
         if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
@@ -2522,20 +2557,27 @@ def _away_keep(snap, rows):
         pass                                    # then the next snapshot reads them again
 
 
-def _away_reason(h, snap, st, files):
+def _away_reason(t, snap, st, files):
     """1.2.7: "" when no torrent whose files are missing here (_away_rows) can use these files (1.2.8: of one that has only
     some of them here, the files that aren't, by their own names); else why the torrent stays:
     its links to them would be out of sight. Two torrents that use one file have a file of one size, so only a torrent
     with such a file keeps this one: files that were cleaned up while their torrents stayed don't keep the rest. A list
     without usable sizes: can't tell. Nor when the client didn't give one, or AWAY_SECONDS are over: the next snapshot asks
     again or goes on from there, and these two have endings of their own (KEEP_UNREAD, KEEP_LATE), so that queue cleaning
-    holds the row until then. files: _payload_files of this one"""
+    holds the row until then. files: _payload_files of this one; one that isn't known to be finished counts with the sizes
+    its client lists too (_own_sizes)"""
+    h, done = str(t.get("hash") or "").lower(), (known_progress(t) or 0) >= 1
     sizes = {s.st_size for _, s in files if s.st_size}
-    if not sizes:
+    if not files or done and not sizes:
         return ""
     if "away" not in st:
         st["away"], st["away_left"], st["away_asked"] = _away_rows(snap), AWAY_SECONDS, set()
     rows, news, why, late, unread = [r for r in st["away"] if r[0] != h], False, "", 0, ""
+    if rows and not done:
+        more, why = _own_sizes(t, snap, st)
+        if why:
+            return why
+        sizes |= more - {0}
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
         o, x, got, at = row
         if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes):

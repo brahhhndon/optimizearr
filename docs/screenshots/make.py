@@ -1133,7 +1133,10 @@ def write_scorecard(sd):
     wj(os.path.join(sd, "scorecard.json"), {
         "at": at(0, 5)[:19], "days": 30, "grabs": sum(x[1] for x in ix),
         "indexers": [{"indexer": a, "grabs": b, "success": c, "median_h": d, "p90_h": e, "x265": f, "removed_by": g,
-                      "priority": h, "suggest": i if i is not None else h} for a, b, c, d, e, f, g, h, i in ix],
+                      "priority": h, "suggest": i if i is not None else h,
+                      **({"stalls": {"seeders": {"radarr": 1, "sonarr": 1}, "grabs": b, "removed": g["stalled"], "now": 2}}
+                         if g.get("stalled") else {})} for a, b, c, d, e, f, g, h, i in ix],
+        "stalls_from": {"at": at(0, 5)[:19], "removes": True, "client": "", "unread": []},
         "indexer_health": {"days": 7, "slow_ms": 4000, "fail_share": 0.25, "rows": [
             {"id": 1, "name": "UsenetPrime", "avg_ms": 610, "queries": 2410, "rss_queries": 803, "grabs": 96, "fail_share": 0.0,
              "flags": [], "enable": True},

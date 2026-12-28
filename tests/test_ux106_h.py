@@ -225,6 +225,37 @@ class Staging(CH.Base):
             self.svc.stage_legacy_preset("radarr-4k")
 
 
+class StagedLadder(CH.Base):
+    """1.2.10 (F10-1): with a rank move staged, the place shown and the place staged come from one ladder, the staged
+    one. The press read the live one and staged another score than the one offered"""
+    def setUp(self):
+        super().setUp()
+        self.svc.stage({"kind": "score", "instance": "radarr", "key": "qxr", "value": "3500"})
+        self.rest = self.svc.pending_edits()
+
+    def test_every_offered_place_stages_the_score_it_shows(self):
+        v = self.svc.legacy_view("radarr")
+        live = {(lv["hi"], lv["lo"]) for lv in ladder()["levels"]}
+        self.assertNotEqual({(lv["hi"], lv["lo"]) for lv in self.svc._staged_legacy_ladders(
+            self.svc.load_model(), self.rest)["radarr"]["levels"]}, live)
+        self.assertTrue(v["options"])
+        for place, _, score in v["options"]:
+            with self.subTest(place=place):
+                self.svc._write_pending(self.rest)
+                self.svc.stage_legacy("legacy264", "radarr", place)
+                got = T.Builder(self.svc._staged_model(self.svc.pending_edits()), "radarr").scores()["legacy264"]
+                self.assertEqual(got, score)
+
+    def test_never_uses_the_staged_line(self):
+        self.svc.stage({"kind": "profile", "instance": "radarr", "section": "thresholds", "match": "",
+                        "value": {"cutoffFormatScore": 4600}})
+        L = self.svc._staged_legacy_ladders(self.svc.load_model(), self.svc.pending_edits())["radarr"]
+        self.assertEqual(L["cutoff"], 4600)
+        self.svc.stage_legacy("legacy264", "radarr", "never")
+        e = next(e for e in self.svc.pending_edits() if e.get("key") == "legacy264")
+        self.assertEqual(e["value"], 4600)
+
+
 class Block(CH.Base):
     def test_block_words(self):
         h = S.legacy_labels_html(self.svc.legacy_view("radarr"))

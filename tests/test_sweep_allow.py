@@ -3,7 +3,7 @@ of one target the upgrade search's guards hold. The allow lifts only the guards 
 compact collection), never the until score or a block-scored file, ends by itself once the files change, goes
 to the running search's inbox while one runs, is journaled, and its page confirm is amber, names the files and escapes them.
 Offline; made-up titles only. Run: python3 -m unittest tests.test_sweep_allow -v"""
-import json, os, re, subprocess, sys, time, unittest
+import contextlib, json, os, re, subprocess, sys, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -209,6 +209,7 @@ class ServiceGate(unittest.TestCase):
 
     def test_act_needs_the_preview_key_and_the_tick_box(self):
         s = self.svc()
+        s.press_running = lambda f: contextlib.nullcontext()             # 1.2.9: a started service's own; not what this tests
         f = {"do": "sweep-allow", "instance": "radarr", "item": "5", "title": "M"}
         with self.assertRaisesRegex(ValueError, "confirm page first"):
             s.act(dict(f))

@@ -1,7 +1,7 @@
 """State files, locks and crash recovery: the sweep lock under a race, snoozes the sweep can't write over,
 owner state that is never taken as empty, a scheduler that survives a full disk, catch-up runs, journals in
 order, Undo for a move cut off before its ok line, atomic writes, queue-clean's lock, one service per state dir"""
-import contextlib, datetime, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
+import contextlib, datetime, errno, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -411,15 +411,60 @@ class CatchUp(unittest.TestCase):
         self.assertEqual(S.next_run(sun, now, now - datetime.timedelta(hours=2), catch_up=True),
                          datetime.datetime(2026, 12, 13, 6, 45))
 
+    def test_a_job_that_never_ran_counts_from_the_first_start(self):
+        """1.2.10 (C12-1): a server off every Sunday morning never ran the weekly checks"""
+        sun = {"at": "06:45", "weekday": "sun"}
+        now = datetime.datetime(2026, 12, 6, 9, 0)                        # a Sunday
+        week = datetime.timedelta(days=8)
+        self.assertEqual(S.next_run(sun, now, None, True, now - week), now)
+        self.assertEqual(S.next_run(sun, now, None, True, now), datetime.datetime(2026, 12, 13, 6, 45))
+        self.assertEqual(S.next_run({"cron": "45 6 * * 0"}, now, None, True, now - week),
+                         datetime.datetime(2026, 12, 13, 6, 45))          # a cron line isn't caught up
+        self.assertEqual(S.next_run({"every_hours": 6}, now, None, True, now), now)      # never ran: now, as before
+
     def test_writers_never_catch_up(self):
-        for n in ("queue-clean", "leaving-soon", "plex-addedat", "repair-imports", "detect-deletions"):
+        for n in ("queue-clean", "leaving-soon", "plex-addedat", "repair-imports", "detect-deletions", "backup", "posters"):
             self.assertNotIn(n, S.CATCH_UP_JOBS)
+        self.assertFalse(S.CATCH_UP_JOBS & set(S.CONFIG_HELD_WRITERS))
         self.assertLessEqual(S.CATCH_UP_JOBS, set(S.RUN_NOW))
+        for n in S.CATCH_UP_JOBS:                # a job recheck_ok_job refuses is listed, and never caught up
+            self.assertTrue(S.recheck_ok_job(n), n)
 
     def test_last_run_in_the_future_counts_as_now(self):
         now = datetime.datetime(2026, 12, 6, 12, 0)
         self.assertEqual(S.next_run({"every_hours": 0.5}, now, datetime.datetime(2027, 6, 1, 12, 0)),
                          now + datetime.timedelta(minutes=30))
+
+
+class WeeklyCatchUp(C.ServiceBase):
+    """1.2.10 (C12-1): the weekly reports missed during a stop run after the start, a minute apart, once"""
+    JOBS = {"scorecard": {"at": "06:30", "weekday": "sun"}, "group-audit": {"at": "06:15", "weekday": "sun"},
+            "detect-deletions": {"enabled": True, "at": "07:00", "weekday": "sun"},
+            "backup": {"enabled": True, "at": "03:05", "weekday": "sun"}}
+    WEEKLY = {"scorecard", "group-audit"}
+
+    def due(self, svc):
+        return {n: t for n, t in svc.recheck_due.items() if n in self.JOBS}
+
+    def test_missed_ones_once_and_a_minute_apart(self):
+        self.clock.t = datetime.datetime(2026, 12, 4, 12, 0)                    # a Friday: the first start
+        svc = self.service(jobs=self.JOBS)
+        self.assertEqual(self.due(svc), {})
+        svc.save()
+        self.clock.t = datetime.datetime(2026, 12, 7, 9, 0)                     # down over Sunday, never ran
+        svc = self.service(jobs=self.JOBS)
+        got = self.due(svc)
+        self.assertEqual(set(got), self.WEEKLY)
+        a, b = sorted(got.values())
+        self.assertGreater(a, self.clock())
+        self.assertEqual((b - a).total_seconds(), S.UPDATE_STAGGER)
+        self.assertEqual(svc.next["scorecard"], datetime.datetime(2026, 12, 13, 6, 30))      # its own time stays
+        self.clock.advance(minutes=5)
+        for n in self.WEEKLY:
+            svc.jobs[n]["last"] = S.iso(self.clock())
+        svc.save()
+        self.clock.advance(hours=1)
+        self.assertEqual(self.due(self.service(jobs=self.JOBS)), {})            # it ran: not again
 
 
 class InterruptedUndo(unittest.TestCase):
@@ -491,6 +536,24 @@ class OneServicePerStateDir(C.ServiceBase):
         b = S.take_service_lock(d)
         self.assertTrue(b)
         b.close()
+
+    def test_a_disk_without_file_locks_is_said_as_that_and_nothing_starts(self):
+        import fcntl
+        d = tmpdir(self)
+        cfg = os.path.join(d, "instances.json")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            json.dump({"state_dir": d, "instances": {}}, fh)
+        for err, words in ((errno.ENOLCK, "can't be locked"), (errno.EOPNOTSUPP, "can't be locked"),
+                           (errno.EAGAIN, "another Optimizearr service"), (errno.EACCES, "another Optimizearr service")):
+            with self.subTest(err=errno.errorcode[err]):
+                out = io.StringIO()
+                with mock.patch.object(fcntl, "flock", side_effect=OSError(err, os.strerror(err))), \
+                        mock.patch.object(S.signal, "signal"), mock.patch.object(S, "hold_stop_signals"), \
+                        mock.patch.object(S, "Service", lambda *a, **k: self.fail("started without the lock")), \
+                        contextlib.redirect_stderr(out):
+                    self.assertEqual(S.main(["--config", cfg]), 2)
+                self.assertIn(words, out.getvalue())
+                self.assertEqual("local disk" in out.getvalue(), words == "can't be locked")
 
     def test_a_stop_from_the_page_outlasts_a_restart(self):
         svc = self.service(jobs={"sweep": {"enabled": True}})

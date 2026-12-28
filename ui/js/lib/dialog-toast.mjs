@@ -8,7 +8,8 @@ import { setText } from "./dom.mjs";
 import { urlBase } from "./net.mjs";
 
 /** @typedef {{label: string, run: () => void}} ToastAction */
-/** @typedef {{tone?: "ok" | "bad", action?: ToastAction, link?: {href?: unknown, label?: unknown}}} ToastOptions */
+/** @typedef {{tone?: "ok" | "bad", action?: ToastAction, link?: {href?: unknown, label?: unknown},
+ *   keep?: boolean}} ToastOptions keep: it stays until closed, as a bad one does */
 
 const KEEP_MS = 8000;
 const KEEP_LONG_MS = 20000;
@@ -115,7 +116,7 @@ export function showToast(text, opts = {}) {
   row.append(close);
   t.append(row);
   r.append(t);
-  if (opts.tone !== "bad") {
+  if (opts.tone !== "bad" && !opts.keep) {
     // it stays while the pointer is over it or the focus is in it (an Undo about to be pressed)
     const timer = pausableTimer(opts.action ? KEEP_LONG_MS : KEEP_MS, () => t.remove());
     t.addEventListener("mouseenter", timer.pause);

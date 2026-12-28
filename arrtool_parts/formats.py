@@ -1760,30 +1760,138 @@ def _rx(v):
     return re.compile(v, re.I)
 
 
+# the only characters outside a-z that Python's re.I takes for one of those letters: a name with one skips the word check
+_ODD_CASE_RX = re.compile("[\u0130\u0131\u017f\u212a]")
+_NOT_THERE = ("(?!", "(?<!")
+
+
+@functools.lru_cache(maxsize=4096)
+def pattern_parts(v):
+    """pattern v cut at its outermost "|": ((part, words), ...). v matches a name exactly when one of the parts does. words:
+    lower-case words of which a name must hold at least one for that part to match, or None when that can't be told.
+    Reads the pattern's own text and gives up on anything it doesn't know: then the whole pattern, with None"""
+    pos, parts = 0, []
+
+    def better(a, b):
+        key = lambda w: (min(map(len, w)), -len(w))          # noqa: E731
+        return b if a is None or (b is not None and key(b) > key(a)) else a
+
+    def alternation(depth):
+        nonlocal pos
+        out, best, run, whole, start = set(), None, "", True, pos
+
+        def close(run, best):
+            return better(best, {run}) if len(run) > 1 else best
+        while True:
+            c = v[pos:pos + 1]
+            if c in ("", "|", ")"):
+                best = close(run, best)
+                if not depth:
+                    parts.append((v[start:pos], tuple(sorted(best)) if best else None))
+                    start = pos + 1
+                whole = whole and best is not None
+                out |= best or set()
+                best, run = None, ""
+                if c != "|":
+                    if (c == ")") != (depth > 0):
+                        raise ValueError
+                    pos += c == ")"
+                    return out if whole else None
+                pos += 1
+                continue
+            got = lit = None
+            if c == "(":
+                m = re.compile(r"\(\?(?:-?i:|[:>=!]|<[=!]|P<\w+>)|\((?!\?)").match(v, pos)
+                if not m:                                # flags, a back-reference, a condition, a comment
+                    raise ValueError
+                pos = m.end()
+                got = alternation(depth + 1)
+                if m.group().startswith(_NOT_THERE):
+                    got = None
+            elif c == "[":
+                m = re.compile(r"\[\^?\]?(?:[^\]\\]|\\.)*\]", re.S).match(v, pos)
+                if not m:
+                    raise ValueError
+                pos = m.end()
+            elif c == "\\":
+                e = v[pos + 1:pos + 2]
+                if not e or e.isdigit() or e in "xuUN":
+                    raise ValueError
+                lit = None if e.isalpha() or not e.isascii() else e
+                pos += 2
+            else:
+                lit = None if c in ".^$" or not c.isascii() else c.lower()
+                pos += 1
+            q = v[pos:pos + 1]
+            if q and q in "?*+{":
+                m = re.compile(r"(?:[?*+]|\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]*)\})[?+]?").match(v, pos)
+                if not m:
+                    raise ValueError
+                pos = m.end()
+                if q == "+":
+                    best = better(best, got) if got else best
+                    run += lit or ""
+                best, run = close(run, best), ""
+            elif lit is not None:
+                run += lit
+            else:
+                best, run = close(run, best), ""
+                best = better(best, got) if got else best
+    try:
+        alternation(0)
+    except (ValueError, RecursionError):
+        return ((v, None),)
+    free = "|".join(p for p, words in parts if words is None)       # these are always searched: once, together
+    return tuple(x for x in parts if x[1]) + (((free, None),) if any(x[1] is None for x in parts) else ())
+
+
+@functools.lru_cache(maxsize=65536)
+def _group_hit(v, group):
+    """does pattern v match this group's name? It sees nothing else, and a library has a few hundred names: kept"""
+    return bool(_rx(v).search(group))
+
+
+def _title_hit(v, ctx):
+    """does pattern v match the name or the file name? A plain look for the words it needs comes first: most patterns
+    are a few dozen words that most names don't hold"""
+    title, fname = ctx["title"], ctx.get("filename")
+    low = ctx.get("low")
+    if low is None:
+        low = title + "\n" + (fname or "")
+        low = ctx["low"] = "" if _ODD_CASE_RX.search(low) else low.lower()
+    _rx(v)                                           # a pattern Python can't read raises here, as it always did
+    for part, words in pattern_parts(v) if low else ((v, None),):
+        if words is not None:
+            for w in words:
+                if w in low:
+                    break
+            else:
+                continue
+        r = _rx(part)
+        if r.search(title) or fname and r.search(fname):
+            return True
+    return False
+
+
 def spec_matches(s, ctx, app):
     return _spec_ok(s, sval(s), ctx, app)
 
 
 def _spec_ok(s, v, ctx, app):
-    """spec_matches with the condition's value already read (prepare_cfs reads it once per run). 1.1.9: a caller that asks
-    many formats about one file puts two dicts in ctx, so a pattern many ranks share is searched once: "title_seen" for
-    this file, "group_seen" for every file of the run (a group's patterns see nothing but its name)"""
+    """spec_matches with the condition's value already read (prepare_cfs reads it once per run). ctx's "title_seen" keeps
+    this file's answers, so a pattern many ranks share is searched once (1.2.9: evaluate puts it there itself, and a
+    group's answers are kept by _group_hit)"""
     impl = s["implementation"]
     try:
         if impl == "ReleaseTitleSpecification":
             seen = ctx.get("title_seen")
             ok = seen.get(v) if seen is not None else None
             if ok is None:
-                ok = bool(_rx(v).search(ctx["title"])) or bool(ctx.get("filename") and _rx(v).search(ctx["filename"]))
+                ok = _title_hit(v, ctx)
                 if seen is not None:
                     seen[v] = ok
         elif impl == "ReleaseGroupSpecification":
-            seen, key = ctx.get("group_seen"), (v, ctx.get("group") or "")
-            ok = seen.get(key) if seen is not None else None
-            if ok is None:
-                ok = bool(_rx(v).search(key[1]))
-                if seen is not None:
-                    seen[key] = ok
+            ok = _group_hit(v, ctx.get("group") or "")
         elif impl == "SourceSpecification":
             remux = app == "sonarr" and ctx.get("source") == "bluray" and ctx.get("modifier") == 5
             # Sonarr gives a remux the source BlurayRaw (7), so its Bluray (6) spec doesn't match one
@@ -1930,6 +2038,7 @@ def evaluate(cfs, title, app, filename=None, **over):
     else:
         ctx = _parse_ctx(release_title(title))
     ctx.update(over)
+    ctx.setdefault("title_seen", {})                 # one name, many formats: a shared pattern is searched once
     if isinstance(cfs, PreparedCFs):
         return {name for name, groups in cfs if _prepared_matches(groups, ctx, app)}
     return {c["name"] for c in cfs if cf_matches(c, ctx, app)}

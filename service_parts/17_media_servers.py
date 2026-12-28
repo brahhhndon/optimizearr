@@ -2672,8 +2672,59 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
                                     "<code>state/config-backups</code>.")))
 
 
+def sweep_cost_notes(svc, mutate=None):
+    """1.2.9 (M6-1): what the upgrade search will cost, said before it is turned on: searches a day, how much its files
+    would be to download, what keeps the old files, and where a replaced file is gone. From stored numbers only; what isn't known
+    is left out. mutate: the save being confirmed, so its own new numbers count"""
+    cfg = copy.deepcopy(svc.cfg or {})
+    if mutate is not None:
+        try:
+            mutate(cfg)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            cfg = svc.cfg or {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    libs = [n for n, i in sorted((cfg.get("instances") or {}).items())
+            if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and i.get("mode") != "protect"]
+    day, cap = sweep_day_ceiling(sw), sw.get("max_searches_per_day")
+    day = min(day, cap) if is_number(cap) and cap > 0 else day
+    said = f"It sends up to {day:,} searches a day. Each better copy it finds is a new download."
+    last = {r.get("instance"): r for r in load_history(svc.state_dir, 14, svc.clock())}       # oldest first: the newest stays
+    lanes, finds = arrtool.sweep_lanes(sw if isinstance(sw.get("lanes") or {}, dict) else {}), []
+    # the two lists it works through, each with its own count: a file can be in both, so they are never added up
+    for lane, modes, count, words in (
+            ("x264", ("tiered",), lambda r: (r.get("codec") or {}).get("x264"), "{} as x264"),
+            ("cutoff", ("tiered", "addon"), lambda r: r.get("cutoff_unmet"), "{} below the wanted quality")):
+        low = need = 0
+        for n in libs if lanes.get(lane) != 0 else ():
+            r = last.get(n) or {} if cfg["instances"][n].get("mode") in modes else {}
+            files, size = r.get("files"), r.get("bytes")
+            if all(is_number(x) and x > 0 for x in (count(r), files, size)):
+                low, need = low + count(r), need + count(r) * size / files
+        if low:
+            finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)})")
+    if finds:
+        said += (f" Now you have {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
+                 "replacing them all would download, by the average size of your files.")
+    out, keep = [said], []
+    if any(cfg.get(k) for k in ("qbit", "transmission", "deluge", "rtorrent")):
+        keep.append("While a torrent still seeds the old file, that file stays on the disk too: at first more space is used, "
+                    "not less.")
+    inst = (svc.report("fleet") or {}).get("instances") or {}
+    prot = sw.get("protected_libraries")         # Read only libraries it searches too: they aren't audited, so no size
+    prot = [n for n in prot if isinstance(n, str) and n in (cfg.get("instances") or {})] if isinstance(prot, list) else []
+    bare = [n for n in sorted({*libs, *prot}) if any(isinstance(x, dict) and x.get("check") == "recycle-bin" and x.get("sev") == "warn"
+                                   for x in (inst.get(n) or {}).get("findings") or ())]
+    if bare:
+        keep.append(f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no Recycle Bin: a replaced file is gone for good.")
+    if sw.get("root_free_guard", True):
+        gb = sw.get("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB)
+        keep.append(f"It waits while a library's disk has less than {gb} GB free, on top of Radarr's or Sonarr's own minimum "
+                    "(Settings → Schedule).")
+    return out + ([" ".join(keep)] if keep else [])
+
+
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|os_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -2708,11 +2759,33 @@ def every_drawn(spec):
     return ("minutes", format(round(h * 60, 2), "g")) if 0 < h < 1 else ("hours", format(h, "g"))
 
 
+def schedule_unpicked(n, f, spec):
+    """1.2.10 (F17-1): refuses, in words, a When field of job n typed beside a button that isn't picked: it was dropped
+    without a word. spec: the job as saved, which the untouched fields still say. An emptied field loses nothing"""
+    unit, every = every_drawn(spec)
+    said = {k: re.sub(r"\s+", " ", str(f.get(f"{k}_{n}") or "").strip()) for k in ("at", "wd", "every", "unit", "cron")}
+    said["at"] = typed_hhmm(said["at"])
+    was = {"at": str(spec.get("at") or "04:00"), "wd": str(spec.get("weekday") or "")[:3].lower(), "every": every,
+           "unit": unit, "cron": re.sub(r"\s+", " ", str(spec.get("cron") or "").strip())}
+    for kind, button, keys in (("at", "at", ("at", "wd")), ("every", "time between runs", ("every", "unit")),
+                               ("cron", "cron", ("cron",))):
+        if kind == f[f"kind_{n}"]:
+            continue
+        for k in keys:
+            if f"{k}_{n}" not in f or said[k] == was[k] or not (said[k] or k == "wd"):
+                continue
+            raise ScheduleFieldError(
+                f"{job_label(n)[0]}: you changed \u201c{button}\u201d to {said[k] or 'every day'}, but its button isn't "
+                f"picked. Pick it, or put the field back to {was[k] or ('every day' if k == 'wd' else 'empty')}.", n)
+
+
 def schedule_timing(n, f, spec=None):
     """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
     with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
     (/ui/api/schedule-preview) both use it. spec: the job as saved: its time between runs, sent back as the field drew
-    it, stays as it is"""
+    it, stays as it is, and a field typed beside a button that isn't picked is refused (schedule_unpicked)"""
+    if spec is not None:
+        schedule_unpicked(n, f, spec)
     if f[f"kind_{n}"] == "cron":
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
@@ -2745,9 +2818,9 @@ def schedule_timing(n, f, spec=None):
                                      "15 minutes).", n)
         timing = {"every_hours": h}
     else:
-        at = f.get(f"at_{n}", "")
+        at = typed_hhmm(f.get(f"at_{n}", ""))
         if not _HHMM.match(at):
-            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
+            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 0330 or 03:30 (24-hour clock).", n)
         timing = {"at": at}
         if f.get(f"wd_{n}"):
             if f[f"wd_{n}"] not in WEEKDAYS:
@@ -2786,11 +2859,15 @@ def schedule_preview(job, q, now):
     return {"ok": True, "words": words, "next": f"{nxt:%a %d %b %H:%M}" if nxt else None}
 
 
-SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0))
+# 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
+SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
-                                          "limit."}
+                                          "limit.",
+                  "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -2810,9 +2887,12 @@ def sweep_pace_form(f, cfg):
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
+        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9: never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            if sw.get(k):                       # a saved 0 (no limit) is drawn blank
+            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
+            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
@@ -3336,7 +3416,8 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
 
 SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
-SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit"}
+SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
 
 
 def _minutes(sec):
@@ -3374,7 +3455,17 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
+            "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_root_free_margin_gb"
+            f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
+            f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"
+            f"{default_placeholder(SWEEP_PACE_DEFAULTS['root_free_margin_gb'])} "
+            "aria-label='GB to keep free'> GB to keep free</label>"
+            "<div class='mut fhelp'>" + ("The search waits while a library's disk has less free than this, on top of "
+                                         "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
+                                         "Not used now: the config file turns this check off "
+                                         "(<code>sweep.root_free_guard</code>).") + "</div>"
+            + sweep_skip_file_only_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
@@ -3416,6 +3507,21 @@ def sweep_day_ceiling(sw):
         a, b = int(m.group(1)) * 60 + int(m.group(2)), int(m.group(3)) * 60 + int(m.group(4))
         quiet = (b - a) if a <= b else (1440 - a + b)
     return int(per_hour * (1440 - quiet) / 60)
+
+
+def sweep_pace(sw):
+    """1.2.10 (M5-2): what limits the upgrade search, for sweep_finish: "turns" (titles a day its batches and pauses
+    allow), "searches" (a day, by its two total limits; None: no limit), "limit" (the total limit that holds, in words),
+    "caps" ({kind: titles a day, None: no limit}) and "recheck" (days until a title comes up again)"""
+    sw = sw if isinstance(sw, dict) else {}
+    day, hour = (_int(sw.get(k)) for k in ("max_searches_per_day", "max_searches_per_hour"))
+    # its open hours x the hourly limit: the ceiling of a pace nothing else limits
+    by_hour = sweep_day_ceiling(dict(sw, batch=10 ** 6, pause=1)) if hour > 0 else None
+    said = [(n, w) for n, w in ((day if day > 0 else None, f"{plural(day, 'search', 'searches')} a day"),
+                                (by_hour, f"{plural(hour, 'search', 'searches')} an hour")) if n is not None]
+    n, w = min(said) if said else (None, "")
+    return {"turns": sweep_day_ceiling(dict(sw, max_searches_per_hour=None)), "searches": n, "limit": w,
+            "caps": arrtool.sweep_lanes(sw), "recheck": max(1, _int(sw.get("recheck_days", 30)))}
 
 
 def set_library_mode(c, n, mode, lad, pack=None):

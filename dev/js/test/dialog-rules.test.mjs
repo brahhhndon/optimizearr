@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   inplaceRoute,
+  pickTyped,
   routeOf,
   safeLink,
   sizeProblem,
@@ -95,4 +96,41 @@ test("a press that stages a change refreshes the Changes count (1.1.2, item 54)"
   for (const r of ["/changes/", "/changes", "/fix/ignore", "/jobs/run", "/ui/theme", "", "/act/search-now"]) {
     assert.equal(stagesChange(r), false, r);
   }
+});
+
+test("typing in a field picks its button and puts the others back", () => {
+  /** @type {{[k: string]: string}} */
+  const own = { at_x: "at", cron_x: "cron", unit_x: "every" };
+  const make = () => ({
+    at: { name: "kind_x", type: "radio", value: "at", checked: true, dataset: {} },
+    cron: { name: "kind_x", type: "radio", value: "cron", checked: false, dataset: {} },
+    atF: { name: "at_x", type: "text", value: "04:00", defaultValue: "04:00", dataset: {} },
+    cronF: { name: "cron_x", type: "text", value: "0 5 * * *", defaultValue: "", dataset: {} },
+    unitF: {
+      name: "unit_x",
+      type: "select-one",
+      value: "minutes",
+      dataset: {},
+      options: [
+        { value: "hours", defaultSelected: true },
+        { value: "minutes", defaultSelected: false },
+      ],
+    },
+    limit: { name: "to_x", type: "number", value: "9", defaultValue: "", dataset: {} },
+  });
+  const pick = (/** @type {ReturnType<typeof make>} */ f, /** @type {keyof ReturnType<typeof make>} */ k) =>
+    pickTyped(Object.values(f), (n) => own[n], f[k]).map((x) => x.name);
+  let f = make();
+  assert.deepEqual(pick(f, "cronF"), ["unit_x"]);
+  assert.deepEqual([f.at.checked, f.cron.checked, f.cronF.value, f.unitF.value], [false, true, "0 5 * * *", "hours"]);
+  f = make(); // another button picked on purpose: what was typed goes back
+  assert.deepEqual(pick(f, "at"), ["cron_x", "unit_x"]);
+  assert.deepEqual([f.at.checked, f.cronF.value], [true, ""]);
+  f = make(); // a field of no button changes nothing
+  assert.deepEqual(pick(f, "limit"), []);
+  assert.ok(f.at.checked && f.cronF.value);
+  f = make(); // drawn again as typed after a refused save: the saved value, not the typed one
+  const again = { ...f.cronF, defaultValue: "0 5 * * *", dataset: { saved: "" } };
+  pickTyped([f.at, f.cron, again], (n) => own[n], f.at);
+  assert.equal(again.value, "");
 });

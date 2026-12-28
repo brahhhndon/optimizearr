@@ -164,6 +164,115 @@ def lib_skipped(model, n, app=None):
     return bool(want and app and app != want)
 
 
+class ReadAhead:
+    """reads sent before their answer is needed (1.2.9), at most `most` at once. Its threads are daemons: a run that ends,
+    fails or is stopped never waits for an app that is slow to answer"""
+
+    def __init__(self, most):
+        self.most, self.jobs, self.running, self.lock = most, collections.deque(), 0, threading.Lock()
+
+    def submit(self, fn, *args):
+        f = concurrent.futures.Future()
+        with self.lock:
+            self.jobs.append((f, fn, args))
+            start = self.running < self.most
+            self.running += start
+        if start:
+            threading.Thread(target=self._work, daemon=True).start()
+        return f
+
+    def _work(self):
+        while True:
+            with self.lock:
+                if not self.jobs:
+                    self.running -= 1
+                    return
+                f, fn, args = self.jobs.popleft()
+            try:
+                f.set_result(fn(*args))
+            except BaseException as e:           # noqa: BLE001  whoever needs the answer gets it
+                f.set_exception(e)
+
+    def close(self):
+        """nothing more is sent"""
+        with self.lock:
+            self.jobs.clear()
+
+
+class _ReadOnce:
+    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
+    get keeps the answers; everything else is the client's own (its write_block included)"""
+
+    def __init__(self, cli):
+        self._cli, self._got, self._early, self._silent = cli, {}, {}, None
+
+    def __getattr__(self, name):
+        return getattr(self._cli, name)
+
+    @property
+    def timeout(self):
+        return self._cli.timeout
+
+    @timeout.setter
+    def timeout(self, secs):                     # queue_read gives a long queue more time: the client sends, so it is told
+        self._cli.timeout = secs
+
+    def keep(self, path, value):
+        self._got[path] = value
+
+    def forget(self, path):
+        self._got.pop(path, None)
+
+    def ahead(self, pool, *paths):
+        """send these now, on pool's threads: get() waits for that answer"""
+        for p in paths:
+            if p not in self._got and p not in self._early:
+                self._early[p] = pool.submit(self._ask_early, p)
+
+    def _ask_early(self, path):
+        """asked once, with no retry wait; after one read that got no answer, the app isn't asked ahead again"""
+        if self._silent:
+            raise self._silent
+        cli = self._cli
+        if getattr(cli, "retry_waits", None):
+            cli = copy.copy(cli)
+            cli.retry_waits = []
+        try:
+            return cli.get(path)
+        except NO_ANSWER_ERRORS as e:
+            self._silent = e
+            raise
+
+    def get(self, path):
+        if path not in self._got:
+            f = self._early.pop(path, None)
+            try:
+                got = self._cli.get(path) if f is None else f.result()
+            except Exception:                    # noqa: BLE001
+                if f is None or not getattr(self._cli, "retry_waits", None):
+                    raise
+                got = self._cli.get(path)        # a background run waits and tries again, as without the early read
+            self._got[path] = got
+        return self._got[path]
+
+
+def probe_libraries(model, only, disc, retry_waits):
+    """{name: a call that gives its /system/status, or raises}: connect()'s first question to each library. For a page
+    someone waits on, side by side; a background run asks one after another"""
+    def ask(n):
+        return Client(*disc[n], "?", n, True, retry_waits=PROBE_WAITS if retry_waits is None else retry_waits,
+                      timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status")
+    names = [n for n in sorted(disc) if not ("prowlarr" in n.lower() or other_arr_app(n) or only and n not in only
+                                             or lib_skipped(model, n))]
+    if len(names) < 2 or not interactive():
+        return {n: functools.partial(ask, n) for n in names}
+    pool = ReadAhead(PROBES_AT_ONCE)
+    return {n: pool.submit(ask, n).result for n in names}
+
+
+PROBES_AT_ONCE = 8
+
+
 def connect(model, only=None, journal=None, need_all_listed=False, undo=False, queue_clean=False):
     """{name: (client, app)} for reachable Radarr/Sonarr. Unlisted instances are protected. model.probe_waits (if
     set): the retry waits of the first call; doctor sets [] so a wrong url fails at once, not after half a minute."""
@@ -177,17 +286,13 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
     finally:
         model.discover_only = None
     model.connect_urls = {}
-    for n, (base, key) in sorted(disc.items()):
-        if "prowlarr" in n.lower() or other_arr_app(n):
-            continue
-        if only and n not in only:        # never wait on a library this run doesn't use (a page Search: one)
-            continue
-        if lib_skipped(model, n):         # --exclude, or --app and the config says the other app
-            continue
+    # never wait on a library this run doesn't use (a page Search: one), one left out by --exclude, or by --app when
+    # the config says the other app
+    for n, status in probe_libraries(model, only, disc, probe_waits).items():
+        base, key = disc[n]
         model.connect_urls[n] = re.sub(r"/api/v\d+\Z", "", without_url_logins(base))      # only ever shown
         try:
-            st = Client(base, key, "?", n, True, retry_waits=PROBE_WAITS if probe_waits is None else probe_waits,
-                        timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status") or {}
+            st = status() or {}
         except Exception as e:
             errors[n] = str(e)
             continue
@@ -328,15 +433,30 @@ OTHER_MM_KEYS = ("recycleBin", "recycleBinCleanupDays", "copyUsingHardlinks", "d
                  "autoUnmonitorPreviouslyDownloadedTracks", "fileDate", "rescanAfterRefresh")
 
 
+# the checks behind each settings block of a Lidarr / Readarr / Whisparr, for the Apps check's "not checked" line
+OTHER_READS = {"/config/naming": ("naming", ("naming",)),
+               "/config/mediamanagement": ("Media Management settings", ("recycle-bin", "hardlinks"))}
+
+
+def other_block(cli, path):
+    """one settings block; an empty answer is no answer (a block has an id), never "nothing is set" """
+    got = cli.get(path)
+    if not isinstance(got, dict) or not got:
+        raise ValueError("an empty answer")
+    return got
+
+
 def health_row(h):
     """an app's health line as it is kept: its message can quote a whole request, with another app's API key in it"""
     m = h.get("message")
     return {"source": h.get("source"), "type": h.get("type"), "message": app_words(m) if isinstance(m, str) else m}
 
 
-def other_arr_read(n, app, base, key, make_client=None):
+def other_arr_read(n, app, base, key, make_client=None, missed=None):
     """one Lidarr / Readarr / Whisparr, GETs only (a protected client: it cannot write): version, health, naming and
-    media-management settings, and the findings they give. -> fleet's instance record"""
+    media-management settings, and the findings they give. missed (a dict) gets what couldn't be read ({words: checks},
+    1.2.10: what the last check found there is then kept, never "solved"). -> fleet's instance record"""
+    missed = {} if missed is None else missed
     mk = make_client or (lambda b, k, a, name: Client(b, k, a, name, True, retry_waits=PROBE_WAITS, timeout=30))
     cli = mk(re.sub(r"/api/v\d+$", OTHER_ARR_API[app], base), key, app, n)
     r = {"app": app, "version": None, "protected": True, "read_only": True, "health": [], "findings": [],
@@ -345,6 +465,7 @@ def other_arr_read(n, app, base, key, make_client=None):
         st = cli.get("/system/status") or {}
     except Exception as e:
         r["findings"].append(finding("warn", "unreachable", f"not read: {redact(str(e))[:100]}"))
+        missed.update(OTHER_READS.values())
         return r
     got = str(st.get("appName") or "").lower()
     r["version"] = st.get("version")
@@ -359,16 +480,16 @@ def other_arr_read(n, app, base, key, make_client=None):
     except Exception as e:
         r["findings"].append(finding("warn", "health", f"cannot read /health: {redact(str(e))[:100]}"))
     try:
-        nm = cli.get("/config/naming") or {}
+        nm = other_block(cli, "/config/naming")
         r["settings"]["naming"] = {k: (v if isinstance(v, bool) else str(v)[:200]) for k, v in sorted(nm.items())
                                    if OTHER_NAMING_KEYS.match(k) and isinstance(v, (str, bool))}
         if nm and not any(v is True for k, v in nm.items() if k.startswith("rename")):
             r["findings"].append(finding("info", "naming", "renaming is off: files keep the download's name",
                                          "Turn on Rename: Settings → Media Management"))
-    except Exception as e:
-        r["findings"].append(finding("info", "naming", f"naming not read: {redact(str(e))[:100]}"))
+    except Exception:                        # noqa: BLE001  a report: never stops the fleet check
+        missed.update([OTHER_READS["/config/naming"]])
     try:
-        mm = cli.get("/config/mediamanagement") or {}
+        mm = other_block(cli, "/config/mediamanagement")
         r["settings"]["mediamanagement"] = {k: mm[k] for k in OTHER_MM_KEYS if k in mm and
                                             isinstance(mm[k], (str, bool, int, float))}
         rb = str(mm.get("recycleBin") or "").strip()
@@ -381,20 +502,20 @@ def other_arr_read(n, app, base, key, make_client=None):
         if mm.get("copyUsingHardlinks") is False:
             r["findings"].append(finding("warn", "hardlinks", "imports copy instead of hardlinking: torrents use the "
                                          "space twice", "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
-    except Exception as e:
-        r["findings"].append(finding("info", "settings", f"media management not read: {redact(str(e))[:100]}"))
+    except Exception:                        # noqa: BLE001  a report: never stops the fleet check
+        missed.update([OTHER_READS["/config/mediamanagement"]])
     return r
 
 
-def other_arrs(model, disc, only=None, skip=(), make_client=None):
+def other_arrs(model, disc, only=None, skip=(), make_client=None, missed=None):
     """{name: record} for every Lidarr, Readarr and Whisparr discovery found (local or ssh-discovery only: a static
-    config lists Radarr/Sonarr). Read-only."""
+    config lists Radarr/Sonarr). missed: {name: other_arr_read's}. Read-only."""
     out = {}
     for n, (base, key) in sorted((disc or {}).items()):
         app = other_arr_app(n)
         if not app or n in skip or (only and n not in only) or _archived_folder(n):
             continue                         # an archived copy (_archived_folder) is never read as a live app
-        out[n] = other_arr_read(n, app, base, key, make_client)
+        out[n] = other_arr_read(n, app, base, key, make_client, missed=None if missed is None else missed.setdefault(n, {}))
     return out
 
 

@@ -175,3 +175,54 @@ export function bulkHandled(sentIds, hidden) {
   const n = new Set(sentIds.filter((x) => x)).size;
   return typeof hidden === "number" && n > 0 && hidden === n;
 }
+
+/**
+ * A field that belongs to one of a few buttons, as pickTyped reads it.
+ * @typedef {{name: string, type: string, value: string, checked?: boolean, defaultValue?: string,
+ *   dataset: {[k: string]: string | undefined},
+ *   options?: Iterable<{value: string, defaultSelected: boolean}>}} TypedField
+ */
+
+/**
+ * The value a field had before anyone typed in it (data-saved: a refused save draws the form again as typed).
+ * @param {TypedField} f
+ */
+function untyped(f) {
+  if (f.dataset.saved !== undefined) {
+    return f.dataset.saved;
+  }
+  if (f.options) {
+    const all = [...f.options];
+    return (all.find((o) => o.defaultSelected) ?? all[0])?.value ?? "";
+  }
+  return f.defaultValue ?? "";
+}
+
+/**
+ * Typing in a field picks its button, and the fields of the other buttons go back to what they were: what is on the
+ * page is then what a save sends (F17-1).
+ * @template {TypedField} T
+ * @param {T[]} fields the buttons (radios) and their fields
+ * @param {(name: string) => string | undefined} buttonOf a field's name -> the value of its button
+ * @param {TypedField} changed what was typed in or picked
+ * @returns {T[]} the fields put back
+ */
+export function pickTyped(fields, buttonOf, changed) {
+  const picked = changed.type === "radio" ? changed.value : buttonOf(changed.name);
+  if (picked === undefined) {
+    return [];
+  }
+  const back = [];
+  for (const f of fields) {
+    if (f.type === "radio") {
+      f.checked = f.value === picked;
+      continue;
+    }
+    const own = buttonOf(f.name);
+    if (own !== undefined && own !== picked && f.value !== untyped(f)) {
+      f.value = untyped(f);
+      back.push(f);
+    }
+  }
+  return back;
+}

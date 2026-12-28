@@ -17,7 +17,7 @@ import { formPairs, routeOf } from "./dialog-rules.mjs";
 import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
 import { pageFocus } from "./live-pulse.mjs";
-import { JS_POSTS, postForm, urlBase } from "./net.mjs";
+import { JS_POSTS, postForm, pressWords, urlBase } from "./net.mjs";
 import { gapAt, gapStep, ladderPick } from "./power-calc.mjs";
 
 /** @import { Place } from "./power-calc.mjs" */
@@ -344,8 +344,8 @@ async function stage(form, fields, status, ctl) {
   try {
     const r = await postForm(route, fields);
     a = /** @type {typeof a} */ (await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` })));
-  } catch {
-    a = { ok: false, error: "The page couldn't be reached. Check the connection, then reload the page." };
+  } catch (e) {
+    a = { ok: false, error: pressWords(e) };
   }
   if (a?.ok) {
     keepFocus(form, ctl ?? controlOf(form));

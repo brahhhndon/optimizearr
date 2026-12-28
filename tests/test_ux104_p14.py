@@ -378,7 +378,7 @@ class LidarrAndArchives(unittest.TestCase):
     def test_arrtool_leaves_archived_folders_out(self):
         self.assertTrue(T._archived_folder("_archive-20260101_readarr"))
         read = []
-        with mock.patch.object(T, "other_arr_read", lambda n, app, base, key, mc=None: read.append(n) or {"app": app}):
+        with mock.patch.object(T, "other_arr_read", lambda n, app, base, key, mc=None, missed=None: read.append(n) or {"app": app}):
             out = T.other_arrs(types.SimpleNamespace(c={}), {"_archive-1_readarr": ("http://a:8787/api/v3", "k"),
                                                              "lidarr": ("http://a:8686/api/v3", "k")})
         self.assertEqual(sorted(out), ["lidarr"])

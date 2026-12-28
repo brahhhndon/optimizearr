@@ -359,6 +359,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
             if getattr(self, "_readable", False):
                 body = lib_names_html(body, ((getattr(self.service, "cfg", None) or {}).get("instances") or {}))
+            if getattr(self, "_tells", False) and code == 200 and "<div class=content>" in body:
+                rows = self.service.act_unseen()
+                body = body.replace("<div class=content>", "<div class=content>" + act_unseen_html(rows), 1) if rows else body
+                for k, _, ok in rows[:3] if self.command == "GET" else ():
+                    if ok:
+                        self.service.act_seen(k)             # a success is said once; a failure until it is opened
         base = self._url_base()
         # the page's CSP follows its head: CSP_SCRIPT only for a page whose head has the page script's own tag, the
         # script-free CSP for everything else (a confirm, the login, JSON, a file)
@@ -1079,7 +1085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
-        self._owner = self._home = False
+        self._owner = self._home = self._tells = False
         self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1170,7 +1176,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # with no login nobody is known to be the owner: a page then shows no requester's name
         self._owner = role == "admin" and self.service.auth_on()
         self._readable = True
-        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False):
+        self._tells = role == "admin" and path != ACT_WAIT_PATH     # a page that may say a slow button's result
+        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False) and \
+                not (self._tells and self.service.act_unseen()):
             # asked again with the ETag it was answered with, and nothing the page shows has changed since: 304 before
             # anything is built (the login was checked above, as for every page)
             req = self._page_request_key(path, role)
@@ -1201,6 +1209,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Status never fails over this notice
                 st["after_update"] = None
             st["recommended_open"] = recommend_count(self.service)
+            try:
+                st["last_night"] = last_night_status(self.service)
+            except Exception:                # noqa: BLE001  nor over this sentence
+                st["last_night"] = ""
+            st["press_cut"] = self.service.press_cut()
             st["reader"] = self._viewer
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
@@ -1283,7 +1296,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
-                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"]),
+                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
+                                                 estimate=self.service.simulate()),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -1651,7 +1665,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
             night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
-            reads = night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2])
+            reads = dict(night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2]),
+                         search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
             runs_ = [e for e in night[0] if e.get("log")]
@@ -1968,7 +1983,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1)
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -2020,7 +2035,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(clean_templates(rep), indent=1), "application/json")
             return self._send(200, render_templates(rep, self.service.profiles_page(), q,
                                                     self.service.flash.get(q.get("msg", ""), ""),
-                                                    self.service.flash.get(q.get("error", ""), "")),
+                                                    self.service.flash.get(q.get("error", ""), ""),
+                                                    insts=(self.service.cfg or {}).get("instances")),
                               "text/html; charset=utf-8")
         if path in ("/profiles", "/api/profiles"):
             d = self.service.profiles_page()
@@ -2482,8 +2498,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         self.close_connection = True           # its body may be unread
         self._refused_page(403, "This confirm has to be pressed on the page. The browser said this request didn't "
-                                "come from a person pressing the button, so nothing was done. Open the confirm "
-                                "page again and press its button.", self._referer_back("/"))
+                                "come from a person pressing the button, so nothing was done. "
+                                + ("Safari never says who pressed: use Chrome or Firefox on a computer, or set "
+                                   "service.fetch_metadata_gate to report. " if "Sec-Fetch-User none" in why else "")
+                                + "Open the confirm page again and press its button.", self._referer_back("/"))
         return True
 
     def _pressed_again(self, path):
@@ -2504,17 +2522,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._body_peek = self._read_body(n)
         except ValueError:
             return False                           # _form says why
-        if not confirmed_form(self._body_peek) or (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
-            return False                           # no token: the same form may be a press of its own
-        mine, first = store.press(self._confirm_session(), path, self._body_peek)
+        if not confirmed_form(self._body_peek):
+            return False
+        keep = None
+        if (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
+            if path != ACT_POST:
+                return False                       # no token: the same form may be a press of its own
+            # 1.2.9 (X8-1): a double click, no longer: Monitor, Unmonitor, Monitor sends the same form twice, and the second
+            # is a press of its own (act() refuses the same button for ACT_EVERY seconds, in words)
+            keep = PRESS_AGAIN
+        mine, first = store.press(self._confirm_session(), path, self._body_peek, keep)
+        if mine is None:
+            first["done"].wait(PRESS_WAIT)
+            if keep and self._press_failed(first["to"]):
+                store.drop(first)                  # it failed since: this press is a new try
+                mine, first = store.press(self._confirm_session(), path, self._body_peek, keep)
         if mine is not None:
             self._press_rec = mine
             return False
-        first["done"].wait(PRESS_WAIT)
         if not first["to"]:
             return False
         self._send(303, "pressed already", extra={"Location": first["to"]})
         return True
+
+    def _press_failed(self, to):
+        """whether the Working… page a first press opened has ended with an error"""
+        path, _q, tok = str(to or "").partition("?t=")
+        job = self.service.act_peek(tok) if path == ACT_WAIT_PATH else None
+        return bool(job and job["done"] and job["err"])
 
     def _press_landed(self, to):
         """this request's answer, for _pressed_again: where a confirmed form's first press sent the browser"""
@@ -3260,7 +3295,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # not "was sent": arrtool may still be connecting, and it can still refuse (cr2, Fable 5)
             return self._js_reply(True, f"Search now of {what} is on its way: the link shows the result once it "
                                         "is in.",
-                                  link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
+                                  link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"},
+                                  # 1.2.9 (X8-3): the message stays until the result is in, then says it
+                                  wait={"tok": tok, "done": f"{act_job_words(f)} is done.",
+                                        "bad": f"{act_job_words(f)} ended with an error or only in part. "
+                                               "Look before you press it again: the link says what happened.",
+                                        "gone": f"The result of {act_job_words(f)} is gone: Optimizearr has started "
+                                                "again since. Look on the Activity log."})
         job = svc.act_take(tok) or {}
         if job.get("err"):
             return self._js_reply(False, job["err"], 400)
@@ -3317,8 +3358,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_releases(res, job["f"], back, tok=tok, view=release_view(q)),
                               "text/html; charset=utf-8")
-        return self._send(303, "ok", extra={"Location": flash_to(self._answered(back), "msg", svc.flash_error(
-            str(res.get("message") or "Done.")))})
+        loc = flash_to(self._answered(back), "msg", svc.flash_error(str(res.get("message") or "Done.")))
+        if job["f"].get("do") in ("queue-remove", "queue-keep"):
+            loc = queue_remove_landing(back, loc)         # as /act's own answer: back to its open group on Queue
+        return self._send(303, "ok", extra={"Location": loc})
 
     def _answered(self, back):
         """1.2.8 (X2-1): where a button that did what it says goes on (review_answered); a review card's row is remembered"""
@@ -3391,6 +3434,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                            "log to see whether it ran before you press the button again.",
                                            "/activity")
         if job.get("done"):
+            self.service.act_seen(tok)
             return self._act_result(job, tok, q)
         what, wait = ACT_WAIT_WORDS.get(job["f"].get("do"), ("Working on it", "a moment"))
         title = job["f"].get("title")
@@ -3401,7 +3445,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f"{' in <b>' + _e(job['f'].get('instance')) + '</b>' if job['f'].get('instance') else ''}. "
                 f"This usually takes {_e(wait)}. This page checks again every 3 seconds and shows the result when it "
                 f"is in; started {int(job.get('age') or 0)} s ago.</p><p class=mut>Leaving this page doesn't stop it: "
-                f"Radarr/Sonarr finishes the command either way.</p></div><div class=dlg-f><a class=btn "
+                f"{ACT_WAIT_WHO.get(job['f'].get('do'), 'Radarr/Sonarr finishes the command')} either way.</p></div><div class=dlg-f><a class=btn "
                 f"href='{_e(job['back'])}'>Back</a></div></section>")
         self._readable = True
         # the heading names the action (the card says its state), as the confirm page before it did
@@ -4228,10 +4272,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         go = f.get("go", "")
         i = int(f["step"]) if _WIZ_STEP_RX.match(f.get("step", "")) else 1
 
-        def to(step, msg=None, err=None):
+        def to(step, msg=None, err=None, here=False):       # here: what to do is on that step, so no link elsewhere
             if not html_:
                 return self._send(400 if err else 200, f"{arrtool.redact(err or msg or 'ok')}\n")
-            say = f"error={svc.flash_error(arrtool.redact(err))}" if err else f"msg={svc.flash_error(msg)}" if msg else ""
+            say = f"error={svc.flash_error(arrtool.redact(err), FLASH_HERE if here else '')}" if err else \
+                f"msg={svc.flash_error(msg)}" if msg else ""
             at = f"step={step}" if step else ""              # none: where the wizard opens (wizard_open_step)
             loc = "/wizard" + ("?" if at or say else "") + "&".join(x for x in (at, say) if x)
             return self._send(303, "ok", extra={"Location": loc})
@@ -4327,11 +4372,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_add_hand(f, draft, svc.cfg or {}), step=2))
                 return to(2, f"{f.get('new_name', '')[:60]} is in the draft (saved with the rest on step 7).")
             if go == "drop":
-                d = dict(draft, manual=[m for m in draft.get("manual") or [] if m["name"] != f.get("name")])
-                svc.wizard_store(dict(state, draft=d, step=2))
+                svc.wizard_store(dict(state, draft=wizard_drop(f.get("name"), draft, svc.cfg or {}), step=2))
                 return to(2)
+            if go.startswith("base~"):
+                n = go[5:]
+                draft = wizard_use_base(n, f, draft, ctx, state.get("bases"))
+                svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
+                return to(2, f"{n}'s address is now {state['bases'][n]['to']}. Paste its key and press Save and test; the "
+                             "address is saved with the rest on the last step. " + wiz_lost_keys(f, n))
+            if go.startswith(("unuse~", "reuse~")):
+                n = go[6:]
+                draft = wizard_unuse(n, go.startswith("unuse~"), f, draft, ctx)
+                svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
+                return to(2, (f"{n[:60]} is left out when you save on the last step. Until then nothing changes. "
+                              if go.startswith("unuse~") else f"{n[:60]} is back: type its address and its key. ")
+                          + wiz_lost_keys(f, n))
             # the config's libraries and the ones added by hand on this step: the same key fields, the same save
-            step2 = list(_wiz_insts(svc.cfg)) + [m["name"] for m in draft.get("manual") or []
+            gone = wiz_unused(draft, svc.cfg or {})
+            step2 = [n for n in _wiz_insts(svc.cfg) if n not in gone] + [m["name"] for m in draft.get("manual") or []
                                                  if wizard_manual(draft, svc.cfg or {}, m["name"])]
             typed = [n for n in step2 if str(f.get(f"key~{n}") or "").strip()] \
                 if i == 2 and _wiz_static(svc.cfg) else []
@@ -4346,21 +4404,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(state)
                 lk = svc.wizard_lib_keys()
                 good, bad = [], []
-                tests = dict(state.get("keytest") or {})
+                tests, bases = dict(state.get("keytest") or {}), dict(state.get("bases") or {})
                 for n in names:
                     v = str(f.get(f"key~{n}") or "").strip()
                     if not v and (lk.get(n) or {}).get("state") in (None, "unset", "moved"):
                         bad.append(f"{n}: paste its API key first, then Save and test.")
                         continue
                     ok, words, url = svc.wizard_key_test(n, v, draft)
+                    bases.pop(n, None)
+                    if svc.wizard_found.get(n):
+                        bases[n] = {"from": url, "to": svc.wizard_found[n]}
                     if ok or not v:          # a typed key that failed wasn't kept: the saved key's test stands
                         # its time: a pass after the last Apps check clears that check's note on the row
                         tests[n] = {"ok": ok, "url": url,
                                     "at": datetime.datetime.now().isoformat(timespec="seconds")}
                     (good if ok else bad).append(words or f"{n}: {'the key works' if ok else 'the test failed'}.")
-                svc.wizard_store(dict(state, keytest=tests))
+                svc.wizard_store(dict(state, keytest=tests, bases=bases))
+                lost = wiz_lost_keys(f, names[0]) if go != "next" else ""         # Next saves every row's
+                good += [lost] if lost else []
                 if bad:
-                    return to(2, err=" ".join(bad + good))
+                    return to(2, err=said_join(bad + good), here=True)
                 if go == "next":
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
                     svc.wizard_read_profiles(draft)
@@ -4450,11 +4513,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u) for n, u in sorted(urls.items()) if u and u not in warned
-                             and _url_ok(u) and svc.url_ping(u) != 200]
+                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
+                             and wiz_plain_address(u) and wiz_plain_address(u) not in warned
+                             for s in [svc.url_ping(u)] if s != 200]
                     if quiet:
+                        found = {n: {"from": u, "to": b} for n, u, s in quiet if s in (301, 302, 303, 307, 308)
+                                 for b in [svc.url_base(u)] if b}
                         svc.wizard_store(dict(state, draft=draft, step=2, typed=None,
-                                              warned=sorted(warned | {u for _n, u in quiet})))
+                                              warned=sorted(warned | {u for _n, u, _s in quiet}),
+                                              bases=dict(state.get("bases") or {}, **found)))
+                        said = [f"{n} answers at {b['to']}, not at {b['from']}: its URL Base is missing from the address. "
+                                "Press the button under its address to use that one (Next again goes on anyway)."
+                                for n, b in found.items()]
+                        quiet = [(n, u) for n, u, _s in quiet if n not in found]
+                        if said:
+                            return to(2, here=True, err=" ".join(said) + (
+                                " Nothing answered at " + ", ".join(u for _n, u in quiet[:6]) + "." if quiet else ""))
                         # the advice first (the message is cut at its limit), then the addresses
                         return to(2, err="Nothing answered at "
                                   + plural(len(quiet), "address", "addresses") + " (Next again goes on anyway; a name such as "
@@ -4478,7 +4552,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 noted = PRIVATE_TRACKERS_ID in (svc.ignored or {})
                 if not forms and not wizard_notes_no_trackers(draft, noted):
                     raise ValueError("nothing to change: the config already says all of this")
-                svc.wizard_store(dict(state, draft=dict(draft, started=True), step=7))
+                kept = svc.wizard_store(dict(state, draft=dict(draft, started=True), step=7))
                 if f.get("confirmed") != "1":
                     if not html_:
                         raise ValueError("add confirmed=1 to save: nothing was changed")
@@ -4488,23 +4562,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._send(200, render_confirm("Confirm", wizard_confirm_body(
                         draft, svc.cfg or {}, noted, sv_, svc.profile_usage_cached(),
                         {r.get("kind") for r in slots_ if r.get("login_asked")}),
-                                                          WIZARD_POST, {"step": "7", "go": "save"}, "Save the setup",
+                                                          WIZARD_POST, {"step": "7", "go": "save",
+                                                                        "answers": wizard_draft_mark(kept["draft"])},
+                                                          "Save the setup",
                                                           "/wizard?step=7"), "text/html; charset=utf-8")
-                svc.wizard_save()
+                # a browser's form always carries the mark (one without it is an old page); a script may leave it out
+                svc.wizard_save(f.get("answers", "" if html_ else None))
                 if not html_:
                     return self._send(200, "saved\n")
                 return self._send(303, "saved", extra={"Location": "/wizard?done=1"})
             raise ValueError(STALE_FORM)
         except (ValueError, BlockingIOError, RuntimeError, OSError) as e:
+            cut = ""
             if go in ("next", "update") and 2 <= i <= 6 and html_:
-                # a refused step keeps what was typed on it: stored (WIZ_TYPED_RX: never a key) and shown again
+                # a refused step keeps what was typed on it: stored (WIZ_TYPED_RX: never a key; an address without a
+                # login and without its ? part) and shown again
+                cut = wiz_shortened_words(f)
                 try:
                     st_ = svc.wizard_load()
                     svc.wizard_store(dict(st_, typed={"step": i, "fields": {k: v for k, v in f.items()
                                                                             if k not in ("step", "go")}}))
                 except (OSError, ValueError):
                     pass
-            return to(i, err=arrtool.redact(refusal_text(e)))
+            elif go.startswith(("base~", "unuse~", "reuse~")) and wiz_lost_keys(f, go.split("~", 1)[1]):
+                cut = " " + wiz_lost_keys(f, go.split("~", 1)[1])
+            return to(i, err=arrtool.redact(refusal_text(e)) + cut)
 
     def _settings_post(self, path):
         """Settings: the page password, the saved keys, and the forms that write Optimizearr's own config (the
@@ -4771,7 +4853,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             st_ = svc.status() or {}
                             early = setup_sweep_warning(st_.get("checklist"), turning_on=True,
                                                         na=st_.get("setup_na"))
-                            notes = ([early] if early else []) + list(notes)
+                            notes = ([early] if early else []) + sweep_cost_notes(svc, mutate) + list(notes)
                         return self._send(200, render_confirm(
                             "Confirm", schedule_danger_text(writers, notes,
                                                             config_change_words(svc.config_path, mutate, cap=40),
@@ -4992,6 +5074,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                   if row.get("state") in ("saved", "env") else ""))
                 ok, lines, kept_old, tested = svc.save_and_test_key(env, f.get("value", ""))
                 msg = key_save_words(row or {"env": env}, ok, lines, kept_old, tested)
+                at_ = FLASH_HERE if not ok and KEYS_PAGE_WORDS in msg else ""      # its field is where the answer shows
                 if not tested:
                     fix_key = "notify_test"
                 if ok and tested:
@@ -5001,14 +5084,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # the red box
                     return self._send(303, "ok", extra={"Location": f"/wizard?step={int(f['step'])}&"
                                                                     f"{'msg' if ok else 'error'}="
-                                                                    + svc.flash_error(msg)})
+                                                                    + svc.flash_error(msg, at_)})
                 if card and html_:
                     # 3.F8: back to the card it was typed on, open, the answer naming the service
                     return self._send(303, "ok" if ok else "refused", extra=dict(extra, Location=(
                         f"/settings?tab=integrations&open={card}&{'msg' if ok else 'error'}="
-                        + svc.flash_error(msg) + f"#int-{card}")))
+                        + svc.flash_error(msg, at_) + f"#int-{card}")))
                 if not ok and html_:
-                    return self._send(303, "ok", extra=dict(extra, Location="/settings?error=" + svc.flash_error(msg)
+                    return self._send(303, "ok", extra=dict(extra, Location="/settings?error=" + svc.flash_error(msg, at_)
                                                             + "#key-" + urllib.parse.quote(env, safe="")))
                 extra["_anchor"] = "#key-" + urllib.parse.quote(env, safe="")      # back to its row (a name save_key accepted)
             elif path == "/settings/remove":

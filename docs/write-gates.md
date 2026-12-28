@@ -512,6 +512,8 @@ everywhere.
   confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+  1.2.9: also `sweep.root_free_margin_gb`, a whole number from 10 (the default) to 50,000. A lower one is for the config
+  file only, and the page keeps it as it is.
   It saves the three fix lanes and own_score too, `sweep.lanes.language`, `hdr`, `badfile` and `own_score`
   (`sweep_lanes_form`: a whole number 0 to 5,000, only the lanes that changed; blank or 0 takes the key out, which is
   off; every other lane is kept as written). One of them going from off to a number of searches a day is a writer
@@ -792,8 +794,11 @@ everywhere.
   or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
   such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
   saved there, so a blank login never reaches the config.
-  On step 2 (static connection) each library's row holds a `key~NAME` field, saved by its **Save and test** or by
-  Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
+  On step 2 (static connection) a refused key is put right in its row (`wiz_key_words`): the answer has no link to
+  Keys, which would test the config's old address. A redirect to the app's own URL Base fails the test and isn't
+  followed, so the key goes nowhere else (`_BaseRedirect`: same scheme, host and port, and the same path under it); the
+  row's **Use …** button (`go=base~NAME`) only fills the draft's address in, from what the test read, never from the form.
+  Each library's row holds a `key~NAME` field, saved by its **Save and test** or by Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
   `test-key --url NAME=URL`; a typed key whose test fails is not kept). A library added by hand on that step (in the
   draft, not yet in the config) has the same row and the same path: its variable counts as the config's only for
   that save, bound to the address it was added with, and it is tested with `test-key --draft-lib
@@ -806,7 +811,11 @@ everywhere.
   the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
   (`instance_add`, `general`, `integration`, `integration_many`, `job_on` only for a job that only reads), each checked
-  by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
+  by `config_mutation`; and `instance_remove`, only for a library of a first-start config that still has the example
+  address and that the owner marked **I don't use this one** on step 2 (`wiz_may_unuse`, checked again at Save; its
+  refusals are Remove…'s own). A key saved for it stays, listed on Keys as unused. The confirm page's form carries a mark
+  of the answers it lists (`answers`, `wizard_draft_mark`): other answers, or a browser's form without the mark, are
+  refused; a script (no HTML asked for) may leave the mark out, and then saves the answers as they are. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
   only a `WIZARD_MANY` block (Bazarr) not yet in the config: one to six addresses, each with its default
@@ -1606,7 +1615,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
   (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
-  baseline too), and what it set stays recorded.
+  baseline too), and what it set stays recorded. When that file can't be read, the run stops and leaves it as it is;
+  a journal that can't be read stops the switches that look in it (1.2.10).
 - **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work
   through the files the single fix's dry run lists now, oldest found first (`found` in `state/keep-fixed.json`, then
   the arr's file id), at most their cap a run, across runs until done, then new ones as they arrive. The switch's
@@ -2376,7 +2386,12 @@ it wrongly.
   - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
     there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
     usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
-    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    one that waits at 0% and never had data, and a magnet link without metadata. Since 1.2.10 one that started over at 0% (its
+    client checked it while the disk was away) is asked when its client says it once downloaded, uploaded, seeded or finished
+    (`_had_data`). One that started over counts as missing whatever lies at its path (`_started_over`), until it is at 100%
+    again: that may be new pieces in the bare folder. And a torrent that isn't finished is compared by the sizes its own client lists too (`_own_sizes`): its
+    file here is smaller than the one the other torrent lists. Its limit: a client that says nothing of the past.
+    The lists are read for at most `AWAY_SECONDS` (20) a
     snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
     its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
     (hashes and sizes only). Since 1.2.8 also a torrent that has only some of its files here (`_payload_short`: its folder holds
@@ -2642,8 +2657,9 @@ it wrongly.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
   RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
-  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). It never
-  deletes, unmonitors or searches.
+  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). A library
+  that lists no titles after it had some counts as not read, and its counts stay, until the third such run in a row
+  (1.2.10). It never deletes, unmonitors or searches.
 
 ### Give files a low score from To fix (the page's "Let the upgrade search replace…")
 
@@ -2938,7 +2954,9 @@ rule at the top of this file.
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
   - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
-    (listed, never searched) when its file is at its profile's until score, carries a block format, came from a
+    (listed, never searched) when its file is at its profile's until score (1.2.9, `until_gives_way`: but for one under the
+    quality its profile wants, which goes to the cutoff lane while that lane is on, with that lane's own guards, limit and
+    rests; a season only when every file under that quality is one the until score held), carries a block format, came from a
     hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
     is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). Each but the until score
     is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
@@ -3017,8 +3035,8 @@ rule at the top of this file.
   before its handler runs: it must be `Sec-Fetch-Mode: navigate` with `Sec-Fetch-User: ?1` (a form a person submitted
   with a click or a key press), and `Sec-Fetch-Site`, when sent, `same-origin` (as `_same_origin()` already asks).
   Page script can't set these headers, so a `fetch()` or a script's `form.submit()` can't confirm by itself.
-  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default until the check in
-  Chrome, Firefox and Safari) writes one line in the service log (the path and the header values, nothing from the
+  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default: Safari sends
+  no `Sec-Fetch-User`, so `"enforce"` refuses every confirm opened in it) writes one line in the service log (the path and the header values, nothing from the
   form) and lets it go on; `"enforce"` answers 403 and sends nothing. A request with no Fetch Metadata at all (plain
   HTTP, curl, an older browser) and a press that passes are never read ahead and behave exactly as before. Import's
   **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn

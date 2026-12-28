@@ -1234,7 +1234,9 @@ class MemArr:
                  "/tag/detail", "/system/task", "/diskspace", "/tag"):
             return copy.deepcopy(getattr(self, p.strip("/").replace("/", "_"), []))
         if p in ("/config/downloadclient", "/config/indexer", "/config/importlist"):
-            return copy.deepcopy(getattr(self, p.strip("/").replace("/", "_"), {}))
+            return copy.deepcopy(getattr(self, p.strip("/").replace("/", "_"), {"id": 1}))
+        if p == "/system/backup" and not hasattr(self, "system_backup"):
+            raise RuntimeError(f"GET {path}: HTTP 404 ")
         if p in ("/wanted/cutoff", "/wanted/missing"):
             recs = copy.deepcopy(getattr(self, p.strip("/").replace("/", "_") + "_records", []))
             size, page = int(q.get("pageSize") or 10), int(q.get("page") or 1)

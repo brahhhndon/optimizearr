@@ -82,7 +82,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   - Pressing the buttons works as before.
 - **A person pressed this.** When the browser sends Fetch Metadata (HTTPS and localhost), a confirmed write that a person
   didn't press is written to the service log. `service.fetch_metadata_gate: "enforce"` refuses it instead.
-  `"report"` is the default. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
+  `"report"` is the default. Safari doesn't send the header that says a person pressed, so `"enforce"` refuses every confirm
+  opened in Safari over HTTPS: leave it on `"report"` if anyone uses Safari. Requests without Fetch Metadata (plain HTTP on the LAN, curl) work as before.
 - **Search now in place.** With the page script on, Search now, Search season and an episode's Search now run without
   a page load. They send one title, one season or one episode in one library, with the same checks, limits and
   journal as the page.
@@ -194,7 +195,8 @@ Trends history and Find's title index in a form that is quicker to read.
   Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
-  "Local storage is recommended". Nothing is lost.
+  "Local storage is recommended". Nothing is lost. A share that can't lock files at all stops the start, in words:
+  without the lock, two copies could run on one folder.
 - **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. The tool then reads only the
   files, as 1.0.10 did.
 

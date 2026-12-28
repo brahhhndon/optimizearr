@@ -188,6 +188,23 @@ def small_files_changed(i):
     return out
 
 
+def template_fit(t, n, inst, profile=""):
+    """why profile template t isn't for that profile of library n (its config block inst), or "" (1.2.10):
+    one that allows 2160p and no 1080p would stop every 1080p release of a Managed 1080p library. One that allows both stays: the plan lists its
+    qualities. A Language guards only library ranks nothing here, so it may take any, and so may a profile that is a 4K
+    one by its name (Radarr's own Ultra-HD) in a 1080p library"""
+    inst = inst if isinstance(inst, dict) else {}
+    if inst.get("mode") not in ("tiered", "ladder") or library_is_4k(n, inst) or arrtool.is_4k_profile({"name": profile}):
+        return ""
+    names = []
+    for x in (t.get("value") or {}).get("qualities") or []:
+        ms = x.get("qualities") if isinstance(x, dict) else [x]
+        names += [str(q) for q in ms] if isinstance(ms, list) else [str(x.get("name"))]
+    if any("2160p" in q for q in names) and not any("1080p" in q for q in names):
+        return "allows 2160p and no 1080p, so it is for 4K libraries and 4K profiles only"
+    return ""
+
+
 def small_files_refusal(n, i):
     """"" when library n (its config block) may be given the "Smallest files" ranking, else why not, in words. It never
     writes over a score, a place or a stop of the owner's own"""
@@ -496,8 +513,11 @@ class Service(PushRetry):
         self.running = None
         self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
         now = self.clock()
-        self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS)
-                     for n in JOB_ORDER}
+        # this install's first start (1.2.10; for an older one, its first start on that version)
+        self.first_start = st.get("first_start") if parse_iso(st.get("first_start")) else iso(now)
+        # a weekly report missed while it was down has its own way in (catch_up_weekly)
+        self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS
+                                 and not self.job_spec(n).get("weekday"), parse_iso(self.first_start)) for n in JOB_ORDER}
         sw = dict(self.cfg.get("sweep") or {})
         self.sweep_pause = int(sw.get("pause") or 900)
         self.config_error = None
@@ -505,12 +525,14 @@ class Service(PushRetry):
                       "reason": "", "started": None, "restart_at": now, "blocked": None, "user_stopped": False,
                       "user_stopped_at": None, "state_lost": False,      # held as after a Stop: nobody pressed it
                       "stopping_for_verify": False, "stopping_for_apply": None, "wait_guard": None, "wait_since": None, "blocked_verified": 0,
+                      "held_since": None,
                       "searches": collections.deque(st.get("sweep_searches") or [], maxlen=15)}
         hold = st.get("sweep_hold") if isinstance(st.get("sweep_hold"), dict) else {}
         if hold.get("user_stopped"):        # a Stop from the page outlasts a restart (a nightly backup stops it)
             self.sweep["user_stopped"] = True
             self.sweep["user_stopped_at"] = parse_iso(hold.get("user_stopped_at")) or now
             self.sweep["state_lost"] = hold.get("state_lost") is True
+        self.sweep["held_since"] = parse_iso(hold.get("held_since"))
         if isinstance(hold.get("blocked"), str) and hold["blocked"]:      # so does a sweep that stopped on an error
             self.sweep["blocked"] = hold["blocked"][:400]
             self.sweep["blocked_verified"] = float(hold.get("blocked_verified") or 0)
@@ -539,7 +561,8 @@ class Service(PushRetry):
         self.explain_runner = self._run_explain
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
-        self.act_at, self.act_times = {}, collections.deque()
+        self.act_at, self.act_times, self.act_running = {}, collections.deque(), set()
+        self._press_init(now)
         self._ui_extras_init()
         # Prowlarr indexer id -> (when, do, value read back): Set priority to 50 (lowest)…, Disable…, an Undo and Set the
         # suggested priorities… alike; laid over the Apps check and the scorecard until each reads Prowlarr again
@@ -574,6 +597,7 @@ class Service(PushRetry):
             self.settle_after_update(prev_ver)
         if not self.safe_mode:
             self.queue_after_update(now)
+            self.catch_up_weekly(now)
 
     def _state_read(self):
         """service.json as the last run left it -> (state, None). A file that can't be used (cut short by a bad disk,
@@ -1217,6 +1241,8 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is None:
             return fn()
+        if "key" not in memo and getattr(self, "page_cache", False):
+            self.page_state_key()              # before the first read: what is made of it is kept under this key
         got = memo.setdefault("once", {}).get(key)
         if got is None:
             try:
@@ -1347,6 +1373,9 @@ class Service(PushRetry):
         for n in JOB_ORDER:
             row = self.job_spec(n)
             off = row.get("enabled") is False
+            if self.jobs[n].get("last") and any(row.get(k) != rows_before[n].get(k) for k in (
+                    "enabled", "at", "weekday", "cron", "every_hours")):
+                self.jobs[n] = dict(self.jobs[n], sched_at=iso(now))       # its missed runs count from here (job_missed)
             if off and n in self.queue and rows_before[n].get("enabled") is not False:
                 self._unqueue(n)             # turned off while it waited: it doesn't run once more
                 self.log("service").write(f"{now:%m-%d %H:%M} {n} was turned off while it waited: not run\n")
@@ -1681,7 +1710,8 @@ class Service(PushRetry):
         elif fleet_open_count(summ):
             if "fleet problems" in self.problems:
                 self.alert("fleet problems", text)
-        else:
+        elif not any(str(x).startswith("NOT CHECKED: ") for x in lines or []):
+            # 1.2.10 (S10-3): what couldn't be read this time isn't solved: the problem stays open
             self.resolve("fleet problems", "the Apps check found nothing wrong any more")
         if any(x.startswith("LOOK AGAIN: ") for x in lines or []) and self.next.get("fleet") is not None:
             self.next["fleet"] = min(self.next["fleet"], end + datetime.timedelta(seconds=FLEET_LOOK_AGAIN))
@@ -2290,6 +2320,7 @@ class Service(PushRetry):
                     "push_wait": self.push_wait,
                     "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
+                    "first_start": getattr(self, "first_start", None),
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
@@ -2309,6 +2340,7 @@ class Service(PushRetry):
                                    "user_stopped_at": iso(self.sweep.get("user_stopped_at")),
                                    "state_lost": bool(self.sweep.get("state_lost")),
                                    "blocked": self.sweep.get("blocked"),
+                                   "held_since": iso(self.sweep.get("held_since")),
                                    "blocked_verified": self.sweep.get("blocked_verified") or 0}}
             data.update(self._webhook_state())
             tmp = self.state_path + ".tmp"
@@ -2345,8 +2377,20 @@ class Service(PushRetry):
             # the sweep's own line: "searched [x264]: radarr Title". No [kind], or "tier": older logs
             if re.search(r"\b(searched|grabbed .+|nothing at the minimum (?:tier|rank)|pack-first: .+)(?: \[\w+\])?: ", line):
                 self.sweep["searches"].append(line.strip())
-                self.sweep["wait_guard"] = self.sweep["wait_since"] = None
+                self.sweep["wait_guard"] = self.sweep["wait_since"] = self.sweep["held_since"] = None
                 self.sweep["state"], self.sweep["reason"] = "running", ""
+
+    def _note_hold(self, now):
+        """1.2.10 (X1-1): since when something has kept the upgrade search from searching (held_since; wait_since is one
+        check's own and starts again with each). It outlasts the nightly stop, a restart, quiet hours and another check
+        taking over. A search ends it, a round with nothing left, a limit of its own, and the owner: off, a Stop, Report only"""
+        sw = self.sweep
+        word = sweep_reason_words(sw["state"], sw["reason"])[0] if sw["state"] == "waiting" else ""
+        if not sw["enabled"] or sw["user_stopped"] or self.report_only_on() or word in ("limit reached", "making room"):
+            sw["held_since"] = None
+        elif not sw["held_since"] and (sw["blocked"] or word and word not in SWEEP_NORMAL_WAITS):
+            sw["held_since"] = now
+            self.save()
 
     def request_stop(self, by_user=False):
         """ask the upgrade search to end after its current search (it reads sweep.stop between searches). The file can't be
@@ -2399,6 +2443,8 @@ class Service(PushRetry):
             if rc == 0 or ours:
                 sw["state"], sw["reason"] = "stopped", "ended cleanly"
                 idle = not ours and any(arrtool.SWEEP_NOTHING_LEFT in str(x) for x in lines[-5:])
+                if idle:
+                    sw["held_since"] = None         # nothing to search: nothing held it (_note_hold)
                 sw["restart_at"] = now + datetime.timedelta(
                     seconds=max(self.sweep_pause, arrtool.SWEEP_IDLE_SECS if idle else 0))
             else:
@@ -2522,7 +2568,9 @@ class Service(PushRetry):
 
         def should_abort():
             self.take_signal()
-            if self.shutdown_at is not None and (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT:
+            # 1.2.9 (P6-1): a check that only reads ends at once: it keeps its last result and runs again after the start
+            if self.shutdown_at is not None and (recheck_ok_job(name) or
+                                                 (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT):
                 return True
             # elapsed time on the monotonic clock only: a wall clock stepped forward (NTP, the owner) is not a job
             # running past its limit, and a writer killed for it mid-send leaves half its work done
@@ -2991,6 +3039,7 @@ class Service(PushRetry):
             if self.shutdown_at is not None:
                 return
             self._webhook_tick(now)
+            self._side("last night's files", self._night_files_tick, now)
             self._recheck_tick(now)
             self._side("update plan", self._update_plan_tick, now)
             wait_setup = self.jobs_wait_setup()
@@ -3069,6 +3118,7 @@ class Service(PushRetry):
             now = self.clock()
         with self._quiet_lock():
             self._sweep_maybe_start(now)
+            self._note_hold(now)
 
     def _end_stuck_sweep(self, now):
         """the config check at the front of the queue waits for the upgrade search to end its batch, and every job
@@ -3111,10 +3161,21 @@ class Service(PushRetry):
             self.lookup_worker_stop()
 
     def finish_shutdown(self, sleep=time.sleep):
-        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch, then end it (SIGTERM, then SIGKILL): the
-        service exiting must not leave a sweep running on its own, still searching with nothing watching it"""
-        while self.sweep_alive() and (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
+        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch and for a pressed button's work (1.2.9,
+        C10-1), then end them (SIGTERM, then SIGKILL): the service exiting must not leave a sweep running on its own, still
+        searching with nothing watching it, nor cut a button off between its two steps"""
+        while (self.sweep_alive() or self.press_open) and \
+                (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
             sleep(1)
+        self.press_shut = True                          # a list of commands sends no next one
+        if self.press_open:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} a button's work didn't end within {SHUTDOWN_WAIT} s: "
+                                      "ending it (" + ", ".join(e["do"] for e in list(self.press_open.values())) + ")\n")
+        procs = list(ACT_PROCS)
+        for c in procs:                                 # all of them first: the container has 10 seconds left
+            c.terminate()
+        for c in procs:
+            end_child(c, 3)
         p = self.sweep.get("proc")
         if p is not None and p.poll() is None:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the upgrade search didn't end within {SHUTDOWN_WAIT} s: "
@@ -4228,6 +4289,9 @@ class Service(PushRetry):
         if not isinstance(ic, dict) or ic.get("app") != t["app"]:
             raise ValueError(f"{t['name']} is a {APP_NAMES.get(t['app'], t['app'])} template: pick a "
                              f"{APP_NAMES.get(t['app'], t['app'])} library")
+        why = template_fit(t, inst, ic, prof.strip())
+        if why:
+            raise ValueError(f"{t['name']} {why}. Nothing was staged for {inst} · {prof.strip()}.")
         val = collections.OrderedDict((k, v) for k, v in t["value"].items() if k in arrtool.QP_KEYS)
         extra = ""
         if "language" in val and (ic.get("features") or {}).get("profile_language_any"):
@@ -5902,7 +5966,7 @@ class Service(PushRetry):
         finally:
             self.key_test_lock.release()
         lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
-                 if x.strip().startswith(("OK", "FAILED", "SAVED", "TEST KEY"))]
+                 if x.strip().startswith(("OK", "FAILED", "SAVED", "ADDRESS", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
             lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE]
                      for x in (r.stdout + (r.stderr or "")).splitlines() if "STOP:" in x][-1:] or \
@@ -6800,6 +6864,24 @@ class Service(PushRetry):
             self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
 
+    def _night_files_tick(self, now):
+        """(under self.lock, from tick) 1.2.9 (F1-1): the upgrade report once more just after the night's end. Last night
+        takes its imports from that report, and one that runs at 05:00 can't hold what came in from then to 08:00. Only a
+        report that ran in that same night and isn't due again today, once: this run is after the night's end"""
+        n = "upgrade-report"
+        end = now.replace(hour=OVERNIGHT_TO, minute=0, second=0, microsecond=0)
+        start = end.replace(hour=OVERNIGHT_FROM) - datetime.timedelta(days=1)
+        if not end + NIGHT_FILES_WAIT <= now < end.replace(hour=OVERNIGHT_FROM):
+            return
+        with self.lock:
+            last, due = parse_iso((self.jobs.get(n) or {}).get("last")), self.next.get(n)
+            if last is None or not start <= last < end or due is None or due.date() <= now.date() or \
+                    n in self.queue or self.running == n or not self._recheck_on(n):
+                return
+            self.queue.append(n)
+            self.manual.add(n)                   # keeps the job's own schedule, like Run now
+            self.queue_src[n] = "the end of the night, for Last night's files"
+
     def keep_typed(self, block, f, vals=None):
         """a refused Integrations Save…: what was typed in the card (typed_card_values: never a key) kept here under
         an id, so the card comes back filled in rather than empty. vals: values already picked out (a refused
@@ -7173,7 +7255,7 @@ class Service(PushRetry):
             self.recheck_wait[n] = iso(due)
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
-            self.queue_src[n] = "a re-check after a fix, a save, an update or an app that was away"
+            self.queue_src[n] = "a re-check after a fix, a save, an update, a stop or an app that was away"
         vw = self.verify_wanted
         if vw is not None and (now - vw).total_seconds() >= RECHECK_DEBOUNCE and self.running != "verify":
             if not self.pending_edits():         # staged changes first: the check runs on the config as it will be
@@ -7447,6 +7529,21 @@ class Service(PushRetry):
             self.save()
             self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
         return olds
+
+    def catch_up_weekly(self, now):
+        """1.2.10 (C12-1): the weekly reports (CATCH_UP_JOBS: they only read) whose day passed while it was down run
+        once, a minute apart, after what an update queued. One that is due again already isn't asked twice"""
+        with self.lock:
+            missed = [n for n in RUN_NOW if n in CATCH_UP_JOBS and self.job_spec(n).get("weekday") and self._recheck_on(n)
+                      and n not in self.recheck_due and next_run(self.job_spec(n), now, parse_iso(
+                          self.jobs[n].get("last")), True, parse_iso(self.first_start)) == now]
+            start = max([now, *self.recheck_due.values()])
+            for i, n in enumerate(missed):
+                self.recheck_due[n] = start + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1))
+        if missed:
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} missed while it was down: {', '.join(missed)} run now, a "
+                                      "minute apart\n")
 
     def _managed_library(self):
         insts = (self.cfg or {}).get("instances")
@@ -9283,6 +9380,8 @@ class Service(PushRetry):
         self.host_probe = probe_arr_host      # ports -> the address the arrs answer at (tests replace it)
         # url -> the status its /ping answers (no key, no redirect): the wizard's step 2 check of a typed address
         self.url_ping = lambda u: _ping_status(str(u).rstrip("/") + "/ping")
+        self.url_base = lambda u: _ping_status(str(u).rstrip("/") + "/ping", base=True)
+        self.wizard_found = {}           # {library: the address its last key test was sent on to}
         self.wizard_lock = threading.Lock()   # the setup wizard's draft file
         self.np_lock = threading.Lock()
         self.np_cache = (None, None)          # (monotonic time, result)
@@ -10195,7 +10294,7 @@ class Service(PushRetry):
         d = st.get("draft") or {}
         if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
             why = True if st.get("cfgfp") else "update"
-            st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned")}
+            st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned", "bases")}
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
             st = self.wizard_store(dict(st, draft=d, restarted=why))
         elif not d.get("started"):
@@ -10265,14 +10364,18 @@ class Service(PushRetry):
         out = {}
         man = {m["name"]: m for m in (draft or {}).get("manual") or [] if isinstance(m, dict)}
         wcfg = wizard_cfg(wcfg, None, list(man.values()))
+        kept = {n for n, _a, _h in wizard_libraries(draft, self.cfg or {})}         # none marked "I don't use this one"
         for n, i in _wiz_insts(wcfg).items():
+            if n not in kept:
+                continue
             env = self.key_env_for("arr", n) or (man.get(n) or {}).get("env")
             if not env:
                 continue
             t = tests.get(n) or {}
             here = t.get("url") == str(i.get("url") or "")
             out[n] = {"env": env, "state": arrtool.saved_key_state(wcfg, store, env),
-                      "test": t.get("ok") if here else None, "test_at": t.get("at") if here else None}
+                      "test": t.get("ok") if here else None, "test_at": t.get("at") if here else None,
+                      "base": (state.get("bases") or {}).get(n)}
         return out
 
     def wizard_key_test(self, name, value, draft):
@@ -10284,15 +10387,18 @@ class Service(PushRetry):
         env = man["env"] if man else self.key_env_for("arr", name)
         if not (man or name in _wiz_insts(self.cfg)) or not env:
             raise ValueError(f"{str(name)[:60]}: not a library on this step with a key variable")
-        prev = None
+        prev, live = None, False
         if value:
             # a typed key is kept only if its test passes; a refused one puts back the key saved before (or
             # none), so a working key never goes because of a typo
             with self.secrets_lock:
                 prev = copy.deepcopy(((self._store().get("keys") or {}).get(env)))
+                live = arrtool.saved_key_state(self.cfg or {}, self._store(), env) == "saved"
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
         ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}))
         words = key_test_words(lines)
+        at = next((x.split(None, 1)[1] for x in lines if re.match(r"ADDRESS http", x)), "") if not ok else ""
+        self.wizard_found = dict(self.wizard_found, **{name: at})
         if value and not ok:
             with self.secrets_lock:
                 d = self._store()
@@ -10304,24 +10410,29 @@ class Service(PushRetry):
                 self._save_store(d)
             self.log("service").write(f"{self.clock():%m-%d %H:%M} {env}: the typed key failed its test and was not "
                                       "kept\n")
-            # the library's name, what happened to the typed key, then the test's own sentence (its label left out:
-            # the name already says which)
-            said = _KEY_FAILED_LEAD_RX.sub("", words or "", count=1) or "Its test failed."
-            words = (f"{name}: the typed key wasn't kept" + (". The one saved before is unchanged. " if prev else
-                                                             ", and no key is saved for it yet. ") + said)
+        if not ok:
+            # the library's name, what happened to the typed key, then the test's own sentence and the row's fix
+            words = wiz_key_words(name, lines, bool(value), bool(prev), bool(at))
+        elif live and name in urls:
+            # one key a library: the one the jobs used until now was for the config's address
+            words += (f" {name} isn't read until you save this setup: its key is now kept for the new address, and your "
+                      "settings still have the old one.")
         if ok and name not in urls and not man:
             self.after_key_ok()            # the config's own address: the jobs can use it now
         url = str((wizard_cfg(self.cfg or {}, urls, [man] if man else None).get("instances") or {}).get(name, {})
                   .get("url") or "")
         return ok, words, url
 
-    def wizard_save(self):
+    def wizard_save(self, mark=None):
         """the wizard's Save: one write of Optimizearr's own config through save_config (the model check, the copy
         in state/config-backups, the reload), then the read-only first look (Apps check, audit, a plan). Never an
-        arr write and never a writer switch: wizard_forms only uses Settings sections that refuse them."""
+        arr write and never a writer switch: wizard_forms only uses Settings sections that refuse them. mark: the
+        answers its confirm page listed (wizard_draft_mark); others are refused, compared on the draft saved here"""
         d = self.wizard_load()
         if not d.get("draft"):
             raise ValueError("the wizard has nothing to save: start it again")
+        if mark is not None and mark != wizard_draft_mark(d["draft"]):
+            raise ValueError(WIZ_OTHER_ANSWERS)
         forms = wizard_forms(d["draft"], self.cfg or {})
         noted = PRIVATE_TRACKERS_ID in (self.ignored or {})
         if not forms and not wizard_notes_no_trackers(d["draft"], noted):
@@ -10656,6 +10767,32 @@ class Service(PushRetry):
         return collections.OrderedDict((n, self._view_cached("legacy", n, stamp, lambda n=n: legacy_ladder(model, n)))
                                        for n in libs)
 
+    def _staged_legacy_ladders(self, model, edits):
+        """1.2.10 (F10-1): _legacy_ladders with the staged changes in, the ladder the Ladder page draws and offers its
+        places from. A library staged to Read only has none. Abort when the staged changes don't load. A stage calls
+        it under pending_lock, so nothing is staged between the read and the write"""
+        if not edits:
+            return self._legacy_ladders(model)
+        m, keys = self._staged_model(edits), set(legacy_label_keys(model.d))
+        return collections.OrderedDict(
+            (n, legacy_ladder(m, n)) for n in self._legacy_ladders(model)
+            if m.c["instances"][n].get("mode") == "tiered"
+            and keys & set(arrtool.score_override_keys(m.d, m.c["instances"][n]) or ()))
+
+    def _legacy_ladders_to_stage(self, model, instance):
+        """_staged_legacy_ladders for a press on one library or "*", refused in words"""
+        if instance != "*" and instance not in self._legacy_ladders(model):
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores.")
+        try:
+            lads = self._staged_legacy_ladders(model, self.pending_edits())
+        except arrtool.Abort as e:
+            raise ValueError(f"the changes staged so far don't load ({arrtool.redact(str(e))[:200]}): look at Changes "
+                             "first. Nothing was staged.") from None
+        if instance != "*" and instance not in lads:
+            raise ValueError(f"{instance} is staged to stop being Managed, so its scores stay as they are. Nothing was staged.")
+        return lads
+
     def _staged_scores(self):
         """{(library, key): value} of the score overrides staged on Changes (None: its removal is staged)"""
         return {(e.get("instance"), e.get("key")): e.get("value") for e in self.pending_edits()
@@ -10670,6 +10807,10 @@ class Service(PushRetry):
         if not lads:
             return {}
         lib = lib if lib in lads else next(iter(lads))
+        edits = self.pending_edits()
+        after = lads if not edits else self._view_cached(
+            "legacy-staged", "*", (self._model_stamp(model), json.dumps(edits, sort_keys=True, default=str)),
+            lambda: self._staged_legacy_ladders(model, edits))
         labels = legacy_label_keys(model.d)
         shipped = model.d["scores"]
         staged = self._staged_scores()
@@ -10684,27 +10825,27 @@ class Service(PushRetry):
             fixed = k in LEGACY_FIXED_KEYS
             where = (LEGACY_FIXED_WORDS if fixed and L["scores"].get(k) is not None else
                      legacy_where_words(L["scores"].get(k), L["levels"], L["cutoff"], L["gap"]))
-            if per.get(lib, {}).get("staged") and not fixed:
-                # S6: a place staged on Changes: where it will sit once applied (the staged score; a staged removal
-                # is the default score), not the score it has today
-                sv = per[lib]["staged_value"]
-                sv = shipped.get(k) if sv is None else sv
-                where = legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"])
+            A = after.get(lib)
+            then = where if fixed or A is None else legacy_where_words(A["scores"].get(k), A["levels"], A["cutoff"], A["gap"])
+            if not fixed and A is not None and (per.get(lib, {}).get("staged") or then != where):
+                # S6: a place staged on Changes: where it will sit once applied, on the staged ladder (1.2.10: a staged
+                # rank move changes what is around it too), not the score it has today
                 where = "staged: " + re.sub(r"\A(sit|ha)s (?=above|just below|the same)", lambda m: "will " + {
-                    "sit": "sit ", "ha": "have "}[m.group(1)], where) + " once applied"
+                    "sit": "sit ", "ha": "have "}[m.group(1)], then) + " once applied"
             rows.append({"key": k, "name": cf, "tag": tag, "default": shipped.get(k), "libs": per, "fixed": fixed,
                          "where": where})
-        L = lads[lib]
+        L, A = lads[lib], after.get(lib)     # the places come from A, the staged ladder: a press places on it
+        levels = A["levels"] if A else []    # none for a library staged to stop being Managed: nothing can be placed
         opts = []
         for side, end in (("above", "under"), ("below", "over")):
-            for lv in L["levels"]:
+            for lv in levels:
                 t = f"{side}:{lv['keys'][0]}"
-                sc = legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])
-                opts.append((t, slot_words(L["levels"], sc, f"just {side} {lv['name']}", **{end: lv["name"]}), sc))
+                sc = legacy_place_score(levels, t, A["cutoff"], A["gap"])
+                opts.append((t, slot_words(levels, sc, f"just {side} {lv['name']}", **{end: lv["name"]}), sc))
         other = [n for n, c in model.c["instances"].items() if c.get("app") in ("radarr", "sonarr") and n not in lads]
         return {"library": lib, "libraries": list(lads), "labels": rows, "options": opts, "cutoff": L["cutoff"],
-                "gap": L["gap"], "large": L["large"], "preset": self._legacy_preset(model, lads, staged),
-                "preset_at": next((lv["name"] for lv in L["levels"] if LEGACY_PRESET_AT in lv["keys"]), None),
+                "gap": L["gap"], "large": L["large"], "preset": self._legacy_preset(model, after, staged),
+                "preset_at": next((lv["name"] for lv in levels if LEGACY_PRESET_AT in lv["keys"]), None),
                 "others": other}
 
     @staticmethod
@@ -10741,16 +10882,14 @@ class Service(PushRetry):
                              "has no place to pick. Nothing was staged.")
         if not LEGACY_PLACE_RX.match(str(place or "")):
             raise ValueError("Place: pick one of the places in the list.")
-        lads = self._legacy_ladders(model)
-        if instance == "*":
-            libs = [n for n, L in lads.items() if L["scores"].get(key) is not None]
-            if not libs:
-                raise ValueError(f"no Managed library uses {labels[key][1]}: nothing was staged")
-        else:
-            if instance not in lads:
-                raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
-                                 "libraries keep their own scores.")
-            libs = [instance]
+        with self.pending_lock:              # the ladder it is read from and the stage: one step, nothing between
+            return self._stage_legacy_at(key, instance, place, model, self._legacy_ladders_to_stage(model, instance))
+
+    def _stage_legacy_at(self, key, instance, place, model, lads):
+        """stage_legacy's press, on the ladders with the staged changes in (under pending_lock)"""
+        libs = [n for n, L in lads.items() if L["scores"].get(key) is not None] if instance == "*" else [instance]
+        if not libs:
+            raise ValueError(f"no Managed library uses {legacy_label_keys(model.d)[key][1]}: nothing was staged")
         todo = []
         for n in libs:
             L = lads[n]
@@ -10989,15 +11128,12 @@ class Service(PushRetry):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
         staged the same way. -> [staged-change words]"""
         model = self.load_model()
-        lads = self._legacy_ladders(model)
-        if instance != "*" and instance not in lads:
-            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
-                             "libraries keep their own scores.")
-        rows = [r for r in self._legacy_preset(model, lads, self._staged_scores()) if instance in ("*", r[0])]
-        if not rows:
-            raise ValueError("every legacy label there already ranks above x265 Tier 7: nothing was staged")
         out = []
         with self.pending_lock:
+            lads = self._legacy_ladders_to_stage(model, instance)
+            rows = [r for r in self._legacy_preset(model, lads, self._staged_scores()) if instance in ("*", r[0])]
+            if not rows:
+                raise ValueError("every legacy label there already ranks above x265 Tier 7: nothing was staged")
             before = self.pending_edits()
             try:
                 for k in dict.fromkeys(r[1] for r in rows):
@@ -11568,12 +11704,13 @@ class Service(PushRetry):
 
     # -- 1.1.2 (backlog 45): Titles by style, GET /styles. Read only: its one button is the existing bulk staging
     # (BULK_POST, the pending overlay.json), so Changes → plan → Apply makes a move real
-    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1):
+    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1, hide_staged=False):
         """the Titles by style page's data, offline (no arr call): every Managed library, and for one its titles by
         list (Standard, Keep, Efficient, Lossless, its styles) from the last audit's profiles, each with its files,
         size, x264/x265 counts, main groups and where the choice comes from (picked in the arr, overlay.json, a
         staged change). q, src, mostly, sort and pg filter, order and page the list (each checked against a fixed
-        set; anything else is the default)"""
+        set; anything else is the default). hide_staged: titles staged already are left out before the pages are cut
+        (1.2.10: cut first, a page of staged ones was empty while more titles waited)"""
         model = self.load_model()
         insts = model.c["instances"]
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
@@ -11595,7 +11732,7 @@ class Service(PushRetry):
         mostly = mostly if mostly in STYLES_MOSTLY else ""
         sort = sort if sort in STYLES_SORTS else STYLES_SORTS[0]
         words = find_words(q)
-        rows = []
+        rows, hidden = [], 0
         for r in got["rows"]:
             if r["style"] != style:
                 continue
@@ -11606,6 +11743,9 @@ class Service(PushRetry):
             if mostly == "x265" and not (r["x265"] and r["x265"] >= r["x264"]):
                 continue
             if words and find_match(words, f"{r['title']} {r['year'] or ''}") is None:
+                continue
+            if hide_staged and r.get("staged"):
+                hidden += 1
                 continue
             rows.append(r)
         if sort == "size":
@@ -11619,7 +11759,7 @@ class Service(PushRetry):
         pg = min(max(1, _int(pg) or 1), pages)
         ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
-                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows),
+                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
                     if lib in ov else [], stageable=lib in ov)
@@ -12347,6 +12487,8 @@ class Service(PushRetry):
                 for k in STORAGE_INTERN:
                     if isinstance(r.get(k), str):
                         r[k] = sys.intern(r[k])
+                storage_gbh(r)
+            d["files"] = KeptRows(d["files"])
         self._storage_files_cache = (key, d)
         return d
 
@@ -12480,6 +12622,7 @@ class Service(PushRetry):
         out["plex_check"] = None if not isinstance(pc, dict) else {
             "at": pc.get("at") if isinstance(pc.get("at"), str) else None, "counts": {str(k): _int(v) for k, v in (pc.get("counts") or {}).items()}
             if isinstance(pc.get("counts"), dict) else {},
+            "not_read": _strs(pc.get("not_read")),
             "instances": {n: {"files": _int(v.get("files")), "missing": _int(v.get("missing")),
                               "in_plex_roots": bool(v.get("in_plex_roots", True))}
                           for n, v in (pc.get("instances") if isinstance(pc.get("instances"), dict) else {}).items()
@@ -12542,7 +12685,8 @@ class Service(PushRetry):
         else:
             out["check"] = {
                 "at": str(pc.get("at") or mc.get("at") or "") or None, "error": None,
-                "watch_read": bool(pc.get("watch_read")),
+                "watch_read": bool(pc.get("watch_read")), "not_read": _strs(pc.get("not_read")),
+                "watch_unread": pc.get("watch_unread") is True,
                 "counts": {str(k): _int(v) for k, v in (pc.get("counts") or {}).items()}
                 if isinstance(pc.get("counts"), dict) else {},
                 "instances": {str(n): {"files": _int(v.get("files")), "missing": _int(v.get("missing")),
@@ -12684,7 +12828,9 @@ class Service(PushRetry):
             self.act_at[("ls-delete",)] = now
         what = " ".join(args)
         try:
-            res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
+            with self.press_running({"do": "ls-seerr", "label": "Leaving Soon: Clear in Seerr"} if "--seerr-only" in args else
+                                    {"do": "ls-delete", "label": "Leaving Soon: Delete ticked"}):
+                res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
         except (ValueError, RuntimeError) as e:
             self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(e)}\n")
             raise
@@ -13732,9 +13878,87 @@ class Service(PushRetry):
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
-                              timeout=timeout, cwd=HERE, input=stdin,
-                              env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        p = subprocess.Popen(launch_argv(args), stdin=None if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, errors="backslashreplace", cwd=HERE,
+                             env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        ACT_PROCS.add(p)
+        try:
+            out, err = p.communicate(stdin, timeout=timeout)
+            return subprocess.CompletedProcess(args, p.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            # 1.2.9 (C10-2): told to stop first, so it can journal and say what it did; ended only if it doesn't
+            p.terminate()
+            try:
+                out, err = p.communicate(timeout=ACT_END_WAIT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out, err = p.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=out, stderr=err) from None
+        finally:
+            ACT_PROCS.discard(p)
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+    def _press_init(self, now):
+        """1.2.9 (C10-1): the presses that run now (press_open; press_shut: a stop has waited long enough), and those the
+        last stop cut off, from PRESS_FILE. Safe mode reads and writes nothing"""
+        self.press_local, self.press_open, self.press_shut, self.press_cuts = threading.local(), {}, False, []
+        if self.safe_mode:
+            return
+        d = read_json_or_none(os.path.join(self.state_dir, PRESS_FILE))
+        rows = d.get("presses") if isinstance(d, dict) else None
+        for e in rows if isinstance(rows, list) else []:
+            at = parse_iso(e.get("at")) if isinstance(e, dict) else None
+            if at and isinstance(e.get("do"), str) and abs((now - at).total_seconds()) < PRESS_CUT_DAYS * 86400:
+                self.press_cuts.append({k: str(e[k])[:200] for k in ("do", "name", "title", "at") + PRESS_SAME if e.get(k)})
+        self.press_cuts = self.press_cuts[-ACT_WAIT_MAX:]
+
+    def _press_save(self):
+        """call it with self.lock held. A disk that can't be written never stops a press"""
+        try:
+            self._write_json(os.path.join(self.state_dir, PRESS_FILE),
+                             {"presses": self.press_cuts + list(self.press_open.values())})
+        except OSError:
+            pass
+
+    def press_cut(self):
+        """the presses a stop cut off in the last PRESS_CUT_DAYS days, for Status"""
+        now = self.clock()
+        return [e for e in self.press_cuts if (at := parse_iso(e["at"])) and
+                (now - at).total_seconds() < PRESS_CUT_DAYS * 86400]
+
+    @contextlib.contextmanager
+    def press_running(self, f):
+        """around one press's work: a stop waits for it, and one that sends something is on PRESS_FILE while it runs. Once
+        the service is stopping no new one starts (BlockingIOError); the commands of a list that runs already go on until
+        the stop has waited SHUTDOWN_WAIT"""
+        do, inside = str(f.get("do") or ""), getattr(self.press_local, "on", False)
+        if do in ACT_READS or do == "queue-look" or do.endswith("-preview"):
+            yield
+            return
+        if self.press_shut or not inside and (self.shutdown_at is not None or self.signaled):
+            raise BlockingIOError(PRESS_STOPPING)
+        if inside:
+            yield
+            return
+        k = secrets.token_hex(8)
+        e = {"do": do, "name": act_wait_name(f) or str(f.get("label") or "").rstrip("…. "), "at": iso(self.clock())}
+        e.update({x: str(f[x])[:200] for x in ("title",) + PRESS_SAME if f.get(x)})
+        with self.lock:
+            # pressed again: the one that was cut off is dealt with
+            self.press_cuts = [c for c in self.press_cuts if any(c.get(x) != e.get(x) for x in ("do",) + PRESS_SAME)]
+            self.press_open[k] = e
+            self._press_save()
+        self.press_local.on = True
+        try:
+            yield
+        finally:
+            self.press_local.on = False
+            with self.lock:
+                if not self.press_shut:                  # ended by the stop: it stays on the file, for the next start
+                    self.press_open.pop(k, None)
+                    self._press_save()
 
     def act_args(self, f):
         """a button's form -> (arrtool arguments, rate-limit key), every value checked here (arrtool checks again)"""
@@ -14190,12 +14414,21 @@ class Service(PushRetry):
 
     def act_start(self, f, back, fn=None):
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
-        done within ACT_WAIT_FIRST seconds)"""
+        done within ACT_WAIT_FIRST seconds). 1.2.9 (X8-2): the same button on the same title while its first press still
+        runs sends nothing: that press's own token, so its Working… page opens"""
         tok = secrets.token_hex(8)
-        job = {"f": dict(f), "back": back, "start": time.monotonic(), "wall": int(time.time()), "done": False,
+        try:
+            same = None if fn else self.act_args(f)[1]
+        except (ValueError, KeyError):
+            same = None                                    # act() below refuses it, in its own words
+        job = {"f": dict(f), "back": back, "same": same, "start": time.monotonic(), "wall": int(time.time()), "done": False,
                "res": None, "err": ""}
         with self.lock:
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
+            runs = next((k for k, j in jobs.items() if same and not j["done"] and j.get("same") == same), None)
+            if runs:
+                jobs[runs]["shared"] = True                # both presses may ask for its result (act_take)
+                return runs, False
             now = time.monotonic()
             for k in [k for k, j in jobs.items() if j["done"] and now - j["start"] > ACT_WAIT_KEEP]:
                 del jobs[k]
@@ -14210,7 +14443,8 @@ class Service(PushRetry):
 
         def run():
             try:
-                res, err = (fn() if fn else self.act(f)), ""
+                with self.press_running(f):
+                    res, err = (fn() if fn else self.act(f)), ""
             except subprocess.TimeoutExpired as e:
                 res, err = None, act_error_words(f, e)
             except (ValueError, RuntimeError, BlockingIOError) as e:
@@ -14228,7 +14462,9 @@ class Service(PushRetry):
         t = threading.Thread(target=run, name=f"act-{f.get('do')}", daemon=True)
         t.start()
         t.join(ACT_WAIT_FIRST)
-        return tok, job["done"]
+        with self.lock:
+            job["told"] = not job["done"]                  # answered with "still working": its result is owed (act_unseen)
+            return tok, job["done"]
 
     def act_peek(self, tok):
         """a slow button's state for its Working… page (a copy), or None"""
@@ -14236,15 +14472,36 @@ class Service(PushRetry):
             j = (getattr(self, "act_jobs", None) or {}).get(tok)
             return dict(j, age=time.monotonic() - j["start"]) if j else None
 
+    def act_unseen(self):
+        """1.2.9 (X8-3): the slow buttons whose result came after their press was answered and that nobody has looked at
+        (its Working… page, or the message that waits for it): [(token, its words, worked)], failures first. Never a dry
+        run: one that nobody waited for is no news, and "Undo this run is done" would be false"""
+        with self.lock:
+            jobs = [(k, dict(j)) for k, j in (getattr(self, "act_jobs", None) or {}).items()
+                    if j["done"] and j.get("told") and not j.get("seen") and not str(j["f"].get("do") or "").endswith("-preview")
+                    and time.monotonic() - j["start"] <= ACT_WAIT_KEEP]
+        return sorted([(k, act_job_words(j["f"]), act_job_worked(j)) for k, j in jobs], key=lambda x: x[2])
+
+    def act_seen(self, tok):
+        with self.lock:
+            j = (getattr(self, "act_jobs", None) or {}).get(tok)
+            if j and j["done"]:
+                j["seen"] = True
+
     def act_take(self, tok):
         """a slow button that finished within the POST: its result, then forgotten"""
         with self.lock:
-            return (getattr(self, "act_jobs", None) or {}).pop(tok, None)
+            jobs = getattr(self, "act_jobs", None) or {}
+            return jobs.get(tok) if (jobs.get(tok) or {}).get("shared") else jobs.pop(tok, None)
 
     def act(self, f):
         """one command from a page button (arrtool act, or import-as --apply; a subprocess: the keys stay out of this
         process). The confirm page comes first for CONFIRM_ACTS (the handler's job). -> {"ok", "message"} or, for an
         Interactive Search, the releases"""
+        with self.press_running(f):
+            return self._act(f)
+
+    def _act(self, f):
         args, key = self.act_args(f)
         do = f.get("do", "")
         if do == "import":
@@ -14299,6 +14556,8 @@ class Service(PushRetry):
 
         def limited():
             last = self.act_at.get(key)
+            if key in self.act_running:                     # 1.2.9 (P1-1): its own command may take longer than ACT_EVERY
+                raise BlockingIOError(f"{act_job_words(f)} is still running. Nothing was sent for this press.")
             if last is not None and (now - last).total_seconds() < ACT_EVERY:
                 raise BlockingIOError(too_soon_words(
                     act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "That button", last,
@@ -14312,9 +14571,12 @@ class Service(PushRetry):
             limited()
         if not self.act_slots.acquire(blocking=False):      # refused here: no stamp, so a retry isn't held back
             raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
+        mine = False
         try:
             with self.lock:                                 # stamped only once a slot is ours
                 limited()
+                self.act_running.add(key)
+                mine = True
                 self.act_at[key] = now
                 self.act_times.append(now)
             # a Grab's guid goes on stdin, not in the argv (ps and /proc/<pid>/cmdline show argv to any process;
@@ -14323,10 +14585,13 @@ class Service(PushRetry):
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
                                     "arr-retest", "indexer-reject-blocklisted", "indexer-suggested", "queue-remove") + \
-                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
+                arrtool.CLIENT_ACTIONS else ACT_WRITE_LIMIT      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
+            if mine:
+                with self.lock:
+                    self.act_running.discard(key)
             self.act_slots.release()
         what = " ".join(a for a in args if not a.startswith("--guid="))
         if r.returncode != 0:
@@ -15320,7 +15585,8 @@ class Service(PushRetry):
     def sweep_progress(self):
         """the upgrade search's round, from its last plan: targets, those searched in it (done), those still to search
         (remaining), and those it skips for now (1.1.3, OPS-7: they can't be waited for): met (already at their profile's
-        until score), held (by another guard) and resting (skipped for a time, or by the owner)"""
+        until score), held (by another guard) and resting (skipped for a time, or by the owner). 1.2.10 (M5-2): "kinds":
+        {lane: {"never": titles never searched, "all": titles it searches, "cost": searches a title took, last 24 h}}"""
         out = {"targets": None, "done": None, "remaining": None}
         tpath = os.path.join(self.state_dir, "sweep-targets.csv")
         spath = os.path.join(self.state_dir, "sweep-state.json")
@@ -15338,15 +15604,28 @@ class Service(PushRetry):
         days = (self.cfg.get("sweep") or {}).get("recheck_days", 30)
         cutoff = time.time() - days * 86400
         n = collections.Counter()
+        day, sent, kinds = time.time() - 86400, collections.Counter(), {}
+        for k, v in st.items():
+            if not k.startswith("_") and isinstance(v, (int, float)) and v >= day:
+                sent[k.split("@")[0]] += 1               # as arrtool's searches_today counts them, by title
         for r in rows:
             skip = str(r.get("skip") or "")
             k = f"{r['instance']}:{r['id']}:{r['season']}"
             own = st.get(k + arrtool.SWEEP_MISSING_KEY) if r.get("lane") == "missing" else 0
+            if not skip or skip.startswith("searched in the last"):
+                v = kinds.setdefault(str(r.get("lane") or ""), {"never": 0, "all": 0, "asked": 0, "sent": 0})
+                v["all"] += 1
+                v["never"] += not skip and not _num(own or st.get(k))
+                took = sent.get(k + arrtool.SWEEP_MISSING_KEY if own else k, 0)
+                v["asked"] += took > 0
+                v["sent"] += took
             n["done" if _num(own or st.get(k)) >= cutoff or
               skip.startswith("searched in the last") else
               "remaining" if not skip else "resting" if not skip.startswith("held: ") else
               "met" if "at or above its profile's until score" in skip else "held"] += 1
         out.update(targets=len(rows), **{k: n[k] for k in ("done", "remaining", "met", "held", "resting")})
+        out["kinds"] = {k: {"never": v["never"], "all": v["all"], "cost": v["sent"] / v["asked"] if v["asked"] else 1}
+                        for k, v in kinds.items()}
         # the same plan's held titles, searched before or not: To fix's Held list has them all (PAGE-5)
         pv = read_json_or_none(os.path.join(self.state_dir, arrtool.SWEEP_PREVIEW_FILE))
         by = pv.get("held") if isinstance(pv, dict) and isinstance(pv.get("held"), dict) else {}
@@ -16501,7 +16780,9 @@ class Service(PushRetry):
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
             r = ((mc or {}).get("servers") or {}).get(kind) if isinstance(mc, dict) and \
                 isinstance(mc.get("servers"), dict) else None
-            if isinstance(r, dict) and not r.get("error"):
+            if isinstance(r, dict) and r.get("error"):
+                r = r.get("last")                # 1.2.10: the server didn't answer: what the last good check found stays
+            if isinstance(r, dict):
                 srcs.append((kind, arrtool.MS_LABEL[kind], r))
         sec_lib = {}                     # (server, its library's name) -> the one arr library it holds
         lib_sec = {}                     # (server, arr library) -> the names of its libraries there
@@ -19124,8 +19405,9 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is not None and memo.get("svc") is self and memo.get("gen") == gen:
             return memo["key"]
+        began = time.monotonic()
         rows = []
-        logs = os.path.join(self.state_dir, "logs")
+        logs, here = os.path.join(self.state_dir, "logs"), os.path.abspath(self.state_dir)
 
         def scan(d, depth):
             try:
@@ -19137,7 +19419,9 @@ class Service(PushRetry):
             with it:
                 for e in it:
                     # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
-                    if e.name in PAGE_CACHE_SKIP or e.name.endswith("-shm"):
+                    # no page reads a file that is still being written (.tmp). The state folder's own time moves with
+                    # each of those; its files are listed one by one
+                    if e.name in PAGE_CACHE_SKIP or e.name.endswith(("-shm", ".tmp")) or e.path == here:
                         continue
                     try:
                         st = e.stat(follow_symlinks=False)
@@ -19172,7 +19456,10 @@ class Service(PushRetry):
                         getattr(self, "_setup_progress", None), id(self.cfg)))
         key = hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
         if memo is not None:
-            memo.update(svc=self, gen=gen, key=key)
+            # what this request read before it had this key may be older than the key says: read again
+            memo.pop("once", None)
+            memo.pop("history", None)
+            memo.update(svc=self, gen=gen, key=key, at=began)
         return key
 
     @staticmethod
@@ -19189,19 +19476,43 @@ class Service(PushRetry):
     def page_memo(self, name, build, copy_out=None):
         """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
         page cache is on. copy_out: each caller gets its own copy (the cached one stays as built). Two requests at
-        once may both build it; the later one is kept. Nothing is held locked while it builds."""
+        once: one builds it and the other takes that answer. Nothing is held locked while it builds."""
         if not getattr(self, "page_cache", False):
             return build()
-        key = self.page_state_key()                # before building: a change while it builds is seen next time
         now = time.monotonic()
-        with _PAGE_MEMO_LOCK:
-            got = self.__dict__.setdefault("_page_memo", {}).get(name)
-        if got is not None and got[0] == key and 0 <= now - got[1] <= PAGE_CACHE_MAX_AGE:
-            val = got[2]
-        else:
-            val = build()
+        key = self.page_state_key()                # before building: a change while it builds is seen next time
+        memo = getattr(_PAGE_REQ, "memo", None)
+        asked = memo["at"] if memo and memo.get("key") == key else now     # when this request read its key
+        me = threading.get_ident()
+        while True:
             with _PAGE_MEMO_LOCK:
-                self._page_memo[name] = (key, now, val)
+                got = self.__dict__.setdefault("_page_memo", {}).get(name)
+                # the same key, or made from the files as they were after this request looked: as new as its own would be,
+                # also when the page itself takes longer than PAGE_CACHE_MAX_AGE
+                if got is not None and (got[1] >= asked or got[0] == key and time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE):
+                    val = got[2]
+                    break
+                flying = self.__dict__.setdefault("_page_flying", {})
+                fl = flying.get(name)
+                if fl is None:
+                    fl = flying[name] = (me, threading.Event())
+                    mine = True
+                else:
+                    mine = False
+            if not mine and fl[0] != me and fl[1].wait(PAGE_BUILD_WAIT):
+                continue                           # another request made it meanwhile: look again
+            try:                                   # mine to build (or a build inside itself, or one that hangs: alone)
+                val = build()
+                with _PAGE_MEMO_LOCK:
+                    old = self._page_memo.get(name)
+                    if old is None or old[1] <= asked:
+                        self._page_memo[name] = (key, asked, val)     # as old as what this request may have read
+            finally:
+                if mine:
+                    with _PAGE_MEMO_LOCK:
+                        flying.pop(name, None)
+                    fl[1].set()
+            break
         return copy_out(val) if copy_out else val
 
     def page_etag_lookup(self, req):
@@ -19420,7 +19731,9 @@ class Service(PushRetry):
                "batch": run_batch_words(rb)}
         if tok and act and ACT_WAIT_RX.match(str(tok)):
             j = self.act_peek(tok)
-            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall"))} if j else None
+            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall")),
+                          "ok": bool(j.get("done")) and act_job_worked(j)} if j else None
+            self.act_seen(tok)                    # 1.2.9 (X8-3): once done, the page that asks says it
         out["gen"] = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
         return out
 
@@ -19591,11 +19904,11 @@ class Service(PushRetry):
                 j["every_h"] = job_every_hours(self.job_spec(n))     # R2 S05-16: for job_overdue
                 jobs[n] = j
             sweep = {"enabled": sw["enabled"], "state": sw["state"], "reason": SECRET_RX.sub("[redacted]", sw["reason"]),
-                     "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]),
+                     "started": iso(sw["started"]), "waiting_on": sw["wait_guard"], "waiting_since": iso(sw["wait_since"]), "held_since": iso(sw["held_since"]),
                      "searches": list(sw["searches"])[-10:], "stop_requested": os.path.exists(self.stop_file),
                      "blocked": SECRET_RX.sub("[redacted]", str(sw.get("blocked") or "")),
                      "log": logs["sweep"]}
-            sweep.update(self.sweep_progress())
+            sweep.update(self.sweep_progress(), pace=sweep_pace(self.cfg.get("sweep")))
         sweep["retest"] = indexer_retest_lines(self.report("indexer-retest"), self.clock())
         self.mark_counted(jobs)
         ver = self.read_verified()

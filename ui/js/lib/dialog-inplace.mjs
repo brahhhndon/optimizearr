@@ -16,12 +16,13 @@
 import { bulkHandled, formPairs, indexAfter, inplaceRoute, stagesChange } from "./dialog-rules.mjs";
 import { clearBusy, showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
-import { pollNow } from "./live-pulse.mjs";
-import { JS_POSTS, postForm, statusWords, urlBase } from "./net.mjs";
+import { followResult, pollNow } from "./live-pulse.mjs";
+import { JS_POSTS, postForm, pressWords, statusWords, urlBase } from "./net.mjs";
 import { TICKS_CHANGED, untickHidden } from "./quick-bulk.mjs";
 
 /** @typedef {{ok?: boolean, message?: unknown, error?: unknown, hidden?: boolean | number,
  *   undo?: {path?: unknown, label?: unknown, fields?: unknown} | null, link?: {href?: unknown, label?: unknown},
+ *   wait?: {tok: string, done: string, bad: string, gone: string},
  *   counts?: unknown}} Answer */
 
 /**
@@ -211,8 +212,8 @@ async function send(form, route, fields, button, sent, had = false) {
   let a;
   try {
     a = await answerOf(await postForm(route, fields));
-  } catch {
-    a = { ok: false, error: "The page couldn't be reached. Check the connection, then reload the page." };
+  } catch (e) {
+    a = { ok: false, error: pressWords(e) };
   } finally {
     delete form.dataset.busy;
     button?.removeAttribute("aria-busy");
@@ -306,7 +307,18 @@ async function send(form, route, fields, button, sent, had = false) {
     });
     return;
   }
-  showToast(a.message, { link: a.link ?? undefined });
+  const wait = a.wait && typeof a.wait.tok === "string" ? a.wait : null;
+  const t = showToast(a.message, { link: a.link ?? undefined, keep: wait !== null });
+  if (wait) {
+    // 1.2.9 (X8-3): it stays until the result is in, then says it
+    followResult(wait.tok, (ok) => {
+      t.remove();
+      showToast(ok === null ? wait.gone : ok ? wait.done : wait.bad, {
+        tone: ok ? "ok" : "bad",
+        link: ok === null ? { href: "/activity", label: "Activity log" } : (a.link ?? undefined),
+      });
+    });
+  }
 }
 
 /**
@@ -645,8 +657,8 @@ async function undoNow(path, fields, row) {
   let a;
   try {
     a = await answerOf(await postForm(path, fields));
-  } catch {
-    a = { ok: false, error: "The page couldn't be reached. Check the connection, then reload the page." };
+  } catch (e) {
+    a = { ok: false, error: pressWords(e) };
   }
   if (!a.ok) {
     showToast(a.error ?? "Undo didn't work. Reload the page and use Show again.", { tone: "bad" });

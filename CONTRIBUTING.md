@@ -373,13 +373,17 @@ Changes merged without a bump ship in the next version.
 **Before the release's last commit**, once `VERSION` has the new number, finish the files:
 
 ```bash
-python3 tools/release.py --rules changed   # or same; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
+# --rules changed or same, --apply needed or none; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
+python3 tools/release.py --rules changed --apply needed
 python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
 ```
 
 `--rules` answers one question a release must not forget: did a check's rules change (what a check finds, or how it words
 a row)? `changed` makes every report from before the update run again after it. Without an answer the script stops, and
 so does `--check`.
+
+`--apply` answers the other one: must the owner read the plan and press Apply after the update? It writes that as one
+fixed line under the opening paragraph. `none` is refused when `data/tiers.json` changed since the last version's tag.
 
 Write `changes/_intro.md`, the release's opening paragraph, first. A later fix before the release is out brings its own
 note as usual: run `python3 tools/release.py --again`, which adds the notes to the same section. CI's `release-check` job fails a pull request that changes

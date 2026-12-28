@@ -84,6 +84,24 @@ class View(Base):
         self.assertEqual(r["staged"], "Standard")
         self.assertIn("staged: Standard", S.render_styles(self.svc.styles_view("sonarr", "Keep", q="bluey")))
 
+    def test_hide_staged_fills_the_pages_with_the_others(self):
+        """1.2.10 (F11-3): the pages were cut first, so hiding a staged first page left it empty with more waiting"""
+        first = self.svc.styles_view("sonarr", "Keep")
+        self.svc.stage_bulk("Standard", [f"sonarr|{r['item']}" for r in first["rows"]])
+        v = self.svc.styles_view("sonarr", "Keep", hide_staged=True)
+        self.assertEqual((v["total"], v["pages"], v["hidden"], len(v["rows"])),
+                         (62 - S.STYLES_PAGE, 1, S.STYLES_PAGE, 62 - S.STYLES_PAGE))
+        self.assertFalse([r for r in v["rows"] if r["staged"]])
+        h = S.render_styles(v, hide_staged=True)
+        self.assertIn(f"{S.STYLES_PAGE} staged titles hidden", h)
+        self.assertNotIn("page 1 of", h)
+        self.assertEqual(self.svc.styles_view("sonarr", "Keep")["total"], 62)        # shown again without it
+        self.svc.stage_bulk("Standard", [f"sonarr|{r['item']}" for r in v["rows"]])
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep", hide_staged=True), hide_staged=True)
+        self.assertIn("Every title listed here is staged already: 62 staged titles hidden.", h)
+        self.assertIn("<a href='/styles?lib=sonarr&amp;style=Keep'>Show staged titles</a>", h)
+        self.assertNotIn("No title of", h)
+
     def test_no_audit(self):
         os.remove(os.path.join(self.sd, "snapshot-files.json.gz"))
         h = S.render_styles(self.svc.styles_view("sonarr"))

@@ -1023,7 +1023,7 @@ def plex_lead(d, jobs, now=None, card=False):
     elif isinstance(pc, dict):
         found = ms_disagree_n(pc)
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
-        bits.append(f"<b>Plex, Radarr and Sonarr agree</b>{_e(when)}." if not found else
+        bits.append(f"<b>{ms_agree_words(pc, 'Plex')}</b>{_e(when)}." if not found else
                     f"<b>Plex, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
         bits += [x for x in (ms_unmanaged_line(pc, "Plex"),) if x]

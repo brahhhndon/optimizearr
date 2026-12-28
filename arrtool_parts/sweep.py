@@ -771,6 +771,7 @@ COMPACT_SMALL = 2                # a set this small (a movie, a 1-2 file season)
                                  # held only when its compact files weren't all grabbed automatically
 COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   # the grabs no one picked by hand
 PROV_FILE = "sweep-provenance.json"
+PROV_READ_FILE = "sweep-provenance-read.json"    # 1.2.9: how far a start that found nothing new has read, so the big file stays as it is
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
 PROV_READ = 3                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3),
@@ -851,13 +852,30 @@ def provenance_index(cache):
 
 
 def load_provenance(model):
-    """the cached provenance file as it is (no read of an arr): {instance: cache}; {} when there is none"""
+    """the cached provenance file as it is (no read of an arr): {instance: cache}; {} when there is none. Each cache's
+    read_to is the later one of PROV_READ_FILE, when that was written for this very file"""
     try:
         with open(state_path(model, PROV_FILE)) as fh:
             d = json.load(fh)
     except (OSError, ValueError):
         return {}
-    return d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+    caches = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+    try:
+        with open(state_path(model, PROV_READ_FILE)) as fh:
+            d = json.load(fh)
+        to = d["read_to"] if d["of"] == _prov_stamp(model) else {}
+        for n, c in caches.items():
+            if isinstance(c, dict) and (_iso_ts(to.get(n)) or 0) > (_iso_ts(c.get("read_to")) or 0):
+                c["read_to"] = to[n]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass                             # none, or damaged: the file's own times, so a little is read again
+    return caches
+
+
+def _prov_stamp(model):
+    """which provenance file PROV_READ_FILE belongs to: another one (put back from a copy) hasn't read that far"""
+    st = os.stat(state_path(model, PROV_FILE))
+    return [st.st_size, st.st_mtime_ns]
 
 
 def read_provenance(model, clients, sw, now_ts=None, always=False):
@@ -869,7 +887,7 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
     if not (always or on["handpicked"] or on["drift"]):
         return {}
     now_ts = now_ts or time.time()
-    caches, out, changed = load_provenance(model), {}, False
+    caches, out, changed, read = load_provenance(model), {}, False, False
     prot = sweep_protected(model, sw)
     for n, (cli, app, *_) in clients.items():
         if app not in ("radarr", "sonarr"):
@@ -878,7 +896,8 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
             continue
         c = caches.get(n) if isinstance(caches.get(n), dict) and caches[n].get("app") == app else None
         # a cache from before 1.1.3 has no file ids: the history is read from the start once, over it
-        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
+        was = _iso_ts(c.get("read_to")) or 0 if c else 0
+        since_ts = was - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
         since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
         stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -890,14 +909,22 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
             out[n] = provenance_index(c) if c else None
             continue
         c = c or {"app": app}
+        had = (dict(c.get("grabs") or {}), dict(c.get("imports") or {}), c.get("read"))
         provenance_update(c, recs, app, now_ts)
-        c["read_to"], c["read"] = stamp, PROV_READ
+        # was > now_ts: the clock ran ahead at the last read. That date must go from the big file too, or it wins over the
+        # right one at each load, and what is imported until then is never learned
+        changed = changed or n not in caches or had != (c["grabs"], c["imports"], PROV_READ) or was > now_ts
+        c["read_to"], c["read"], read = stamp, PROV_READ, True
         caches[n] = c
         out[n] = provenance_index(c)
-        changed = True
-    if changed:
+    if read:
         try:
-            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            # megabytes on a large library, at each start of the search: written only when a grab or an import is new
+            if changed:
+                write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            else:
+                write_json_atomic(state_path(model, PROV_READ_FILE), {
+                    "of": _prov_stamp(model), "read_to": {n: c.get("read_to") for n, c in caches.items() if isinstance(c, dict)}})
         except OSError as e:
             print(f"  grab history cache not written: {e}")
     return out
@@ -1747,6 +1774,7 @@ def wanted_targets(model, clients, sw, lane, prov=None):
                              "episodes": sorted(e["id"] for e in es), "path": None,
                              "anime": (es[0].get("series") or {}).get("seriesType") == "anime",
                              "file_ids": file_id_list(season_files.get((sid, sn))),
+                             "under": [e.get("episodeFileId") for e in es] if lane == "cutoff" else None,
                              "missing": [{"id": e["id"], "last": e.get("lastSearchTime") or "", "rel": release_ts(e, app)}
                                          for e in es] if lane == "missing" else None,
                              "reason": f"{LANE_WHY[lane]} ({len(es)} episode(s)"
@@ -2573,7 +2601,8 @@ def settle_snoozes(model, meta, sw, now_ts=None):
         # its own row: the search is noted in the history right after "pending" is set
         near = [(abs(at - t), r) for at, r in rows.get(tuple(k.split(":")[:3]), ()) if -2 <= at - t <= 60
                 and v.get("lane") in (None, r.get("lane"))]
-        got = min(near, key=lambda x: x[0])[1]["result"] if near else None
+        res = min(near, key=lambda x: x[0])[1] if near else {}
+        got = res.get("result")
         was = dict(v)
         if v.get("manual"):          # snoozed on the page: the owner's date stands until they Unsnooze it
             v["pending"] = None
@@ -2583,7 +2612,8 @@ def settle_snoozes(model, meta, sw, now_ts=None):
                 v["next"] = 0
             v.pop("fix_rest", None)
         elif got == "other":
-            v["pending"] = None
+            if not res.get("left"):                     # 1.2.9 (C4-2): a download still on its way can be the better one
+                v["pending"] = None
         elif got in ("nothing", "lost") and v.get("counted") != t:
             v["counted"] = t
             # searched just after its release (not on the indexers yet), or a held season's missing episodes, each
@@ -3461,11 +3491,26 @@ def requested_first(rows, req):
     return sorted(rows, key=hit)
 
 
+def until_gives_way(rows, lanes):
+    """1.2.9 (backlog 136): a file at its profile's until score but under the quality its profile wants is still upgraded
+    by Radarr/Sonarr, so the until score's hold gives its place to the cutoff lane's row of the same title (season): that
+    row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, for a row whose
+    file was seen (its guards could look), and in a season when every file under the wanted quality ("under") is one of
+    the held row's own: another one was no target of it, and the search would look for its episode too. -> (the rows left, the season keys that gave way: their missing episodes are
+    still searched one by one)"""
+    under = {season_key(r): set(r["file_ids"] if r.get("app") == "radarr" else r.get("under") or ()) for r in rows
+             if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else {}
+    gone = {season_key(r) for r in rows if r.get("guard") == "until" and r["lane"] in ("x264", "cf_score")
+            and lanes.get(r["lane"]) != 0 and under.get(season_key(r))
+            and under[season_key(r)] <= set(r.get("files") or r.get("file_ids") or ())}
+    return [r for r in rows if not (r.get("guard") == "until" and r["lane"] != "cutoff" and season_key(r) in gone)], gone
+
+
 def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, include_off=False, listed=None,
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
     lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, own_score, then the fix lanes language, hdr,
-    badfile); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
+    badfile; but until_gives_way); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
     season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
     include_off (the preview): a fix lane (or own_score with a number set) that is off (0) is still listed, every row
     skipped with LANE_OFF_WORDS, so
@@ -3493,7 +3538,8 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     blocked = naming_blocked(model, clients, sw)
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
-    seen, held, plan, ep_cache = set(), set(), collections.OrderedDict(), {}
+    rows, held = until_gives_way(rows, lanes)
+    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
     watch = watch_data(model, now_ts)
     recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
@@ -3553,6 +3599,14 @@ def write_sweep_targets(model, plan):
     w.writeheader()
     for rs in plan.values():
         w.writerows(rs)
+    try:
+        with open(path, newline="") as fh:
+            same = fh.read() == buf.getvalue()
+        if same:
+            os.utime(path)               # 1.2.9: the same list again: only its time, which the pages show
+            return path
+    except (OSError, ValueError):
+        pass
     write_text_atomic(path, buf.getvalue())
     return path
 
@@ -3852,8 +3906,15 @@ def load_sweep_history(path, days=SWEEP_HISTORY_DAYS, at=None):
 
 
 def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
+    """drop what is older than `days`, and lines that can't be read. 1.2.9: once a day's worth is too old, not a row or
+    two at each start (every reader leaves the older ones out itself)"""
     p = state_path(model, "sweep-history.jsonl")
-    if not os.path.exists(p):
+    try:
+        with open(p, "rb") as fh:
+            lines = sum(1 for _ in fh)
+    except OSError:
+        return
+    if len(load_sweep_history(p, days + 1)) == lines:
         return
     keep = load_sweep_history(p, days)
     write_text_atomic(p, "".join(json.dumps(r) + "\n" for r in keep))
@@ -4076,10 +4137,19 @@ def search_result(model, h, win, recs, now_ts, taken, until):
             g = [(t, r) for t, r in g if str(r.get("sourceTitle") or "") == str(h.get("release") or "")]
         if not g:
             continue
-        t = min(t for t, _r in g)
-        if taken.get(dl[-8:], key) != key:              # one download counts for one search
-            shared = shared or lo <= t <= hi            # but it may be this one's: two searches at once, one pack
+        claim, near = taken.get(dl[-8:], key), any(lo <= t <= hi for t, _r in g)
+        g = [x for x in g if x[0] >= lo]
+        if claim != key:                                # one download counts for one search
+            # 1.2.9 (C4-1): a torrent keeps its id, so a later search of the same title can grab it again: each of the two
+            # has what came of the grabs of its own time
+            g = [x for x in g if x[0] < until] if claim[:3] == key[:3] else []
+            if not g:
+                shared = shared or near                 # but it may be this one's: two searches at once, one pack
+        if not g:
             continue
+        t = min(t for t, _r in g)
+        end = min((x for x, _r in v["grabbed"] if x and x >= until and x > t), default=float("inf"))
+        v = {kd: [x for x in rs if x[0] is None or t - 2 <= x[0] < end] for kd, rs in v.items()}
         if lo <= t <= hi:
             mine[dl] = v
         elif tie == "command" and hi < t < min(until, hi + RESULT_LOST_DAYS * 86400):
@@ -4094,7 +4164,9 @@ def search_result(model, h, win, recs, now_ts, taken, until):
     taken.update({dl[-8:]: key for dl in mine})
     grabs = [(t, r) for v in mine.values() for t, r in v["grabbed"] if t]
     score = {id(r): _hist_int(r["data"].get("customFormatScore")) for _t, r in grabs}
-    best = max((r for _t, r in grabs), key=lambda r: score[id(r)] if score[id(r)] is not None else -10 ** 9)
+    # 1.2.9 (C4-3): once something came in, the release is one that did, not the better one that failed
+    got = [r for v in mine.values() if v["downloadFolderImported"] for t, r in v["grabbed"] if t]
+    best = max(got or [r for _t, r in grabs], key=lambda r: score[id(r)] if score[id(r)] is not None else -10 ** 9)
     # the LAST characters of a download id: SABnzbd's all start alike
     row.update(grabs=len(mine), dl=sorted(dl[-8:] for dl in mine)[:30],
                release=str(best.get("sourceTitle") or "")[:160], score=score[id(best)])
@@ -4114,6 +4186,9 @@ def search_result(model, h, win, recs, now_ts, taken, until):
            if kind.endswith("FileDeleted") and t and when_ and min(when_) - 600 <= t <= max(when_) + 600
            and r.get(part) in ids and str(r["data"].get("reason") or "").lower() == "upgrade"}
     x265 = sum(1 for _t, r in came.values() if _codec_of(str(r.get("sourceTitle") or row["release"]), model) == "x265")
+    left = sum(1 for v in mine.values() if not v["downloadFolderImported"] and not v["downloadFailed"])
+    if left:                                            # 1.2.9 (C4-2): a season's other downloads are on their way: not final
+        row["left"] = left
     row.update(files=len(came), x265=x265, gb=round(sum(_size(r) or 0 for _t, r in came.values()) / 1e9, 2))
     if was:
         row["gb_was"] = round(sum(was.values()) / 1e9, 2)
@@ -4138,6 +4213,8 @@ def result_open(p, age, daily):
         return age <= (2 if not daily else SWEEP_HISTORY_DAYS if p is None else RESULT_LATE_DAYS) * 86400
     if not daily or p.get("tie") == "answer" and p["result"] == "nothing":
         return False
+    if p["result"] in ("better", "other") and _plain_int(p.get("left")) and p["left"] > 0:
+        return age <= RESULT_LATE_DAYS * 86400
     return age <= 86400 * {"better": 2, "other": 2, "nothing": RESULT_LOST_DAYS, "unknown": RESULT_LOST_DAYS,
                            "lost": RESULT_LATE_DAYS}.get(p["result"], SWEEP_HISTORY_DAYS)
 
@@ -4176,7 +4253,8 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
     by = collections.defaultdict(list)
     for r in recs:
         by[r[2]].append(r)
-    taken = {d: k for k, r in have.items() if k[0] == inst for d in r.get("dl") or [] if isinstance(d, str)} \
+    taken = {d: k for k, r in sorted(have.items(), key=lambda x: x[0][3]) if k[0] == inst
+             for d in r.get("dl") or [] if isinstance(d, str)} \
         if todo and not down else {}
     for h in sorted(hs, key=lambda h: h["at"]):
         k, p = result_key(h), have.get(result_key(h))
@@ -4191,6 +4269,11 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
         if h.get("lane") == OWN_SCORE and row["result"] == "better" and not own_score_gained(cli, app, h):
             row["result"] = "other"                     # the score at import isn't the file's
         row = {f: v for f, v in row.items() if v is not None}
+        if p and p.get("dl") and not row.get("dl"):
+            # 1.2.9 (C4-4): the title left the app: what was known stays. A download on its way that long won't be heard of
+            if p["result"] != "coming" or now_ts - _iso_ts(h["at"]) <= COMING_DAYS * 86400:
+                continue
+            row = dict(p, result="unknown", why="its title left the app")
         if row != p:
             out.append(row)
     return out

@@ -15,14 +15,17 @@
 // more and more slowly (reloadGap). The Working… page reloads once its result is in (live-tasks.mjs), and a page
 // that asked to reload (live-every) does when pulse can't be read.
 
+import { showToast } from "./dialog-toast.mjs";
 import { setText } from "./dom.mjs";
-import { getJSON, LOGIN_WORDS, loginEnded, serverAnswered } from "./net.mjs";
+import { getJSON, LOGIN_WORDS, loginEnded, serverAnswered, timedOut } from "./net.mjs";
 
 export const PULSE = "/ui/api/pulse";
 export const EVERY_MS = 5000; // a poll while the tab is shown
 export const WAIT_EVERY_MS = 2000; // on the Working… page: its result usually comes within a minute
 export const MAX_BACKOFF_MS = 60000;
 export const FAILS_BEFORE_FALLBACK = 3;
+export const PULSE_LIMIT_MS = 10000; // a pulse that takes longer is no answer
+export const FAILS_BEFORE_LOST = 2; // polls with no answer before the page says so (one at its time limit is enough)
 export const MIN_AGE_MS = 4000; // a page this new never reloads itself (a poll comes every 5 s anyway)
 export const FREE_RELOADS = 3; // reloads in a row, each soon after the one before, before they slow down
 export const RESET_MS = 120000; // a reload this long after the last one starts the count again
@@ -43,11 +46,34 @@ export const STATE_KEY = "oaLive"; // this page's own entry in history.state (th
  *   log: boolean, since: string|null, started: number|null, age?: number|null}} QueueRow
  * @typedef {{v: number, gen: string, state: string, running: RunPill|null,
  *   nav: {links: Record<string, Badge>, groups: (Count|null)[], mfix: Count|null, more?: Count|null},
- *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number}|null}} Pulse
+ *   foot: FootRow[], queue: QueueRow[], batch: string[]|null, act?: {done: boolean, started: number, ok?: boolean}|null}} Pulse
  */
 
 /** @type {((p: Pulse) => void)[]} */
 const listeners = [];
+
+/** @type {{tok: string, fn: (ok: boolean | null) => void}[]} the slow buttons whose message waits for its result */
+const follows = [];
+
+/**
+ * Tell fn once a slow button's result is in (1.2.9, X8-3): whether it worked, or null when the server doesn't know it
+ * any more. One at a time, in the order they were pressed.
+ * @param {string} tok its /act/wait token
+ * @param {(ok: boolean | null) => void} fn
+ */
+export function followResult(tok, fn) {
+  if (/^[0-9a-f]{16}$/.test(tok)) {
+    follows.push({ tok, fn });
+    kick?.(false);
+  }
+}
+
+let lost = false;
+
+/** Whether the server has stopped answering: what the page shows is from before (live-tasks.mjs stops its count). */
+export function isLost() {
+  return lost;
+}
 
 /** @type {((reload: boolean) => void) | null} start() sets it: ask for a pulse now */
 let kick = null;
@@ -487,6 +513,9 @@ function start() {
   let loggedOut = false;
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer;
+  let answeredAt = loaded;
+  /** @type {HTMLElement | null} the line that says the server doesn't answer, while it is shown */
+  let lostLine = null;
   const spot = wait ? null : updatedSpot();
   /** @type {Map<HTMLDetailsElement, boolean>} */
   const foldsAtLoad = new Map();
@@ -545,18 +574,49 @@ function start() {
   const schedule = () => {
     clearTimeout(timer);
     if (!document.hidden && !loggedOut) {
-      timer = setTimeout(poll, nextDelay(base, fails));
+      timer = setTimeout(poll, nextDelay(follows.length ? WAIT_EVERY_MS : base, fails));
     }
   };
 
+  /** 1.2.9 (X5-2): say once that the server doesn't answer and since when, until it does or the line is closed */
+  const sayLost = () => {
+    if (lost) {
+      return;
+    }
+    lost = true;
+    const d = new Date(answeredAt);
+    const at = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    lostLine = showToast(`No answer from Optimizearr since ${at}. What this page shows may be old.`, {
+      tone: "bad",
+      action: {
+        label: "Try again",
+        run: () => {
+          lost = false; // said again when this one gets no answer either
+          kick?.(false);
+        },
+      },
+    });
+  };
+  const answered = () => {
+    answers = true;
+    lost = false;
+    answeredAt = Date.now();
+    lostLine?.remove();
+    lostLine = null;
+  };
+
   async function poll() {
+    const asks = tok || follows[0]?.tok;
     try {
-      const p = asPulse(await getJSON(PULSE, tok ? { t: tok } : undefined));
+      const p = asPulse(await getJSON(PULSE, asks ? { t: asks } : undefined, PULSE_LIMIT_MS));
       if (!p) {
         throw new Error("not a pulse");
       }
       fails = 0;
-      answers = true;
+      answered();
+      if (follows[0]?.tok === asks && (p.act === null || p.act?.done)) {
+        follows.shift()?.fn(p.act ? p.act.ok !== false : null);
+      }
       if (!baseline) {
         baseline = p.state;
       } else if (p.state !== baseline) {
@@ -577,6 +637,9 @@ function start() {
       }
     } catch (e) {
       answers = serverAnswered(e);
+      if (answers) {
+        answered();
+      }
       if (loginEnded(e)) {
         // a 401: asking again won't help until the owner logs in. Said once; the page's own refresh still runs
         loggedOut = true;
@@ -587,6 +650,9 @@ function start() {
         return;
       }
       fails += 1;
+      if (!answers && (fails >= FAILS_BEFORE_LOST || timedOut(e))) {
+        sayLost();
+      }
       if (fails >= FAILS_BEFORE_FALLBACK && every > 0 && !fellBack) {
         fallBack();
       }

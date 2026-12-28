@@ -1700,13 +1700,10 @@ def kf_load(model):
     """this job's record: per switch, what it set (items), the items it left alone, the reverts counted per library,
     the libraries it stood down for, when the file switches first found each file and the last times it ran. A
     "baseline" left by a 1.0.7 build before the file switches fixed what was already there is ignored (and dropped at
-    the next save): those files are fixed too"""
-    try:
-        with open(state_path(model, KEEP_FIXED_STATE)) as fh:
-            st = json.load(fh)
-    except (OSError, ValueError):
-        st = {}
-    sw = st.get("switches") if isinstance(st, dict) and isinstance(st.get("switches"), dict) else {}
+    the next save): those files are fixed too. 1.2.10 (C15-1): a record that can't be read stops the run and stays as
+    it is (read_owner_state): taken as empty, this job would set again what the owner changed back"""
+    st = read_owner_state(state_path(model, KEEP_FIXED_STATE), "what Keep it fixed set, and what was changed back since") or {}
+    sw = st.get("switches") if isinstance(st.get("switches"), dict) else {}
     out = {}
     for k in KEEP_FIXED_SWITCHES:
         s = sw.get(k) if isinstance(sw.get(k), dict) else {}
@@ -1759,11 +1756,17 @@ def kf_changed(sst, lib, ikey, value_now, t):
 
 def kf_undone_from_page(jdir, do, inst, target, value):
     """the latest page change of this action on this record (the actions journals) set another value than the
-    switch's: an Undo or a press by the owner, so the record keeps it"""
+    switch's: an Undo or a press by the owner, so the record keeps it. A journal that can't be read stops the switch
+    (Abort): it may hold that Undo"""
+    def unread(name, e):
+        die(f"the actions journal {name} can't be read ({e.strerror or e}), and it may hold your own Undo: nothing set. "
+            "Make it readable, or move it aside")
     try:
         names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
-    except OSError:
+    except FileNotFoundError:
         return False
+    except OSError as e:
+        unread(jdir, e)
     for f in names[:60]:
         best = None
         try:
@@ -1778,8 +1781,10 @@ def kf_undone_from_page(jdir, do, inst, target, value):
                             and str(fx.get("target")) == str(target) and "after" in fx and \
                             (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
                         best = r
-        except OSError:
-            continue
+        except FileNotFoundError:
+            continue                         # cleared by age since the list was read
+        except OSError as e:
+            unread(f, e)
         if best is not None:
             return not _same_typed(best["fix"]["after"], value)
     return False
@@ -2149,10 +2154,12 @@ def cmd_keep_fixed(model, args):
             else:
                 rows = kf_prefer_torrent(model, clients, sst, t, jdir)
         except Abort as e:
+            sst.pop("_new_reverts", None)          # a set: never saved
             entry["note"] = redact(str(e))[:200]
             rep["switches"][sw] = entry
             continue
         except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+            sst.pop("_new_reverts", None)
             entry["note"] = f"not read: {redact(str(e))[:160]}"
             rep["switches"][sw] = entry
             continue

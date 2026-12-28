@@ -17,6 +17,10 @@ def codec_part(r):
 def space_bars(files):
     """a bar's numbers per library, the biggest library first: [{"lib", "bytes", "files", "parts": {part: [bytes, files]}}],
     from the rows and with the sizes Space hogs lists (storage_hog_rows), so a part is exactly what its link shows"""
+    return kept_with(files, "bars", lambda: _space_bars(files))
+
+
+def _space_bars(files):
     by = {}
     for r in files or ():
         n = r.get("lib")

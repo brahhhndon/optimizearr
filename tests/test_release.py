@@ -24,6 +24,7 @@ import release as R  # noqa: E402
 TOOL = 'import os\nVERSION = "1.2.0"\nPARTS = ("one",\n         "two")\nPARTS_SHA256 = "%s"\nprint(1)\n'
 RULES = 'X = 1\nRESULTS_CHANGED_IN = "1.1.0"\nRESULTS_ASKED_IN = "%s"\n'
 LOG = "# Changelog\n\nHow versions work.\n\n## Version 1.1.0 (2026-01-02)\n\n- Old.\n"
+LINE = R.APPLY_LINES["needed"]
 TODAY = datetime.date.today().isoformat()
 
 
@@ -57,6 +58,10 @@ class Tree(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = R.main(list(argv), root=self.root)
         return rc, out.getvalue()
+
+    def steps(self, *argv):
+        """the release's steps, with the --apply answer (test class Apply is about that one)"""
+        return self.run_it("--apply", "needed", *argv)
 
     def git(self, *argv):
         subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.test",
@@ -111,7 +116,7 @@ class Rules(Tree):
 
     def test_no_answer_stops_the_release(self):
         before = self.files()
-        rc, out = self.run_it()
+        rc, out = self.steps()
         self.assertEqual(rc, 1)
         self.assertIn("--rules changed or --rules same", out)
         self.assertEqual(self.files(), before)
@@ -119,7 +124,7 @@ class Rules(Tree):
         self.assertIn("--rules changed", self.run_it("--check")[1])
 
     def test_each_answer_is_kept(self):
-        self.assertEqual(self.run_it("--rules", "same")[0], 0)
+        self.assertEqual(self.steps("--rules", "same")[0], 0)
         self.assertEqual(self.get(self.PART), RULES % "1.2.0")
         self.assertEqual(self.run_it("--check")[0], 0)
         self.assertEqual(self.run_it("--rules", "changed")[0], 0)
@@ -138,12 +143,14 @@ class Notes(Tree):
         self.put("changes/b.md", "**For contributors**\n\n- Dev.\n\n**Speed**\n\n- Fast.\n")
         self.put("changes/a.md", "- **No group.** Two\n  lines.\n")
         self.put("changes/c.md", "**Pages**\n- Clear.\n\n**Speed**\n- Faster.\n- Fastest.\n")
-        rc, out = self.run_it()
+        rc, out = self.steps()
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.get("CHANGELOG.md"), LOG.replace("## Version 1.1.0", f"""## Version 1.2.0 ({TODAY})
 
 What this release
 is about.
+
+{LINE}
 
 - **No group.** Two
   lines.
@@ -165,22 +172,22 @@ is about.
 ## Version 1.1.0"""))
         self.assertEqual(os.listdir(os.path.join(self.root, "changes")), ["README.md"])
         self.assertEqual(self.run_it("--check"), (0, "ready to release\n"))
-        self.assertEqual(self.run_it()[0], 0)                       # again, with nothing left: nothing changes
+        self.assertEqual(self.steps()[0], 0)                       # again, with nothing left: nothing changes
         self.assertEqual(self.run_it("--check")[0], 0)
 
     def test_a_late_fix_joins_the_same_section_only_when_asked(self):
         self.put("changes/_intro.md", "About.\n")
         self.put("changes/a.md", "- One.\n\n**Speed**\n\n- Fast.\n\n**For contributors**\n\n- Dev.\n")
-        self.run_it()
+        self.steps()
         self.put("changes/late.md", "**Speed**\n\n- Late.\n\n**New**\n\n- N.\n")
         before = self.files()
         self.assertEqual(self.run_it("--check")[0], 1)
-        rc, out = self.run_it()
+        rc, out = self.steps()
         self.assertEqual(rc, 1)
         self.assertIn("--again", out)
         self.assertEqual(self.files(), before)
         self.assertEqual(self.run_it("--again")[0], 0)
-        self.assertIn(f"## Version 1.2.0 ({TODAY})\n\nAbout.\n\n- One.\n\n**Speed**\n\n- Fast.\n- Late.\n\n**New**\n\n- N.\n\n"
+        self.assertIn(f"## Version 1.2.0 ({TODAY})\n\nAbout.\n\n{LINE}\n\n- One.\n\n**Speed**\n\n- Fast.\n- Late.\n\n**New**\n\n- N.\n\n"
                       "**For contributors**\n\n- Dev.\n\n## Version 1.1.0", self.get("CHANGELOG.md"))
         self.assertEqual(self.run_it("--check")[0], 0)
         # a section someone changed into another shape is left alone, and so is the note
@@ -196,13 +203,13 @@ is about.
                            ("_intro.md", "- An entry.\n"), ("_intro.md", "y" * (R.MAX_INTRO + 1))):
             self.put("changes/" + name, text)
             before = self.files()
-            self.assertEqual(self.run_it()[0], 1, text)
+            self.assertEqual(self.steps()[0], 1, text)
             self.assertEqual(self.run_it("--check")[0], 1, text)
             self.assertEqual(self.files(), before)
             os.remove(os.path.join(self.root, "changes", name))
 
     def test_a_version_with_nothing_said_about_it_isnt_ready(self):
-        self.assertEqual(self.run_it()[0], 1)
+        self.assertEqual(self.steps()[0], 1)
         self.run_it("--parts")
         rc, out = self.run_it("--check")
         self.assertEqual(rc, 1)
@@ -211,12 +218,56 @@ is about.
     def test_a_longer_version_number_isnt_this_one(self):
         self.put("CHANGELOG.md", LOG.replace("1.1.0", "1.2.01").replace("Old", "Other"))
         self.put("changes/a.md", "- One.\n")
-        self.assertEqual(self.run_it()[0], 0)
+        self.assertEqual(self.steps()[0], 0)
         self.assertIn("## Version 1.2.01 (2026-01-02)\n\n- Other.", self.get("CHANGELOG.md"))
 
     def test_the_notes_in_this_repository_can_be_joined(self):
         intro, groups, paths = R.notes(ROOT)
         self.assertEqual(bool(groups or intro), bool(paths))
+
+
+class Apply(Tree):
+    """1.2.10 (I10-2): a release says whether the owner must press Apply, in one fixed line"""
+    def setUp(self):
+        super().setUp()
+        self.put("data/tiers.json", "{}\n")
+        self.put("changes/a.md", "- One.\n")
+
+    def tagged(self):
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        self.git("tag", "v1.1.0")
+
+    def test_no_answer_stops_it(self):
+        before = self.files()
+        rc, out = self.run_it()
+        self.assertEqual((rc, self.files()), (1, before))
+        self.assertIn("--apply needed or --apply none", out)
+
+    def test_none_is_checked_against_the_last_version(self):
+        self.assertIn("git fetch --tags", self.run_it("--apply", "none")[1])           # git can't say: not a yes
+        self.tagged()
+        self.put("data/tiers.json", '{"x": 1}\n')
+        rc, out = self.run_it("--apply", "none")
+        self.assertEqual(rc, 1)
+        self.assertIn("data/tiers.json changed", out)
+        self.put("data/tiers.json", "{}\n")
+        self.assertEqual(self.run_it("--apply", "none")[0], 0)
+        self.assertIn(f"({TODAY})\n\n{R.APPLY_LINES['none']}\n\n- One.\n", self.get("CHANGELOG.md"))
+
+    def test_the_line_is_there_once_after_a_late_fix(self):
+        for intro in ("", "About.\n"):
+            self.put("CHANGELOG.md", LOG)
+            self.put("changes/a.md", "- One.\n")
+            if intro:
+                self.put("changes/_intro.md", intro)
+            self.assertEqual(self.run_it("--apply", "needed")[0], 0)
+            self.put("changes/late.md", "- Late.\n")
+            self.assertEqual(self.run_it("--again", "--apply", "none")[0], 1)           # another answer: by hand
+            self.assertEqual(self.run_it("--again")[0], 0)
+            self.assertEqual(self.get("CHANGELOG.md").count(LINE), 1)
+            self.assertIn(f"{LINE}\n\n- One.\n- Late.\n", self.get("CHANGELOG.md"))
 
 
 class OnlyForANewVersion(Tree):
@@ -238,7 +289,7 @@ class OnlyForANewVersion(Tree):
         self.put("arrtool.py", self.get("arrtool.py").replace("1.2.0", "1.2.1"))
         self.put("changes/a.md", "- One.\n")
         self.assertEqual(self.check(), 1)
-        self.assertEqual(self.run_it("--rules", "same")[0], 0)
+        self.assertEqual(self.steps("--rules", "same")[0], 0)
         self.assertEqual(self.check(), 0)
 
     def test_a_commit_git_cant_read_is_checked(self):
