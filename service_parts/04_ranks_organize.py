@@ -320,8 +320,11 @@ def legacy_place_score(levels, place, cutoff, gap):
     1.1.1: the cutoff (3700, QxR) sits inside the ladder, so a place over it is kept as its own score, not pulled
     down to the cutoff: a file there is never replaced either way, and a rank of the owner's there still outranks the
     ranks under it when a release is grabbed. Where the cutoff is over every rank (5600 before 1.1.1) nothing changes.
+    1.2.10: between a rank under the cutoff and one over it, the place stays a point under the cutoff (movies stop at
+    4100: above QxR is 4099), or the rank above could never replace the file, as the place says it does.
 
-    The default ladder (gap 100, cutoff 3700): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+    The default ladder (gap 100, cutoff 3700; 4100 in Radarr): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100
+    (4099 in Radarr), Tier 5
     3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, MeGusta /
     Tier 8 1600; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
     if place == "default":
@@ -335,15 +338,19 @@ def legacy_place_score(levels, place, cutoff, gap):
     if i is None:
         raise ValueError("that rank isn't on this library's ladder: pick another")
     lv = levels[i]
+
+    def under_line(score, below):
+        # `below`: the rank right under the place (None: there is none)
+        return int(cutoff) - 1 if below and below["hi"] < int(cutoff) <= score else score
     if m.group(1) == "below":
-        return lv["lo"] - gap
+        return under_line(lv["lo"] - gap, levels[i + 1] if i + 1 < len(levels) else None)
     # over the top rank: the cutoff, or where the cutoff sat before 1.1.1 (four steps over the top rank: above Prof
     # stays 5,500) when it is lower now
     up = levels[i - 1]["lo"] if i > 0 else max(int(cutoff), lv["hi"] + 4 * gap)
     if i > 0 and lv["hi"] > up - gap and set(lv["keys"]) & LEGACY_OWN_LEVEL_KEYS and \
             set(levels[i - 1]["keys"]) & LEGACY_OWN_LEVEL_KEYS:
         return up - gap                            # two x264 tiers closer than gap: under K, K still doesn't replace it
-    return max(lv["hi"], up - gap)
+    return under_line(max(lv["hi"], up - gap), lv if i > 0 else None)
 
 
 def legacy_where_words(score, levels, cutoff, gap):
@@ -388,7 +395,7 @@ def legacy_ladder(model, lib):
     R = b.build()
     S, d = R["scores"], model.d
     th = R.get("thresholds") or {}
-    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 3700))
+    cutoff = th.get("cutoffFormatScore", arrtool.shipped_thresholds(d, b.app).get("cutoffFormatScore", 3700))
     gap = th.get("minUpgradeFormatScore", 1)
     gap = gap if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0 else 1
     raw = [(S[cf], t, rank_level_name(d, t, cf)) for t, cf in R["tier_cf"].items() if cf in S]

@@ -1957,7 +1957,8 @@ WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u20
 # choices, and nothing is saved until Review's Save (its confirm page stays). (key, name, what it sets: lines)
 WIZ_PRESETS = (
     ("small", "Best encoders, still small", (
-        "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
+        "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points) for TV, and at 4,100 for "
+        "movies, so a QxR movie can still be replaced by its Bluray, Sartre, SEV or Prof. A file there or above is never "
         "replaced.",
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
         "Lossless copy).",

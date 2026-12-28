@@ -370,7 +370,8 @@ class StopLines(Served):
             L = self.until(lib, "4200")
             self.assertEqual({p["until"] for p in L.profiles.values() if p["staged"] and not p["never"]}, {4200}, lib)
             self.assertEqual(len(L.staged_list), 1)
-            self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from 3,700 to 4,200", L.said[0])
+            self.assertIn("Careful: In " + lib + " the line where upgrades stop goes up from " +
+                          ("4,100" if lib.startswith("radarr") else "3,700") + " to 4,200", L.said[0])
             self.svc.discard()
 
     def test_a_staged_until_score_draws_its_line(self):

@@ -16,7 +16,7 @@ import test_adversarial as RV  # noqa: E402
 
 RADARR = "radarr"
 # the real case: a UTR re-post of a Tigole encode, scored as Tigole (3760 in that profile) until a data change made
-# it match only the UTR fallback rank (650), on a profile whose until score was 5600 (3700 from 1.1.1: still over it)
+# it match only the UTR fallback rank (650), on a profile whose until score was 5600 (4100 now: the file is set over it)
 TIGOLE_UTR = "Heat (1995) (1080p BluRay x265 10bit Tigole) - UTR"
 TIGOLE_CF = "x265 Tier 6 (Tigole, DarQ, LSt, HONE)"
 FALLBACK_CF = "x265 fallback"
@@ -90,7 +90,7 @@ class Demotions(RV.Base):
         self.hacksaw = next(m for m in self.radarr.items if m["title"] == "Hacksaw Ridge")
         self.prof = next(p for p in self.radarr.profiles if p["id"] == self.hacksaw["qualityProfileId"])
         self.assertEqual(self.prof["name"], "1080p")
-        self.assertEqual(self.prof["cutoffFormatScore"], 3700)       # 1.1.1: upgrades stop at QxR
+        self.assertEqual(self.prof["cutoffFormatScore"], 4100)       # 1.2.10: between QxR and Sartre (3700 before)
 
     def snapshot(self, name=TIGOLE_UTR, group="UTR", **row):
         r = dict({"item": self.hacksaw["id"], "title": "Hacksaw Ridge", "year": 2016, "season": None, "name": name,
@@ -112,14 +112,14 @@ class Demotions(RV.Base):
 
     def before_the_data_change(self):
         """Radarr as it was before the data change: Tigole's format matched the UTR re-post, the fallback didn't,
-        and Tigole scored so the file sat at 3760"""
+        and Tigole scored so the file sat at 4160"""
         self.cf(TIGOLE_CF)["specifications"] = [T.spec("Tigole", "ReleaseTitleSpecification", r"\bTigole\b")]
         self.cf(FALLBACK_CF)["specifications"] = [T.spec("UTR", "ReleaseTitleSpecification", r"\bzzzneverzzz\b")]
         tid = self.cf(TIGOLE_CF)["id"]
         fi = next(fi for fi in self.prof["formatItems"] if fi["format"] == tid)
         fi["score"] = 0
-        fi["score"] = 3760 - self.live_score(TIGOLE_UTR)
-        self.assertEqual(self.live_score(TIGOLE_UTR), 3760)
+        fi["score"] = 4160 - self.live_score(TIGOLE_UTR)
+        self.assertEqual(self.live_score(TIGOLE_UTR), 4160)
 
     def test_tigole_to_fallback_is_listed_and_apply_needs_the_flag(self):
         self.before_the_data_change()
@@ -130,11 +130,11 @@ class Demotions(RV.Base):
         r = dem["instances"][RADARR]
         self.assertEqual(r["demoted"], 1)
         ex = r["causes"]["format changed"]["examples"][0]
-        self.assertEqual((ex["score_from"], ex["score_to"], ex["until"]), (3760, 650, 3700))
+        self.assertEqual((ex["score_from"], ex["score_to"], ex["until"]), (4160, 650, 4100))
         self.assertEqual((ex["from"], ex["to"]), (TIGOLE_CF, FALLBACK_CF))
         self.assertIn("FILES DEMOTED: read every line before applying", out)
         self.assertIn("format changed: 1 file(s)", out)
-        self.assertIn("3760 -> 650", out)
+        self.assertIn("4160 -> 650", out)
         self.assertIn("Hacksaw Ridge (2016)", out)
         self.assertIn("--confirm-demotions", out.split("apply with:")[1])
         before = len(self.radarr.writes)
@@ -205,7 +205,7 @@ class Demotions(RV.Base):
         self.assertIn("score override: 1 file(s)", out)
 
     def raise_the_line(self):
-        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-QxR", group="QxR")
+        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-Sartre", group="Sartre")
         self.model.c["instances"][RADARR]["thresholds"] = {"cutoffFormatScore": 5200}
 
     def test_a_raised_until_score_needs_the_flag(self):
@@ -214,11 +214,28 @@ class Demotions(RV.Base):
         r = plan["demotions"]["instances"][RADARR]
         self.assertEqual((r["demoted"], list(r["causes"])), (1, ["until score raised"]), out)
         ex = r["causes"]["until score raised"]["examples"][0]
-        self.assertGreaterEqual(ex["score_from"], 3700)
+        self.assertGreaterEqual(ex["score_from"], 4100)
         self.assertEqual((ex["score_from"], ex["until"]), (ex["score_to"], 5200))
         self.assertIn("until score raised: 1 file(s)", out)
         with self.assertRaisesRegex(T.Abort, "--confirm-demotions"):
             self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+
+    def test_an_update_from_the_old_line_lists_qxr_files_and_keeps_an_owners_own_line(self):
+        """1.2.10: Radarr still at 3700, nothing in the config: the plan opens the QxR file, Apply wants the tick and the
+        upgrade search stays locked until then"""
+        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-QxR", group="QxR")
+        self.prof["cutoffFormatScore"] = 3700
+        path, plan, out = self.plan()
+        r = plan["demotions"]["instances"][RADARR]
+        self.assertEqual((r["demoted"], list(r["causes"])), (1, ["until score raised"]), out)
+        with self.assertRaisesRegex(T.Abort, "--confirm-demotions"):
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_demotions=False)
+        self.assertEqual(self.prof["cutoffFormatScore"], 3700)                    # nothing was written
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("the sweep is locked", out)
+        self.model.c["instances"][RADARR]["thresholds"] = {"cutoffFormatScore": 3700}
+        self.assertEqual(self.plan()[1]["demotions"]["total"], 0)
 
     def test_on_a_first_apply_a_raised_line_is_only_said(self):
         self.raise_the_line()
@@ -284,7 +301,7 @@ class Demotions(RV.Base):
         # on already: nothing to say; and a file at the line is not opened
         self.assertNotIn("opened", self.plan()[1]["demotions"]["instances"].get(RADARR, {}))
         self.prof["upgradeAllowed"] = False
-        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-QxR", group="QxR")
+        self.snapshot(name="Hacksaw.Ridge.2016.1080p.BluRay.x265-Prof", group="Prof")
         self.assertNotIn("opened", self.plan()[1]["demotions"]["instances"][RADARR])
 
     def test_a_title_moved_from_a_profile_with_upgrades_off_is_counted_and_apply_takes_the_plan(self):

@@ -175,7 +175,7 @@ The minimum score, the upgrade-until score and the upgrade step are **one settin
 `thresholds` in the library's entry in `config/instances.json`. Apply sets them in every profile the library scores
 (its `score_profiles`, their Lossless copies and its styles; an Efficient copy keeps its own until score, a style its
 own `until`, and a Keep copy never upgrades). A key you leave out keeps the default: the tier data's for a Managed
-library (`minFormatScore` -1000, `cutoffFormatScore` 3700, `minUpgradeFormatScore` 100, see
+library (`minFormatScore` -1000, `cutoffFormatScore` 3700, or 4100 in Radarr, `minUpgradeFormatScore` 100, see
 [tiers.md](tiers.md#profile-thresholds)), the pack's for a Language guards only library with a pack, and Radarr/Sonarr's
 own for a Ladder library.
 

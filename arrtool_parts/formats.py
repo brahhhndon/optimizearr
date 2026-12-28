@@ -630,6 +630,16 @@ def tier_name_regex(d, n, utr=True):
     return r"\b" + re.escape(n) + r"\b"
 
 
+def shipped_thresholds(d, app):
+    """the score thresholds a Managed library gets from the tier data when its config sets none (a copy): one set for both
+    apps, with Radarr's own laid over it (thresholds_radarr: movies stop between QxR and Sartre, so a QxR file can
+    still be replaced by its Bluray, Sartre, SEV or Prof)"""
+    th = dict((d or {}).get("thresholds") or {})
+    if app == "radarr":
+        th.update((d or {}).get("thresholds_radarr") or {})
+    return th
+
+
 class Builder:
     """Builds the desired custom formats, scores and profile settings for one instance. Pure: no I/O."""
 
@@ -863,7 +873,7 @@ class Builder:
 
     def until_score(self):
         """the library's until score (cutoffFormatScore): the data's, or its own thresholds'"""
-        th = dict(self.d.get("thresholds") or {}) if self.cfg.get("mode") == "tiered" else {}
+        th = shipped_thresholds(self.d, self.app) if self.cfg.get("mode") == "tiered" else {}
         th.update(self.cfg.get("thresholds") or {})
         v = th.get("cutoffFormatScore")
         return v if isinstance(v, int) and not isinstance(v, bool) else None
@@ -1321,7 +1331,7 @@ class Builder:
             add(td["cf"], specs, S[t], cfg.get("adopt", {}).get(t, []) + tier_adopt.get(t, []))
             R["tier_cf"][t] = td["cf"]
         R["adopt_config"] = {a for v in (cfg.get("adopt") or {}).values() if isinstance(v, list) for a in v}
-        th = dict(d["thresholds"]) if mode == "tiered" else {}
+        th = shipped_thresholds(d, self.app) if mode == "tiered" else {}
         th.update(cfg.get("thresholds", {}))
         R["thresholds"] = th
         if mode == "ladder":

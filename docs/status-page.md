@@ -66,7 +66,7 @@ Welcome's sentence and links back to the steps before it.
    step opens with **Start from a preset**: four presets, each with the lines it sets listed under its name, and
    **Fill in this preset**, which only fills this step's choices in (every one can be changed, and nothing is saved
    until Save on Review, behind its confirm page). **Best encoders, still small** is the default below: the best encoders'
-   x265 wins, upgrades stop at x265 QxR (3,700), lossless audio kept, language guards on. **Smallest files** ranks
+   x265 wins, upgrades stop at x265 QxR (3,700) for TV and at 4,100, between QxR and Sartre, for movies, lossless audio kept, language guards on. **Smallest files** ranks
    the smallest x265 encodes first ([tiers.md](tiers.md#smallest-files-125)) in the libraries you tick, so picture
    quality goes down there. **Keep big x264 /
    lossless** keeps lossless audio and also adds **Keep this copy** to every Managed library that lacks it (not 4K),

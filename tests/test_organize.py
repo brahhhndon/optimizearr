@@ -158,11 +158,11 @@ class Staging(CH.Base):
     def test_add_stages_the_rank_and_its_moves(self):
         before = self.live_cfg()
         r = self.req(do="add", name="Favorites", groups="ZZTOP, NTb", codec="x265", place="above:qxr")
-        self.assertEqual(r["value"], {"name": "Favorites", "groups": ["ZZTOP", "NTb"], "score": 4100,
+        self.assertEqual(r["value"], {"name": "Favorites", "groups": ["ZZTOP", "NTb"], "score": 4099,
                                       "codec": "x265"})
         self.assertEqual([g for g, _ in r["moves"]], ["NTb"])             # NTb is ranked: it leaves its rank
-        # 1.1.1: upgrades stop at QxR (3,700), so a place above QxR is over the cutoff: never replaced
-        self.assertIn("never replaced: it is over the cutoff", r["where"])
+        # 1.2.10: movies stop at 4,100 and the place just above QxR is a point under it: Sartre replaces it
+        self.assertIn("a release ranked x265 Sartre or higher replaces it", r["where"])
         self.assertEqual(self.svc.pending_edits(), [])                    # the request alone stages nothing
         words = self.svc.stage_custom_tier(r)
         self.assertEqual(words, "Add your rank Favorites in radarr")
@@ -176,15 +176,15 @@ class Staging(CH.Base):
         self.assertEqual(self.runner.calls, [])                           # no arr, no arrtool run
         j = [x for x in self.journal() if "Favorites" in json.dumps(x)]
         self.assertEqual([x.get("phase") for x in j], ["attempt", "ok"])
-        self.assertIn("your rank Favorites at score 4,100: ZZTOP, NTb, x265 only", S.describe_edit(ed[1]))
+        self.assertIn("your rank Favorites at score 4,099: ZZTOP, NTb, x265 only", S.describe_edit(ed[1]))
 
     def test_up_down_place_edit_remove(self):
         self.svc.stage_custom_tier(self.req(do="add", name="Fav", groups="ZZTOP", place="above:qxr"))
         up = self.req(do="up", key="Fav")
-        self.assertGreater(up["value"]["score"], 4100)
+        self.assertGreater(up["value"]["score"], 4099)
         self.svc.stage_custom_tier(up)
         down = self.req(do="down", key="Fav")
-        self.assertEqual(down["value"]["score"], 4100)
+        self.assertEqual(down["value"]["score"], 4099)
         self.svc.stage_custom_tier(self.req(do="place", key="fav", place="below:mid"))
         cts = self.svc._ctier_live("radarr")
         self.assertEqual(cts[0]["score"], 2100)
@@ -262,7 +262,7 @@ class Staging(CH.Base):
         none = next(r for r in v["rows"] if r["kind"] == "none")
         self.assertEqual((none["files"], none["files_after"]), (1, 0))
         self.assertEqual([o["name"] for o in v["own"]], ["Fav"])
-        self.assertEqual(own["after"], 4100)
+        self.assertEqual(own["after"], 4099)
 
     def test_cutoff_lines(self):
         fleet = {"instances": {"radarr": {"profiles": {"quality": [
@@ -342,7 +342,7 @@ class Pages(CH.Base):
         self.assertRegex(r.getheader("Location"), r"^/ladder\?lib=radarr&row=fav&msg=[0-9a-f]{12}#lr-fav\Z")
         self.assertEqual([e["kind"] for e in self.svc.pending_edits()], ["ctier"])
         ch = self.req("GET", "/changes")[1].decode()
-        self.assertIn("radarr: your rank Fav at score 4,100: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
+        self.assertIn("radarr: your rank Fav at score 4,099: ZZTOP", ch)    # 1.1.2 (R05-23): no file name tail
         self.assertNotIn("ZZTOP (instances.json)", ch)
         # up stages at once (no confirm); a refusal lands back on the page
         code, _, r = self.req("POST", S.CTIER_POST, {"do": "up", "instance": "radarr", "key": "Fav"},
