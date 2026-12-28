@@ -456,6 +456,13 @@ def ls_plex_section(pc, sec):
     return done()
 
 
+def ms_was_played(ud):
+    """does a user's UserData say the item was played or started? A date or a position without a count is one too: another
+    version's play, or state a sync tool brought in"""
+    return bool(ud.get("Played") or ud.get("PlayCount") or _ms_ts(ud.get("LastPlayedDate")) or
+                _int0(ud.get("PlaybackPositionTicks")) > 0)
+
+
 def plex_was_played(m):
     """does Plex say this item (a movie, show or season) was played or started, dated or not?"""
     return bool(_ts(m.get("lastViewedAt")) or any(_int0(m.get(k)) > 0 for k in ("viewCount", "viewedLeafCount",

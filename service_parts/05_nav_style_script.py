@@ -3314,26 +3314,6 @@ def replabel_shown(vals):
     return set(vals)
 
 
-FILES_SHOWN_GONE = ("None of the files the confirm page listed can still be changed as listed: nothing was changed. Press the "
-                    "button again for a fresh list.")
-
-
-def files_listed(argv, rows):
-    """1.2.8 (confirms-3): the --file values of a dry run's argv that its rows list, for the confirm page's hidden fields"""
-    have = {(str(x.get("library")), str(x.get("file"))) for x in rows}
-    return [a[7:] for a in argv if a.startswith("--file=") and tuple(a[7:].split(":")[:2]) in have]
-
-
-def files_shown(vals, rx, most):
-    """1.2.8 (confirms-3): the confirm page's hidden file fields -> the set; ValueError when there is none, too many, or one that
-    arrtool's own pattern refuses"""
-    vals = [str(v) for v in vals or []]
-    if not vals or len(vals) > most or not all(rx.match(v) for v in vals):
-        raise ValueError("this press didn't come from the confirm page's list: nothing was changed. Press the button again for a "
-                         "fresh list.")
-    return set(vals)
-
-
 def realow_group_ok(g):
     """a stored release group relabel-real takes (arrtool.realow_group_ok's rule, without the tier data: the legacy
     labels and the low score itself are LEGACY_GROUPS)"""

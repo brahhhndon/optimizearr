@@ -1335,13 +1335,6 @@ def ms_section_items(mc, sec):
     return items
 
 
-def ms_was_played(ud):
-    """does a user's UserData say the item was played or started? A date or a position without a count is one too: another
-    version's play, or state a sync tool brought in"""
-    return bool(ud.get("Played") or ud.get("PlayCount") or _ms_ts(ud.get("LastPlayedDate")) or
-                _int0(ud.get("PlaybackPositionTicks")) > 0)
-
-
 def ms_played(mc, sec, listed=None):
     """{item id: {"last", "plays", "users", "series", "name", "series_name", "year"}} for every movie or episode of
     one library that some user has played: each enabled user's own played state (UserData: Played, PlayCount,
