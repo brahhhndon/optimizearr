@@ -1146,7 +1146,7 @@ class NextToTheRest(Case):
                 self.assertTrue([x for x in T.invariants(self.model, "radarr", T.Builder(self.model, "radarr").build(),
                                                          self.radarr.cfs, self.radarr.profiles) if name in x])
             self.assertNotIn(f"'{name}' has the name of", self.once()[1])
-            self.radarr.profiles.remove(p)
+            self.radarr.profiles[:] = [x for x in self.radarr.profiles if x["name"] != name]    # Apply wrote it anew
 
     def test_an_x264_name_of_yours_is_said_not_refused(self):
         self.settle()
