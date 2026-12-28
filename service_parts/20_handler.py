@@ -1257,6 +1257,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ovl, ovk = q.get("ovlib"), q.get("ovkey")
             ov_pick = (ovl, ovk) if ovl in (ch.get("libraries") or {}) and ovk in (ch["libraries"][ovl] or ()) \
                 else None
+            cs["import_lines"] = import_effect_lines(self.service, cs["edits"])
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
                                                   self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt,
                                                   ov_pick),
@@ -1557,6 +1558,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["import_staged"] = bool(view["import"]) and any(
                     e.get("kind") == "import" and e.get("id") == view["import"].get("id")
                     for e in svc.pending_edits() or [])
+                view["import_effects"] = import_proposal_effects(svc, view["import"])
             if qtab == "notifications":
                 view["notify_log"], view["mutes"] = svc.notify_log(100), svc.mutes()
                 # 1.0.7: a blank Status page address is filled in from this page's own address (never saved by it)
@@ -5383,7 +5385,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   health=changes_lib_health(svc.report("fleet"),
                                                                             allowed_versions(svc.cfg)),
                                                   only=(cs_.get("plan") or {}).get("only"),
-                                                  search=svc.apply_search_note()),
+                                                  search=svc.apply_search_note(),
+                                                  import_lines=import_effect_lines(svc, cs_.get("edits") or [])),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
