@@ -2736,7 +2736,7 @@ def sweep_cost_notes(svc, mutate=None):
     day = min(day, cap) if is_number(cap) and cap > 0 else day
     said = f"It sends up to {day:,} searches a day. Each better copy it finds is a new download."
     last = {r.get("instance"): r for r in load_history(svc.state_dir, 14, svc.clock())}       # oldest first: the newest stays
-    lanes, finds = arrtool.sweep_lanes(sw if isinstance(sw.get("lanes") or {}, dict) else {}), []
+    lanes, finds, days = arrtool.sweep_lanes(sw if isinstance(sw.get("lanes") or {}, dict) else {}), [], set()
     # the two lists it works through, each with its own count: a file can be in both, so they are never added up
     for lane, modes, count, words in (
             ("x264", ("tiered",), lambda r: (r.get("codec") or {}).get("x264"), "{} as x264"),
@@ -2747,10 +2747,14 @@ def sweep_cost_notes(svc, mutate=None):
             files, size = r.get("files"), r.get("bytes")
             if all(is_number(x) and x > 0 for x in (count(r), files, size)):
                 low, need = low + count(r), need + count(r) * size / files
+                days.add(local_dt(r.get("at")))
         if low:
             finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)})")
     if finds:
-        said += (f" Now you have {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
+        # 1.2.11 (saved-2): the counts are the audit's, up to two weeks old
+        days = [day_text(d, svc.clock()) for d in sorted(d for d in days if d)]
+        when = "" if not days else f" ({days[0]})" if len(set(days)) == 1 else f" ({days[0]} to {days[-1]}, by library)"
+        said += (f" At the last audit{when} you had {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
                  "replacing them all would download, by the average size of your files.")
     out, keep = [said], []
     if any(cfg.get(k) for k in ("qbit", "transmission", "deluge", "rtorrent")):
