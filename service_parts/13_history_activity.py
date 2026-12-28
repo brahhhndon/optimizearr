@@ -2673,6 +2673,8 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         cap = _int(p.get("cap"))
         body = (f"<h2>{head}</h2>" + ls_playing_warning(rows) +
                 (f"<div class='banner warn' role=alert>{_e(ls_uncounted_words(p['uncounted']))}</div>" if p.get("uncounted") else "") +
+                (f"<div class='banner warn' role=alert>{_e(' '.join(_strs(p['keeps_nothing'])))} A title you meant to keep that way "
+                 "can be in this list.</div>" if p.get("keeps_nothing") else "") +
                 f"<div class='banner bad' role=alert><b>{'This title and its' if one else 'These titles and their'} "
                 "files are deleted.</b>"
                 + (f" {_e(' and '.join(no_bin))} {'has' if len(no_bin) == 1 else 'have'} no Recycle Bin: "

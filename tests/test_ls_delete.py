@@ -851,6 +851,59 @@ class SecondServerPlex(SecondServer):
         self.assertEqual(T.ls_uncounted_plays(dict(self.cfg, tautulli={"url": "http://t"})), [])
 
 
+class KeepsNothing(F.LsBase):
+    """1.2.8 (L3-9): a label, collection or tag the rules keep titles by that is gone keeps nothing, and that is said"""
+
+    def setUp(self):
+        super().setUp()
+        self.labels, real = [{"title": "Never delete", "key": "7"}], self.plex.handle
+
+        def handle(m, p, *a):
+            if p.partition("?")[0] == "/library/sections/1/label":
+                return 200, {"MediaContainer": {"Directory": self.labels}} if self.labels is not None else {}
+            if p.startswith("/library/sections/1/all") and "label=7" in p + str(a):
+                return 200, {"MediaContainer": {"totalSize": 1, "Metadata": [{"ratingKey": "12"}]}}
+            return real(m, p, *a)
+        self.plex.handle = handle
+        self.lib = self.cfg["leaving_soon"]["libraries"]["radarr"]
+
+    def said(self, **rules):
+        self.lib.update(rules)
+        self.write_cfg()
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(rc, 0, res)
+        return res["preview"]
+
+    def test_the_run_the_page_and_the_confirm_say_it(self):
+        words = "No label 'Never delete' in Movies: it keeps nothing."
+        self.assertEqual(self.said(labels_not_in=["Never delete"])["keeps_nothing"], [])
+        self.labels = []
+        p = self.said()
+        self.assertEqual(p["keeps_nothing"], [words])
+        self.assertEqual([r["key"] for r in p["rows"]], ["tmdb:101"])                       # said, not stopped
+        self.assertIn(S._e(words), S.render_ls_delete_confirm("delete", p, ["radarr:tmdb:101"], False))
+        self.assertNotIn("keeps nothing", S.render_ls_delete_confirm("delete", dict(p, keeps_nothing=[]), [], False))
+        rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        self.assertIn(words, out)
+        rep = T.load_json(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_REPORT), "report")
+        self.assertIn(words, [x for lb in rep["libraries"] for x in lb.get("notes") or []])
+
+    def test_labels_that_cannot_be_read_still_stop_it(self):
+        self.lib["labels_not_in"] = ["Never delete"]
+        self.write_cfg()
+        self.labels = None
+        rc, _res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+
+    def test_a_collection_and_a_tag(self):
+        p = self.said(skip_in_collections=["Classics"], keep_tags=["keep", "Mine"])
+        self.assertEqual(p["keeps_nothing"], ["No collection 'Classics' that holds a title of Movies: it keeps nothing.",
+                                              "No title in Movies has the tag 'Mine': it keeps nothing."])
+        self.plex.collections["99"] = {"title": "classics", "section": "1", "smart": False, "members": ["12"]}
+        self.assertEqual(self.said(keep_tags=["keep"])["keeps_nothing"], [])
+
+
 class SecondServerJellyfin(SecondServer):
     def test_what_is_not_read_there_is_said(self):
         """1.2.8 (L1-2): a library of movies and TV in one, and movies without an id"""

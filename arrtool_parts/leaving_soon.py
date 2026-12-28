@@ -1020,9 +1020,9 @@ def ls_plex_playlists(pc):
     return out
 
 
-def ls_plex_other_collections(pc, sec, names, own):
+def ls_plex_other_collections(pc, sec, names, own, met=None):
     """skip_in_collections: {item rk: collection title} for the section's collections other than Leaving Soon's own
-    (own), all of them (names True) or only the named ones"""
+    (own), all of them (names True) or only the named ones. met: a set that gets the names that hold something"""
     path = f"/library/sections/{sec['key']}/all"
     rows = plex_rows(pc.get(path, type=PLEX_LIBTYPE["collection"]) or {}, path, "Directory")
     if len(rows) > LS_COLLECTIONS_MAX:
@@ -1036,6 +1036,8 @@ def ls_plex_other_collections(pc, sec, names, own):
             continue
         for m in pc.paged(f"/library/collections/{rk}/children"):
             out.setdefault(str(m.get("ratingKey") or ""), t)
+            if met is not None:
+                met.add(t.lower())
     out.pop("", None)
     return out
 
@@ -2850,10 +2852,10 @@ def ms_ls_playlists(mc):
     return out
 
 
-def ms_ls_other_collections(mc, names, own):
+def ms_ls_other_collections(mc, names, own, met=None):
     """skip_in_collections on Jellyfin/Emby: {movie or series id: collection name} for the server's collections
     (BoxSets, server-wide) other than Leaving Soon's own (own): all of them (names True) or only the named ones.
-    Members are read in a user's view, as ms_find_collection reads them."""
+    Members are read in a user's view, as ms_find_collection reads them. met: as ls_plex_other_collections has it."""
     want = None if names is True else {str(x).strip().lower() for x in names or []}
     rows = list(mc.items("/Items", IncludeItemTypes="BoxSet", Recursive="true"))
     if len(rows) > LS_COLLECTIONS_MAX:
@@ -2873,6 +2875,26 @@ def ms_ls_other_collections(mc, names, own):
             iid = m.get("SeriesId") if m.get("Type") in ("Episode", "Season") else m.get("Id")
             if iid:
                 out.setdefault(str(iid), t)
+                if met is not None:
+                    met.add(t.lower())
+    return out
+
+
+def ls_keeps_nothing(lib, sec, extra, items, ms, met):
+    """1.2.8 (L3-9): the labels, collections and tags the owner's rules keep titles by that no title has (renamed, or gone with a
+    library made again): a sentence each. A list that couldn't be read never gets here, it stops the run. met: the names of the
+    collections that hold something. The tool's own tag ("keep") is no news before its first use"""
+    def names(k):
+        return [str(x).strip() for x in (lib.get(k) if isinstance(lib.get(k), list) else None) or [] if str(x).strip()]
+    word, where = "tag" if ms else "label", sec.get("title")
+    out = [f"No {word} {x!r} in {where}: it keeps nothing." for x in names("labels_not_in")
+           if not (extra.get("labels") or {}).get(x.lower())]
+    out += [f"No collection {x!r} that holds a title{'' if ms else f' of {where}'}: it keeps nothing."
+            for x in names("skip_in_collections") if x.lower() not in met]
+    if "tag_names" in extra or items is not None:
+        used = {(extra.get("tag_names") or {}).get(t) for it in items or [] if isinstance(it, dict) for t in it.get("tags") or []}
+        out += [f"No title in {where} has the tag {x!r}: it keeps nothing." for x in names("keep_tags")
+                if x.lower() not in used and x.lower() not in LS_KEEP_TAGS]
     return out
 
 
@@ -3052,7 +3074,7 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
                                f"({redact(e)[:120]})") from None
         extra["tag_names"] = {t.get("id"): str(t.get("label") or "").strip().lower() for t in tags if isinstance(t, dict)}
         extra["keep_tags"] = keep
-    ms = isinstance(pc, MediaServerClient)
+    ms, met = isinstance(pc, MediaServerClient), set()
     extra["plex"] = not ms                      # Tautulli's rows carry Plex's item ids (Emby's look the same)
     extra["file_came"] = ls_file_came(cli, app)
     if not ms and model.c.get("tautulli"):
@@ -3067,8 +3089,10 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
         extra["playlists"] = ms_ls_playlists(pc) if ms else ls_plex_playlists(pc)
     if lib.get("skip_in_collections"):
         own = ((model.c.get("leaving_soon") or {}).get("collection") or LEAVING_SOON_DEFAULTS["collection"])
-        extra["collections"] = (ms_ls_other_collections(pc, lib["skip_in_collections"], own) if ms else
-                                ls_plex_other_collections(pc, sec, lib["skip_in_collections"], own))
+        extra["collections"] = (ms_ls_other_collections(pc, lib["skip_in_collections"], own, met=met) if ms else
+                                ls_plex_other_collections(pc, sec, lib["skip_in_collections"], own, met=met))
+    extra["keeps_nothing"] = ls_keeps_nothing(lib, sec, extra, items, ms, met)
+    extra["notes"] += extra["keeps_nothing"]
     if app == "sonarr" and (lib.get("resolution_in") or lib.get("video_codec_in")):
         cache = {}
 
@@ -3679,6 +3703,8 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
             freed["partial"] = len(rows) - len(whole)        # per-season rows: their seasons' files aren't counted
         return out(ok=True, preview={"rows": rows, "refused": refused, "recycle": recycle, "total": total,
                                      "freed": freed, "uncounted": ls_uncounted_plays(model.c, {r["instance"] for r in rows}),
+                                     "keeps_nothing": [x for n in dict.fromkeys(r["instance"] for r in rows)
+                                                       for x in (comps[n].get("extra") or {}).get("keeps_nothing") or []],
                                      "seerr": bool(model.c.get("seerr")), "cap": min(conf["delete"]["max_per_batch"],
                                                                                      LS_DELETE_HARD_MAX),
                                      "import_exclusion": conf["delete"]["add_import_exclusion"]})

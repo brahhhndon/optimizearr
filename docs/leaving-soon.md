@@ -324,6 +324,9 @@ read keeps the title out:
 | `skip_in_playlists` | it is on no playlist: Plex, the token's account's video playlists (smart ones too); Jellyfin and Emby, every user's playlists (they belong to their users). An episode counts for its show |
 | `skip_in_collections` | it is in no other collection (`true`), or none of the named ones (Plex: the library's collections; Jellyfin and Emby: the server's) |
 
+A label, a named collection or a tag in `keep_tags` that no title has keeps nothing. It may have been renamed, or be gone. The
+run, the page and the Delete confirm say so, and nothing stops for it. A list that can't be read does stop the run.
+
 The page's rows show which rule put each title there (`watched_more_than_days`, `tag_schedules: 7d`, `per season:
 ...`), and **Rules per library** lists each library's rules, marking the ones that put titles in.
 
