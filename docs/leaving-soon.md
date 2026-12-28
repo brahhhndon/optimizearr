@@ -220,6 +220,7 @@ Optimizearr does not rely on it:
   - switch the season to monitored, then back to unmonitored (that sets every episode in it).
 
   The next run then goes ahead.
+- Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
 - Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
 - The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
 

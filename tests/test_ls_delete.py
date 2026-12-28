@@ -436,6 +436,28 @@ class PerSeason(F.LsBase):
         self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1])
         self.save_state()
 
+    def test_per_season_turned_off_starts_a_new_grace_period(self):
+        """1.2.8 (H1-4): season 1 was announced, the whole series would leave now, on the old date"""
+        self.plex.seasons["51"][1]["lastViewedAt"] = self.plex.items["51"]["lastViewedAt"] = NOW - 800 * DAY
+        entry = lambda: self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]            # noqa: E731
+        was = entry()
+        self.assertLess(was["deadline"], NOW)
+        sync = lambda: self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)       # noqa: E731
+        sync()
+        self.assertEqual((entry()["seasons"], entry()["deadline"]), ([1], was["deadline"]))        # nothing changed: as it was
+        self.cfg["leaving_soon"]["libraries"]["sonarr"]["per_season"] = False
+        self.write_cfg()
+        rc, _r, out = sync()
+        got = entry()
+        self.assertEqual((rc, got["status"], got["entered"]), (0, "in", was["entered"]), out)
+        self.assertNotIn("seasons", got)
+        self.assertGreater(got["deadline"], NOW + (self.cfg["leaving_soon"].get("grace_days") or 14) * DAY - 3600)
+        self.assertFalse(got["warned"])
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
+        sync()
+        self.assertEqual(entry()["deadline"], got["deadline"])                                      # once, not at each sync
+
     def test_a_file_with_an_unclear_answer_is_looked_up(self):
         real = self.sonarr.handle
 

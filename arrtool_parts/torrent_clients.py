@@ -2063,6 +2063,7 @@ def _xs_names(hashes, snap):
 
 
 PARTIAL_EXT = ".!qB"                # qBittorrent's ending for an unfinished file on disk (its own setting)
+UNFINISHED_EXTS = (PARTIAL_EXT, ".part")        # and Transmission's: a file with one of these after a torrent's path is in use
 
 
 def _partial_payload(t, snap):

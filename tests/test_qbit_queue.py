@@ -587,6 +587,21 @@ class TorrentAudit(unittest.TestCase):
         self.assertEqual(T.torrent_audit(self.snap, self.pm)["not_linked"], [])
         self.assertFalse(any("usenet" in o["path"] for o in rep["orphans"] + rep["bait"]))
 
+    def test_a_part_file_of_a_torrent_is_not_left_behind(self):
+        """1.2.8 (H6-1): Transmission's ending for an unfinished file, as qBittorrent's .!qB"""
+        old = time.time() - 30 * 86400
+        for name in ("Half.mkv.part", "Half2.mkv.!qB", "Nobodys.mkv.part"):
+            p = os.path.join(self.root, name)
+            with open(p, "wb") as fh:
+                fh.write(b"x" * 60)
+            os.utime(p, (old, old))
+        for h, name in (("s", "Half.mkv"), ("t", "Half2.mkv")):
+            self.snap["torrents"][h] = torrent(h, progress=0.5, save_path="/data/complete/movies", name=name,
+                                               content_path="/data/complete/movies/" + name)
+        rep = T.torrent_audit(self.snap, self.pm)
+        self.assertEqual([os.path.basename(o["path"]) for o in rep["orphans"]],
+                         ["Bait S01E01.exe", "Leftover", "Nobodys.mkv.part"])
+
     def test_a_folder_a_torrents_files_are_in_is_not_left_behind(self):
         # qBittorrent's "Create subfolder": the torrent's own path is the file, its folder is named nowhere
         d = os.path.join(self.root, "Made.Up.2020.1080p-GRP")

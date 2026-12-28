@@ -1044,6 +1044,25 @@ class RestoreMonitorsAgain(RV.Base):
         rc, out = self.restore()                                    # run again: it is still in the list
         self.assertEqual((rc, self.on(self.radarr)[1], self.on(self.sonarr)[2]), (0, True, True), out)
 
+    def test_the_confirm_counts_those_without_a_file(self):
+        """1.2.8 (H4-1): turned on as before, and the confirm says how many have none now"""
+        self.unmonitor("radarr", [1, 2])
+        files = self.radarr.files = [{"id": 900 + i, "movieId": i} for i in (1, 2)]
+        self.radarr.files = files[:1]
+        out = self.restore(False, ["radarr"])[1]
+        self.assertIn("<b>1 of them has no file now</b>, so a new copy", S.restore_dry_run_html(out, "radarr"))
+        self.radarr.files = files
+        out = self.restore(False, ["radarr"])[1]
+        self.assertNotIn("no file now", S.restore_dry_run_html(out, "radarr"))
+        for it, part, want in (({"hasFile": False}, None, True), ({"hasFile": False, "movieFile": {"id": 1}}, None, False), ({}, None, False),
+                               ({"statistics": {"episodeFileCount": 0}}, None, True), ({"statistics": {}}, None, False),
+                               ({"seasons": [{"seasonNumber": 1, "statistics": {"episodeFileCount": 0}}]}, 1, True),
+                               ({"seasons": [{"seasonNumber": 1, "statistics": {"episodeFileCount": 3}}]}, 1, False),
+                               ({"seasons": []}, 1, False)):
+            self.assertEqual(T.restore_no_file(it, part), want, it)
+        self.assertEqual(self.restore(True, ["radarr"])[0], 0)
+        self.assertEqual((self.on(self.radarr)[1], self.on(self.radarr)[2]), (True, True))
+
     def test_the_confirm_names_them(self):
         self.radarr.items[0]["title"] = "Fast <b>Five"
         self.unmonitor("radarr", [1, 2])

@@ -2710,8 +2710,35 @@ def quarantine_references(model, clients, snap, per=None):
                 return None, f"torrent {str(t.get('name') or h)[:60]} is outside the path_map, so it can't be ruled out"
             refs.add(os.path.normpath(lp))
             refs.add(os.path.realpath(lp))
-            refs.add(os.path.normpath(lp) + ".!qB")
+            refs.update(os.path.normpath(lp) + x for x in UNFINISHED_EXTS)
+        got, why = _deluge_file_paths(snap)
+        if why:
+            return None, why
+        refs |= got
     return refs, ""
+
+
+def _deluge_file_paths(snap):
+    """1.2.8 (H6-3): where Deluge's own file lists say its files are -> (paths, "") or (set(), why not known). A name set by
+    hand there names no file, so the path built from it protects nothing"""
+    rows = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"]
+    if not rows:
+        return set(), ""
+    try:
+        lists = _snap_client(snap, rows[0][1]).all_files()
+    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+        return set(), "Deluge's file lists couldn't be read, so a torrent using it can't be ruled out"
+    pm, out = (snap.get("path_maps") or {}).get("deluge"), set()
+    for h, t in rows:
+        save, files = lists.get(str(h).lower(), ("", []))
+        if not files and t.get("has_metadata") is False:
+            continue                                    # a magnet link with no file list yet: no files
+        paths = [_map_path(f"{save.rstrip('/')}/{f[0]}", pm) if save and f[0] and isinstance(f[0], str) else None for f in files]
+        if not paths or not all(paths):
+            return set(), f"Deluge gives no path here for the files of {_xs_names({h}, snap)}, so it can't be ruled out"
+        for p in paths:
+            out |= {os.path.normpath(p), os.path.realpath(p)}
+    return out, ""
 
 
 def _move_no_replace(src, dst):
@@ -2825,7 +2852,8 @@ QUARANTINE_SIDECARS_MAX = 30            # per video
 def quarantine_sidecars(src):
     """the subtitle sidecars of one video file: regular files in its folder named the video's name (without its
     extension), then nothing or "." and more, with a subtitle extension. Symlinks are left out (the mover refuses
-    them anyway). [] for a file that isn't a video, or a folder that can't be read."""
+    them anyway). [] for a file that isn't a video, a folder that can't be read, or when another video there has the same
+    name but for its extension (1.2.8, H1-3): the subtitles may be that one's."""
     if not str(src).lower().endswith(STORAGE_VIDEO_EXT):
         return []
     d, me = os.path.dirname(src), os.path.basename(src)
@@ -2833,6 +2861,8 @@ def quarantine_sidecars(src):
     try:
         names = sorted(os.listdir(d))
     except OSError:
+        return []
+    if any(x != me and x.lower().endswith(STORAGE_VIDEO_EXT) and os.path.splitext(x)[0] == base for x in names):
         return []
     # another video here whose longer name starts with this one's: the subtitles named after it are its own
     longer = [os.path.splitext(x)[0] for x in names if x.lower().endswith(STORAGE_VIDEO_EXT) and x.startswith(base + ".")

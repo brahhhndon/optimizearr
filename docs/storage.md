@@ -217,7 +217,8 @@ and the turn-on confirm say the same.
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
 - A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
   must still be there, be a file of its own and not be empty. The confirm names it.
-- A video's subtitle files beside it go with it, each checked the same way.
+- A video's subtitle files beside it go with it, each checked the same way. They stay when another video there has the same
+  name but for its ending (`Film.mkv` beside `Film.mp4`): they may belong to that one.
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →
   Quarantine) puts the files back exactly where they were for 30 days after the move, and refuses if something

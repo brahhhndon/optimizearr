@@ -2375,8 +2375,11 @@ def restore_again_html(text):
     words, names = restore_again(text)
     if not words:
         return ""
+    m = re.search(r"^  " + re.escape(arrtool.RESTORE_NO_FILE) + r"(\d{1,7})$", str(text), re.M)
+    n = _int(m.group(1)) if m else 0
+    bare = f" <b>{n} of them {'has' if n == 1 else 'have'} no file now</b>, so a new copy is downloaded once one is found." if n else ""
     return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
-            "them again and may download. To undo that later: Unmonitor… on the title.</p>"
+            f"them again and may download.{bare} To undo that later: Unmonitor… on the title.</p>"
             + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
                "<details><summary>Which ones</summary><ul class=rvals>"
                + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
@@ -2627,6 +2630,8 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
     ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
     again by the server and by arrtool."""
+    if op != "seerr":           # 1.2.8 (H1-2): the press sends what the page says it deletes, never a title it lists as kept
+        sels = [f"{r.get('instance')}:{r.get('key')}" for r in p.get("rows") or [] if r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"

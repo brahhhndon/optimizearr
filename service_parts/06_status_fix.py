@@ -2952,6 +2952,9 @@ MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching fo
                       "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
                       "after a whole new grace period. To keep it for good, press Keep on the Leaving Soon page.")
 
+# 1.2.8 (H2-4): turning a season on, said where a season is meant (a whole series changes only its own flag)
+SEASON_ALL_ON_WORDS = "Sonarr turns on every episode of the season, also ones you turned off by hand."
+
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
                     "plex-fix-date": "Put the date added back", "ms-fix-date": "Put the date added back",
@@ -3266,12 +3269,13 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}{whole}?</h2>",
             does=(f"<b>{lib or 'Radarr/Sonarr'}</b> starts watching for this title again: it downloads it when a release "
-                  "shows up. It doesn't search right now (press Search for that). " + MONITOR_ALSO_WORDS
+                  "shows up. It doesn't search right now (press Search for that). " + (SEASON_ALL_ON_WORDS + " " if f.get("season") else "") + MONITOR_ALSO_WORDS
                   if mon else
                   f"<b>{lib or 'Radarr/Sonarr'}</b> stops searching for it and upgrading it."),
             keeps="Its files and its other settings." if mon else "Its files stay.",
             undo=(f"Unmonitor… {here_}, or in Radarr/Sonarr." if mon else
-                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."))
+                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."
+                  + (" " + SEASON_ALL_ON_WORDS if f.get("season") else "")))
     if do == "queue-remove":
         rel = what if f.get("title") else _e(f.get("release") or "this download")
         proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
@@ -4452,14 +4456,14 @@ FIX_BULK_ACTS = collections.OrderedDict([
                            "button does: Radarr/Sonarr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
-                           "on)."}),
+                           "on). For a season, " + SEASON_ALL_ON_WORDS}),
     ("monitor", {"dos": ("monitor",), "button": "Monitor the ticked…", "row": "Monitor…", "verb": "Monitor", "cap": "monitor",
                  "danger": True,
                  "head": "Monitor {n}?", "go": "Monitor {n}", "check": "monitor {these}; each may download a new copy",
                  "does": "Each title (or season) listed is set to monitored in Radarr/Sonarr, as its Monitor… button "
                          "does. " + "Monitoring turns Radarr/Sonarr's own searching on for each: missing episodes (or "
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
-                         "looks at its files again. Nothing is searched right now.",
+                         "looks at its files again. For a season, " + SEASON_ALL_ON_WORDS + " Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
                           "Soon unmonitored a title, it can offer it again after a whole new grace period: Keep on the "
                           "Leaving Soon page keeps it for good.",

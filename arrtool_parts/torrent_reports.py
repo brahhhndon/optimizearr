@@ -296,7 +296,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             lp = _map_path(p, path_map)
             if lp:
                 owned.add(os.path.normpath(lp))
-                owned.add(os.path.normpath(lp) + ".!qB")
+                owned.update(os.path.normpath(lp) + x for x in UNFINISHED_EXTS)
                 up = os.path.dirname(os.path.normpath(lp))
                 while up not in holders and up != os.path.dirname(up):
                     holders.add(up)

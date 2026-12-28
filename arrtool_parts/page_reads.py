@@ -2621,6 +2621,7 @@ RESTORE_LIST_HEAD = "goes back to the backup's (now -> backup):"       # the dry
 RESTORE_SAME = "formats, profiles, sizes, naming and settings are as in the backup already"
 RESTORE_LEFT_HEAD = "not as in the backup (now -> backup):"
 RESTORE_AGAIN = "monitored again: "        # what a restore turns on again (1.2.6): the count, then the names under
+RESTORE_NO_FILE = "without a file now: "    # how many of those have none (1.2.8, H4-1)
 RESTORE_AGAIN_HEAD = "the ones monitored again:"                       # this line (service.py reads both back)
 
 
@@ -2906,10 +2907,10 @@ def restore_unmonitored_words(folder, app, n):
 def restore_again(cli, app, folder, n):
     """1.2.6 (F4-1): what a restore of this backup monitors again in library n: what the Applies' own lists say they
     unmonitored, and only while the app still has that title under that number and still has it off -> {"titles":
-    {id: title}, "seasons": {series id: (title, [numbers])}, "rows": {folder: [UnmonitorList rows]}, "on": the same of
-    what is on already, "notes": why others stay as they are}. A season that had an episode off before stays off: Sonarr
+    {id: title}, "seasons": {series id: (title, [numbers])}, "no_file": the ids of those that have no file
+    now, "rows": {folder: [UnmonitorList rows]}, "on": the same of what is on already, "notes": why others stay as they are}. A season that had an episode off before stays off: Sonarr
     would turn that episode on with it. Reads only; no list, no request"""
-    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "on": {}, "notes": []}, 0, []
+    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "on": {}, "notes": [], "no_file": set()}, 0, []
     for d in restore_applies(folder):
         got, k = restore_saved(d, n) or ({}, 0)
         bad += k
@@ -2945,6 +2946,8 @@ def restore_again(cli, app, folder, n):
             out["titles"][i] = name
         elif part not in out["seasons"].setdefault(i, (name, []))[1]:
             out["seasons"][i][1].append(part)
+        if restore_no_file(it, part):
+            out["no_file"].add(i)
         if phase == "done":
             out["rows"].setdefault(d, []).append(row)
     ap = app.capitalize()
@@ -2968,6 +2971,16 @@ def restore_again(cli, app, folder, n):
     if bad:
         out["notes"].append(f"monitoring in {plural_n(bad, 'line')} of the Apply's list that can't be read. Look in {ap}")
     return out
+
+
+def restore_no_file(it, part=None):
+    """does the app say that this movie, series or season (part) has no file? Only its own False or 0 counts: an answer without
+    the field is no "none\""""
+    if part is None and "hasFile" in it:
+        return it["hasFile"] is False and not it.get("movieFile")
+    x = it if part is None else next((s for s in it.get("seasons") or [] if isinstance(s, dict) and s.get("seasonNumber") == part), {})
+    n = (x.get("statistics") or {}).get("episodeFileCount")
+    return _plain_int(n) and n == 0
 
 
 def restore_again_words(again):
@@ -3111,6 +3124,8 @@ def cmd_restore(model, args):
             if restore_again_words(again):           # first: the confirm shows it even when the rest is cut short
                 print(f"  {RESTORE_AGAIN}{restore_again_words(again)} an Apply unmonitored (Leaving Soon). "
                       f"{app.capitalize()} looks for them again and may download")
+                if again["no_file"]:
+                    print(f"  {RESTORE_NO_FILE}{len(again['no_file'])}")
             print(f"  {RESTORE_LIST_HEAD}" if rows else f"  {RESTORE_SAME}")
             for x in rows:
                 print(f"    - {x}")

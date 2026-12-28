@@ -1421,7 +1421,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if e.get("status") == "in" and k in c["cands"]:
                     e["reason"] = c["cands"][k]["reason"]
                     e["rule"] = c["cands"][k].get("rule") or ""
-                    ls_stay_seasons(e, c["cands"][k])
+                    if ls_stay_seasons(e, c["cands"][k]):
+                        # 1.2.8 (H1-4): a season was announced, the whole series leaves now. A whole new grace period, said
+                        # again. "entered" stays: a play since then still keeps it
+                        for x in ("warned_days", "shrink_said", "shrink_at"):
+                            e.pop(x, None)
+                        e.update(deadline=int(now_ts + grace), warned=False, unsaid=True)
+                        if shrink is not None:
+                            e["shrink_at"] = int(now_ts + shrink)
                     rep["kept"].append(k)
             # enter: new candidates, oldest activity first, at most max_per_run
             new = [r for k, r in c["cands"].items() if (entries.get(k) or {}).get("status") not in ("in", "owner")
@@ -3076,13 +3083,15 @@ def ls_cand_row(k, it, plex, reason, sk, extra):
 
 
 def ls_stay_seasons(e, cand):
-    """a per_season entry that stays: only the seasons that still match (never more than when it entered)"""
+    """a per_season entry that stays: only the seasons that still match (never more than when it entered). -> True when it
+    held seasons and is the whole series now (per_season was turned off)"""
     if cand.get("seasons") and "seasons" in e:
         e["seasons"] = [s for s in e["seasons"] if s in cand["seasons"]]
     elif cand.get("seasons"):
         e["seasons"] = list(cand["seasons"])
     else:
-        e.pop("seasons", None)
+        return e.pop("seasons", None) is not None
+    return False
 
 
 def ls_monitored_seasons(it, seasons):
