@@ -18,12 +18,17 @@ def text(h):
 class TheReportAfterTheNight(C.ServiceBase):
     """F1-1: files that came in from 05:00 to 08:00 were in no Last night"""
 
+    def alone(self, svc):
+        """no other job is due: a tick runs one job"""
+        svc.next.update({k: datetime.datetime(2026, 12, 30) for k, at in svc.next.items() if at is not None and k != "upgrade-report"})
+
     def ran(self, *times, spec=None, at=(5, 0)):
         """the upgrade report's runs, ticking at each of these times of 5 December"""
         self.clock.t = datetime.datetime(2026, 12, 4, 22, 0)
         svc = self.svc = self.service({"upgrade-report": spec or {"at": "05:00"}})
         svc.jobs["upgrade-report"] = {"last": "2026-12-04T05:00:00", "rc": 0}
         svc.next["upgrade-report"] = datetime.datetime(2026, 12, 5, *at)
+        self.alone(svc)
         got = []
         for h, m in times:
             self.clock.t = datetime.datetime(2026, 12, 5, h, m)
@@ -50,6 +55,7 @@ class TheReportAfterTheNight(C.ServiceBase):
         svc = self.service({"upgrade-report": {"at": "05:00", "weekday": "sun"}})
         svc.jobs["upgrade-report"] = {"last": "2026-11-29T05:00:00", "rc": 0}
         svc.next["upgrade-report"] = datetime.datetime(2026, 12, 6, 5, 0)
+        self.alone(svc)
         self.clock.t = datetime.datetime(2026, 12, 5, 8, 30)
         svc.tick()
         self.assertEqual(self.runner.calls, [])
