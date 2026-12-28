@@ -444,6 +444,24 @@ class Routes(OX.Base):
                 self.assertTrue(url.startswith(want + "&"), url)
         self.assertIn("a" * 12, self.svc.review_seen())
 
+    def test_a_card_is_found_again_when_a_row_before_it_left(self):
+        """1.2.8: a refusal names its row: the place in the address may be another row's by then"""
+        rows = [{"id": f"hdr:{n}"} for n in self.REVIEWED]
+        for k, r in enumerate(rows):
+            self.assertEqual(S.review_at(rows, 0, row=S.review_row_id(r)), k)
+        self.assertEqual(S.review_at(rows, 2, row="0" * 12), 2)
+
+    def test_a_quick_answer_goes_on_too(self):
+        """one that isn't waited for (not in SLOW_ACTS) has a way back of its own"""
+        self.review()
+        back = "/fix/review?area=hdr&i=1&row=" + "a" * 12
+        self.assertNotIn("unmonitor", S.SLOW_ACTS)
+        with mock.patch.object(S.Service, "act", lambda _s, _f: {"ok": True, "message": "done"}):
+            url = self.req("POST", "/act", dict(self.origin, **self.ck, Accept="text/html"), {
+                "do": "unmonitor", "instance": "radarr", "item": "2", "title": "Bravo", "confirmed": "1", "back": back})[2]["Location"]
+        self.assertTrue(url.startswith(S.review_answered(back) + "&"), url)
+        self.assertIn("a" * 12, self.svc.review_seen())
+
     def test_an_answer_that_failed_still_waits(self):
         get, _ = self.review({1: "error", 2: "unknown"})
         for n in ("Alpha", "Bravo"):
