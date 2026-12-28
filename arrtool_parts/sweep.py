@@ -771,6 +771,7 @@ COMPACT_SMALL = 2                # a set this small (a movie, a 1-2 file season)
                                  # held only when its compact files weren't all grabbed automatically
 COMPACT_AUTO_SOURCES = ("Rss", "Search", "UserInvokedSearch", "ReleasePush")   # the grabs no one picked by hand
 PROV_FILE = "sweep-provenance.json"
+PROV_READ_FILE = "sweep-provenance-read.json"    # 1.2.9: how far a start that found nothing new has read, so the big file stays as it is
 PROV_MATCH_SECONDS = 600         # a file's dateAdded and its import's history date are seconds apart
 PROV_GRAB_KEEP_DAYS = 120        # a grab whose import hasn't come in this long is let go
 PROV_READ = 3                    # what a cached import holds: 2 also keeps its file's id, release and own score (1.1.3),
@@ -851,13 +852,30 @@ def provenance_index(cache):
 
 
 def load_provenance(model):
-    """the cached provenance file as it is (no read of an arr): {instance: cache}; {} when there is none"""
+    """the cached provenance file as it is (no read of an arr): {instance: cache}; {} when there is none. Each cache's
+    read_to is the later one of PROV_READ_FILE, when that was written for this very file"""
     try:
         with open(state_path(model, PROV_FILE)) as fh:
             d = json.load(fh)
     except (OSError, ValueError):
         return {}
-    return d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+    caches = d.get("instances") if isinstance(d, dict) and isinstance(d.get("instances"), dict) else {}
+    try:
+        with open(state_path(model, PROV_READ_FILE)) as fh:
+            d = json.load(fh)
+        to = d["read_to"] if d["of"] == _prov_stamp(model) else {}
+        for n, c in caches.items():
+            if isinstance(c, dict) and (_iso_ts(to.get(n)) or 0) > (_iso_ts(c.get("read_to")) or 0):
+                c["read_to"] = to[n]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass                             # none, or damaged: the file's own times, so a little is read again
+    return caches
+
+
+def _prov_stamp(model):
+    """which provenance file PROV_READ_FILE belongs to: another one (put back from a copy) hasn't read that far"""
+    st = os.stat(state_path(model, PROV_FILE))
+    return [st.st_size, st.st_mtime_ns]
 
 
 def read_provenance(model, clients, sw, now_ts=None, always=False):
@@ -869,7 +887,7 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
     if not (always or on["handpicked"] or on["drift"]):
         return {}
     now_ts = now_ts or time.time()
-    caches, out, changed = load_provenance(model), {}, False
+    caches, out, changed, read = load_provenance(model), {}, False, False
     prot = sweep_protected(model, sw)
     for n, (cli, app, *_) in clients.items():
         if app not in ("radarr", "sonarr"):
@@ -890,14 +908,20 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
             out[n] = provenance_index(c) if c else None
             continue
         c = c or {"app": app}
+        had = (dict(c.get("grabs") or {}), dict(c.get("imports") or {}), c.get("read"))
         provenance_update(c, recs, app, now_ts)
-        c["read_to"], c["read"] = stamp, PROV_READ
+        changed = changed or n not in caches or had != (c["grabs"], c["imports"], PROV_READ)
+        c["read_to"], c["read"], read = stamp, PROV_READ, True
         caches[n] = c
         out[n] = provenance_index(c)
-        changed = True
-    if changed:
+    if read:
         try:
-            write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            # megabytes on a large library, at each start of the search: written only when a grab or an import is new
+            if changed:
+                write_json_atomic(state_path(model, PROV_FILE), {"schema": 1, "instances": caches})
+            else:
+                write_json_atomic(state_path(model, PROV_READ_FILE), {
+                    "of": _prov_stamp(model), "read_to": {n: c.get("read_to") for n, c in caches.items() if isinstance(c, dict)}})
         except OSError as e:
             print(f"  grab history cache not written: {e}")
     return out
@@ -3435,6 +3459,14 @@ def write_sweep_targets(model, plan):
     w.writeheader()
     for rs in plan.values():
         w.writerows(rs)
+    try:
+        with open(path, newline="") as fh:
+            same = fh.read() == buf.getvalue()
+        if same:
+            os.utime(path)               # 1.2.9: the same list again: only its time, which the pages show
+            return path
+    except (OSError, ValueError):
+        pass
     write_text_atomic(path, buf.getvalue())
     return path
 
@@ -3734,8 +3766,15 @@ def load_sweep_history(path, days=SWEEP_HISTORY_DAYS, at=None):
 
 
 def prune_sweep_history(model, days=SWEEP_HISTORY_DAYS):
+    """drop what is older than `days`, and lines that can't be read. 1.2.9: once a day's worth is too old, not a row or
+    two at each start (every reader leaves the older ones out itself)"""
     p = state_path(model, "sweep-history.jsonl")
-    if not os.path.exists(p):
+    try:
+        with open(p, "rb") as fh:
+            lines = sum(1 for _ in fh)
+    except OSError:
+        return
+    if len(load_sweep_history(p, days + 1)) == lines:
         return
     keep = load_sweep_history(p, days)
     write_text_atomic(p, "".join(json.dumps(r) + "\n" for r in keep))
