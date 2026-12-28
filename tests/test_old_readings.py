@@ -125,7 +125,7 @@ class StatusAndTheSummary(C.ServiceBase):
                             "of your files, without 2 libraries not read lately")):
             with self.subTest(want=want), \
                     unittest.mock.patch.object(svc, "trends", lambda *a, **k: S.trends(svc.state_dir, 30, NOW)):
-                shutil.rmtree(os.path.join(svc.state_dir, "history"), True)
+                _testenv.new_history(svc.state_dir)
                 x.history(**libs)
                 h = S.status_tiles({"strip": svc._safe_summary()})
                 h = h if isinstance(h, str) else "".join(h)
@@ -146,7 +146,7 @@ class TheHeadline(C.ServiceBase):
         d = svc.weekly_data(NOW)
         self.assertIn("1 library not read lately", d["headline"])
         self.assertNotIn("radarr", d["headline"])
-        shutil.rmtree(os.path.join(svc.state_dir, "history"))
+        _testenv.new_history(svc.state_dir)
         x.history(radarr=(12, 488))
         self.assertTrue(svc.weekly_data(NOW)["headline"].startswith("no library read this week"))
 
