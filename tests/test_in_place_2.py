@@ -322,11 +322,11 @@ class Routes(OX.Base):
             self.svc.ignored["hdr:Alpha"] = "2099-01-01T00:00:00"
             self.assertEqual(card(nxt), "Delta")                                  # its place, when the card itself is gone too
             with mock.patch.object(S, "render_fix_review", return_value="") as drawn:
-                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, ""):
+                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, "did=<x>&row=" + "g" * 12, ""):
                     self.req("GET", "/fix/review?area=hdr&i=0&" + q, dict(self.origin, Accept="text/html"))
-                    self.assertEqual(drawn.call_args[0][-2:], ("", ""), q)
+                    self.assertEqual(drawn.call_args[0][9:13], ("", "", "", ""), q)
                 self.req("GET", "/fix/review?area=hdr&i=0&after=" + "a" * 12, dict(self.origin, Accept="text/html"))
-                self.assertEqual(drawn.call_args[0][-2:], ("a" * 12, ""))
+                self.assertEqual(drawn.call_args[0][9:13], ("a" * 12, "", "", ""))
 
     REVIEWED = ["Alpha", "Bravo", "Charlie", "Delta"]
 
