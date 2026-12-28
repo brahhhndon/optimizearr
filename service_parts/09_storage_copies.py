@@ -115,7 +115,8 @@ def render_storage_gone(c, got, q):
     rows, libs = got["rows"], got["libs"]
     for n, (files, titles) in sorted(libs.items(), key=lambda x: (-x[1][0], x[0])):
         if files:
-            out.append(f"<p class=warn><b>{_e(n)}</b> has {plural(files, 'fewer file', 'fewer files')} in {plural(titles, 'title')}.</p>")
+            out.append(f"<p class=warn><b>{_e(n)}</b>: {plural(titles, 'title has', 'titles have')} fewer files, {files:,} in all. "
+                       "Files added elsewhere aren't counted.</p>")
     same = [_e(n) for n, v in sorted(libs.items()) if not v[0]]
     if same:
         out.append(f"<p class=ok>No title has fewer files in {', '.join(same)}.</p>")
@@ -125,7 +126,7 @@ def render_storage_gone(c, got, q):
             out.append(f"<p class=mut><b>Not compared:</b> {', '.join(_e(n) for n in ns)} ({words}).</p>")
     out.append(f"<p class=mut>Compared with the last storage check ({when_text(got['now_at'])}). This counts the files Radarr and Sonarr "
                "knew, not the disk. A title you deleted, moved to another library, or renamed when the list has no TMDB or TVDB id for "
-               "it, looks the same as a lost one. An upgraded file is no loss. A new episode can hide a lost one of the same season.</p>")
+               "it, or episodes moved to another season, look the same as lost ones. An upgraded file is no loss. A new episode can hide a lost one of the same season.</p>")
     if rows:
         pages = -(-len(rows) // STORAGE_GONE_PAGE)
         p = min(max(1, _int(q.get("page")) or 1), pages)
