@@ -84,6 +84,10 @@ def host_guards_form(f, cfg):
             bad = host_guard_path_error(g, path)
             if bad:
                 raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: {bad}")
+        if choice == "none" and path and path not in (cur[g]["path"], HOST_GUARD_ROWS[g][4]):
+            # 1.2.10 (F17-1): a path typed beside the other button was dropped without a word
+            raise ValueError(f"{HOST_GUARD_ROWS[g][1]}: you typed the path {path}, but This server has none is picked. "
+                             f"Pick Check it, reading: or put the path back to {cur[g]['path'] or 'empty'}")
         want[g] = (choice, path if choice == "read" else "")
     if not want:
         raise ValueError("pick Check it, reading: or This server has none for a check; nothing was changed")

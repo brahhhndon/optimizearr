@@ -4242,6 +4242,10 @@ def _render_config_tab(tab, v, auth):
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
             return str(typed.get(key, "")) if typed else saved
+
+        def was(key, saved):
+            """the saved value of a field redrawn as typed: the page script puts it back when another button is picked"""
+            return f" data-saved='{_e(saved)}'" if typed and tv(key, saved) != str(saved) else ""
         sweep_on = (jobs.get("sweep") or {}).get("enabled") is True
         for n in ["sweep"] + [j for j in JOB_ORDER if j in jobs]:
             spec = jobs.get(n) or {}
@@ -4267,8 +4271,8 @@ def _render_config_tab(tab, v, auth):
                 kind_every = kind_t == "every"
                 wd_t = tv(f"wd_{n}", wd)
                 # 1.0.7: under an hour in minutes (stored as hours, as before: 30 minutes is every_hours 0.5)
-                unit_t, every_t = every_drawn(spec)
-                unit_t, every_t = tv(f"unit_{n}", unit_t), tv(f"every_{n}", every_t)
+                unit_s, every_s = every_drawn(spec)
+                unit_t, every_t = tv(f"unit_{n}", unit_s), tv(f"every_{n}", every_s)
                 cron_t = tv(f"cron_{n}", crons)
                 lbl = _e(job_label(n)[0])
                 # 6.F11: one clock style: a 24-hour HH:MM text field (a time field shows "04:00 AM" in some
@@ -4279,18 +4283,19 @@ def _render_config_tab(tab, v, auth):
                         f"<label><input type=radio name='kind_{n}' value=at{' checked' if kind_t == 'at' else ''}> at "
                         f"<input name='at_{n}' value='{_e(tv(f'at_{n}', spec.get('at') or '04:00'))}' size=5 "
                         "maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
-                        f"placeholder='HH:MM' title='24-hour clock, for example 03:30' aria-label='{lbl}: time of day'> "
-                        f"<select name='wd_{n}' aria-label='{lbl}: day of the week'><option value=''>every day</option>" +
+                        f"placeholder='HH:MM' title='24-hour clock, for example 03:30' aria-label='{lbl}: time of day'"
+                        f"{was(f'at_{n}', spec.get('at') or '04:00')}> "
+                        f"<select name='wd_{n}' aria-label='{lbl}: day of the week'{was(f'wd_{n}', wd)}><option value=''>every day</option>" +
                         days.replace(f"value={_e(wd_t)}>", f"value={_e(wd_t)} selected>") + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=every{' checked' if kind_every else ''}> "
                         f"time between runs <input type=number name='every_{n}' min=0.25 step=any class=w5 "
-                        f"value='{_e(every_t)}' aria-label='{lbl}: how long between runs'> "
-                        f"<select name='unit_{n}' aria-label='{lbl}: hours or minutes'>"
+                        f"value='{_e(every_t)}' aria-label='{lbl}: how long between runs'{was(f'every_{n}', every_s)}> "
+                        f"<select name='unit_{n}' aria-label='{lbl}: hours or minutes'{was(f'unit_{n}', unit_s)}>"
                         + "".join(f"<option value={u_}{' selected' if u_ == unit_t else ''}>{u_}</option>"
                                   for u_ in ("hours", "minutes")) + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=cron{' checked' if kind_t == 'cron' else ''}"
                         f"> cron <input name='cron_{n}' value='{_e(cron_t)}' size=14 maxlength=80 class=cron "
-                        f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'>"
+                        f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'{was(f'cron_{n}', crons)}>"
                         "</label>" + field_help(CRON_HELP, block=True)
                         + job_limit_field(n, spec, typed) + ferr + "</details>")
             extra = ""

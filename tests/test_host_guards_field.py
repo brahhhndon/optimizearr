@@ -34,6 +34,14 @@ class Shape(unittest.TestCase):
         self.d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.d, True)
 
+    def test_a_path_typed_beside_the_other_button_is_refused(self):
+        """1.2.10 (F17-1): it was dropped without a word"""
+        with self.assertRaises(ValueError) as cm:
+            S.host_guards_mutation({"g_mover": "none", "p_mover": "/host/other/mover.pid"}, LOCAL)
+        self.assertIn("you typed the path /host/other/mover.pid", str(cm.exception))
+        for path in ("", S.HOST_GUARD_ROWS["mover"][4]):                       # as drawn: nothing typed
+            self.assertEqual(run({"g_mover": "none", "p_mover": path}, LOCAL)[0]["sweep"]["skip_guards"], ["mover"])
+
     def test_refuses_every_other_guard_and_key(self):
         for bad in ({"g_queue": "none"}, {"g_disk": "none"}, {"g_indexer": "none"}, {"g_health": "none"},
                     {"g_cloudflare": "none"}, {"p_queue": "/x"}, {"skip_guards": "queue"},

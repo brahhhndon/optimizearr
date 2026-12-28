@@ -1736,7 +1736,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   feature's own exceptions still apply.
 - **Schedule:** a job runs at a time, every so many hours or minutes (15 minutes at least; stored as hours), or on
   an advanced cron line (five fields: minute hour day-of-month month day-of-week, in the container's time zone;
-  `service.jobs.<job>.cron`). A long field help sits behind a **?** beside the field; short help stays under it.
+  `service.jobs.<job>.cron`). Typing in one of these fields picks its button; without the page script, a save with a
+  field changed beside a button that isn't picked is refused in words. A long field help sits behind a **?** beside the field; short help stays under it.
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs, named like *Radarr API key (library: radarr-4k)*). With the local
