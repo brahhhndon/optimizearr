@@ -313,7 +313,7 @@ class Form(unittest.TestCase):
 
     def test_a_hold_for_a_name_that_is_no_library_is_said(self):
         """1.2.10: a library renamed by hand in the config file leaves its hold under the old name"""
-        sw = {"hold_hdr": {"old": True, "bravo": True, "off": False, "_why": "x"}, "hold_lossless": {"old": True}}
+        sw = {"hold_hdr": {"old": True, "bravo": True, "off": False, "_why": True}, "hold_lossless": {"old": True}}
         self.assertEqual(T.sweep_hold_strays(sw, {"bravo": {}}), ["old"])
         self.assertEqual(T.sweep_hold_strays(sw, {"bravo": {}, "old": {"mode": "protect"}}), [])
         for none in ({}, None, {"hold_hdr": True}):
@@ -324,8 +324,10 @@ class Form(unittest.TestCase):
             T.say_hold_strays(model, sw)                        # what the search's own run calls
         self.assertEqual(out.getvalue().count("no library in the config"), 1)
         self.assertIn("is set for old,", out.getvalue())
+        self.assertIn("To end this message, take the old name out of sweep.hold_hdr and sweep.hold_lossless", out.getvalue())
         h = S.sweep_pace_cell(sw, libs=["bravo"], strays=["old"])
         self.assertIn("there is no library called old: it holds nothing", h)
+        self.assertIn("To end this message, take the old name out of", h)
         self.assertNotIn("no library called", S.sweep_pace_cell(sw, libs=["bravo"]))
 
     def test_the_search_box_finds_it(self):

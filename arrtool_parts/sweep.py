@@ -804,14 +804,16 @@ def sweep_hold_strays(sw, libs):
     """1.2.10: the names a hold of SWEEP_HOLDS is on for that are no library of libs: one renamed by hand in the config file
     (its files are searched again, so it is said), or one that was removed by 1.2.9"""
     maps = [(sw or {}).get(k) for k in SWEEP_HOLDS.values()]
-    return sorted({n for v in maps if isinstance(v, dict) for n, x in v.items() if x is True and n not in (libs or {})})
+    return sorted({n for v in maps if isinstance(v, dict) for n, x in v.items()
+                   if x is True and not str(n).startswith("_") and n not in (libs or {})})
 
 
 def say_hold_strays(model, sw):
     """a line of the search's log for each name of sweep_hold_strays"""
     for n in sweep_hold_strays(sw, model.c.get("instances")):
         print(f"  the hold on files with HDR or lossless sound is set for {n}, which is no library in the config: it holds nothing "
-              "(renamed? Tick the hold for its new name on Settings → Schedule)", flush=True)
+              "(renamed? Tick the hold for its new name on Settings → Schedule). To end this message, take the old name out of "
+              "sweep.hold_hdr and sweep.hold_lossless in the config file.", flush=True)
 
 
 def sweep_holds_on(model, sw, n):

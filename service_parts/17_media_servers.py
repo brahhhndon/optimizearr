@@ -3203,7 +3203,8 @@ def sweep_holds_field(sw, libs, typed=None, strays=()):
     return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
             + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
             + "".join(f"<div class='warn small'>A hold is set for {_e(n)}, and there is no library called {_e(n)}: it holds nothing. "
-                      "If you renamed the library, tick the hold for its new name.</div>" for n in strays or ())
+                      "If you renamed the library, tick the hold for its new name. To end this message, take the old name out of "
+                      "<code>sweep.hold_hdr</code> and <code>sweep.hold_lossless</code> in the config file.</div>" for n in strays or ())
             + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
 
 

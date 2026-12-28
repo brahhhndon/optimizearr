@@ -196,6 +196,7 @@ sound** (`sweep.hold_lossless`).
   lift them: untick the library, and the next run searches its files again.
 - Optimizearr has no rename for a library. If you change a library's name in the config file, its ticks stay under the old
   name and hold nothing. The upgrade search's row and its log say so (1.2.10): tick the holds for the new name.
+  To end this message, take the old name out of `sweep.hold_hdr` and `sweep.hold_lossless` in the config file.
 
 To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
 this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,
