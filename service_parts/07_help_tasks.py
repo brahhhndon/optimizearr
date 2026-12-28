@@ -2724,8 +2724,9 @@ def needs_you_html(st, hide=False):
             ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
                 saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
             if strip.get("saved_gb_30d") else [])
-        verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
-                                                           "Nothing is waiting for you.") + "</span>"
+        # 1.2.9 (X1-2): last night in one sentence, with Last night's words; the space saved has its own tile
+        verdict = "<b>All good.</b> <span class=vsub>" + (str(st.get("last_night") or "") or _e(
+            " · ".join(bits) if bits else "Nothing is waiting for you.")) + "</span>"
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
     lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     # 1.1.3 (B1): Status has one green button, on its first next step: setup's (the line above, styled there), else

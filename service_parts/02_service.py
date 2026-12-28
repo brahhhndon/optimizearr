@@ -2960,6 +2960,7 @@ class Service(PushRetry):
             if self.shutdown_at is not None:
                 return
             self._webhook_tick(now)
+            self._side("last night's files", self._night_files_tick, now)
             self._recheck_tick(now)
             self._side("update plan", self._update_plan_tick, now)
             wait_setup = self.jobs_wait_setup()
@@ -6713,6 +6714,24 @@ class Service(PushRetry):
             self.manual.add(j)                   # keeps the job's own schedule, like Run now
             self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
+
+    def _night_files_tick(self, now):
+        """(under self.lock, from tick) 1.2.9 (F1-1): the upgrade report once more just after the night's end. Last night
+        takes its imports from that report, and one that runs at 05:00 can't hold what came in from then to 08:00. Only a
+        report that ran in that same night and isn't due again today, once: this run is after the night's end"""
+        n = "upgrade-report"
+        end = now.replace(hour=OVERNIGHT_TO, minute=0, second=0, microsecond=0)
+        start = end.replace(hour=OVERNIGHT_FROM) - datetime.timedelta(days=1)
+        if not end + NIGHT_FILES_WAIT <= now < end.replace(hour=OVERNIGHT_FROM):
+            return
+        with self.lock:
+            last, due = parse_iso((self.jobs.get(n) or {}).get("last")), self.next.get(n)
+            if last is None or not start <= last < end or due is None or due.date() <= now.date() or \
+                    n in self.queue or self.running == n or not self._recheck_on(n):
+                return
+            self.queue.append(n)
+            self.manual.add(n)                   # keeps the job's own schedule, like Run now
+            self.queue_src[n] = "the end of the night, for Last night's files"
 
     def keep_typed(self, block, f, vals=None):
         """a refused Integrations Save…: what was typed in the card (typed_card_values: never a key) kept here under

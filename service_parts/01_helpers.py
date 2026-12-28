@@ -100,6 +100,8 @@ DEFAULTS["jobs"]["backup"] = {"enabled": False, "at": "03:05", "weekday": "sun"}
 JOB_ARGS["backup"] = ["backup"]
 JOB_ORDER.append("backup")
 RUN_NOW += ("backup",)
+OVERNIGHT_FROM, OVERNIGHT_TO = 20, 8          # "Overnight" on the Activity log: 20:00 yesterday to 08:00 today
+NIGHT_FILES_WAIT = datetime.timedelta(minutes=5)     # after the night's end, before the upgrade report reads it once more
 # 1.1.3 (B3): the jobs that read public lists only, so they don't wait for a first setup's keys (jobs_wait_setup)
 WAITS_SETUP_FREE = frozenset({"trash-watch", "dict-watch", "profile-templates"})
 # missed while the container was down -> run once at start: read-only reports (writers never catch up on their own)

@@ -2538,7 +2538,6 @@ WEBHOOK_EVENT_ACTIONS = {"Download": "imported a file", "Grab": "grabbed a relea
                          "HealthRestored": "health restored", "MovieAdded": "added a movie",
                          "SeriesAdd": "added a series", "ManualInteractionRequired": "needs a manual import",
                          "ApplicationUpdate": "updated itself"}
-OVERNIGHT_FROM, OVERNIGHT_TO = 20, 8          # "Overnight" on the Activity log: 20:00 yesterday to 08:00 today
 
 
 def overnight_window(now):
@@ -2703,10 +2702,50 @@ def night_only(rows, only):
     return [e for e in rows if NIGHT_ONLY[only](e)] if only in NIGHT_ONLY else rows
 
 
+# 1.2.9 (F1-4): the upgrade search's state now (the sidebar foot's word), said after a night without a search: "looked
+# for nothing" alone read as "nothing left to look for". Now, not then: why it was held in the night isn't kept
+NIGHT_SEARCH_NOW = {"held": "It is held now", "off": "It is off now", "waiting": "It is waiting now",
+                    "paused": "It is paused now", "stopped": "It is stopped now", "stopping": "It is stopping now",
+                    "error": "It stands on an error now"}
+
+
 def night_summary_html(rows, href, only="", reads=None, filtered=False):
-    """Last night in four lines above its list, counted from the list's own rows (after the Library and text filters).
-    href(key) -> the link that shows a number's lines; reads: night_reads; filtered: a filter is on, so a line with
-    nothing says that nothing matches, never that nothing happened"""
+    """Last night in four lines above its list (night_lines)"""
+    return "<p>" + "".join(f"<span class=ln>{x}.</span>" for x in night_lines(rows, href, only, reads, filtered)) + "</p>"
+
+
+def night_status_html(rows, reads, end, now):
+    """1.2.9 (X1-2): last night in one sentence for Status' green card: Last night's own words, numbers and links. ""
+    when it knows of nothing at all (no upgrade report, no search and no job run)"""
+    if not rows and reads.get("files_at", "") is None:
+        return ""
+    files, search, _jobs, _own = night_lines(rows, lambda k: page_url("/activity", kind="overnight", only=k), "", reads)
+    failed = sorted({str(e.get("log") or "") for e in night_only(rows, "failed")})
+    said = ("<a class=nw href='" + _e(page_url("/activity", kind="overnight", only="failed"))
+            + f"'>{plural(len(failed), 'job')} failed</a>") if failed else \
+        "No job failed" if any(e.get("kind") == "job" for e in rows) else "No job ran"
+    return (f"<a class=nw href='{_e(page_url('/activity', kind='overnight'))}'>Last night</a>"
+            f"{' so far' if end >= now else ''}: {files[:1].lower() + files[1:]}. {search}. {said}.")
+
+
+def last_night_status(svc):
+    """night_status_html from the service, made again only when a file or a job it reads has changed"""
+    def build():
+        with svc.lock:
+            jobs = {n: dict(j) for n, j in svc.jobs.items()}
+        now, ups = svc.clock(), svc.report("upgrades")
+        seen = recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL, since=overnight_window(now)[0])
+        rows, start, end = overnight_events([], jobs, recent_upgrades_feed(ups, None, more=True), now, seen)
+        reads = night_reads(svc.state_dir, ups, seen, [], [], start, end)
+        return night_status_html(rows, dict(reads, search=svc.nav_foot_state().get("sweep")), end, now)
+    return svc.page_memo("last_night", build)
+
+
+def night_lines(rows, href, only="", reads=None, filtered=False):
+    """Last night's four lines (files, search, jobs, buttons), each as HTML without its period, counted from the list's
+    own rows (after the Library and text filters). href(key) -> the link that shows a number's lines; reads: night_reads,
+    with "search", the upgrade search's state now; filtered: a filter is on, so a line with nothing says that nothing
+    matches, never that nothing happened"""
     reads = reads or {}
     cut = reads.get("cut") or ()
     lines = {k: len(history_units(night_only(rows, k))) for k in NIGHT_ONLY}
@@ -2739,6 +2778,9 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
     else:
         search = f"The search grabbed {least('searches', g, False)}{grabbed}" if g else \
             none("search", "The search looked for nothing")
+        held = NIGHT_SEARCH_NOW.get(str(reads.get("search") or "")) if not g and not filtered else None
+        if held:
+            search = f"The search looked for no title. {held} (<a class=nw href='/search#sweep'>Upgrade search →</a>)"
     jobs, named = [], ""
     for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
                          ("findings", "found something", "found something")):
@@ -2764,7 +2806,7 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
                                 ("buttons", "button pressed", "buttons pressed")) if lines[k]]
     pressed = "Buttons and Applies: " + ", ".join(own) if own else \
         none("button or Apply", "No button pressed and no Apply")
-    return "<p>" + "".join(f"<span class=ln>{x}.</span>" for x in (files, search, said, pressed)) + "</p>"
+    return files, search, said, pressed
 
 
 def _call_title(e):

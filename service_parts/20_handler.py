@@ -1201,6 +1201,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:                # noqa: BLE001  Status never fails over this notice
                 st["after_update"] = None
             st["recommended_open"] = recommend_count(self.service)
+            try:
+                st["last_night"] = last_night_status(self.service)
+            except Exception:                # noqa: BLE001  nor over this sentence
+                st["last_night"] = ""
             st["reader"] = self._viewer
             return self._send(200, render(st, self.service.libs()), "text/html; charset=utf-8")
         if path == "/api/status":
@@ -1647,7 +1651,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 jobs = {n: dict(j) for n, j in svc.jobs.items()}
             ups, seen = svc.report("upgrades"), recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL)
             night = overnight_events(ev, jobs, recent_upgrades_feed(ups, None, more=True), svc.clock(), seen)
-            reads = night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2])
+            reads = dict(night_reads(svc.state_dir, ups, seen, rows, files, night[1], night[2]),
+                         search=svc.nav_foot_state().get("sweep"))
             # R03-12: a job's routine runs that worked are one row; R19-10: All entries holds Last night's rows too
             night = fold_night_runs(night)
             runs_ = [e for e in night[0] if e.get("log")]
