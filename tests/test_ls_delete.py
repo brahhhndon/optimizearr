@@ -836,6 +836,120 @@ class SecondServer(F.LsBase):
         self.assertEqual((rc, res["deleted"]), (0, 1), res)
 
 
+class OnlyTheTickedShows(SecondServer):
+    """1.2.8 (L1-5): the confirm, the press and "Why is it in" read a second Jellyfin or Emby only for the shows they decide on.
+    That never finds fewer plays than the whole read, which the sync still does"""
+    LIB2, KEY = "a" * 31 + "7", "tvdb:501"
+
+    def setUp(self):
+        super().setUp()
+        pages = mock.patch.object(T, "MS_PAGE", 2)              # every list takes more than one page
+        pages.start()
+        self.addCleanup(pages.stop)
+        self.other = self.ms.series(55, "Another Show", 777)
+        self.ms.play(self.ms.episode(80, self.other, 1, 1, NOW - 900 * DAY), NOW - 5 * DAY)
+
+    def both(self):
+        """-> the ticked show's row by the whole read and by the short one; the other show's by the short one"""
+        m = self.model()
+        conf = T.leaving_soon_conf(m)
+        whole = T.ls_other_plays(m, conf, ["sonarr"])[0][self.KIND]
+        short = T.ls_other_plays(m, conf, ["sonarr"], {self.KEY})[0][self.KIND]
+        self.assertEqual(set(whole), set(short))
+        for r in short["tvdb:777"]:
+            self.assertTrue(r["unread"])                                           # not asked: held, never "not played"
+        return whole[self.KEY], short[self.KEY]
+
+    def same(self, rows=1):
+        whole, short = self.both()
+        self.assertEqual((short, len(short)), (whole, rows))
+        return short
+
+    def test_the_same_as_the_whole_read(self):
+        self.ms.play(self.eps[2], NOW - 3 * DAY, uid=M.UID2)                       # the last of three episodes, by another user
+        self.assertEqual(self.same()[0]["last"], int(NOW - 3 * DAY))
+        self.ms.half(self.eps[1], NOW - 2 * DAY, uid=M.UID2)                       # stopped halfway
+        self.assertEqual(self.same()[0]["last"], int(NOW - 2 * DAY))
+        self.ms.played[(M.UID, self.eps[0])]["LastPlayedDate"] = None              # played, no date
+        self.assertTrue(self.same()[0]["undated"])
+        self.ms.items[self.show]["Name"] = "Its Name in Another Language"          # matched by its id only
+        self.same()
+
+    def test_a_show_that_was_never_played_or_has_no_episode(self):
+        self.ms.played = {k: v for k, v in self.ms.played.items() if k[1] not in self.eps}
+        self.assertEqual((self.same()[0]["played"], self.same()[0]["unread"]), (False, False))
+        for x in self.eps:
+            self.ms.items.pop(x)
+        self.assertTrue(self.same()[0]["unread"])
+
+    def test_two_copies_in_one_library_and_one_in_another(self):
+        self.ms.libs.append({"Name": "Shows 2", "CollectionType": "tvshows", "ItemId": self.LIB2, "Locations": ["/n"]})
+        copies = [self.ms.series(56, "Show One (copy)", 501), self.ms.series(57, "Show One", 501)]
+        eps = [self.ms.episode(90 + i, c, 1, 1, NOW - 900 * DAY) for i, c in enumerate(copies)]
+        for x in (copies[1], eps[1]):
+            self.ms.items[x]["_lib"] = self.LIB2
+        for i, x in enumerate(eps):
+            self.ms.play(x, NOW - (4 + i) * DAY)
+            self.assertEqual(max(r["last"] or 0 for r in self.same(3)), int(NOW - 4 * DAY))
+        self.refused("sonarr:tvdb:501", f"last played 4 d ago on {self.OTHER}")
+
+    def test_a_user_who_cannot_see_the_library(self):
+        real = self.ms.query
+        self.ms.query = lambda q, uid=None: {"Items": [], "TotalRecordCount": 0} if uid == M.UID2 else real(q, uid)
+        self.ms.play(self.eps[1], NOW - 6 * DAY)
+        self.assertEqual(self.same()[0]["last"], int(NOW - 6 * DAY))
+
+    def test_an_episode_that_names_another_copy(self):
+        """a server that joins two copies answers one's episodes for the other: they count for the show asked, too"""
+        copy = self.ms.series(56, "Show One", 888)
+        x = self.ms.episode(90, copy, 1, 9, NOW - 900 * DAY)
+        self.ms.play(x, NOW - DAY)
+        real = self.ms.query
+
+        def query(q, uid=None):
+            got = real(q, uid)
+            if q.get("ParentId") == self.show and not int(q.get("StartIndex", 0)):
+                got["Items"].append(self.ms.public(self.ms.items[x], uid))
+            return got
+        with mock.patch.object(T, "MS_PAGE", 500):
+            self.ms.query = query
+            whole, short = self.both()
+        self.assertEqual((whole[0]["last"], short[0]["last"]), (int(NOW - 800 * DAY), int(NOW - DAY)))
+
+    def test_a_part_that_cannot_be_read_holds_it(self):
+        real = self.ms.handle
+        self.ms.handle = lambda m, p, q, *a: (500, {}) if q.get("ParentId") == self.show and q.get("StartIndex") == "2" else \
+            real(m, p, q, *a)
+        for how in ({"preview": True}, {"understood": True}):
+            rc, res, _ = self.ls_delete("sonarr:tvdb:501", **how)
+            self.assertEqual(rc, 2)
+            self.assertIn(f"{self.OTHER}'s plays couldn't be read", res)
+        self.assertEqual(self.deletes(self.sonarr), [])
+
+    def asked(self, act):
+        """was the whole TV library's list of episodes asked for? and the show's?"""
+        self.ms.requests.clear()
+        act()
+        eps = [r for r in self.ms.requests if "IncludeItemTypes=Episode" in r]
+        return any(f"ParentId={M.LIB_T}" in r for r in eps), any(f"ParentId={self.show}" in r for r in eps)
+
+    def test_who_reads_what(self):
+        for case, want, act in (
+                ("confirm", (False, True), lambda: self.ls_delete("sonarr:tvdb:501", preview=True)),
+                ("why", (False, True), lambda: self.run_cmd(T.cmd_leaving_soon, apply=False, show=0, undo=None, title="Show One")),
+                ("sync", (True, False), lambda: self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)),
+                ("press", (False, True), lambda: self.ls_delete("sonarr:tvdb:501", understood=True))):
+            self.assertEqual(self.asked(act), want, case)
+        self.assertEqual(len(self.deletes(self.sonarr)), 1)
+        with mock.patch.object(T, "MS_ONLY_MAX", 0):                                # very many shows: the whole list is less work
+            m = self.model()
+            self.assertEqual(self.asked(lambda: T.ls_other_plays(m, T.leaving_soon_conf(m), ["sonarr"], {self.KEY})), (True, False))
+
+
+class OnlyTheTickedShowsEmby(OnlyTheTickedShows):
+    KIND = "emby"
+
+
 class SecondServerEmby(SecondServer):
     KIND = "emby"
 

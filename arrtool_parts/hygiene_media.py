@@ -900,6 +900,7 @@ MS_LABEL = {"jellyfin": "Jellyfin", "emby": "Emby"}
 MS_KEY_ENV = {"jellyfin": "JELLYFIN_API_KEY", "emby": "EMBY_API_KEY"}
 MS_KEYS = {"url", "api_key_env", "user", "path_map", "min_age_hours", "timeout", "sections", "watch_history"}
 MS_PAGE = 500
+MS_ONLY_MAX = 25                 # Leaving Soon: up to this many series are asked for one by one on a second server
 MS_SORT_BY = "SortName,ProductionYear,DateCreated"     # ItemSortBy values Jellyfin and Emby both accept
 # ItemFields (Jellyfin's and Emby's enum names) that make one item's DTO complete for every property POST /Items/{id}
 # sets from the body: Settings brings ForcedSortName, LockedFields, LockData and the preferred metadata language and
@@ -1328,32 +1329,35 @@ def ms_section_items(mc, sec):
     return items
 
 
-def ms_played(mc, sec, listed=None):
+def ms_played(mc, sec, listed=None, series=None):
     """{item id: {"last", "plays", "users", "series", "name", "series_name", "year"}} for every movie or episode of
     one library that some user has played: each enabled user's own played state (UserData: Played, PlayCount,
     LastPlayedDate), summed over users. Every item is read, not only Filters=IsPlayed: that means watched to the end,
     so it leaves out a film someone stopped halfway (and on Jellyfin 10.10 and 10.11 one they started again). Only counts and dates are kept, never who. Raises RuntimeError when a user's
     list can't be read: nothing is decided on half the plays. mc.oldest_play: the oldest play seen, by library.
     listed (a dict): filled with what the users' lists hold, played or not: {movie id: True}, or for a TV library
-    {series id: {season: {episode ids}}}; an episode with no file (Virtual) isn't there."""
+    {series id: {season: {episode ids}}}; an episode with no file (Virtual) isn't there.
+    series (ids, a TV library): only these series' episodes are asked for, one at a time. What comes back counts for the series
+    asked and for the one the episode names, so never for fewer than the whole read's; the result's keys are then (series, item)"""
     typ = "Movie" if sec["type"] == "movie" else "Episode"
     out = {}
-    for u in mc.users():
-        for x in mc.user_items(str(u["Id"]), ParentId=sec["key"], Recursive="true", IncludeItemTypes=typ,
-                               Fields="ProviderIds,ProductionYear", EnableUserData="true"):
+    asked = [(str(u["Id"]), sid) for u in mc.users() for sid in ([None] if series is None else series)]
+    for uid, sid, x in ((uid, sid, x) for uid, sid in asked for x in mc.user_items(
+            uid, ParentId=sid or sec["key"], Recursive="true", IncludeItemTypes=typ, Fields="ProviderIds,ProductionYear",
+            EnableUserData="true")):
+        for own in dict.fromkeys([str(x.get("SeriesId") or "")] + ([sid] if sid else [])):
             ud = x.get("UserData") if isinstance(x.get("UserData"), dict) else {}
             if listed is not None and x.get("LocationType") != "Virtual" and isinstance(x.get("UserData"), dict):
                 if typ == "Movie":
                     listed[str(x.get("Id"))] = True
                 else:
-                    listed.setdefault(str(x.get("SeriesId") or ""), {}).setdefault(
+                    listed.setdefault(own, {}).setdefault(
                         x.get("ParentIndexNumber"), set()).add(str(x.get("Id")))
             if not (ud.get("Played") or ud.get("PlayCount")):
                 continue
-            r = out.setdefault(str(x.get("Id")), {"last": 0, "plays": 0, "users": 0,
-                                                  "series": str(x.get("SeriesId") or ""), "name": x.get("Name"),
-                                                  "series_name": x.get("SeriesName"), "year": x.get("ProductionYear"),
-                                                  "season": x.get("ParentIndexNumber")})
+            r = out.setdefault((own, str(x.get("Id"))) if sid else str(x.get("Id")), {
+                "last": 0, "plays": 0, "users": 0, "series": own, "name": x.get("Name"), "series_name": x.get("SeriesName"),
+                "year": x.get("ProductionYear"), "season": x.get("ParentIndexNumber")})
             lp = _ms_ts(ud.get("LastPlayedDate"))
             if lp:
                 old = getattr(mc, "oldest_play", None) or {}
@@ -1460,15 +1464,24 @@ def ms_library(mc, pmap):
     return secs, files, items
 
 
-def ms_ls_section(mc, sec):
+def ms_ls_section(mc, sec, only=None):
     """ls_plex_section for Jellyfin/Emby -> {state key: {"rk", "title", "last", "added"}}: last is the latest play by
     any user (a series: of any of its episodes), added the server's DateCreated. Played state is always read here:
     without it every title would look never played. unread: no user's list held it, so its plays aren't known;
     undated: some user played it on a day the server doesn't know. seasons_listed: {season: how many episodes the lists
-    hold}."""
-    listed = {}
-    played = ms_played(mc, sec, listed)
+    hold}. only (state keys, for a TV library on a second server): just these series' plays are read, 1.2.8. Every other one is
+    listed as unread, which holds it"""
     q = dict(ParentId=sec["key"], Recursive="true")
+    listed, shows = {}, None
+    if only is not None and sec["type"] != "movie":
+        shows = list(mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q))
+        ids = [str(s.get("Id")) for s in shows if f"tvdb:{_pids(s).get('tvdb', '')}" in only]
+        # each series is a request for every user: with many of them the whole library is the smaller read
+        if len(ids) > MS_ONLY_MAX:
+            ids = None
+        played = ms_played(mc, sec, listed, ids)
+    else:
+        played = ms_played(mc, sec, listed)
     out = {}
     if sec["type"] == "movie":
         none = 0
@@ -1494,7 +1507,7 @@ def ms_ls_section(mc, sec):
                 finished.add(r["series"])
             ls_ms_season_play(by_season[r["series"]], r)
     none = 0
-    for s in mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q):
+    for s in shows if shows is not None else mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q):
         tv = _pids(s).get("tvdb", "")
         none += not tv.isdigit()
         if tv.isdigit():

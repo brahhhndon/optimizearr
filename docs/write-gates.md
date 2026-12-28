@@ -1805,7 +1805,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
     `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
     `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off. A server that lists no library
-    or no title stops the delete too.
+    or no title stops the delete too. For the confirm and the delete, a second Jellyfin or Emby is asked only for the ticked
+    shows (`ms_played`'s `series`); every other show there counts as not read, which holds it.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or

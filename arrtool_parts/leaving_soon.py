@@ -429,10 +429,10 @@ def _ls_seerr(seerr, app, it):
     return a or b
 
 
-def ls_plex_section(pc, sec):
-    """-> {state key: {"rk", "title", "last" (lastViewedAt), "added"}} for the section's movies or shows"""
+def ls_plex_section(pc, sec, only=None):
+    """-> {state key: {"rk", "title", "last" (lastViewedAt), "added"}} for the section's movies or shows. only: ms_ls_section's"""
     if isinstance(pc, MediaServerClient):
-        return ms_ls_section(pc, sec)
+        return ms_ls_section(pc, sec, only)
     out = {}
     if sec["type"] == "movie":
         for m in pc.paged(f"/library/sections/{sec['key']}/all", type=1, includeGuids=1):
@@ -1904,10 +1904,10 @@ def ls_more_needs(conf, names):
                          for lb in libs)}
 
 
-def _ls_more_inputs(model, conf, names, now_ts):
+def _ls_more_inputs(model, conf, names, now_ts, only=None):
     """the other media servers' plays (ls_other_plays), and, read only when a rule needs them, the watchlists
     (skip_watchlisted) and each user's plays (the per-user rules). A source a rule needs that can't be read stops the run, as _leaving_soon_inputs does."""
-    need, out = ls_more_needs(conf, names), dict(zip(("others", "other_notes"), ls_other_plays(model, conf, names)))
+    need, out = ls_more_needs(conf, names), dict(zip(("others", "other_notes"), ls_other_plays(model, conf, names, only)))
     if need["watchlist"]:
         out["watchlist"], out["watchlist_note"] = ls_watchlists_known(model, now_ts)
     # per-user rules: a Plex library's plays come from Tautulli; Jellyfin's and Emby's from the server itself
@@ -1947,12 +1947,14 @@ def ls_uncounted_plays(c, names=None):
     return out
 
 
-def ls_other_plays(model, conf, names):
+def ls_other_plays(model, conf, names, only=None):
     """1.2.8: what the media servers that aren't a library's own say of its titles -> ({server: {state key: [each item's row, as
     ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words,
     True when a play there can be missed: the Delete confirm says those too)]). Every movie or TV library there is
     read. One that can't be read raises, and so does a server that lists nothing (its disk can be away): its plays aren't known,
-    and not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
+    and not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so).
+    only: the state keys that are decided on (the confirm, the press, "Why is it in"); a TV library's other series are then
+    rows that say unread. The sync and plan read everything"""
     out, notes = {}, []
     for srv in (["plex"] if isinstance(model.c.get("plex"), dict) else []) + ms_watch_sources(model):
         want = {"movie" if model.inst(n)["app"] == "radarr" else "show" for n in names if ls_server(conf, n) != srv}
@@ -1972,7 +1974,7 @@ def ls_other_plays(model, conf, names):
                     continue
                 found = 0
                 for sec in [x for x in secs if x["type"] == kind]:
-                    rows = ls_plex_section(pc, sec)
+                    rows = ls_plex_section(pc, sec, only)
                     for k, r in rows.items():
                         got[k] += r.get("rows") or [r]
                     found += len(rows)
@@ -2341,15 +2343,15 @@ def leaving_soon_explain(model, args, conf, names):
     missing = [n for n in names if n not in clients]
     if missing:
         die(f"{', '.join(missing)} could not be read")
-    exact = any(str(it.get("title") or "").strip().lower() == want for n in names
-                for it in clients[n][0].get("/movie" if clients[n][1] == "radarr" else "/series") or []
-                if isinstance(it, dict))
+    its = [(clients[n][1], n, it) for n in names
+           for it in clients[n][0].get("/movie" if clients[n][1] == "radarr" else "/series") or [] if isinstance(it, dict)]
+    exact = any(str(it.get("title") or "").strip().lower() == want for _app, _n, it in its)
     pick = (lambda n, it: str(it.get("title") or "").strip().lower() == want) if exact else \
         (lambda n, it: want in str(it.get("title") or "").lower())
     trace = {"want": pick, "out": {}}
     try:
         watch, seerr = _leaving_soon_inputs(model, conf, names, now_ts)
-        more = _ls_more_inputs(model, conf, names, now_ts)
+        more = _ls_more_inputs(model, conf, names, now_ts, {ls_key(app, it) for app, n, it in its if pick(n, it)})
         comps = {}
         for srv, ns in groups.items():
             comps.update(leaving_soon_compute(model, clients, ls_client(model, srv), conf, ns, now_ts, watch, seerr,
@@ -3626,7 +3628,7 @@ def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):
     dk = {n: {k for m, k in sels if m == n} for n in names}
     try:
         watch, seerr = _leaving_soon_inputs(model, conf, names, now_ts, fresh)
-        more = _ls_more_inputs(model, conf, names, now_ts)
+        more = _ls_more_inputs(model, conf, names, now_ts, {k for _n, k in sels})
         comps = {}
         for srv, ns in groups.items():
             comps.update(leaving_soon_compute(model, clients, ls_client(model, srv), conf, ns, now_ts, watch, seerr,
