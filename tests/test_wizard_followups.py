@@ -317,6 +317,77 @@ class TypedAndNotNow(W.Page):
         self.assertEqual(h["Location"], "/wizard?step=3")
 
 
+class NotUsed(W.Page):
+    """a first start with only Radarr, or only Sonarr: the other example library is left out on step 2, and Save writes
+    a config without it"""
+    def first(self, **conf):
+        with open(os.path.join(os.path.dirname(HERE), "config", "instances.example.json"), encoding="utf-8") as fh:
+            cfg = dict(json.load(fh), _seeded_by="first start", **conf)
+        self.start(cfg)
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+
+    def step2(self):
+        return self.req("GET", "/wizard?step=2", self.h)[1].decode()
+
+    def saved(self):
+        with open(self.svc.config_path, encoding="utf-8") as fh:
+            return json.load(fh)["instances"]
+
+    def test_either_one_is_left_out_and_save_writes_the_other(self):
+        for gone, kept in (("sonarr", "radarr"), ("radarr", "sonarr")):
+            with self.subTest(gone=gone):
+                self.setUp()
+                self.first()
+                self.assertIn(f"value='unuse~{gone}'", self.step2())
+                url = f"http://10.0.0.5:{'7878' if kept == 'radarr' else '8989'}"
+                self.post({"step": "2", "go": f"unuse~{gone}", f"url~{kept}": url})
+                draft = self.state()["draft"]
+                self.assertEqual((draft["unused"], draft["libs"][kept]["url"]), ([gone], url))     # the other answer stays
+                self.assertIn(gone, self.saved())                                                  # nothing before Save
+                page = self.step2()
+                self.assertIn(f"value='reuse~{gone}'", page)
+                self.assertNotIn(f"name='key~{gone}'", page)
+                self.assertNotIn(gone, self.svc.wizard_lib_keys())
+                forms = S.wizard_forms(draft, self.svc.cfg)
+                self.assertIn({"section": "instance_remove", "instance": gone}, forms)
+                self.assertFalse([k for f in forms for k in f if gone in k])
+                self.svc.wizard_save()
+                self.assertEqual(sorted(n for n in self.saved() if not n.startswith("_")), [kept])
+
+    def test_the_last_one_stays(self):
+        self.first()
+        self.post({"step": "2", "go": "unuse~sonarr"})
+        _, _, h = self.post({"step": "2", "go": "unuse~radarr"})
+        self.assertIn("radarr is the only library left", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual(self.state()["draft"]["unused"], ["sonarr"])
+
+    def test_it_comes_back(self):
+        self.first()
+        self.post({"step": "2", "go": "unuse~sonarr"})
+        self.post({"step": "2", "go": "reuse~sonarr"})
+        self.assertFalse(self.state()["draft"].get("unused"))
+        self.assertIn("name='key~sonarr'", self.step2())
+
+    def test_a_library_named_elsewhere_stays_and_says_where(self):
+        self.first(bazarr={"url": "http://10.0.0.5:6767", "api_key_env": "BAZARR_API_KEY", "instances": ["sonarr"]})
+        _, _, h = self.post({"step": "2", "go": "unuse~sonarr"})
+        self.assertIn("sonarr is still named in", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertFalse(self.state()["draft"].get("unused"))
+
+    def test_only_an_example_library_of_a_first_start(self):
+        self.first()
+        seeded = self.svc.cfg
+        real = json.loads(json.dumps(seeded))
+        real["instances"]["sonarr"]["url"] = "http://10.0.0.5:8989"
+        later = {k: v for k, v in seeded.items() if k != "_seeded_by"}
+        for cfg, may in ((seeded, True), (real, False), (later, False)):
+            self.assertEqual(S.wiz_may_unuse(cfg, "sonarr"), may)
+            self.assertEqual(len(S.wizard_libraries({"unused": ["sonarr"]}, cfg)), 1 if may else 2)      # a mark alone
+        with self.assertRaisesRegex(ValueError, "example address"):
+            S.wizard_unuse("sonarr", True, {}, {}, {"cfg": real})
+
+
 class AnswersChangedUnderTheConfirm(W.Page):
     """Save saves the answers its confirm page listed, never the ones another tab gave since"""
     def confirm(self):

@@ -4337,8 +4337,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
                 return to(2, f"{n}'s address is now {state['bases'][n]['to']}. Paste its key and press Save and test; the "
                              "address is saved with the rest on the last step.")
+            if go.startswith(("unuse~", "reuse~")):
+                n = go[6:]
+                draft = wizard_unuse(n, go.startswith("unuse~"), f, draft, ctx)
+                svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
+                return to(2, f"{n[:60]} is left out when you save on the last step. Until then nothing changes."
+                          if go.startswith("unuse~") else f"{n[:60]} is back: type its address and its key.")
             # the config's libraries and the ones added by hand on this step: the same key fields, the same save
-            step2 = list(_wiz_insts(svc.cfg)) + [m["name"] for m in draft.get("manual") or []
+            gone = wiz_unused(draft, svc.cfg or {})
+            step2 = [n for n in _wiz_insts(svc.cfg) if n not in gone] + [m["name"] for m in draft.get("manual") or []
                                                  if wizard_manual(draft, svc.cfg or {}, m["name"])]
             typed = [n for n in step2 if str(f.get(f"key~{n}") or "").strip()] \
                 if i == 2 and _wiz_static(svc.cfg) else []
@@ -4460,7 +4467,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u)
+                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u) and n not in gone
                              and wiz_plain_address(u) and wiz_plain_address(u) not in warned
                              for s in [svc.url_ping(u)] if s != 200]
                     if quiet:

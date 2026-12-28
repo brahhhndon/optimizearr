@@ -204,6 +204,9 @@ def wizard_clean(raw, cfg=None):
         manual.append({"name": m["name"], "app": m["app"], "url": wiz_plain_address(m["url"]).rstrip("/")[:200], "env": m["env"]})
     if manual:
         dr["manual"] = manual[:WIZARD_MANUAL_MAX]
+    un = [n for n in d.get("unused") or [] if _wiz_name_ok(n)] if isinstance(d.get("unused"), list) else []
+    if un:
+        dr["unused"] = list(dict.fromkeys(un))[:WIZARD_LIBS_MAX]          # step 2's "I don't use this one"
     # the rows dropped for a clash stay said on step 2 until the wizard moves past it (or the name is added again)
     for x in d.get("dropped") or [] if isinstance(d.get("dropped"), list) else ():
         if isinstance(x, dict) and _wiz_name_ok(x.get("name")) and _wiz_env_ok(x.get("env")) and \
@@ -393,11 +396,46 @@ def _wiz_ladder(app, cfg):
     return lads[0] if lads else None
 
 
+def wiz_may_unuse(cfg, name):
+    """step 2's "I don't use this one" is only for the first start's own example library, while its address is still the
+    example: any other one is taken out on Settings → Libraries, which asks first"""
+    i = _wiz_insts(cfg).get(name)
+    return bool(i and _wiz_static(cfg) and (cfg or {}).get("_seeded_by") and wiz_example_url(i.get("url")))
+
+
+def wiz_unused(draft, cfg):
+    """the config's libraries Save takes out: marked on step 2, and still ones that may be (wiz_may_unuse)"""
+    return [n for n in (draft or {}).get("unused") or [] if wiz_may_unuse(cfg, n)]
+
+
+def wizard_unuse(name, on, f, draft, ctx):
+    """step 2's "I don't use this one" (on) or "Use it after all": the mark in the draft, nothing else. Refused in
+    instance_remove_mutation's words when the config still names it, or nothing would be left"""
+    cfg = ctx.get("cfg") or {}
+    d = wizard_update(2, f, draft, ctx)
+    un = [n for n in d.get("unused") or [] if n != name]
+    if on:
+        if not wiz_may_unuse(cfg, name):
+            raise ValueError("only a library that still has the first start's example address can be left out here. Use "
+                             "Remove… on Settings → Libraries")
+        left = wizard_cfg(cfg, None, d.get("manual")) if d.get("manual") else copy.deepcopy(cfg)
+        for n in wiz_unused(dict(d, unused=un), cfg):
+            left["instances"].pop(n, None)
+        if len(_wiz_insts(left)) <= 1:
+            raise ValueError(f"{name} is the only library left: Optimizearr needs one Radarr or Sonarr")
+        config_mutation({"section": "instance_remove", "instance": name}, left)
+        un.append(name)
+        (d["libs"].get(name) or {}).pop("url", None)
+    d["unused"] = un
+    return d
+
+
 def wizard_libraries(draft, cfg):
-    """[(name, app, in the config now)] of the libraries the saved config will hold: the config's Radarr/Sonarr,
-    then the ticked ones Find libraries found, then the ones added by hand"""
+    """[(name, app, in the config now)] of the libraries the saved config will hold: the config's Radarr/Sonarr (not
+    the ones marked unused), then the ticked ones Find libraries found, then the ones added by hand"""
     insts = _wiz_insts(cfg)
-    out = [(n, i["app"], True) for n, i in sorted(insts.items())]
+    gone = wiz_unused(draft, cfg)
+    out = [(n, i["app"], True) for n, i in sorted(insts.items()) if n not in gone]
     for n, v in sorted((draft.get("libs") or {}).items()):
         if v.get("add") and n not in insts:
             out.append((n, v["app"], False))
@@ -438,11 +476,13 @@ def wizard_forms(draft, cfg):
         if m:
             f.update(new_url=m["url"], new_key_env=m["env"])
         forms.append(f)
+    gone = wiz_unused(draft, cfg)
+    forms += [{"section": "instance_remove", "instance": n} for n in gone]        # after the new ones: one always stays
     final = wizard_libraries(draft, cfg)
     modes = {"section": "general", "tab": "libraries"}
     if _wiz_static(cfg):
         for n, i in sorted(insts.items()):
-            u = (libs.get(n) or {}).get("url")
+            u = (libs.get(n) or {}).get("url") if n not in gone else None
             if u and u != str(i.get("url") or "").rstrip("/"):
                 modes[f"url_{n}"] = u
     want_mode = {}
@@ -536,8 +576,8 @@ def wizard_forms(draft, cfg):
                 f = {"section": "integration_many", "block": b}
                 for k, x in enumerate(xs):
                     f[f"url~{k}"] = x
-                    if bl.get(x):
-                        f[f"libs~{k}"] = ",".join(bl[x])
+                    if [n for n in bl.get(x) or () if n not in gone]:
+                        f[f"libs~{k}"] = ",".join(n for n in bl[x] if n not in gone)
                 forms.append(f)
             else:
                 login = WIZ_LOGIN_ENVS.get(b, {}) if b in (draft.get("logins") or ()) else {}
@@ -627,7 +667,7 @@ def wizard_form_step(f):
     """the wizard step a form (wizard_forms) was built from: a new library or an address 2, modes and language
     guards 3, quality profiles 4, an app or the private trackers 5, a report 6"""
     s = f.get("section")
-    if s == "instance_add":
+    if s in ("instance_add", "instance_remove"):
         return 2
     if s in ("integration", "integration_many"):
         return 5
@@ -668,6 +708,8 @@ def wizard_word_items(draft, cfg, noted=False):
             add("lib", f"Add the {f['new_app'].capitalize()} library {f['new_name']}, Read only to start"
                        + (f", at {f['new_url']} (its key goes in {f['new_key_env']}, saved on Settings → Keys)"
                           if f.get("new_url") else "") + ".")
+        elif s == "instance_remove":
+            add("lib", f"{f['instance']}, the first start's example, is left out: you don't use it.")
         elif s == "general":
             for k, v in sorted(f.items()):
                 if k.startswith("url_"):
@@ -1328,7 +1370,7 @@ def wiz_unreached(draft, ctx):
     if not reach or (not _wiz_static(cfg) and (draft or {}).get("host")
                      and (draft or {}).get("host") != str(((cfg.get("connection") or {}).get("host")) or "")):
         return {}
-    insts = _wiz_insts(cfg)
+    insts = {n: i for n, i in _wiz_insts(cfg).items() if n not in wiz_unused(draft, cfg)}
     typed = wizard_draft_urls(draft, cfg)
     lk = ctx.get("lib_keys") or {}
     at = parse_iso(ctx.get("reach_at"))
@@ -1589,7 +1631,14 @@ def _wiz_libraries(draft, ctx):
                         + (f"<div class=wkpill>{pill}</div>" if pill else ""))
             return ("<span class=mut>no key slot: this library's block in /config/instances.json names no key "
                     "variable (<code>api_key_env</code>), so the page can't hold its key</span>")
+        gone = wiz_unused(draft, cfg)
         for n, i in insts.items():                       # the config's order
+            if n in gone:
+                rows.append(f"<tr><td class=nw>{_e(n)}</td><td data-label=App>{_e(APP_NAMES.get(i['app'], i['app']))}</td>"
+                            "<td data-label=Address><span class=mut>left out: you don't use it</span></td>"
+                            f"<td data-label='API key'><button class=small name=go value='reuse~{_e(n)}'>Use it after all"
+                            "</button></td></tr>")
+                continue
             u = _wt(ctx, f"url~{n}", (libs.get(n) or {}).get("url") or str(i.get("url") or ""))
             ex = wiz_example_url(u)
             key = key_cell(n)
@@ -1600,6 +1649,8 @@ def _wiz_libraries(draft, ctx):
                                         f"{WIZ_APP_PORT.get(i['app'], 7878)}</span>")
                         + (" <span class='pill p-find'>same as the example: check it</span>" if ex else "")
                         + base_btn(n, u)
+                        + (f"<div><button class=small name=go value='unuse~{_e(n)}' aria-label='I don&#39;t use {_e(n)}'>"
+                           "I don't use this one</button></div>" if ex and wiz_may_unuse(cfg, n) else "")
                         + (wiz_reach_html(n, unreached[n], row=True) if n in unreached else "")
                         + f"</td><td class=wkey data-label='API key'>{key}</td></tr>")
         for m in man_:                                   # added by hand: its address is the one typed below
@@ -1617,9 +1668,11 @@ def _wiz_libraries(draft, ctx):
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
                                "store</span> for that address and never shown again. The address itself is saved "
                                "with the rest on the last step."),
-                          Html("Only have one of these apps? Every check waits for the other's key, so take the one you "
-                               "don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
-                               "Libraries</a> (it asks first).")]))
+                          Html("Only have one of these apps? Every check waits for the other's key, so "
+                               + ("press <b>I don't use this one</b> in its row. Save then leaves it out."
+                                  if any(wiz_may_unuse(cfg, n) for n in insts) else
+                                  "take the one you don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
+                                  "Libraries</a> (it asks first)."))]))
     elif insts:
         # the last Apps check's reach per library: an amber note with the reason, beside its type
         unreached = wiz_unreached(draft, ctx)

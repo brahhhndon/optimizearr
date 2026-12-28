@@ -10267,7 +10267,10 @@ class Service(PushRetry):
         out = {}
         man = {m["name"]: m for m in (draft or {}).get("manual") or [] if isinstance(m, dict)}
         wcfg = wizard_cfg(wcfg, None, list(man.values()))
+        kept = {n for n, _a, _h in wizard_libraries(draft, self.cfg or {})}         # none marked "I don't use this one"
         for n, i in _wiz_insts(wcfg).items():
+            if n not in kept:
+                continue
             env = self.key_env_for("arr", n) or (man.get(n) or {}).get("env")
             if not env:
                 continue
