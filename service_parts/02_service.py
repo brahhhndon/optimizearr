@@ -3356,7 +3356,7 @@ class Service(PushRetry):
         back = {e.get("id") for e in staged[i:] if e["kind"] == "overlay"}
         rows = [r for r in self.overlay_gone(n, ops) if r["id"] not in back]
         if not rows:
-            raise ValueError("No deleted title is left on that library's lists. Nothing was staged.")
+            raise ValueError("No such title is left on that library's lists. Nothing was staged.")
         old = [x for e in staged[i:i + 1] for x in e["entries"] if x.get("id") not in back]
         return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
                 "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}

@@ -1279,7 +1279,7 @@ def file_id_list(files):
 
 def left_alone_now(model, cli, app, r):
     """1.2.8: (why this target isn't searched any more or "", its movie or series as it is now). Read right before its search:
-    the owner may have unmonitored it, tagged it or given it a Keep profile since the run's list was made, and the app
+    the owner may have unmonitored it, tagged it or given it a Keep profile or one that delete_profiles names since the run's list was made, and the app
     searches an unmonitored title when it is told to. The same rules as the list's own, each lane with its own: missing and
     cutoff go by the episode, the other lanes by the season too. A search by episode loses the ones that aren't monitored any
     more. Raises when something can't be read"""
@@ -1305,12 +1305,15 @@ def left_alone_now(model, cli, app, r):
     why = tag_skip(it.get("tags"), sweep_tag_sets(cli, sw), r["lane"])
     if why:
         return why, it
-    if sw.get("skip_keep"):
+    lib = model.inst(r["instance"])
+    if sw.get("skip_keep") or (lib or {}).get("delete_profiles"):
         prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
         if prof is None:
             raise RuntimeError("its quality profile isn't there")
-        if variant_of(prof.get("name") or "") == "Keep":
+        if sw.get("skip_keep") and variant_of(prof.get("name") or "") == "Keep":
             return f"its profile is '{prof['name']}' now", it
+        if leaving_profile(lib, prof.get("name")):
+            return leaving_profile(lib, prof.get("name")), it
     return "", it
 
 

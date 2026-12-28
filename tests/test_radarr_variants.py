@@ -178,6 +178,27 @@ class OnlyAdds(RadarrVariants):
         self.assertNotIn(BARB, to)                 # stays in Keep
         self.assertEqual(to.get(HACK), EFF)        # moves in still happen
 
+    def test_a_first_file_between_plan_and_apply_is_no_difference(self):
+        """1.2.8 (R1-1, L6-4): a deleted title on a list, a move that is held, and a movie gets its first file,
+        and one the list names comes back"""
+        gone = {"title": "A Movie Deleted Since", "year": 1980, "tmdbId": 999999}
+        self.set_overlay({"Keep": [self.entry(BARB), gone, {"title": "Second Harbor", "year": 2021, "tmdbId": 78}]})
+        self.add_profile(3, KEEP, upgradeAllowed=True, formatItems=[dict(f, score=0) for f in self.radarr.profiles[0]["formatItems"]])
+        self.radarr.items.append({"id": 9, "title": "Quiet Harbor", "year": 2020, "tmdbId": 77, "qualityProfileId": 1,
+                                  "monitored": True, "hasFile": False, "runtime": 130})
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, ops, to, _out = self.radarr_plan()
+        self.assertEqual((to.get(BARB), len(ops["held_moves"]), len(ops["overlay_gone"]["entries"])), (None, 1, 2))
+        self.radarr.items[-1]["hasFile"] = True
+        self.radarr.files.append(dict(copy.deepcopy(next(f for f in self.radarr.files if f["movieId"] == HACK)), id=90, movieId=9))
+        self.assertEqual(self.radarr_plan()[1]["overlay_gone"]["titles"], ops["overlay_gone"]["titles"] + 1)
+        self.radarr.items.append({"id": 10, "title": "Second Harbor", "year": 2021, "tmdbId": 78, "qualityProfileId": 1,
+                                  "monitored": True, "hasFile": False, "runtime": 130})
+        self.assertIn("2 titles not moved into", self.radarr_plan()[1]["held_moves"][0])
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+
     def test_which_entries_name_a_deleted_title(self):
         """1.2.8 (M2-1): only an id no title has, and no title of that name: the plan names them, and still blocks"""
         kid = self.add_profile(3, KEEP, upgradeAllowed=False)

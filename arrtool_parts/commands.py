@@ -1346,8 +1346,9 @@ def cmd_apply(model, args):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
                   "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
-        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for
-        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None)
+        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for.
+        # overlay_gone is read by the page alone, and counts the titles with a file: every first download changes it
+        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None, overlay_gone=None)
         # (how many changes a held part counts is no difference either)
 
         def bare(ops_):

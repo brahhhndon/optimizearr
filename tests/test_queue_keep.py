@@ -171,6 +171,20 @@ class Act(SC.Act):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, understood=True)
         self.assertEqual(deletes(c), [KEEP.replace("removeFromClient=false", "removeFromClient=true")])
 
+    def test_a_download_named_after_its_address(self):
+        """1.2.8: SABnzbd names one it still fetches by its address, the indexer's key included"""
+        for proto, do in (("usenet", "queue-remove"), ("torrent", "queue-keep")):
+            with self.subTest(do=do):
+                c = arr([proto])
+                c._send = lambda m, p, d, _send=c._send: [dict(x, title="fetch https://ix.example/api?r=MadeUpKey77aa") for x in a] \
+                    if isinstance(a := _send(m, p, d), list) else a
+                kw = dict(do=do, queue=3)
+                said = [json.dumps(self.run_act({"kr": (c, "radarr", "5.0")}, preview=True, **kw)),
+                        json.dumps(self.run_act({"kr": (c, "radarr", "5.0")}, **kw)), json.dumps(self.journal())]
+                for x in said:
+                    self.assertIn("https://ix.example/[address hidden]", x)
+                    self.assertNotIn("MadeUpKey77aa", x)
+
     KEPT = "cross-seeded: B uses the same files"
 
     def act_remove(self, why, rf=None, **kw):

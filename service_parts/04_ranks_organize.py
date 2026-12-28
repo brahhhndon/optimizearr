@@ -1725,8 +1725,8 @@ def _describe_edit(e):
         return f"{e['instance']}: {e['title']}{year} to {e['variant']} (overlay.json)"
     if e["kind"] == "unlist":
         names = list(dict.fromkeys(gone_name(x) for x in e["entries"]))
-        return (f"{e['instance']}: take {plural(len(names), 'deleted title')} off its Keep / Efficient lists: "
-                f"{', '.join(names)} (overlay.json)")
+        return (f"{e['instance']}: take {plural(len(names), 'title')} it doesn't have any more off its Keep / Efficient lists: "
+                f"{', '.join(names[:8])}{f' and {len(names) - 8} more' if len(names) > 8 else ''} (overlay.json)")
     if e["kind"] == "convert":
         return ("Use this tool's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
                 "is kept in state/config-backups on Apply and no longer read")

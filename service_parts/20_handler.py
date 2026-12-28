@@ -3185,7 +3185,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if isinstance(preview, dict) and preview.get("refused"):
                         # the search after it could miss an episode in this file, or it is another library's file or the
                         # only copy: arrtool refuses it, so no button
-                        raise ValueError(f"{str(preview['refused'])[:400]} Nothing was deleted.")
+                        raise ValueError(f"{str(preview['refused'])[:arrtool.REFUSED_MAX]} Nothing was deleted.")
                 self._readable = True
                 act_text = with_playing_warning(act_confirm_text(
                     f, preview, getattr(svc, "naming_format_todo", lambda n: None)(f.get("instance"))

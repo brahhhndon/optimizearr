@@ -2,7 +2,7 @@
 search and SABnzbd resume, allowed on protect-mode libraries too, nothing else. Offline: the arr client's gate, the
 act command against fakes, and the page's /act route with a fake runner.
 Run: python3 -m unittest discover -s tests -v"""
-import io, json, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1182,6 +1182,12 @@ class PageConfirm(Page):
         self.assertEqual(code, 303)
         self.assertNotIn(b"name=confirmed", page)
         self.assertEqual([a[-2:] for a in self.ran], [["--fname=Parasite.mkv", "--preview"]])
+        # 1.2.8 (L6-6): two long names leave the way out whole
+        why = T.not_that_file({"relativePath": "a" * 250}, "b" * 250)
+        self.fake_runner({"ok": True, "preview": {"refused": f"{why} Another reason."}})
+        h = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[2]
+        said = self.svc.flash[re.search(r"error=(\w+)", h["Location"]).group(1)]
+        self.assertIn(T.OLD_ROW_WAY_OUT, str(said))
         self.fake_runner({"ok": True, "preview": {"recycle": "/bin"}})
         page = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[1].decode()
         self.assertRegex(page, r"name=['\"]?fname['\"]? value=['\"]?Parasite.mkv")               # the send carries it too
