@@ -180,7 +180,7 @@ title that lost most first, with the files and sizes then and now, and as CSV or
 - It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
   one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
 - The count for a library adds up only what is missing. Files added elsewhere don't lower it.
-- It only reads, and it offers no search.
+- It only reads, and it offers no search. One comparison runs at a time: another one is asked to try again in a minute.
 
 A copy opens with any tool that reads `.json.gz`. **Download** and **Compare with now** need the owner's login (a viewer login
 can't), and the support bundle never has a copy.
@@ -244,6 +244,9 @@ still inside a dated quarantine folder of a media root, no symlink, not in a Use
 your library kept is still on the disk. When that copy is gone, isn't known (orphans, a removed torrent's files, files
 moved by 1.2.2 or older), or failed the last integrity scan and hasn't changed since, the file stays and the page lists it: delete it by hand when you're sure. It waits for a Delete or
 Replace that is running, so the kept copy can't go at the same moment. Never scheduled. Move back… can't bring these back.
+
+The page lists the oldest 5,000 files. The button takes the oldest that may go, also from past those (1.2.11). It looks only as
+far as one press needs, so with more than that waiting the page says "at least".
 
 ## Integrity scan
 

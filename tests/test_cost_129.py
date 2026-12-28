@@ -1,6 +1,6 @@
 """1.2.9 (M6-1): what the upgrade search costs is said before it is turned on; the space to keep free has a field on
 Schedule, and only a new install starts with 50 GB. Offline."""
-import json, os, re, sys, tempfile, unittest
+import datetime, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,7 +109,7 @@ class TheCost(C.ServiceBase):
         said = self.notes([{"cutoff_unmet": 9, "files": 10, "bytes": 1}, {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12}],
                           [{"check": "recycle-bin", "sev": "warn"}], sweep={"max_searches_per_day": 150, KEY: 50}, qbit={"url": "x"})
         self.assertIn("up to 150 searches a day", said)
-        self.assertIn("Now you have 100 files below the wanted quality (about 500\u00a0GB). The sizes are what replacing "
+        self.assertIn("At the last audit (today) you had 100 files below the wanted quality (about 500\u00a0GB). The sizes are what replacing "
                       "them all would download, by the average size of your files.", said)
         self.assertIn("a torrent still seeds the old file", said)
         self.assertIn("radarr has no Recycle Bin: a replaced file is gone for good.", said)
@@ -119,7 +119,7 @@ class TheCost(C.ServiceBase):
         said = self.notes([{"cutoff_unmet": 100, "files": 1000}], [{"check": "recycle-bin", "sev": "danger"}],
                           sweep={"root_free_guard": False})
         self.assertIn("up to 480 searches a day", said)                    # the pace alone: 5 every 15 minutes
-        for w in ("Now you have", "torrent", "Recycle Bin", "GB free"):
+        for w in ("you had", "torrent", "Recycle Bin", "GB free"):
             self.assertNotIn(w, said)
 
     def test_x264_files_count_apart(self):
@@ -127,10 +127,17 @@ class TheCost(C.ServiceBase):
         said = self.notes([row])
         self.assertIn("600 files as x264 (about 3\u00a0TB) and 100 files below the wanted quality (about 500\u00a0GB), "
                       "and a file can be both.", said)
-        self.assertIn("Now you have 600 files as x264 (about 3\u00a0TB). The", self.notes([dict(row, cutoff_unmet=0)]))
+        self.assertIn("At the last audit (today) you had 600 files as x264 (about 3\u00a0TB). The", self.notes([dict(row, cutoff_unmet=0)]))
         said = self.notes([row], sweep={"lanes": {"x264": 0}})                 # a list it doesn't work through
         self.assertNotIn("x264", said)
-        self.assertIn("Now you have 100 files below", said)
+        self.assertIn("At the last audit (today) you had 100 files below", said)
+
+    def test_the_day_of_the_counts(self):
+        """1.2.11 (saved-2): the counts can be two weeks old"""
+        row = {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12, "at": S.iso(self.clock.t - datetime.timedelta(days=9))}
+        day = S.day_text(self.clock.t - datetime.timedelta(days=9), self.clock.t)
+        self.assertRegex(day, r"^[A-Z][a-z]+ \d")
+        self.assertIn(f"At the last audit ({day}) you had 100 files below", self.notes([row]))
 
     def test_a_read_only_library_it_searches_too(self):
         """its size isn't known (no audit), but its missing Recycle Bin is"""

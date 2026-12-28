@@ -478,6 +478,29 @@ class GonePage(VR.Base):
         os.remove(os.path.join(sd, T.STORAGE_FILES))
         self.assertIn("no current file list", S.storage_gone_read(sd, old["name"])["why"])
 
+    def test_a_second_comparison_waits_a_few_seconds_only(self):
+        self.go()
+        old, _new = self.lists([movie(1)], [])
+        with mock.patch.object(S, "STORAGE_GONE_WAIT", 0.05), S.STORAGE_GONE_LOCK:
+            self.assertEqual(S.storage_gone_read(self.svc.state_dir, old["name"])["why"],
+                             "A comparison is running. Try again in a minute.")
+            self.assertEqual(self.ask(old["name"], fmt="csv")[0], 409)
+        self.assertLessEqual(S.STORAGE_GONE_WAIT, 10)
+        self.assertTrue(S.storage_gone_read(self.svc.state_dir, old["name"])["rows"])      # and the lock is free again after each
+        self.assertTrue(S.STORAGE_GONE_LOCK.acquire(timeout=0))
+        S.STORAGE_GONE_LOCK.release()
+
+    def test_a_list_that_could_not_be_read_once_is_read_again(self):
+        """1.2.11 (saved-3)"""
+        self.go()
+        self.lists([movie(1)], [movie(1)])
+        self.svc._storage_files_cache = None
+        with mock.patch.object(T, "read_storage_files", return_value=None):
+            self.assertIsNone(self.svc.storage_files())
+        got = self.svc.storage_files()
+        self.assertEqual(len(got["files"]), 1)
+        self.assertIs(self.svc.storage_files(), got)                                 # a good read is kept
+
     def test_the_comparison_never_holds_a_whole_list_twice(self):
         """1.2.8 (gone-1): the lists are read with only the fields it needs, and the Storage page's own list is used while it is held"""
         self.go()

@@ -510,9 +510,47 @@ test("a page that lost the server says so once, and stops when it answers (1.2.9
     await l.pass(60);
     assert.equal(l.toasts().length, 0);
     assert.equal(l.page.reloads, 0);
-    says = NO_TIME; // asleep: one poll at its time limit is enough
+    says = NO_TIME; // one slow poll is no loss; a second in a row is
     await l.pass(6);
+    assert.equal(l.toasts().length, 0);
+    await l.pass(12);
     assert.equal(l.toasts().length, 1);
+  } finally {
+    l.done();
+  }
+});
+
+test("one slow poll between two answers says nothing (1.2.11)", async () => {
+  let n = 0;
+  const l = await livePage({ answer: () => [PULSE, NO_TIME, 500, NO_TIME][n++ % 4] });
+  try {
+    for (let i = 0; i < 40; i++) {
+      await l.pass(6);
+      assert.equal(l.toasts().length, 0);
+    }
+    assert.ok(n > 8);
+  } finally {
+    l.done();
+  }
+});
+
+test("a login page in front of the server is no answer, and still ends a page's own wait (1.2.11)", async () => {
+  /** @type {unknown} */
+  let says = new SyntaxError("Unexpected token '<'"); // status 200 with HTML: r.json() throws this
+  const l = await livePage({ answer: () => says, every: 10 });
+  try {
+    await l.pass(6);
+    assert.equal(l.toasts().length, 0);
+    await l.pass(12);
+    assert.match(l.toasts()[0], /^No answer from Optimizearr since /);
+    says = PULSE; // logged in again elsewhere
+    await l.pass(20);
+    assert.equal(l.toasts().length, 0);
+    says = { v: 0 }; // JSON, but another program's
+    await l.pass(40);
+    assert.equal(l.toasts().length, 1);
+    await l.pass(80);
+    assert.equal(l.page.reloads, 1); // the reload shows the login page, as before
   } finally {
     l.done();
   }

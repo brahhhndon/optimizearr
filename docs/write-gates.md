@@ -2640,7 +2640,8 @@ it wrongly.
     rows: each file, its date and age, what happens to it) with the tick box "I understand these files are deleted
     for good: this can't be undone", which the service (`act`) and arrtool (`--understood`) both require. Never
     scheduled, never in `RUN_NOW`, `JOB_ARGS` or `WEBHOOK_JOBS`.
-  - The target is file ids (sha1 of the path, 16 hex) the page listed, never a path. arrtool walks the quarantine
+  - The target is file ids (sha1 of the path, 16 hex) the page offered, never a path: the oldest that may go. 1.2.11: also
+    past the 5,000 files the page lists (`quarantine_for_page`). It is only an offer. arrtool walks the quarantine
     folders again and accepts only ids of files in an expired dated folder now.
   - At most `quarantine.max_per_confirm` files a confirm (20, hard max 100), in the service and in arrtool.
   - Each file is checked at the confirm page and again right before its unlink (`quarantine_expire_refusal`): a

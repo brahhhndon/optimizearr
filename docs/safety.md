@@ -191,7 +191,8 @@ Trends history and Find's title index in a form that is quicker to read.
   as before.
 - **What stays in its own file only.** `sweep-history.jsonl` (the upgrade search's searches) and `search-results.jsonl`
   (what each ended with, 1.1.8) are in the state folder, not in the database. Both are in your backup of `/config`.
-- **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept.
+- **Backups.** After the nightly audit a dated, consistent copy goes into `state/db-backups/`. The newest 3 are kept. One dated
+  after today, made while the clock ran ahead, isn't counted until its day comes (1.2.11).
   Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
