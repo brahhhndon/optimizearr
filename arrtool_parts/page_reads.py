@@ -661,10 +661,12 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
-        for k in until_gives_way(rows, lanes)[1]:     # 1.2.9: not held after all: its place is the cutoff lane's
-            r = next(r for r in rows if r.get("guard") == "until" and season_key(r) == k)
-            res["notes"] = [x for x in res["notes"] if x != (
-                f"season {r['season']}: " if r["season"] not in ("", None) else "") + f"held: {r['guard_why']}"]
+        was = [(r, r["guard_why"]) for r in rows if r.get("guard") == "until"]
+        gone = until_gives_way(rows, lanes)[1]
+        for r, why in was:        # 1.2.9: not held after all (its place is the cutoff lane's), or held for another reason
+            lead = (f"season {r['season']}: " if r["season"] not in ("", None) else "") + "held: "
+            res["notes"] = [lead + r["guard_why"] if x == lead + why else x for x in res["notes"]
+                            if x != lead + why or season_key(r) not in gone]
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]

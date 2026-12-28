@@ -178,8 +178,9 @@ can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, 
 details.
 
 A file that reached its score but is under the quality its profile wants is searched since 1.2.9. Radarr and Sonarr look at
-quality before score, so a 1080p file with a lower score may replace a good 720p one, also one with lossless sound or HDR.
-**Keep** or **Skip** on a title prevents it.
+quality before score, so a 1080p file with a lower score may replace a good 720p one. **Keep** or **Skip** on a title
+prevents it. A title whose file has lossless sound or HDR stays held, and so does one whose sound or picture the app hasn't
+read; for a season, one such file is enough. **Why no upgrade?** on its page says so.
 
 To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
 this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,

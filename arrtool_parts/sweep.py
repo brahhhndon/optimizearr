@@ -1180,7 +1180,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
     cut = (prof or {}).get("cutoffFormatScore")
     sc = [f.get("customFormatScore") for f in target if _cf_int(f.get("customFormatScore"))]
     if _cf_int(cut) and target and len(sc) == len(target) and min(sc) >= cut:
-        return [("until", (f"its file{'s score' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
+        return [("until", (f"its file{' scores' if len(sc) == 1 else 's score at least'} {min(sc):,}, at or above "
                            f"its profile's until score ({cut:,}): Radarr/Sonarr won't upgrade it"))]
     out = []
     pscore = _profile_scores(prof)
@@ -1263,6 +1263,20 @@ def false_language_block(files, prof, item):
     return out
 
 
+def rich_words(files, lossless_re):
+    """1.2.9: what a release of a better quality could take from these files: "its lossless sound (TrueHD) and HDR", or ""
+    with none of it. A file whose sound or picture the app hasn't read isn't known, so it is held too"""
+    sound, hdr, known = "", False, isinstance(lossless_re, str)
+    for f in files or ():
+        mi = (f.get("mediaInfo") if isinstance(f, dict) else None) or {}
+        codecs, kinds = audio_codecs(mi), [mi.get(k) for k in ("videoDynamicRangeType", "videoDynamicRange")]
+        known = known and bool(codecs) and kinds != [None, None]
+        sound = sound or next((c for c in codecs if isinstance(lossless_re, str) and re.search(lossless_re, c, re.I)), "")
+        hdr = hdr or any(str(k or "").strip().upper() not in ("", "SDR") for k in kinds)
+    has = [f"lossless sound ({sound[:30]})"] * bool(sound) + ["HDR"] * hdr
+    return "its " + " and ".join(has) if has else "" if known else "its sound or picture, which isn't known yet"
+
+
 def hold_rows(rows, note, *args):
     """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
     (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
@@ -1271,6 +1285,8 @@ def hold_rows(rows, note, *args):
         hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
         if hs:
             r["guard"], r["guard_why"] = hs[0]
+            if hs[0][0] == "until":
+                r["rich"] = rich_words(season_files, ctx.get("lossless_re"))
             r["holds"] = [list(h) for h in hs]
             r["files_fp"] = files_fp(season_files)
             r["files_n"] = len(season_files)
@@ -1390,7 +1406,8 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
     "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
-    ctx = dict(ctx, orig={it.get("id"): it})      # hold_rows: the title's original language
+    # hold_rows: the title's original language, and which sound is lossless
+    ctx = dict(ctx, orig={it.get("id"): it}, lossless_re=model.d["lossless_audio_re"])
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -3496,13 +3513,22 @@ def until_gives_way(rows, lanes):
     by Radarr/Sonarr, so the until score's hold gives its place to the cutoff lane's row of the same title (season): that
     row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, for a row whose
     file was seen (its guards could look), and in a season when every file under the wanted quality ("under") is one of
-    the held row's own: another one was no target of it, and the search would look for its episode too. -> (the rows left, the season keys that gave way: their missing episodes are
-    still searched one by one)"""
+    the held row's own: another one was no target of it, and the search would look for its episode too. A title (season)
+    with lossless sound or HDR stays held, and guard_why says so: the app looks at the quality first, so a plain 1080p
+    file would replace a good 720p one (the owner's choice of 2026-12-28). -> (the rows left, the season keys that gave
+    way: their missing episodes are still searched one by one)"""
     under = {season_key(r): set(r["file_ids"] if r.get("app") == "radarr" else r.get("under") or ()) for r in rows
              if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else {}
     gone = {season_key(r) for r in rows if r.get("guard") == "until" and r["lane"] in ("x264", "cf_score")
             and lanes.get(r["lane"]) != 0 and under.get(season_key(r))
             and under[season_key(r)] <= set(r.get("files") or r.get("file_ids") or ())}
+    for r in rows:
+        if r.get("guard") == "until" and season_key(r) in gone and r.get("rich"):
+            r["guard_why"] = r["guard_why"].replace(
+                ": Radarr/Sonarr won't upgrade it", ". It is under the quality its profile wants, but a better quality "
+                f"could replace {r['rich']}")
+            r["holds"] = [["until", r["guard_why"]]]
+    gone -= {season_key(r) for r in rows if r.get("guard") == "until" and r.get("rich")}
     return [r for r in rows if not (r.get("guard") == "until" and r["lane"] != "cutoff" and season_key(r) in gone)], gone
 
 
