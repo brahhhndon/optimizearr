@@ -4811,7 +4811,8 @@ INTEGRATION_EDITORS = {
                               _EDIT_TIMEOUT]),
     "plex": ("Plex", [("url", "url", "Address", None), ("token_env", "env", "Variable with its token", None),
                       ("path_map", "path_map", "Folders: Plex's path = this machine's path", None),
-                      ("min_age_hours", "int", "Not-in-Plex check: wait (hours)", (0, 720)), _SECTIONS_FIELD,
+                      ("min_age_hours", "int", "Not-in-Plex check: wait (hours)", (0, 720)),
+                      ("watch_history", "bool", "Read watch history", None), _SECTIONS_FIELD,
                       _EDIT_TIMEOUT]),
     "jellyfin": ("Jellyfin", [("url", "url", "Address", None), ("api_key_env", "env", "Variable with its API key", None),
                               ("user", "text", "User whose view is read", 100),
@@ -4923,7 +4924,7 @@ INTEGRATION_DEFAULTS = {"queue_clean": arrtool.QUEUE_CLEAN_DEFAULTS,
                         "rtorrent": {"timeout": 20},
                         "nzbget": {"timeout": 20, "days": 7, "stuck_hours": 6},
                         "sab": {"timeout": 30, "days": 7, "stuck_hours": 6},
-                        "plex": {"timeout": 60, "min_age_hours": 24},
+                        "plex": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
                         # watch history is read unless set to false (arrtool: watch_history is not False)
                         "jellyfin": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
                         "emby": {"timeout": 60, "min_age_hours": 24, "watch_history": True},
@@ -4949,6 +4950,10 @@ INTEGRATION_FIELD_HELP = {
     ("plex", "min_age_hours"): _MS_AGE_HELP.format(s="Plex"),
     ("jellyfin", "min_age_hours"): _MS_AGE_HELP.format(s="Jellyfin"),
     ("emby", "min_age_hours"): _MS_AGE_HELP.format(s="Emby"),
+    **{(k, "watch_history"): f"Leaving Soon asks {s} too, so a play there keeps a title. Turned off, a title watched only "
+                             "there can be deleted." for k, s in (("jellyfin", "Jellyfin"), ("emby", "Emby"))},
+    ("plex", "watch_history"): "Leaving Soon asks Plex too, so a play there keeps a title. Turned off, a title watched only there "
+                               "can be deleted. Plays that Tautulli has still count when the title has the same name there.",
     ("tautulli", "days"): "How far back the watch history is read.",
     ("tautulli", "recent_days"): "Sets the upgrade search's order: titles played within this many days are searched "
                                  "first, then ones played longer ago, then never played ones.",
@@ -5447,6 +5452,8 @@ def integration_mutation(f, cfg):
             picks = [str(f[k]) for k in sorted(f) if re.match(rf"^{re.escape(key)}~\d{{1,2}}\Z", str(k))]
             raw = "\n".join([str(raw or "")] + picks)
         v = _edit_value(kind, raw, label, lim, _edit_get(new, key))
+        if (name, key) == ("plex", "watch_history") and v:
+            v = None                 # on is what it does unset: a version before 1.2.8 refuses a config that has the key
         if _edit_get(new, key) != v:
             bad = arrtool.unknown_languages(v or []) if (name, key) == ("sub_audit", "languages") else []
             if bad:

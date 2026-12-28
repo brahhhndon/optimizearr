@@ -46,6 +46,8 @@ def preview(n=2, more=0):
              "release": "Made.Up.U.2020.1080p.x265-GRP", "protocol": "usenet", "client": "sab", "from_client": False,
              "files": "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download "
                       "client"}],
+        "finished": [{"instance": "radarr", "release": "Made.Up.Waits.2016.1080p.x265-GRP",
+                      "why": "it finished, and waits for its import"}],
         "imported": [{"instance": "radarr", "release": "Made.Up.Done.2018.1080p.x265-GRP", "why": ""}],
         "untied": [{"instance": "radarr", "release": "Made.Up.Rss.2017.1080p.x265-GRP",
                     "why": "grabbed from RSS, not from the run's search"}],
@@ -77,6 +79,8 @@ class Shapes(unittest.TestCase):
         self.assertIn("Usenet: only off the queue", h)
         self.assertIn("Already imported: not touched", h)
         self.assertIn("Made.Up.Done.2018", h)
+        self.assertIn("Finished, or not certain to be unfinished: left alone", h)
+        self.assertIn("Made.Up.Waits.2016", h)
         self.assertIn("Not tied to this run with certainty", h)
         self.assertIn("grabbed from RSS", h)
         self.assertIn("3 more are tied to this run", h)
@@ -189,6 +193,24 @@ class Page(D.HttpBase):
         said = list(self.svc.flash.values())[-1]
         self.assertIn("Removed 1 download of the 1 you confirmed", said)
         self.assertIn("no longer in the queue", said)
+
+    def test_a_download_whose_id_cannot_be_used_is_said(self):
+        """1.2.8 (removes-1): it was left out without a word, and the page said nothing was downloading"""
+        self.start()
+        ck = self.login()
+        nzb = f"radarr|{'0f3c' * 8}|queue"
+        rows = self.out["preview"]["remove"]
+        rows[0]["id"], rows[1]["id"] = nzb, "radarr|[redacted]|queue"
+        body = self.get(ck)[1].decode()
+        self.assertEqual(re.findall(r"name=id value='([^']+)'", body), [nzb, "radarr|sabnzbd_nzo_9|queue"])
+        self.assertIn("1 download of this run is still downloading, but its id can't be used here", body)
+        for x in rows:
+            x["id"] = "radarr|[redacted]|queue"
+        self.svc.act_at.clear()
+        body = self.get(ck)[1].decode()
+        self.assertIn("Nothing to take out of the queue", body)
+        self.assertIn("3 downloads of this run are still downloading, but their ids", body)
+        self.assertNotIn("None of the downloads", body)
 
     def test_the_tick_the_count_and_the_ids_are_checked_before_arrtool_runs(self):
         self.start()

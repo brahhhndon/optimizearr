@@ -490,9 +490,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.2.7"
+RESULTS_CHANGED_IN = "1.2.8"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.7"
+RESULTS_ASKED_IN = "1.2.8"
 
 
 def results_revision():
@@ -864,8 +864,11 @@ def _job_pill(name, j, rc, counts=None):
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
         if name == "verify" and verify_lossless_said(j.get("summary")):
-            said = " ".join(x for x in (verify_lossless_said(j["summary"]), verify_empty_said(j["summary"])) if x)
+            said = " ".join(x for x in (verify_lossless_said(j["summary"]), verify_keep_said(j["summary"]), verify_empty_said(j["summary"])) if x)
             return "ok", (f"<a class='pill p-warn' href='/changes#plan' title='{_e(said)}'>{lossless_waits(j['summary'])}</a>")
+        if name == "verify" and verify_keep_said(j.get("summary")):
+            said = " ".join(x for x in (verify_keep_said(j["summary"]), verify_empty_said(j["summary"])) if x)
+            return "ok", f"<a class='pill p-warn' href='/changes#plan' title='{_e(said)}'>Keep: a move is held</a>"
         if name == "verify" and verify_empty(j.get("summary")):
             # 1.1.6: it passed, but a library with nothing in it couldn't be checked: amber, never a plain green OK
             return "ok", (f"<span class='pill p-warn' title='{_e(verify_empty_said(j['summary']))}'>"
@@ -2952,8 +2955,11 @@ def status_tiles(st):
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
     elif verify_lossless_said(vj.get("summary")):
         # 1.2.7: it passed, and queue cleaning's removals wait for an Apply: said here, or nobody would know
-        said = " ".join(x for x in (verify_lossless_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
+        said = " ".join(x for x in (verify_lossless_said(vj["summary"]), verify_keep_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
         tile("/changes#plan", "Config check", "passed", f"{lossless_waits(vj['summary'])} for Apply, removals paused", "warn", said)
+    elif verify_keep_said(vj.get("summary")):
+        said = " ".join(x for x in (verify_keep_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
+        tile("/changes#plan", "Config check", "passed", "a title can't move to Keep, removals paused", "warn", said)
     elif verify_empty(vj.get("summary")):
         said = verify_empty_said(vj["summary"])
         # every job listed: the default view folds this one away as OK

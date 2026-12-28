@@ -206,6 +206,19 @@ class QueueCleaning(C.ServiceBase):
         svc = self.passed(self.CLEAN, to_lossless={"radarr": 2, "kids": 1})
         self.assertIn("3 movies wait to move to their Lossless copy", svc.queue_apply_hold())
 
+    def test_and_while_a_title_cannot_move_to_keep(self):
+        """1.2.8: its move is held, so it stays where a removal could have it searched. 1.2.7 paused through the failed check"""
+        said = self.CLEAN + ". (1 title can't move to Keep: run plan)"
+        for line, ver in ((said, {"to_keep": {"radarr": 1}}), (said, {}), (self.CLEAN, {"to_keep": {"kids": 1}}), (self.CLEAN, {"to_keep": ["odd"]})):
+            with self.subTest(line=line[-30:], ver=ver):
+                svc = self.passed(line, **ver)
+                hold = svc.queue_apply_hold()
+                self.assertTrue(hold.startswith("removals paused: 1 title on your Keep list can't move to Keep"))
+                self.assertFalse(self.applied(svc))
+        h = S.render_queue({"at": "2026-12-28T04:00:00", "rows": [], "applied": False}, hold, "x")
+        self.assertIn("<section class=warn><p>Removals paused: 1 title on your Keep list can&#x27;t move to Keep", h)
+        self.assertIn("href='/changes'>Changes to apply", h)
+
     def test_without_one_they_run(self):
         svc = self.passed(self.CLEAN)
         self.assertIsNone(svc.queue_apply_hold())
@@ -220,7 +233,8 @@ class QueueCleaning(C.ServiceBase):
         self.assertNotIn("Config backups →", h)
 
     def test_the_config_checks_line_says_it(self):
-        self.assertIn("queue cleaning's own removals are paused", S.summary_text(self.WAITS))
+        for line in (self.WAITS, self.CLEAN + ". (1 title can't move to Keep: run plan)"):
+            self.assertIn("queue cleaning's own removals are paused", S.summary_text(line))
         self.assertNotIn("queue cleaning", S.summary_text(self.CLEAN))
 
     def test_a_plan_still_reads_every_library(self):
@@ -259,6 +273,57 @@ class TheSearch(LosslessBase):
                 plan = T.sweep_plan(self.model, self.clients, sw, {}, {})
                 self.assertEqual({r["id"]: r["skip"] for r in plan[lane]}, {9: T.LOSSLESS_WAIT_SKIP, 10: ""})
                 self.assertEqual([r["id"] for r in T.interleave(plan)], [10])
+
+    def test_a_copy_that_is_on_the_delete_list(self):
+        """1.2.8: no plan moves it there, so "plan, then Apply" isn't the way out. It is held all the same"""
+        self.settle()
+        self.arrives()
+        self.arrives(10, audio="AC3")
+        self.model.c["instances"]["radarr"]["delete_profiles"] = [LOSSLESS]
+        said = T.LOSSLESS_GONE_SKIP.format(to=LOSSLESS)
+        self.assertIn(f"its Lossless copy '{LOSSLESS}' is in the library's delete_profiles", said)
+        rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264"), self.row(10, "x264")])
+        self.assertEqual([r.get("to_lossless") for r in rows], [said, None])
+        it = next(x for x in self.radarr.items if x["id"] == 9)
+        movie = {**it, "movieFile": next(f for f in self.radarr.files if f["movieId"] == 9)}
+        self.assertEqual(T.lossless_waiting_ids(self.model, "radarr", self.clients["radarr"][0], "radarr", [movie]), {9: said})
+
+    def test_a_copy_that_nothing_scores(self):
+        """1.2.8: a base profile that has scores and isn't named in score_profiles, and a hand-made Lossless copy without any:
+        an ordinary upgrade could replace the lossless sound there. The movie stays, and no search looks for it"""
+        self.settle()
+        base = copy.deepcopy(self.radarr.profiles[0])
+        base.update(id=70, name="Mine")
+        bare = copy.deepcopy(base)
+        bare.update(id=71, name="Mine" + T.SEP + "Lossless", formatItems=[dict(f, score=0) for f in base["formatItems"]])
+        self.assertTrue(any(f["score"] for f in base["formatItems"]))
+        self.radarr.profiles += [base, bare]
+        self.arrives(9, qualityProfileId=70)
+        self.arrives(10, qualityProfileId=70, audio="AC3")
+        ops, _R = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.clients["radarr"][0], "radarr"))
+        self.assertNotIn(9, [m["id"] for m in ops["moves"]])
+        self.assertIn(f"1 title not moved into '{bare['name']}'", str(ops["notes"]))
+        self.assertIn(f"'{bare['name']}' has the name of a Lossless copy, but nothing scores it here", str(ops["notes"]))
+        rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264"), self.row(10, "x264")])
+        self.assertEqual([r.get("to_lossless") for r in rows], [T.LOSSLESS_BARE_SKIP.format(to=bare["name"], base="Mine"), None])
+        bare["formatItems"][0]["score"] = 5                              # it has scores of its own: as before
+        rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264")])
+        self.assertEqual(rows[0]["to_lossless"], T.LOSSLESS_WAIT_SKIP)
+
+    def test_a_held_move_still_counts_as_waiting(self):
+        """1.2.8 (writes-3): no plan moves it, its sound can be replaced all the same: the check, the drift and queue cleaning's
+        pause go on as they did for a planned one"""
+        self.settle()
+        self.arrives()
+        self.model.c["instances"]["radarr"]["delete_profiles"] = [LOSSLESS]
+        out = self.check(True, [SAID, f"warn  radarr: 1 title not moved into '{LOSSLESS}'"])
+        self.assertIn(f"({SAID})", out.strip().splitlines()[-1])
+        self.assertEqual(self.verified["to_lossless"], {"radarr": 1})
+        self.assertTrue(S.lossless_hold(out.strip().splitlines()[-1], {}))
+        self.assertIn("when the plan holds the move back, it says what to change first", S.lossless_hold("", self.verified))
+        rc, out = self.run_cmd(T.cmd_drift)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("radarr a move waits", out)
 
     def test_allow_an_upgrade_does_not_let_it_go(self):
         r = dict(self.row(9, "x264"), to_lossless=T.LOSSLESS_WAIT_SKIP)
@@ -323,6 +388,25 @@ class TheSearch(LosslessBase):
         self.assertIn("Run plan on <a href='/changes#plan'>Changes</a>, then press Apply.", h)
         self.assertNotIn("Search now", h)
 
+    def test_why_not_names_the_way_out_of_each_and_offers_no_search(self):
+        """1.2.8: a copy that is on the delete list, and one that nothing scores"""
+        libs = {"radarr": {"app": "radarr"}}
+        plan = "plan on <a href='/changes#plan'>Changes</a>, then press Apply."
+        for why, words in ((T.LOSSLESS_WAIT_SKIP, "Run " + plan),
+                           (T.LOSSLESS_GONE_SKIP.format(to=LOSSLESS), "Take that copy off <code>delete_profiles</code>"),
+                           (T.LOSSLESS_BARE_SKIP.format(to=LOSSLESS, base="1080p"), "Tick its profile under")):
+            t = {"id": 9, "instance": "radarr", "title": "Quiet Harbor 9", "year": 2020, "monitored": True,
+                 "targets": [{"lane": "x264", "skip": why}]}
+            h = S.why_not_card(t, libs, None, "/why-not")
+            with self.subTest(why=why):
+                self.assertIn(words, h)
+                self.assertIn(plan, h)
+                self.assertNotIn("Search now", h)
+                self.assertNotIn("Nothing to do", h)
+                self.assertIn("Interactive Search", h)
+        t["targets"][0]["skip"] = "searched in the last 7 days"
+        self.assertIn("Search now", S.why_not_card(t, libs, None, "/why-not"))
+
     def test_the_pages_say_it_in_amber(self):
         line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (2 movies wait to move to their Lossless copy: plan, then Apply)"
         self.assertTrue(S.verify_lossless_said(line))
@@ -386,6 +470,43 @@ class TheApply(LosslessBase):
         now, _x = T.plan_instance(held.model, "radarr", "radarr", T.read_live(held.mem, "radarr"))
         self.assertEqual(now["rollout"]["held_other"], n + 1)
         rc, out = held.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK", out)
+
+    def test_a_late_title_hides_no_real_leftover(self):
+        """1.2.8: the late move is no fault, and what the app put back beside it still is"""
+        self.settle()
+        real = T.execute
+
+        def put_back(*a, **k):
+            real(*a, **k)
+            if k.get("readback", True):                    # the Apply itself, not the plan's rehearsal in memory
+                self.radarr.profiles[0]["cutoffFormatScore"] += 5
+        with mock.patch.object(T, "execute", put_back):
+            rc, out, _ = self.go(self.arrives)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("1 title(s) arrived or moved since the plan", out)
+        self.assertIn("re-plan after apply still shows 1 change(s)", out)
+
+    def test_one_more_held_title_is_no_difference(self):
+        """1.2.8: how many titles a move is held for is words: a title that comes to it since the plan doesn't refuse the Apply"""
+        self.settle()
+        base = dict(copy.deepcopy(self.radarr.profiles[0]), id=70, name="Mine")
+        bare = dict(copy.deepcopy(base), id=71, name="Mine" + T.SEP + "Lossless")
+        bare["formatItems"] = [dict(f, score=0) for f in base["formatItems"]]
+        self.radarr.profiles += [base, bare]
+        self.arrives(9, qualityProfileId=70)
+        rc, out, wrote = self.go(lambda: self.arrives(10, qualityProfileId=70))
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(wrote)
+        ops, _R = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.clients["radarr"][0], "radarr"))
+        self.assertIn("2 titles not moved into 'Mine", str(ops["held_moves"]))       # one when the plan was made
+
+    def test_a_late_title_while_the_sizes_are_read_again(self):
+        """1.2.8: each new read leaves the late move out too, or it could never come to nothing"""
+        self.settle()
+        with mock.patch.object(T, "only_size_ops", lambda ops: True), mock.patch.object(T.time, "sleep", lambda s: None):
+            rc, out, _ = self.go(self.arrives)
         self.assertEqual(rc, 0, out)
         self.assertIn("APPLY OK", out)
 

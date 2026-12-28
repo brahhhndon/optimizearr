@@ -1426,11 +1426,17 @@ def key_label(k):
     return str(k).replace("_", " ").replace("-", " ")
 
 
-def _merge_into(dst, src):
-    """src's keys into dst: maps merge key by key, everything else (lists, numbers) replaces"""
+def _merge_into(dst, src, path):
+    """src's keys into dst (path: the keys that lead there): maps merge key by key, a list of what to leave alone is
+    added to (arrtool.IMPORT_JOIN), everything else (other lists, numbers) replaces"""
     for k, v in src.items():
-        if isinstance(v, dict) and isinstance(dst.get(k), dict):
-            _merge_into(dst[k], v)
+        at = path + (str(k),)
+        if isinstance(v, dict):
+            if not isinstance(dst.get(k), dict):
+                dst[k] = collections.OrderedDict()
+            _merge_into(dst[k], v, at)
+        elif isinstance(v, list) and arrtool.import_joins(at):
+            dst[k] = arrtool.import_joined(arrtool.import_own_list(dst.get(k), at), v)
         else:
             dst[k] = copy.deepcopy(v)
 
@@ -1441,7 +1447,7 @@ def materialize_import(cfg, e):
     for b, v in (e.get("blocks") or {}).items():
         if not isinstance(cfg.get(b), dict):
             cfg[b] = collections.OrderedDict()
-        _merge_into(cfg[b], v)
+        _merge_into(cfg[b], v, (b,))
     for n, v in (e.get("instances") or {}).items():
         ic = cfg["instances"][n]
         for k in ("quality_profiles", "quality_sizes"):
@@ -1453,6 +1459,61 @@ def materialize_import(cfg, e):
         if v.get("keep_formats"):
             cur = ic.get("keep_formats") if isinstance(ic.get("keep_formats"), list) else []
             ic["keep_formats"] = cur + [x for x in v["keep_formats"] if x not in cur]
+
+
+def _import_own_words(v, names=False):
+    """a value the config has now, in a few words: names in full (up to 20), a list of rules as a count. Not
+    names: any list as a count"""
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, dict):
+        return ", ".join(f"{key_label(k)} {_import_own_words(x, names)}" for k, x in v.items() if x is not None)[:300]
+    if isinstance(v, list):
+        if any(isinstance(x, dict) for x in v):
+            return f"{len(v)} rule{'' if len(v) == 1 else 's'}"
+        if not names:
+            return plural(len(v), "name")
+        return ", ".join(arrtool.redact(str(x))[:80] for x in v[:20]) + (f" and {len(v) - 20} more" if len(v) > 20
+                                                                         else "")
+    return arrtool.redact(str(v))[:80]
+
+
+def import_effects(cfg, e, names=False):
+    """what an import does to settings the config (as it is before this import) has already -> {path: words}: a list
+    of what to leave alone is added to, anything else is replaced. A setting it only fills in has no entry. A rule that names
+    people says how many, never who. names: the owner is reading, so tags, trackers and clients are named; else how many"""
+    out = collections.OrderedDict()
+
+    def said(at, v):
+        if at[-1] in LS_PEOPLE_RULES and isinstance(v, (list, str)):
+            return plural(len(v) if isinstance(v, list) else 1, "person", "people")
+        return _import_own_words(v, names)
+
+    def walk(cur, src, path):
+        for k, v in src.items():
+            at, own = path + (str(k),), cur.get(k)
+            if isinstance(v, dict) and (own is None or isinstance(own, dict)):
+                walk(own or {}, v, at)
+            elif not own and at[-1] == "favorites_users" and cur.get("skip_favorites"):
+                out[".".join(at)] = "replaces: everybody's favorites"           # no names: everybody's count today
+            elif isinstance(v, list) and arrtool.import_joins(at):
+                have = arrtool.import_own_list(own, at)
+                both = arrtool.import_joined(have, v)
+                if have:
+                    out[".".join(at)] = ("yours has all of it already" if len(both) == len(have) else
+                                         "added to yours, together: " + said(at, both))
+            elif own not in (None, "", []) and own != v:
+                out[".".join(at)] = "replaces yours: " + said(at, own)
+    for b, v in (e.get("blocks") or {}).items():
+        walk(cfg[b] if isinstance(cfg.get(b), dict) else {}, v, (str(b),))
+    for n, v in (e.get("instances") or {}).items():
+        ic = (cfg.get("instances") or {}).get(n) or {}
+        for k in ("quality_profiles", "quality_sizes"):
+            have = ic.get(k) if isinstance(ic.get(k), dict) else {}
+            for name, val in (v.get(k) or {}).items():
+                if have.get(name) and have[name] != val:
+                    out[f"instances.{n}.{k}.{name}"] = "replaces your whole entry of that name"
+    return out
 
 
 def moves_by_label(doc):
@@ -1491,6 +1552,11 @@ def materialize_fmtkeep(ic, e):
             ic[key] = cur
         else:
             ic.pop(key, None)
+
+
+def gone_name(x):
+    """a deleted title on a list, as the pages name it"""
+    return (str(x["title"]) if x.get("title") else f"id {x['id']}") + (f" ({x['year']})" if x.get("year") else "")
 
 
 def describe_edit(e):
@@ -1657,6 +1723,10 @@ def _describe_edit(e):
     if e["kind"] == "overlay":
         year = f" ({e['year']})" if e.get("year") else ""
         return f"{e['instance']}: {e['title']}{year} to {e['variant']} (overlay.json)"
+    if e["kind"] == "unlist":
+        names = list(dict.fromkeys(gone_name(x) for x in e["entries"]))
+        return (f"{e['instance']}: take {plural(len(names), 'title')} it doesn't have any more off its Keep / Efficient lists: "
+                f"{', '.join(names[:8])}{f' and {len(names) - 8} more' if len(names) > 8 else ''} (overlay.json)")
     if e["kind"] == "convert":
         return ("Use this tool's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
                 "is kept in state/config-backups on Apply and no longer read")

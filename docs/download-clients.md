@@ -102,8 +102,8 @@ A hardlink outside the torrent folders, such as the arr's import into the librar
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
 path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
 Readarr that couldn't be read, a torrent folder that couldn't be walked, a
-torrent saved under a `usenet` folder that can't be read here, a torrent whose files are missing here (its disk or mount may
-be away) and that has a file of the same size or whose file list couldn't be read (yet), any torrent
+torrent saved under a `usenet` folder that can't be read here, a torrent whose files, or some of them, are missing here (its disk or
+mount may be away) and that has a file of the same size or whose file list couldn't be read (yet), any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue. Only while such a file list isn't read yet does queue cleaning keep the row for its next run.
 
@@ -126,8 +126,11 @@ folders `sab.path_map` and `nzbget.path_map` point at. A map that names the whol
 when the Usenet folder lies beside the torrents and is named `usenet`, or SABnzbd told `usenet-audit` where it is: then
 only that folder counts. That is for one Usenet client: with two on shared folders, give each its own. Otherwise
 everything under the map counts as Usenet, and the page says to set it to the client's own download folder.
-If your client saves in another folder than the one named `usenet`, always set the map to that folder: Optimizearr can't
-tell, and a torrent saved in the client's real folder could be deleted.
+
+Since 1.2.8 a map of NZBGet that names the whole share keeps every torrent under it, also with a folder named `usenet` beside
+them. NZBGet's real folder isn't known: the call that tells it also tells its passwords, so Optimizearr never makes it. Set
+`nzbget.path_map` to NZBGet's own download folder, and only that folder counts. If SABnzbd saves in another folder than the one named
+`usenet`, set its map to that folder, or run `usenet-audit` once: without either, a torrent saved in SABnzbd's real folder can be deleted.
 
 **Layouts that keep every torrent:** an app whose root folder is the whole share (`/data` or `/downloads` itself), and a
 Usenet client's map that covers the torrents with no Usenet folder found beside them, or with a second Usenet client.

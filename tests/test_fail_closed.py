@@ -99,12 +99,16 @@ class QueueCleanPerLibraryHold:
         p = T.state_path(self.model, "verified.json")
         with open(p) as fh:
             ver = json.load(fh)
-        I.wjson(p, dict(ver, to_lossless={"radarr-archive": 1}))
-        self.queue()
-        rc, out = self.run_cmd(T.cmd_queue_clean, apply=True)
-        self.assertEqual(rc, 0, out)
-        self.assertEqual(self.dels(), ["/queue/1?"])                 # the malware one still goes, by the owner's own press
-        self.assertIn("a movie in radarr-archive waits to move to its Lossless copy", self.held()[2])
+        for key, words in (("to_lossless", "a movie in radarr-archive waits to move to its Lossless copy"),
+                           ("to_keep", "a title in radarr-archive can't move to Keep")):         # 1.2.8: a held move to Keep too
+            with self.subTest(key=key):
+                self.radarr.writes.clear()
+                I.wjson(p, dict(ver, **{key: {"radarr-archive": 1}}))
+                self.queue()
+                rc, out = self.run_cmd(T.cmd_queue_clean, apply=True)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.dels(), ["/queue/1?"])         # the malware one still goes, by the owner's own press
+                self.assertIn(words, self.held()[2])
 
     def test_each_other_result_holds_with_its_own_reason(self):
         for tok, words in (("edits", "found formats edited in radarr"), ("down", "couldn't reach radarr"),
@@ -240,7 +244,7 @@ class ServicePassesDriftHold(C.ServiceBase):
         # the page's bulk Remove passes the same hold
         svc.jobs["drift"] = {"rc": 3}
         with mock.patch.object(svc, "queue_bulk_off", return_value=None):
-            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade"], {"understood": "1", "n": "1"})
+            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade|files|none"], {"understood": "1", "n": "1"})
         self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
 
 
@@ -360,15 +364,15 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "key"}}
         seen = []
         svc._queue_bulk_exec = lambda extra: (seen.append(extra), {"ok": True, "preview": [
-            {"id": "radarr|abc|not_upgrade", "instance": "radarr", "title": "x"}]})[1]
+            {"id": "radarr|abc|not_upgrade|files|none", "instance": "radarr", "title": "x"}]})[1]
         with mock.patch.object(svc, "queue_bulk_off", return_value=None):
             svc.queue_bulk_preview()
-            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade"], {"understood": "1", "n": "1"})
+            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade|files|none"], {"understood": "1", "n": "1"})
         self.assertEqual(seen[0][0], "--preview")
         for a in (seen[0], args):
             self.assertEqual(self.libs_arg(a), "radarr=clean,sonarr=key")
             self.assertIn("--hold-not-upgrade", a)
-        self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade", "--max=1", "--understood"])
+        self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade|files|none", "--max=1", "--understood"])
 
 
     def test_report_mode_passes_the_same_hold(self):

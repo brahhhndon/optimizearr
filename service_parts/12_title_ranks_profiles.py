@@ -177,6 +177,7 @@ def title_files_table(res, files, back, libs):
         if _int(f.get("id")) > 0 and lib in (libs or {}):
             acts.append(act_form(dict(base, do="delete-file", file=str(_int(f["id"])), after="search",
                                       path=str(f.get("relative") or f.get("name") or "")[:400],
+                                      fname=arrtool._base_name(f.get("name") or f.get("relative")),
                                       label="Replace file…",
                                       aria=f"Replace file {str(f.get('name') or '')[:200]}…"), back, "small"))
         fm = ", ".join(_strs(f.get("formats"))[:8])
@@ -243,12 +244,14 @@ def title_queue_rows(qs, libs, marks, back):
     def cells(r):
         grab = r.get("queue_id") and not r.get("category") and str(r.get("status") or "") in arrtool.QUEUE_GRAB_STATES
         state = queue_mark(r, marks) or ("held by a delay profile" if grab else
+                                         "downloading" if queue_healthy(r) else
                                          "torrent in error" if r.get("category") == "client_error" else
                                          str(r.get("category") or r.get("status") or "").replace("_", " "))
+        why = queue_normal_words(r) if queue_healthy(r) and not queue_mark(r, marks) else str(r.get("detail") or "")[:200]
         return (f"{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
                 + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
                 + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div>", state,
-                f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div>", "<div class=acts>"
+                f"<div class=mut>{_e(why)}</div>", "<div class=acts>"
                 + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
                 + queue_explain_words(r) + "</div>")
 
@@ -915,6 +918,8 @@ def title_queue_words(queue):
     if stuck:
         return (f"<b class=warn>{plural(len(stuck), 'download')} stuck</b>: see "
                 "<a href='#queue'>In the queue</a> below.")
+    if all(queue_healthy(r) for r in rows):
+        return f"{plural(len(rows), 'download')} on {'its' if len(rows) == 1 else 'their'} way: see <a href='#queue'>In the queue</a> below."
     return f"{plural(len(rows), 'download')} in the queue: see <a href='#queue'>In the queue</a> below."
 
 
@@ -1579,7 +1584,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         marks = ctx.get("queue_marks") or {}
         # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
         d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>"
-                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>")
+                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>"
+                 + (f"<p class=mut>{_e(age_[0].upper() + age_[1:])}. Check now on <a href='/queue'>Queue</a> reads it again.</p>"
+                    if (age_ := report_age_words([rat.get("queue")], "queue check")) else ""))
     sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
     hd = [r for r in ctx.get("held") or [] if isinstance(r, dict)]
     if sr or up or hd:
@@ -3842,35 +3849,62 @@ def review_row_id(it):
     return hashlib.sha256(str(it.get("id")).encode("utf-8", "replace")).hexdigest()[:12]
 
 
-def review_at(rows, i, after="", before=""):
+def review_at(rows, i, after="", before="", did="", row=""):
     """1.2.7: which card a review link opens. after / before: the row it was pressed on (review_row_id). While that row
-    is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row"""
+    is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row.
+    1.2.8: did: the row just answered, the same way. row: that very card (a refusal, Cancel). The rows keep the list's
+    order and none is passed over: a label on a row says what was done to its title, not that this row was looked at"""
     for k, r in enumerate(rows):
-        if after and review_row_id(r) == after:
+        if row and review_row_id(r) == row:
+            return k
+        if review_row_id(r) in (after or "-", did or "-"):
             return k + 1
         if before and review_row_id(r) == before:
             return max(0, k - 1)
     return max(0, i - 1) if after else i
 
 
-def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before=""):
+def review_waiting(rows, sent=None, seen=()):
+    """1.2.8: the places of a review's rows that have no answer yet. seen: the rows a review card's own button answered
+    (Service.review_seen), by review_row_id and never by title: one title can have a row for each file. A command that
+    failed since, or a row still found after the fix, waits again"""
+    out = []
+    for k, r in enumerate(rows):
+        label, done = fix_done_html(r, sent)
+        if review_row_id(r) not in seen or (label and not done):
+            out.append(k)
+    return out
+
+
+def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before="",
+                      did="", row="", sent=None, seen=()):
     """/fix/review: one To fix row at a time, as a full card with all its buttons, and Previous / Hide / Next with a
     progress bar. Writes nothing itself (Hide is the usual /fix/ignore: the service's own state). area "all": every
-    open problem, one after another"""
+    open problem, one after another. 1.2.8 (X2-1): an answer goes on to the next card, with what was done above it (did);
+    a row whose title got a command carries the list's label (sent: commands_sent). i None (the link that opens a review):
+    the first row that has no answer yet (seen: review_waiting)"""
     rows = fix_review_rows(items, area)
+    wait = review_waiting(rows, sent, seen)
+    if i is None:
+        i = wait[0] if wait else 0
     every = area in FIX_REVIEW_TABS
     lbl = FIX_REVIEW_TAB_WORDS[FIX_REVIEW_TABS[area]] if every else FIX_AREAS.get(area, area)
     back_list = f"/fix?tab={FIX_REVIEW_TABS[area]}" if every else f"/fix?area={area}"
     out = [flash_html(note, err)]
-    i = review_at(rows, i, after, before)
-    if not rows or (i >= len(rows) if after else done and i >= len(rows) - 1):
-        said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after) and rows else "Nothing left to review here.")
+    i = review_at(rows, i, after, before, did, row)
+    if not rows or (i >= len(rows) if after or did else done and i >= len(rows) - 1):
+        said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after or did) and rows else "Nothing left to review here.")
+        n_ = len(rows) - len(wait)
+        said += (f" {n_:,} of them {'was' if n_ == 1 else 'were'} answered a short time ago and {'leaves' if n_ == 1 else 'leave'} the "
+                 "list once the next check finds nothing." if n_ else "")
+        said += f" {len(wait):,} {'has' if len(wait) == 1 else 'have'} no answer yet." if n_ and wait else ""
         out.append(f"<section class=ok><h2>{_e(lbl)}</h2><p>{_e(said)}</p><p>"
+                   + (f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={wait[0] if wait else 0}'>"
+                      f"{'Go to the first without an answer' if wait else 'Look at them again'}</a> " if n_ else "") +
                    f"<a class=btn href='{_e(back_list)}'>Back to the list</a></p></section>")
         return page("Review", "".join(out), h1=REVIEW_H1, current="/fix")
     i = min(max(0, i), len(rows) - 1)
     it = rows[i]
-    back = f"/fix/review?area={area}&i={i}"
     ref = fix_ref(it)
     what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
     files = ""
@@ -3882,16 +3916,22 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  (f"<li class=mut>… and {len(fl) - FILES_SHOWN} more</li>" if len(fl) > FILES_SHOWN else "") +
                  "</ul></details>")
     last = i + 1 >= len(rows)
-    me = review_row_id(it)
+    me, label = review_row_id(it), fix_done_html(it, sent)[0]
+    back = f"/fix/review?area={area}&i={i}&row={me}"
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
-    nav = []
+    # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
+    main, more = fix_actions(it, ov, arrs, back, flat="bar")
+    nav, hides = [], []
     if i > 0:
-        nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}'>‹ Previous</a>")
+        nav.append(f"<a class='btn prev' href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}' "
+                   "aria-label=Previous>‹<span> Previous</span></a>")
+    nav.append(main)
     if it["area"] != "problem":
         for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
                                                                "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
-            nav.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
-                                 aria=f"{words}: {str(it['what'])[:120]}"))
+            hides.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
+                                   aria=f"{words}: {str(it['what'])[:120]}"))
+        nav.append(hides.pop(0))
     # the row's own button (Import…, Search…) is the one primary on the card; moving on is a plain button
     nav.append(f"<a class='btn nav next' href='{_e(nxt)}'>{'Next ›' if not last else 'Done'}</a>")
     pills = (" <span class='pill p-find'>new</span>" if it.get("new") else "")
@@ -3907,6 +3947,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"
                f"{where}<h3>{kind_tag(it)}{' ' if it.get('kind') else ''}{what}{legacy_tag() if it.get('legacy') else ''}{pills}</h3>"
+               + (f"<div class=rvdone>{label}</div>" if label else "") +
                f"<p class=mut>{_e(it.get('library') or '')}{' · ' if it.get('library') and it.get('detail') else ''}"
                f"{_e(plural_fix(it.get('detail')))}{' · ' + fix_titles_html(it, libs) if it.get('titles') else ''}"
                f"</p>{means}"
@@ -3915,12 +3956,12 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  f"{fix_steps_html(it.get('steps'), flat=True)}{fix_area_cmd(it.get('area'), it.get('fix'))}</div></div>{files}"
                + fix_cmd_html(it.get("area"), it.get("cmd"))
                + stage_hint_html(it)
-               + f"<div class='acts rvacts'>{fix_actions(it, ov, arrs, back, flat=True)}</div>"
+               + (f"<div class='acts rvacts'>{more}{''.join(hides)}</div>" if more or hides else "")
                + f"<div class='acts revnav'>{''.join(nav)}</div></section>")
     # M13: one way back (the link above the card); and where a hidden row is found again
     hid_url = page_url("/fix", tab=FIX_REVIEW_TABS[area], ignored="1") if every else page_url("/fix", area=area,
                                                                                             ignored="1")
-    out.append("<p class='mut rvnote'>Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
+    out.append("<p class='mut rvnote'>An answer goes on to the next card. Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
                f"good). Hidden rows are listed under <a href='{_e(hid_url)}'>Hidden</a> on To fix, each with Show "
                "again.</p>")
     # each card its own tab title, so Next is heard as a new page

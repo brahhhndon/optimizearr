@@ -64,8 +64,8 @@ def cli_parser():
                     help="read every queue once and save the report alone: removes nothing and gives no strike")
     sp.add_argument("--only-ids", metavar="IDS", default=None,
                     help="with --apply, --understood and --max: remove only these downloads (library|download id|"
-                         "category, comma separated, at most 25), each only if a fresh run still flags it for that "
-                         "reason (the page's Remove the N flagged downloads…)")
+                         "category|files, queue or move|none, block or search, comma separated, at most 25), each only if a "
+                         "fresh run still flags it for that reason and its removal would do just that (the page's Remove the N flagged downloads…)")
     sp.add_argument("--max", type=int, default=None, help="with --only-ids: the number of ids the confirm listed")
     sp.add_argument("--understood", action="store_true", help="with --only-ids: the confirm page's tick box")
     sp.add_argument("--hold-not-upgrade", metavar="REASON", default="",
@@ -134,7 +134,15 @@ def cli_parser():
     sp.add_argument("--keep-torrent", action="store_true", dest="keep_torrent",
                     help="queue-remove: the torrent stays in the client with its files whatever a fresh check says (its "
                          "confirm page said it stays)")
+    sp.add_argument("--keep-files", dest="keep_files", metavar="HASHES",
+                    help="qbit-remove-*-files: the torrents whose files stay whatever a fresh check says (the first 12 "
+                         "characters of each hash; the confirm page said they stay). Needed without --preview. First d "
+                         "(the others are deleted) or q (they go to the quarantine: refused when they wouldn't any more)")
+    sp.add_argument("--subs", metavar="IDS", help="quarantine: the subtitles that go along with their videos, as the confirm "
+                                                  "page listed them (s, then 10 characters each); any other stays")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
+    sp.add_argument("--fname", help="delete-file: the file's name as the button's row had it. Another file under that number "
+                                    "now: refused")
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
     sp.add_argument("--key"); sp.add_argument("--preview", action="store_true",
@@ -299,6 +307,8 @@ def cli_parser():
     sp = p("relabel-files", help="the page's Relabel…: one library, one stored group -> the group its files are named")
     sp.add_argument("--library", required=True); sp.add_argument("--stored", required=True)
     sp.add_argument("--found", required=True); sp.add_argument("--max", type=int, default=RELABEL_MAX)
+    sp.add_argument("--files", metavar="IDS", help="only these files (Radarr/Sonarr's file ids, comma-separated): the ones "
+                                                   "the confirm page listed")
     sp.add_argument("--page", action="store_true", help="the last line is JSON for the page's confirm")
     sp.add_argument("--apply", action="store_true")
     sp.add_argument("--understood", action="store_true", help="with --apply: the confirm page's tick box")

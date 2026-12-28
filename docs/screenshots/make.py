@@ -959,6 +959,7 @@ def write_storage(sd, files):
                   and r.get("item") == c["item"] and r.get("file") == c["file"]), None)
         if f and isinstance(f.get("size"), (int, float)):
             c["gb"] = round(f["size"] / GB, 1)
+        c["name"] = os.path.basename(c["path"])
     wj(os.path.join(sd, "storage-audit.json"), {"at": at(1, 3), "duplicates": [dup], "fs": {
         # what the arrs' Recycle Bins hold, said beside the space saved (Status, Upgrades, Space hogs, the week)
         "recycle_bins": {n: {"path": f"/data/recycle/{n}", "gb": g, "files": c, "oldest_days": 6}

@@ -143,7 +143,7 @@ class Move(unittest.TestCase):
 
     def act(self, do, target, **kw):
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
-                                  understood=kw.pop("understood", False))
+                                  understood=kw.pop("understood", False), subs=kw.pop("subs", None))
         return T.act_quarantine(self.m, args, self.jpath, lambda **r: self.out.append(r), clients=self.clients,
                                 snap=kw.pop("snap", self.snap), day="20261208")
 
@@ -162,6 +162,8 @@ class Move(unittest.TestCase):
         self.assertTrue(rows[0]["ok"])
         self.assertFalse(rows[1]["ok"])                            # the arr still lists it
         self.assertIn("still used", rows[1]["why"])
+        f = {"do": "quarantine", "target": self.ids(self.stray, self.kept)}               # 1.2.8 (151)
+        self.assertEqual(S.client_confirm_target(f, self.out[-1]["preview"]), self.ids(self.stray))
         self.assertTrue(os.path.exists(self.stray))                # a preview moves nothing
         with self.assertRaises(T.Abort):                           # the danger confirm's tick box
             self.act("quarantine", self.ids(self.stray))
@@ -226,6 +228,46 @@ class Move(unittest.TestCase):
         for p in subs + [self.stray]:
             self.assertTrue(os.path.isfile(p), p)
 
+    def test_only_the_subtitles_the_confirm_said_go_along(self):
+        """1.2.8 (removes-2): they were looked up again at the press, whatever the page said of them"""
+        base = os.path.splitext(self.stray)[0]
+        goes, used = touch(base + ".en.srt"), touch(base + ".fr.srt")
+        real = T.quarantine_references
+        with mock.patch.object(T, "quarantine_references", lambda *a: ({*real(*a)[0], used}, "")):
+            self.act("quarantine", self.ids(self.stray), preview=True)
+        p = self.out[-1]["preview"]
+        self.assertEqual([r["ok"] for r in p["rows"]], [True, True, False])                     # one is shown as left alone
+        self.assertEqual(S.client_confirm_text({"do": "quarantine"}, p).count("goes with it"), 1)       # only of the one that does
+        said = S.client_confirm_keep({"do": "quarantine"}, p)
+        self.assertEqual(said, "s" + T.quarantine_id(goes)[:T.QUARANTINE_SUB_ID])
+        late = touch(base + ".nl.srt")                                                          # and one comes after the page
+        for bad in ("", "x", said + "0", said + ",", self.ids(goes)):
+            with self.assertRaises(T.Abort):
+                self.act("quarantine", self.ids(self.stray), understood=True, subs=bad)
+        self.act("quarantine", self.ids(self.stray), understood=True, subs=said)
+        self.assertEqual([os.path.exists(x) for x in (self.stray, goes, used, late)], [False, False, True, True])
+        self.assertIn("2 refused", self.out[-1]["message"])
+
+    def test_a_confirm_that_lists_no_subtitle_moves_none(self):
+        base = os.path.splitext(self.stray)[0]
+        self.act("quarantine", self.ids(self.stray), preview=True)
+        said = S.client_confirm_keep({"do": "quarantine"}, self.out[-1]["preview"])
+        self.assertEqual(said, "s")
+        late = touch(base + ".srt")
+        self.act("quarantine", self.ids(self.stray), understood=True, subs=said)
+        self.assertEqual((os.path.exists(self.stray), os.path.exists(late)), (False, True))
+
+    def test_one_confirm_takes_so_many_subtitles(self):
+        base = os.path.splitext(self.stray)[0]
+        for i in range(3):
+            touch(f"{base}.{i}.srt")
+        with mock.patch.object(T, "QUARANTINE_SUBS_MAX", 2):
+            self.act("quarantine", self.ids(self.stray), preview=True)
+        rows = self.out[-1]["preview"]["rows"]
+        self.assertEqual([r["ok"] for r in rows], [True, True, True, False])
+        self.assertIn("at most", rows[3]["why"])
+        self.assertLess(3 * 100 * 19 // 3 + T.QUARANTINE_SUBS_MAX * T.QUARANTINE_SUB_ID + 500, S.ACT_FORM_MAX)        # 100 ids and these
+
     def test_the_kept_copys_subtitles_stay_with_it(self):
         d = os.path.dirname(self.stray)
         mine = touch(os.path.join(d, "Old.2001.en.srt"))
@@ -233,6 +275,14 @@ class Move(unittest.TestCase):
         touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.en.srt"))
         touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.srt"))
         self.assertEqual(T.quarantine_sidecars(self.stray), [mine])
+
+    def test_subtitles_of_two_videos_with_one_name_stay(self):
+        """1.2.8 (H1-3): the copy that stays has the same name but for its ending"""
+        base = os.path.splitext(self.stray)[0]
+        touch(base + ".en.srt")
+        self.assertEqual(len(T.quarantine_sidecars(self.stray)), 1)
+        touch(base + (".mp4" if not self.stray.endswith(".mp4") else ".mkv"))
+        self.assertEqual(T.quarantine_sidecars(self.stray), [])
 
     def test_a_sidecar_an_arr_uses_stays(self):
         d = os.path.dirname(self.stray)
@@ -303,6 +353,30 @@ class Move(unittest.TestCase):
                 mock.patch.object(T, "_local_payload", lambda t, pm: here):
             refs, why = T.quarantine_references(self.m, self.clients, {"configured": True, "ok": True})
         self.assertIn(here + ".!qB", refs or (), why)
+        self.assertIn(here + ".part", refs or (), why)              # Transmission's ending
+
+    def test_deluges_own_file_list_counts(self):
+        """1.2.8 (H6-3): a name set by hand in Deluge names no file here"""
+        rel = os.path.relpath(self.stray, self.root)
+        row = {"hash": "h", "name": "My own name", "save_path": "/data", "content_path": "/data/My own name", "client_kind": "deluge"}
+        ok = {"h": ("/data", [(rel, 5, 1)])}
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists, said in ((lambda: ok, "still used by a torrent"), (lambda: {"h": ("/else", [(rel, 5, 1)])}, "no path here"),
+                            (lambda: {}, "no path here"), (down, "file lists couldn't be read")):
+            snap = {"configured": True, "ok": True, "path_maps": {"deluge": {"/data": self.root}}, "torrents": {"h": row},
+                    "clients": {"deluge": mock.Mock(all_files=lists)}}
+            with mock.patch.object(T, "_snap_client", lambda s, t: s["clients"]["deluge"]):
+                refs, why = T.quarantine_references(self.m, self.clients, snap)
+            if said.startswith("still"):
+                self.assertIn(said, T.quarantine_refusal(self.stray, [self.root], refs)[3])
+            else:
+                self.assertIsNone(refs)
+                self.assertIn(said, why)
+        row["has_metadata"] = False                                  # a magnet link: no files yet
+        with mock.patch.object(T, "_snap_client", lambda s, t: mock.Mock(all_files=lambda: {})):
+            self.assertIsNotNone(T.quarantine_references(self.m, self.clients, snap)[0])
 
 
 class Page(SC.Page):
@@ -327,7 +401,9 @@ class Page(SC.Page):
 
         def run(args, timeout):
             ran.append(args)
-            out = {"ok": True, "preview": {"rows": [{"src": f, "dst": "/q/old.mkv", "size": 64, "ok": True}]}} \
+            out = {"ok": True, "preview": {"rows": [{"id": T.quarantine_id(f), "src": f, "dst": "/q/old.mkv", "size": 64, "ok": True},
+                                                        {"src": f + ".srt", "sidecar_of": f, "ok": True, "sub": "0123456789"},
+                                                        {"src": f + ".x", "sidecar_of": f, "ok": False, "sub": "9876543210"}]}} \
                 if "--preview" in args else {"ok": True, "message": "moved"}
             return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
         self.svc.act_runner = run
@@ -340,7 +416,12 @@ class Page(SC.Page):
         self.assertIn("error=", h["Location"])
         self.assertEqual(len(ran), n)
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
-        self.assertEqual(ran[-1][-4:], ["act", "--do=quarantine", f"--target={T.quarantine_id(f)}", "--understood"])
+        self.assertIn("error=", h["Location"])                       # 1.2.8: a page that doesn't say which subtitles go along
+        self.assertIn("doesn't say which subtitles", str(list(self.svc.flash.values())[-1]))
+        self.assertEqual(len(ran), n)
+        self.assertIn("name='keep' value='s0123456789'", page)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1", keep="s0123456789"))
+        self.assertEqual(ran[-1][-5:], ["act", "--do=quarantine", f"--target={T.quarantine_id(f)}", "--subs=s0123456789", "--understood"])
         # a path is never accepted as a target
         with self.assertRaises(ValueError):
             self.svc.act_args({"do": "quarantine", "target": f})

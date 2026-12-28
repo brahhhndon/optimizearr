@@ -320,6 +320,23 @@ class VerifyDown(unittest.TestCase):
         self.assertNotIn("couldn't reach", h)
         self.assertNotIn("Check config again", h)
 
+    KEPT = ("APPLY OK: invariants hold, and a re-plan only deletes 'Old one' (radarr), which the app kept. Next: take it off the "
+            "library's delete_profiles")
+
+    def test_a_kept_profile_is_not_nothing_left_to_change(self):
+        """1.2.8: Changes has its own table for the Apply's last line, and the plain APPLY OK matched this one"""
+        plain = "APPLY OK: invariants hold and a re-plan is empty. Next: python3 arrtool.py verify"
+        self.assertIn("a fresh plan finds nothing left to change", S.apply_words(plain))
+        self.assertIn("has two parts", S.apply_words("APPLY OK (part 1 of 2: radarr): invariants hold."))
+        said = S.apply_words(self.KEPT)
+        self.assertIn("the app didn't delete 'Old one' (radarr). Until you take it off", said)
+        self.assertNotIn("nothing left to change", said)
+        for summary, words, never in ((plain, "Every change was made and read back.", "nothing left to change"),
+                                      (self.KEPT, "didn&#x27;t delete", "nothing left to change")):
+            h = S.render_apply_state(self.ap(summary=summary, verify_rc=0, verify_down=None), updated="Optimizearr was updated since.")
+            self.assertIn(words, h)
+            self.assertNotIn(never, h)
+
     def test_a_failed_write_is_still_red(self):
         h = S.render_apply_state(self.ap(rc=1, summary="APPLY FAILED: radarr: PUT /customformat/3 HTTP 500",
                                          verify_rc=None, verify_down=None))

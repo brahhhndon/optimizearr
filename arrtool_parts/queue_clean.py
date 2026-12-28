@@ -152,6 +152,9 @@ def queue_blocklists(cat, cfg):
     return QUEUE_CATEGORIES[cat][0] and (cat != "slow" or (cfg or {}).get("slow_blocklist") is not False)
 
 
+IGNORE_CLIENTS_MAX = 50
+
+
 def queue_clean_settings(model):
     cfg = copy.deepcopy(QUEUE_CLEAN_DEFAULTS)
     user = model.c.get("queue_clean") or {}
@@ -215,7 +218,7 @@ def queue_clean_rule_settings(cfg):
             '"tags": ["keep"]}')
     cfg["ignore"] = {k: [x.strip().lower() for x in ig.get(k, [])] for k in QUEUE_IGNORE_KEYS}
     ic = cfg.get("ignore_clients")
-    if not isinstance(ic, list) or len(ic) > 50 or not all(isinstance(x, str) and 0 < len(x.strip()) <= 100
+    if not isinstance(ic, list) or len(ic) > IGNORE_CLIENTS_MAX or not all(isinstance(x, str) and 0 < len(x.strip()) <= 100
                                                             for x in ic):
         die('config: queue_clean.ignore_clients is a list of Radarr/Sonarr\'s download-client names, e.g. ["qBittorrent '
             'manual"]')
@@ -1259,12 +1262,16 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             extra["low_availability"] = low_note
         if cat is None:
             if str(r.get("status") or "").lower() == "downloading" and len(ctx.setdefault("normal", [])) < 300:
-                # the page's folded "Downloading normally": what the queue read already says, report only
+                # the page's folded "Downloading normally": what the queue read already says. queue-clean never acts on
+                # it; its queue id is for the page's own Remove… (1.2.8), and not there where this tool removes nothing
+                qid = r.get("id") if isinstance(r.get("id"), int) and not any(queue_grouped(x) for x in rs) else None
                 item = r.get("series") or r.get("movie") or {}
                 size, left = _qnum(r.get("size")), _qnum(r.get("sizeleft"))
                 ctx["normal"].append({"instance": n, "title": item.get("title") or "?", "release": r.get("title") or "",
                                       "protocol": proto, "movieId": r.get("movieId"), "seriesId": r.get("seriesId"),
-                                      "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20]})
+                                      "size": size, "left": left, "timeleft": str(r.get("timeleft") or "")[:20],
+                                      "status": "downloading", "queue_id": qid, "downloadId": dl,
+                                      "qb": {"private": (t or {}).get("private")}})
             continue
         detail = app_words(detail)          # the client's words can name the tracker's address
         item = r.get("series") or r.get("movie") or {}
@@ -1983,8 +1990,10 @@ def queue_preview_row(r):
     """one download the page's bulk confirm lists: what it is, why it goes, and what the removal does to it"""
     p = str(r.get("path") or "")
     q = dict(x.split("=", 1) for x in p.partition("?")[2].split("&") if "=" in x)
-    return {"id": queue_row_id(r), "instance": r.get("instance"), "title": str(r.get("title") or "")[:200],
-            "release": str(r.get("release") or "")[:300], "category": r.get("category"),
+    return {"id": f"{queue_row_id(r)}|{queue_does(p)}", "instance": r.get("instance"),
+            "title": no_addresses(str(r.get("title") or ""))[:200],
+            # SABnzbd names a download it still fetches by its address, the indexer's key included
+            "release": no_addresses(str(r.get("release") or ""))[:300], "category": r.get("category"),
             "detail": str(r.get("detail") or "")[:200], "protocol": r.get("protocol"),
             "indexer": str(r.get("indexer") or "")[:100], "from_client": q.get("removeFromClient") == "true",
             # Radarr/Sonarr search again only for a download they blocklist (marked failed)
@@ -2026,18 +2035,37 @@ def dl_unhealthy(cli):
 
 # the page's "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): a run
 # limited to the downloads its danger confirm listed, by id. Each id is library|downloadId|category: the same download,
-# flagged for the same reason
+# flagged for the same reason. 1.2.8: and what the page said its removal does (queue_does), so that can't change either
 QUEUE_BULK_MAX = 25
-QUEUE_BULK_ID_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|([a-z_]{1,30})\Z")
+QUEUE_BULK_ID_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|([a-z_]{1,30})"
+                              r"\|(files|queue|move)\|(none|block|search)\Z")
 
 
 def queue_row_id(r):
-    """one flagged download's id on the page's confirm: library|downloadId|category"""
+    """one flagged download: library|downloadId|category (the confirm page's id has queue_does after it)"""
     return f"{r.get('instance')}|{r.get('downloadId')}|{r.get('category')}"
 
 
+def queue_does(path):
+    """what a removal's DELETE does, for the confirm page's id: files (it leaves the download client with its files), queue
+    (it stays there) or move (it stays, and goes to its post-import category), then none, block (blocklisted) or search (blocklisted, and searched again)"""
+    return ("files" if "removeFromClient=true" in path else "move" if "changeCategory=true" in path else "queue") + "|" + (
+        "none" if "&blocklist=true" not in path else "search" if "&skipRedownload=false" in path else "block")
+
+
+def queue_does_changed(said, does):
+    """why a removal that would do something else than the confirm page said isn't sent"""
+    was, would = said.split("|")[0], does.split("|")[0]
+    if was != would:
+        return "its files would go now, the page said they stay" if would == "files" else \
+            "it would stay in the client now, the page said it goes" if was == "files" else \
+            "it would go to its post-import category now, and didn't when the page was made" if would == "move" else \
+            "it wouldn't go to its post-import category now, and did when the page was made"
+    return "its blocklisting or new search isn't what the page said"
+
+
 def queue_bulk_ids(args):
-    """--only-ids for the page's bulk removal: None (a normal run), or the set of ids. Refused unless it is that exact
+    """--only-ids for the page's bulk removal: None (a normal run), or {queue_row_id: queue_does}. Refused unless it is that exact
     shape: --apply, --understood (the confirm's tick box), --max equal to the number of ids, at most QUEUE_BULK_MAX,
     every id well formed and none twice."""
     raw = getattr(args, "only_ids", None)
@@ -2052,9 +2080,10 @@ def queue_bulk_ids(args):
         die(f"--only-ids: 1 to {QUEUE_BULK_MAX} downloads, as the confirm page listed them: nothing was removed")
     if getattr(args, "max", None) != len(ids):
         die("--only-ids: --max must be the number of ids the confirm page listed: nothing was removed")
-    if len(set(ids)) != len(ids) or not all(QUEUE_BULK_ID_RX.match(x) for x in ids):
-        die("--only-ids: an id is not library|download id|category, or is listed twice: nothing was removed")
-    return set(ids)
+    if not all(QUEUE_BULK_ID_RX.match(x) for x in ids) or len({x.rsplit("|", 2)[0] for x in ids}) != len(ids):
+        die("--only-ids: an id is not library|download id|category|files, queue or move|none, block or search, or is listed "
+            "twice: nothing was removed")
+    return {x.rsplit("|", 2)[0]: x.split("|", 3)[3] for x in ids}
 
 
 # the last drift's result for one library -> why its "not an upgrade" removals are held (None: checked clean, not
@@ -2207,14 +2236,18 @@ def _cmd_queue_clean(model, args):
     try:
         with open(state_path(model, "verified.json")) as fh:
             vh = json.load(fh) or {}
-        vh, was_empty, to_move = vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ())
+        vh, was_empty, to_move, to_keep = (vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ()),
+                                           set(vh.get("to_keep") or ()))
     except (OSError, ValueError, AttributeError, TypeError):
-        vh, was_empty, to_move = None, set(), set()
+        vh, was_empty, to_move, to_keep = None, set(), set(), set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
                    if vh != desired_hash(model) else
                    # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
                    f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
-                   "held in every library until you apply it" if to_move else "")
+                   "held in every library until you apply it" if to_move else
+                   # 1.2.8: so does a title whose move to Keep is held: a removal could have it searched where it is
+                   f"a title in {', '.join(sorted(map(str, to_keep)))} can't move to Keep, so 'not an upgrade' is held in every "
+                   "library until that is fixed (the plan says what to change)" if to_keep else "")
     nu_hold = drift_hold or verify_hold
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
@@ -2303,6 +2336,10 @@ def _cmd_queue_clean(model, args):
                         print(f"  {r['title']}: not removed: {why}")
                         continue
                 path = with_change_category(queue_delete_path(r, cfg, remove_failed), r, cats, ctx.get("snap"))
+                if only is not None and queue_does(path) != only[queue_row_id(r)]:
+                    r.update(act=False, held=queue_does_changed(only[queue_row_id(r)], queue_does(path)))
+                    print(f"  {r['title']}: not removed: {r['held']}")
+                    continue
                 r["path"] = path
                 if "changeCategory=true" in path:
                     r["moved_category"] = True
@@ -2388,13 +2425,13 @@ def _cmd_queue_clean(model, args):
         errs = {queue_row_id(r): r["error"] for r in out if r.get("error") and queue_row_id(r) in only}
         now_rows = {f"{r.get('instance')}|{r.get('downloadId')}": r for r in out}
         skipped = []
-        for i in sorted(only - done - set(errs)):
+        for i in sorted(set(only) - done - set(errs)):
             r = now_rows.get(i.rsplit("|", 1)[0])
             why = ("no longer in the queue" if r is None else
                    f"flagged as {r['category']} now, not {i.rsplit('|', 1)[1]}" if queue_row_id(r) != i else
                    f"held: {r['held']}" if r.get("held") else f"waiting: {r['waiting']}" if r.get("waiting") else
                    "not removable now (a guard held it)")
-            skipped.append({"id": i, "why": why})
+            skipped.append({"id": i, "title": str((r or {}).get("title") or "")[:200], "why": why})
             print(f"  SKIPPED {i}: {why}")
         print(f"\nQUEUE CLEAN (the page's {len(only)}): {len(done)} removed, {len(skipped)} skipped, {len(errs)} failed")
         print(json.dumps({"ok": True, "removed": sorted(done), "skipped": skipped,
@@ -2898,6 +2935,28 @@ def search_undo_match(inst, app, searches, grabs, imports, others, queue):
     return out
 
 
+def search_undo_finished(model, clients, recs, snap=None):
+    """1.2.8: why the Undo leaves this download alone, or "". recs: its queue records. What the app says (download_finished),
+    and for a torrent what its client says: the app's queue can lag behind it. A client that is set up and can't be read, or
+    that doesn't say how far the torrent is: nobody can tell, so it stays. snap: qbit_snapshot's answer, read once for a list"""
+    why = next((w for w in map(download_finished, recs) if w), "")
+    if why or not any(isinstance(q, dict) and q.get("protocol") == "torrent" for q in recs):
+        return why
+    try:
+        snap = qbit_snapshot(model, clients) if snap is None else snap
+    except Exception as e:                              # noqa: BLE001  anything at all: leave it
+        return f"its download client couldn't be read ({redact(str(e))[:80]})"
+    if not snap.get("configured"):
+        return ""                                       # no torrent client here: the app's word is all there is
+    if not snap.get("ok"):
+        return f"{snap.get('label') or 'its download client'} couldn't be read ({str(snap.get('why') or '?')[:80]})"
+    t = (snap.get("torrents") or {}).get(str(recs[0].get("downloadId") or "").lower())
+    if t is None:
+        return ""                                       # not seen: act_cross_seed_keep leaves it and its files in its client
+    done = known_progress(t)
+    return "its download client doesn't say how far it is" if done is None else "its download client has all of it" if done >= 1 else ""
+
+
 def search_undo_preview_row(n, app, t, torrent, keep, from_client):
     q = t["queue"][0]
     item = q.get("movie") if app == "radarr" else q.get("series")
@@ -2907,7 +2966,7 @@ def search_undo_preview_row(n, app, t, torrent, keep, from_client):
              "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download client")
     return {"id": f"{n}|{t['downloadId']}|{'files' if from_client else 'queue'}", "instance": n,
             "title": title or f"#{q.get('movieId') if app == 'radarr' else q.get('seriesId')}",
-            "release": str(q.get("title") or t.get("release") or "")[:300],
+            "release": no_addresses(str(q.get("title") or t.get("release") or ""))[:300],
             "protocol": "torrent" if torrent else "usenet",
             "client": str(q.get("downloadClient") or "")[:100], "from_client": from_client,
             "kept": str(keep)[:200] or None, "files": files, "queue_id": q.get("id")}
@@ -2958,6 +3017,20 @@ def _other_searches(model, jdir, name, start, end):
     return out
 
 
+def search_undo_print(**kw):
+    """act_print, with each download's id whole (1.2.8): Radarr and Sonarr give an NZBGet download one of 32 hex characters, which
+    the redactor takes for a key, and the page sends the id back. Only an id of the page's own shape; a key this run knows still goes"""
+    whole = lambda i, hid: _redact_known(i) if isinstance(i, str) and SEARCH_UNDO_ID_RX.match(i) else hid           # noqa: E731
+    out = redact_tree(kw)
+    for was, now_ in ((kw.get("skipped"), out.get("skipped")), (kw.get("errors"), out.get("errors")),
+                      ((kw.get("preview") or {}).get("remove"), (out.get("preview") or {}).get("remove"))):
+        for x, y in zip(was or [], now_ or []):
+            y["id"] = whole(x["id"], y["id"])
+    if "removed" in kw:
+        out["removed"] = [whole(i, h) for i, h in zip(kw["removed"], out["removed"])]
+    print(json.dumps(out), flush=True)
+
+
 def cmd_undo_search_run(model, args):
     """Undo this search run…: the downloads one upgrade-search run started that are still in Radarr/Sonarr's queue,
     and with --apply --understood their removal, the confirm's ids only, each checked again right before its send.
@@ -2988,7 +3061,7 @@ def cmd_undo_search_run(model, args):
     qc = model.c.get("queue_clean") if isinstance(model.c.get("queue_clean"), dict) else {}
     allowed = qc.get("protected_libraries") if isinstance(qc.get("protected_libraries"), list) else []
     res = {"journal": name, "started": run["start"], "ended": run["end"], "searched": sum(
-        1 for s in mine if s.get("kind") in ("search", "grab")), "remove": [], "imported": [], "gone": [],
+        1 for s in mine if s.get("kind") in ("search", "grab")), "remove": [], "finished": [], "imported": [], "gone": [],
         "untied": [], "protected": [], "unread": [], "max": SEARCH_UNDO_MAX}
     if untied_grabs:
         res["untied"].append({"instance": "", "release": "", "why": f"{plural_n(untied_grabs, 'release grab')} of this "
@@ -3029,15 +3102,24 @@ def cmd_undo_search_run(model, args):
                                  for x in m["tied"]]
             continue
         plans[n] = (cli, app, m["tied"])
-    rows = []
+    rows, snap = [], None
     for n, (cli, app, tied) in plans.items():
         for t in tied:
+            if snap is None and any(q.get("protocol") == "torrent" for q in t["queue"]):
+                try:
+                    snap = qbit_snapshot(model, clients)
+                except Exception as e:                  # noqa: BLE001
+                    snap = {"configured": True, "ok": False, "why": redact(str(e))}
+            why = search_undo_finished(model, clients, t["queue"], snap)
+            if why:
+                res["finished"].append({"instance": n, "release": t["release"], "why": why})
+                continue
             torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n, partial=False)
             rows.append((n, cli, app, t, search_undo_preview_row(n, app, t, torrent, keep, from_client)))
     if ids is None:
         res["remove"] = [r[4] for r in rows[:SEARCH_UNDO_MAX]]
         res["more"] = max(0, len(rows) - SEARCH_UNDO_MAX)
-        act_print(ok=True, preview=res)
+        search_undo_print(ok=True, preview=res)
         return 0
     want = list(ids)
     by_id = {r[4]["id"]: r for r in rows}
@@ -3049,7 +3131,7 @@ def cmd_undo_search_run(model, args):
         if r is None:
             now_r = by_dl.get(i.rsplit("|", 1)[0])
             skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again" if now_r
-                            else "no longer one this run started that is still downloading (imported, gone, or not "
+                            else "no longer one this run started that is still downloading (finished, imported, gone, or not "
                                  "tied to the run now)"})
             continue
         n, cli, app, t, pv = r
@@ -3061,6 +3143,10 @@ def cmd_undo_search_run(model, args):
             continue
         if not q or str(q.get("downloadId") or "").lower() != t["downloadId"]:
             skipped.append({"id": i, "why": "no longer in the queue"})
+            continue
+        why = search_undo_finished(model, clients, [q])                    # it may have finished since the confirm
+        if why:
+            skipped.append({"id": i, "why": why})
             continue
         torrent, keep, from_client = queue_remove_keep(model, clients, q, n, partial=False)        # again, right before the send
         if ("files" if from_client else "queue") != i.rsplit("|", 1)[1]:
@@ -3083,6 +3169,6 @@ def cmd_undo_search_run(model, args):
                 ": it may or may not have been removed" if write_outcome(e) == "unknown" else "")})
         finally:
             cli.search_undo, cli.journal = {}, None
-    act_print(ok=True, removed=done, skipped=skipped, errors=errors,
-              journal=os.path.basename(jpath) if done or errors else None)
+    search_undo_print(ok=True, removed=done, skipped=skipped, errors=errors,
+                      journal=os.path.basename(jpath) if done or errors else None)
     return 0 if not errors else 1

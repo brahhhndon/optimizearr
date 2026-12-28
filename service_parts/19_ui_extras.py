@@ -2715,7 +2715,7 @@ WIZARD_STEP_BACK_RX = re.compile(r"^/(?:wizard\?step=[1-7]|setup)\Z")
 CONVERT_POST = "/changes/convert-tiers"
 FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
-                "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
+                "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
                 LEGACY_STEP_POST, RANK_PLACE_POST, RANK_ORDER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
@@ -2966,9 +2966,14 @@ def inplace_forms(body, dialog=False):
     script_form_refusal (script sends it and shows the answer as a toast), and on an /act form that is Search now of
     one title, one season or one episode (search_now_refusal: script sends it to SEARCH_NOW_POST); with dialog, data-dialog on an /act form
     that opens a confirm page. Inert without script: the forms post as they always did"""
+    def reviewing(act, inner):
+        # 1.2.8 (X2-1): a review card's answer is a page load: the next card, with what was done above it
+        f = _hidden_fields(inner)
+        return act != "/jobs/run" and ("review" in f or REVIEW_BACK_RX.match(f.get("back") or ""))
+
     def one(m):
         tag_a, act, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or _inplace_refusal(act, inner):
+        if "data-inplace" in tag_a + tag_b or reviewing(act, inner) or _inplace_refusal(act, inner):
             return m.group(0)
         if act == UNSTAGE_POST and "back" in _hidden_fields(inner):
             return m.group(0)            # the Ladder's Unstage: its own script sends it (dialog-inplace.mjs unstageInPlace)
@@ -2979,7 +2984,7 @@ def inplace_forms(body, dialog=False):
         # /act's Search now of one title, season or episode: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
         # script off it is the same /act form as ever
         tag_a, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or _inplace_refusal("/act", inner):
+        if "data-inplace" in tag_a + tag_b or reviewing("/act", inner) or _inplace_refusal("/act", inner):
             return m.group(0)
         return f"<form{tag_a}action='/act'{tag_b} data-inplace>{inner}</form>"
     body = _ACT_FORM_RX.sub(search, body)
@@ -3873,7 +3878,7 @@ RECHECK_POSTS = {
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
-           "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
+           "/changes/discard", "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
            "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
            "/changes/rank-place", "/changes/rank-order"):

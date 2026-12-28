@@ -535,6 +535,9 @@ RELABEL_POST = "/relabel/run"
 TRASH_ACK_POST = "/changes/ack"
 TRASH_ACK_RX = re.compile(r"^(?:[a-z][a-z0-9_]{0,30}:)?[a-z0-9][a-z0-9._+ -]{0,59}\Z")   # kind:group, or a group
 RELABEL_FORM_MAX = 4096
+RELABEL_SHOWN_RX = re.compile(r"[1-9]\d{0,9}(?:\.[1-9]\d{0,9})*\Z")     # 1.2.8: the file ids the confirm page listed
+RELABEL_NOT_SHOWN = ("this press didn't come from the confirm page's list: nothing was changed. Press the button again for a "
+                     "fresh list.")
 RELABEL_TIMEOUT = 900              # seconds: a Sonarr library is read series by series
 RELABEL_MAX = arrtool.RELABEL_MAX
 RELABEL_UNDERSTOOD = arrtool.RELABEL_UNDERSTOOD
@@ -548,6 +551,26 @@ RELABEL_UNDERSTOOD = arrtool.RELABEL_UNDERSTOOD
 RESLABEL_POST = "/fix/res-label"
 RESLABEL_MAX = arrtool.RESLABEL_MAX
 RESLABEL_UNDERSTOOD = arrtool.RESLABEL_UNDERSTOOD
+
+
+FILES_SHOWN_GONE = ("None of the files the confirm page listed can still be changed as listed: nothing was changed. Press the "
+                    "button again for a fresh list.")
+
+
+def files_listed(argv, rows):
+    """1.2.8 (confirms-3): the --file values of a dry run's argv that its rows list, for the confirm page's hidden fields"""
+    have = {(str(x.get("library")), str(x.get("file"))) for x in rows}
+    return [a[7:] for a in argv if a.startswith("--file=") and tuple(a[7:].split(":")[:2]) in have]
+
+
+def files_shown(vals, rx, most):
+    """1.2.8 (confirms-3): the confirm page's hidden file fields -> the set; ValueError when there is none, too many, or one that
+    arrtool's own pattern refuses"""
+    vals = [str(v) for v in vals or []]
+    if not vals or len(vals) > most or not all(rx.match(v) for v in vals):
+        raise ValueError("this press didn't come from the confirm page's list: nothing was changed. Press the button again for a "
+                         "fresh list.")
+    return set(vals)
 
 
 def one_file_words(words, n):
@@ -1649,6 +1672,18 @@ def verify_empty(summary):
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
 
 
+LOSSLESS_HELD_TOO = " (when the plan holds the move back, it says what to change first)."
+
+
+def verify_keep_said(summary):
+    """1.2.8: the titles on the Keep list a passing config check found can't move there, as a sentence, or "" """
+    m = re.search(r"\((\d+) titles? can't move to Keep: run plan\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return "" if not n else (f"{n} title{' on your Keep list can' if n == 1 else 's on your Keep list can'}'t move to Keep: Changes, Run plan "
+                             f"says why. The upgrade search leaves {'it' if n == 1 else 'them'} alone until then, and queue cleaning's "
+                             "own removals are paused.")
+
+
 def lossless_waits(summary):
     """"2 movies wait", from a passing config check's line, or "" """
     m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
@@ -1661,7 +1696,7 @@ def verify_lossless_said(summary):
     m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
     n = int(m.group(1)) if m else 0
     return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
-                             f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
+                             f"copy: Changes, Run plan, then Apply{LOSSLESS_HELD_TOO} The upgrade search leaves {'it' if n == 1 else 'them'} "
                              "alone until then, and queue cleaning's own removals are paused.")
 
 
@@ -1675,16 +1710,28 @@ def lossless_hold(summary, ver):
     d = (ver or {}).get("to_lossless")
     n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
     if not n and not verify_lossless_said(summary):
-        return None
+        return keep_hold(summary, ver)
     m = re.search(r"\((\d+) movies? wait", str(summary or ""))
     n = n or int(m.group(1))
     return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
-            "and a removal can start a new search. Run plan on Changes, then press Apply. They start again once the config "
+            f"and a removal can start a new search. Run plan on Changes, then press Apply{LOSSLESS_HELD_TOO} They start again once the config "
             "check passes with no such movie")
 
 
+def keep_hold(summary, ver):
+    """1.2.8: the same while a title of the Keep list can't move there: it stays where its file can be replaced"""
+    d = (ver or {}).get("to_keep")
+    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    m = re.search(r"\((\d+) titles? can't move to Keep: run plan\)", str(summary or ""))
+    n = n or int(m.group(1) if m else 0)
+    return None if not n else (f"{LOSSLESS_HOLD}{n} title{'' if n == 1 else 's'} on your Keep list can't move to Keep, and a removal can start "
+                               "a new search. Run plan on Changes: it says what to change first. They start again once the config check "
+                               "passes with no such title")
+
+
 def is_lossless_hold(hold):
-    return str(hold or "").startswith(LOSSLESS_HOLD) and "Lossless copy, and a removal" in str(hold)
+    """a hold because of a move that waits (Lossless) or is held (Keep): nothing failed"""
+    return str(hold or "").startswith(LOSSLESS_HOLD) and ", and a removal can start a new search. Run plan" in str(hold)
 
 
 def verify_empty_said(summary):
@@ -1695,7 +1742,7 @@ def verify_empty_said(summary):
 
 
 PART1_DONE = "Part 1 of 2 done"
-PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+PART1_NEXT = "This Apply has two parts. One more plan and Apply does the rest."
 NOTHING_TO_CHECK = "No library is Managed, so there is nothing to check."
 NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 
@@ -1942,6 +1989,13 @@ def target_secret(name):
     if v:
         arrtool.add_secret(v)
     return v
+
+
+def alert_words(text, base=None):
+    """1.2.8: an alert's text as it is sent out: every address in it down to its host, but this page's own links"""
+    base = arrtool.link_base(base)
+    parts = re.split(f"({re.escape(base)})(?=[/?#\\s]|\\Z)", str(text)) if base.startswith(("http://", "https://")) else [str(text)]
+    return "".join(p if p == base else arrtool.app_words(p) for p in parts)
 
 
 def notify_open(req, timeout=20):
@@ -3355,6 +3409,8 @@ def no_names(t):
     return t
 
 
+# a review card: its place, and the row on it (review_row_id), so an answer knows which one it was
+REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=(\d{1,5})(?:&row=([0-9a-f]{12}))?\Z")
 # the Leaving Soon rules that hold people's names
 LS_PEOPLE_RULES = ("keep_requested_by", "skip_requesters", "favorites_users", "require_all_users_watched")
 LS_SOMEONE = "someone the owner named"
@@ -3364,6 +3420,18 @@ def ls_rules_unnamed(rules):
     """{library: its Leaving Soon rules}, the people a rule names left out: that there is such a rule still shows"""
     return {n: {k: [LS_SOMEONE] if k in LS_PEOPLE_RULES and v and v != "all" else v for k, v in lib.items()}
             for n, lib in rules.items()}
+
+
+def edits_unnamed(edits):
+    """staged edits for /api/changes, which others than the owner read too: the people an imported Leaving Soon rule names
+    left out. A copy: the plan is compared with the edits as they are"""
+    out = copy.deepcopy(edits)
+    for e in out if isinstance(out, list) else ():
+        ls = ((e.get("blocks") if isinstance(e, dict) else None) or {}).get("leaving_soon")
+        libs = ls.get("libraries") if isinstance(ls, dict) else None
+        if isinstance(libs, dict):
+            ls["libraries"] = {n: ls_rules_unnamed({n: v})[n] if isinstance(v, dict) else v for n, v in libs.items()}
+    return out
 
 
 def tail(path, n=30, size=64 * 1024):

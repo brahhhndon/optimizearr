@@ -1561,6 +1561,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"not yet watched by N of N user\(s\)", "not every user has watched it yet"),
     (r".+, in the same collection, was played N d ago \(keep_franchise_watched_days N\)",
      "another movie of its collection was played recently"),
+    (r"when .+, in the same collection, was last played isn't known \(keep_franchise_watched_days N\)",
+     "when another movie of its collection was last played isn't known"),
     (r"no (?:\w+ )?rating known", "its rating isn't known"),
     (r"(?:\w+ )?rating N, not below N", "its rating is too high for the rule"),
     (r"(?:\w+ )?rating N, not above N", "its rating is too low for the rule"),
@@ -1586,6 +1588,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"last played N d ago, but its file came N d ago .+", "played long ago, but its file came " + _LS_NEW_FILE),
     (r"last played N d ago, but a new season came N d ago .+",
      "played long ago, but a new season came " + _LS_NEW_FILE),
+    (r"last played N d ago on (?:Plex|Jellyfin|Emby)", "played on another media server of yours"),
+    (r".+ has it too and can't say when it was last played", "another media server of yours has it and keeps no date of its last play"),
     (r"SN came N d ago \(stays out for N d\)", "a season came " + _LS_NEW_FILE),
     (r"SN played, date unknown", "a season was played, but the media server keeps no date"),
     (r".+ N-N-N, so \"not watched in N days\" can't be said before N-N-N", _LS_SHORT_HISTORY),
@@ -1977,7 +1981,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          "Watching or requesting a title takes it out again at the next sync" + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
              if d.get("plex_owner_plays_only") else
-             " (only on the library's own media server, see above)." if d.get("uncounted") else "."),
+             " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),
          *[LS_MS_PLAYS_WORDS.format(label=arrtool.LS_LABEL[k]) for k in d.get("ms_kinds") or []
            if k in arrtool.LS_LABEL],
          *(["Pinning the collection to Home (plex_promote) is Plex only: Jellyfin and Emby have no Home or "
@@ -2381,8 +2385,11 @@ def restore_again_html(text):
     words, names = restore_again(text)
     if not words:
         return ""
+    m = re.search(r"^  " + re.escape(arrtool.RESTORE_NO_FILE) + r"(\d{1,7})$", str(text), re.M)
+    n = _int(m.group(1)) if m else 0
+    bare = f" <b>{n} of them {'has' if n == 1 else 'have'} no file now</b>, so a new copy is downloaded once one is found." if n else ""
     return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
-            "them again and may download. To undo that later: Unmonitor… on the title.</p>"
+            f"them again and may download.{bare} To undo that later: Unmonitor… on the title.</p>"
             + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
                "<details><summary>Which ones</summary><ul class=rvals>"
                + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
@@ -2629,6 +2636,16 @@ def ls_added_again_note(rows, excluded):
               "<code>leaving_soon.delete.add_import_exclusion</code> set to <code>true</code>.</p></details>")
 
 
+def ls_delete_what(rows):
+    """(what the delete takes, how many, its kinds): ("1 title and 2 seasons", 3, "titles and seasons"). A title kept by
+    season counts as the seasons listed for it, since the series stays"""
+    seasons = sum(len(r["seasons"]) for r in rows if r.get("seasons"))
+    titles = sum(1 for r in rows if not r.get("seasons"))
+    kinds = [(n, w) for n, w in ((titles, "title"), (seasons, "season")) if n] or [(0, "title")]
+    return (" and ".join(plural(n, w) for n, w in kinds), titles + seasons,
+            " and ".join(w if titles + seasons == 1 else w + "s" for _n, w in kinds))
+
+
 def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
     ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
@@ -2662,8 +2679,9 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
     else:
         rows, refused, rec = p.get("rows") or [], p.get("refused") or [], p.get("recycle") or {}
         no_bin = sorted(str(n) for n, v in rec.items() if not v)
-        one = len(rows) == 1
-        head = f"Delete {plural(len(rows), 'title')} and {'its' if one else 'their'} files?"
+        what, n, kinds = ls_delete_what(rows)
+        one = n == 1
+        head = f"Delete {what}{', with' if ' and ' in what else ' and'} {'its' if one else 'their'} files?"
         trs = "".join(f"<tr><td>{_e(r.get('title'))}{' (' + _e(r.get('year')) + ')' if r.get('year') else ''} "
                       f"<span class=mut>{_e(r.get('instance'))}</span></td><td>"
                       f"{_e(ls_seasons_words(r.get('seasons')) or 'whole title')}</td><td>{_gb(r.get('size'))}</td>"
@@ -2674,8 +2692,11 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
         cap = _int(p.get("cap"))
         body = (f"<h2>{head}</h2>" + ls_playing_warning(rows) +
                 (f"<div class='banner warn' role=alert>{_e(ls_uncounted_words(p['uncounted']))}</div>" if p.get("uncounted") else "") +
-                f"<div class='banner bad' role=alert><b>{'This title and its' if one else 'These titles and their'} "
-                "files are deleted.</b>"
+                (f"<div class='banner warn' role=alert>{_e(' '.join(_strs(p['keeps_nothing'])))} A title you meant to keep that way "
+                 "can be in this list.</div>" if p.get("keeps_nothing") else "") +
+                f"<div class='banner bad' role=alert><b>{'This' if one else 'These'} {kinds}"
+                f"{', with' if ' and ' in what else ' and'} {'its' if one else 'their'} files{',' if ' and ' in what else ''} "
+                "are deleted.</b>"
                 + (f" {_e(' and '.join(no_bin))} {'has' if len(no_bin) == 1 else 'have'} no Recycle Bin: "
                    "those files are gone for good." if no_bin else "") + "</div>"
                 f"<table><tr><th>title</th><th>what</th><th>size</th><th>path</th></tr>{trs}</table>"
@@ -2711,7 +2732,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
             ticks += ("<label class=tick><input type=checkbox name=seerr value=1> also clear its request in "
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
-        label = f"Delete {plural(len(rows), 'title')}"
+        label = f"Delete {what}"
     return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 

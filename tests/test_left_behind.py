@@ -690,7 +690,7 @@ class AskedAgain(WholeRun):
             self.runs(3, qb=qb, apply=False)
             rows = self.report()["rows"]
             self.assertEqual([r["act"] for r in rows], [True, True])
-            ids = [T.queue_row_id(r) for r in rows]
+            ids = [f"{T.queue_row_id(r)}|{T.queue_does(r['path'])}" for r in rows]
             out = str(self.go(qb=qb, only_ids=",".join(ids), max=2, understood=True))
             rep = self.report()
             self.assertEqual([r.get("removed") for r in rep["rows"]], [True, None])

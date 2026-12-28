@@ -2063,6 +2063,7 @@ def _xs_names(hashes, snap):
 
 
 PARTIAL_EXT = ".!qB"                # qBittorrent's ending for an unfinished file on disk (its own setting)
+UNFINISHED_EXTS = (PARTIAL_EXT, ".part")        # and Transmission's: a file with one of these after a torrent's path is in use
 
 
 def _partial_payload(t, snap):
@@ -2086,7 +2087,8 @@ def _usenet_words(paths, snap):
     st = _xseed_state(snap)
     if "usenet" not in st:
         maps = [str(v) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
-        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or ())
+        untold = snap.get("usenet_untold") or ()
+        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or (), untold), untold
     return usenet_place_words(paths, *st["usenet"])
 
 
@@ -2426,28 +2428,92 @@ def _payload_gone(lp):
     return True
 
 
+def _payload_short(x, lp, dirs):
+    """1.2.8: may some of this torrent's files be missing here, though something is at its path lp? Yes when it has no folder
+    of its own (lp is one of dirs, its save folders here: what lies there may be anybody's), or its folder holds fewer bytes than its
+    client has of it. Not a proof: then its files are looked for by name (_listed_gone)"""
+    if lp in dirs:
+        return True
+    if not os.path.isdir(lp):
+        return False
+    here = 0
+    for d, _dirs, files in os.walk(lp):
+        for f in files:
+            try:
+                here += os.stat(os.path.join(d, f)).st_size
+            except OSError:
+                pass                                    # a link that leads nowhere, or can't be looked at: not here
+    size, left = x.get("size"), x.get("amount_left")
+    return not _byte_count(size) or not _byte_count(left) or here < size - left
+
+
+def _listed_gone(files, at, sizes):
+    """is a file of one of these sizes, of a torrent's [(name, size)], at none of the places it could be? at: (its folders
+    here, its own path here)"""
+    for name, size in files:
+        if size not in sizes:
+            continue
+        ps = [f"{d}/{name}" for d in at[0]] + [f"{at[1]}/{name.split('/', 1)[-1]}"]
+        if not any(os.path.exists(p) or os.path.exists(p + PARTIAL_EXT) for p in ps):
+            return True
+    return False
+
+
+def _name_sizes(v):
+    """a kept [[name, size]] list, or None when it isn't one"""
+    if isinstance(v, list) and v and all(isinstance(z, list) and len(z) == 2 and isinstance(z[0], str) and z[0] and
+                                         _byte_count(z[1]) for z in v):
+        return v
+    return None
+
+
+def _listed_files(listed, names):
+    """what a client's file list says: its files' sizes; with names, [[name, size]] of the files it wants and has some of.
+    False: the list can't be used"""
+    try:
+        if not listed or not all(_byte_count(f.get("size")) for f in listed):
+            return False
+        if not names:
+            return {f["size"] for f in listed}
+        if not all(isinstance(f.get("name"), str) and f["name"] for f in listed):
+            return False
+        return [[f["name"].replace("\\", "/"), f["size"]] for f in listed if f.get("priority") != 0 and f.get("progress") != 0]
+    except (AttributeError, TypeError):
+        return False
+
+
 def _away_rows(snap):
-    """[[hash, row, its files' sizes or None]] of every torrent whose files are missing here and that may have some: it isn't
-    a magnet link without metadata, nor one that waits at 0%. The sizes that an earlier snapshot read are filled in: a
-    hash stands for one list of files, so they never change. Deluge's own are left to _deluge_files_reason: it has every
-    list in one answer, and asks the same of each file"""
+    """[[hash, row, what is known of its files or None, where they could be or None]] of every torrent whose files are missing
+    here and that may have some: it isn't a magnet link without metadata, nor one that waits at 0%. What an earlier
+    snapshot read is filled in: a hash stands for one list of files. Known of one with nothing here: its files' sizes.
+    1.2.8: something is there, but not all of it (_payload_short): their names and sizes, and the fourth is set. Deluge's
+    own are left to _deluge_files_reason: it has every list in one answer, and asks the same of each file"""
     rows, out = [r for r in torrent_rows_all(snap) if r[1].get("client_kind") != "deluge"], []
     known = read_json_quiet(snap["away_sizes"]()) if snap.get("away_sizes") else None
     for o, x in rows:
-        lp = _local_payload(x, (snap.get("path_maps") or {}).get(tid(x)))
+        pm = (snap.get("path_maps") or {}).get(tid(x))
+        lp = _local_payload(x, pm)
         if not lp or x.get("has_metadata") is False or (x.get("state") in MAGNET_STATES and not known_progress(x)) or \
-                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES) or not _payload_gone(lp):
+                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES):
+            continue
+        dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
+                                              if isinstance(x.get(k), str) and x[k]) if p]
+        gone = _payload_gone(lp)
+        if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
         was = was.get(o) if isinstance(was, dict) else None
-        out.append([o, x, set(was) if isinstance(was, list) and was and all(_byte_count(z) for z in was) else None])
+        if gone:
+            out.append([o, x, set(was) if isinstance(was, list) and was and all(_byte_count(z) for z in was) else None, None])
+        else:
+            out.append([o, x, _name_sizes(was), (dirs, lp)])
     return out
 
 
 def _away_keep(snap, rows):
     """write down what was read, for the torrents whose files are still missing"""
     sizes = collections.defaultdict(dict)
-    for o, x, got in rows:
+    for o, x, got, _at in rows:
         if got:
             sizes[tid(x)][o] = sorted(got)
     try:
@@ -2457,7 +2523,8 @@ def _away_keep(snap, rows):
 
 
 def _away_reason(h, snap, st, files):
-    """1.2.7: "" when no torrent whose files are missing here (_away_rows) can use these files; else why the torrent stays:
+    """1.2.7: "" when no torrent whose files are missing here (_away_rows) can use these files (1.2.8: of one that has only
+    some of them here, the files that aren't, by their own names); else why the torrent stays:
     its links to them would be out of sight. Two torrents that use one file have a file of one size, so only a torrent
     with such a file keeps this one: files that were cleaned up while their torrents stayed don't keep the rest. A list
     without usable sizes: can't tell. Nor when the client didn't give one, or AWAY_SECONDS are over: the next snapshot asks
@@ -2467,10 +2534,12 @@ def _away_reason(h, snap, st, files):
     if not sizes:
         return ""
     if "away" not in st:
-        st["away"], st["away_left"] = _away_rows(snap), AWAY_SECONDS
+        st["away"], st["away_left"], st["away_asked"] = _away_rows(snap), AWAY_SECONDS, set()
     rows, news, why, late, unread = [r for r in st["away"] if r[0] != h], False, "", 0, ""
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
-        o, x, got = row
+        o, x, got, at = row
+        if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes):
+            got = None                          # a kept list may be old (a file renamed or no longer wanted): ask first
         if got is None and st["away_left"] <= 0:
             late += 1
             continue
@@ -2481,16 +2550,13 @@ def _away_reason(h, snap, st, files):
             except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
                 got = ""                        # no answer: not asked again in this snapshot
             else:
-                try:
-                    got = [f.get("size") for f in listed]
-                    got = set(got) if got and all(_byte_count(z) for z in got) else False
-                except (AttributeError, TypeError):
-                    got = False
+                got = _listed_files(listed, bool(at))
+            st["away_asked"].add(o)
             st["away_left"] -= time.monotonic() - t0
             row[2], news = got, news or bool(got)
         if got == "":
             unread = unread or o                # one that keeps failing doesn't stop the others from being read
-        elif got is False or got & sizes:
+        elif got is False or (_listed_gone(got, at, sizes) if at else got & sizes):
             why = f"cross-seed check incomplete (the files of {_xs_names({o}, snap)} are missing here)"
             break
     if news and snap.get("away_sizes"):

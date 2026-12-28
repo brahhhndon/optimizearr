@@ -3,7 +3,10 @@ the storage report and read by To fix, its "GB to free" and Storage → Copies s
 import html
 import os
 import re
+import shutil
 import sys
+import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,7 +69,19 @@ class Rule(FH.Hub):
             S.PAGE_AUTH_FN = auth
 
     def deletes(self, row):
+        self.assertTrue(all(a["fname"].endswith(".mkv") for a in row.get("acts") or [] if a["do"] == "delete-file"), row)
         return [a["instance"] for a in row.get("acts") or [] if a["do"] == "delete-file"]
+
+    def test_a_film_with_two_titles_is_deleted_under_the_librarys_own(self):
+        """1.2.8: arrtool compares the button's title with the app's: two Radarrs can show one film in two languages"""
+        p = per(films=[movie(8, fid=1)], filme=[movie(4, fid=2)])
+        for rec in p["filme"]["items"] + [it for it, _f in p["filme"]["files"]]:
+            rec["title"] = "Steinbruchweg"
+        acts = {a["instance"]: a for a in self.both(p)[1]["acts"] if a["do"] == "delete-file"}
+        self.assertEqual({n: a["title"] for n, a in acts.items()},
+                         {"films": "Quarry Lane (2015) in films", "filme": "Steinbruchweg (2015) in filme"})
+        for n, live in (("films", "Quarry Lane"), ("filme", "Steinbruchweg")):
+            self.assertEqual(T.not_that_title(live, acts[n]["title"], n), "")
 
     def named(self, page):
         """the libraries whose column head on Copies has the "can go" mark, with its words"""
@@ -133,6 +148,79 @@ class Rule(FH.Hub):
             self.assertIn("class=rmenu", out[:out.index("delete-file")])
             rule = T.copies_rule("radarr", next(iter(T.copies_by_title(T.storage_files_rows(p)).values())))
             self.assertEqual([r["size"] for rs, _own in rule["twice"].values() for r in rs], [4 * GB], why)   # Free up space's number
+
+    def test_a_damaged_copy_goes_first(self):
+        """1.2.8 (124): the copy with the better score didn't play in the last integrity scan"""
+        bad = dict(movie(10.4, 900), bad=True)
+        for good in (movie(1.8, 100, "WEBDL-1080p"), movie(1.8, None), movie(30, 100), movie(1.8, 100, "WEBDL-720p", "1280x720")):
+            dups, row, page, head = self.both(per(radarr=[bad], radarr_classics=[good]))
+            self.assertEqual(self.deletes(row), ["radarr", "radarr-classics"])
+            self.assertIn("radarr's copy is the one to go (it failed the last integrity scan): 10.4 GB back", row["detail"])
+            self.assertEqual(self.named(page), [("radarr", "damaged: 10.4 GB back")])
+            self.assertIn("The radarr copy: 10.4 GB back", page)
+            self.assertEqual([c["instance"] for c in dups[0]["copies"] if c.get("goes")], ["radarr"])
+            self.assertEqual(S.fix_row_gb(row), 10.4)
+        # both are damaged: none is named
+        _d, row, page, _h = self.both(per(radarr=[bad], radarr_classics=[dict(movie(4, 100), bad=True)]))
+        self.assertNotIn("the one to go", row["detail"])
+        self.assertIn("every copy failed the last integrity scan", row["detail"])
+        self.assertEqual(self.named(page), [])
+        # of three, the two good ones are compared as before
+        _d, row, page, _h = self.both(per(radarr=[bad], radarr_b=[movie(5, 200)], radarr_c=[movie(6, 100)]))
+        self.assertEqual(self.deletes(row)[:2], ["radarr", "radarr-c"])
+        self.assertEqual([n for n, _w in self.named(page)], ["radarr", "radarr-c"])
+
+    def test_a_damaged_episode_is_no_copy_of_a_good_one(self):
+        big, small = episodes(0, (1, 5), (2, 5)), episodes(10, (1, 2), (2, 2))
+        # 1.2.8 (L4-2): the biggest stays, and its damaged episode is named: one bad file is no reason to delete nine good ones
+        dups, row, page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=small))
+        back = {c["instance"]: c["back_gb"] for c in dups[0]["copies"]}
+        self.assertEqual((back, dups[0]["kept"]), ({"sonarr": 0, "sonarr-b": 2.0}, ["sonarr"]))
+        self.assertIn("Don't delete a whole copy yet. Damaged in sonarr: S01E02. A whole one is in sonarr-b.", row["fix"])
+        self.assertNotIn("Delete the other", row["fix"])
+        self.assertFalse(row.get("acts"))                                    # no Unmonitor for a whole library either
+        self.assertIn("damaged: S01E02. Replace it first", page)
+        # three libraries: one that holds every episode whole isn't the one to keep for that
+        dups, row, _page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=small, sonarr_c=episodes(20, (1, 1), (2, 1))))
+        self.assertIn("A whole one is in sonarr-b and sonarr-c.", row["fix"])
+        self.assertNotIn("Keep sonarr-b", row["fix"])
+        # replaced: the ordinary words again
+        dups, row, page, _h = self.both(per("sonarr", sonarr=big, sonarr_b=small))
+        self.assertNotIn("replace", dups[0]["copies"][0])
+        self.assertNotIn("amaged", row["fix"] + page.split("About this list")[0])
+        dups, row, _page, _h = self.both(per("sonarr", sonarr=big, sonarr_b=[small[0], dict(small[1], bad=True)]))
+        self.assertEqual({c["instance"]: c["back_gb"] for c in dups[0]["copies"]}, {"sonarr": 0, "sonarr-b": 4.0})
+        # one damaged episode in each: the good ones stay on both sides
+        dups, row, _page, _h = self.both(per("sonarr", sonarr=[big[0], dict(big[1], bad=True)], sonarr_b=[dict(small[0], bad=True), small[1]]))
+        self.assertEqual({c["instance"]: c["back_gb"] for c in dups[0]["copies"]}, {"sonarr": 0, "sonarr-b": 2.0})
+        self.assertEqual([c.get("only") for c in dups[0]["copies"]], ["season 1 (1 file)"] * 2)
+        # one single episode, damaged in one of them: still a row, for the damaged one
+        dups, row, _page, _h = self.both(per("sonarr", sonarr=[dict(big[0], bad=True)], sonarr_b=small[:1]))
+        self.assertEqual({c["instance"]: c["back_gb"] for c in dups[0]["copies"]}, {"sonarr": 5.0, "sonarr-b": 0})
+
+    def test_the_scan_marks_the_files(self):
+        """by the file's path here, only while it is unchanged, and only with storage folders"""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        model = types.SimpleNamespace(state_dir=d, c={"storage": {"path_map": {"/media": d}}})
+        p = per(radarr=[movie(10)], radarr_b=[movie(4)])
+        at = os.path.join(d, "radarr", "Quarry Lane (Bluray-1080p).mkv")
+        os.makedirs(os.path.dirname(at))
+        with open(at, "wb") as fh:
+            fh.write(b"x" * 9)
+        st = os.stat(at)
+        marks = lambda: [n for n, x in p.items() for _it, f in x["files"] if f.pop("bad", None)]          # noqa: E731
+        for c, want in (({"ok": False, "kind": "decode_errors", "key": f"9:{int(st.st_mtime)}"}, ["radarr"]),
+                        ({"ok": False, "kind": "decode_errors", "key": f"8:{int(st.st_mtime)}"}, []),
+                        ({"ok": False, "kind": "error", "key": f"9:{int(st.st_mtime)}"}, []), ({"ok": True}, [])):
+            FH.wj(d, T.INTEGRITY_CACHE, {os.path.realpath(at): c})
+            T.storage_damaged(p, model)
+            self.assertEqual(marks(), want, c)
+        FH.wj(d, T.INTEGRITY_CACHE, {os.path.realpath(at): {"ok": False, "kind": "decode_errors", "key": f"9:{int(st.st_mtime)}"}})
+        T.storage_damaged(p, types.SimpleNamespace(state_dir=d, c={}))
+        self.assertEqual(marks(), [])
+        T.storage_damaged(p, model)
+        self.assertEqual([r["lib"] for r in T.storage_files_rows(p) if r.get("bad")], ["radarr"])
 
     def test_a_score_below_zero_is_a_score(self):
         _d, row, page, _h = self.both(per(radarr=[movie(10, -25)], radarr_classics=[movie(4, 4860)]))
