@@ -169,7 +169,8 @@ Each one:
   With several qBittorrents a torrent button may name its server (`--client=qbit2`): a torrent found in another server
   is then refused.
 - `ls-delete --sel LIBRARY:KEY … [--preview]`: Leaving Soon's **Delete ticked…** (danger confirm, below). Without the
-  page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` only reads.
+  page's tick boxes (`--understood`, `--no-recycle-understood`) it refuses; `--preview` only reads. For a title of a
+  `per_season` library it also needs the seasons the page listed (`--shown sonarr:tvdb:121361=1,2`), and deletes no other.
 
 ### General
 

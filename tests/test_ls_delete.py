@@ -490,6 +490,75 @@ class PerSeason(F.LsBase):
         self.assertEqual(e["deleted_seasons"], [1])
         self.assertTrue(e["deleted_at"])
 
+    def two_seasons(self):
+        """both seasons are in Leaving Soon and match"""
+        self.plex.seasons["51"][1]["lastViewedAt"] = NOW - 800 * DAY
+        self.plex.show(51, "Show One", 501, NOW - 800 * DAY)
+        for f in self.sonarr.files:
+            f["dateAdded"] = F.iso(NOW - 900 * DAY)
+        self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1, 2])
+        self.save_state()
+
+    def confirm_page(self):
+        _rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        html = S.render_ls_delete_confirm("delete", res["preview"], ["sonarr:tvdb:501"], False)
+        return html, {k: re.findall(rf"name={k} value='([^']*)'", html) for k in ("sel", "seasons")}
+
+    def test_the_press_deletes_only_the_seasons_the_page_listed(self):
+        """season 2 was watched yesterday when the page was made, by the media server's answer then. By the press it matches"""
+        self.two_seasons()
+        self.plex.seasons["51"][1]["lastViewedAt"] = NOW - DAY
+        html, form = self.confirm_page()
+        self.assertIn("season 1", html.lower())
+        self.assertEqual(form, {"sel": ["sonarr:tvdb:501"], "seasons": ["sonarr:tvdb:501=1"]})
+        self.two_seasons()
+        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1,2"])                 # now it would list both
+        rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
+        self.assertEqual(rc, 0, res)
+        self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [2])
+        self.assertIn("2.0 GB", res["message"])
+        self.assertEqual({x["seasonNumber"]: x["monitored"] for x in self.sonarr.items[0]["seasons"]}, {1: False, 2: True})
+
+    def test_a_season_listed_on_the_page_that_no_longer_matches_stays(self):
+        self.two_seasons()
+        form = self.confirm_page()[1]
+        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1,2"])
+        self.plex.seasons["51"][1]["lastViewedAt"] = NOW - 100 * DAY
+        rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
+        self.assertEqual((rc, [f["seasonNumber"] for f in self.sonarr.files]), (0, [2]), res)
+
+    def test_a_press_without_the_seasons_is_refused(self):
+        for shown, why in (([], "didn't list what would be deleted"), (["sonarr:tvdb:501=2"], "none of the seasons on the confirm page"),
+                           (["sonarr:tvdb:501="], "--shown"), (["sonarr:tvdb:501=1;2"], "--shown"), (["sonarr:tvdb:501=1\n"], "--shown")):
+            rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=shown, understood=True)
+            self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), shown)
+            self.assertIn(why, res)
+        self.cfg["leaving_soon"]["libraries"]["sonarr"]["per_season"] = False         # the page listed a season; now all would go
+        self.write_cfg()
+        self.entry("sonarr", "tvdb:501", 1, "51")
+        self.save_state()
+        self.plex.show(51, "Show One", 501, NOW - 800 * DAY)
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", shown=["sonarr:tvdb:501=1,2"], understood=True)     # every season it has
+        self.assertEqual((rc, self.deletes(self.sonarr)), (2, []), res)
+        self.assertIn("didn't list what would be deleted now", res)
+        rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
+        self.assertEqual((rc, len(self.deletes(self.sonarr))), (0, 1), res)                          # a page that said the whole show
+
+    def test_a_new_season_does_not_widen_the_delete(self):
+        """keep_latest_episodes keeps season 2 on the page. Season 3 arrives before the press, so season 2 matches then"""
+        self.cfg["leaving_soon"]["libraries"]["sonarr"]["keep_latest_episodes"] = 1
+        self.write_cfg()
+        self.two_seasons()
+        form = self.confirm_page()[1]
+        self.assertEqual(form["seasons"], ["sonarr:tvdb:501=1"])
+        new = F.series(1, "Show One", 501, {3: (1, True)})["seasons"][0]
+        self.sonarr.items[0]["seasons"].append(new)
+        self.sonarr.files.append({"id": 73, "seriesId": 1, "seasonNumber": 3, "dateAdded": F.iso(NOW - 0.1 * DAY)})
+        self.plex.seasons["51"].append({"index": 3})
+        self.assertEqual(self.confirm_page()[1]["seasons"], ["sonarr:tvdb:501=1,2"])                 # a new page would list both
+        rc, res, _ = self.ls_delete(*form["sel"], shown=form["seasons"], understood=True)
+        self.assertEqual((rc, [f["seasonNumber"] for f in self.sonarr.files]), (0, [2, 3]), res)
+
     def test_a_season_leaving_soon_never_unmonitored_is_not_monitored_again(self):
         """a delete that stopped after season 1 was unmonitored: season 2 was monitored all along"""
         self.plex.show(51, "Show One", 501, NOW - 800 * DAY)

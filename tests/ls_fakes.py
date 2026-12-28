@@ -237,6 +237,10 @@ class LsBase(unittest.TestCase):
         return rc or 0, (json.loads(lines[-1]) if lines else None), out.getvalue()
 
     def ls_delete(self, *sels, **kw):
+        """shown: the seasons the confirm page listed; without it every season of a per_season library, as if all were listed"""
+        libs = self.cfg["leaving_soon"]["libraries"]
+        kw.setdefault("shown", [f"{s}=0,1,2,3,4,5,6,7,8,9" for s in sels if T.LS_SEL_RX.match(s) and
+                                (libs.get(s.split(":")[0]) or {}).get("per_season")])
         return self.run_cmd(T.cmd_ls_delete, sel=list(sels), **kw)
 
     def journal(self):
