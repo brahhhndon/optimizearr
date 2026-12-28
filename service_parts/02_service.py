@@ -5902,7 +5902,7 @@ class Service(PushRetry):
         finally:
             self.key_test_lock.release()
         lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE] for x in (r.stdout or "").splitlines()
-                 if x.strip().startswith(("OK", "FAILED", "SAVED", "TEST KEY"))]
+                 if x.strip().startswith(("OK", "FAILED", "SAVED", "ADDRESS", "TEST KEY"))]
         if r.returncode not in (0, 1) and not lines:
             lines = [SECRET_RX.sub("[redacted]", x.strip())[:KEY_TEST_LINE]
                      for x in (r.stdout + (r.stderr or "")).splitlines() if "STOP:" in x][-1:] or \
@@ -9283,6 +9283,8 @@ class Service(PushRetry):
         self.host_probe = probe_arr_host      # ports -> the address the arrs answer at (tests replace it)
         # url -> the status its /ping answers (no key, no redirect): the wizard's step 2 check of a typed address
         self.url_ping = lambda u: _ping_status(str(u).rstrip("/") + "/ping")
+        self.url_base = lambda u: _ping_status(str(u).rstrip("/") + "/ping", base=True)
+        self.wizard_found = {}           # {library: the address its last key test was sent on to}
         self.wizard_lock = threading.Lock()   # the setup wizard's draft file
         self.np_lock = threading.Lock()
         self.np_cache = (None, None)          # (monotonic time, result)
@@ -10195,7 +10197,7 @@ class Service(PushRetry):
         d = st.get("draft") or {}
         if d.get("started") and st.get("cfgfp") != wizard_config_fp(self.cfg or {}):
             why = True if st.get("cfgfp") else "update"
-            st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned")}
+            st = {k: v for k, v in st.items() if k not in ("cfgfp", "typed", "warned", "bases")}
             d = wizard_draft_from_config(self.cfg or {}, PRIVATE_TRACKERS_ID in (self.ignored or {}))
             st = self.wizard_store(dict(st, draft=d, restarted=why))
         elif not d.get("started"):
@@ -10272,7 +10274,8 @@ class Service(PushRetry):
             t = tests.get(n) or {}
             here = t.get("url") == str(i.get("url") or "")
             out[n] = {"env": env, "state": arrtool.saved_key_state(wcfg, store, env),
-                      "test": t.get("ok") if here else None, "test_at": t.get("at") if here else None}
+                      "test": t.get("ok") if here else None, "test_at": t.get("at") if here else None,
+                      "base": (state.get("bases") or {}).get(n)}
         return out
 
     def wizard_key_test(self, name, value, draft):
@@ -10294,6 +10297,8 @@ class Service(PushRetry):
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
         ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}))
         words = key_test_words(lines)
+        at = next((x.split(None, 1)[1] for x in lines if re.match(r"ADDRESS http", x)), "") if not ok else ""
+        self.wizard_found = dict(self.wizard_found, **{name: at})
         if value and not ok:
             with self.secrets_lock:
                 d = self._store()
@@ -10307,7 +10312,7 @@ class Service(PushRetry):
                                       "kept\n")
         if not ok:
             # the library's name, what happened to the typed key, then the test's own sentence and the row's fix
-            words = wiz_key_words(name, lines, bool(value), bool(prev))
+            words = wiz_key_words(name, lines, bool(value), bool(prev), bool(at))
         elif live and name in urls:
             # one key a library: the one the jobs used until now was for the config's address
             words += (f" {name} isn't read until you save this setup: its key is now kept for the new address, and your "

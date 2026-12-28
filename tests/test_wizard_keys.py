@@ -2,8 +2,9 @@
 lists every key still missing, a missing key is named as a Settings → Keys slot (never "export"), and fixing a key
 lets the checks run again at once. Offline: every arrtool the page would start is stubbed.
 Run: python3 -m unittest discover -s tests -v"""
-import datetime, json, os, re, subprocess, sys, tempfile, types, unittest
+import contextlib, datetime, http.server, io, json, os, re, subprocess, sys, tempfile, threading, types, unittest
 import urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -203,6 +204,110 @@ class PutRightInItsRow(KeysBase):
         _, _, h = self.go(go="key~radarr", **{"url~radarr": self.svc.cfg["instances"]["radarr"]["url"],
                                               "key~radarr": "k" * 32})
         self.assertNotIn("until you save this setup", self.req("GET", h["Location"], self.ck)[1].decode())
+
+
+class UrlBaseLeftOut(KeysBase):
+    """an address without the app's URL Base: Radarr sends a read on to it (307) and it would pass, while every write
+    fails. The test names the address and never follows it with the key"""
+    BASE = "/radarr"
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.asked.append((self.path, self.headers.get("X-Api-Key")))
+                if self.path.startswith("/radarr/"):
+                    body = json.dumps({"appName": "Radarr", "version": "5.14.0.1"}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    return self.wfile.write(body)
+                self.send_response(307)
+                self.send_header("Location", outer.BASE + self.path)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.at = f"http://127.0.0.1:{srv.server_port}"
+
+    def key_test(self, url):
+        m = types.SimpleNamespace(c={"connection": {"method": "static"}, "decisions": {}, "instances": {
+            "radarr": {"url": url, "api_key_env": "RADARR_API_KEY", "app": "radarr"}}})
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"RADARR_API_KEY": "k" * 32}), contextlib.redirect_stdout(out):
+            rc = T.cmd_test_key(m, types.SimpleNamespace(env="RADARR_API_KEY"))
+        return rc, out.getvalue()
+
+    def test_the_test_names_the_address_and_sends_the_key_nowhere_else(self):
+        rc, out = self.key_test(self.at)
+        self.assertEqual(rc, 1)
+        self.assertIn(f"Radarr answers at {self.at}/radarr, not at {self.at}: its URL Base is missing", out)
+        self.assertIn(f"\n  ADDRESS {self.at}/radarr\n", out)
+        self.assertNotIn("k" * 32, out)
+        self.assertEqual([p for p, _k in self.asked], ["/api/v3/system/status"])         # the redirect isn't followed
+        rc, out = self.key_test(self.at + "/radarr")
+        self.assertEqual((rc, "ADDRESS" in out), (0, False), out)
+
+    def test_only_the_same_path_under_a_base_counts(self):
+        tail = "/api/v3/system/status"
+        for new, want in ((f"http://h:1/radarr{tail}", "http://h:1/radarr"), (f"http://h:1/a/b{tail}", "http://h:1/a/b"),
+                          (f"http://h:1{tail}", ""), ("http://h:1/login", ""), (f"http://other:1/radarr{tail}", ""),
+                          (f"http://h:2/radarr{tail}", ""), (f"https://h:1/radarr{tail}", ""),
+                          (f"http://u:p@h:1/radarr{tail}", ""), (f"http://h:1/radarr{tail}?x=1", ""),
+                          (f"http://h:1/../x{tail}", ""), (f"http://h:1/a b{tail}", ""), (f"http://h:1//x{tail}", "")):
+            with self.subTest(new=new):
+                self.assertEqual(T.redirected_base(f"http://h:1{tail}", new, tail), want)
+        self.assertEqual(T.redirected_base(f"http://h:1/old{tail}", f"http://h:1/radarr/old{tail}", tail),
+                         "http://h:1/radarr")                       # Radarr puts its base before the whole path
+
+    def test_ping_names_it_too_and_the_first_start_counts_it_as_an_answer(self):
+        self.assertEqual(S._ping_status(self.at + "/ping"), 307)
+        self.assertEqual(S._ping_status(self.at + "/ping", base=True), self.at + "/radarr")
+        self.assertEqual(S._ping_status(self.at + "/radarr/ping", base=True), "")
+        port = int(self.at.rsplit(":", 1)[1])
+        self.assertEqual(S.probe_arr_host([port], route=os.devnull), "127.0.0.1")
+        self.BASE = "/login?next="                                 # a login page isn't one
+        self.assertIsNone(S.probe_arr_host([port], route=os.devnull))
+
+    def step2(self):
+        return self.req("GET", "/wizard?step=2", self.ck)[1].decode()
+
+    def test_the_row_offers_it_and_only_a_press_uses_it(self):
+        self.svc.key_runner = lambda args, *a, **k: subprocess.CompletedProcess(
+            args, 1, f"  FAILED Radarr API key (library: radarr): Radarr answers at {TYPED}/radarr, not at {TYPED}: its URL "
+            f"Base is missing from the address. (HTTP 307, redirected to its URL Base)\n  ADDRESS {TYPED}/radarr\n"
+            "TEST KEY: FAILED RADARR_API_KEY\n", "")
+        _, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        self.assertIn("Press the button under its address", self.req("GET", h["Location"], self.ck)[1].decode())
+        self.assertIn(f"value='base~radarr'>Use {TYPED}/radarr<", self.step2())
+        self.assertEqual(self.svc.wizard_current()[1]["libs"]["radarr"]["url"], TYPED)          # not by itself
+        self.go(go="base~radarr", **{"url~radarr": TYPED})
+        self.assertEqual(self.svc.wizard_current()[1]["libs"]["radarr"]["url"], TYPED + "/radarr")
+        self.assertNotIn("base~radarr", self.step2())                                       # used: the button goes
+        _, _, h = self.go(go="base~nobody", **{"url~radarr": TYPED})
+        self.assertIn("error=", h["Location"])
+
+    def test_next_names_it(self):
+        self.svc.url_ping = lambda u: 307
+        self.svc.url_base = lambda u: u + "/radarr" if u == TYPED else ""
+        _, _, h = self.go(go="next", **{"url~radarr": TYPED})
+        page = self.req("GET", h["Location"], self.ck)[1].decode()
+        self.assertIn(f"radarr answers at {TYPED}/radarr, not at {TYPED}", page)
+        self.assertIn(f"value='base~radarr'>Use {TYPED}/radarr<", page)
+
+    def test_a_saved_state_offers_only_the_same_server(self):
+        for to, kept in ((TYPED + "/radarr", True), ("http://10.0.0.6:7878/radarr", False), ("javascript:x", False),
+                         ("http://u:p@10.0.0.5:7878/radarr", True)):
+            b = S.wizard_clean({"bases": {"radarr": {"from": TYPED, "to": to}}}).get("bases")
+            self.assertEqual(b, {"radarr": {"from": TYPED, "to": TYPED + "/radarr"}} if kept else None, to)
 
 
 class HandAddedKey(KeysBase):

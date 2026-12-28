@@ -47,7 +47,9 @@ Welcome's sentence and links back to the steps before it.
    was added with and tested there, before the last step's Save adds it). A key field whose key is already saved says
    *paste to replace (saved)* (a user name field, *type to replace (saved)*); leave it blank to keep the saved one. One
    whose variable another library or app already reads is taken out, and step 2 names it and says which one reads
-   that variable. **Add one by hand** sits above Back and Next. A library the last Apps check couldn't read (at the
+   that variable. When Radarr or Sonarr sends the test (or Next's `/ping`) on to its own URL Base, the address lacks it:
+   the test fails, names the address to use, and the row gets a **Use http://…/radarr** button. Nothing changes the
+   address until you press it. **Add one by hand** sits above Back and Next. A library the last Apps check couldn't read (at the
    address it still has) gets an amber note on its row: a pill by the kind of error (**not reachable** when nothing
    answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
    table says the notes are from the last Apps check and that Save and test on the row (static) or Check apps again

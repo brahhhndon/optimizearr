@@ -143,6 +143,14 @@ def wizard_clean(raw, cfg=None):
                       for n, v in list(kt.items())[:WIZARD_LIBS_MAX]
                       if _wiz_name_ok(n) and isinstance(v, dict) and isinstance(v.get("ok"), bool)
                       and isinstance(v.get("url"), str) and len(v["url"]) <= 200}
+    # the address an app named itself, with its URL Base, for the address it was asked at: a button in its row
+    bs = raw.get("bases") if isinstance(raw.get("bases"), dict) else {}
+    bs = {n: {"from": wiz_plain_address(v.get("from")).rstrip("/"), "to": wiz_plain_address(v.get("to"))}
+          for n, v in list(bs.items())[:WIZARD_LIBS_MAX] if _wiz_name_ok(n) and isinstance(v, dict)}
+    bs = {n: v for n, v in bs.items() if all(_url_ok(u) and len(u) <= 200 for u in v.values())
+          and urllib.parse.urlsplit(v["from"])[:2] == urllib.parse.urlsplit(v["to"])[:2]}
+    if bs:
+        out["bases"] = bs
     # the variables a key was saved under on step 5 (names only): Save removes the ones its config doesn't use
     ak = list(dict.fromkeys(e for e in raw.get("appkeys") or [] if _wiz_env_ok(e)))[:30] \
         if isinstance(raw.get("appkeys"), list) else []
@@ -1342,7 +1350,8 @@ WIZ_REACH_PILL = {"down": "not reachable", "timeout": "not reachable", "dns": "n
 
 # J4: on a static connection's step 2 the fix is in the library's own row (its address field and Save and test),
 # not on another page
-WIZ_ROW_FIX = {"key": "Paste the key again in this row and press Save and test.",
+WIZ_ROW_FIX = {"base": "Press the button under its address to use that one, then paste the key and press Save and test.",
+               "key": "Paste the key again in this row and press Save and test.",
                "login": "Paste the key again in this row and press Save and test.",
                "down": "Correct the address in this row, then press Save and test.",
                "timeout": "Correct the address in this row, then press Save and test.",
@@ -1554,6 +1563,11 @@ def _wiz_libraries(draft, ctx):
 
         unreached = wiz_unreached(draft, ctx)
 
+        def base_btn(n, u):
+            b = (lk.get(n) or {}).get("base") or {}
+            return (f"<div><button class=small name=go value='base~{_e(n)}'>Use {_e(b['to'])}</button></div>"
+                    if b and b["from"] == u.strip().rstrip("/") else "")
+
         def key_cell(n):
             k = lk.get(n) or {}
             if k.get("env"):
@@ -1585,11 +1599,12 @@ def _wiz_libraries(draft, ctx):
                         + ("" if u else f"<span class=fhelp>e.g. http://192.168.1.10:"
                                         f"{WIZ_APP_PORT.get(i['app'], 7878)}</span>")
                         + (" <span class='pill p-find'>same as the example: check it</span>" if ex else "")
+                        + base_btn(n, u)
                         + (wiz_reach_html(n, unreached[n], row=True) if n in unreached else "")
                         + f"</td><td class=wkey data-label='API key'>{key}</td></tr>")
         for m in man_:                                   # added by hand: its address is the one typed below
             rows.append(f"<tr><td>{_e(m['name'])} <span class='pill p-find'>added here</span></td><td data-label=App>"
-                        f"{_e(APP_NAMES.get(m['app'], m['app']))}</td><td data-label=Address>{_e(m['url'])}</td>"
+                        f"{_e(APP_NAMES.get(m['app'], m['app']))}</td><td data-label=Address>{_e(m['url'])}{base_btn(m['name'], m['url'])}</td>"
                         f"<td class=wkey data-label='API key'>{key_cell(m['name'])}</td></tr>")
         addr_rows = ("<table class='wlibs cards'><tr><th>Library</th><th>App</th><th>Address</th>"
                      "<th>API key</th></tr>" + "".join(rows) + "</table>" + wiz_reach_summary(unreached, True)
@@ -1748,6 +1763,19 @@ def wizard_cfg(cfg, urls, manual=None):
             c.setdefault("instances", {})[m["name"]] = {"app": m["app"], "mode": "protect", "url": m["url"],
                                                        "api_key_env": m["env"]}
     return c
+
+
+def wizard_use_base(name, f, draft, ctx, bases):
+    """step 2's "Use http://…/radarr": the address the app named (bases, never the form), put in its row in the draft.
+    Pressed by the owner only; the other rows' typed addresses are kept as Next keeps them"""
+    b = (bases or {}).get(name)
+    man = wizard_manual(draft, ctx.get("cfg") or {}, name)
+    if not b or not (man or name in _wiz_insts(ctx.get("cfg") or {})):
+        raise ValueError("no address to use for that library: press Save and test in its row")
+    d = wizard_update(2, dict(f, **({} if man else {f"url~{name}": b["to"]})), draft, ctx)
+    if man:
+        d["manual"] = [dict(m, url=b["to"]) if m["name"] == name else m for m in d.get("manual") or []]
+    return d
 
 
 def wizard_manual(draft, cfg, name):

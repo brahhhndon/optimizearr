@@ -900,12 +900,12 @@ def conn_test_html(text, app=None, lib=None):
     return error_html(ErrorWords(ew.kind, plain, "", fix, detail))
 
 
-def wiz_key_words(name, lines, typed, kept):
+def wiz_key_words(name, lines, typed, kept, based=False):
     """the setup wizard's step 2: a library's key test that failed, in words that end at its own row (WIZ_ROW_FIX).
     Settings → Keys would test the address the config still has, so the right key would fail there too. typed: a key
-    was typed (a refused one isn't kept), kept: the one saved before it stays"""
+    was typed (a refused one isn't kept), kept: the one saved before it stays, based: the app named its URL Base"""
     words = _KEY_FAILED_LEAD_RX.sub("", key_test_words(lines), count=1) or "Its test failed."
-    fix = WIZ_ROW_FIX.get(error_words(words).kind, "")
+    fix = WIZ_ROW_FIX["base"] if based else WIZ_ROW_FIX.get(error_words(words).kind, "")
     said, detail = conn_said(words)
     if KEYS_PAGE_WORDS in said:
         said = " ".join(x for x in re.split(r"(?<=[.?]) ", said) if KEYS_PAGE_WORDS not in x)

@@ -282,25 +282,36 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _ping_status(url):
+class _PingBase(_NoRedirect):
+    """a redirect to the same path under the app's URL Base is named; none is followed"""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        base = arrtool.redirected_base(req.full_url, newurl, "/ping")
+        if base:
+            raise arrtool.UrlBaseMissing(base, code)
+
+
+def _ping_status(url, base=False):
     """GET url without a proxy, a key or a redirect: the HTTP status (a 3xx as itself, never followed), or None
-    when nothing answers"""
-    opener = urllib.request.build_opener(arrtool._NoUrlLogin, urllib.request.ProxyHandler({}), _NoRedirect())
+    when nothing answers. base: the app's address with its URL Base instead, when url is redirected there, else """""
+    opener = urllib.request.build_opener(arrtool._NoUrlLogin, urllib.request.ProxyHandler({}),
+                                         _PingBase() if base else _NoRedirect())
     try:
         with opener.open(urllib.request.Request(url, headers={"User-Agent": "Optimizearr"}),
                          timeout=HOST_PROBE_TIMEOUT) as r:
-            return r.status
+            return "" if base else r.status
+    except arrtool.UrlBaseMissing as e:
+        return e.address
     except urllib.error.HTTPError as e:
-        return e.code
+        return "" if base else e.code
     except (OSError, ValueError, http.client.HTTPException):     # the last: an address with a login or no number as its port
-        return None
+        return "" if base else None
 
 
 def probe_arr_host(ports, get=None, route="/proc/net/route"):
     """the address the arrs answer at from this container, or None: the default gateway (Docker's bridge network),
     then 127.0.0.1 (host networking), each asked GET http://<it>:<port>/ping for up to HOST_PROBE_PORTS of the arrs'
-    own ports (unauthenticated, no key, HOST_PROBE_TIMEOUT s each, all at once). The first candidate that gets a 200
-    wins. get(url) -> status (tests)"""
+    own ports (unauthenticated, no key, HOST_PROBE_TIMEOUT s each, all at once). The first candidate that gets a 200, or
+    is sent on to the app's URL Base, wins. get(url) -> status (tests)"""
     get = get or _ping_status
     ports = list(dict.fromkeys(p for p in ports or () if isinstance(p, int) and 0 < p < 65536))[:HOST_PROBE_PORTS]
     cands = [c for c in (default_gateway(route), "127.0.0.1") if c]
@@ -311,7 +322,9 @@ def probe_arr_host(ports, get=None, route="/proc/net/route"):
 
     def one(job):
         try:
-            return get(f"http://{job[0]}:{job[1]}/ping") == 200
+            u = f"http://{job[0]}:{job[1]}/ping"
+            s = get(u)
+            return s == 200 or (s in (301, 302, 303, 307, 308) and bool(_ping_status(u, base=True)))
         except Exception:                       # noqa: BLE001  nothing there
             return False
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as ex:

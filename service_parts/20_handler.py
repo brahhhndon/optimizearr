@@ -4331,6 +4331,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 d = dict(draft, manual=[m for m in draft.get("manual") or [] if m["name"] != f.get("name")])
                 svc.wizard_store(dict(state, draft=d, step=2))
                 return to(2)
+            if go.startswith("base~"):
+                n = go[5:]
+                draft = wizard_use_base(n, f, draft, ctx, state.get("bases"))
+                svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
+                return to(2, f"{n}'s address is now {state['bases'][n]['to']}. Paste its key and press Save and test; the "
+                             "address is saved with the rest on the last step.")
             # the config's libraries and the ones added by hand on this step: the same key fields, the same save
             step2 = list(_wiz_insts(svc.cfg)) + [m["name"] for m in draft.get("manual") or []
                                                  if wizard_manual(draft, svc.cfg or {}, m["name"])]
@@ -4347,19 +4353,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(state)
                 lk = svc.wizard_lib_keys()
                 good, bad = [], []
-                tests = dict(state.get("keytest") or {})
+                tests, bases = dict(state.get("keytest") or {}), dict(state.get("bases") or {})
                 for n in names:
                     v = str(f.get(f"key~{n}") or "").strip()
                     if not v and (lk.get(n) or {}).get("state") in (None, "unset", "moved"):
                         bad.append(f"{n}: paste its API key first, then Save and test.")
                         continue
                     ok, words, url = svc.wizard_key_test(n, v, draft)
+                    bases.pop(n, None)
+                    if svc.wizard_found.get(n):
+                        bases[n] = {"from": url, "to": svc.wizard_found[n]}
                     if ok or not v:          # a typed key that failed wasn't kept: the saved key's test stands
                         # its time: a pass after the last Apps check clears that check's note on the row
                         tests[n] = {"ok": ok, "url": url,
                                     "at": datetime.datetime.now().isoformat(timespec="seconds")}
                     (good if ok else bad).append(words or f"{n}: {'the key works' if ok else 'the test failed'}.")
-                svc.wizard_store(dict(state, keytest=tests))
+                svc.wizard_store(dict(state, keytest=tests, bases=bases))
                 if bad:
                     return to(2, err=said_join(bad + good), here=True)
                 if go == "next":
@@ -4451,12 +4460,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     urls = {n: str(x.get("url") or "") for n, x in _wiz_insts(wizard_cfg(
                         svc.cfg or {}, wizard_draft_urls(draft, svc.cfg or {}))).items()}
                     warned = set(state.get("warned") or [])
-                    quiet = [(n, u) for n, u in sorted(urls.items()) if u and _url_ok(u)
+                    quiet = [(n, u, s) for n, u in sorted(urls.items()) if u and _url_ok(u)
                              and wiz_plain_address(u) and wiz_plain_address(u) not in warned
-                             and svc.url_ping(u) != 200]
+                             for s in [svc.url_ping(u)] if s != 200]
                     if quiet:
+                        found = {n: {"from": u, "to": b} for n, u, s in quiet if s in (301, 302, 303, 307, 308)
+                                 for b in [svc.url_base(u)] if b}
                         svc.wizard_store(dict(state, draft=draft, step=2, typed=None,
-                                              warned=sorted(warned | {u for _n, u in quiet})))
+                                              warned=sorted(warned | {u for _n, u, _s in quiet}),
+                                              bases=dict(state.get("bases") or {}, **found)))
+                        said = [f"{n} answers at {b['to']}, not at {b['from']}: its URL Base is missing from the address. "
+                                "Press the button under its address to use that one (Next again goes on anyway)."
+                                for n, b in found.items()]
+                        quiet = [(n, u) for n, u, _s in quiet if n not in found]
+                        if said:
+                            return to(2, here=True, err=" ".join(said) + (
+                                " Nothing answered at " + ", ".join(u for _n, u in quiet[:6]) + "." if quiet else ""))
                         # the advice first (the message is cut at its limit), then the addresses
                         return to(2, err="Nothing answered at "
                                   + plural(len(quiet), "address", "addresses") + " (Next again goes on anyway; a name such as "
