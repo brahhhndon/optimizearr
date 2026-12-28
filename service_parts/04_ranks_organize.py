@@ -321,7 +321,8 @@ def legacy_place_score(levels, place, cutoff, gap):
     down to the cutoff: a file there is never replaced either way, and a rank of the owner's there still outranks the
     ranks under it when a release is grabbed. Where the cutoff is over every rank (5600 before 1.1.1) nothing changes.
     1.2.10: between a rank under the cutoff and one over it, the place stays a point under the cutoff (movies stop at
-    4100: above QxR is 4099), or the rank above could never replace the file, as the place says it does.
+    4100: above QxR is 4099), or the rank above could never replace the file, as the place says it does. A file there
+    with any bonus reaches the cutoff and is kept (legacy_where_words says so).
 
     The default ladder (gap 100, cutoff 3700; 4100 in Radarr): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100
     (4099 in Radarr), Tier 5
@@ -368,8 +369,11 @@ def legacy_where_words(score, levels, cutoff, gap):
         return f"below every rank: a release ranked {rep[-1]['name']} or higher replaces it"
     # as the Ladder draws it (PIC-19): a peer may have its very score, or up to a step more
     at = "sits above" if score > peer[0]["hi"] else "has the same score as" if score == peer[0]["hi"] else "sits just below"
+    # 1.2.10: a point under the line (legacy_place_score): any bonus takes such a file to it
+    kept = (f". A file with a bonus (service, edition, repack, lossless sound) reaches {fmt_n(cutoff)}, where upgrades "
+            "stop, and is kept" if isinstance(cutoff, int) and score == cutoff - 1 else "")
     return (f"{at} {peer[0]['name']}: a release ranked {rep[-1]['name']} or higher replaces it; "
-            f"{peer[0]['name']} doesn't")
+            f"{peer[0]['name']} doesn't{kept}")
 
 
 def legacy_place_words(d, place):

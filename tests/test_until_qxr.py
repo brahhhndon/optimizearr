@@ -123,6 +123,15 @@ class MoviesStopOverQxR(unittest.TestCase):
                     if "REPACK" not in n or src != "BluRay":
                         self.assertFalse(self.replaces(self.score(n), own), (a, n))
 
+    def test_the_same_release_comes_back_only_when_the_files_name_lost_the_repack(self):
+        """1.2.10 (docs/tiers.md): the condition under which one release can replace its own file, over and over: the
+        score of the file, read by a name without REPACK, stays a full step under the release's"""
+        for src in ("WEB-DL", "BluRay"):
+            rel = "Movie (2025) (1080p " + src + " " + self.TAIL.format(a="EAC3 5.1")
+            again = rel.replace("(1080p", "REPACK (1080p", 1)
+            self.assertFalse(self.replaces(self.score(again), self.score(again, file=True)), src)
+            self.assertTrue(self.replaces(self.score(again), self.score(rel, file=True)), src)
+
     def test_no_two_copies_replace_each_other(self):
         every = [n for s in ("WEB-DL", "NF WEB-DL", "AMZN WEB-DL", "MA WEB-DL", "BluRay") for n in self.names(s)]
         rel, own = {n: self.score(n) for n in every}, {n: self.score(n, file=True) for n in every}

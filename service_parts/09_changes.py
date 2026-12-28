@@ -3100,6 +3100,11 @@ def plan_demotions_of(plan):
            "digest": str(dm.get("digest") or ""), "snapshot_at": str(dm.get("snapshot_at") or ""),
            "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
                          for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
+    for n, rows in dm["labels"].items() if isinstance(dm.get("labels"), dict) else ():
+        got = [{"name": str(x.get("name") or ""), "score": _int(x.get("score")), "was": _int(x.get("was")), "until": _int(x.get("until"))}
+               for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
+        if got:
+            out.setdefault("labels", {})[str(n)] = got
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
         if isinstance(r, dict) and _int(r.get("first_line")):
             out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
@@ -3145,9 +3150,15 @@ def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
     library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
     2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for, and for those of the titles it
-    moves out of a profile with that off"""
+    moves out of a profile with that off. 1.2.10: first, each legacy label or own rank that is never replaced today and
+    can be after Apply, by its name (arrtool.labels_unkept)"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
-    out = "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+    out = "".join(
+        f"<p class=warn data-unkept><b>{_e(n)}: {_e(x['name'])} is no longer kept.</b> Its {fmt_n(x['score'])} points are at or "
+        f"over the line where upgrades stop today ({fmt_n(x['was'])}), so its files are never replaced. After Apply that line is "
+        f"{fmt_n(x['until'])}, and better releases can replace them. To keep them, place it as never replaced on the "
+        f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Ladder</a>, then plan again.</p>"
+        for n, rows in ((dm or {}).get("labels") or {}).items() for x in rows) + "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
                   "upgrades stop that this first Apply sets, so better releases can replace "
                   f"{'it' if k == 1 else 'them'}.</p>"
                   for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(

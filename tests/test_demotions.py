@@ -237,6 +237,65 @@ class Demotions(RV.Base):
         self.model.c["instances"][RADARR]["thresholds"] = {"cutoffFormatScore": 3700}
         self.assertEqual(self.plan()[1]["demotions"]["total"], 0)
 
+    def label_at(self, live, own=None, until0=3700):
+        """LEGACY264 saved at `own` in the config and at `live` in Radarr, which stops upgrades at until0"""
+        self.snapshot(name="Heat.1995.1080p.BluRay.x265-Prof", group="Prof")       # no file of the label's
+        self.model.c["instances"][RADARR]["score_overrides"] = {"legacy264": own or live}
+        self.prof["cutoffFormatScore"] = until0
+        lid = self.cf("Legacy import x264")["id"]
+        next(fi for fi in self.prof["formatItems"] if fi["format"] == lid)["score"] = live
+
+    def test_a_label_kept_at_the_old_line_is_named_before_apply(self):
+        """1.2.10: placed as never replaced when movies stopped at 3,700: the line goes over it, so the plan and the
+        confirm page name it, also with no file of it"""
+        self.label_at(3700)
+        path, plan, out = self.plan()
+        self.assertEqual(plan["demotions"]["labels"], {RADARR: [
+            {"name": "Legacy import x264", "score": 3700, "was": 3700, "until": 4100,
+             "profiles": plan["demotions"]["labels"][RADARR][0]["profiles"]}]}, out)
+        self.assertIn("1080p", plan["demotions"]["labels"][RADARR][0]["profiles"])
+        self.assertIn("'Legacy import x264' (3700) is no longer kept: upgrades stop at 4100 after this Apply, 3700 today", out)
+        pd = {"demotions": S.plan_demotions_of(plan)}
+        for h in (S.first_line_html(pd), S.apply_confirm_text({"plan": ""}, dict(pd, libraries=[
+                {"instance": "radarr", "changes": 1}]), {})):
+            self.assertIn("radarr: Legacy import x264 is no longer kept.", h)
+            self.assertIn("Its 3,700 points are at or over the line where upgrades stop today (3,700)", h)
+            self.assertIn("place it as never replaced on the <a href='/ladder?lib=radarr'>Ladder</a>, then plan again", h)
+        # with no file list the label is named too
+        snap = plan["demotions"]
+        self.assertEqual(S.plan_demotions_of({"demotions": dict(snap, instances={})})["labels"][RADARR][0]["until"], 4100)
+
+    def test_a_label_that_keeps_its_meaning_is_not_named(self):
+        for live, own, until0, th in ((3700, 4100, 3700, None),              # placed again: at the new line
+                                      (3700, 3700, 3700, 3700),              # the owner's own line stays
+                                      (3600, 3600, 3700, None),              # under the line before too
+                                      (3700, 3700, 4100, None),              # the line went up in an earlier Apply
+                                      (5600, 5600, 3700, None)):             # over both
+            self.label_at(live, own, until0)
+            self.model.c["instances"][RADARR].pop("thresholds", None)
+            if th:
+                self.model.c["instances"][RADARR]["thresholds"] = {"cutoffFormatScore": th}
+            _, plan, out = self.plan()
+            self.assertNotIn("labels", plan["demotions"], (live, own, until0, th))
+            self.assertNotIn("no longer kept", out)
+
+    def test_labels_on_a_first_apply_are_not_named(self):
+        self.label_at(3700)
+        with mock.patch.object(T, "never_set_up", lambda *a: True):
+            self.assertNotIn("labels", self.plan()[1]["demotions"])
+
+    def test_an_own_rank_kept_at_the_old_line_is_named_too(self):
+        self.label_at(1990)
+        self.model.c["instances"][RADARR]["custom_tiers"] = [{"name": "Favorites", "groups": ["ZZTOP"], "score": 3700}]
+        path, plan, out = self.plan()
+        self.assertNotIn("labels", plan["demotions"])                        # new in this plan: never kept before
+        cf = dict(self.cf("Legacy import x264"), id=9901, name="Your rank: Favorites")
+        self.radarr.cfs.append(cf)
+        for p in self.radarr.profiles:
+            p["formatItems"].append({"format": 9901, "name": cf["name"], "score": 3700})
+        _, plan, out = self.plan()
+        self.assertEqual([x["name"] for x in plan["demotions"]["labels"][RADARR]], ["Your rank: Favorites"], out)
+
     def test_on_a_first_apply_a_raised_line_is_only_said(self):
         self.raise_the_line()
         os.remove(os.path.join(self.model.state_dir, T.SETUP_DONE_FILE))

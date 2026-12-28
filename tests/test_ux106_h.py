@@ -24,6 +24,12 @@ def ladder(lib="radarr"):
     return S.legacy_ladder(T.Model(data_path=TIERS, config_path=I.CONFIG), lib)
 
 
+def ladder_bonus():
+    """the smallest bonus a release can bring, from the built Radarr scores"""
+    sc = T.Builder(T.Model(data_path=TIERS, config_path=I.CONFIG), "radarr").build()["scores"]
+    return min(v for k, v in sc.items() if 0 < v < 200 and not k.startswith("Legacy"))
+
+
 class PlaceMath(unittest.TestCase):
     """legacy_place_score against the real tiers.json numbers (radarr: the default ladder, no overrides)"""
 
@@ -98,7 +104,13 @@ class PlaceMath(unittest.TestCase):
 
     def test_the_place_just_under_the_stop_score_reads_back_as_itself(self):
         w = lambda sc: S.legacy_where_words(sc, self.lv, self.cut, self.gap)
-        self.assertEqual(w(4099), "sits above x265 QxR: a release ranked x265 Sartre or higher replaces it; x265 QxR doesn't")
+        self.assertEqual(w(4099), "sits above x265 QxR: a release ranked x265 Sartre or higher replaces it; x265 QxR doesn't. "
+                                  "A file with a bonus (service, edition, repack, lossless sound) reaches 4,100, where "
+                                  "upgrades stop, and is kept")
+        self.assertNotIn("bonus", w(4098))
+        # and that is what the scores do: a plain file is open to Sartre, the smallest bonus (+10) takes it to the line
+        self.assertTrue(4099 < self.cut and 4200 - 4099 >= self.gap)
+        self.assertGreaterEqual(4099 + ladder_bonus(), self.cut)
         # a label placed there before 1.2.10 has 4,100 saved: it was never replaced, it still isn't, and the page says so
         self.assertEqual(w(4100), "never replaced: it is at the cutoff, where Radarr/Sonarr stops upgrading")
         pl = S.organizer_places(self.L)
