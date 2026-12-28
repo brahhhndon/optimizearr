@@ -1,7 +1,9 @@
 **Pages and guides**
 
 - **A title's page promises no search that won't happen.** It could say the upgrade search looks for a title that it skips,
-  rests or doesn't search in that library, or whose kind of search is off. Now it goes by the same rules as Why not.
+  rests, holds or leaves out by a setting. Now the page, Why not and the search's plan give the same answer.
+- **A title page says how many searches found nothing,** and until when it rests. It no longer says the search gave up.
+- **Why not no longer calls a missing title "due"** when its Keep profile or a tag for that kind of search leaves it out.
 - **A file under the quality cutoff is no longer "At target"** on its title page. A better quality still replaces it,
   whatever it scores, and the page says so.
 - **Why not finds titles with accents and in other alphabets.** "Amelie" finds "Amélie", and "Title 2011" works without

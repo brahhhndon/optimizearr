@@ -114,10 +114,14 @@ class IndexersWords(unittest.TestCase):
 class TitleVerdict(unittest.TestCase):
     RES = {"app": "radarr", "cutoff_score": 5600, "files": [{"score": 5200}], "upgrades": True}
 
-    def test_a_given_up_title_is_not_still_being_looked_for(self):
-        h = S.title_verdict_html(self.RES, {"search": [{"list": "give_up", "key": "radarr:1"}]})
-        self.assertNotIn("still looks for a better release", h)
-        self.assertIn("has stopped trying it for now", h)
+    def test_a_title_whose_searches_found_nothing_says_so(self):
+        """1.2.7: the report's give_up list is advice; the search goes on after its rest"""
+        row = {"lane": "x264", "season": "", "skip": "", "streak": 6, "next": None}
+        h = S.title_verdict_html(dict(self.RES, search={"rows": [row], "left": []}),
+                                 {"search": [{"list": "give_up", "key": "radarr:1"}]})
+        self.assertIn("still looks for a better release", h)
+        self.assertIn("last 6 searches for it found nothing", h)
+        self.assertNotIn("stopped trying", h)
 
     def test_a_skipped_title_says_so(self):
         h = S.title_verdict_html(self.RES, {"search": [{"list": "snoozed", "key": "radarr:1"}]})

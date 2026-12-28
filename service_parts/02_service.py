@@ -16416,8 +16416,8 @@ class Service(PushRetry):
                     f"{r.get('streak')} searches brought nothing better in"
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in _lst(r.get("near")) if x)
                        if r.get("near") else ""),
-                    ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search has "
-                     "stopped trying it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
+                    ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search skips "
+                     "it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
                      else "Unmonitor it (asks first), press Skip in upgrade search, or change its profile: it may not "
                      "exist at this quality."),
                     link="/search", acts=acts, snooze=sn,

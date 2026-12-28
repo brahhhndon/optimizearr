@@ -2323,6 +2323,15 @@ _WHY_KEY_WORDS = {"sweep.skip_keep": "the upgrade search's Keep setting",
                   "decisions.sweep_min_tier": "the lowest rank it grabs"}
 
 
+# 1.2.7: a title's own page says these too: whole sentences, the key on a hover
+_WHY_SAID = ((re.compile(r"a tag in (sweep\.exclude_tags)\b"), r"a tag that the upgrade search skips (\1)"),
+             (re.compile(r"a tag in (sweep\.lane_exclude_tags\.\w+)"), r"a tag that this kind of search skips (\1)"),
+             (re.compile(r"none of the tags in (sweep\.include_tags)\b"), r"none of the tags the upgrade search asks for (\1)"),
+             (re.compile(r"left out: (sweep\.skip_specials) is on"), r"left out: the upgrade search skips specials (\1)"),
+             (re.compile(r"is under (sweep\.cf_score_min_gain) \((-?\d+)\)"),
+              r"is under the smallest gain it searches for, \2 (\1)"))
+
+
 def why_words(text):
     """a why-not note or verdict in words: config keys out of the sentence (onto a hover), raw lane names as the
     page's lane words. -> (plain text, [keys])"""
@@ -2333,6 +2342,8 @@ def why_words(text):
         return ""
     t = str(text or "").replace("season 0 (specials): sweep.skip_specials is on",
                                 "specials are skipped (sweep.skip_specials)")
+    for rx, said in _WHY_SAID:
+        t = rx.sub(said, t)
     t = _WHY_KEY_PAREN_RX.sub(paren, lang_text_words(t))
 
     def bare(m):
