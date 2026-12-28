@@ -20,7 +20,7 @@ import test_adversarial as RV  # noqa: E402
 def torrent(h, **kw):
     t = {"hash": h, "name": f"T {h}", "state": "downloading", "progress": 0.5, "availability": 1.0, "num_seeds": 3,
          "private": False, "tracker": "udp://t", "category": "movies", "last_activity": time.time() - 3600,
-         "amount_left": 1, "size": 8e9, "ratio": 0.1, "seeding_time": 0, "has_metadata": True,
+         "amount_left": 8_000_000_000, "size": 8_000_000_000, "ratio": 0.1, "seeding_time": 0, "has_metadata": True,
          "save_path": "/data/complete/movies", "content_path": f"/data/complete/movies/T {h}"}
     t.update(kw)
     return t
