@@ -1438,6 +1438,27 @@ def plan_notes_html(items):
                                             for k, t in items) + "</ul>"
 
 
+UNLIST_POST = "/changes/unlist"
+
+
+def gone_titles_html(lib):
+    """1.2.8 (M2-1): under a library's held-back moves: the deleted titles on its lists, and the one button that stages
+    taking them off. "" when there is none, or the plan's answer was too short to tell"""
+    rows = [r for r in lib.get("gone") or [] if isinstance(r, dict)]
+    if not rows:
+        return ""
+    names = list(dict.fromkeys(gone_name(r) for r in rows))
+    left = _int(lib.get("gone_of")) - len(rows)
+    return ("<details><summary>" + plural(len(names), "title") + (" was" if len(names) == 1 else " were")
+            + " deleted from this library</summary><ul class=alist>" + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"
+            + post_form(UNLIST_POST, {"instance": lib.get("instance") or "", "plan": lib.get("plan_at") or ""},
+                        f"Take the {plural(len(names), 'deleted title')} off the lists", "small",
+                        aria=f"Take the {plural(len(names), 'deleted title')} off the lists of {lib.get('instance')}")
+            + "<p class=mut>Only stages it: the lists change when you Apply."
+            + (f" {plural(left, 'other entry', 'other entries')} may be a renamed title, so "
+               f"{'it stays' if left == 1 else 'they stay'} and moves are still held back." if left > 0 else "") + "</p>")
+
+
 def held_moves_html(pd):
     """the top of Changes: each library whose moves out of Keep / Efficient are held back, what and why in words, then
     what to do, with where the lists are and the command line folded. Never a way around it: the plan holds them
@@ -1448,7 +1469,7 @@ def held_moves_html(pd):
             continue
         for k, t in plan_note_items(lib.get("notes")):
             if k == "held" and t.startswith("Moves out of"):
-                rows.append(f"<li>{plan_note_html(t, '<b>' + _e(lib.get('instance')) + '</b>: ')}</li>")
+                rows.append(f"<li>{plan_note_html(t, '<b>' + _e(lib.get('instance')) + '</b>: ')}{gone_titles_html(lib)}</li>")
     if not rows:
         return ""
     return ("<div class=heldmoves id=held><h3>Held back until you fix it</h3><ul class=heldlist>"
@@ -3681,7 +3702,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                            f"<tr><td>{_e(r['title'])}{' (' + _e(r['year']) + ')' if r.get('year') else ''}</td>"
                            f"<td>{_e(r['instance'])}</td><td>{_e(r['from'] or 'no list')}</td>"
                            f"<td><b>{_e(r['to'] or 'no list')}</b></td></tr>" + changes_effrefuse_tr(r) for r in od) +
-                       "</table><p class=mut>The plan moves these titles to the matching profile variant. Nothing "
+                       "</table><p class=mut>The plan moves these titles to the matching profile variant. "
+                       + ("A deleted title only leaves its list. " if any(e.get("kind") == "unlist" for e in cs["edits"]) else "")
+                       + "Nothing "
                        "changes until you press Apply… under <a href='#summary'>What Apply changes</a>. Unstage a line "
                        "above to take it back.</p>")
         out.append(post_form("/changes/discard", {}, "Discard staged changes…", ""))   # V3: neutral (amber confirm)

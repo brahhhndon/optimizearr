@@ -3269,6 +3269,11 @@ class Service(PushRetry):
         """the live overlay.json with the staged Keep/Efficient edits applied"""
         ov = self.live_overlay()
         for e in edits:
+            if e["kind"] == "unlist":              # 1.2.8 (M2-1): deleted titles off every list of that library
+                block, ids = (ov["instances"].get(e["instance"]) or {}).get("variants"), {x["id"] for x in e["entries"]}
+                for v, lst in block.items() if isinstance(block, dict) else ():
+                    if isinstance(lst, list) and not str(v).startswith("_"):
+                        block[v] = [x for x in lst if not (isinstance(x, dict) and x.get(e["id_key"]) in ids)]
             if e["kind"] != "overlay":
                 continue
             idk = e["id_key"]
@@ -3282,6 +3287,42 @@ class Service(PushRetry):
             block.setdefault(e["variant"], []).append(
                 collections.OrderedDict([("title", e["title"]), ("year", e["year"]), (idk, e["id"])]))
         return ov
+
+    def overlay_gone(self, instance, ops):
+        """1.2.8 (M2-1): the deleted titles a plan found on this library's per-title lists that are still on them, staged
+        changes included -> [{"list", "title", "year", "id"}]. None at all unless the plan's answer held about as many
+        titles as the last audit's: after an empty or much shorter answer a title that is missing says nothing"""
+        got = ops.get("overlay_gone") if isinstance(ops, dict) else None
+        rows = [r for r in (got.get("entries") if isinstance(got, dict) else None) or [] if isinstance(r, dict) and _int(r.get("id")) > 0]
+        if not rows:
+            return []
+        audited = sum(1 for t in self.find_index() if t["lib"] == instance)
+        if not audited or _int(got.get("titles")) * 10 < audited * 9:
+            return []
+        try:
+            ov = self.materialize_overlay(self.pending_edits())
+            block, idk = ((ov["instances"].get(instance) or {}).get("variants") or {}), OVERLAY_ID[ops["app"]]
+            on = {(v, x.get(idk)) for v, lst in block.items() if isinstance(lst, list) for x in lst if isinstance(x, dict)}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return []
+        return [r for r in rows if (r.get("list"), r["id"]) in on]
+
+    def _unlist_edit(self, edit):
+        """1.2.8 (M2-1): one library's deleted titles off its lists, as the plan the page showed named them: which ones comes
+        from that plan's file, never from the request. With those staged before, so a second press adds to them"""
+        n, pr = edit.get("instance"), self.plan_result or {}
+        if not edit.get("plan") or edit["plan"] != pr.get("at") or pr.get("rc") != 0:
+            raise ValueError("A newer plan ran since this page was shown: look at Changes again. Nothing was staged.")
+        try:
+            ops = self._read_json(pr.get("file") or "")["instances"][n]["ops"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise ValueError("That plan can't be read any more: run plan again. Nothing was staged.")
+        rows = self.overlay_gone(n, ops)
+        if not rows:
+            raise ValueError("No deleted title is left on that library's lists. Nothing was staged.")
+        old = next((e["entries"] for e in self.pending_edits() if e["kind"] == "unlist" and e.get("instance") == n), [])
+        return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
+                "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}
 
     def overlay_diff(self):
         """the staged overlay against the live one: [{instance, title, year, from, to}]"""
@@ -3368,7 +3409,7 @@ class Service(PushRetry):
         for e in edits:
             # a library taken out by hand under a staged change (a move and a Keep / Efficient entry lay on without it)
             names = list(e.get("instances") or {}) if e["kind"] == "import" else \
-                [e["instance"]] if e.get("instance") and e["kind"] not in ("overlay", "move") else []
+                [e["instance"]] if e.get("instance") and e["kind"] not in ("overlay", "unlist", "move") else []
             gone = next((n for n in names if n not in insts), None)
             if gone:
                 raise ValueError(f"a staged change is for {gone}, which is not in the config any more. Unstage it on "
@@ -3534,6 +3575,8 @@ class Service(PushRetry):
             edit = {"kind": "place", "instance": edit["instance"], "key": edit["key"], "value": v}
         elif k == "overlay":
             edit = self._overlay_edit(edit)
+        elif k == "unlist":
+            edit = self._unlist_edit(edit)
         elif k == "profile":
             edit = self._profile_edit(edit)
         elif k == "ack":
@@ -8490,6 +8533,9 @@ class Service(PushRetry):
                      "map": inst["ops"].get("ladder_map") if isinstance(inst["ops"].get("ladder_map"), dict) else None,
                      "rollout": inst["ops"].get("rollout") if isinstance(inst["ops"].get("rollout"), dict) else None,
                      "pack": inst["ops"].get("pack"),
+                     # 1.2.8 (M2-1): the deleted titles on its lists, and how many entries hold moves back in all
+                     "gone": self.overlay_gone(n, inst["ops"]), "gone_of": _int((inst["ops"].get("overlay_gone") or {}).get("of")),
+                     "plan_at": pr.get("at"),
                      "notes": [str(x) for x in inst["ops"].get("notes") or [] if isinstance(x, (str, int, float))]}
                     for n, inst in insts.items()]
             foreign = [dict(f, instance=n) for n, inst in insts.items()

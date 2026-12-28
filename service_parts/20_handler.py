@@ -5855,6 +5855,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "claim": "it is Optimizearr's", "later": "decide later"}).get(choice, choice)
                     msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until Apply. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
+            elif path == UNLIST_POST:
+                # 1.2.8 (M2-1): deleted titles off a library's Keep / Efficient lists, staged like any other change
+                edits = svc.stage({"kind": "unlist", "instance": f.get("instance"), "plan": f.get("plan")})
+                dest = "/changes?at=staged#staged"
+                msg = f"Staged: {describe_edit(edits[-1])}. " + staged_plan_words(svc.queue_plan_staged())
             elif path == "/changes/overlay":
                 try:
                     ov_ed = svc.stage_one({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
