@@ -237,12 +237,15 @@ class RegretView(unittest.TestCase):
         rows = [self.row(1, **got)] * 3 + [self.row(2, **worse)] + [self.row(6), self.row(5)] + [self.row(7)] * 2 + [
             self.row(3, "not_upgrade", **dict(got, final_score=None))]
         lines, t = self.reasons(rows[:4], rows[4:])                          # two libraries, one line a reason
-        self.assertEqual(lines, ["Stalled: 8 removed. 4 got a copy later, 1 of them a worse one. 2 got nothing in 14 days or more. "
+        self.assertEqual(lines, ["Stalled: 8 removed. 4 got a copy later, 1 of them a worse one. 2 where nothing new came in 14 days or more. "
                                  "2 too new to say.",
                                  "Not upgrade: 1 removed. 1 got a copy later, 1 with no known score."])
         self.assertNotIn("%", " ".join(lines))
         self.assertNotIn("because", " ".join(lines))
         self.assertNotIn("last 300", t)
+        no_loss = "Nothing new is no loss when the title already had a file."
+        self.assertIn(no_loss, t)
+        self.assertNotIn(no_loss, self.reasons(rows[:4])[1])                 # nothing to explain
 
     def test_a_share_from_20_removals_on(self):
         got = {"final": "A", "final_score": 200, "regret": False}
@@ -252,12 +255,14 @@ class RegretView(unittest.TestCase):
     def test_what_nothing_can_be_matched_to_is_no_nothing(self):
         show = {"movieId": None, "seriesId": 4}
         rows = [self.row(1, release="Show.2026.12.01.WEB", **show), self.row(1, release="Show.S01E02.WEB", **show),
-                self.row(1, release="Show.S01.WEB", **show), self.row(1, at="?"), self.row(1, at=None)]
-        self.assertEqual(self.reasons(rows)[0], ["Stalled: 5 removed. 2 got nothing in 14 days or more. 3 can't be told."])
+                self.row(1, release="Show.S01.WEB", **show), self.row(1, at="?"), self.row(1, at=None),
+                self.row(1, movieId=None), self.row(1, movieId=0)]
+        self.assertEqual(self.reasons(rows)[0], ["Stalled: 7 removed. 2 where nothing new came in 14 days or more. "
+                                                 "5 can't be told (no time, no title, or no episode in the name)."])
 
     def test_a_kept_library_is_as_old_as_its_own_reading(self):
         self.assertIn("1 too new to say", self.reasons([self.row(1)], kept_at="2026-12-10T08:00:00")[0][0])
-        self.assertIn("1 got nothing", self.reasons([self.row(1)])[0][0])
+        self.assertIn("1 where nothing new came", self.reasons([self.row(1)])[0][0])
 
     def test_the_300_rows_and_odd_ones(self):
         lines, t = self.reasons([self.row(1)] * 300, [self.row(1)] * 299)

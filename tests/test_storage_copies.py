@@ -433,6 +433,7 @@ class GonePage(VR.Base):
         self.assertIn("Specials", last)
         for no in ("<form", "<button", "<input"):
             self.assertNotIn(no, h)
+        self.assertIn("renamed when the list has no TMDB or TVDB id for it, looks the same as a lost one", h)
         self.assertIn("This copy is the current list itself", self.page(new["name"]))
 
     def test_what_was_not_compared_is_said(self):

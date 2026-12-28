@@ -124,8 +124,8 @@ def render_storage_gone(c, got, q):
         if ns:
             out.append(f"<p class=mut><b>Not compared:</b> {', '.join(_e(n) for n in ns)} ({words}).</p>")
     out.append(f"<p class=mut>Compared with the last storage check ({when_text(got['now_at'])}). This counts the files Radarr and Sonarr "
-               "knew, not the disk. A title you deleted, or moved to another library, looks the same as a lost one. An upgraded file is "
-               "no loss. A new episode can hide a lost one of the same season.</p>")
+               "knew, not the disk. A title you deleted, moved to another library, or renamed when the list has no TMDB or TVDB id for "
+               "it, looks the same as a lost one. An upgraded file is no loss. A new episode can hide a lost one of the same season.</p>")
     if rows:
         pages = -(-len(rows) // STORAGE_GONE_PAGE)
         p = min(max(1, _int(q.get("page")) or 1), pages)

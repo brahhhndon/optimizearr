@@ -759,7 +759,8 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
   hours from grab to removal per indexer. Since 1.2.7 a line for each reason says how many were removed, after how many of them
-  the title got a copy later (and a worse one) or nothing in 14 days, and how many are too new to say. A removal whose title has no later copy yet is counted apart, never as an
+  the title got a copy later (and a worse one) or nothing new in 14 days (no loss when it already had a
+  file), and how many are too new to say. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".

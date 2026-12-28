@@ -1505,13 +1505,14 @@ def render_blocklist_report(rep, job=None):
     return fold_section("q-blrep", title, "".join(out), count=None if gone_n else total, open_=False)
 
 
-REGRET_WAIT_DAYS = 14          # a title that got nothing back this long after a removal has had its time
+REGRET_WAIT_DAYS = 14          # a title that got nothing new this long after a removal has had its time
 REGRET_SHARE_MIN = 20          # under so many removals a share says nothing
 
 
 def removal_reasons_html(rep, inst):
     """1.2.7 (I4-3): what came after the removals, a line for each reason. Every removal is in one of: a copy came later, nothing
-    in REGRET_WAIT_DAYS, too new to say, can't tell (no time, or a name without an episode, which nothing can be matched to).
+    in REGRET_WAIT_DAYS, too new to say, can't tell (no time, no movie or series, or a show's name without an episode: nothing
+    can be matched to those).
     "Later", never "because": an import after a removal may have come anyway"""
     by, capped = collections.defaultdict(collections.Counter), []
     for n, v in sorted(inst.items()):
@@ -1527,7 +1528,7 @@ def removal_reasons_html(rep, inst):
                 c["later"] += 1
                 c["worse"] += x.get("regret") is True
                 c["blind"] += _num_or_none(x.get("score")) is None or _num_or_none(x.get("final_score")) is None
-            elif not at or not read or x.get("seriesId") and not (
+            elif not at or not read or not (x.get("movieId") or x.get("seriesId")) or x.get("seriesId") and not (
                     arrtool._episodes_named(name) or arrtool._SEASON_IN_NAME_RX.search(name)):
                 c["unknown"] += 1
             else:
@@ -1537,12 +1538,13 @@ def removal_reasons_html(rep, inst):
         share = f" ({c['later'] * 100 / c['all']:.0f}%)" if c["all"] >= REGRET_SHARE_MIN and c["later"] else ""
         bits = [f"{c['later']:,} got a copy later{share}" + (f", {c['worse']:,} of them a worse one" if c["worse"] else "")
                 + (f", {c['blind']:,} with no known score" if c["blind"] else "")] if c["later"] else []
-        bits += [f"{c[k]:,} {w}" for k, w in (("none", f"got nothing in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
-                                              ("unknown", "can't be told")) if c[k]]
+        bits += [f"{c[k]:,} {w}" for k, w in (("none", f"where nothing new came in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
+                                              ("unknown", "can't be told (no time, no title, or no episode in the name)")) if c[k]]
         lis.append(f"<li><b>{_e(sentence(reason))}</b>: {c['all']:,} removed. {'. '.join(bits)}.</li>")
     if not lis:
         return ""
     return ("<h3>What came after, by reason</h3><ul>" + "".join(lis) + "</ul>"
+            + ("<p class=mut>Nothing new is no loss when the title already had a file.</p>" if any(c["none"] for c in by.values()) else "")
             + (f"<p class=mut>Only the last 300 removals of {', '.join(_e(n) for n in capped)} are counted.</p>" if capped else ""))
 
 
