@@ -1913,13 +1913,24 @@ def sibling_drift(insts, baseline=None, model=None):
     return rows
 
 
+FLEET_AT_ONCE = 4                     # reads the Apps check has open at once, over all apps (1.2.9)
+# what it asks every library, whatever the answers: sent ahead, each once
+FLEET_READS = ("/health", "/config/mediamanagement", "/rootfolder", "/remotepathmapping", "/customformat",
+               "/config/downloadclient", "/config/importlist", "/importlist", "/indexer", "/qualityprofile", "/config/naming",
+               "/downloadclient", "/delayprofile", "/releaseprofile", "/tag/detail", "/system/task", "/system/backup",
+               "/config/indexer", "/tag", "/qualitydefinition")
+
+
 def cmd_fleet(model, args):
     """doctor --fleet: read every Radarr/Sonarr (protected and unlisted ones too), Lidarr and Prowlarr. Report to
     fleet.json; exit 1 when a danger finding, a health error or a file-loss alarm is new since the last run."""
     banner(model, "fleet")
     fs = fleet_settings(model)
     skip = set(fs.get("skip") or [])
-    clients = {n: v for n, v in connect(model, args.only).items() if n not in skip}
+    clients = {n: (_ReadOnce(v[0]), *v[1:]) for n, v in connect(model, args.only).items() if n not in skip}
+    pool = ReadAhead(FLEET_AT_ONCE)
+    for _n, (cli, app, _ver) in sorted(clients.items()):
+        cli.ahead(pool, *FLEET_READS, "/movie" if app == "radarr" else "/series")
     disc = discover(model)
     now_ts = time.time()
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "drift": [], "prowlarr": None,

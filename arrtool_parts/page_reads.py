@@ -487,7 +487,40 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
+WHY_AT_ONCE = 8                       # reads one Why not has open at once, over all apps (1.2.9)
+
+
+def _why_ahead(model, found, sw, clients, pool):
+    """send what every found title's answer needs. -> {library: (its recent grabs, its queue)}, to wait for"""
+    later, stuck = {}, None
+    for n, cli, app, cfg, it in found:
+        if model.protected(n) or (cfg or {}).get("mode") not in ("tiered", "addon"):
+            continue
+        cli.ahead(pool, "/qualityprofile", *([f"/moviefile?movieId={it['id']}"] if app == "radarr" else
+                                             [f"/episodefile?seriesId={it['id']}", f"/episode?seriesId={it['id']}"]))
+        if n not in later:
+            stuck = queue_stuck_ids(model) if stuck is None else stuck
+            later[n] = (pool.submit(recent_grabs, {n: clients[n]}, sw.get("skip_recent_grab_days", 3)),
+                        pool.submit(queued_targets, {n: clients[n]}, None, stuck))
+    if later:
+        for n, (cli, app, _ver) in clients.items():
+            if app == "sonarr" and not model.protected(n):
+                cli.ahead(pool, "/config/naming")
+    return later
+
+
 def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
+    """_why_not. For a title that was typed in, every library is read: each read once, and side by side"""
+    if picks is not None:
+        return _why_not(model, clients, query, season, now_ts, picks, light)
+    pool = ReadAhead(WHY_AT_ONCE)
+    try:
+        return _why_not(model, {n: (_ReadOnce(c[0]), *c[1:]) for n, c in clients.items()}, query, season, now_ts, pool=pool)
+    finally:
+        pool.close()
+
+
+def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False, pool=None):
     """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
     write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
     (requests-audit). light: only what title_looks needs, for a title's page: without the queue, the last grabs, the past
@@ -511,6 +544,9 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
+    if pool:
+        for cli, app, _ver in clients.values():
+            cli.ahead(pool, "/movie" if app == "radarr" else "/series")
     for n, it in picks or []:
         cli, app, ver = clients[n]
         found.append((n, cli, app, model.inst(n), it))
@@ -527,6 +563,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
             + "; ".join(names[:15]) + ("; ..." if len(names) > 15 else ""))
+    later = _why_ahead(model, found, sw, clients, pool) if pool else {}
     # what these titles' searches ended with (state/search-results.jsonl), beside the history's own rows
     theirs = [h for h in hist if any(h.get("instance") == f[0] and h.get("id") == f[4]["id"] for f in found)]
     for h, end in zip(theirs, search_ends(model.state_dir, theirs)):
@@ -632,6 +669,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
             blocked = naming_blocked(model, clients, sw) if not light or sw.get("tv_requires_naming_fix") else set()
         if light:
             recent[n], queued[n] = {}, set()
+        elif n in later:
+            recent[n], queued[n] = (f.result() for f in later[n])
         elif n not in recent:
             recent[n] = recent_grabs({n: clients[n]}, sw.get("skip_recent_grab_days", 3))
             queued[n] = queued_targets({n: clients[n]}, stuck=queue_stuck_ids(model))
@@ -857,25 +896,6 @@ def title_profile_best(model, n, prof):
                 and fi.get("name") not in tier_names and isinstance(fi.get("score"), int)
                 and not isinstance(fi.get("score"), bool) and fi.get("score") > 0)
     return best, best + extra
-
-
-class _ReadOnce:
-    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
-    get keeps the answers; everything else is the client's own (its write_block included)"""
-
-    def __init__(self, cli):
-        self._cli, self._got = cli, {}
-
-    def __getattr__(self, name):
-        return getattr(self._cli, name)
-
-    def keep(self, path, value):
-        self._got[path] = value
-
-    def get(self, path):
-        if path not in self._got:
-            self._got[path] = self._cli.get(path)
-        return self._got[path]
 
 
 def _title_history_rows(cli, app, item_id):
