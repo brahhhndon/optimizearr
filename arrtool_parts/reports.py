@@ -1439,7 +1439,8 @@ def ladder_file_matches(model, name, files, built=None, prior=None, saved=None):
         prof = str(f.get("profile") or "")
         kw = listed_kw(f)
         got = known(f, kw) if known else None
-        names = evaluate(cfs if got is None else rest, str(f.get("name") or ""), app, **kw) if todo else set()
+        ask = cfs if got is None else rest
+        names = evaluate(ask, str(f.get("name") or ""), app, **kw) if todo and ask else set()     # nothing to ask: no parse
         names |= got or set()
         if old_sets is not None:
             names |= old_sets[next(old_files)[0]] & same

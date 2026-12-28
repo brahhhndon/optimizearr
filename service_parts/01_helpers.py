@@ -4436,6 +4436,33 @@ SETUP_BADGE_MAX_AGE = 30          # seconds the sidebar's Setup count may lag a 
 PAGE_BUILD_WAIT = 10              # seconds a request waits for another one that builds the same value, then builds it itself
 PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
 PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
+# limits and names the service's own jobs and lookups use (kept in this part, so no part needs a later one for them)
+WEBHOOK_RATE = (30, 60)              # at most 30 calls per source per 60 s; more get 429 and queue nothing
+WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once
+WEBHOOK_JOB_EVERY = 300              # at least this long between two webhook runs of one job
+RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)
+RECHECK_CHECKING_MAX = 3 * 3600  # a re-check that never ran (its job turned off) stops saying "checking" after this
+RECHECK_FILE = "recent-fixes.json"
+RECHECK_FIXES_MAX = 400          # entries kept (a bulk button keeps one a row it fixed)
+RECHECK_REFS_MAX = 200           # rows of one bulk press kept for their "Fixed just now" lines
+RUN_ALL_CHECKS = "run-all-checks"        # every read-only check that is on
+RUN_ALL_FIX = "run-all-fix"              # To fix's Check all again: the checks behind its sections
+RUN_ALL_UPDATE = "run-all-update"        # the update bar's button: the new checks and the out of date ones
+RUN_ALL_FOLD = "run-all-fold-"           # + a Schedule fold's number: its read-only jobs that are on
+LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
+LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
+LOOKUP_CACHE_MAX = 12          # answers kept (a long series' answer is large)
+WANTED_GAPS_TTL = 1800         # seconds the Collection gaps tab's own read (the whole movie list) is reused
+WANTED_LOCK_WAIT = 10          # seconds one library's read waits for another read of the apps before it says busy
+WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
+TITLE_STALE_MAX = 86400
+TITLE_FAIL_TTL = 60            # seconds a failed background read is kept before the next view tries again
+EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the config, overlay or an Apply changes
+APPS_DOWN_TRUST = 1800         # seconds the last Apps check's "not answering" is believed (then: read and see)
+DISCOVER_TTL = 300             # seconds Find libraries reuses the last discovery
+NOW_PLAYING_TTL = 60           # seconds Plex's now-playing answer is reused
+FIND_MAX = 100                 # titles one Find lists
+
 # the pages whose ETag is checked before the page is built: a browser or widget asking again with If-None-Match gets
 # 304 without the page being made, when nothing it shows has changed since it was last answered the same way
 PAGE_ETAG_PATHS = frozenset({"/", "/fix", "/changes", "/api/status", "/api/summary", "/api/changes", "/api/fix"})
