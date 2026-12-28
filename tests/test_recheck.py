@@ -370,7 +370,8 @@ class AfterApplyAndUpdate(Base):
         self.assertEqual(au["version"], T.VERSION)
         self.assertEqual(svc.changes_badge()[1], "warn")
         # 1.2.3: the update's own plan comes by itself first; without one, the step is Run plan and Apply
-        self.assertIn(f"<h3>Updated to {T.VERSION}</h3><p>A plan runs by itself after these checks.", S.after_update_html(au))
+        self.assertIn(f"<b>Updated to {T.VERSION}</b> ", S.after_update_html(au))
+        self.assertIn("<p>A plan runs by itself after these checks.", S.after_update_html(au))
         svc.update_plan = None
         au = svc.after_update()
         html = S.after_update_html(au)
@@ -386,10 +387,10 @@ class AfterApplyAndUpdate(Base):
         # review 6 (F2 2): "Updated to" only while the update is a cause; after an Apply it is checks to run again
         up = S.after_update_html({"version": "1.1.0", "plan": False, "old": 1, "new": [],
                                   "old_jobs": [["audit", "update"]], "writers": []})
-        self.assertIn("<h3>Updated to 1.1.0</h3>", up)
+        self.assertIn("<b>Updated to 1.1.0</b>", up)
         ap = S.after_update_html({"version": "1.1.0", "plan": False, "old": 2, "new": [],
                                   "old_jobs": [["audit", "apply"], ["fleet", "settings"]], "writers": []})
-        self.assertIn(f"<h3>{S.AFTER_UPDATE_RERUN_TITLE}</h3>", ap)
+        self.assertIn(f"<b>{S.AFTER_UPDATE_RERUN_TITLE}</b>", ap)
         self.assertNotIn("Updated to", ap)
         self.assertIn("<p class=mut>These checks only read.</p>", ap)
         self.assertNotIn("that only read are new", ap)

@@ -4183,6 +4183,17 @@ def update_when_words(total, due):
     return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
 
 
+def update_fold_words(total, due, plan):
+    """1.2.10 (backlog 115): the closed notice's line: how many checks run again, by themselves only when every one of
+    them is queued (due), and the plan that comes by itself"""
+    if not total:
+        return "A plan runs by itself soon. Nothing to press here."
+    when = (("runs again by itself" if total == 1 else "run again by themselves") if due >= total else
+            ("runs again at its" if total == 1 else "run again at their") + " next time on Tasks" if not due else
+            "run again, some at their next time on Tasks")
+    return f"{plural(total, 'check')} {when}{', then a plan' if plan else ''}. Nothing to press here."
+
+
 UPDATE_LINE_MAX = 2                   # this many checks to run again are a plain line each, not a card
 
 
@@ -4209,14 +4220,16 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
     1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
     nothing above holds the page's green button, so the first step here does. quiet: nothing was ever applied (1.2.3, FIRST-5): checks that never ran run by
-    themselves, so they are one closed line, never an amber card. reader: a visitor who can only look (1.2.4) gets no
+    themselves, so they are one closed line, never an amber card. 1.2.10: so is every notice with nothing to press (checks
+    to run again, a plan that comes by itself): the amber card is for a plan or an Apply that waits. reader: a visitor who can only look (1.2.4) gets no
     steps and no words about a button that isn't there"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
-    out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
+    title = f"Updated to {_e(au.get('version'))}" if updated else AFTER_UPDATE_RERUN_TITLE
+    out = [f"<h3>{title}</h3>"]
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
@@ -4225,7 +4238,8 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         said = (["The owner still has to plan and apply its changes."] if plan else []) + \
             (["The checks run again by themselves."] if au.get("old") or new else [])
         return f"<section class=info id=after-update>{out[0]}<p>{' '.join(said)}</p></section>" if said else ""
-    main = main and not quiet
+    closed = not plan or (bool(au.get("coming")) and not _int(au.get("planned")))    # nothing here waits for a press
+    main, total = main and not closed, 0
     if plan and _int(au.get("planned")):
         out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"
                    + (", with the ones you staged" if au.get("staged") else "") + ". Read the plan, then Apply. "
@@ -4238,8 +4252,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
-                           "small pri" if main and not plan else "small")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small")
         lines = update_jobs_html(new, olds)
         out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date"
                    + (": its line says why" if lines else "") + ".</p><p class=mut>"
@@ -4251,9 +4264,10 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         out.append("<p class=mut>Not run by this button, because they change things: "
                    + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>"
                    "<p class=mut>They run on their own schedule. Nothing here needs you to run them.</p>")
-    if quiet:
-        return (f"<details class='sc oldfold' id=after-update><summary><b>{plural(len(new), 'check')}</b> <span class=mut>run by "
-                f"themselves. Nothing to press.</span></summary>{''.join(out[1:])}</details>")
+    if closed and len(out) > 1:
+        head = (f"<b>{plural(len(new), 'check')}</b> <span class=mut>run by themselves. Nothing to press.</span>" if quiet else
+                f"<b>{title}</b> <span class=mut>{update_fold_words(total, len(au.get('due') or []), plan)}</span>")
+        return f"<details class='sc oldfold' id=after-update><summary>{head}</summary>{''.join(out[1:])}</details>"
     return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if len(out) > 1 else ""
 
 

@@ -362,7 +362,9 @@ A few things work the same on every page:
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
-  formats reach your arrs*, with a link to Changes to apply. Once the update's own plan has found changes, it
+  formats reach your arrs*, with a link to Changes to apply. With nothing to press
+  (checks that run again, or a plan that comes by itself) it is one closed line instead: *Updated to 1.0.7 · 3 checks run
+  again by themselves*, with the list and its button inside. Once the update's own plan has found changes, it
   gives their number and says *Read the plan, then Apply* instead. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
   row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
