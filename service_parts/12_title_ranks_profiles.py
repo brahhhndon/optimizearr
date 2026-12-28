@@ -3844,10 +3844,16 @@ def review_row_id(it):
     return hashlib.sha256(str(it.get("id")).encode("utf-8", "replace")).hexdigest()[:12]
 
 
-def review_at(rows, i, after="", before=""):
+def review_at(rows, i, after="", before="", did="", row="", open_n=0):
     """1.2.7: which card a review link opens. after / before: the row it was pressed on (review_row_id). While that row
-    is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row"""
+    is there, the one after (or before) it; once it is gone (hidden, or fixed since), Next's place holds the next row.
+    1.2.8: row: that very card (a refusal, Cancel). did: the row just answered: the one after it while it keeps its
+    place among the open_n open ones; gone, or last in the list with the answered ones, its place holds the next"""
     for k, r in enumerate(rows):
+        if row and review_row_id(r) == row:
+            return k
+        if did and review_row_id(r) == did:
+            return k + 1 if k < open_n else i
         if after and review_row_id(r) == after:
             return k + 1
         if before and review_row_id(r) == before:
@@ -3855,24 +3861,33 @@ def review_at(rows, i, after="", before=""):
     return max(0, i - 1) if after else i
 
 
-def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before=""):
+def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", err="", done=False, after="", before="",
+                      did="", row="", sent=None):
     """/fix/review: one To fix row at a time, as a full card with all its buttons, and Previous / Hide / Next with a
     progress bar. Writes nothing itself (Hide is the usual /fix/ignore: the service's own state). area "all": every
-    open problem, one after another"""
+    open problem, one after another. 1.2.8 (X2-1): an answer goes on to the next card, with what was done above it (did);
+    rows answered already carry the list's label (sent: commands_sent) and come last"""
     rows = fix_review_rows(items, area)
+    marks = {r["id"]: fix_done_html(r, sent) for r in rows}
+    rows = [r for r in rows if not marks[r["id"]][1]] + [r for r in rows if marks[r["id"]][1]]
+    open_n = sum(1 for r in rows if not marks[r["id"]][1])
     every = area in FIX_REVIEW_TABS
     lbl = FIX_REVIEW_TAB_WORDS[FIX_REVIEW_TABS[area]] if every else FIX_AREAS.get(area, area)
     back_list = f"/fix?tab={FIX_REVIEW_TABS[area]}" if every else f"/fix?area={area}"
     out = [flash_html(note, err)]
-    i = review_at(rows, i, after, before)
-    if not rows or (i >= len(rows) if after else done and i >= len(rows) - 1):
-        said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after) and rows else "Nothing left to review here.")
+    i = review_at(rows, i, after, before, did, row, open_n)
+    if not rows or (i >= len(rows) if after else i >= open_n if did else done and i >= open_n - 1):
+        said = (f"All {plural(len(rows), 'row')} reviewed." if (done or after or did) and rows else "Nothing left to review here.")
+        n_ = len(rows) - open_n
+        said += (f" {n_:,} of them {'was' if n_ == 1 else 'were'} answered a short time ago and {'leaves' if n_ == 1 else 'leave'} the "
+                 "list once the next check finds nothing." if n_ else "")
         out.append(f"<section class=ok><h2>{_e(lbl)}</h2><p>{_e(said)}</p><p>"
+                   + (f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={open_n}'>Look at {'it' if n_ == 1 else 'them'} again</a> "
+                      if n_ else "") +
                    f"<a class=btn href='{_e(back_list)}'>Back to the list</a></p></section>")
         return page("Review", "".join(out), h1=REVIEW_H1, current="/fix")
     i = min(max(0, i), len(rows) - 1)
     it = rows[i]
-    back = f"/fix/review?area={area}&i={i}"
     ref = fix_ref(it)
     what = title_link(it["what"], ref[0], ref[1], libs) if ref else _e(it["what"])
     files = ""
@@ -3885,15 +3900,21 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  "</ul></details>")
     last = i + 1 >= len(rows)
     me = review_row_id(it)
+    back = f"/fix/review?area={area}&i={i}&row={me}"
     nxt = f"/fix/review?area={area}&i={i + 1}&after={me}"
-    nav = []
+    # the bar: the row's main answer, Hide for now and Next, always in view on a phone; the rest is above it
+    main, more = fix_actions(it, ov, arrs, back, flat="bar")
+    nav, hides = [], []
     if i > 0:
-        nav.append(f"<a class=btn href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}'>‹ Previous</a>")
+        nav.append(f"<a class='btn prev' href='/fix/review?area={_e(area)}&amp;i={i - 1}&amp;before={me}' "
+                   "aria-label=Previous>‹<span> Previous</span></a>")
+    nav.append(main)
     if it["area"] != "problem":
         for days, words in (("30", "Hide 30 days"), ("forever", {"set": "Hide until something new",
                                                                "file": "Hide until a new import"}.get(fix_tied(it), "Hide for good"))):
-            nav.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
-                                 aria=f"{words}: {str(it['what'])[:120]}"))
+            hides.append(post_form("/fix/ignore", {"id": it["id"], "days": days, "review": area, "i": i}, words,
+                                   aria=f"{words}: {str(it['what'])[:120]}"))
+        nav.append(hides.pop(0))
     # the row's own button (Import…, Search…) is the one primary on the card; moving on is a plain button
     nav.append(f"<a class='btn nav next' href='{_e(nxt)}'>{'Next ›' if not last else 'Done'}</a>")
     pills = (" <span class='pill p-find'>new</span>" if it.get("new") else "")
@@ -3909,6 +3930,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
     out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"
                f"{where}<h3>{kind_tag(it)}{' ' if it.get('kind') else ''}{what}{legacy_tag() if it.get('legacy') else ''}{pills}</h3>"
+               + (f"<div class=rvdone>{marks[it['id']][0]}</div>" if marks[it["id"]][0] else "") +
                f"<p class=mut>{_e(it.get('library') or '')}{' · ' if it.get('library') and it.get('detail') else ''}"
                f"{_e(plural_fix(it.get('detail')))}{' · ' + fix_titles_html(it, libs) if it.get('titles') else ''}"
                f"</p>{means}"
@@ -3917,12 +3939,12 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
                  f"{fix_steps_html(it.get('steps'), flat=True)}{fix_area_cmd(it.get('area'), it.get('fix'))}</div></div>{files}"
                + fix_cmd_html(it.get("area"), it.get("cmd"))
                + stage_hint_html(it)
-               + f"<div class='acts rvacts'>{fix_actions(it, ov, arrs, back, flat=True)}</div>"
+               + (f"<div class='acts rvacts'>{more}{''.join(hides)}</div>" if more or hides else "")
                + f"<div class='acts revnav'>{''.join(nav)}</div></section>")
     # M13: one way back (the link above the card); and where a hidden row is found again
     hid_url = page_url("/fix", tab=FIX_REVIEW_TABS[area], ignored="1") if every else page_url("/fix", area=area,
                                                                                             ignored="1")
-    out.append("<p class='mut rvnote'>Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
+    out.append("<p class='mut rvnote'>An answer goes on to the next card. Next leaves the row as it is. Hide takes it off To fix (for 30 days, or for "
                f"good). Hidden rows are listed under <a href='{_e(hid_url)}'>Hidden</a> on To fix, each with Show "
                "again.</p>")
     # each card its own tab title, so Next is heard as a new page

@@ -1025,6 +1025,8 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
             return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
               "year": "" if year is None else year}
+    if REVIEW_BACK_RX.match(str(back or "")):
+        fields["back"] = back                    # a review card: on to the next one
     if back and TITLE_BACK_RX.match(str(back)):
         # from a title page: the button comes back to it with a flash naming what waits on Changes
         fields["back"] = back
@@ -1606,7 +1608,8 @@ FIX_LIB_BACK_RX = re.compile(r"^/fix\?(?=lib=|q=)(?:lib=[A-Za-z0-9_][A-Za-z0-9_.
                              r"((?:tab|area)=[a-z-]{1,40})\Z")
 MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
-REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
+# a review card: its place, and the row on it (review_row_id), so an answer knows which one it was
+REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=(\d{1,5})(?:&row=([0-9a-f]{12}))?\Z")
 # the Storage page's views: a button there comes back to the same view and library
 STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
@@ -1634,6 +1637,13 @@ def act_back(b):
         return b
     m = REVIEW_BACK_RX.match(b)
     return b if m and (m.group(1) in FIX_AREAS or m.group(1) in FIX_REVIEW_TABS) else "/fix"
+
+
+def review_answered(back):
+    """1.2.8 (X2-1): where a button that did what it says goes on from a review card: the next card (did= names the
+    answered row). Any other back as it is; a refusal and Cancel keep the card's own address"""
+    m = REVIEW_BACK_RX.match(str(back or ""))
+    return f"/fix/review?area={m.group(1)}&i={m.group(2)}&did={m.group(3)}" if m and m.group(3) else back
 
 
 # where Hide / Show again on To fix comes back to: the area or tab it was pressed on, with its sort and page (the
@@ -5143,6 +5153,22 @@ def keep_off_words(n, inst):
             "", "")
 
 
+def fix_done_html(i, sent=None):
+    """(what was done about a To fix row already, as its label, "" for nothing; whether that answers the row for now).
+    "Search sent 2 min ago" from the page's own commands (commands_sent), then "Fixed just now: checking…" until its
+    check ran again (1.0.7). A command that failed, or a row still found after the fix, still waits for an answer"""
+    ref, job, out, done = fix_ref(i), RECHECK_FIX_JOBS.get(i.get("area")), "", False
+    if ref and sent and tuple(ref) in sent:
+        out = f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
+        done = sent[tuple(ref)].get("phase") == "ok"
+    if job:
+        # a button pressed on this row; a bulk or slow button names the row by its id
+        st = (recheck_state(job, ref[0], item=ref[1]) if ref else None) or recheck_state(job, row=i["id"])
+        out += recheck_fix_line(st, i["area"])
+        done = st["state"] == "checking" if st else done
+    return out, done
+
+
 def keep_off_html(lib, title="", off=None):
     """F3-06: a Replaced with worse row's Keep this copy… where its library has no Keep profile: shown, off, with the
     reason and, where the page can change it, the one place to fix it (off: keep_off_words). No new write: the
@@ -5170,7 +5196,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
     Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last.
-    see: a group row's own open and close links"""
+    see: a group row's own open and close links. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
     # the first command keeps its words (the row's way to fix it); a Refresh after it is a compact icon button
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict) and a.get("label")]
     # an open problem: Run again runs its own check (the config check for "Config check failed", the job for "X
@@ -5266,7 +5292,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     o = i.get("overlay") if isinstance(i.get("overlay"), dict) else None
     if o:
         b_ = overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
-                             only=o.get("only"))
+                             only=o.get("only"), back=back if flat else None)
         sv = i.get("setup_variant") if isinstance(i.get("setup_variant"), dict) else {}
         if not b_ and sv.get("href") and o.get("instance"):
             # a Keep / Efficient row in a library that can't stage it yet: where to read how, instead of nothing
@@ -5325,9 +5351,10 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
             # (Open the title, a page to go to) stays secondary: green is for the action, not for looking (§9.2)
             lead_[0] = re.sub(r"<button class='((?:small)?)'", lambda m: f"<button class='{(m.group(1) + ' pri').strip()}'",
                               lead_[0], count=1)
-        return "".join(lead_) + (
+        others = "".join(lead_[1:]) + (
             "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
             "</div></details>" if dels_ else "")
+        return ("".join(lead_[:1]), others) if flat == "bar" else "".join(lead_[:1]) + others
     if see:
         # LOOK-11: a group row's See the N … is what its advice says to press: first on the row, or right after the
         # row's own action; a link to a page (Open the title) then goes under More, so the buttons stay on one row
@@ -6639,13 +6666,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             ref = fix_ref(i)
             # the title page's crumb comes back to this row of this area
             what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
-            if ref and sent and tuple(ref) in sent:
-                what += f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
-            if RECHECK_FIX_JOBS.get(a):
-                # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7); a
-                # bulk or slow button names the row by its id
-                what += recheck_fix_line((recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]) if ref else None)
-                                         or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]), a)
+            what += fix_done_html(i, sent)[0]
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
             cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
                 else ""

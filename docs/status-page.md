@@ -522,8 +522,12 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
-  last card the review says it is done.
+  tab; an area's own page has **Review one by one →** for its rows. Every answer (a search, a Skip, a Stage, a confirmed
+  Remove… or Replace file…, Hide) goes on to the card that comes after, with one line above it that says what was done;
+  Hide has its Undo there. A refusal and Cancel stay on the card. A row answered a short time ago has the list's label
+  ("Search sent 2 min ago", "Fixed just now") and comes last; one whose command failed, or that is still found after the
+  fix, keeps its place. After the last open card the review says it is done, and how many answered ones still wait for their
+  check. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -762,7 +766,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
-- *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
+- *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
+  picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
+  is and the time left. A row from a check made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
 
@@ -2191,7 +2197,7 @@ its table. The script never presses a button for you.
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:
-  - Hide and Show again, Hide selected and Stage selected, a review card's Hide, and Setup's Hide.
+  - Hide and Show again, Hide selected and Stage selected, and Setup's Hide. A review card's buttons load the next card instead.
   - Run now, Run all and Check again (jobs that only read), and Stop upgrade search.
   - On the Ladder: ▲, ▼ and Move (`/changes/rank-place`, approved 2026-12-21, staging only).
   - The Changes staging buttons, and the theme and page width switches.

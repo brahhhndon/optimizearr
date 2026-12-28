@@ -2042,7 +2042,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      svc.arr_links(), svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                                      svc.flash.get(q.get("error", ""), ""), q.get("done") == "1",
                                                      *(q[k] if re.match(r"^[0-9a-f]{12}\Z", q.get(k) or "") else ""
-                                                       for k in ("after", "before"))),
+                                                       for k in ("after", "before", "did", "row")), svc.commands_sent()),
                               "text/html; charset=utf-8")
         if path == "/what-if" and q.get("group") and not q.get("tier"):    # a Rank ladder chip: the form, filled in
             g_ = q["group"].strip()[:40]
@@ -2912,6 +2912,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
                 if f.get("days") not in ("0", "30", "7", "90", "forever"):
                     raise ValueError("days must be 0, 7, 30, 90 or forever")
+                hid = next((str(r.get("what") or "") for r in self._fix_rows() if r["id"] == f.get("id")), "") if f.get("review") else ""
                 self.service.ignore_fix(f.get("id", ""), f["days"])
             except (ValueError, KeyError) as e:
                 if self._script():
@@ -2931,7 +2932,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
             # 1.2.7: the hidden row's place holds the next one; past the list's end the review is done
-            left = len(fix_review_rows(self._fix_rows(), f["review"])) if review else 0
+            sent_ = self.service.commands_sent() if review else None
+            left = sum(1 for r in fix_review_rows(self._fix_rows(), f["review"]) if not fix_done_html(r, sent_)[1]) if review else 0
             on = f"/fix/review?area={f['review']}&i={int(f['i'])}{'&done=1' if 0 < left <= int(f['i']) else ''}" if review else ""
             if self._script() and f["id"] == PHONE_ALERTS_ID:
                 # 1.1.0: Setup's "No thanks" in place: the same words, and Setup shown again to see the step done
@@ -2955,8 +2957,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
             if review:                                  # back to the review card
+                # 1.2.8: the next card says which row it was, with the list's Undo (it opens the list, the row back on it)
+                said = ignore_words(f["days"], f["days"] != "0", self.service.hide_tied([f["id"]]))
                 return self._send(303, "ok", extra={"Location": back_with(on, "msg", self.service.flash_error(
-                    ignore_words(f["days"], False, self.service.hide_tied([f["id"]]))))})
+                    f"{hid[:120]}: {said[:1].lower()}{said[1:]}" if hid else said,
+                    undo=("hide", f["id"], f"/fix?area={area}") if f["days"] != "0" and area else None))})
             # back to the page it was pressed on; the result (with Undo) inside the row's area section, where the
             # browser lands (#msg), not at the top of a long page
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
@@ -3025,7 +3030,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
         if not html_:
             return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
-        return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(msg))})
+        return self._send(303, "ok", extra={"Location": flash_to(review_answered(back), "msg", svc.flash_error(msg))})
 
     def _width_post(self):
         """Settings → General → Page width and the header's Full width: a cookie for this browser only; nothing else
@@ -3227,7 +3232,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if f.get("do") in ("releases", "episode-releases"):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
-        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
+        loc = flash_to(review_answered(back), "msg", svc.flash_error(str(res.get("message"))))
         if f.get("do") in ("queue-remove", "queue-keep"):
             loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
         return self._send(303, "ok", extra={"Location": loc})
@@ -5871,6 +5876,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            f"Staged: {variant_words(f.get('variant'))} for {str(f.get('title') or 'this title')[:120]} "
                            f"({str(f.get('instance') or '')[:60]}). Nothing changes until you Apply on Changes. " + pw)
                     fixkey = "changes_review" if came else fixkey
+                    if REVIEW_BACK_RX.match(str(f.get("back") or "")) and act_back(f["back"]) == f["back"]:
+                        dest, fixkey = review_answered(f["back"]), "changes_review"       # on to the next review card
                 if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"
