@@ -235,10 +235,11 @@ def own_score_judge(m, now_files, now_ts):
     own["next"] = SNOOZE_FOREVER if own["rounds"] >= OWN_ROUNDS_MAX else int(now_ts + OWN_REST_DAYS * 86400)
 
 
-def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None):
+def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None, notes=None):
     """the own_score lane's rows (as sweep_targets') in each library with a number. A file its own rules hold (or a guard)
     is a held row; a library or profile that can't be searched has no rows, and is said. Reads only; meta is changed in
-    memory (own_score_judge), only the sweep saves it. only: (library, title id) for Why not"""
+    memory (own_score_judge), only the sweep saves it. only: (library, title id) for Why not; notes: a list that gets, in
+    words, why it has no row for that title's files"""
     now_ts, rows, prov = now_ts or time.time(), [], prov or {}
     for n, under in own_score_numbers(sw).items():
         if n not in clients or (only and n != only[0]):
@@ -261,6 +262,9 @@ def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=Non
             continue
         ctx["parse"].save()
         rows += got
+        if left and only and notes is not None:
+            notes.append(f"it scores under your number ({under:,}), but that search leaves it out: "
+                         + "; ".join(own_score_class_words(k) for k in left))
         if left and not only:
             print(f"  {n}: own_score leaves out {sum(left.values())} file(s) under {under:,}: {own_score_why_words(left)}")
     return rows

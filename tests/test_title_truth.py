@@ -1,7 +1,7 @@
 """1.2.7: a title's page promises no search that won't happen, and says what Why not says; Why not finds titles with
 accents and in other alphabets; Review one by one skips no card. Offline; made-up titles only.
 Run: python3 -m unittest discover -s tests -v"""
-import os, sys, time, unittest
+import contextlib, os, sys, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -10,6 +10,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_own_score as OS  # noqa: E402
 from test_ux104_p11 import day, ep, movie, series  # noqa: E402
 
 DAY = 86400
@@ -38,7 +39,7 @@ class Missing(Quiet):
         for ctx, want in ((skip(), "skips it until "), (skip(), "press Stop skipping"),
                           (skip(next=T.SNOOZE_FOREVER), "skips it until you press Stop skipping"),
                           (skip(loop_rest="A > B"), "rests it until "),
-                          (skip(list="give_up"), "has stopped trying it for now")):
+                          (skip(loop_rest="A > B", next=T.SNOOZE_FOREVER), "Stop skipping")):
             res = movie(**self.GONE)
             w = words(res, ctx)
             self.assertIn(want, w)
@@ -63,7 +64,7 @@ class Missing(Quiet):
         self.assertIn("look for them", words(res, skip("sonarr:9:7")))                  # a season that misses nothing
         both = {"search": skip("sonarr:9:1")["search"] + skip("sonarr:9:2")["search"]}
         self.assertIn("skips them until", words(res, both))
-        both["search"][0]["list"] = "give_up"
+        both["search"][0]["loop_rest"] = "A > B"
         self.assertIn("skips all its missing seasons", words(res, both))
 
     def test_its_search_is_off(self):
@@ -209,6 +210,222 @@ class SameAnswer(RV.Base, Quiet):
         self.assertEqual(self.look()[0]["own_under"], 900)
         self.model.c["sweep"]["lanes"] = {}
         self.assertNotIn("own_under", self.look()[0])                      # off until it has a daily limit
+
+
+class ThreeAnswers(RV.Base, Quiet):
+    """one case at a time: the search's own plan, Why not and the page's words agree"""
+
+    def setUp(self):
+        super().setUp()
+        self.sw = self.model.c["sweep"] = {}
+        get = self.radarr.get
+        self.radarr.get = lambda p: [{"id": 4, "label": "leave"}] if p == "/tag" else get(p)
+
+    def answers(self, app="radarr", i=1, meta=None, ctx=None):
+        """(is any row of the plan searched, now or after a wait; Why not's verdict; the page's words)"""
+        arr = getattr(self, app)
+        if meta is not None:
+            T.write_json_atomic(T.state_path(self.model, "sweep-meta.json"),
+                                dict(meta, _data_sha=self.model.tool_info().get("data_sha")))
+        with open(os.devnull, "w") as null, contextlib.redirect_stdout(null):
+            plan = T.sweep_plan(self.model, {app: self.clients[app]}, self.sw, dict(meta or {}), {})
+            r = T.title_info(self.model, app, arr, app, i, why=True)
+            quick = T.title_info(self.model, app, arr, app, i)
+        rows = [x for v in plan.values() for x in v if x["id"] == i]
+        self.assertEqual(sorted((x["lane"], x["season"], x["skip"]) for x in rows),
+                         sorted((x["lane"], x["season"], x["skip"]) for x in r["search"]["rows"]))
+        self.assertEqual(words(r, ctx), words(quick, ctx))                  # the page as it opens, without Why not
+        return [x["skip"] for x in rows], r["why_not"]["titles"][0]["verdict"], words(r, ctx)
+
+    def gone(self, **kw):
+        it = next(m for m in self.radarr.items if m["id"] == 1)
+        it.update(dict(hasFile=False, movieFile=None, isAvailable=True, status="released"), **kw)
+        self.radarr.files = [f for f in self.radarr.files if f.get("movieId") != 1]
+        self.radarr.wanted_missing_records = [it]
+        return it
+
+    def file(self, i=1, **kw):
+        f = next(f for f in self.radarr.files if f["movieId"] == i)
+        f.update(kw)
+        return f
+
+    def test_empty_searches_are_only_advice(self):
+        self.gone()
+        ctx = {"search": [{"list": "give_up", "key": "radarr:1:", "streak": 6}]}
+        skips, v, w = self.answers(meta={"radarr:1:": {"streak": 6, "next": 0}}, ctx=ctx)
+        self.assertEqual(skips, [""])
+        self.assertIn("due in the missing lane", v)
+        self.assertIn("Radarr and the upgrade search look for it", w)
+        self.assertIn("Its last 6 searches for it found nothing.", w)
+        end = time.time() + 20 * DAY
+        skips, v, w = self.answers(meta={"radarr:1:": {"streak": 6, "next": end}}, ctx=ctx)
+        self.assertIn("resting until", skips[0])
+        self.assertIn("resting until", v)
+        self.assertIn(f"found nothing, so it rests until {S._date(end)}.", w)
+        self.assertNotIn("stopped trying", w)
+
+    def test_a_history_never_read_holds_nothing_on_the_page(self):
+        """the sweep reads it before it plans; the page as it opens doesn't, and says no hold it can't know"""
+        self.file(customFormatScore=100)
+        r = T.title_info(self.model, "radarr", self.radarr, "radarr", 1)
+        self.assertFalse(os.path.exists(T.state_path(self.model, T.PROV_FILE)))
+        self.assertEqual([(x["lane"], x["skip"], x["guard"]) for x in r["search"]["rows"]], [("x264", "", None)])
+        self.assertIn("still looks", words(r))
+
+    def test_a_file_too(self):
+        end = time.time() + 20 * DAY
+        self.file(customFormatScore=100)
+        ctx = {"search": [{"list": "give_up", "key": "radarr:1:", "streak": 6}]}
+        for nxt, more in ((0, "found nothing."), (end, "so it rests until")):
+            _s, _v, w = self.answers(meta={"radarr:1:": {"streak": 6, "next": nxt}}, ctx=ctx)
+            self.assertIn("still looks", w)
+            self.assertIn(more, w)
+            self.assertNotIn("stopped trying", w)
+
+    def test_an_x264_file_at_its_target_under_the_cutoff(self):
+        until = next(p for p in self.radarr.profiles if p["id"] == 1)["cutoffFormatScore"]
+        self.file(customFormatScore=until + 100, qualityCutoffNotMet=True)
+        self.radarr.wanted_cutoff_records = [next(m for m in self.radarr.items if m["id"] == 1)]
+        skips, v, w = self.answers()
+        self.assertTrue(skips[0].startswith("held: its file"), skips)
+        self.assertIn("held", v)
+        self.assertIn("The upgrade search leaves it out", w)
+        self.assertIn("Radarr still grabs better releases", w)
+        self.no_promise(w)
+        self.sw["lanes"] = {"x264": 0}
+        skips, v, w = self.answers()
+        self.assertEqual(skips, [""])
+        self.assertIn("still looks", w)
+
+    def test_a_missing_movie_the_settings_leave_out(self):
+        self.gone(tags=[4], digitalRelease=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - DAY)))
+        self.assertIn("the upgrade search look for it", self.answers()[2])
+        for sw, want in (({"exclude_tags": ["leave"]}, "a tag that the upgrade search skips"),
+                         ({"include_tags": ["other"]}, "none of the tags the upgrade search asks for"),
+                         ({"lane_exclude_tags": {"missing": ["leave"]}}, "a tag that this kind of search skips"),
+                         ({"release_grace_days": 5}, "released in the last 5 day(s)")):
+            self.sw.clear()
+            self.sw.update(sw)
+            skips, v, w = self.answers()
+            self.assertEqual(skips, [], sw)
+            self.assertNotIn("due in", v)
+            self.assertIn("The upgrade search leaves it out", w)
+            self.assertIn(want, w)
+            self.no_promise(w)
+
+    def test_a_tag_on_a_title_with_a_file(self):
+        self.file(customFormatScore=100)
+        next(m for m in self.radarr.items if m["id"] == 1)["tags"] = [4]
+        self.assertIn("still looks", self.answers()[2])
+        self.sw["exclude_tags"] = ["leave"]
+        skips, v, w = self.answers()
+        self.assertEqual(skips, [])
+        self.assertIn("a tag that the upgrade search skips", w)
+        self.no_promise(w)
+
+    def test_a_missing_title_in_a_keep_profile(self):
+        prof = dict(next(p for p in self.radarr.profiles if p["id"] == 1), id=77, name=RV.KEEP, upgradeAllowed=False)
+        self.assertEqual(T.variant_of(prof["name"]), "Keep")
+        self.radarr.profiles.append(prof)
+        self.gone(qualityProfileId=77)
+        skips, v, w = self.answers()
+        self.assertEqual(skips, [""])
+        self.assertIn("due in the missing lane", v)
+        self.sw["skip_keep"] = True
+        skips, v, w = self.answers()
+        self.assertEqual(skips, [])
+        self.assertNotIn("due", v)
+        self.assertIn("Keep", w)
+        self.no_promise(w)
+
+    def show(self, *eps):
+        """series 3 with these episodes: (season, has a file)"""
+        out = [{"id": 300 + k, "seriesId": 3, "seasonNumber": sn, "episodeNumber": k + 1, "title": f"Part {k}", "monitored": True,
+                "hasFile": False, "episodeFileId": 0, "airDateUtc": "2020-01-01T00:00:00Z"} for k, sn in enumerate(eps)]
+        self.sonarr.episodes = out
+        self.sonarr.wanted_missing_records = [dict(e, series=next(s for s in self.sonarr.items if s["id"] == 3)) for e in out]
+
+    def test_only_specials_are_missing(self):
+        self.show(0, 0)
+        self.assertIn("upgrade search look for them", self.answers("sonarr", 3)[2])
+        self.sw["skip_specials"] = True
+        skips, v, w = self.answers("sonarr", 3)
+        self.assertEqual(skips, [])
+        self.assertIn("the upgrade search skips specials", w)
+        self.no_promise(w)
+        self.show(0, 1)
+        skips, v, w = self.answers("sonarr", 3)
+        self.assertEqual(skips, [""])
+        self.assertIn("looks for them too, except for season 0", w)
+
+    def test_a_season_with_no_search_coming_is_named(self):
+        """words only: what the plan's rows say, on a series with files"""
+        eps = [ep(1, score=2500), ep(2, score=0), dict(ep(1, score=0, season=2), id=300)]
+        row = {"lane": "x264", "season": 1, "skip": "", "streak": 0, "next": None}
+        for r, left, want in (
+                ([row], ["season 2: not monitored in Sonarr"], "works on some of the rest, not on season 2 (Why not? says why)"),
+                ([row, dict(row, season=2, skip="held: hand-picked")], [], "works on some of the rest, not on season 2"),
+                ([row, dict(row, season=2, skip="searched in the last 30 days")], [], "works on the rest."),
+                ([], ["season 2: not monitored in Sonarr"], "The upgrade search leaves them out (Why not? says why)."),
+                ([], ["it has a tag in sweep.exclude_tags"], "leaves them out: it has a tag that the upgrade search skips"),
+                ([], ["season 1: not monitored in Sonarr", "season 2: not monitored in Sonarr"],
+                 "leaves them out: their season isn't monitored in Sonarr.")):
+            w = words(series(eps, search={"rows": r, "left": left}))
+            self.assertIn(want, w)
+        w = words(series(eps, search={"error": True}))
+        self.assertIn("couldn't be read just now", w)
+        self.no_promise(w)
+
+    def test_a_gain_under_the_smallest_one(self):
+        R = T.Builder(self.model, "radarr").build()
+        for p in self.radarr.profiles:
+            for fi in p["formatItems"]:
+                if fi["name"] == "x265 Prof":
+                    fi["score"] = 5200
+        self.assertTrue(R["tier_cf"])
+        self.file(2, customFormatScore=5000)
+        self.sw["cf_score_min_gain"] = 100
+        self.assertIn("still looks", self.answers(i=2)[2])
+        self.sw["cf_score_min_gain"] = 500
+        skips, v, w = self.answers(i=2)
+        self.assertEqual(skips, [])
+        self.assertIn("under the smallest gain it searches for, 500", w)
+        self.no_promise(w)
+
+
+class YourNumber(OS.OwnBase, Quiet):
+    """the owner's own number, where the search by it leaves the library or the file out"""
+
+    def look(self, arr):
+        self.model.c["sweep"] = sw = {"own_score_under": {self.LIB: 1600}, "lanes": {"own_score": 5}}
+        with OS.RV_quiet():
+            plan = T.sweep_plan(self.model, self.lib(arr), sw, {}, {})
+            r = T.title_info(self.model, self.LIB, arr, "radarr", 1, why=True)
+        return plan.get("own_score") or [], r["why_not"]["titles"][0]["verdict"], words(r)
+
+    def arr(self, **kw):
+        a = OS.OwnArr("radarr", [OS.movie(1)], [OS.mfile(1, 100)], history=OS.grab(1, 100), **kw)
+        get = a.get
+        a.get = lambda p: ([] if p.startswith(("/history/movie", "/queue", "/collection")) else get(p))
+        return a
+
+    def test_searched(self):
+        rows, _v, w = self.look(self.arr())
+        self.assertEqual([r["skip"] for r in rows], [""])
+        self.assertIn("still looks", w)
+
+    def test_left_out(self):
+        a = self.arr()
+        a.naming = dict(a.naming, standardMovieFormat="{Movie Title}")
+        b = self.arr(profiles=[OS.profile(until=1000)])
+        c = self.arr(profiles=[OS.profile(upgradeAllowed=False)])
+        for arr, want in ((a, "file names don't keep the release group"), (b, "the number is above the profile's until score"),
+                          (c, "")):
+            rows, v, w = self.look(arr)
+            self.assertFalse([r for r in rows if not r["skip"]], want)
+            self.assertNotIn("due in", v)
+            self.assertIn(want, w)
+            self.no_promise(w)
 
 
 class Names(unittest.TestCase):

@@ -241,9 +241,30 @@ def _match_titles(items, name, year=None):
 def item_wanted(n, cli, app, it, ctx, notes, now_ts):
     """missing and cutoff lane rows for one title, read from the title itself (the sweep reads /wanted, which lists
     the same monitored, released items)"""
+    rows = []
+    for r in _item_wanted(n, cli, app, it, ctx, notes, now_ts):
+        why = tag_skip(it.get("tags"), ctx["tags"], r["lane"]) if ctx.get("tags") else ""      # lane_exclude_tags
+        if not why:
+            rows.append(r)
+        elif why not in notes:
+            notes.append(why)
+    return rows
+
+
+UNSAFE_SERIES = ("top-tier x265 files that still score as unknown, so the sweep skips the whole series until they're renamed "
+                 "(rename-plan, rename-apply)")
+
+
+def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
     rows, sw = [], ctx["sw"]
-    noup = (ctx["pfull"].get(it.get("qualityProfileId")) or {}).get("upgradeAllowed") is False
+    prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
+    noup = prof.get("upgradeAllowed") is False
     if not it.get("monitored"):
+        return rows
+    pname = prof.get("name") or ""
+    if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
+        if not any("sweep.skip_keep" in x for x in notes):
+            notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
         return rows
     if "tags" in ctx:
         why = ("sweep.include_tags / exclude_tags are set and Radarr/Sonarr's tags couldn't be read" if ctx["tags"] is None
@@ -276,12 +297,21 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
             _cutoff_hold(rows, notes, [f], [f], it, ctx, app)
         return rows
     files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
+    bad = sorted({f.get("seasonNumber") or 0 for f in files.values() if file_misscored(ctx["model"], ctx["tier_names"], f)[0]}) \
+        if ctx.get("tier_names") and ctx.get("model") else []
+    if bad:                                                        # 1.2.7: as wanted_targets
+        if not any(UNSAFE_SERIES in x for x in notes):
+            notes.append(f"season(s) {', '.join(str(x) for x in bad)} hold {UNSAFE_SERIES}")
+        return rows
     now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
     by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": []})
-    unaired = young = 0
+    unaired = young = special = 0
     for e in cli.get(f"/episode?seriesId={it['id']}") or []:
         sn = e.get("seasonNumber")
-        if not e.get("monitored") or (sw.get("skip_specials") and sn == 0):
+        if not e.get("monitored"):
+            continue
+        if sw.get("skip_specials") and sn == 0:
+            special += not e.get("hasFile") and bool(e.get("airDateUtc")) and e["airDateUtc"] <= now_iso
             continue
         if e.get("hasFile"):
             f = files.get(e.get("episodeFileId")) or {}
@@ -299,6 +329,8 @@ def item_wanted(n, cli, app, it, ctx, notes, now_ts):
             unaired += 1
     if unaired:
         notes.append(f"{unaired} monitored episode(s) not aired yet (or with no air date), so not searched")
+    if special:
+        notes.append(f"{special} missing special(s) left out: sweep.skip_specials is on")
     if young:
         notes.append(f"{young} episode(s) aired in the last {grace:g} day(s): left to RSS (sweep.release_grace_days)")
     for sn, d in sorted(by.items()):
@@ -377,10 +409,78 @@ def _last_plan(model):
         return [], None
 
 
-def why_not(model, clients, query, season=None, now_ts=None, picks=None):
+def _plan_rows(rows, lanes):
+    """these rows as sweep_plan takes them, one lane after the other -> (lane, row, whether its lane is off). A title
+    (a season) is in its first lane only, whether or not a guard holds it there. The caller sets each row's skip
+    (plan_skip: an allow can lift its guard) before it asks for the next"""
+    seen, held = set(), set()
+    for lane in LANE_ORDER:
+        for r in (x for x in rows if x["lane"] == lane):
+            if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
+                search_by_episode(r)             # as sweep_plan: a held season keeps its missing episodes' row
+            k = season_key(r)
+            if k in seen and not (k in held and r.get("by_episode")):
+                continue
+            off = lanes.get(lane) == 0
+            yield lane, r, off
+            if not off and not (lane == OWN_SCORE and r.get("guard")):       # as sweep_plan: a held one hides no fix lane
+                seen.add(k)
+            if r.get("guard") and not off:
+                held.add(k)
+
+
+def _protected_context(model, n, cli, app, sw, prov):
+    """item_wanted's context for a Read only library the sweep may search: none of this tool's formats are in it"""
+    plist = cli.get("/qualityprofile") or []
+    ctx = {"sw": sw, "pfull": {p["id"]: p for p in plist}, "profs": {p["id"]: p["name"] for p in plist}, "mfile": {},
+           "prov": prov, "compact_names": set(), "tier_names": set(), "label_cost": label_cost_reader(model, n, app, None),
+           "rescored": rescored_reader(model, n, plist)}
+    try:
+        ctx["tags"] = sweep_tag_sets(cli, sw)
+    except Exception:                                    # noqa: BLE001  set but not read: every title is left out
+        ctx["tags"] = None
+    return ctx
+
+
+def _not_unread(r):
+    """a light look has only the grab history the sweep read last. Never read: the sweep reads it before it plans, so that
+    alone holds nothing here"""
+    hs = [h for h in r.get("holds") or [] if h[0] != "unread"]
+    if r.get("guard") and len(hs) < len(r.get("holds") or []):
+        for k in ("guard", "guard_why", "holds"):
+            r.pop(k, None)
+        if hs:
+            r.update(guard=hs[0][0], guard_why=hs[0][1], holds=hs)
+
+
+def _row_rest(r, meta, now_ts):
+    """(empty searches in a row, until when it rests or None) of a row, its season's rest included, as plan_skip"""
+    ms = [m for m in (meta.get(target_key(r)), meta.get(season_key(r))) if isinstance(m, dict)]
+    nxt = max((m.get("next") or 0 for m in ms), default=0)
+    return (ms[0].get("streak") or 0) if ms else 0, nxt if nxt > now_ts else None
+
+
+def title_looks(res):
+    """1.2.7: what the sweep does with one title, for its page, from why_not's own answer -> {"rows": [{"lane", "season",
+    "skip" ("" when it may be searched), "guard", "streak", "next"}], "left": [why the rest is left out]}, or None where
+    it never looks (the page says that by the library's kind)"""
+    if "targets_page" in res:
+        rows, left = res["targets_page"]
+    elif res.get("profile") is None:
+        return None
+    else:
+        rows, left = res["targets"], res["notes"]
+    return {"rows": [{k: t.get(k) for k in ("lane", "season", "skip", "guard", "streak", "next")} for t in rows],
+            "left": [str(x)[:400] for x in left if not re.search(
+                r"would be in the \w+ lane, which is off|lane is off \(sweep\.|lane won't search it: |: held: |^held: |"
+                r"not aired yet|file-only format check", str(x))][:60]}
+
+
+def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
     """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
     write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
-    (requests-audit)"""
+    (requests-audit). light: only what title_looks needs, for a title's page: without the queue, the last grabs, the past
+    searches and the file-only check, and with the grab history the sweep read last (never read: nothing is held for it)"""
     now_ts = now_ts or time.time()
     sw = dict(model.c.get("sweep") or {})
     meta = load_meta(model, lenient=True)
@@ -391,8 +491,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         near = near if isinstance(near, dict) else {}
     except (OSError, ValueError):
         near = {}
-    hist = load_sweep_history(state_path(model, "sweep-history.jsonl"))
-    plan_rows, plan_at = _last_plan(model)
+    hist = [] if light else load_sweep_history(state_path(model, "sweep-history.jsonl"))
+    plan_rows, plan_at = ([], None) if light else _last_plan(model)
     lanes = sweep_lanes(sw)
     fo = file_only_skip_list(model, sw, now_ts)          # sweep.skip_file_only: the same skip as sweep_plan
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
@@ -425,6 +525,9 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         res = {"instance": n, "app": app, "id": it["id"], "title": it.get("title"), "year": it.get("year"),
                "monitored": it.get("monitored"), "notes": [], "targets": [], "mode": (cfg or {}).get("mode")}
         out.append(res)
+        if light and prov_cache is None:
+            prov_cache = {k: provenance_index(v) for k, v in load_provenance(model).items() if isinstance(v, dict)}
+        unread = light and prov_cache.setdefault(n, None) is None
         if model.protected(n) and n in sweep_protected(model, sw):
             under = own_score_numbers(sw).get(n)
             res["verdict"] = ("a protected library in sweep.protected_libraries: the sweep searches only its Missing "
@@ -432,7 +535,24 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                               + (f" and files that score under your number ({under:,})" if under is not None else "")
                               + ", with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
-            for r in own_score_targets(model, {n: clients[n]}, sw, meta, None, now_ts, only=(n, it["id"])):
+            own_left = []
+            own_rows = own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache if light else None, now_ts,
+                                         only=(n, it["id"]), notes=own_left)
+            if picks is not None:                       # a title's page: its missing and cutoff rows too
+                left, mine = [], []
+                ctx = _protected_context(model, n, cli, app, sw, (prov_cache or {}).get(n))
+                for _lane, r, off in _plan_rows(item_wanted(n, cli, app, it, ctx, left, now_ts) + [dict(r) for r in own_rows],
+                                                lanes):
+                    if not off:
+                        if unread:
+                            _not_unread(r)
+                        said = plan_skip(r, meta, state, None, set(), sw, now_ts)
+                        streak, nxt = _row_rest(r, meta, now_ts)
+                        mine.append({"lane": r["lane"], "season": r["season"], "skip": said, "guard": r.get("guard"),
+                                     "streak": streak, "next": nxt})
+                res["targets_page"] = (mine, left + own_left)
+            res["notes"] += own_left
+            for r in own_rows:
                 if season is None or r["season"] == season:
                     res["notes"].append((f"season {r['season']}: " if r["season"] != "" else "") + f"{r['reason']}: " + (
                         "that kind of search is off" if lanes.get(OWN_SCORE) == 0 else
@@ -448,7 +568,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
             prov_cache = {k: provenance_index(v) for k, v in load_provenance(model).items() if isinstance(v, dict)}
         if n not in prov_cache and any(sweep_guards_on(sw).values()):
             prov_cache.update(read_provenance(model, {n: clients[n]}, sw, now_ts))   # never read yet: read now
-        ctx = sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache)
+        ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
         if app == "radarr":
@@ -463,7 +583,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
                 files = [f for f in files if f.get("seasonNumber") == season]
         res["file"] = _file_line(app, it, files, ctx["R"])
         try:
-            res["file_only"] = file_only_for_item(model, n, cli, app, it, files)
+            res["file_only"] = [] if light else file_only_for_item(model, n, cli, app, it, files)
         except Exception as e:                       # a side check (reading only): never stops why-not
             res["notes"].append(f"the file-only format check could not read ({str(e)[:80]})")
         best = ctx["best"].get(it.get("qualityProfileId"))
@@ -471,9 +591,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         # an add-on library has only the missing, cutoff and own_score lanes (no tier formats to upgrade towards)
         rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
         rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
-        rows += own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache, now_ts, only=(n, it["id"]))
+        rows += own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache, now_ts, only=(n, it["id"]), notes=res["notes"])
         # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
-        fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta, FIX_LANES, now_ts, only=(n, it["id"]))
+        fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta,
+                                  [x for x in FIX_LANES if not light or lanes.get(x) != 0], now_ts, only=(n, it["id"]))
         rows += fr
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
@@ -481,78 +602,71 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None):
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
-        seen, held = set(), set()
         if blocked is None:
-            blocked = naming_blocked(model, clients, sw)
-        if n not in recent:
+            blocked = naming_blocked(model, clients, sw) if not light or sw.get("tv_requires_naming_fix") else set()
+        if light:
+            recent[n], queued[n] = {}, set()
+        elif n not in recent:
             recent[n] = recent_grabs({n: clients[n]}, sw.get("skip_recent_grab_days", 3))
             queued[n] = queued_targets({n: clients[n]})
-        for lane in LANE_ORDER:
-            for r in (x for x in rows if x["lane"] == lane):
-                if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
-                    search_by_episode(r)             # as sweep_plan: a held season keeps its missing episodes' row
-                k = season_key(r)
-                if k in seen and not (k in held and r.get("by_episode")):
-                    continue
-                if not (lane == OWN_SCORE and r.get("guard")):       # as sweep_plan: a held one hides no fix lane
-                    seen.add(k)
-                k = target_key(r)
-                if lanes.get(lane) == 0:
-                    res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
-                                        f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
-                    continue
-                t = {"lane": lane, "season": r["season"], "reason": r["reason"],
-                     "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
-                if r.get("guard"):
-                    held.add(k)
-                if r.get("holds"):           # 1.1.1: every guard on it, for Allow an upgrade…
-                    t.update(guard=r.get("guard"), holds=r["holds"], files_fp=r.get("files_fp"),
-                             files_n=r.get("files_n"), files_names=r.get("files_names"))
-                if r.get("allowed"):         # released by the owner's allow (Hold again ends it)
-                    t["allowed"] = list(r["allowed"])
-                if not t["skip"] and fo:
-                    t["skip"] = file_only_apply(fo, r, cli, ep_cache)
-                    if r.get("pack_first") and not t["skip"]:
-                        t["pack_first"] = pack_first_words(r)
-                if not t["skip"]:                    # it costs more than a whole limit: the search leaves it out
-                    cost = search_cost(model, cli, app, r)
-                    room, words = cap_room(state, sw, cost)
-                    t["skip"] = over_cap_words(cost, words) if room == "over" else ""
-                if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
-                        (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
-                    t["queued"] = True
-                m = meta.get(k) if isinstance(meta.get(k), dict) else {}
-                t["streak"] = m.get("streak") or 0
-                whole = meta.get(season_key(r))
-                if r.get("by_episode") and isinstance(whole, dict) and (whole.get("next") or 0) > max(
-                        now_ts, 0 if whole.get("manual") else m.get("next") or 0):
-                    m = whole                        # its season's skip or rest covers it (plan_skip)
-                if (m.get("next") or 0) > now_ts:
-                    t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
-                elif lane == OWN_SCORE and isinstance(m.get("own"), dict) and (m["own"].get("next") or 0) > now_ts:
-                    t["snoozed"] = "sweep"
-                if last_searched(r, state):
-                    t["last_search"] = datetime.datetime.fromtimestamp(last_searched(r, state)).isoformat(
-                        timespec="seconds")
-                t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release"),
-                                 **({"ended": h["ended"]} if h.get("ended") else {})}
-                                for h in hist if h.get("instance") == n and h.get("id") == r["id"]
-                                and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
-                nm = near.get(k) or {}
-                if nm:
-                    t["near_miss"] = {"at": nm.get("at"), "top": (nm.get("top") or [])[:3],
-                                      "reasons": (nm.get("reasons") or [])[:3]}
-                if lane in ("x264", "cf_score") and min_tier:
-                    t["min_tier"] = min_tier
-                if plan_at:
-                    same = [p for p in plan_rows if p.get("lane") == lane and not p.get("skip")]
-                    pos = next((i for i, p in enumerate(same, 1) if p.get("instance") == n and
-                                p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
-                    t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
-                                 "position": pos, "eligible": len(same)}
-                t["lane_today"] = lane_count_today(meta, lane, now_ts)
-                t["lane_per_day"] = lanes.get(lane)
-                res["targets"].append(t)
+        for lane, r, off in _plan_rows(rows, lanes):
+            k = target_key(r)
+            if off:
+                res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
+                                    f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
+                continue
+            if unread:
+                _not_unread(r)
+            t = {"lane": lane, "season": r["season"], "reason": r["reason"],
+                 "skip": plan_skip(r, meta, state, recent[n], blocked, sw, now_ts)}
+            if r.get("holds"):           # 1.1.1: every guard on it, for Allow an upgrade…
+                t.update(guard=r.get("guard"), holds=r["holds"], files_fp=r.get("files_fp"),
+                         files_n=r.get("files_n"), files_names=r.get("files_names"))
+            if r.get("allowed"):         # released by the owner's allow (Hold again ends it)
+                t["allowed"] = list(r["allowed"])
+            if not t["skip"] and fo:
+                t["skip"] = file_only_apply(fo, r, cli, ep_cache)
+                if r.get("pack_first") and not t["skip"]:
+                    t["pack_first"] = pack_first_words(r)
+            if not t["skip"]:                    # it costs more than a whole limit: the search leaves it out
+                cost = search_cost(model, cli, app, r)
+                room, words = cap_room(state, sw, cost)
+                t["skip"] = over_cap_words(cost, words) if room == "over" else ""
+            if (n, r["id"], r["season"] if app == "sonarr" else "") in queued[n] or \
+                    (app == "sonarr" and any(q[0] == n and q[1] == r["id"] and q[2] is None for q in queued[n])):
+                t["queued"] = True
+            m = meta.get(k) if isinstance(meta.get(k), dict) else {}
+            t["streak"], t["next"] = m.get("streak") or 0, _row_rest(r, meta, now_ts)[1]
+            whole = meta.get(season_key(r))
+            if r.get("by_episode") and isinstance(whole, dict) and (whole.get("next") or 0) > max(
+                    now_ts, 0 if whole.get("manual") else m.get("next") or 0):
+                m = whole                        # its season's skip or rest covers it (plan_skip)
+            if (m.get("next") or 0) > now_ts:
+                t["snoozed"] = "you" if m.get("manual") else "sweep"     # the page's Unsnooze
+            elif lane == OWN_SCORE and isinstance(m.get("own"), dict) and (m["own"].get("next") or 0) > now_ts:
+                t["snoozed"] = "sweep"
+            if last_searched(r, state):
+                t["last_search"] = datetime.datetime.fromtimestamp(last_searched(r, state)).isoformat(
+                    timespec="seconds")
+            t["history"] = [{"at": h.get("at"), "result": h.get("result"), "release": h.get("release"),
+                             **({"ended": h["ended"]} if h.get("ended") else {})}
+                            for h in hist if h.get("instance") == n and h.get("id") == r["id"]
+                            and str(h.get("season") if h.get("season") is not None else "") == str(r["season"])][-5:]
+            nm = near.get(k) or {}
+            if nm:
+                t["near_miss"] = {"at": nm.get("at"), "top": (nm.get("top") or [])[:3],
+                                  "reasons": (nm.get("reasons") or [])[:3]}
+            if lane in ("x264", "cf_score") and min_tier:
+                t["min_tier"] = min_tier
+            if plan_at:
+                same = [p for p in plan_rows if p.get("lane") == lane and not p.get("skip")]
+                pos = next((i for i, p in enumerate(same, 1) if p.get("instance") == n and
+                            p.get("id") == str(r["id"]) and p.get("season") == str(r["season"])), None)
+                t["plan"] = {"at": datetime.datetime.fromtimestamp(plan_at).strftime("%Y-%m-%d %H:%M"),
+                             "position": pos, "eligible": len(same)}
+            t["lane_today"] = lane_count_today(meta, lane, now_ts)
+            t["lane_per_day"] = lanes.get(lane)
+            res["targets"].append(t)
         res["notes"].sort(key=lambda x: int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1)
         res["verdict"] = _why_verdict(res)
     waits = [h for h in hist if h.get("wait")]
@@ -907,8 +1021,8 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                                                            ("cinemas", "inCinemas")) if it.get(f)}
         if isinstance(it.get("isAvailable"), bool):
             out["available"] = it["isAvailable"]
-    # 1.2.7: which kinds of search are off, and the owner's own number for this library: the page promises no search
-    # that Why not says won't happen
+    # 1.2.7: which kinds of search are off, and the owner's own number where its search is on (that says nothing of this
+    # title: "search" below does)
     sw = dict(model.c.get("sweep") or {})
     lanes = sweep_lanes(sw)
     out["lanes_off"] = [x for x in LANE_ORDER if lanes.get(x) == 0]
@@ -924,11 +1038,21 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
         for h in hist or []:
             if h.get("ep_id") in eps:
                 h["ep"] = eps[h["ep_id"]]
+    if app == "radarr" and not it.get("movieFile") and raw:
+        it = dict(it, movieFile=raw[0], hasFile=True)
+    # 1.2.7: the page promises no search that Why not says won't happen: both from the one answer, by the sweep's own rules
+    t = time.monotonic()
+    try:
+        said = why_not(model, {n: (cli, app, ver)}, "", picks=[(n, it)], light=not why)
+        out["search"] = title_looks(said["titles"][0])
+        if why:
+            out["why_not"] = said
+    except Exception as e:                   # noqa: BLE001  the page then promises nothing
+        if why:
+            raise
+        out["search"] = {"error": True}
+        print(f"  note: the upgrade search's part not read: {redact(str(e))[:120]}", file=sys.stderr)
     if why:
-        if app == "radarr" and not it.get("movieFile") and raw:
-            it = dict(it, movieFile=raw[0], hasFile=True)
-        t = time.monotonic()
-        out["why_not"] = why_not(model, {n: (cli, app, ver)}, "", picks=[(n, it)])
         secs["why"] = round(time.monotonic() - t, 2)
     out["reads"] = secs                      # seconds each read took, for the page's slow-page log
     return out
