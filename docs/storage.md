@@ -76,7 +76,7 @@ already makes.
     - Pairs that are left out are counted under the list, with the reason.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
-    monitored, and files whose profile doesn't upgrade them any more. The step says how many. (A storage check from before
+    monitored, and files whose profile upgrades no further by score. The step says how many. (A storage check from before
     1.2.7 doesn't know them yet.)
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
@@ -163,8 +163,20 @@ library, path, size and quality of every file. It is a list only, not a backup o
 - A check of some libraries only (`--only`) makes no copy, and a full disk never stops the check itself.
 - On a large server (56,000 files) a copy is about 2 MB, so 8 are about 16 MB.
 
-A copy opens with any tool that reads `.json.gz`. **Download** needs the owner's login (a viewer login can't), and the
-support bundle never has one.
+**Compare with now** (1.2.7) lists the titles and seasons that have fewer files in the current list than in that copy, the
+title that lost most first, with the files and sizes then and now, and as CSV or JSON.
+
+- It counts files per title and season, so an upgraded file is no loss. Two files that became one double episode are none
+  either, when the names say so. A new episode can hide a lost one of the same season.
+- A title is found by its id in the app. When Radarr or Sonarr was built new, it is found by its TMDB or TVDB id.
+- A library that wasn't read in one of the two lists is named as not compared, never as gone.
+- It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
+  one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
+- The count for a library adds up only what is missing. Files added elsewhere don't lower it.
+- It only reads, and it offers no search.
+
+A copy opens with any tool that reads `.json.gz`. **Download** and **Compare with now** need the owner's login (a viewer login
+can't), and the support bundle never has a copy.
 
 ## Files stored twice
 

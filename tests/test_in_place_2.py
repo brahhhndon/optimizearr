@@ -313,7 +313,12 @@ class Routes(OX.Base):
             self.assertEqual(card(nxt), "Charlie")
             self.svc.ignored["hdr:Alpha"] = "2099-01-01T00:00:00"
             self.assertEqual(card(nxt), "Delta")                                  # its place, when the card itself is gone too
-            self.assertEqual(card("/fix/review?area=hdr&i=0&after=<x>"), "Charlie")
+            with mock.patch.object(S, "render_fix_review", return_value="") as drawn:
+                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, ""):
+                    self.req("GET", "/fix/review?area=hdr&i=0&" + q, dict(self.origin, Accept="text/html"))
+                    self.assertEqual(drawn.call_args[0][-2:], ("", ""), q)
+                self.req("GET", "/fix/review?area=hdr&i=0&after=" + "a" * 12, dict(self.origin, Accept="text/html"))
+                self.assertEqual(drawn.call_args[0][-2:], ("a" * 12, ""))
 
     def test_setup_no_thanks_in_place(self):
         code, a = self.js("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"})

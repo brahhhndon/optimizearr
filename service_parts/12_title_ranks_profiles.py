@@ -526,6 +526,8 @@ def search_look(res):
     rows = [r for r in s.get("rows") or [] if isinstance(r, dict)]
     live = [r for r in rows if not r.get("skip") or SEARCH_TURN_RX.match(str(r["skip"]))]
     out = [r for r in rows if r not in live]
+    if s.get("short") and not live:                     # held as far as it was asked: the rest isn't known
+        return {"live": [], "out": [], "why": "", "error": True, "short": True}
     said = [(r.get("season"), re.sub(r"^held: ", "", str(r["skip"]))) for r in out]
     said += [(int(m.group(1)) if (m := _WHY_SEASON_RX.match(x)) else None, _WHY_SEASON_RX.sub("", x))
              for x in _strs(s.get("left"))] if not said or res.get("app") == "sonarr" else []
@@ -540,6 +542,8 @@ def search_look(res):
 def search_out_words(look, them=False):
     """"The upgrade search leaves it out: …" for a title search_look has no live row for"""
     it = "them" if them else "it"
+    if look.get("short"):
+        return f"Whether the upgrade search looks for {it} isn't known yet: open this page again."
     if look.get("error"):
         return f"Whether the upgrade search looks for {it} couldn't be read just now."
     return (f"The upgrade search leaves {it} out: {look['why']}." if look["why"] else

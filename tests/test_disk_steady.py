@@ -72,9 +72,25 @@ class Rule(unittest.TestCase):
     def test_a_gap_in_the_readings(self):
         pts = points(saw(29, 7))                                     # plenty of room: only the gap speaks against it
         self.assertTrue(steady(pts))
-        for bad in (pts[:10] + pts[11:], pts[:10] + [(10 * DAY, None, TOTAL)] + pts[11:],
+        for bad in (pts[:10] + [(10 * DAY, None, TOTAL)] + pts[11:],
                     pts[:10] + [(10 * DAY, pts[10][1], None)] + pts[11:]):
             self.assertIsNone(steady(bad))
+        # one night an app was away, in the middle or the one of a clean-up; never two, on their own or in a row
+        for n in (10, 14):
+            self.assertTrue(steady(pts[:n] + pts[n + 1:]), n)
+        self.assertIsNone(steady(pts[:10] + pts[12:]))
+        self.assertIsNone(steady(pts[:10] + pts[11:16] + pts[17:]))
+        # what went over it counts as one night: 1.9 times the worst one, and room for three of the worst one only
+        near = points(saw(29, 7, 1000))
+        self.assertTrue(steady(near))
+        self.assertIsNone(steady(near[:10] + [(t, f + 10 * G, o) for t, f, o in near[11:14]] + near[14:]))
+        # and not when more went over it than two nights like the worst one could use, nor when two nights in a row are
+        # missing: here nothing else speaks against it
+        def second(free):
+            return pts[:7] + [(n * DAY, f * G, TOTAL) for n, f in free.items()] + pts[14:]
+        self.assertTrue(steady(second({7: 2000, 8: 1900, 10: 1700, 11: 1600, 12: 1500, 13: 1400})))
+        self.assertIsNone(steady(second({7: 2000, 8: 1900, 10: 1650, 11: 1570, 12: 1490, 13: 1400})))
+        self.assertIsNone(steady(second({7: 2000, 8: 1900, 11: 1700, 12: 1560, 13: 1460})))
         self.assertTrue(steady(pts))
         self.assertIsNone(steady(pts, now=pts[-1][0] + 2 * DAY))     # nothing read since
 
@@ -109,7 +125,7 @@ class Alert(F.OneForecastEverywhere):
     def test_steady_clean_ups_give_a_quiet_notice(self):
         got = self.pushes(saw(91))
         loud = [n for n, _k, lv, _m in got if lv == "high"]
-        self.assertTrue(all(n < 28 for n in loud), loud)             # until two clean-ups are seen
+        self.assertTrue(loud and all(n < 28 for n in loud), loud)    # until two clean-ups are seen
         notes = [(n, lv, m) for n, k, lv, m in got if k == S.DISK_STEADY_ALERT]
         self.assertEqual([lv for _n, lv, _m in notes], ["low"] * len(notes))
         self.assertTrue(1 <= len(notes) <= 3, notes)
@@ -167,6 +183,8 @@ class Alert(F.OneForecastEverywhere):
                 p["sent_to"] = ["ntfy"]
         got = self.pushes(saw(40, 7, 1200), each=each)
         end = next(n for n, _k, lv, _m in got if lv == "resolved")
+        self.assertLess(end, 39)                                     # nights were left in which it could have come
+        self.assertEqual(set(self.svc.disk_steady_told), {"radarr"})
         self.assertFalse([n for n, k, _l, _m in got if k == S.DISK_STEADY_ALERT and n < end + 30], got)
 
     def test_an_open_alert_ends_in_true_words(self):
@@ -184,6 +202,7 @@ class Alert(F.OneForecastEverywhere):
     def test_mutes(self):
         self.mute(S.DISK_STEADY_ALERT)
         got = self.pushes(saw(60))
+        self.assertTrue([k for _n, k, lv, _m in got if k == S.DISK_ALERT and lv == "high"])      # the loud one still comes
         self.assertFalse([k for _n, k, _l, _m in got if k == S.DISK_STEADY_ALERT])
         self.mute(S.DISK_ALERT)
         self.assertTrue(self.svc.muted(S.DISK_STEADY_ALERT))

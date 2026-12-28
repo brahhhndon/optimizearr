@@ -502,6 +502,7 @@ class Candidates(Act):
     def test_listed_for_the_page(self):
         self.payload("T aaaa")
         self.fake.trackers = {H2: [{"url": "https://t/announce", "status": 4, "msg": "torrent not found"}]}
+        self.fake.files = {H2: [{"index": 0, "name": "T bbbb/b.mkv", "size": 5, "priority": 1}]}      # not here, and no file of H1's
         snap = self.snap(tor(H1), tor(H2, state="stalledUP", ratio=0.1, name="T bbbb",
                                        content_path="/data/torrents/T bbbb"))
         cl = {"radarr": (self.arr, "radarr", "6")}

@@ -222,6 +222,8 @@ def cli_parser():
     sp = p("ls-delete", help="Leaving Soon: delete titles past the grace period that still match (the page's danger "
                              "confirm). --preview only reads")
     sp.add_argument("--sel", action="append", metavar="LIBRARY:KEY", help="a ticked title, e.g. radarr:tmdb:603")
+    sp.add_argument("--shown", action="append", metavar="LIBRARY:KEY=SEASONS", help="the seasons the confirm page listed for a "
+                    "title of a per_season library, e.g. sonarr:tvdb:121361=1,2. Only those are deleted")
     sp.add_argument("--preview", action="store_true"); sp.add_argument("--understood", action="store_true")
     sp.add_argument("--no-recycle-understood", action="store_true", help="Radarr/Sonarr has no recycle bin: you ticked "
                                                                           "that it can't be undone")

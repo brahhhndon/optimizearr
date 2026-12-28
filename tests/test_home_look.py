@@ -5,6 +5,7 @@ The routes are walked from the handler's own code (tests/test_login_choice.py), 
 written. Every name and address here is made up. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
 import copy
+import datetime
 import ipaddress
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -318,6 +320,26 @@ class Off(Home):
 
 
 class Reads(Home):
+    def test_older_file_lists_stay_with_the_owners_login(self):
+        """1.2.7 (I4-2): the comparison of an older file list with now, as a page and as a file, and the list itself"""
+        self.start()
+        film = {"lib": "radarr", "app": "radarr", "item": 1, "tmdb": 1, "title": "Made Up Lost Film", "year": 2020, "season": None,
+                "file": 1, "size": 5 * 10 ** 9, "path": "/m/a.mkv"}
+        model = types.SimpleNamespace(state_dir=self.svc.state_dir, c={"instances": {"radarr": {}}})
+        for day, rows in ((4, [film]), (11, [])):
+            with mock.patch.object(S.arrtool, "now", lambda d=day: datetime.datetime(2026, 1, d, 7).astimezone()):
+                S.arrtool.write_storage_files(model, rows, {"radarr": len(rows)})
+                S.arrtool.keep_storage_copy(model, {"radarr": len(rows)})
+        name = min(S.arrtool.storage_copies(self.svc.state_dir), key=lambda c: c["at"])["name"]
+        own = self.cookie(PW)
+        self.assertEqual(self.status(), 200)                     # home viewing is on
+        for q in ({"view": "gone"}, {"view": "gone", "fmt": "csv"}, {"view": "gone", "fmt": "json"}, {}):
+            url = S.page_url(S.STORAGE_COPY_PATH, name=name, **q)
+            c, b, _ = self.req("GET", url, own)
+            self.assertEqual((c, b"Made Up Lost Film" in b), (200, bool(q)), q)
+            c, b, _ = self.req("GET", url, self.home)
+            self.assertEqual((c, b"Made Up Lost Film" in b, b[:2] == b"\x1f\x8b"), (403, False, False), q)
+
     def test_the_viewers_pages_and_nothing_more(self):
         self.start()
         self.svc.set_viewer_password(VPW, VPW)
