@@ -85,7 +85,8 @@ function fieldsByCard(raw) {
       out.set(
         c[0],
         c[1].filter(
-          (f) => Array.isArray(f) && typeof f[0] === "string" && ANCHOR_RX.test(f[0]) && f[1] && typeof f[1] === "string",
+          (f) =>
+            Array.isArray(f) && typeof f[0] === "string" && ANCHOR_RX.test(f[0]) && f[1] && typeof f[1] === "string",
         ),
       );
     }
@@ -115,7 +116,12 @@ export function indexEntries(ix, fields) {
   for (const j of Array.isArray(ix.j) ? ix.j : []) {
     if (Array.isArray(j) && SCHEDULE_JOB_RX.test(String(j[0])) && typeof j[1] === "string") {
       const href = `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`;
-      out.push({ label: `Settings › Schedule › ${j[1]}`, href, words: `${j[0]} job when runs`, fields: names.get(href) });
+      out.push({
+        label: `Settings › Schedule › ${j[1]}`,
+        href,
+        words: `${j[0]} job when runs`,
+        fields: names.get(href),
+      });
     }
   }
   for (const r of Array.isArray(ix.r) ? ix.r : []) {
