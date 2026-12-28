@@ -116,7 +116,7 @@ class OneList(unittest.TestCase):
     NOW = "2026-12-20T10:00:00"
 
     def ran(self, hours, every=24.0, **kw):
-        at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours)
+        at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours or 0)
         return dict({"enabled": True, "rc": 0, "every_h": every, "last": at.isoformat()}, **kw)
 
     def test_missed_runs_are_not_all_good(self):
@@ -155,7 +155,7 @@ class OneList(unittest.TestCase):
         def page(hours=30, held=26, **sw):
             since = (datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=held)).isoformat()
             sw = dict({"held_since": since}, **sw)
-            at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours)
+            at = datetime.datetime.fromisoformat(self.NOW) - datetime.timedelta(hours=hours or 0)
             sw = dict({"enabled": True, "state": "stopped", "blocked": "verify passed for a different tool/data/config"}, **sw)
             return S.needs_you_html(st(now=self.NOW, jobs={"audit": self.ran(1)}, sweep=sw,
                                        recent_searches=[{"at": at.isoformat()}] if hours else []))
