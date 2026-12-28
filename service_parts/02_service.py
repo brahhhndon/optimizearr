@@ -1138,19 +1138,18 @@ class Service(PushRetry):
             # with every client's buttons off no run starts any, so no line says it would
             more = "" if not wait or (wait < len(held) and not btn) else f"Pausing for low space doesn't start these again: {days}. " if wait == len(held) else \
                 f"It doesn't start {wait} of them: {days} since it stopped {'that one' if wait == 1 else 'those'}. "
+            # H5: the button is named only where the row has it. What to do comes first (FIX-9), then what the job does
+            act = "Start the torrents paused for low space… starts them now" + (
+                " (turning its job off on Schedule leaves them stopped)." if runs and wait < len(held) else ".") if btn else \
+                "Start them in the torrent client: there is no Start button here while %s (turn them on at %s)." % torrent_off_words(self.cfg)
+            free = on and runs and btn and wait < len(held)
+            why = "" if wait == len(held) else "The job that starts them again is off on Schedule. " if not runs else \
+                "Pausing for low space is switched off: its next run starts them, whatever the free space. " if btn and not on else ""
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
                 f"since {self._ago(min((str(v.get('at') or '') for v in held.values() if isinstance(v, dict)), default=''))}"
                 + (f" · {last.get('message')}" if last.get("message") else ""),
-                # H5: the button is named only where the row has it
-                ("" if wait == len(held) else
-                 "The job that starts them again is off on Schedule. " if not runs else
-                 "" if not btn else
-                 "Pausing for low space is switched off: its next run starts them, whatever the free space. " if not on else
-                 "Free some space: pausing for low space starts them again once it is back above its limit. ") + more
-                + ("Start the torrents paused for low space… starts them now" + (
-                    " (turning its job off on Schedule leaves them stopped)." if runs and wait < len(held) else ".") if btn else
-                   "To start them, start them in the torrent client: there is no Start button here while "
-                   "%s (turn them on at %s)." % torrent_off_words(self.cfg)),
+                f"Free some space: pausing for low space starts them again once it is back above its limit. {more}{act}" if free
+                else f"{act} {why}{more}".strip(),
                 acts=[{"do": "qbit-space-resume", "target": "space", "label": "Start the torrents paused for low space…"}]
                 if btn else None,
                 files=[str(v.get("name") or h) for h, v in sorted(held.items()) if isinstance(v, dict)][:200]

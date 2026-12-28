@@ -104,11 +104,12 @@ class SpaceResumeToFix(SC.Page):
                               (held(True, False), (again, stays, "It doesn't start 1 of them", "since it stopped that one"), (none,)),
                               (held(False, False), (again,), (none, "doesn't start")),
                               (held(True, True, on=False), (off, stays), ("doesn't start", again)),
-                              (held(False, on=False, writes=False), ("To start them, start them in the torrent client",), (off, again, stays)),
+                              (held(False, on=False, writes=False), ("Start them in the torrent client",), (off, again, stays)),
                               (held(False), (again, stays), (off, no_job)),
-                              (held(False, writes=False), ("To start them, start them in the torrent client",), (again, stays)),
-                              (held(True, False, writes=False), ("To start them, start them in the torrent client",), (again, "doesn't start")),
-                              (held(True, writes=False), (none, "To start them, start them in the torrent client"), (again,))):
+                              (held(False, writes=False), ("Start them in the torrent client",), (again, stays)),
+                              (held(True, False, writes=False), ("Start them in the torrent client",), (again, "doesn't start")),
+                              (held(True, writes=False), (none, "Start them in the torrent client"), (again,))):
+            self.assertRegex(text, '"fix": "(Free|Start) ')               # what to do comes first
             for x in yes:
                 self.assertIn(x, text)
             for x in no:
@@ -116,7 +117,7 @@ class SpaceResumeToFix(SC.Page):
         job(False)                                                      # no run comes, whatever the switch says: only the button
         for on in (True, False):
             text = held(False, on=on)
-            self.assertIn(no_job + " Start the torrents paused for low space… starts them now.", text)
+            self.assertIn("Start the torrents paused for low space… starts them now. " + no_job, text)
             for x in (off, again, stays):
                 self.assertNotIn(x, text)
         self.svc.cfg["qbit_writes"] = {"enabled": True}
