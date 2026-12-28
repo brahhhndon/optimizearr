@@ -3,7 +3,7 @@ the Settings forms (so every check Settings makes applies), one config save behi
 Changes has staged edits, the auto-open on a first run with Not now, the static connection's add-by-hand, a re-run
 that shows only what changes, and no writer switch, ever. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
-import copy, json, os, sys, unittest
+import copy, json, os, re, sys, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -378,6 +378,12 @@ class Page(ST.D.HttpBase):
     def post(self, form, headers=None):
         return self.req("POST", "/wizard", headers or self.h, form)
 
+    def confirm_save(self):
+        """Save…, then its confirm page's own form, with the mark of the answers it listed"""
+        page = self.post({"step": "7", "go": "save"})[1].decode()
+        mark = re.search(r"name='answers' value='([0-9a-f]{16})'", page)
+        return self.post(dict({"step": "7", "go": "save", "confirmed": "1"}, **({"answers": mark.group(1)} if mark else {})))
+
     def state(self):
         with open(os.path.join(self.svc.state_dir, S.WIZARD_FILE)) as fh:
             return json.load(fh)
@@ -432,17 +438,18 @@ class Page(ST.D.HttpBase):
         self.assertIn("Add the Radarr library binhex-radarr4k", review)
         before = _testenv.read(self.svc.config_path)
         with mock.patch.object(self.svc, "pending_edits", return_value=[{"x": 1}]):
+            staged = "a change is staged on Changes"
             c, _, h = self.post({"step": "7", "go": "save"})
-            self.assertIn("error=", h["Location"])
-            c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
-            self.assertIn("error=", h["Location"])
+            self.assertIn(staged, self.req("GET", h["Location"], self.h)[1].decode())
+            c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": S.wizard_draft_mark(st["draft"])})
+            self.assertIn(staged, self.req("GET", h["Location"], self.h)[1].decode())
         self.assertEqual(_testenv.read(self.svc.config_path), before)
         c, body, _ = self.post({"step": "7", "go": "save"})          # the confirm page
         self.assertEqual(c, 200)
         self.assertIn("Save the setup?", body.decode())
         self.assertEqual(_testenv.read(self.svc.config_path), before)
         self.runner.calls.clear() if hasattr(self.runner, "calls") else None
-        c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        c, _, h = self.confirm_save()
         self.assertEqual(h["Location"], "/wizard?done=1")
         with open(self.svc.config_path) as fh:
             saved = json.load(fh)

@@ -295,6 +295,21 @@ def split_said(text):
     return t.strip(), ""
 
 
+WIZ_OTHER_ANSWERS = ("The setup's answers changed after you opened the confirm page, in another tab or window. Nothing was "
+                     "saved. Check them below, then press Save… again.")
+
+
+def wizard_draft_mark(draft):
+    """a mark of the setup wizard's answers: its confirm page carries it, and Save saves only those"""
+    return hashlib.sha256(json.dumps(draft or {}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def said_join(msgs):
+    """several messages (said_with's or plain ones) as one: every plain sentence first, then every exact error"""
+    parts = [split_said(m) for m in msgs]
+    return said_with(" ".join(p for p, _d in parts if p), " · ".join(d for _p, d in parts if d))
+
+
 # raw tool or Python output (an "http://" in a sentence is not): said_parts puts only this in words
 _SAID_RAW_RX = re.compile(r"\[Errno|<urlopen|Traceback|\b[A-Z]\w*(?:Error|Exception)\b|\bSTOP:|\bBLOCKED:|CRASHED|[{}]|"
                           r"/api/|exited with code|\bHTTP (?:Error )?\d{3}\b|\berrno\b|\bconnection refused\b|"

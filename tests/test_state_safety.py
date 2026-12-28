@@ -1,7 +1,7 @@
 """State files, locks and crash recovery: the sweep lock under a race, snoozes the sweep can't write over,
 owner state that is never taken as empty, a scheduler that survives a full disk, catch-up runs, journals in
 order, Undo for a move cut off before its ok line, atomic writes, queue-clean's lock, one service per state dir"""
-import contextlib, datetime, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
+import contextlib, datetime, errno, io, json, os, shutil, subprocess, sys, tempfile, textwrap, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -536,6 +536,24 @@ class OneServicePerStateDir(C.ServiceBase):
         b = S.take_service_lock(d)
         self.assertTrue(b)
         b.close()
+
+    def test_a_disk_without_file_locks_is_said_as_that_and_nothing_starts(self):
+        import fcntl
+        d = tmpdir(self)
+        cfg = os.path.join(d, "instances.json")
+        with open(cfg, "w", encoding="utf-8") as fh:
+            json.dump({"state_dir": d, "instances": {}}, fh)
+        for err, words in ((errno.ENOLCK, "can't be locked"), (errno.EOPNOTSUPP, "can't be locked"),
+                           (errno.EAGAIN, "another Optimizearr service"), (errno.EACCES, "another Optimizearr service")):
+            with self.subTest(err=errno.errorcode[err]):
+                out = io.StringIO()
+                with mock.patch.object(fcntl, "flock", side_effect=OSError(err, os.strerror(err))), \
+                        mock.patch.object(S.signal, "signal"), mock.patch.object(S, "hold_stop_signals"), \
+                        mock.patch.object(S, "Service", lambda *a, **k: self.fail("started without the lock")), \
+                        contextlib.redirect_stderr(out):
+                    self.assertEqual(S.main(["--config", cfg]), 2)
+                self.assertIn(words, out.getvalue())
+                self.assertEqual("local disk" in out.getvalue(), words == "can't be locked")
 
     def test_a_stop_from_the_page_outlasts_a_restart(self):
         svc = self.service(jobs={"sweep": {"enabled": True}})
