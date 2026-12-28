@@ -81,7 +81,7 @@ class Run(L.Base):
         self.clean(self.removal())
         jd = os.path.join(self.model.state_dir, "journals")
         olds = [json.loads(x)["old"] for f in os.listdir(jd) if f.startswith("queue-clean-")
-                for x in open(os.path.join(jd, f))]
+                for x in _testenv.read(os.path.join(jd, f)).splitlines()]
         self.assertTrue(olds)
         self.assertEqual({o["qb"]["tracker"] for o in olds}, {"t.example"})
 
@@ -113,7 +113,7 @@ class Run(L.Base):
                 self.go(self.qb(tracker=ADDR))
             self.clean()
             jd = os.path.join(self.model.state_dir, "journals")
-            lines = [json.loads(x) for f in os.listdir(jd) for x in open(os.path.join(jd, f))]
+            lines = [json.loads(x) for f in os.listdir(jd) for x in _testenv.read(os.path.join(jd, f)).splitlines()]
             self.assertIn("https://ix.example/[address hidden]", [x for x in lines if x["phase"] == phase][0]["old"]["release"])
 
     def test_a_download_that_goes_well(self):
