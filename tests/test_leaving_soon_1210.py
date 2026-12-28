@@ -40,7 +40,7 @@ class AnotherLibrary(L.Base):
     def test_the_old_collection_is_named_and_left_alone(self):
         _rc, out = self.switch(mine=False)
         self.assertIn("The Plex library is Other now, not Movies.", out)
-        self.assertIn("still has 2 titles from before", out)
+        self.assertIn("there had 2 titles from this tool at its last run", out)
         self.assertEqual(self.plex.members("Leaving Soon", "1"), {"11", "12"})
         self.assertFalse([w for w in self.plex.writes if w[0] == "DELETE"])
         _rc, out = self.run_ls(apply=True)                      # said once

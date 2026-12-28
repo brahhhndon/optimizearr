@@ -1426,7 +1426,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             if left_there:
                 c.setdefault("notes", []).append(
                     f"The Plex library is {isec['title']} now, not {old.get('section_title') or 'the one before'}. The collection "
-                    f"{title!r} there still has {plural_n(left_there, 'title')} from before, and this tool no longer changes it: "
+                    f"{title!r} there had {plural_n(left_there, 'title')} from this tool at its last run, and it no longer changes it: "
                     "delete that collection in Plex if you don't want it. A title that still matches starts again with new days.")
             # in the collection by this tool's own add that was never confirmed, and no longer a candidate: taken over
             # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
