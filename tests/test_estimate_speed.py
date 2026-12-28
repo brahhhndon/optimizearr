@@ -2,7 +2,8 @@
 
 prepare_cfs groups each format's conditions and joins a format's optional ReleaseTitle / ReleaseGroup patterns into one
 search; day_one_estimate keeps each file's matched formats per library while the formats' definitions are unchanged."""
-import copy, gzip, json, os, shutil, sys, tempfile, unittest
+import copy, gzip, json, os, shutil, sys, tempfile, types, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -157,6 +158,71 @@ class EstimateCacheTests(unittest.TestCase):
         self.assertEqual(set(lib), {"fp", "specs", "names", "files"})
         self.assertLessEqual(len(lib["files"]), 60)
         self.assertTrue(all(isinstance(v, int) and 0 <= v < len(lib["names"]) for v in lib["files"].values()))
+
+
+class LadderFromTheEstimate(unittest.TestCase):
+    """1.2.9 (P9-2): the Ladder's count takes the answers the Estimate saved, per format and per file, and only those
+    that still hold"""
+    setUp = EstimateCacheTests.setUp
+
+    def files(self):
+        return T.read_snapshot(self.tmp, "snapshot-files.json.gz")["instances"]["radarr"]["files"]
+
+    def count(self, saved):
+        """ladder_file_matches -> (its answer, how many formats each file was matched against, in all)"""
+        b = T.Builder(self.model, "radarr")
+        R, asked, real = b.build(), [], T.evaluate
+        with mock.patch.object(T, "evaluate", lambda cfs, *a, **kw: (asked.append(len(cfs)), real(cfs, *a, **kw))[1]):
+            m = T.ladder_file_matches(self.model, "radarr", self.files(), built=(b, R),
+                                      saved=T.saved_answers(self.tmp, "radarr", R) if saved else None)
+        return m, sum(asked)
+
+    def change(self, fn):
+        path = os.path.join(self.tmp, T.ESTIMATE_CACHE)
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            doc = json.load(fh)
+        fn(doc["libraries"]["radarr"])
+        with gzip.open(path, "wt", encoding="utf-8") as fh:
+            json.dump(doc, fh)
+
+    def test_nothing_is_matched_again(self):
+        want, n = self.count(False)
+        self.assertGreater(n, 0)
+        self.assertEqual(self.count(True)[0], want)              # no saved answers yet
+        T.day_one_estimate(self.model)
+        self.assertEqual(self.count(True), (want, 0))
+
+    def test_a_changed_format_and_a_new_file_are_matched_again(self):
+        want, _n = self.count(False)
+        T.day_one_estimate(self.model)
+
+        def stale(lib):
+            names = sorted({n for x in lib["names"] for n in x})[:2]
+            lib["specs"].update({n: "another" for n in names})   # their definitions changed since
+            lib["names"] = [[n for n in x if n not in names] for x in lib["names"]]
+            for sig in list(lib["files"])[::2]:
+                del lib["files"][sig]                            # files the Estimate hasn't seen
+        self.change(stale)
+        got, n = self.count(True)
+        self.assertEqual(got, want)
+        self.assertGreater(n, 0)
+
+    def test_a_damaged_answer_is_never_used(self):
+        want, _n = self.count(False)
+        for bad in (lambda v: v.update(names="x"), lambda v: v.update(names=[7] * len(v["names"])),
+                    lambda v: v.update(files={k: 10 ** 6 for k in v["files"]}), lambda v: v.pop("specs")):
+            T.day_one_estimate(self.model, use_cache=False)
+            T.day_one_estimate(self.model)
+            self.change(bad)
+            self.assertEqual(self.count(True)[0], want)
+            os.remove(os.path.join(self.tmp, T.ESTIMATE_CACHE))
+
+    def test_the_command_reads_them(self):
+        T.day_one_estimate(self.model)
+        out = os.path.join(self.tmp, "m.json")
+        args = types.SimpleNamespace(library="radarr", state_dir=self.tmp, prior=None, plan=None, out=out)
+        with mock.patch.object(T, "evaluate", side_effect=AssertionError("matched again")):
+            self.assertEqual(T.cmd_ladder_matches(self.model, args), 0)
 
 
 if __name__ == "__main__":

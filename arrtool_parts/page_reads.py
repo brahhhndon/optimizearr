@@ -297,7 +297,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             else:
                 rows.append(dict(base, lane="missing", reason=LANE_WHY["missing"]))
         elif mf.get("qualityCutoffNotMet") and not noup:
-            rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"]))
+            rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"], file_ids=[mf["id"]] if mf.get("id") else None))
             f = dict(mf, **((ctx.get("mfile") or {}).get(it["id"]) or {}))
             _cutoff_hold(rows, notes, [f], [f], it, ctx, app)
         return rows
@@ -309,7 +309,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             notes.append(f"season(s) {', '.join(str(x) for x in bad)} hold {UNSAFE_SERIES}")
         return rows
     now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
-    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": []})
+    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": [], "under": []})
     unaired = young = special = 0
     for e in cli.get(f"/episode?seriesId={it['id']}") or []:
         sn = e.get("seasonNumber")
@@ -322,6 +322,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             f = files.get(e.get("episodeFileId")) or {}
             if f.get("qualityCutoffNotMet") and not noup:
                 by[sn]["cutoff"].append(e["id"])
+                by[sn]["under"].append(f.get("id"))
                 by[sn]["last"].append(e.get("lastSearchTime") or "")
         elif e.get("airDateUtc") and e["airDateUtc"] <= now_iso:
             if too_new(e):
@@ -344,6 +345,8 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
                 rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn, "gbh": 0,
                              "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
                              "episodes": sorted(d[lane]), "path": None,
+                             "file_ids": file_id_list(f for f in files.values() if f.get("seasonNumber") == sn),
+                             "under": d["under"] if lane == "cutoff" else None,
                              "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
                 here = [f for f in files.values() if f.get("seasonNumber") == sn]
                 if lane == "cutoff":
@@ -416,20 +419,22 @@ def _last_plan(model):
 
 def _plan_rows(rows, lanes):
     """these rows as sweep_plan takes them, one lane after the other -> (lane, row, whether its lane is off). A title
-    (a season) is in its first lane only, whether or not a guard holds it there. The caller sets each row's skip
+    (a season) is in its first lane only, whether or not a guard holds it there (but SWEEP_HOLDS, as sweep_plan). The caller sets each row's skip
     (plan_skip: an allow can lift its guard) before it asks for the next"""
-    seen, held = set(), set()
+    rows, held = until_gives_way(rows, lanes)
+    seen, kept = set(), set()
     for lane in LANE_ORDER:
         for r in (x for x in rows if x["lane"] == lane):
             if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
                 search_by_episode(r)             # as sweep_plan: a held season keeps its missing episodes' row
             k = season_key(r)
-            if k in seen and not (k in held and r.get("by_episode")):
+            if (k in seen or k in kept and (lane not in (OWN_SCORE, *FIX_LANES) or r.get("guard") in SWEEP_HOLDS)) and \
+                    not (k in held and r.get("by_episode")):
                 continue
             off = lanes.get(lane) == 0
             yield lane, r, off
             if not off and not (lane == OWN_SCORE and r.get("guard")):       # as sweep_plan: a held one hides no fix lane
-                seen.add(k)
+                (kept if r.get("guard") in SWEEP_HOLDS else seen).add(k)
             if r.get("guard") and not off:
                 held.add(k)
 
@@ -439,7 +444,7 @@ def _protected_context(model, n, cli, app, sw, prov):
     plist = cli.get("/qualityprofile") or []
     ctx = {"sw": sw, "pfull": {p["id"]: p for p in plist}, "profs": {p["id"]: p["name"] for p in plist}, "mfile": {},
            "prov": prov, "compact_names": set(), "tier_names": set(), "label_cost": label_cost_reader(model, n, app, None),
-           "rescored": rescored_reader(model, n, plist)}
+           "rescored": rescored_reader(model, n, plist), **sweep_holds_on(model, sw, n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:                                    # noqa: BLE001  set but not read: every title is left out
@@ -483,7 +488,40 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
+WHY_AT_ONCE = 8                       # reads one Why not sends ahead at once, over all apps (1.2.9)
+
+
+def _why_ahead(model, found, sw, clients, pool):
+    """send what every found title's answer needs. -> {library: (its recent grabs, its queue)}, to wait for"""
+    later, stuck = {}, None
+    for n, cli, app, cfg, it in found:
+        if model.protected(n) or (cfg or {}).get("mode") not in ("tiered", "addon"):
+            continue
+        cli.ahead(pool, "/qualityprofile", *([f"/moviefile?movieId={it['id']}"] if app == "radarr" else
+                                             [f"/episodefile?seriesId={it['id']}", f"/episode?seriesId={it['id']}"]))
+        if n not in later:
+            stuck = queue_stuck_ids(model) if stuck is None else stuck
+            later[n] = (pool.submit(recent_grabs, {n: clients[n]}, sw.get("skip_recent_grab_days", 3)),
+                        pool.submit(queued_targets, {n: clients[n]}, None, stuck))
+    if later:
+        for n, (cli, app, _ver) in clients.items():
+            if app == "sonarr" and not model.protected(n):
+                cli.ahead(pool, "/config/naming")
+    return later
+
+
 def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False):
+    """_why_not. For a title that was typed in, every library is read: each read once, and side by side"""
+    if picks is not None:
+        return _why_not(model, clients, query, season, now_ts, picks, light)
+    pool = ReadAhead(WHY_AT_ONCE)
+    try:
+        return _why_not(model, {n: (_ReadOnce(c[0]), *c[1:]) for n, c in clients.items()}, query, season, now_ts, pool=pool)
+    finally:
+        pool.close()
+
+
+def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False, pool=None):
     """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
     write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
     (requests-audit). light: only what title_looks needs, for a title's page: without the queue, the last grabs, the past
@@ -507,6 +545,9 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     ep_cache = {}                                        # its pack-first seasons' episodes, one read per series
     min_tier = model.dec.get("sweep_min_tier")
     found, errors = [], []
+    if pool:
+        for cli, app, _ver in clients.values():
+            cli.ahead(pool, "/movie" if app == "radarr" else "/series")
     for n, it in picks or []:
         cli, app, ver = clients[n]
         found.append((n, cli, app, model.inst(n), it))
@@ -517,12 +558,15 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         except Exception as e:
             errors.append(f"{n}: not read ({str(e)[:80]})")
             continue
-        for it in match_titles(items, query):
-            found.append((n, cli, app, cfg, it))
+        here = match_titles(items, query)
+        found += [(n, cli, app, cfg, it) for it in here]
+        if pool and not here:
+            cli.forget("/movie" if app == "radarr" else "/series")       # a big list, and nothing asks for it again
     if len(found) > WHY_NOT_MAX and picks is None:
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
             + "; ".join(names[:15]) + ("; ..." if len(names) > 15 else ""))
+    later = _why_ahead(model, found, sw, clients, pool) if pool else {}
     # what these titles' searches ended with (state/search-results.jsonl), beside the history's own rows
     theirs = [h for h in hist if any(h.get("instance") == f[0] and h.get("id") == f[4]["id"] for f in found)]
     for h, end in zip(theirs, search_ends(model.state_dir, theirs)):
@@ -618,6 +662,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
+        for k in until_gives_way(rows, lanes)[1]:     # 1.2.9: not held after all: its place is the cutoff lane's
+            r = next(r for r in rows if r.get("guard") == "until" and season_key(r) == k)
+            res["notes"] = [x for x in res["notes"] if x != (
+                f"season {r['season']}: " if r["season"] not in ("", None) else "") + f"held: {r['guard_why']}"]
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
@@ -625,6 +673,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
             blocked = naming_blocked(model, clients, sw) if not light or sw.get("tv_requires_naming_fix") else set()
         if light:
             recent[n], queued[n] = {}, set()
+        elif n in later:
+            recent[n], queued[n] = (f.result() for f in later[n])
         elif n not in recent:
             recent[n] = recent_grabs({n: clients[n]}, sw.get("skip_recent_grab_days", 3))
             queued[n] = queued_targets({n: clients[n]}, stuck=queue_stuck_ids(model))
@@ -850,25 +900,6 @@ def title_profile_best(model, n, prof):
                 and fi.get("name") not in tier_names and isinstance(fi.get("score"), int)
                 and not isinstance(fi.get("score"), bool) and fi.get("score") > 0)
     return best, best + extra
-
-
-class _ReadOnce:
-    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
-    get keeps the answers; everything else is the client's own (its write_block included)"""
-
-    def __init__(self, cli):
-        self._cli, self._got = cli, {}
-
-    def __getattr__(self, name):
-        return getattr(self._cli, name)
-
-    def keep(self, path, value):
-        self._got[path] = value
-
-    def get(self, path):
-        if path not in self._got:
-            self._got[path] = self._cli.get(path)
-        return self._got[path]
 
 
 def _title_history_rows(cli, app, item_id):
@@ -1465,9 +1496,11 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
     cli.write_block = "wanted only reads"
     out = {"instance": n, "app": app, "page": page, "page_size": WANTED_PAGE, "at": now().isoformat(timespec="seconds"),
            "sort": sort, "errors": []}
-    for which in ("missing", "cutoff"):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        lists = {w: ex.submit(_wanted_list, cli, app, w, page, sort) for w in ("missing", "cutoff")}
+    for which, got in lists.items():
         try:
-            out[which] = _wanted_list(cli, app, which, page, sort)
+            out[which] = got.result()
         except Exception as e:               # noqa: BLE001  one list failing still shows the other
             out[which] = {"total": None, "rows": []}
             out["errors"].append(f"{which}: {redact(str(e))[:160]}")
@@ -1513,12 +1546,14 @@ def wanted_whole(model, n, which):
 
 
 WANTED_ALL_MAX = 60                   # libraries one `wanted --all` reads at most
+WANTED_AT_ONCE = 8                    # libraries it reads side by side, each with two reads at most (1.2.9)
+WANTED_AT_ONCE_SSH = 2                # over ssh-discovery: each library searches the server's folders in a session of its own
 
 
 def cmd_wanted(model, args):
     """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
     calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted. --all: page 1 of several
-    libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), one after another,
+    libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), side by side,
     so the page's every-library view starts one process instead of one per library. --whole: every row of one list of
     one library (wanted_whole)"""
     sort = getattr(args, "sort", None) or "newest"
@@ -1532,14 +1567,18 @@ def cmd_wanted(model, args):
         bad = [x for x in names if not model.inst(x)]
         if bad:
             die(f"{bad[0]}: not a library in the config")
-        libs = {}
-        for n in names[:WANTED_ALL_MAX]:
-            try:
-                libs[n] = wanted_read(model, n, 1, sort, cols)
+        names = list(dict.fromkeys(names))[:WANTED_ALL_MAX]
+
+        def one(n):
+            try:                             # its own copy: connect() keeps what it found on the model
+                return wanted_read(copy.copy(model), n, 1, sort, cols)
             except Abort as e:               # one library down: the others still answer
-                libs[n] = {"instance": n, "error": redact(str(e))[:400]}
+                return {"instance": n, "error": redact(str(e))[:400]}
             except Exception as e:           # noqa: BLE001
-                libs[n] = {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
+                return {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
+        most = WANTED_AT_ONCE_SSH if (model.c.get("connection") or {}).get("method") == "ssh-discovery" else WANTED_AT_ONCE
+        with concurrent.futures.ThreadPoolExecutor(max_workers=most) as ex:
+            libs = dict(zip(names, ex.map(one, names)))
         print(json.dumps({"libraries": libs, "at": now().isoformat(timespec="seconds")}), flush=True)
         return 0
     n = args.instance

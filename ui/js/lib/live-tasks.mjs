@@ -5,7 +5,7 @@
 
 import { setText } from "./dom.mjs";
 import { pageHref } from "./live-nav.mjs";
-import { onPulse } from "./live-pulse.mjs";
+import { isLost, onPulse } from "./live-pulse.mjs";
 
 /** @import { Pulse, QueueRow } from "./live-pulse.mjs" */
 
@@ -200,7 +200,7 @@ function drawQueue(p) {
 /** The running row's "so far" counts on between pulses. */
 function tick() {
   const cell = document.querySelector("#run-queue td[data-live-time]");
-  if (cell && running) {
+  if (cell && running && !isLost()) {
     setText(cell, rowTime(running, Date.now() / 1000 - gotAt));
   }
 }

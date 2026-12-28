@@ -550,7 +550,7 @@ def notify_add_words(kind, t, household, details):
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
 SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
-                       "lanes", "own_score_under")
+                       "lanes", "own_score_under", "root_free_margin_gb", *arrtool.SWEEP_HOLDS.values())
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
 
@@ -2580,7 +2580,6 @@ WEBHOOK_EVENT_ACTIONS = {"Download": "imported a file", "Grab": "grabbed a relea
                          "HealthRestored": "health restored", "MovieAdded": "added a movie",
                          "SeriesAdd": "added a series", "ManualInteractionRequired": "needs a manual import",
                          "ApplicationUpdate": "updated itself"}
-OVERNIGHT_FROM, OVERNIGHT_TO = 20, 8          # "Overnight" on the Activity log: 20:00 yesterday to 08:00 today
 
 
 def overnight_window(now):
@@ -2684,7 +2683,8 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
 def night_reads(state_dir, rep, searches, rows, files, start, end):
     """what the Last night numbers must say about the lists they are counted from -> {"files_at": when the upgrade report
     was read, only when that is before the night's end (None: there is no report), "cut": the lists ("files",
-    "searches", "writes") that stop at their limit inside the night, so it may hold more than they show}"""
+    "searches", "writes") that stop at their limit inside the night, so it may hold more than they show, "unread" (1.2.9):
+    the libraries that report couldn't read, whose files are the ones it knew before}"""
     def inside(ats):
         ts = [t for t in map(local_dt, ats) if t is not None]
         return bool(ts) and min(ts) >= start
@@ -2693,6 +2693,9 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     if at is None or at < end:
         out["files_at"] = at
     insts = rep.get("instances") if isinstance(rep, dict) else None
+    unread = sorted(n for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict) and v.get("not_read"))
+    if unread:
+        out["unread"] = unread
     for v in insts.values() if isinstance(insts, dict) else ():
         v = v if isinstance(v, dict) else {}
         more = v.get("recent_more")
@@ -2745,10 +2748,52 @@ def night_only(rows, only):
     return [e for e in rows if NIGHT_ONLY[only](e)] if only in NIGHT_ONLY else rows
 
 
+# 1.2.9 (F1-4): the upgrade search's state now (the sidebar foot's word), said after a night without a search: "looked
+# for nothing" alone read as "nothing left to look for". Now, not then: why it was held in the night isn't kept. Never
+# "waiting": quiet hours, a limit and the minutes between two runs all are, and none of them is news
+NIGHT_SEARCH_NOW = {"held": "It is held now", "off": "It is off now", "paused": "It is paused now",
+                    "stopped": "It is stopped now", "error": "It stands on an error now"}
+
+
 def night_summary_html(rows, href, only="", reads=None, filtered=False):
-    """Last night in four lines above its list, counted from the list's own rows (after the Library and text filters).
-    href(key) -> the link that shows a number's lines; reads: night_reads; filtered: a filter is on, so a line with
-    nothing says that nothing matches, never that nothing happened"""
+    """Last night in four lines above its list (night_lines)"""
+    return "<p>" + "".join(f"<span class=ln>{x}.</span>" for x in night_lines(rows, href, only, reads, filtered)) + "</p>"
+
+
+def night_status_html(rows, reads, end, now):
+    """1.2.9 (X1-2): last night in one sentence for Status' green card: Last night's own words, numbers and links. ""
+    when it knows of nothing at all (no upgrade report, no search and no job run)"""
+    if not rows and reads.get("files_at", "") is None:
+        return ""
+    files, search, _jobs, _own = night_lines(rows, lambda k: page_url("/activity", kind="overnight", only=k), "", reads)
+    failed = sorted({str(e.get("log") or "") for e in night_only(rows, "failed")})
+    said = ("<a class=nw href='" + _e(page_url("/activity", kind="overnight", only="failed"))
+            + f"'>{plural(len(failed), 'job')} failed</a>") if failed else \
+        "No job failed" if any(e.get("kind") == "job" for e in rows) else "No job ran"
+    # a search that is off, night after night, is no news: its own tile says it. One that ran all the same is counted
+    off = reads.get("search") == "off" and not night_only(rows, "grabbed") and not any(e.get("searched") for e in rows)
+    return (f"<a class=nw href='{_e(page_url('/activity', kind='overnight'))}'>Last night</a>"
+            f"{' so far' if end >= now else ''}: {files[:1].lower() + files[1:]}. {'' if off else search + '. '}{said}.")
+
+
+def last_night_status(svc):
+    """night_status_html from the service, made again only when a file or a job it reads has changed"""
+    def build():
+        with svc.lock:
+            jobs = {n: dict(j) for n, j in svc.jobs.items()}
+        now, ups = svc.clock(), svc.report("upgrades")
+        seen = recent_searches(svc.state_dir, NIGHT_SEARCHES, NIGHT_SEARCH_TAIL, since=overnight_window(now)[0])
+        rows, start, end = overnight_events([], jobs, recent_upgrades_feed(ups, None, more=True), now, seen)
+        reads = night_reads(svc.state_dir, ups, seen, [], [], start, end)
+        return night_status_html(rows, dict(reads, search=svc.nav_foot_state().get("sweep")), end, now)
+    return svc.page_memo("last_night", build)
+
+
+def night_lines(rows, href, only="", reads=None, filtered=False):
+    """Last night's four lines (files, search, jobs, buttons), each as HTML without its period, counted from the list's
+    own rows (after the Library and text filters). href(key) -> the link that shows a number's lines; reads: night_reads,
+    with "search", the upgrade search's state now; filtered: a filter is on, so a line with nothing says that nothing
+    matches, never that nothing happened"""
     reads = reads or {}
     cut = reads.get("cut") or ()
     lines = {k: len(history_units(night_only(rows, k))) for k in NIGHT_ONLY}
@@ -2769,6 +2814,8 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
         at = reads["files_at"]
         files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
             files if n else "Files: no upgrade report yet"
+    if reads.get("unread"):
+        files += f" <span class=mut>(the last upgrade report couldn't read {_e(', '.join(reads['unread']))})</span>"
     # the searches are one row of the list, which holds their count: only the grabs are rows of their own
     looked = next((_int(e.get("searched")) for e in rows if e.get("searched")), 0)
     known = any(e.get("searched") and e.get("grabs") is not None for e in rows)       # None: the log can't know (A11)
@@ -2780,7 +2827,10 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
                      " and grabbed none" if known and not filtered else ""))
     else:
         search = f"The search grabbed {least('searches', g, False)}{grabbed}" if g else \
-            none("search", "The search looked for nothing")
+            none("search", "The search looked for no title")
+        held = NIGHT_SEARCH_NOW.get(str(reads.get("search") or "")) if not g and not filtered else None
+        if held:
+            search += f". {held} (<a class=nw href='/search#sweep'>Upgrade search →</a>)"
     jobs, named = [], ""
     for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
                          ("findings", "found something", "found something")):
@@ -2806,7 +2856,7 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
                                 ("buttons", "button pressed", "buttons pressed")) if lines[k]]
     pressed = "Buttons and Applies: " + ", ".join(own) if own else \
         none("button or Apply", "No button pressed and no Apply")
-    return "<p>" + "".join(f"<span class=ln>{x}.</span>" for x in (files, search, said, pressed)) + "</p>"
+    return files, search, said, pressed
 
 
 def _call_title(e):
@@ -3786,6 +3836,59 @@ def render_prowlarr_sync(fleet):
 IX_RESULTS_HEAD = "Grab results by indexer"
 
 
+def stalls_limits(src):
+    """what the stalled torrents' numbers leave out, in sentences ([]: nothing). src: the scorecard's stalls_from"""
+    src = src if isinstance(src, dict) else {}
+    at, out = local_dt(src.get("at")), []
+    if at is None:
+        out.append("Queue cleaning hasn't run yet, so stalled torrents aren't counted.")
+    else:
+        why = {"unread": "The torrent client couldn't be read", "firewalled": "The torrent client had no open port (firewalled)",
+               "disconnected": "The torrent client was disconnected"}.get(str(src.get("client")))
+        if why:
+            out.append(f"{why} at queue cleaning's last run ({at:%a %d %b %H:%M}), so it couldn't judge what is stalled then.")
+        if src.get("removes") is not True:
+            out.append("Queue cleaning only reports, so a stalled torrent is counted only while its last report "
+                       f"({at:%a %d %b %H:%M}) lists it.")
+    un = [str(n) for n in src.get("unread") or [] if isinstance(n, str)] if isinstance(src.get("unread"), list) else []
+    if un:
+        out.append(f"{', '.join(un)} couldn't be read, so {'its' if len(un) == 1 else 'their'} numbers may be missing here.")
+    return out
+
+
+def indexer_stalls_html(ix, src=None):
+    """1.2.9 (132): the torrent indexers' stalled downloads: how many, and the Minimum Seeders of each library"""
+    rows = []
+    for r in ix:
+        s = r.get("stalls") if isinstance(r.get("stalls"), dict) else None
+        if s:
+            rows.append((r, s, _int(s.get("removed")) + _int(s.get("now"))))
+    if not rows:
+        return ""
+    limits = stalls_limits(src)
+    head = "<section id=ix-stalls><h2>Stalled torrents</h2>" + "".join(f"<p class=mut>{_e(x)}</p>" for x in limits)
+    if not any(n for _, _, n in rows):
+        return head + ("<p class=mut>None counted.</p></section>" if limits else
+                       "<p class=mut>None in this time: queue cleaning found no stalled torrent from these indexers.</p></section>")
+    out = []
+    for r, s, n in sorted(rows, key=lambda x: (-x[2], str(x[0].get("indexer")))):
+        sd = s.get("seeders") if isinstance(s.get("seeders"), dict) else {}
+        vals = {_int(v) for v in sd.values()}
+        said = str(vals.pop()) if len(vals) == 1 else ", ".join(f"{_e(k)} {_int(v)}" for k, v in sorted(sd.items())) or "not set"
+        g = _int(s.get("grabs"))
+        out.append(f"<tr><td>{_e(r.get('indexer'))}</td><td class=num>{g}</td><td class=num>{n}"
+                   f"{f' ({round(100 * n / g)}%)' if g else ''}</td><td class=num>{'-' if s.get('now') is None else _int(s['now'])}</td><td>{said}</td></tr>")
+    return (head + help_list(
+        ["Radarr and Sonarr grab nothing with fewer seeders than Minimum Seeders. A higher number means fewer torrents that "
+         "stall, and fewer releases to choose from.",
+         "You set it in Radarr or Sonarr: Settings → Indexers → edit. With Full Sync in Prowlarr, Prowlarr sets it: "
+         "Settings → Apps → Sync Profiles.",
+         "Nothing is changed from here."],
+        lead="Grabs that queue cleaning removed as stalled, and those its last report lists as stalled with all their strikes.")
+        + "<table><tr><th>indexer</th><th class=num>grabs</th><th class=num>stalled</th><th class=num>of these, still in the "
+          "queue</th><th>Minimum Seeders</th></tr>" + "".join(out) + "</table></section>")
+
+
 def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
     """indexers and release groups by what became of their grabs. Read-only; priorities are printed as Prowlarr
     steps, LQ candidates can be staged like any other change. sort/d: the Indexers table's column (?sort=&dir=), or
@@ -3795,6 +3898,11 @@ def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
     q = filter_q(q)
     with url_keep(("/indexers",), q=q):
         return _render_scorecard(rep, sort, d, fleet, q, extra)
+
+
+def _dicts(x):
+    """the dicts of a list; nothing for a damaged report's other values"""
+    return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
 
 
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
@@ -3933,6 +4041,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
                  "the one whose grabs most often fail."))
     out.append("</section>")
+    out.append(indexer_stalls_html(ix_shown, rep.get("stalls_from")))
     ih = rep.get("indexer_health")
     # the Apps check really has health rows (not just an error box or a "Nothing matches" line): only then are the
     # flags and backoffs left to its table; otherwise the scorecard's copy keeps them, so they show somewhere
@@ -3966,7 +4075,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                      f"{_e(whole_days(ih.get('days')))} days, as they were then. Nothing is changed in Prowlarr."
                      + (" Flags and backoffs are in the table above, from the newer Apps check." if has_h else ""))
             # C23 (1.0.8): the Cloudflare column only when an indexer goes through the cache
-            cf_col = len(rows) < 2 or any(isinstance(c, dict) for r in rows for c in r.get("cloudflare") or [])
+            cf_col = len(rows) < 2 or any(True for r in rows for _c in _dicts(r.get("cloudflare")))
             out.append((help_list(legend, lead=Html(lead_)) if legend else f"<p class=mut>{lead_}</p>")
                        + ("" if cf_col else "<p class=mut>No indexer goes through the Cloudflare cache, so there is "
                           "no Cloudflare column.</p>")
@@ -3975,12 +4084,12 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                        "<th class=num>failed queries</th>" + ("" if has_h else "<th>flags</th>")
                        + ("<th>Cloudflare cache</th>" if cf_col else "") + "</tr>")
             for r in rows:
-                flags = [str(f) for f in r.get("flags") or []]
+                flags = [str(f) for f in r["flags"]] if isinstance(r.get("flags"), list) else []
                 fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
                 if r.get("disabled_till"):
                     fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
-                               for c in r.get("cloudflare") or [] if isinstance(c, dict)) or "-"
+                               for c in _dicts(r.get("cloudflare"))) or "-"
                 avg = r.get("avg_ms")
                 tot = _int(r.get("queries")) + _int(r.get("rss_queries"))
                 fails = r.get("failed_queries")
@@ -3994,7 +4103,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                            + ("" if has_h else f"<td>{fl}</td>") + (f"<td class=mut>{cf}</td>" if cf_col else "")
                            + "</tr>")
             out.append("</table>")
-        un = [c for c in ih.get("cloudflare_unmatched") or [] if isinstance(c, dict)]
+        un = [c for c in _dicts(ih.get("cloudflare_unmatched"))]
         if un:
             out.append("<p class=mut>Cloudflare cache hosts no indexer points at: " + ", ".join(
                 f"{_e(c.get('host'))} ({_e(c.get('state'))} {_e(c.get('left'))})" for c in un) + "</p>")
@@ -4008,7 +4117,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             out = out_main
         else:
             out = out_main + out
-    cands = [c for c in rep.get("lq_candidates") or [] if isinstance(c, dict)]
+    cands = [c for c in _dicts(rep.get("lq_candidates"))]
     if cands:
         one = len(cands) == 1
         out.append(f"<section id=fakes><p><b>{plural(len(cands), 'group')} {'keeps' if one else 'keep'} sending "
@@ -4016,7 +4125,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                    f"{f' and {len(cands) - 3} more' if len(cands) > 3 else ''})</span>. <a href='/fix?area=lqcand'>Stage "
                    f"{'it' if one else 'them'} on To fix →</a>"
                    "</p></section>")
-    grp, cut = scorecard_groups_split([r for r in rep.get("groups") or [] if isinstance(r, dict)])
+    grp, cut = scorecard_groups_split([r for r in _dicts(rep.get("groups"))])
     if grp:
         grp_shown = row_filter(scorecard_sort(grp, gsort, d, GROUP_SORTS), q, ("group",))
         grem = len(grp) < 2 or any(isinstance(r.get("removed_by"), dict) and r["removed_by"] for r in grp)

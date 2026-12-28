@@ -1913,13 +1913,24 @@ def sibling_drift(insts, baseline=None, model=None):
     return rows
 
 
+FLEET_AT_ONCE = 4                     # reads the Apps check sends ahead at once, over all apps (1.2.9)
+# what it asks every library, whatever the answers: sent ahead, each once
+FLEET_READS = ("/health", "/config/mediamanagement", "/rootfolder", "/remotepathmapping", "/customformat",
+               "/config/downloadclient", "/config/importlist", "/importlist", "/indexer", "/qualityprofile", "/config/naming",
+               "/downloadclient", "/delayprofile", "/releaseprofile", "/tag/detail", "/system/task", "/system/backup",
+               "/config/indexer", "/tag", "/qualitydefinition")
+
+
 def cmd_fleet(model, args):
     """doctor --fleet: read every Radarr/Sonarr (protected and unlisted ones too), Lidarr and Prowlarr. Report to
     fleet.json; exit 1 when a danger finding, a health error or a file-loss alarm is new since the last run."""
     banner(model, "fleet")
     fs = fleet_settings(model)
     skip = set(fs.get("skip") or [])
-    clients = {n: v for n, v in connect(model, args.only).items() if n not in skip}
+    clients = {n: (_ReadOnce(v[0]), *v[1:]) for n, v in connect(model, args.only).items() if n not in skip}
+    pool = ReadAhead(FLEET_AT_ONCE)
+    for _n, (cli, app, _ver) in sorted(clients.items()):
+        cli.ahead(pool, *FLEET_READS, "/movie" if app == "radarr" else "/series")
     disc = discover(model)
     now_ts = time.time()
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "drift": [], "prowlarr": None,
@@ -2287,7 +2298,7 @@ def score_grabs(model, app, inst, recs, removed):
             failed.add(did)
     out = []
     for did, g in grabs.items():
-        g = dict(g, codec=_codec_of(g["title"], model))
+        g = dict(g, codec=_codec_of(g["title"], model), did=did)
         if did in imported:
             g["result"] = "imported"
             try:
@@ -2557,6 +2568,73 @@ def indexer_health_lines(ih):
     return L
 
 
+NEVER_START = ("stalled", "metadata_stuck")      # queue cleaning's kinds for a stalled torrent; low_availability still loads
+
+
+def _stalled_out(r, at):
+    """whether a queue report's row has had all the strikes and hours its rule asks. Also one that is held or stays in the
+    queue for another reason: it is stalled all the same. A row that waits for its strikes, or whose strikes are frozen (a
+    client that can't be reached), is not"""
+    try:
+        first = _iso_ts(r.get("first_seen"))
+        need, hours = r.get("strikes_need"), float(r.get("hours_need") or 0)
+        return _plain_int(need) and need > 0 and _plain_int(r.get("strikes")) and r["strikes"] >= need and \
+            bool(first) and at is not None and (at - first) / 3600 >= hours
+    except (TypeError, ValueError):
+        return False
+
+
+def stalls_from(model, unread):
+    """1.2.9 (132): what indexer_stalls could see (unread: the libraries whose indexers it couldn't read): {"at": the last queue report's time (None: there is none), "removes":
+    whether queue cleaning removes, "client": "" or why its torrents weren't judged ("unread", "firewalled",
+    "disconnected"), "unread": the libraries that didn't answer}"""
+    rep = read_json_quiet(state_path(model, "queue-clean.json"))
+    rep = rep if isinstance(rep, dict) else {}
+    qb = rep.get("qbit") if isinstance(rep.get("qbit"), dict) else {}
+    link = str(qb.get("connection_status") or "")
+    return {"at": str(rep.get("at") or "")[:25] or None, "removes": rep.get("removes") is True,
+            "client": "" if not qb.get("configured") else "unread" if not qb.get("ok") else
+            link if link in ("firewalled", "disconnected") else "",
+            "unread": libs_not_read(model, unread)}
+
+
+def indexer_stalls(model, clients, rows, unread=None):
+    """1.2.9 (132): {indexer name: {"seeders": {library: its Minimum Seeders}, "grabs", "removed", "now"}} for the torrent
+    indexers: how many of its grabs queue cleaning removed as stalled, and how many its last report lists as stalled with
+    all their strikes (None: there is no report). Reads /indexer of each library and keeps the name and that one number,
+    nothing else of the record. unread: a list that gets the libraries where that read failed"""
+    out = {}
+    rep = read_json_quiet(state_path(model, "queue-clean.json"))
+    try:                                                 # the report's time is the service's own, not UTC
+        at = datetime.datetime.fromisoformat(str(rep["at"])).timestamp() if isinstance(rep, dict) else None
+    except (KeyError, ValueError, OverflowError):
+        at = None
+    for n, (cli, _, _) in clients.items():
+        got = _safe_get(cli, "/indexer", None)
+        if got is None and unread is not None:
+            unread.append(n)
+        for x in got or []:
+            if not isinstance(x, dict) or x.get("protocol") != "torrent":
+                continue
+            v = next((f.get("value") for f in x.get("fields") or [] if isinstance(f, dict) and
+                      f.get("name") == "minimumSeeders"), None)
+            name = re.sub(r"\s*\(Prowlarr\)$", "", str(x.get("name") or "?"))
+            d = out.setdefault(name, {"seeders": {}, "grabs": 0, "removed": 0, "now": 0 if at else None})
+            if _plain_int(v):
+                d["seeders"][n] = v
+    waits = {(str(r.get("instance")), str(r.get("downloadId") or "").lower())
+             for r in (rep.get("rows") if isinstance(rep, dict) else None) or [] if isinstance(r, dict)
+             and r.get("category") in NEVER_START and _stalled_out(r, at)}
+    for r in rows:
+        d = out.get(r["indexer"])
+        if d:
+            d["grabs"] += 1
+            d["removed"] += r.get("removed") in NEVER_START
+            if at:
+                d["now"] += r["result"] == "pending" and (r["instance"], r["did"]) in waits
+    return out
+
+
 def cmd_scorecard(model, args):
     banner(model, "scorecard")
     clients = connect(model, args.only)
@@ -2601,8 +2679,14 @@ def cmd_scorecard(model, args):
     pri = suggest_priorities(ix)
     for r in ix:
         r["suggest"] = pri.get(r["indexer"])
+    unread = []
+    stalls = indexer_stalls(model, clients, rows, unread)
+    src = stalls_from(model, unread)
+    for r in ix:
+        if r["indexer"] in stalls:
+            r["stalls"] = stalls[r["indexer"]]
     cands = lq_candidates(model, grp)
-    out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix,
+    out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix, "stalls_from": src,
            "groups": grp[:300], "lq_candidates": cands}
     if ih is not None:
         out["indexer_health"] = ih
@@ -2620,6 +2704,14 @@ def cmd_scorecard(model, args):
     if moves:
         print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower is tried first). Nothing was "
               "changed: " + ", ".join(f"{r['indexer']} {r['suggest']}" for r in moves))
+    never = sorted((r for r in ix if r.get("stalls") and r["stalls"]["removed"] + (r["stalls"]["now"] or 0)),
+                   key=lambda r: -(r["stalls"]["removed"] + (r["stalls"]["now"] or 0)))
+    if never:
+        print("  Stalled torrents (removed by queue cleaning, or listed by it now), and the Minimum Seeders:")
+        for r in never:
+            s = r["stalls"]
+            print(f"  {str(r['indexer'])[:24]:24} {s['removed'] + (s['now'] or 0)} of {s['grabs']} ({s['now'] or 0} now), minimum "
+                  + (", ".join(f"{k} {v}" for k, v in sorted(s["seeders"].items())) or "not set"))
     for c in cands[:20]:
         print(f"  LQ candidate: {c['group']}: {c['why']} ({', '.join(c['instances'])})")
     flagged = 0

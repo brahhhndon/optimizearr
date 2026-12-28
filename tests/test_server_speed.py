@@ -70,9 +70,12 @@ class PageMemo(C.ServiceBase):
             fh.write("\n")
         self.svc.fix_items()
         self.assertEqual(self.build.n, 5)
-        os.makedirs(os.path.join(self.sd, "posters", "radarr"))
+        os.makedirs(os.path.join(self.sd, "other"))
         self.svc.fix_items()
         self.assertEqual(self.build.n, 6)                   # a new folder in the state folder
+        os.makedirs(os.path.join(self.sd, "posters", "radarr"))     # 1.2.9: but not the poster cache's own
+        self.svc.fix_items()
+        self.assertEqual(self.build.n, 6)
         write(os.path.join(self.sd, "posters", "radarr", "1.jpg"), "x")                 # the poster cache: not read
         self.svc.fix_items()
         self.assertEqual(self.build.n, 6)
@@ -390,11 +393,15 @@ class Launcher(unittest.TestCase):
         fake = lambda args, **kw: seen.append(args) or subprocess.CompletedProcess(args, 0, "", "")  # noqa: E731
         with unittest.mock.patch.object(S.subprocess, "run", side_effect=fake):
             S.Service._run_explain([sys.executable, S.ARRTOOL, "explain"])
-            S.Service._run_act([sys.executable, S.ARRTOOL, "act"], 5)
             S.Service._run_np([sys.executable, S.ARRTOOL, "now-playing"])
             S.Service._run_key_test([sys.executable, S.ARRTOOL, "test-key"])
             S.Service._run_import([sys.executable, S.ARRTOOL, "import"], b"")
-        self.assertEqual([a[1] for a in seen], [S.ARRTOOL_MAIN] * 5)
+        self.assertEqual([a[1] for a in seen], [S.ARRTOOL_MAIN] * 4)
+        act = unittest.mock.MagicMock()
+        act.return_value.communicate.return_value = ("", "")
+        with unittest.mock.patch.object(S.subprocess, "Popen", act):
+            S.Service._run_act([sys.executable, S.ARRTOOL, "act"], 5)
+        self.assertEqual(act.call_args[0][0], [sys.executable, S.ARRTOOL_MAIN, "act"])
         pop = unittest.mock.MagicMock()
         pop.return_value.stdout = io.StringIO("")
         log = unittest.mock.MagicMock()

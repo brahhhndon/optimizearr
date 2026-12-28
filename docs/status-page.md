@@ -304,8 +304,10 @@ A few things work the same on every page:
 
 ## Status
 
-- **The verdict line:** *All good.* with last night's numbers, or how many things need you, counted in words on one
-  line (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
+- **The verdict line:** *All good.* with last night in short (1.2.9: the files that came in, the upgrade search,
+  unless it is off, and the jobs that failed; the files, the grabs and the failed jobs link to their lines), or how
+  many things need you, counted in words on one line
+  (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
   problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
@@ -1545,7 +1547,9 @@ button at all.
   shown"; the suggested priorities button still sets all of them and says so. Libraries in step with Prowlarr are one
   folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons are named under the
   table only when a row has them; the toolbar's **Fakes on To fix** shows only while the scorecard found groups that
-  keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
+  keep sending fakes. **Stalled torrents** counts, for each torrent indexer, the grabs that queue cleaning removed as stalled or
+  lists with all their strikes, says when it couldn't count them, and shows the Minimum Seeders each library uses; you change
+  that number in Radarr, Sonarr or Prowlarr yourself. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work. **Automatic indexer test** (1.2.2, once its job
@@ -1604,7 +1608,10 @@ button at all.
   Applies. They count the list's own lines, after its filters, and each blue number shows just its lines
   (`/activity?kind=overnight&only=upgraded`). Jobs are counted, not runs; "(3 lines)" says when a job has more than one.
   The first line says "files as of" a time when the upgrade report is older than the night's end, and "at least" stands
-  before a number whose list was cut at its limit. The hours and what the list holds are in a fold under them.
+  before a number whose list was cut at its limit. The upgrade report runs once more at 08:05, so files from the night's
+  last hours are in it (1.2.9); not when it is off, or runs again that day anyway. After a night without a search the second
+  line says whether the search is held, paused or off now, and the first names a library the last upgrade report couldn't
+  read. The hours and what the list holds are in a fold under them.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
@@ -1880,9 +1887,12 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     one that fails again may be left alone for longer (3 hours instead of 1, say). It sends none in the upgrade search's
     quiet hours. It needs Prowlarr. The result is on Status and Upgrade search for a day, and on
     Activity and Indexers.
-  - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
+  - The upgrade search's row has **GB to keep free** (1.2.9: the search waits while a library's disk has less) and a field
+    for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
+  - It also has two ticks per library, both off by default (1.2.9): **hold files with HDR** and **hold files with lossless
+    sound**. Ticked, the upgrade search looks for no better file for the library's files with it.
   - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such
     library with what the last search report counted, and searches a day. A new or raised number, and searches a day
     from off, go through the red confirm.
@@ -2134,7 +2144,13 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   page. On a phone the button is full width, Cancel under it.
 - **After a button**, the page you come back to shows what happened in a banner at its top, and a button on a row
   further down comes back to that row with the table open. A slow button (Interactive Search, Grab, Import, Replace file…
-  or Delete this copy…, the Queue's bulk removal) shows a **Working…** page that checks every 3 seconds.
+  or Delete this copy…, removals from the Queue, the indexer tests, the torrent and quarantine buttons) shows a
+  **Working…** page that checks every 3 seconds. Pressed again while it runs, it opens that page and sends nothing. If
+  you left the page, the next page you open has one line with the result: a failure stays there until you open it
+  (15 minutes at most).
+- **After a stop.** A stop of the container waits up to 60 seconds for a button's work, if the container gets that long
+  (on Unraid: Settings → Docker → Docker Stop Timeout, see [install.md](install.md#time-limits-and-stopping)). If it had
+  to cut one off, Status names the button and its title for 3 days: look at the title in its app before you press again.
 - **Tables** sort by clicking a column heading; the Queue and the Activity log have one-click filters; Interactive
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
   its first 20 rows with **Show N more** under it. Paged lists, confirm pages and forms are never folded.
@@ -2196,7 +2212,8 @@ its table. The script never presses a button for you.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
-  and Running and queued and the Working page follow their jobs.
+  and Running and queued and the Working page follow their jobs. When Optimizearr doesn't answer, a message says since
+  when, with **Try again**; it goes once there is an answer.
   - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
     in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops

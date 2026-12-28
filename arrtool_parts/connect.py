@@ -164,6 +164,110 @@ def lib_skipped(model, n, app=None):
     return bool(want and app and app != want)
 
 
+class ReadAhead:
+    """reads sent before their answer is needed (1.2.9), at most `most` at once. Its threads are daemons: a run that ends,
+    fails or is stopped never waits for an app that is slow to answer"""
+
+    def __init__(self, most):
+        self.most, self.jobs, self.running, self.lock = most, collections.deque(), 0, threading.Lock()
+
+    def submit(self, fn, *args):
+        f = concurrent.futures.Future()
+        with self.lock:
+            self.jobs.append((f, fn, args))
+            start = self.running < self.most
+            self.running += start
+        if start:
+            threading.Thread(target=self._work, daemon=True).start()
+        return f
+
+    def _work(self):
+        while True:
+            with self.lock:
+                if not self.jobs:
+                    self.running -= 1
+                    return
+                f, fn, args = self.jobs.popleft()
+            try:
+                f.set_result(fn(*args))
+            except BaseException as e:           # noqa: BLE001  whoever needs the answer gets it
+                f.set_exception(e)
+
+    def close(self):
+        """nothing more is sent"""
+        with self.lock:
+            self.jobs.clear()
+
+
+class _ReadOnce:
+    """an arr client whose GETs are each sent once: Why not, run with title-info, asks for the same files again.
+    get keeps the answers; everything else is the client's own (its write_block included)"""
+
+    def __init__(self, cli):
+        self._cli, self._got, self._early, self._silent = cli, {}, {}, None
+
+    def __getattr__(self, name):
+        return getattr(self._cli, name)
+
+    # queue_read gives a long queue more time: the client sends, so it is told
+    timeout = property(lambda self: self._cli.timeout, lambda self, secs: setattr(self._cli, "timeout", secs))
+
+    def keep(self, path, value):
+        self._got[path] = value
+
+    def forget(self, path):
+        self._got.pop(path, None)
+
+    def ahead(self, pool, *paths):
+        """send these now, on pool's threads: get() waits for that answer"""
+        for p in paths:
+            if p not in self._got and p not in self._early:
+                self._early[p] = pool.submit(self._ask_early, p)
+
+    def _ask_early(self, path):
+        """asked once, with no retry wait; after one read that got no answer, the app isn't asked ahead again"""
+        if self._silent:
+            raise self._silent
+        cli = self._cli
+        if getattr(cli, "retry_waits", None):
+            cli = copy.copy(cli)
+            cli.retry_waits = []
+        try:
+            return cli.get(path)
+        except NO_ANSWER_ERRORS as e:
+            self._silent = e
+            raise
+
+    def get(self, path):
+        if path not in self._got:
+            f = self._early.pop(path, None)
+            try:
+                got = self._cli.get(path) if f is None else f.result()
+            except Exception:                    # noqa: BLE001
+                if f is None or not getattr(self._cli, "retry_waits", None):
+                    raise
+                got = self._cli.get(path)        # a background run waits and tries again, as without the early read
+            self._got[path] = got
+        return self._got[path]
+
+
+def probe_libraries(model, only, disc, retry_waits):
+    """{name: a call that gives its /system/status, or raises}: connect()'s first question to each library. For a page
+    someone waits on, side by side; a background run asks one after another"""
+    def ask(n):
+        return Client(*disc[n], "?", n, True, retry_waits=PROBE_WAITS if retry_waits is None else retry_waits,
+                      timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status")
+    names = [n for n in sorted(disc) if not ("prowlarr" in n.lower() or other_arr_app(n) or only and n not in only
+                                             or lib_skipped(model, n))]
+    if len(names) < 2 or not interactive():
+        return {n: functools.partial(ask, n) for n in names}
+    pool = ReadAhead(PROBES_AT_ONCE)
+    return {n: pool.submit(ask, n).result for n in names}
+
+
+PROBES_AT_ONCE = 8
+
+
 def connect(model, only=None, journal=None, need_all_listed=False, undo=False, queue_clean=False):
     """{name: (client, app)} for reachable Radarr/Sonarr. Unlisted instances are protected. model.probe_waits (if
     set): the retry waits of the first call; doctor sets [] so a wrong url fails at once, not after half a minute."""
@@ -177,17 +281,13 @@ def connect(model, only=None, journal=None, need_all_listed=False, undo=False, q
     finally:
         model.discover_only = None
     model.connect_urls = {}
-    for n, (base, key) in sorted(disc.items()):
-        if "prowlarr" in n.lower() or other_arr_app(n):
-            continue
-        if only and n not in only:        # never wait on a library this run doesn't use (a page Search: one)
-            continue
-        if lib_skipped(model, n):         # --exclude, or --app and the config says the other app
-            continue
+    # never wait on a library this run doesn't use (a page Search: one), one left out by --exclude, or by --app when
+    # the config says the other app
+    for n, status in probe_libraries(model, only, disc, probe_waits).items():
+        base, key = disc[n]
         model.connect_urls[n] = re.sub(r"/api/v\d+\Z", "", without_url_logins(base))      # only ever shown
         try:
-            st = Client(base, key, "?", n, True, retry_waits=PROBE_WAITS if probe_waits is None else probe_waits,
-                        timeout=INTERACTIVE_PROBE_TIMEOUT if interactive() else 20).get("/system/status") or {}
+            st = status() or {}
         except Exception as e:
             errors[n] = str(e)
             continue

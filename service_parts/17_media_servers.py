@@ -1950,7 +1950,8 @@ CONFIG_KEY_WORDS = {"url": "address", "discovery_url": "address", "mode": "mode"
                     "max_searches_per_day_sweep": "searches a day",
                     # 1.0.5: sweep.lanes.<lane>, as the Schedule row and Upgrade search name them (SWEEP_LANE_WORDS)
                     **{f"lanes.{k}_sweep": f"{w} searches a day" for k, w in SWEEP_LANE_WORDS.items()},
-                    "own_score_under_sweep": "your numbers (search files that score under)"}
+                    "own_score_under_sweep": "your numbers (search files that score under)",
+                    "hold_hdr_sweep": "hold files with HDR", "hold_lossless_sweep": "hold files with lossless sound"}
 
 
 def _config_labels():
@@ -2002,6 +2003,8 @@ def config_key_name(k, labels=None):
         rest = ".".join(parts[1:])
         if parts[1] == "own_score_under" and len(parts) > 2:
             return f"Upgrade search: search files that score under, in {'.'.join(parts[2:])}"
+        if parts[1] in arrtool.SWEEP_HOLDS.values() and len(parts) > 2:
+            return f"Upgrade search: {CONFIG_KEY_WORDS[parts[1] + '_sweep']}, in {'.'.join(parts[2:])}"
         return f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep') or CONFIG_KEY_WORDS.get(rest) or words(rest)}"
     if parts[0] in ("notify", "service", "connection") and len(parts) >= 2:
         rest = ".".join(parts[1:]) if parts[0] != "connection" else k
@@ -2070,7 +2073,7 @@ def config_change_words(path, mutate, cap=8):
         elif parts[0] == "sweep" and len(parts) >= 2:
             # the upgrade search's own quiet hours, batch and pace, not the notifications' words
             rest = ".".join(parts[1:])
-            name = (config_key_name(k, labels) if parts[1] == "own_score_under" else
+            name = (config_key_name(k, labels) if parts[1] in ("own_score_under", *arrtool.SWEEP_HOLDS.values()) else
                     f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep', rest)}")
         elif parts[0] in ("notify", "service", "connection", "sweep"):
             name = CONFIG_KEY_WORDS.get(".".join(parts[1:]) if parts[0] != "connection" else k,
@@ -2672,10 +2675,61 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
                                     "<code>state/config-backups</code>.")))
 
 
+def sweep_cost_notes(svc, mutate=None):
+    """1.2.9 (M6-1): what the upgrade search will cost, said before it is turned on: searches a day, how much its files
+    would be to download, what keeps the old files, and where a replaced file is gone. From stored numbers only; what isn't known
+    is left out. mutate: the save being confirmed, so its own new numbers count"""
+    cfg = copy.deepcopy(svc.cfg or {})
+    if mutate is not None:
+        try:
+            mutate(cfg)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            cfg = svc.cfg or {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    libs = [n for n, i in sorted((cfg.get("instances") or {}).items())
+            if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and i.get("mode") != "protect"]
+    day, cap = sweep_day_ceiling(sw), sw.get("max_searches_per_day")
+    day = min(day, cap) if is_number(cap) and cap > 0 else day
+    said = f"It sends up to {day:,} searches a day. Each better copy it finds is a new download."
+    last = {r.get("instance"): r for r in load_history(svc.state_dir, 14, svc.clock())}       # oldest first: the newest stays
+    lanes, finds = arrtool.sweep_lanes(sw if isinstance(sw.get("lanes") or {}, dict) else {}), []
+    # the two lists it works through, each with its own count: a file can be in both, so they are never added up
+    for lane, modes, count, words in (
+            ("x264", ("tiered",), lambda r: (r.get("codec") or {}).get("x264"), "{} as x264"),
+            ("cutoff", ("tiered", "addon"), lambda r: r.get("cutoff_unmet"), "{} below the wanted quality")):
+        low = need = 0
+        for n in libs if lanes.get(lane) != 0 else ():
+            r = last.get(n) or {} if cfg["instances"][n].get("mode") in modes else {}
+            files, size = r.get("files"), r.get("bytes")
+            if all(is_number(x) and x > 0 for x in (count(r), files, size)):
+                low, need = low + count(r), need + count(r) * size / files
+        if low:
+            finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)})")
+    if finds:
+        said += (f" Now you have {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
+                 "replacing them all would download, by the average size of your files.")
+    out, keep = [said], []
+    if any(cfg.get(k) for k in ("qbit", "transmission", "deluge", "rtorrent")):
+        keep.append("While a torrent still seeds the old file, that file stays on the disk too: at first more space is used, "
+                    "not less.")
+    inst = (svc.report("fleet") or {}).get("instances") or {}
+    prot = sw.get("protected_libraries")         # Read only libraries it searches too: they aren't audited, so no size
+    prot = [n for n in prot if isinstance(n, str) and n in (cfg.get("instances") or {})] if isinstance(prot, list) else []
+    bare = [n for n in sorted({*libs, *prot}) if any(isinstance(x, dict) and x.get("check") == "recycle-bin" and x.get("sev") == "warn"
+                                   for x in (inst.get(n) or {}).get("findings") or ())]
+    if bare:
+        keep.append(f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no Recycle Bin: a replaced file is gone for good.")
+    if sw.get("root_free_guard", True):
+        gb = sw.get("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB)
+        keep.append(f"It waits while a library's disk has less than {gb} GB free, on top of Radarr's or Sonarr's own minimum "
+                    "(Settings → Schedule).")
+    return out + ([" ".join(keep)] if keep else [])
+
+
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
-                             r"ln_(?:language|hdr|badfile|own_score)|os_shown|os_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
+                             r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
 
 def schedule_typed_values(f, err=None):
@@ -2786,11 +2840,15 @@ def schedule_preview(job, q, now):
     return {"ok": True, "words": words, "next": f"{nxt:%a %d %b %H:%M}" if nxt else None}
 
 
-SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0))
+# 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
+SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
-                                          "limit."}
+                                          "limit.",
+                  "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -2802,6 +2860,7 @@ def sweep_pace_form(f, cfg):
     out = _skip_file_only_form(f, sw)
     out.update(_sweep_first_form(f, sw, cfg))
     out.update(_own_score_form(f, sw, cfg))
+    out.update(_sweep_holds_form(f, sw, cfg))
     if "sw_shown" not in f:
         return out
     qh = f.get("sw_quiet", "").strip()
@@ -2810,9 +2869,12 @@ def sweep_pace_form(f, cfg):
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
+        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9: never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            if sw.get(k):                       # a saved 0 (no limit) is drawn blank
+            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
+            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
@@ -3022,14 +3084,68 @@ def search_first_confirm(cfg, lib, do, seen):
                "the save is logged in the Activity log first.</p>")
 
 
+# 1.2.9 (the owner's choice of 2026-12-28): two ticks a library, off by default: its files with HDR, or with lossless
+# sound, are kept from every search for a better file (arrtool.SWEEP_HOLDS)
+SWEEP_HOLD_WORDS = (
+    "A file with a better quality or a better score can come without the HDR or the lossless sound you have now. Ticked, the "
+    "upgrade search never looks for a better file for the library's files with it, nor for files whose picture or sound the app hasn't "
+    "read yet. In a season, one such file is enough (if no episode is missing, Your own scores still looks for the others). Radarr and Sonarr can still "
+    "take a release that comes by on its own. A search you start by hand and the fixes for a wrong language, poor 4K HDR and broken "
+    "files can still replace such a file. In a season, that goes for the files beside it too.")
+
+
+def _sweep_holds_form(f, sw, cfg):
+    """the ticks -> {"hold_hdr" / "hold_lossless": {library: true} or None} for what changed. Unticked takes a library's true
+    out; whatever else the block holds stays as written. {} when the form didn't show them"""
+    if f.get("hold_shown") != "1":
+        return {}
+    out = {}
+    for k in arrtool.SWEEP_HOLDS.values():
+        was = sw.get(k) if isinstance(sw.get(k), dict) else {}
+        new = dict(was)
+        for n in sweep_first_libraries(cfg):
+            if f.get(f"{k}_{n}") == "on":
+                new[n] = True
+            elif new.get(n) is True:
+                del new[n]
+        if new != was:
+            out[k] = new or None
+    return out
+
+
+def sweep_holds_changed(a, b):
+    """[(library, ["hold files with HDR on", ...])] of what differs between two sweep blocks"""
+    on = [{(k, n) for k in arrtool.SWEEP_HOLDS.values() if isinstance(sw.get(k), dict) for n, v in sw[k].items() if v is True}
+          for sw in (a, b)]
+    out = {}
+    for k, n in sorted(on[0] ^ on[1]):
+        out.setdefault(n, []).append(f"{CONFIG_KEY_WORDS[k + '_sweep']} {'on' if (k, n) in on[1] else 'off'}")
+    return sorted(out.items())
+
+
+def sweep_holds_field(sw, libs, typed=None):
+    """a line per library with its two ticks, and what they do"""
+    libs = [str(x) for x in libs or ()]
+    if not libs:
+        return ""
+
+    def tick(k, n):
+        on = f"{k}_{n}" in typed if typed else isinstance(sw.get(k), dict) and sw[k].get(n) is True
+        return (f"<label><input type=checkbox class=sw name='{k}_{_e(n)}'{' checked' if on else ''}> <span>{_e(n)}: "
+                f"{CONFIG_KEY_WORDS[k + '_sweep']}</span></label>")
+    return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
+            + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
+            + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
+
+
 def schedule_save_tone(f, cfg):
-    """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only on or off (it changes what
-    the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the
+    """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only, or a hold of HDR or lossless sound,
+    on or off (it changes what the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the
     default (None)"""
     if (f or {}).get("section") != "schedule":
         return None
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    return "warn" if _skip_file_only_form(f, sw) else None
+    return "warn" if _skip_file_only_form(f, sw) or _sweep_holds_form(f, sw, cfg) else None
 
 
 def _skip_file_only_form(f, sw):
@@ -3336,7 +3452,8 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
 
 SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
-SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit"}
+SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
 
 
 def _minutes(sec):
@@ -3374,8 +3491,18 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
-            + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
+            "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_root_free_margin_gb"
+            f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
+            f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"
+            f"{default_placeholder(SWEEP_PACE_DEFAULTS['root_free_margin_gb'])} "
+            "aria-label='GB to keep free'> GB to keep free</label>"
+            "<div class='mut fhelp'>" + ("The search waits while a library's disk has less free than this, on top of "
+                                         "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
+                                         "Not used now: the config file turns this check off "
+                                         "(<code>sweep.root_free_guard</code>).") + "</div>"
+            + sweep_skip_file_only_field(sw, typed)
+            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
@@ -3394,7 +3521,7 @@ def sweep_skip_file_only_field(sw, typed=None):
     sw = sw if isinstance(sw, dict) else {}
     on = ("sw_skip_file_only" in typed) if typed else sw.get("skip_file_only") is True
     return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
-            f"{' checked' if on else ''}> skip titles a search can't fix (scored down by a file-only format)</label>"
+            f"{' checked' if on else ''}> <span>skip titles a search can't fix (scored down by a file-only format)</span></label>"
             + field_help(SKIP_FILE_ONLY_WORDS, block=True))
 
 

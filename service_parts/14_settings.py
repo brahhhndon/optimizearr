@@ -2598,7 +2598,8 @@ def _sched_when_words(spec):
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
 SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
-                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"))
+                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
+                    ("root_free_margin_gb", "GB kept free"))
 
 
 def _pace_val(v):
@@ -2647,6 +2648,8 @@ def schedule_saved_words(before, after, cap=4):
     if (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
+    for n, on in sweep_holds_changed(sa, sb):
+        out.append(f"{n}: " + " and ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
     for n in sorted({*na, *nb}):
         if na.get(n) != nb.get(n):
@@ -2673,7 +2676,7 @@ def schedule_changed_job(before, after):
     sb = (after or {}).get("sweep") if isinstance((after or {}).get("sweep"), dict) else {}
     if any(sweep_lane_now(sa, L) != sweep_lane_now(sb, L) for L in SWEEP_SET_LANES) or \
             arrtool.own_score_numbers(sa) != arrtool.own_score_numbers(sb) or \
-            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or \
+            (sa.get("skip_file_only") is True) != (sb.get("skip_file_only") is True) or sweep_holds_changed(sa, sb) or \
             any(sa.get(k) != sb.get(k) for k, _w in SCHED_PACE_FIELDS):
         return "sweep"                     # 1.0.5: a fix lane's field is on the upgrade search's row (and 1.0.10's tick)
     # 1.1.2 (R12-01): the first job schedule_saved_words names, not one whose dict only reads differently
@@ -3994,7 +3997,7 @@ def form_config_paths(form):
     sec, blk = got.get("section", ""), got.get("block", "")
     if sec == "schedule":
         return ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause", "sweep.max_searches_per_day",
-                "sweep.skip_file_only", "sweep.library_priority"]
+                "sweep.skip_file_only", "sweep.library_priority", *(f"sweep.{k}" for k in arrtool.SWEEP_HOLDS.values())]
     if sec in ("sweep_on", "job_on"):
         return ["service.jobs"]
     if sec == "quarantine_on":

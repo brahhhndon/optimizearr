@@ -564,19 +564,61 @@ def storage_read_only(libs):
     return {n for n, v in (libs or {}).items() if isinstance(v, dict) and v.get("mode") == "protect"}
 
 
+class KeptRows(list):
+    """file rows with what was worked out from them (kept_with). It goes when the list goes: no second cache to empty"""
+    __slots__ = ("kept",)
+
+
+HOG_KEPT = 4                       # how many filtered and sorted views of the list are kept with it
+
+
+def kept_with(rows, key, fn, most=None):
+    """fn(), worked out once for a KeptRows list, each time for any other"""
+    if not isinstance(rows, KeptRows):
+        return fn()
+    try:
+        kept = rows.kept
+    except AttributeError:
+        kept = rows.kept = {}
+    got = kept.get(key)                      # one look: another request may drop the oldest view at any time
+    if got is None:
+        got = (fn(),)
+        if most:
+            for k in [k for k in list(kept) if isinstance(k, tuple)][:-most + 1 or None]:
+                kept.pop(k, None)
+        kept[key] = got
+    return got[0]
+
+
+def storage_gbh(r):
+    """a file row's GB per hour, put on the row once, when the list is read; a row whose size or hours isn't a plain
+    number gets none (storage_hog_rows then makes its own copy, as for any row without one)"""
+    s, h = r.get("size"), r.get("hours")
+    r.pop("gbh", None)
+    if type(s) is int and type(h) in (int, float) and _int(s) == s:
+        r["gbh"] = round(s / 1e9 / h, 2) if h > 0 else 0.0
+
+
 def storage_hog_rows(files, q, libs=None):
     """Space hogs' rows for the page's filters (q, show, lib, by, ro, sort, dir), every page of them. libs: the
     config's libraries: read-only ones are left out unless ro=1 (or that library is picked)
     -> (rows, lib, show, sort, dir, every library, by, how many read-only files were left out)"""
-    libs_all = sorted({r["lib"] for r in files if isinstance(r.get("lib"), str) and r["lib"]})
+    libs_all = kept_with(files, "libs", lambda: sorted({r["lib"] for r in files if isinstance(r.get("lib"), str) and r["lib"]}))
     lib = q.get("lib") if q.get("lib") in libs_all else ""
     show = q.get("show") if q.get("show") in STORAGE_SHOWS else "largest"
     by = q.get("by") if q.get("by") in STORAGE_BY else "file"
     sort = q.get("sort") if q.get("sort") in STORAGE_SORTS else ("gbh" if show == "gbh" else "size")
     dd = "asc" if q.get("dir") == "asc" else "desc"
     ro = set() if q.get("ro") == "1" or lib else storage_read_only(libs)
-    rows, hidden = [], 0
-    files = row_filter(files, filter_q(q.get("q")), STORAGE_Q_FIELDS)
+    fq = filter_q(q.get("q"))
+    rows, hidden = kept_with(files, (lib, show, by, sort, dd, frozenset(ro), fq), lambda: _storage_hog_rows(
+        files, lib, show, by, sort, dd, ro, fq), HOG_KEPT)
+    return rows, lib, show, sort, dd, libs_all, by, hidden
+
+
+def _storage_hog_rows(files, lib, show, by, sort, dd, ro, fq):
+    rows, hidden = KeptRows(), 0
+    files = row_filter(files, fq, STORAGE_Q_FIELDS)
     for r in files:
         if lib and r.get("lib") != lib:
             continue
@@ -588,11 +630,12 @@ def storage_hog_rows(files, q, libs=None):
             continue
         if show == "gbh" and not hours > 0:
             continue
-        rows.append(dict(r, size=size, hours=hours, gbh=round(size / 1e9 / hours, 2) if hours > 0 else 0.0))
+        rows.append(r if "gbh" in r else
+                    dict(r, size=size, hours=hours, gbh=round(size / 1e9 / hours, 2) if hours > 0 else 0.0))
     if by != "file":
-        rows = storage_rollup(rows, by)
+        rows = KeptRows(storage_rollup(rows, by))
     rows.sort(key=STORAGE_SORTS[sort], reverse=dd == "desc")
-    return rows, lib, show, sort, dd, libs_all, by, hidden
+    return rows, hidden
 
 
 def storage_rollup(rows, by):
@@ -605,23 +648,22 @@ def storage_rollup(rows, by):
         g = groups.get(k)
         if g is None:
             g = groups[k] = {k_: r.get(k_) for k_ in ("lib", "app", "item", "title", "year")}
-            g.update(season=season, size=0, hours=0.0, files=0, codecs=collections.Counter(),
-                     qualities=collections.Counter(), score=None, path=None)
+            g.update(season=season, size=0, hours=0.0, files=0, codecs={}, qualities={}, score=None, path=None)
         g["size"] += r["size"]
         g["hours"] += r["hours"]
         g["files"] += 1
-        g["codecs"][r.get("codec") or "?"] += 1
-        g["qualities"][r.get("quality") or "?"] += 1
+        for k_, v in (("codecs", r.get("codec") or "?"), ("qualities", r.get("quality") or "?")):
+            g[k_][v] = g[k_].get(v, 0) + 1
     out = []
     for g in groups.values():
         g["gbh"] = round(g["size"] / 1e9 / g["hours"], 2) if g["hours"] > 0 else 0.0
-        one = g["codecs"].most_common(1)[0][0] if len(g["codecs"]) == 1 else None
+        one = next(iter(g["codecs"])) if len(g["codecs"]) == 1 else None
         g["codec"] = None if one == "?" else one
         g["mixed"] = len(g["codecs"]) > 1
         # a series row of "Each season" whose files carry no season number (an older storage report): said on the row
         g["season_unknown"] = by == "season" and g.get("app") == "sonarr" and not isinstance(g.get("season"), int)
-        g["video"] = _counted(g.pop("codecs").elements())
-        g["quality"] = _counted(g.pop("qualities").elements())
+        g["video"] = _count_words(g.pop("codecs"))
+        g["quality"] = _count_words(g.pop("qualities"))
         out.append(g)
     return out
 
@@ -828,13 +870,13 @@ def hog_phone_lines(r, bits, hrs, by):
 def storage_count_words(rows, files, by, count_words_, show="largest"):
     """Space hogs' count line: "Showing 641 of 651 files (961 GB of 1.37 TB)" when rows are hidden or filtered out,
     else "651 files, 1.37 TB"; one size unit (size_text) as the summary above it says it"""
-    size = size_text(sum(r["size"] for r in rows if isinstance(r.get("size"), (int, float))))
+    size = size_text(kept_with(rows, "sum", lambda: sum(r["size"] for r in rows if isinstance(r.get("size"), (int, float)))))
     tail = {"holdouts": " not in x265", "x265": " in x265", "x264": " in x264", "other": " in another or an unknown codec"}.get(show, "")
-    allf = [r for r in files or [] if isinstance(r, dict)]
-    if by == "file" and len(rows) < len(allf):
-        tot = size_text(sum(r["size"] for r in allf if isinstance(r.get("size"), (int, float))
-                            and not isinstance(r.get("size"), bool)))
-        return f"Showing {len(rows):,} of {plural(len(allf), 'file')}{tail} ({size} of {tot})"
+    alln, allb = kept_with(files, "all", lambda: (len(a := [r for r in files or [] if isinstance(r, dict)]), sum(
+        r["size"] for r in a if isinstance(r.get("size"), (int, float)) and not isinstance(r.get("size"), bool))))
+    if by == "file" and len(rows) < alln:
+        tot = size_text(allb)
+        return f"Showing {len(rows):,} of {plural(alln, 'file')}{tail} ({size} of {tot})"
     return f"{count_words_}{tail}, {size}"
 
 
@@ -860,23 +902,36 @@ def week_space_split(rep):
                             for k, name in (("up", "upgrades"), ("other", "other replacements")) if k in seen) + ")"
 
 
+def _storage_per_lib(files):
+    """{library: [files, bytes, bytes that are x264]} over the rows with a size"""
+    per = {}
+    for r in files or ():
+        s = r.get("size") if isinstance(r, dict) else None
+        if not isinstance(s, (int, float)) or isinstance(s, bool):
+            continue
+        p = per.setdefault(r.get("lib"), [0, 0, 0])
+        p[0], p[1] = p[0] + 1, p[1] + s
+        if r.get("codec") == "x264":
+            p[2] += s
+    return per
+
+
 def storage_hogs_summary(files, libs=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), and where to free space now. 1.2.0: what the
     replacements saved stands on Upgrades only"""
-    rs = [r for r in files or [] if isinstance(r, dict) and isinstance(r.get("size"), (int, float))
-          and not isinstance(r.get("size"), bool)]
-    if not rs:
+    per = kept_with(files, "per", lambda: _storage_per_lib(files))
+    if not per:
         return ""
-    total = sum(r["size"] for r in rs)
-    x264 = sum(r["size"] for r in rs if r.get("codec") == "x264")
+    count = sum(v[0] for v in per.values())
+    total, x264 = sum(v[1] for v in per.values()), sum(v[2] for v in per.values())
     shrink, mine = "", 0
     if x264 and libs is None:
         shrink = f"; {_e(size_text(x264))} of it is x264"
     elif x264:
         # the upgrade search's x264 lane covers Managed libraries only (sweep_targets): a read-only or Language
         # guards only library's x264 is never searched, so it isn't promised
-        mine = sum(r["size"] for r in rs if r.get("codec") == "x264" and storage_search_covers(libs, r.get("lib")))
+        mine = sum(v[2] for n, v in per.items() if storage_search_covers(libs, n))
         rest = x264 - mine
         if mine and rest:
             shrink = (f"; {_e(size_text(x264))} of it is x264: {_e(size_text(mine))} in libraries the upgrade search "
@@ -887,11 +942,11 @@ def storage_hogs_summary(files, libs=None):
             shrink = (f"; {_e(size_text(x264))} of it is x264, in libraries the upgrade search doesn't search "
                       "(Read only or not Managed)")
     # Trends counts only the files the audit scored, so a Read only library's files are in this count and not there
-    ro_n = sum(1 for r in rs if libs and (libs.get(r.get("lib")) or {}).get("mode") == "protect")
+    ro_n = sum(v[0] for n, v in per.items() if libs and (libs.get(n) or {}).get("mode") == "protect")
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
-    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(len(rs), 'file')}</b>{ro}.<br>{shrink}To free space "
+    return (f"<p class=pans><b>{_e(size_text(total))} in {plural(count, 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/storage?view=space'>Free up space →</a> What upgrades saved so far is on "
             "<a href='/upgrades'>Upgrades →</a></p>")
 
@@ -1202,8 +1257,13 @@ def series_copy_links(rs, libs, arrs):
 
 
 def _counted(vals):
-    c = collections.Counter(v for v in vals if v)
-    return ", ".join(f"{k} ×{n}" if n > 1 else str(k) for k, n in c.most_common(4)) or "-"
+    return _count_words(collections.Counter(v for v in vals if v))
+
+
+def _count_words(c):
+    """{word: how often} as "x265 ×12, x264", the four most common, the first seen first when they tie"""
+    top = c.items() if len(c) < 2 else sorted(c.items(), key=lambda kv: -kv[1])[:4]
+    return ", ".join(f"{k} ×{n}" if n > 1 else str(k) for k, n in top) or "-"
 
 
 def _storage_copies(d, q):

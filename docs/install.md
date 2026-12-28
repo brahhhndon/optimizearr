@@ -106,7 +106,7 @@ a Radarr release date is a day and is never moved.
 
 Each job has a time limit (`service.jobs.<name>.timeout_min`; 10 to 120 minutes depending on the job, 180 for any job without its own): past it the job is stopped and you get a "job failed" alert. Change it on **Settings → Schedule**: the job's **Change** fold has a **time limit** field (minutes, 1 to 1440; blank is the built-in limit, shown in the field). A job that ran out of time links there from Tasks. A library that doesn't answer is marked unreachable after about 30 seconds instead of being retried for hours. The image's healthcheck calls `/healthz?live=1`, which only checks that the scheduler is alive, so a config edit that can't be read doesn't mark the container unhealthy (plain `/healthz` also checks that the config reads; [docs/integrations.md](integrations.md)). A config that can't be read or is refused when the container starts doesn't stop it: the service starts in safe mode, with the page up and nothing running, so you can roll back to a good config ([docs/diagnostics.md](diagnostics.md#safe-mode-the-config-was-refused-at-start)).
 
-The template sets `--stop-timeout=70`: on `docker stop` the service writes `sweep.stop` and gives the upgrade search up to 60 seconds to end its batch. A mover that died and left `/var/run/mover.pid` behind keeps the upgrade search waiting; you get an alert after 12 hours on one safety check.
+The template sets `--stop-timeout=70`: on `docker stop` the service writes `sweep.stop` and gives the upgrade search, and a button's work that runs, up to 60 seconds to end. **A tip for Unraid: Settings → Docker → Docker Stop Timeout at 70** (nobody needs it, and the field may only show while Docker is stopped): the Stop and Update buttons of Unraid's page use that number, 10 seconds unless you changed it, not the template's; only Restart and `docker stop` use the template's. It holds for all containers and is only a maximum, so one that stops sooner isn't slowed. A check that only reads ends at once and runs again after the start. A mover that died and left `/var/run/mover.pid` behind keeps the upgrade search waiting; you get an alert after 12 hours on one safety check.
 
 ## One Radarr + one Sonarr, any Docker host
 
@@ -284,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.8`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.9`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -325,9 +325,10 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 | Going back to | It refuses |
 |---|---|
-| 1.2.7 to 1.2.5 | `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
-| 1.2.4 to 1.2.2 | that one and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
-| 1.2.1, 1.2.0 | both, and `service.jobs.indexer-retest` (testing indexers again) |
+| 1.2.8 | `sweep.hold_hdr` and `sweep.hold_lossless`, which the ticks **hold files with HDR** and **hold files with lossless sound** set (**Settings → Schedule**; untick every library and they are gone) |
+| 1.2.7 to 1.2.5 | both, and `plex.watch_history`, which turning **Read watch history** off on Plex's card sets (turn it on again and it is gone; a `true` written by hand is refused too) |
+| 1.2.4 to 1.2.2 | all of those, and `score_overrides.small265`, which the "Smallest files" order sets (**Settings → Libraries → Files**) |
+| 1.2.1, 1.2.0 | all of those, and `service.jobs.indexer-retest` (testing indexers again) |
 | 1.1.10 | all of those, `sweep.lanes.own_score`, `sweep.own_score_under` and `sweep.lane_exclude_tags.own_score` |
 | 1.1.9 to 1.1.2 | all of those, and a library's `claim_formats` |
 | 1.1.1 | all of those, `service.lookup_worker` and `sweep.library_priority` |

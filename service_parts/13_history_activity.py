@@ -2,41 +2,56 @@
 
 
 def load_history(state_dir, days=90, now=None):
-    """the audit job's per-library lines (state/history/YYYY-MM.jsonl) from the last `days`, oldest first"""
+    """the audit job's per-library lines (state/history/YYYY-MM.jsonl) from the last `days`, oldest first. A month that
+    ended before them isn't opened; one page request reads each month once"""
     d = os.path.join(state_dir, "history")
-    cut = ((now or datetime.datetime.now()) - datetime.timedelta(days=days)).isoformat(timespec="seconds")
+    start = (now or datetime.datetime.now()) - datetime.timedelta(days=days)
+    cut, low = start.isoformat(timespec="seconds"), (start - datetime.timedelta(days=2)).isoformat()[:7]    # 2 days: a zone
+    try:
+        names = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f) and f[:7] >= low)
+    except OSError:
+        return []
+    memo = getattr(_PAGE_REQ, "memo", None)
+    kept = {} if memo is None else memo.setdefault("history", {})
+    out = []
+    for f in names:
+        k = (state_dir, f)
+        if k not in kept:
+            kept[k] = _history_month(state_dir, f)
+        out += [dict(r) for r in kept[k] if r["at"] >= cut]
+    return sorted(out, key=lambda r: r["at"])
+
+
+def _history_month(state_dir, f):
+    """every good line of one month's file, its "at" and numbers made plain"""
     out = []
     try:
-        names = sorted(f for f in os.listdir(d) if re.match(r"^\d{4}-\d{2}\.jsonl\Z", f))
+        got = statedb.read_lines(state_dir, f"history/{f}")     # 1.1.0: the database's rows, else the file
+        with contextlib.nullcontext(got) if got is not None else open(os.path.join(state_dir, "history", f),
+                                                                      errors="replace") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if not (isinstance(r, dict) and isinstance(r.get("instance"), str)):
+                    continue
+                # a hand edit or another version: "at" with a Z, an offset or as a number reads as local time;
+                # a number field that isn't a number reads as missing, never a page error
+                t = parse_iso(r.get("at"))
+                if t is None:
+                    continue
+                r["at"] = iso(t)
+                for k in HISTORY_NUMBERS:
+                    if k in r and (isinstance(r[k], bool) or not isinstance(r[k], (int, float))):
+                        r[k] = None
+                if "codec" in r:
+                    r["codec"] = {str(k): v for k, v in r["codec"].items() if isinstance(v, (int, float))
+                                  and not isinstance(v, bool)} if isinstance(r["codec"], dict) else {}
+                out.append(r)
     except OSError:
-        return out
-    for f in names:
-        try:
-            got = statedb.read_lines(state_dir, f"history/{f}")     # 1.1.0: the database's rows, else the file
-            with contextlib.nullcontext(got) if got is not None else open(os.path.join(d, f), errors="replace") as fh:
-                for line in fh:
-                    try:
-                        r = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not (isinstance(r, dict) and isinstance(r.get("instance"), str)):
-                        continue
-                    # a hand edit or another version: "at" with a Z, an offset or as a number reads as local time;
-                    # a number field that isn't a number reads as missing, never a page error
-                    t = parse_iso(r.get("at"))
-                    if t is None or iso(t) < cut:
-                        continue
-                    r["at"] = iso(t)
-                    for k in HISTORY_NUMBERS:
-                        if k in r and (isinstance(r[k], bool) or not isinstance(r[k], (int, float))):
-                            r[k] = None
-                    if "codec" in r:
-                        r["codec"] = {str(k): v for k, v in r["codec"].items() if isinstance(v, (int, float))
-                                      and not isinstance(v, bool)} if isinstance(r["codec"], dict) else {}
-                    out.append(r)
-        except OSError:
-            continue
-    return sorted(out, key=lambda r: r["at"])
+        pass
+    return out
 
 
 HISTORY_NUMBERS = ("files", "misscored", "cutoff_unmet", "missing", "free_bytes", "total_bytes", "bytes")

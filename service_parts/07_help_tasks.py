@@ -492,7 +492,7 @@ def job_found_something(name, j):
 # not on every release, so a plain update leaves Status' numbers alone
 RESULTS_CHANGED_IN = "1.2.8"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.8"
+RESULTS_ASKED_IN = "1.2.9"
 
 
 def results_revision():
@@ -2655,6 +2655,19 @@ def old_lists_html(rows, soon=None):
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
+def press_cut_html(rows):
+    """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off when Optimizearr stopped (pressed
+    14:02)."""
+    out = []
+    for e in rows or []:
+        n, i = e.get("instance"), _int(e.get("item"))
+        t = _e(e.get("title") or "")
+        t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
+        out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
+                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+    return "".join(out)
+
+
 def needs_you_html(st, hide=False):
     """Status' one answer to "is everything OK?": a verdict that counts exactly the list under it (Broken now,
     Problems, To decide, the Plan and apply step), and the list. Problems is the sidebar badge's number and To decide
@@ -2727,6 +2740,9 @@ def needs_you_html(st, hide=False):
             "own." if n_old == 1 else
             f"{n_old} lists on To fix are from before the update and not counted: Check again on each below, or they "
             "run again on their own.") + "</span>")
+    elif st.get("press_cut"):
+        cls = "warn"
+        verdict = "<b>Look at this.</b> <span class=vsub>Nothing else is waiting for you.</span>"
     else:
         cls = "ok"
         day = st.get("sweep_day") or {}
@@ -2736,14 +2752,17 @@ def needs_you_html(st, hide=False):
             ["{} saved in 30 days (free space: {}, Recycle Bins: {})".format(
                 saved_words(strip["saved_gb_30d"]), *arrtool.space_beside_short(st.get("space_beside"), 30))]
             if strip.get("saved_gb_30d") else [])
-        verdict = "<b>All good.</b> <span class=vsub>" + _e(" · ".join(bits) if bits else
-                                                           "Nothing is waiting for you.") + "</span>"
+        # 1.2.9 (X1-2): last night in one sentence, with Last night's words; the space saved has its own tile
+        verdict = "<b>All good.</b> <span class=vsub>" + (str(st.get("last_night") or "") or _e(
+            " · ".join(bits) if bits else "Nothing is waiting for you.")) + "</span>"
     # 5.1: while setup has steps left, its next one leads the hero (Hide on the banner hides it too)
     lead = "" if cls == "ok" or st.get("setup_hidden") else setup_next_line(st)
     # 1.1.3 (B1): Status has one green button, on its first next step: setup's (the line above, styled there), else
     # the Plan and apply step here, else the update note's own (after_update_html, main=)
     pri = "btn small" if lead else "btn pri"
     items = []
+    if st.get("press_cut"):
+        items.append(press_cut_html(st["press_cut"]))
     if red:
         items.append(f"<li class='th bad'>Broken now <b>{len(red)}</b></li>" + "".join(red))
     if amber:
@@ -3146,10 +3165,10 @@ def status_tiles(st):
 RECENT_SEARCHES_MAX = 10
 
 
-def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
+def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False, since=None):
     """the newest searches from sweep-history.jsonl (only its last `tail` bytes are read): newest first, plain values
     with the arr's id, so each title can link to its page. ended (1.2.4): also how each ended ("ended"), where that is
-    known, from the end of that file; for a few rows only"""
+    known, from the end of that file; for a few rows only. since: stop at the first row before that time (it is left out)"""
     try:
         with open(os.path.join(state_dir, "sweep-history.jsonl"), "rb") as fh:
             fh.seek(0, os.SEEK_END)
@@ -3166,6 +3185,8 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
             continue
         if not isinstance(r, dict) or r.get("result") not in ("searched", "grabbed", "nothing"):
             continue
+        if since is not None and not ((at := local_dt(str(r.get("at") or "")[:25])) and at >= since):
+            break
         item = r.get("id")
         out.append({"at": str(r.get("at") or "")[:25], "instance": str(r.get("instance") or "")[:60],
                     "title": str(r.get("title") or "?")[:200], "season": str("" if r.get("season") is None else r["season"])[:6],
@@ -3189,7 +3210,7 @@ def sweep_day_counts(state_dir, now):
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
-    for r in recent_searches(state_dir, 5000, 524288):
+    for r in recent_searches(state_dir, 5000, 524288, since=cut):
         at = local_dt(r["at"])
         if not at or at < cut:
             break                                     # newest first: the rest are older

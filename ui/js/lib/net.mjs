@@ -50,6 +50,30 @@ export class HttpError extends Error {
   }
 }
 
+/** How long a press waits for its answer, and what the page says then: no second try, it may have been done. */
+export const PRESS_LIMIT_MS = 30000;
+export const NO_ANSWER_WORDS = "No answer yet. It may still have been done: reload the page to see.";
+const UNREACHED = "The page couldn't be reached. Check the connection, then reload the page.";
+
+/**
+ * Whether a fetch ended at its own time limit (AbortSignal.timeout): Chrome 103 to 123 call it an AbortError, and
+ * nothing else here aborts one. A browser without it (Safari before 16) waits as long as it takes.
+ * @param {unknown} e
+ * @returns {boolean}
+ */
+export function timedOut(e) {
+  return e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+}
+
+/**
+ * The words for a press that got no answer: its time limit, or the server couldn't be reached.
+ * @param {unknown} e
+ * @returns {string}
+ */
+export function pressWords(e) {
+  return timedOut(e) ? NO_ANSWER_WORDS : UNREACHED;
+}
+
 /**
  * The words for a press or a read the server refused by its status: 401 says to log in again, else the fallback.
  * @param {number} status
@@ -71,12 +95,13 @@ export function loginEnded(e) {
 
 /**
  * Whether an error from getJSON came from the server itself: not when there was no answer (fetch's own error), nor a
- * proxy's 502, 503 or 504 for a server that is away.
+ * proxy's 502 to 504 or 520 to 530 for a server that is away, nor at the read's own time limit.
  * @param {unknown} e
  * @returns {boolean}
  */
 export function serverAnswered(e) {
-  return e instanceof HttpError ? ![502, 503, 504].includes(e.status) : !(e instanceof TypeError);
+  const away = (/** @type {number} */ s) => (s >= 502 && s <= 504) || (s >= 520 && s <= 530);
+  return e instanceof HttpError ? !away(e.status) : !(e instanceof TypeError || timedOut(e));
 }
 
 const URL_BASE_RX = /^(?:\/[A-Za-z0-9._~-]{1,64}){0,4}$/;
@@ -96,9 +121,10 @@ export function urlBase() {
  * GET one of the page's own JSON reads.
  * @param {string} path a fixed path under /api/ or /ui/api/ (no query: pass it in params)
  * @param {Record<string, string>} [params]
+ * @param {number} [limit] stop waiting after this many ms (none: a What if may take its time)
  * @returns {Promise<unknown>}
  */
-export async function getJSON(path, params) {
+export async function getJSON(path, params, limit) {
   if (!READ_RX.test(path) || path.includes("..")) {
     throw new Error(`not a read this page offers: ${path}`);
   }
@@ -107,6 +133,7 @@ export async function getJSON(path, params) {
     credentials: "same-origin",
     mode: "same-origin",
     headers: { Accept: "application/json" },
+    ...(limit ? { signal: AbortSignal.timeout?.(limit) } : {}),
   });
   if (!r.ok) {
     throw new HttpError(`${path}: HTTP ${r.status}`, r.status);
@@ -131,6 +158,7 @@ export function postForm(path, fields) {
     credentials: "same-origin",
     mode: "same-origin",
     headers: { [SCRIPT_HEADER]: "1", Accept: "application/json" },
+    signal: AbortSignal.timeout?.(PRESS_LIMIT_MS),
   });
 }
 

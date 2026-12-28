@@ -539,7 +539,8 @@ class Service(PushRetry):
         self.explain_runner = self._run_explain
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
-        self.act_at, self.act_times = {}, collections.deque()
+        self.act_at, self.act_times, self.act_running = {}, collections.deque(), set()
+        self._press_init(now)
         self._ui_extras_init()
         # Prowlarr indexer id -> (when, do, value read back): Set priority to 50 (lowest)…, Disable…, an Undo and Set the
         # suggested priorities… alike; laid over the Apps check and the scorecard until each reads Prowlarr again
@@ -1217,6 +1218,8 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is None:
             return fn()
+        if "key" not in memo and getattr(self, "page_cache", False):
+            self.page_state_key()              # before the first read: what is made of it is kept under this key
         got = memo.setdefault("once", {}).get(key)
         if got is None:
             try:
@@ -2522,7 +2525,9 @@ class Service(PushRetry):
 
         def should_abort():
             self.take_signal()
-            if self.shutdown_at is not None and (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT:
+            # 1.2.9 (P6-1): a check that only reads ends at once: it keeps its last result and runs again after the start
+            if self.shutdown_at is not None and (recheck_ok_job(name) or
+                                                 (self.clock() - self.shutdown_at).total_seconds() > SHUTDOWN_WAIT):
                 return True
             # elapsed time on the monotonic clock only: a wall clock stepped forward (NTP, the owner) is not a job
             # running past its limit, and a writer killed for it mid-send leaves half its work done
@@ -2991,6 +2996,7 @@ class Service(PushRetry):
             if self.shutdown_at is not None:
                 return
             self._webhook_tick(now)
+            self._side("last night's files", self._night_files_tick, now)
             self._recheck_tick(now)
             self._side("update plan", self._update_plan_tick, now)
             wait_setup = self.jobs_wait_setup()
@@ -3111,10 +3117,21 @@ class Service(PushRetry):
             self.lookup_worker_stop()
 
     def finish_shutdown(self, sleep=time.sleep):
-        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch, then end it (SIGTERM, then SIGKILL): the
-        service exiting must not leave a sweep running on its own, still searching with nothing watching it"""
-        while self.sweep_alive() and (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
+        """after SIGTERM: wait up to 60 s for the upgrade search to end its batch and for a pressed button's work (1.2.9,
+        C10-1), then end them (SIGTERM, then SIGKILL): the service exiting must not leave a sweep running on its own, still
+        searching with nothing watching it, nor cut a button off between its two steps"""
+        while (self.sweep_alive() or self.press_open) and \
+                (self.clock() - self.shutdown_at).total_seconds() < SHUTDOWN_WAIT:
             sleep(1)
+        self.press_shut = True                          # a list of commands sends no next one
+        if self.press_open:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} a button's work didn't end within {SHUTDOWN_WAIT} s: "
+                                      "ending it (" + ", ".join(e["do"] for e in list(self.press_open.values())) + ")\n")
+        procs = list(ACT_PROCS)
+        for c in procs:                                 # all of them first: the container has 10 seconds left
+            c.terminate()
+        for c in procs:
+            end_child(c, 3)
         p = self.sweep.get("proc")
         if p is not None and p.poll() is None:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the upgrade search didn't end within {SHUTDOWN_WAIT} s: "
@@ -6799,6 +6816,24 @@ class Service(PushRetry):
             self.manual.add(j)                   # keeps the job's own schedule, like Run now
             self.queue_src[j] = "a webhook"
             self.webhook_ran[j] = now
+
+    def _night_files_tick(self, now):
+        """(under self.lock, from tick) 1.2.9 (F1-1): the upgrade report once more just after the night's end. Last night
+        takes its imports from that report, and one that runs at 05:00 can't hold what came in from then to 08:00. Only a
+        report that ran in that same night and isn't due again today, once: this run is after the night's end"""
+        n = "upgrade-report"
+        end = now.replace(hour=OVERNIGHT_TO, minute=0, second=0, microsecond=0)
+        start = end.replace(hour=OVERNIGHT_FROM) - datetime.timedelta(days=1)
+        if not end + NIGHT_FILES_WAIT <= now < end.replace(hour=OVERNIGHT_FROM):
+            return
+        with self.lock:
+            last, due = parse_iso((self.jobs.get(n) or {}).get("last")), self.next.get(n)
+            if last is None or not start <= last < end or due is None or due.date() <= now.date() or \
+                    n in self.queue or self.running == n or not self._recheck_on(n):
+                return
+            self.queue.append(n)
+            self.manual.add(n)                   # keeps the job's own schedule, like Run now
+            self.queue_src[n] = "the end of the night, for Last night's files"
 
     def keep_typed(self, block, f, vals=None):
         """a refused Integrations Save…: what was typed in the card (typed_card_values: never a key) kept here under
@@ -12347,6 +12382,8 @@ class Service(PushRetry):
                 for k in STORAGE_INTERN:
                     if isinstance(r.get(k), str):
                         r[k] = sys.intern(r[k])
+                storage_gbh(r)
+            d["files"] = KeptRows(d["files"])
         self._storage_files_cache = (key, d)
         return d
 
@@ -12684,7 +12721,9 @@ class Service(PushRetry):
             self.act_at[("ls-delete",)] = now
         what = " ".join(args)
         try:
-            res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
+            with self.press_running({"do": "ls-seerr", "label": "Leaving Soon: Clear in Seerr"} if "--seerr-only" in args else
+                                    {"do": "ls-delete", "label": "Leaving Soon: Delete ticked"}):
+                res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
         except (ValueError, RuntimeError) as e:
             self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(e)}\n")
             raise
@@ -13731,9 +13770,87 @@ class Service(PushRetry):
     @staticmethod
     def _run_act(args, timeout, stdin=None):
         """stdin: a Grab's release guid (one line), kept out of the argument list other processes can read"""
-        return subprocess.run(launch_argv(args), capture_output=True, text=True, errors="backslashreplace",
-                              timeout=timeout, cwd=HERE, input=stdin,
-                              env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        p = subprocess.Popen(launch_argv(args), stdin=None if stdin is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, errors="backslashreplace", cwd=HERE,
+                             env=dict(os.environ, ARRTOOL_NO_NOTIFY="1"))
+        ACT_PROCS.add(p)
+        try:
+            out, err = p.communicate(stdin, timeout=timeout)
+            return subprocess.CompletedProcess(args, p.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            # 1.2.9 (C10-2): told to stop first, so it can journal and say what it did; ended only if it doesn't
+            p.terminate()
+            try:
+                out, err = p.communicate(timeout=ACT_END_WAIT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                out, err = p.communicate()
+            raise subprocess.TimeoutExpired(args, timeout, output=out, stderr=err) from None
+        finally:
+            ACT_PROCS.discard(p)
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+    def _press_init(self, now):
+        """1.2.9 (C10-1): the presses that run now (press_open; press_shut: a stop has waited long enough), and those the
+        last stop cut off, from PRESS_FILE. Safe mode reads and writes nothing"""
+        self.press_local, self.press_open, self.press_shut, self.press_cuts = threading.local(), {}, False, []
+        if self.safe_mode:
+            return
+        d = read_json_or_none(os.path.join(self.state_dir, PRESS_FILE))
+        rows = d.get("presses") if isinstance(d, dict) else None
+        for e in rows if isinstance(rows, list) else []:
+            at = parse_iso(e.get("at")) if isinstance(e, dict) else None
+            if at and isinstance(e.get("do"), str) and abs((now - at).total_seconds()) < PRESS_CUT_DAYS * 86400:
+                self.press_cuts.append({k: str(e[k])[:200] for k in ("do", "name", "title", "at") + PRESS_SAME if e.get(k)})
+        self.press_cuts = self.press_cuts[-ACT_WAIT_MAX:]
+
+    def _press_save(self):
+        """call it with self.lock held. A disk that can't be written never stops a press"""
+        try:
+            self._write_json(os.path.join(self.state_dir, PRESS_FILE),
+                             {"presses": self.press_cuts + list(self.press_open.values())})
+        except OSError:
+            pass
+
+    def press_cut(self):
+        """the presses a stop cut off in the last PRESS_CUT_DAYS days, for Status"""
+        now = self.clock()
+        return [e for e in self.press_cuts if (at := parse_iso(e["at"])) and
+                (now - at).total_seconds() < PRESS_CUT_DAYS * 86400]
+
+    @contextlib.contextmanager
+    def press_running(self, f):
+        """around one press's work: a stop waits for it, and one that sends something is on PRESS_FILE while it runs. Once
+        the service is stopping no new one starts (BlockingIOError); the commands of a list that runs already go on until
+        the stop has waited SHUTDOWN_WAIT"""
+        do, inside = str(f.get("do") or ""), getattr(self.press_local, "on", False)
+        if do in ACT_READS or do == "queue-look" or do.endswith("-preview"):
+            yield
+            return
+        if self.press_shut or not inside and (self.shutdown_at is not None or self.signaled):
+            raise BlockingIOError(PRESS_STOPPING)
+        if inside:
+            yield
+            return
+        k = secrets.token_hex(8)
+        e = {"do": do, "name": act_wait_name(f) or str(f.get("label") or "").rstrip("…. "), "at": iso(self.clock())}
+        e.update({x: str(f[x])[:200] for x in ("title",) + PRESS_SAME if f.get(x)})
+        with self.lock:
+            # pressed again: the one that was cut off is dealt with
+            self.press_cuts = [c for c in self.press_cuts if any(c.get(x) != e.get(x) for x in ("do",) + PRESS_SAME)]
+            self.press_open[k] = e
+            self._press_save()
+        self.press_local.on = True
+        try:
+            yield
+        finally:
+            self.press_local.on = False
+            with self.lock:
+                if not self.press_shut:                  # ended by the stop: it stays on the file, for the next start
+                    self.press_open.pop(k, None)
+                    self._press_save()
 
     def act_args(self, f):
         """a button's form -> (arrtool arguments, rate-limit key), every value checked here (arrtool checks again)"""
@@ -14193,12 +14310,21 @@ class Service(PushRetry):
 
     def act_start(self, f, back, fn=None):
         """a slow button (SLOW_ACTS, the Queue's bulk removal): run act() (or fn()) on its own thread. -> (token,
-        done within ACT_WAIT_FIRST seconds)"""
+        done within ACT_WAIT_FIRST seconds). 1.2.9 (X8-2): the same button on the same title while its first press still
+        runs sends nothing: that press's own token, so its Working… page opens"""
         tok = secrets.token_hex(8)
-        job = {"f": dict(f), "back": back, "start": time.monotonic(), "wall": int(time.time()), "done": False,
+        try:
+            same = None if fn else self.act_args(f)[1]
+        except (ValueError, KeyError):
+            same = None                                    # act() below refuses it, in its own words
+        job = {"f": dict(f), "back": back, "same": same, "start": time.monotonic(), "wall": int(time.time()), "done": False,
                "res": None, "err": ""}
         with self.lock:
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
+            runs = next((k for k, j in jobs.items() if same and not j["done"] and j.get("same") == same), None)
+            if runs:
+                jobs[runs]["shared"] = True                # both presses may ask for its result (act_take)
+                return runs, False
             now = time.monotonic()
             for k in [k for k, j in jobs.items() if j["done"] and now - j["start"] > ACT_WAIT_KEEP]:
                 del jobs[k]
@@ -14213,7 +14339,8 @@ class Service(PushRetry):
 
         def run():
             try:
-                res, err = (fn() if fn else self.act(f)), ""
+                with self.press_running(f):
+                    res, err = (fn() if fn else self.act(f)), ""
             except subprocess.TimeoutExpired as e:
                 res, err = None, act_error_words(f, e)
             except (ValueError, RuntimeError, BlockingIOError) as e:
@@ -14231,7 +14358,9 @@ class Service(PushRetry):
         t = threading.Thread(target=run, name=f"act-{f.get('do')}", daemon=True)
         t.start()
         t.join(ACT_WAIT_FIRST)
-        return tok, job["done"]
+        with self.lock:
+            job["told"] = not job["done"]                  # answered with "still working": its result is owed (act_unseen)
+            return tok, job["done"]
 
     def act_peek(self, tok):
         """a slow button's state for its Working… page (a copy), or None"""
@@ -14239,15 +14368,36 @@ class Service(PushRetry):
             j = (getattr(self, "act_jobs", None) or {}).get(tok)
             return dict(j, age=time.monotonic() - j["start"]) if j else None
 
+    def act_unseen(self):
+        """1.2.9 (X8-3): the slow buttons whose result came after their press was answered and that nobody has looked at
+        (its Working… page, or the message that waits for it): [(token, its words, worked)], failures first. Never a dry
+        run: one that nobody waited for is no news, and "Undo this run is done" would be false"""
+        with self.lock:
+            jobs = [(k, dict(j)) for k, j in (getattr(self, "act_jobs", None) or {}).items()
+                    if j["done"] and j.get("told") and not j.get("seen") and not str(j["f"].get("do") or "").endswith("-preview")
+                    and time.monotonic() - j["start"] <= ACT_WAIT_KEEP]
+        return sorted([(k, act_job_words(j["f"]), act_job_worked(j)) for k, j in jobs], key=lambda x: x[2])
+
+    def act_seen(self, tok):
+        with self.lock:
+            j = (getattr(self, "act_jobs", None) or {}).get(tok)
+            if j and j["done"]:
+                j["seen"] = True
+
     def act_take(self, tok):
         """a slow button that finished within the POST: its result, then forgotten"""
         with self.lock:
-            return (getattr(self, "act_jobs", None) or {}).pop(tok, None)
+            jobs = getattr(self, "act_jobs", None) or {}
+            return jobs.get(tok) if (jobs.get(tok) or {}).get("shared") else jobs.pop(tok, None)
 
     def act(self, f):
         """one command from a page button (arrtool act, or import-as --apply; a subprocess: the keys stay out of this
         process). The confirm page comes first for CONFIRM_ACTS (the handler's job). -> {"ok", "message"} or, for an
         Interactive Search, the releases"""
+        with self.press_running(f):
+            return self._act(f)
+
+    def _act(self, f):
         args, key = self.act_args(f)
         do = f.get("do", "")
         if do == "import":
@@ -14304,6 +14454,8 @@ class Service(PushRetry):
 
         def limited():
             last = self.act_at.get(key)
+            if key in self.act_running:                     # 1.2.9 (P1-1): its own command may take longer than ACT_EVERY
+                raise BlockingIOError(f"{act_job_words(f)} is still running. Nothing was sent for this press.")
             if last is not None and (now - last).total_seconds() < ACT_EVERY:
                 raise BlockingIOError(too_soon_words(
                     act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "That button", last,
@@ -14317,9 +14469,12 @@ class Service(PushRetry):
             limited()
         if not self.act_slots.acquire(blocking=False):      # refused here: no stamp, so a retry isn't held back
             raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
+        mine = False
         try:
             with self.lock:                                 # stamped only once a slot is ours
                 limited()
+                self.act_running.add(key)
+                mine = True
                 self.act_at[key] = now
                 self.act_times.append(now)
             # a Grab's guid goes on stdin, not in the argv (ps and /proc/<pid>/cmdline show argv to any process;
@@ -14328,10 +14483,13 @@ class Service(PushRetry):
             argv = [a for a in args if not a.startswith("--guid=")] + (["--guid-stdin"] if guid is not None else [])
             timeout = 240 if do in ("releases", "episode-releases", "plex-fix-date", "ms-fix-date", "prowlarr-retest",
                                     "arr-retest", "indexer-reject-blocklisted", "indexer-suggested", "queue-remove") + \
-                arrtool.CLIENT_ACTIONS else 90      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
+                arrtool.CLIENT_ACTIONS else ACT_WRITE_LIMIT      # up to 20 indexers, and the app tests each before it saves it; a long queue (QUEUE_WAIT)
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
+            if mine:
+                with self.lock:
+                    self.act_running.discard(key)
             self.act_slots.release()
         what = " ".join(a for a in args if not a.startswith("--guid="))
         if r.returncode != 0:
@@ -19129,8 +19287,9 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is not None and memo.get("svc") is self and memo.get("gen") == gen:
             return memo["key"]
+        began = time.monotonic()
         rows = []
-        logs = os.path.join(self.state_dir, "logs")
+        logs, here = os.path.join(self.state_dir, "logs"), os.path.abspath(self.state_dir)
 
         def scan(d, depth):
             try:
@@ -19142,7 +19301,9 @@ class Service(PushRetry):
             with it:
                 for e in it:
                     # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
-                    if e.name in PAGE_CACHE_SKIP or e.name.endswith("-shm"):
+                    # no page reads a file that is still being written (.tmp). The state folder's own time moves with
+                    # each of those; its files are listed one by one
+                    if e.name in PAGE_CACHE_SKIP or e.name.endswith(("-shm", ".tmp")) or e.path == here:
                         continue
                     try:
                         st = e.stat(follow_symlinks=False)
@@ -19177,7 +19338,10 @@ class Service(PushRetry):
                         getattr(self, "_setup_progress", None), id(self.cfg)))
         key = hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
         if memo is not None:
-            memo.update(svc=self, gen=gen, key=key)
+            # what this request read before it had this key may be older than the key says: read again
+            memo.pop("once", None)
+            memo.pop("history", None)
+            memo.update(svc=self, gen=gen, key=key, at=began)
         return key
 
     @staticmethod
@@ -19194,19 +19358,43 @@ class Service(PushRetry):
     def page_memo(self, name, build, copy_out=None):
         """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
         page cache is on. copy_out: each caller gets its own copy (the cached one stays as built). Two requests at
-        once may both build it; the later one is kept. Nothing is held locked while it builds."""
+        once: one builds it and the other takes that answer. Nothing is held locked while it builds."""
         if not getattr(self, "page_cache", False):
             return build()
-        key = self.page_state_key()                # before building: a change while it builds is seen next time
         now = time.monotonic()
-        with _PAGE_MEMO_LOCK:
-            got = self.__dict__.setdefault("_page_memo", {}).get(name)
-        if got is not None and got[0] == key and 0 <= now - got[1] <= PAGE_CACHE_MAX_AGE:
-            val = got[2]
-        else:
-            val = build()
+        key = self.page_state_key()                # before building: a change while it builds is seen next time
+        memo = getattr(_PAGE_REQ, "memo", None)
+        asked = memo["at"] if memo and memo.get("key") == key else now     # when this request read its key
+        me = threading.get_ident()
+        while True:
             with _PAGE_MEMO_LOCK:
-                self._page_memo[name] = (key, now, val)
+                got = self.__dict__.setdefault("_page_memo", {}).get(name)
+                # the same key, or made from the files as they were after this request looked: as new as its own would be,
+                # also when the page itself takes longer than PAGE_CACHE_MAX_AGE
+                if got is not None and (got[1] >= asked or got[0] == key and time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE):
+                    val = got[2]
+                    break
+                flying = self.__dict__.setdefault("_page_flying", {})
+                fl = flying.get(name)
+                if fl is None:
+                    fl = flying[name] = (me, threading.Event())
+                    mine = True
+                else:
+                    mine = False
+            if not mine and fl[0] != me and fl[1].wait(PAGE_BUILD_WAIT):
+                continue                           # another request made it meanwhile: look again
+            try:                                   # mine to build (or a build inside itself, or one that hangs: alone)
+                val = build()
+                with _PAGE_MEMO_LOCK:
+                    old = self._page_memo.get(name)
+                    if old is None or old[1] <= asked:
+                        self._page_memo[name] = (key, asked, val)     # as old as what this request may have read
+            finally:
+                if mine:
+                    with _PAGE_MEMO_LOCK:
+                        flying.pop(name, None)
+                    fl[1].set()
+            break
         return copy_out(val) if copy_out else val
 
     def page_etag_lookup(self, req):
@@ -19425,7 +19613,9 @@ class Service(PushRetry):
                "batch": run_batch_words(rb)}
         if tok and act and ACT_WAIT_RX.match(str(tok)):
             j = self.act_peek(tok)
-            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall"))} if j else None
+            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall")),
+                          "ok": bool(j.get("done")) and act_job_worked(j)} if j else None
+            self.act_seen(tok)                    # 1.2.9 (X8-3): once done, the page that asks says it
         out["gen"] = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
         return out
 
