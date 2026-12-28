@@ -61,7 +61,10 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
-`not_checked` lists them (as `/api/weekly`'s does). Titles and release groups are never in it. Library names are.
+`not_checked` lists them (as `/api/weekly`'s does). A library whose last audit is over two days older than the newest one
+keeps its last numbers in `libraries`, and the totals leave it out (since 1.2.7).
+
+Titles and release groups are never in it. Library names are.
 
 ## Home Assistant
 

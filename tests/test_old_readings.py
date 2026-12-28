@@ -1,6 +1,6 @@
 """1.2.7: a library the audit no longer reads isn't in today's totals (F1-3); why a job failed is on Last night (F16-3); the
 footer says which jobs change things by themselves (U6-1)"""
-import datetime, html, json, os, re, shutil, sys, tempfile, unittest
+import datetime, html, json, os, re, shutil, sys, tempfile, unittest, unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -93,6 +93,25 @@ class OldReadings(unittest.TestCase):
         self.history(radarr=(0, 488))
         libs = S.weekly_numbers(self.dir, NOW + datetime.timedelta(hours=16))
         self.assertIsNone(libs["radarr"]["old"])
+
+
+class StatusAndTheSummary(C.ServiceBase):
+    def test_the_same_totals_as_trends(self):
+        svc = self.service(jobs={})
+        x = OldReadings()
+        x.dir = svc.state_dir
+        self.clock.t = NOW
+        x.history(radarr=(12, 488), sonarr=(0, 200))
+        with unittest.mock.patch.object(svc, "trends", lambda *a, **k: S.trends(svc.state_dir, 30, NOW)):
+            d = svc.summary()
+            self.assertEqual((d["cutoff_unmet"], [r["name"] for r in d["libraries"]]), (200, ["radarr", "sonarr"]))
+            seen = []
+            with unittest.mock.patch.object(S, "disk_rows", lambda g, libs, pool: seen.append(libs)), \
+                    unittest.mock.patch.object(S, "disk_left", lambda libs: seen.append(libs)):
+                svc._nav_disk = None
+                svc.disk_left_cached()
+                svc.disk_space([])
+            self.assertEqual([list(v) for v in seen], [["sonarr"], ["sonarr"]])
 
 
 class TheHeadline(C.ServiceBase):

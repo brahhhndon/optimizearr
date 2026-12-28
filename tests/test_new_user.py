@@ -272,7 +272,9 @@ class TwoParts(NewUser):
         self.part_one()
         self.radarr.down = True
         self.svc.run_job("verify")
-        self.assertIn("verify failed", self.svc.problems)
+        # 1.2.7 (U8-2): one problem for the app, with what failed because of it, in place of one for each job
+        self.assertEqual(self.svc.problems["app not answering"]["jobs"], ["verify"])
+        self.assertTrue(S.job_failing("verify", self.svc.jobs_now()["verify"]))
 
     def test_the_words_of_a_locked_search(self):
         self.part_one()

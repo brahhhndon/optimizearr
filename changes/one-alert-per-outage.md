@@ -9,6 +9,6 @@
 
 - **Last night says why a job failed**, also when a later run worked.
 - **Trends and the weekly report no longer count old numbers.** A library the audit can't read any more says when it was last
-  read, and is left out of the totals.
+  read, and is left out of the totals. The tiles on Status and the dashboard summary do the same.
 - **The line at the foot of every page names the jobs that change things on their own.** It said that changes happen only when
   you press a button, which isn't so once you turn one on.

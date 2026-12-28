@@ -15253,7 +15253,8 @@ class Service(PushRetry):
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
         # Trends and the weekly report use (a Read only library isn't audited: its old history is not counted)
         ro_now = set(read_only_libs(self.cfg)[0])
-        scored = {n: v for n, v in libs.items() if n not in ro_now}
+        # 1.2.7: nor one whose last reading is old (Trends leaves it out of its totals too)
+        scored = {n: v for n, v in read_lately(libs).items() if n not in ro_now}
         beside = self.space_beside((30,))
         # a count that starts after a jump isn't 30 days' change: null here, said in words on the pages
         f30, bins = beside["free"]["30"], beside["bins"]["bytes"]
@@ -19079,7 +19080,7 @@ class Service(PushRetry):
         c = getattr(self, "_nav_disk", None)
         if c is None or len(c) < 3 or c[2] != key or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
             try:
-                d = disk_left(self.trends(30)[0])
+                d = disk_left(read_lately(self.trends(30)[0]))
             except Exception:
                 d = None
             c = self._nav_disk = (time.monotonic(), d, key)
@@ -19147,7 +19148,7 @@ class Service(PushRetry):
             c = getattr(self, "_guards_cache", None)
             guards = c[1][0] if c and isinstance(c[1], tuple) else []
         try:
-            libs = self.trends(30)[0]
+            libs = read_lately(self.trends(30)[0])            # 1.2.7: not an old reading as today's space
         except Exception:
             libs = {}
         cfg = self.cfg or {}
