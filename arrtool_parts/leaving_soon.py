@@ -3885,7 +3885,7 @@ def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts, srv=Non
                     undated = undated or (plex_was_played(x) and not lasts[-1])
     else:                       # watch_history false or not: without this read nothing says whether it was played
         for u in pc.users():
-            q = ({"Ids": rk} if app == "radarr" else
+            q = ({"Ids": rk, "Recursive": "true"} if app == "radarr" else
                  {"ParentId": rk, "Recursive": "true", "IncludeItemTypes": "Episode"})
             for x in pc.user_items(str(u["Id"]), EnableUserData="true", **q):
                 if not isinstance(x.get("UserData"), dict) or x.get("LocationType") == "Virtual" or \

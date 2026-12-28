@@ -105,8 +105,8 @@ class FakeMS:
         types = set((q.get("IncludeItemTypes") or "").split(",")) - {""}
         pid = q.get("ParentId")
         rows = []
-        if q.get("Ids") and not uid and q.get("Recursive") != "true":
-            return {"Items": [], "TotalRecordCount": 0}      # ids alone, without a user or Recursive, may find nothing
+        if q.get("Ids") and q.get("Recursive") != "true":
+            return {"Items": [], "TotalRecordCount": 0}      # ids alone, without Recursive, may find nothing
         for x in self.items.values():
             if pid and pid in self.items and self.items[pid]["Type"] == "BoxSet":
                 # a collection's members are linked children: listed only in a user's view (as Jellyfin does)
@@ -883,6 +883,20 @@ class LeavingSoonMS(LS.Base):
             self.ms.query = lambda q, uid=None: ({"Items": [], "TotalRecordCount": 0} if q.get("Ids") else real(q, uid))
             T.ls_last_played_now(self.model(), {"libraries": {"radarr": {"server": self.KIND}}}, "radarr", "radarr",
                                  hexid(99), None, 365, NOW)
+
+    def test_the_read_before_a_movies_delete_takes_only_its_own_id(self):
+        """1.2.8: asked with Recursive. Another item in the answer isn't the movie, and an empty answer refuses the delete"""
+        def last(rk):
+            return T.ls_last_played_now(self.model(), {"libraries": {"radarr": {"server": self.KIND}}}, "radarr", "radarr", rk,
+                                        None, 365, NOW)
+        self.ms.play(hexid(11), NOW - 100 * DAY, uid=UID2)
+        self.assertEqual(last(hexid(11)), NOW - 100 * DAY)
+        real = self.ms.query
+        for answer in ([self.ms.public(self.ms.items[hexid(12)], UID)], []):
+            self.ms.query = lambda q, uid=None, a=answer: ({"Items": a, "TotalRecordCount": len(a)} if q.get("Ids") else
+                                                           real(q, uid))
+            with self.assertRaisesRegex(RuntimeError, "users' lists don't hold it"):
+                last(hexid(11))
 
     def test_a_history_younger_than_the_rule_calls_nothing_never_played(self):
         self.ms.play(hexid(11), NOW - 100 * DAY, uid=UID2)           # the oldest play in Movies: 100 days
