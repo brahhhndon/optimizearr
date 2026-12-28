@@ -3,6 +3,99 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.7 (2026-12-28)
+
+Alerts that arrive, and pages that promise only what happens. One message says that Radarr or Sonarr is down and one that it
+is back, a message that didn't get through is sent again, and a title's page gives the same answer as the upgrade search. A new
+movie with lossless sound no longer stops that search. No score changes, no new setting and nothing new is turned on: coming
+from 1.2.6, this version itself asks for no Apply.
+
+- **Free up space leaves out x264 files that won't be replaced.** Titles that aren't monitored, and files whose profile
+  upgrades no further by score, are named beside the number. The next storage check has to run first.
+- **A file moved to the quarantine is no longer counted twice** on Free up space.
+- **The torrent check no longer calls a torrent orphaned** when Radarr or Sonarr gives an answer it can't read, and
+  Leaving Soon no longer writes a season down as deleted after such an answer.
+- **Compare an older file list with now** (Storage → Space hogs → Older file lists): which titles and seasons have fewer
+  files since then, with the sizes and a CSV. For the owner's login only. It only reads.
+- **What came after each queue-cleaning removal, by reason** (Queue → Removals you might regret): how often the title got
+  a copy later, a worse one, or nothing new in 14 days, and how many are too new to say.
+
+**Notifications**
+
+- **A message that couldn't be delivered is sent again**, to that target only, for up to 24 hours: when it gave no answer,
+  was rate-limiting or had an error of its own. A problem fixed meanwhile isn't sent.
+- **"Fixed" reaches a target that gets high alerts only** when quiet hours held it back.
+- **To fix names a target that takes no messages**, with what its answer means and Send test. Its row on Settings →
+  Notifications says when it last took one.
+- **A long digest ends at a whole line** on Discord, Pushover, Slack and Telegram, says that there is more, and keeps its
+  link.
+- **The Home Assistant, Uptime Kuma and Prometheus recipes see open problems too**, such as an app that is down. Copy them
+  again from the guides: `ok` alone never said that.
+- **One title the media server refuses no longer silences Leaving Soon's notices.** What a stopped run didn't say goes out
+  with the next one.
+- **A household target gets every Leaving Soon notice.** A run a little under a day after the last one kept its notice for
+  the digest, which such a target doesn't get.
+- **Leaving Soon's notices name the season and give each title its own date**, soonest first. "Nothing is deleted" is said
+  only while Delete is off.
+- **One message when Radarr or Sonarr stops answering, one when it is back.** Each job that failed on it sent its own. The
+  message names the library and what failed. Mute or move it as `app not answering`.
+- **A short restart sends almost nothing.** The config check looks again after 10 minutes. Only a job that changes something
+  and missed its turn is named.
+- **Most checks that failed meanwhile run again by themselves** once the app answers. A job that changes something, and the
+  file integrity scan, wait for their own time.
+- **A disk you clean up regularly no longer sets off the disk alert each time.** While each clean-up brings back what was
+  used, you get one quiet notice a month that says how long the space lasts without the next one. A missed clean-up or a
+  nearly full disk still gives the loud alert.
+
+**Buttons and confirms**
+
+- **A torrent stays when a missing disk may hide who shares its files.** When another torrent's files are missing here and
+  one has the same size, this torrent now keeps its files. Until now they counted as shared with nobody. Queue says what to
+  do.
+
+**Leaving Soon**
+
+- **A title you take out of the collection by hand is no longer deleted.** Until the next sync, **Delete ticked…** still
+  offered and deleted it. Now it reads the collection in Plex, Jellyfin or Emby again, for the confirm page and before
+  each delete. If it can't be read, nothing from it is deleted.
+- **The Delete confirm now deletes only the titles it lists for deletion.** One it showed under "Not deleted" was deleted too,
+  if its reason was gone by the time you pressed. With per-season rules, a season the page didn't list could go too. Both
+  faults are older than this version.
+- **A second media server: the page now says which plays aren't counted.** With Plex and Jellyfin both set up, a play on
+  one doesn't hold back a title on the other, unless Tautulli tells it. The Leaving Soon page and the Delete confirm warn of that.
+- **The Monitor… confirm no longer promises too much.** It said Leaving Soon never deletes a title you monitor again. It can
+  offer it again later. The confirm now says what keeps it for good.
+
+**Upgrade search**
+
+- **A new movie with lossless sound no longer stops the upgrade search.** In a Managed Radarr library it waits to move to its
+  Lossless copy until you press Apply. The config check now passes and says so. The search leaves that movie alone.
+- **Queue cleaning's removals still pause while such a movie waits**, and Queue, Status and Tasks say so.
+
+**Changes**
+
+- **A title that arrives between Run plan and Apply no longer fails the Apply.** The next plan moves it. When a planned title
+  left meanwhile, the message says that, not "edited by hand?".
+
+**Pages and guides**
+
+- **Last night says why a job failed**, also when a later run worked.
+- **Trends and the weekly report no longer count old numbers.** A library the audit can't read any more says when it was last
+  read, and is left out of the totals. Status and the dashboard summary do the same.
+- **The line at the foot of every page names the jobs that change things on their own.** It said that changes happen only when
+  you press a button, which isn't so once you turn one on.
+- **A title's page promises no search that won't happen.** It could say the upgrade search looks for a title that it skips,
+  rests, holds or leaves out by a setting. Now the page, Why not and the search's plan give the same answer.
+- **A title page says how many searches found nothing,** and until when it rests. It no longer says the search gave up.
+- **Why not no longer calls a missing title "due"** when its Keep profile or a tag for that kind of search leaves it out.
+- **A file under the quality cutoff is no longer "At target"** on its title page. A better quality still replaces it,
+  whatever it scores, and the page says so.
+- **Why not finds titles with accents and in other alphabets.** "Amelie" finds "Amélie", and "Title 2011" works without
+  brackets.
+- **Review one by one: Hide no longer skips the next card.**
+- **A library on "Smallest files" is no longer offered "Efficient"** for a title. Its upgrades would stop earlier there than
+  the library's own, so it could keep a bigger file.
+
 ## Version 1.2.6 (2026-12-28)
 
 Queue cleaning and deletes with fewer surprises, finished downloads that nothing imported, and two small score changes. After the

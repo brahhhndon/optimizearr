@@ -624,6 +624,25 @@ def _storage_slim(rec, drop, mi_drop=()):
     return out
 
 
+def _search_ends(it, plist):
+    """1.2.7 (M5-3): what storage_search_out needs of a title before it is slimmed: "off" (not monitored), "seasons" (those that
+    aren't), "stays" (its profile never upgrades), "until" (the score where that profile's upgrades stop, None: not known)"""
+    p = next((p for p in plist if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), {})
+    return {"off": it.get("monitored") is False, "stays": p.get("upgradeAllowed") is False,
+            "seasons": [s.get("seasonNumber") for s in it.get("seasons") or [] if isinstance(s, dict) and s.get("monitored") is False],
+            "until": p.get("cutoffFormatScore") if _cf_int(p.get("cutoffFormatScore")) else None}
+
+
+def storage_search_out(it, f):
+    """why the upgrade search leaves this x264 file alone, by the Estimate's rule: "off" (not monitored) or "stays" (its
+    profile doesn't upgrade, or its score is where upgrades stop); "" when it takes it, or when that isn't known"""
+    e = it.get("search_ends") if isinstance(it, dict) and isinstance(it.get("search_ends"), dict) else {}
+    if e.get("off") or f.get("seasonNumber") is not None and f.get("seasonNumber") in (e.get("seasons") or ()):
+        return "off"
+    sc = f.get("customFormatScore")
+    return "stays" if e.get("stays") or _cf_int(sc) and _cf_int(e.get("until")) and sc >= e["until"] else ""
+
+
 def storage_read(cli, app, chunk=200):
     """-> (items, [(item, file)], {profileId: name}, root folder paths, recycle bin or None). GET only. Records are
     slimmed as they are read (_storage_slim). An answer that is no list raises (get_list): a library that reads as empty
@@ -632,8 +651,12 @@ def storage_read(cli, app, chunk=200):
     # which movies have a file, before movieFile is dropped
     with_file = {it.get("id") for it in raw if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
     items = [_storage_slim(it, STORAGE_ITEM_DROP) for it in raw]
+    plist = cli.get("/qualityprofile") or []
+    profs = {p.get("id"): p.get("name") or "" for p in plist}
+    for it, full in zip(items, raw):
+        if isinstance(it, dict):
+            it["search_ends"] = _search_ends(full, plist)
     raw = None
-    profs = {p.get("id"): p.get("name") or "" for p in cli.get("/qualityprofile") or []}
     by_id = {it.get("id"): it for it in items}
     files = []
     if app == "radarr":
@@ -1632,6 +1655,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
         rt = _num(it.get("runtime")) or 0
         hours = rt / 60 if rt > 0 else 0
     ac, ch = str(mi.get("audioCodec") or ""), _num(mi.get("audioChannels"))
+    out = storage_search_out(it, f) if file_codec(f) == "x264" else ""
     res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
     return {"lib": n, "app": app, "item": it.get("id") if _plain_int(it.get("id")) else None,
             "file": f.get("id") if _plain_int(f.get("id")) else None,
@@ -1646,6 +1670,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            **({"no_search": out} if out else {}),
             **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
@@ -1777,6 +1802,76 @@ def read_storage_copy(state_dir, name):
             return fh.read()
     except OSError:
         return None
+
+
+def storage_copy_files(state_dir, name):
+    """a dated copy as read_storage_files gives the current list, or None when it isn't one or is damaged (1.2.7)"""
+    data = read_storage_copy(state_dir, name)
+    try:
+        d = json.loads(gzip.decompress(data)) if data else None
+    except (OSError, ValueError, EOFError, zlib.error):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("files"), list) or not isinstance(d.get("libs"), dict):
+        return None
+    return {"at": str(d.get("at") or ""), "files": [r for r in d["files"] if isinstance(r, dict)], "libs": d["libs"]}
+
+
+def _files_merged(then, now_):
+    """do fewer files hold every episode the season had (two files became one double episode)? Only a proof counts: each old
+    name must say its episodes, and the new names surely hold them all"""
+    name = lambda r: os.path.basename(str(r.get("path") or ""))  # noqa: E731
+    had = [episodes_in_name(name(r), may=True) for r in then]
+    return all(had) and {e for eps in had for e in eps} <= {e for r in now_ for e in episodes_in_name(name(r), sure=True)}
+
+
+def storage_gone(then, now_):
+    """1.2.7 (I4-2): which titles and seasons have fewer files in the current list than in an older one -> {"rows": [{"lib",
+    "title", "year", "season", "then", "now", "size_then", "size_now"}], the title that lost most first, "libs": {library: [files
+    fewer, titles]} of each one compared, "not_then", "not_now": the libraries one list lacks, "part": those a list holds
+    only a part of}. then, now_: storage_copy_files' and read_storage_files' answers. Counted per title and season, never by
+    file id: an upgrade is a new id and no loss. A title is found by the app's own id while that is still the same title, else
+    (the app was built new) by its TMDB or TVDB id. A library that wasn't read in one of the lists is never "all gone\""""
+    def by_title(d):
+        out = {}
+        for r in d["files"]:
+            t = out.setdefault(str(r.get("lib")), {}).setdefault(
+                r.get("item") if _plain_int(r.get("item")) else ("no id", str(r.get("title")), str(r.get("year"))), {})
+            t.setdefault(r.get("season") if _plain_int(r.get("season")) else None, []).append(r)
+        return out
+    ext = lambda r: next((r[k] for k in ("tvdb" if r.get("app") == "sonarr" else "tmdb",)  # noqa: E731
+                          if _plain_int(r.get(k)) and r[k] > 0), None)
+    first = lambda t: next(iter(t.values()))[0]  # noqa: E731
+    name = lambda r: (str(r.get("title") or "").casefold(), r.get("year"))  # noqa: E731
+    size = lambda rs: sum(_num(r.get("size")) or 0 for r in rs)  # noqa: E731
+    old, new = by_title(then), by_title(now_)
+    read = [d["libs"] if isinstance(d.get("libs"), dict) else {n: None for n in by} for d, by in ((then, old), (now_, new))]
+    out = {"rows": [], "libs": {}, "not_then": sorted(set(read[1]) - set(read[0])), "not_now": sorted(set(read[0]) - set(read[1])), "part": []}
+    lost = []
+    for lib in sorted(set(read[0]) & set(read[1])):
+        have = [sum(len(rs) for t in by.get(lib, {}).values() for rs in t.values()) for by in (old, new)]
+        if any(_plain_int(r[lib]) and r[lib] > n for r, n in zip(read, have)):      # past STORAGE_FILES_MAX
+            out["part"].append(lib)
+            continue
+        titles = new.get(lib, {})
+        ids = {ext(first(t)): t for t in titles.values() if ext(first(t))}
+        n_files = n_titles = 0
+        for k, t in old.get(lib, {}).items():
+            a, same = first(t), titles.get(k)
+            if same and name(a) != name(first(same)):
+                same = None                                  # renamed, or the app was built new and this id is another title now
+            same = same or ids.get(ext(a)) or {}
+            rows = [{"lib": lib, "title": str(a.get("title") or "?"), "year": a.get("year"), "season": s, "then": len(rs),
+                     "now": len(same.get(s, ())), "size_then": size(rs), "size_now": size(same.get(s, ()))}
+                    for s, rs in t.items() if len(same.get(s, ())) < len(rs) and not (
+                        same.get(s) and _files_merged(rs, same[s]))]
+            if rows:
+                n = sum(r["then"] - r["now"] for r in rows)
+                n_files, n_titles = n_files + n, n_titles + 1
+                lost.append((-n, -sum(r["size_then"] - r["size_now"] for r in rows), lib, rows[0]["title"].casefold(), len(lost),
+                             sorted(rows, key=lambda r: -1 if r["season"] is None else r["season"])))
+        out["libs"][lib] = [n_files, n_titles]
+    out["rows"] = [r for x in sorted(lost, key=lambda x: x[:5]) for r in x[5]]
+    return out
 
 
 def storage_copy_libs(state_dir, name):

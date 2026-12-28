@@ -1542,10 +1542,17 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
+# 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
+APP_DOWN_ALERT = "app not answering"
+APP_DOWN_JOBS = 6                        # the jobs its words name: with a whole night's list the end was cut off
+ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
 # "disk running out" cover it too
 DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
+# 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
+DISK_STEADY_ALERT = "disk running out: steady"
+DISK_STEADY_DAYS = 30               # said again for a library after this long
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
@@ -1573,8 +1580,9 @@ def disk_low_shown(v):
     return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
-# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
-EVERY_RUN_ALERTS = {"keep fixed"}
+# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes,
+# and Leaving Soon says each title once (1.2.7: a run a few seconds earlier than the last one lost its household message)
+EVERY_RUN_ALERTS = {"keep fixed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
@@ -1639,6 +1647,44 @@ def verify_empty(summary):
     (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
     m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def lossless_waits(summary):
+    """"2 movies wait", from a passing config check's line, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return f"{n:,} movie{' waits' if n == 1 else 's wait'}" if n else ""
+
+
+def verify_lossless_said(summary):
+    """1.2.7: the movies a passing config check found waiting to move to their Lossless copy, as a sentence, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
+                             f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
+                             "alone until then, and queue cleaning's own removals are paused.")
+
+
+LOSSLESS_HOLD = "removals paused: "
+
+
+def lossless_hold(summary, ver):
+    """1.2.7: why queue cleaning's removals stay paused after a config check that passed while movies wait to move to their
+    Lossless copy (the owner's yes, 2026-12-28, is for the upgrade search alone), or None. Read from the check's line and from
+    verified.json (ver): the line is cut at 200 characters"""
+    d = (ver or {}).get("to_lossless")
+    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    if not n and not verify_lossless_said(summary):
+        return None
+    m = re.search(r"\((\d+) movies? wait", str(summary or ""))
+    n = n or int(m.group(1))
+    return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
+            "and a removal can start a new search. Run plan on Changes, then press Apply. They start again once the config "
+            "check passes with no such movie")
+
+
+def is_lossless_hold(hold):
+    return str(hold or "").startswith(LOSSLESS_HOLD) and "Lossless copy, and a removal" in str(hold)
 
 
 def verify_empty_said(summary):
@@ -2046,6 +2092,9 @@ _DELIVERY_ERR_RX = re.compile(r"^error: ([A-Za-z_][A-Za-z0-9_.]{0,60})\Z")
 DELIVERY_UNREACHED = {"URLError", "TimeoutError", "timeout", "gaierror", "ConnectionRefusedError",
                       "ConnectionResetError", "ConnectionAbortedError", "RemoteDisconnected", "OSError",
                       "socket.timeout", "socket.gaierror", "BrokenPipeError", "IncompleteRead"}
+# those of them after the connection was made (urllib wraps every error before that in a URLError)
+DELIVERY_UNSURE = {"TimeoutError", "timeout", "socket.timeout", "RemoteDisconnected", "ConnectionResetError",
+                   "ConnectionAbortedError", "BrokenPipeError", "IncompleteRead"}
 
 
 def delivery_words(result, kind=None):
@@ -2104,13 +2153,23 @@ def discord_escape(text):
     return _DISCORD_MD.sub(r"\\\1", str(text))
 
 
-def discord_body(body, link=None):
-    """a push's body for Discord: escaped, but for its own last line "Open: <link>" (a backslash before the # or _ of
-    an address would break the link). link is the page's own fixed address (alert_page)"""
+def open_line(body, link=None):
+    """-> (a push's body, its own last line "Open: <link>" or "")"""
     tail = f"\nOpen: {link}" if link else ""
-    if tail and str(body).endswith(tail):
-        return discord_escape(str(body)[:-len(tail)]) + tail
-    return discord_escape(body)
+    return (str(body)[:-len(tail)], tail) if tail and str(body).endswith(tail) else (str(body), "")
+
+
+def cut_message(text, room, tail="", page=True):
+    """text and tail in at most room characters (a target's own limit): cut at the end of a line, or of a word when
+    that line is most of the text, then said to be cut. page: may the reader open the status page?"""
+    if len(text) + len(tail) <= room:
+        return text + tail
+    more = "\n… and more" + (" on the status page" if page else "")
+    kept = text[:max(0, room - len(tail) - len(more)) + 1]             # one more: is the cut at the end of a line?
+    at = next((x for x in (kept.rfind("\n"), kept.rfind(" ")) if x >= len(kept) // 2), 0)
+    # one long word: never half of an escaped character
+    kept = kept[:at] if at else re.sub(r"\\+\Z", "", kept[:-1])
+    return kept.rstrip() + more + tail
 
 
 DISCORD_COLOR = {"high": 0xD83C3E, "resolved": 0x2E9E5B, "low": 0x3B82C4}     # an embed's side bar, by severity
@@ -2216,6 +2275,8 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
     click = (arrtool.link_base(base_url) + alert_page(t, key)) if base_url else None
     link = click if click and click.startswith(("http://", "https://")) else None
     one_line = " ".join(str(title).split())
+    page = target_only(t) is None and not t.get("requester")         # the others have no login here
+    said, opens = open_line(body, link)
     if kind == "gotify":
         # url is the Gotify server; the application token goes in a header, never in the URL
         tok = target_secret(t.get("token_env"))
@@ -2225,17 +2286,19 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         return _json_post(str(url).rstrip("/") + "/message", data, {"X-Gotify-Key": tok} if tok else None)
     if kind == "pushover":
         data = {"token": target_secret(t.get("token_env")) or "", "user": target_secret(t.get("user_env")) or "",
-                "title": one_line[:250], "message": str(body)[:1024], "priority": PUSHOVER_PRIORITY.get(level, -1)}
+                "title": one_line[:250], "message": cut_message(str(body), 1024, page=page),
+                "priority": PUSHOVER_PRIORITY.get(level, -1)}
         if link:
             data["url"] = link
         return _json_post(url, data)
     if kind == "telegram":
         # plain text (no parse_mode), so nothing in a release name formats or links; no link previews
-        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": f"{one_line}\n{body}"[:4096],
+        return _json_post(url, dict({"chat_id": str(t.get("chat_id") or ""), "text": cut_message(f"{one_line}\n{said}", 4096, opens, page),
                                      "link_preview_options": {"is_disabled": True}},
                                     **({"disable_notification": True} if level in SILENT_LEVELS else {})))
     if kind == "slack":
-        return _json_post(url, {"text": f"*{slack_escape(one_line)}*\n{slack_escape(body)}"[:3900],
+        return _json_post(url, {"text": cut_message(f"*{slack_escape(one_line)}*\n{slack_escape(said)}", 3900,
+                                                    slack_escape(opens), page),
                                 "unfurl_links": False, "unfurl_media": False})
     if kind == "ntfy":
         # a header value: one line of latin-1 (a newline or a non-latin-1 letter in a key would lose the push)
@@ -2256,7 +2319,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
         # opt in: one embed colored by severity, linking to the page (notify.base_url) when set. Text only: no
         # thumbnail, image, author icon or footer icon, so Discord fetches nothing from anywhere. The description is
         # escaped as below; an embed's title renders no markdown. Mentions never ping.
-        e = {"title": " ".join(str(title).split())[:256], "description": discord_body(body, link)[:4000],
+        e = {"title": " ".join(str(title).split())[:256], "description": cut_message(discord_escape(said), 4000, opens, page),
              "color": DISCORD_COLOR.get(level, DISCORD_COLOR["low"])}
         if click and click.startswith(("http://", "https://")):
             e["url"] = click
@@ -2265,7 +2328,7 @@ def target_request(t, url, title, body, level, key=None, base_url=None):
     elif kind == "discord":
         # release names and indexer text arrive here: escaped, so no masked link or other markdown renders, and
         # SUPPRESS_EMBEDS keeps a URL in them from unfurling
-        data = {"content": f"**{discord_escape(title)}**\n{discord_body(body, link)}"[:2000],
+        data = {"content": cut_message(f"**{discord_escape(title)}**\n{discord_escape(said)}", 2000, opens, page),
                 "allowed_mentions": {"parse": []},
                 "flags": DISCORD_NO_EMBEDS | (DISCORD_SILENT if level in SILENT_LEVELS else 0)}
     elif kind == "webhook":
@@ -2536,7 +2599,8 @@ FIX_AREAS = collections.OrderedDict([
     ("usenet", "Usenet · SABnzbd, NZBGet"), ("storage", "Duplicates, disk used twice and files in no app"),
     ("unmanaged", "Played by your media server but in no Radarr or Sonarr"),
     ("watch", "Storage ideas from watch history"), ("keep", "Often-watched titles to protect"),
-    ("decode", "Files that won't play · integrity scan"), ("torrents", "Torrent clients: torrents to tidy"),
+    ("decode", "Files that won't play · integrity scan"),
+    ("notify", "Notifications that don't arrive"), ("torrents", "Torrent clients: torrents to tidy"),
     ("tags", "Tags nothing uses"), ("lists", "Import lists: what they add and what gets watched"),
     ("seasons", "New seasons that won't be grabbed"), ("settings", "Settings changed in Radarr/Sonarr"),
     ("safety", "Radarr/Sonarr settings that touch the safety rules"),
@@ -2550,7 +2614,7 @@ FIX_TABS = collections.OrderedDict([
     ("problems", ("Problems", ("problem", "queue", "drift", "health", "misscored", "effrefuse", "mislabeled-remux",
                                "import",
                                "language", "loops",
-                               "usenet", "decode", "safety"))),
+                               "usenet", "decode", "safety", "notify"))),
     ("suggestions", ("Suggestions", ("hdr", "group", "size", "fileonly", "unmonitored", "at-quality", "newgroups",
                                      "trash", "dict", "search", "held", "lqcand", "plex",
                                      # live review core-16: protecting a copy you watch is a suggestion, not storage
@@ -2616,7 +2680,8 @@ def tab_counts(counts):
 # areas whose job already alerts on its own (or that are problems): the hub doesn't alert for them again
 # (held: the upgrade search's own preview, read-only; the owner looks when it suits, so the hub never alerts for it)
 # (config: the config review only says what the owner's own config could change; never an alert)
-FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config"}
+# (notify, 1.2.7: a target that takes no message; another alert is no way to say it)
+FIX_ALERTED = {"problem", "drift", "health", "loops", "newgroups", "trash", "dict", "held", "config", "notify"}
 FIX_SOURCES = {"import-check": ("import", "language"), "hdr-audit": ("hdr",), "group-audit": ("group", "size"),
                "audit": ("misscored", "fileonly", "unmonitored", "at-quality", "effrefuse"), "queue-clean": ("queue",),
                "search-report": ("search",),
@@ -3401,13 +3466,13 @@ def verify_away(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "a move waits": "move", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|a move waits|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|update|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|update|move|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
@@ -3461,7 +3526,7 @@ def launch_argv(args):
 # more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
 # without the heading would read as a failed job (code review 3, item 3)
 PROC_KEEP_LINES = 400
-PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY, "  note: configured but not reachable: ")
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
 
@@ -4380,3 +4445,57 @@ def clean_ls_preview(rep):
         dict({k: lb.get(k) for k in ("instance", "section", "server", "waiting", "notes", "skipped")},
              added=[{k: x.get(k) for k in ("title", "year", "reason", "rule", "id")} for x in lb["added"]],
              still_in=still.get(lb["instance"], 0)) for lb in c["libraries"]]}
+
+
+# 1.2.7: what a job's result is read by, here because the service (02) uses it too
+# a host name that doesn't resolve (Linux, macOS and musl words)
+_DNS_FAIL_RX = re.compile(r"name or service not known|nodename nor servname|temporary failure in name resolution|"
+                          r"no address associated with hostname|\[Errno -[23]\]|\[Errno 8\]|getaddrinfo failed", re.I)
+_NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
+_NOT_FOUND_SPLIT_RX = re.compile(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))")
+_NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
+_FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|s)?, (\d+) health error(?:\(s\)|s)? on "
+                           r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
+_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
+RUN_WHY_MAX = 200                   # characters of a failed run's last line it keeps ("why"; redacted first: run_why)
+
+
+def fleet_without_down(summ, report):
+    """1.2.7: the Apps check's FLEET line without the libraries that don't answer, as if the rest were all it found; ""
+    when nothing else in it is new. report: fleet.json, whose "new" names each new thing"""
+    m = _FLEET_SUM_RX.match(str(summ or "").strip())
+    if not m:
+        return ""
+    new = report.get("new") if isinstance(report, dict) else None
+    if isinstance(new, list):
+        other = [str(k) for k in new if "|unreachable|" not in str(k)]
+        n, first = len(other), " ".join(other[0].split("|")[:2]) if other and other[0].count("|") > 1 else ""
+    else:                                         # no report to ask: its own count, less the unread libraries
+        n = max(0, int(m.group(5) or 0) - (int(m.group(8) or 0) if m.group(7) == "unreachable" else 0))
+        first = f"{m.group(6)} {m.group(7)}" if m.group(6) and m.group(7) != "unreachable" else ""
+    if not n:
+        return ""
+    return (f"FLEET: {m.group(1)} danger, {m.group(2)} warning(s), {m.group(3)} health error(s) on {m.group(4)} "
+            f"instance(s), {n} new" + (f": {first}" if re.match(r"^\S+ \S+\Z", first) else ""))
+
+
+def read_lately(libs):
+    """the libraries whose numbers are current (mark_old_readings)"""
+    return {n: v for n, v in (libs or {}).items() if not v.get("old")}
+
+
+def old_readings(libs, now=None):
+    """["radarr (last read Dec 15)"] of the libraries that aren't read any more"""
+    return [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
+
+
+def disk_steady_words(rows):
+    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one, a sentence each (the
+    last without its full stop). rows: [(days, library)]"""
+    return ". ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
+                     for d, n in sorted(rows)[:6])
+
+
+def run_why(summ):
+    """1.2.7 (F16-3): what a failed run keeps of its last line, for Last night: redacted, then cut"""
+    return arrtool.redact(SECRET_RX.sub("[redacted]", str(summ or "").strip()))[:RUN_WHY_MAX]

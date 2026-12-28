@@ -2188,7 +2188,8 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
     # searching is optional here: Search now is a normal button, not the page's primary one
     btns = "".join(act_form(a, back, "") for a in why_not_acts(t, libs)) if buttons else ""
     # two rows, each named: what acts on the arr now, and what only stages a change on Changes
-    stage = (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"))
+    stage = (overlay_buttons(ov, t.get("instance"), t.get("id"), str(t.get("title") or ""), t.get("year"),
+                             skip=small_files_skip(t.get("instance"), libs))
              if buttons else "")
     out.append(f"<section{'' if buttons else ' id=whynot'}><h2>{head}</h2>{why_not_sentence(t, bool(btns), state, lib, idle)}"
                + (f"<div class=wnrow><span class=wnk>Act now</span><div class=acts>{btns}</div></div>" if btns else "")
@@ -2322,6 +2323,15 @@ _WHY_KEY_WORDS = {"sweep.skip_keep": "the upgrade search's Keep setting",
                   "decisions.sweep_min_tier": "the lowest rank it grabs"}
 
 
+# 1.2.7: a title's own page says these too: whole sentences, the key on a hover
+_WHY_SAID = ((re.compile(r"a tag in (sweep\.exclude_tags)\b"), r"a tag that the upgrade search skips (\1)"),
+             (re.compile(r"a tag in (sweep\.lane_exclude_tags\.\w+)"), r"a tag that this kind of search skips (\1)"),
+             (re.compile(r"none of the tags in (sweep\.include_tags)\b"), r"none of the tags the upgrade search asks for (\1)"),
+             (re.compile(r"left out: (sweep\.skip_specials) is on"), r"left out: the upgrade search skips specials (\1)"),
+             (re.compile(r"is under (sweep\.cf_score_min_gain) \((-?\d+)\)"),
+              r"is under the smallest gain it searches for, \2 (\1)"))
+
+
 def why_words(text):
     """a why-not note or verdict in words: config keys out of the sentence (onto a hover), raw lane names as the
     page's lane words. -> (plain text, [keys])"""
@@ -2332,6 +2342,8 @@ def why_words(text):
         return ""
     t = str(text or "").replace("season 0 (specials): sweep.skip_specials is on",
                                 "specials are skipped (sweep.skip_specials)")
+    for rx, said in _WHY_SAID:
+        t = rx.sub(said, t)
     t = _WHY_KEY_PAREN_RX.sub(paren, lang_text_words(t))
 
     def bare(m):
@@ -2368,6 +2380,9 @@ def why_off_list_words(t):
     if m:
         return (f"the upgrade search only searches Managed and Language guards only libraries, and this one is "
                 f"{_e(MODE_WORDS.get(m.group(1), m.group(1)))}")
+    if v == "not a sweep target: nothing to upgrade or fetch under the current rules" and t.get("mode") == "addon":
+        return (f"its library is {_e(MODE_WORDS['addon'])}, where the upgrade search looks only for missing titles and "
+                "ones under the quality cutoff, and it is neither. Radarr/Sonarr upgrades it on its own")
     if v == "not a sweep target: nothing to upgrade or fetch under the current rules":
         return "its file already meets your rules and nothing is missing, so there is nothing to search for"
     if v.startswith("not a sweep target: "):
@@ -2469,11 +2484,15 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
+            elif sk == arrtool.LOSSLESS_WAIT_SKIP:
+                held = "Run plan on <a href='/changes#plan'>Changes</a>, then press Apply."
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
                         "fix</a> first.")
     if unmon:
         bits.append(unmon)
+    elif held and state and any("Stop skipping" in w for w in state["words"]):
+        pass                               # the title page's own words name the button
     elif held:
         bits.append(held)
     if close:
@@ -2503,7 +2522,8 @@ def render_why_not(res, title="", season=None, err="", ov=None, libs=None, note=
     titles = [t for t in res.get("titles") or [] if isinstance(t, dict)] if isinstance(res.get("titles"), list) else []
     if not titles:
         out.append(f"<section class=mut>No movie or series matches “{_e(res.get('query') or title)}”"
-                   f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}.</section>")
+                   f"{' (with that year)' if '(' in str(res.get('query') or title) else ''}. "
+                   f"<a href='{_e(page_url('/find', q=str(title or res.get('query') or '')[:WHY_NOT_MAX]))}'>Find it →</a></section>")
     for t in titles:
         out.append(why_not_card(t, libs, ov, back, idle=idle) + why_not_file_only_html(t))
     if res.get("sweep_waiting"):

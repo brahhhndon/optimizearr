@@ -15,26 +15,106 @@ FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats":
 RECHECK_LATER = {"prowlarr-app-reject": 120}
 
 
-def down_tied(lib, key, msg):
+def down_tied(lib, key, msg, libs=None):
     """1.2.3 (U8-4): this problem is library lib being down said again, so it goes under lib's row: the Apps check, or the
     config check, Check for edits or a job that failed on reading it. A warning that only names lib (a disk running
     out, queue cleaning's own stop) keeps its row"""
     if key == "fleet problems":
         return _lib_named(lib, msg) or "not reachable" in str(msg or "")
+    if key == APP_DOWN_ALERT:                # its words can name the app ("Radarr") where the library is "radarr"
+        return lib in _strs(libs) or _lib_named(lib, msg)
     return (key in ("verify failed", "drift found") or key.startswith("job failed: ")) and _lib_named(lib, msg) and \
-        error_words(msg).kind in ERROR_WORDS
+        (error_words(msg).kind in ERROR_WORDS or bool(_NO_LIB_RX.search(str(msg or ""))))
+
+
+_NO_LIB_RX = re.compile(r"\bno library answered \(([^()]{1,400})\)")       # arrtool need_an_answer's line
+
+
+def job_down_libs(name, rc, summ, lines, libs, known=()):
+    """1.2.7 (U8-2): the libraries (of libs, the config's) a run failed on because they didn't answer; [] when it failed
+    for anything else. The Apps check: those it couldn't read on two looks in a row. One that took too long isn't here (it
+    can have been up and busy), nor a run that read some libraries and kept the last results of the others. known: the ones
+    already known not to answer. Only for those a name that can't be found counts (Docker drops a stopped container's
+    name): on its own it can be a wrong address, which has its own alert"""
+    libs = [str(n) for n in libs or ()]
+    if name == "fleet":
+        said = {m.group(1) for m in (_FLEET_DOWN_RX.match(str(x).strip()) for x in lines or []) if m}
+        return [n for n in libs if n in said]
+    if rc in (0, None, 124):
+        return []
+    if name == "verify":
+        away = verify_away(rc, lines)
+        return [] if away is None else [n for n in libs if n in away or not away]
+    if name == "drift" and only_unreachable(summ):
+        return [n for n in libs if _lib_named(n, summ)]
+    m = _NO_LIB_RX.search(str(summ or ""))
+    if m:
+        said = {x.strip() for x in m.group(1).split(",")}
+        return [n for n in libs if n in said]
+    m = _NOT_FOUND_RX.match(re.sub(r"^\s*(?:STOP:\s*)+", "", str(summ or "")).strip())
+    if m:                                       # each library with its own reason: one that isn't "away" is another fault
+        parts = [_NOT_FOUND_PART_RX.match(x.strip()) for x in _NOT_FOUND_SPLIT_RX.split(m.group(1))]
+        said = {x.group(1): x.group(2) or "not reachable" for x in parts if x}
+        if len(said) < len(parts) or not all(_no_answer(why, n in known) for n, why in said.items()):
+            return []
+        return [n for n in libs if n in said]
+    return [n for n in libs if _no_answer(summ, n in known) and error_words(summ).head.startswith(f"{n} ")]
+
+
+def _no_answer(why, known):
+    """this error says that the app is away. known: it is known not to answer, so its name not being found says it too"""
+    if re.search(r"\b504\b|gateway time-?out", str(why), re.I):
+        return False
+    return error_words(why).kind in ("down", "starting") or \
+        bool(known and (_DNS_FAIL_RX.search(str(why)) or str(why).strip() == "name not found"))
+
+
+# the note of a run that went on without a library (connect, storage-audit)
+_LEFT_OUT_RX = re.compile(r"\s*note: (?:configured but not reachable: |[\w.-]+ not read \()")
+# these say in their last line which library they couldn't read (arrtool not_read_words): one that says none read them all
+READS_EVERY_LIBRARY = ("audit", "groups-report", "upgrade-report", "import-check", "hdr-audit", "group-audit")
+
+
+# read-only, but it reads every file: it waits for its own time, as after a button (RECHECK_ACTS)
+APP_BACK_WAITS = ("integrity-scan",)
+
+
+def and_words(names):
+    names = [str(n) for n in names]
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def jobs_said(names):
+    """these jobs in a sentence, by name ("Check for edits", not the list it fills)"""
+    return ", ".join(sorted("Check for edits" if n == "drift" else job_label(n)[0] for n in names))
+
+
+def down_mark(j, back=None):
+    """a job's record of the libraries its last run failed on ({"libs", "at"}, "back" once they answer again), or {}. back:
+    only one that answers again (True) or that doesn't (False)"""
+    d = (j or {}).get("lib_down")
+    if not isinstance(d, dict) or not _strs(d.get("libs")) or back is not None and bool(d.get("back")) is not back:
+        return {}
+    return dict(d, libs=_strs(d["libs"]))
 
 
 def again_words(keys, jobs, named=False):
     """1.2.3: when the jobs of these problems run again, in plain text: a next time is promised only to a job that has a
     schedule. jobs: their views ("next" is None for one that is off or has no time); named: name them all"""
-    on, off = set(), set()
+    on, off, soon = set(), set(), set()
     for k in keys:
         n = "verify" if k == "verify failed" else "drift" if k == "drift found" else str(k)[len("job failed: "):]
         j = jobs.get(n) or {}
+        if j.get("due_again") or j.get("queued") or j.get("running"):
+            soon.add(job_label(n)[0])
+            continue
         (off if "next" in j and not (j["next"] or j.get("running") or j.get("queued")) else on).add(job_label(n)[0])
     out = [("Each runs again at its next time." if len(on) > 1 else "It runs again at its next time.") if not (off or named) else
            f"Again at the next time: {', '.join(sorted(on))}."] if on else []
+    if soon:                                # 1.2.7: queued by itself (Service._libs_back)
+        out = ([("They run again by themselves now." if len(soon) > 1 else "It runs again by itself now.")] if not (on or off or named)
+               else [f"Again by themselves now: {', '.join(sorted(soon))}."]) + \
+            ([f"Again at the next time: {', '.join(sorted(on))}."] if on else [])
     return " ".join(out + [f"No schedule, so not again by itself: {', '.join(sorted(off))}."] * bool(off))
 
 
@@ -48,6 +128,10 @@ def failed_while_down(problems, jobs, fl):
     for p in problems:
         k, msg = str(p["key"]), p.get("msg")
         job = "verify" if k == "verify failed" else k[len("job failed: "):] if k.startswith("job failed: ") else None
+        mark = down_mark(jobs.get(job), back=True) if job else {}
+        if mark:                             # 1.2.7: the run's own record
+            out.setdefault(and_words(mark["libs"]), []).append(k)
+            continue
         last = parse_iso((jobs.get(job) or {}).get("last")) if job else None
         if not (at and last and last < at):
             continue
@@ -243,7 +327,7 @@ def wanted_keep(new, old):
     return dict(new, kept=kept) if kept else new
 
 
-class Service:
+class Service(PushRetry):
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
         self.config_path = os.path.abspath(config_path)
@@ -293,6 +377,8 @@ class Service:
         self.whatif_running = False                  # for busy_now
         global PAGE_AUTH_FN, NAV_OFF_FN, JOB_INFO_FN, KEY_ENV_FN, VERIFY_STALE_FN
         PAGE_AUTH_FN = self.auth_kind          # read per page: deleting the password takes effect at once
+        global WRITERS_ON_FN
+        WRITERS_ON_FN = self.writers_on
         VERIFY_STALE_FN = self.verify_stale
         global PLAN_READY_FN
         PLAN_READY_FN = lambda: bool(self.plan_waiting() or self.plan_ready())   # noqa: E731
@@ -344,10 +430,12 @@ class Service:
         self.logs = {}
         self.jobs = {n: dict((st.get("jobs") or {}).get(n) or {}) for n in JOB_ORDER}
         self.alerts = dict(st.get("alerts") or {})
+        self.disk_steady_told = dict(st["disk_steady"]) if isinstance(st.get("disk_steady"), dict) else {}     # disk_check
         # what each low alert last said (a second one within its day goes to the digest only when it says more)
         self.alert_said = {k: v for k, v in (st.get("alert_said") or {}).items() if k in self.alerts} \
             if isinstance(st.get("alert_said"), dict) else {}
-        self.problems = dict(st.get("problems") or {})
+        self.problems = {k: p for k, p in (st.get("problems") or {}).items() if isinstance(p, dict)}      # a hand edit's
+        self._push_init(st)
         # the version that wrote the state: a different one (or none, from before 1.0.4) over results that exist is
         # an update. Its time is kept, so results without this version's "ver" stamp show as from before the update
         prev_ver = st.get("tool_version") if isinstance(st.get("tool_version"), str) else None
@@ -840,11 +928,11 @@ class Service:
         if not isinstance(d, dict) or "rc" not in d:
             return None
         rc = d.get("rc")
-        if rc == 0:
-            return None
-        if rc == 1 and self.not_upgrade_libs() is not None:
+        if rc in (0, 1) and self.not_upgrade_libs() is not None:         # 0: a movie waits to move (1.2.7), nothing else
             return ("the last Edits in Radarr or Sonarr check didn't check this library, so 'not an upgrade' can't "
                     "be trusted there yet")
+        if rc == 0:
+            return None
         if rc == 1:
             return ("the last Edits in Radarr or Sonarr check found formats edited in Radarr/Sonarr (or couldn't read "
                     "a library) and didn't say which libraries, so 'not an upgrade' can't be trusted yet")
@@ -852,11 +940,11 @@ class Service:
                 "and 'not an upgrade' can't be trusted yet")
 
     def not_upgrade_libs(self):
-        """the last drift's result per library, {library: clean|edits|update|down|key}, for queue-clean's
-        --not-upgrade-libs, or None (every library holds then): only from a run that ended with its result (1) and
+        """the last drift's result per library, {library: clean|edits|update|move|down|key}, for queue-clean's
+        --not-upgrade-libs, or None (every library holds then; none after a 0): only from a run that ended with its result and
         a record whose `libraries` is drift's own well formed map (checked again here, never trusted as saved)"""
         d = self.jobs.get("drift")
-        if not isinstance(d, dict) or d.get("rc") != 1:
+        if not isinstance(d, dict) or d.get("rc") not in (0, 1):
             return None
         libs = d.get("libraries")
         if not isinstance(libs, dict) or not libs or len(libs) > DRIFT_LIBS_MAX:
@@ -907,7 +995,7 @@ class Service:
         if self.sweep.get("blocked"):
             # "not an upgrade" is the arr's verdict; with the live formats wrong it would blocklist good releases
             return "removals paused: the last config check failed, so the live formats may be wrong"
-        return None
+        return lossless_hold(last.get("summary"), self.read_verified())
 
     def qbit_tag_apply_hold(self):
         """None when qbit-tag may add tags this run; else why it runs report-only"""
@@ -1319,12 +1407,22 @@ class Service:
         """the legacy notify.ntfy_url: a private topic, so it gets the details (as before). A target with "only" (a
         household target: ["leaving soon"]) gets only alerts whose kind starts with one of them, and level
         "household" (_alert's push of a digest-level one) goes to those targets only. A resolved message goes to
-        the targets its problem was sent to."""
-        sent_to = None
-        if level == "resolved":
+        the targets that took its problem; level "held" is one of quiet hours (_push_hold_fixed)."""
+        sent_to, keeps = None, isinstance(self, PushRetry)           # stand-in services in tests keep nothing
+        if level in ("resolved", "held"):
             sent_to = (getattr(self, "_resolved_to", None) or {}).pop(key, None)
-        for _tid, t, u, lvl in Service._recipients(self, level, key, sent_to):   # stand-in services in tests too
-            self._post_target(t, u, title, msg, lvl, key)
+            if keeps:
+                with self.lock:
+                    self._push_forget({key})
+                    if sent_to is not None:                          # and one its problem is on its way to right now
+                        sent_to = sent_to + [tid for tid, k in self._push_busy if k == key]
+            if level == "held":
+                return self._push_hold_fixed(title, msg, key, sent_to)
+        for tid, t, u, lvl in Service._recipients(self, level, key, sent_to):
+            fixed = self._push_start(tid, key) if keeps else 0
+            res = self._post_target(t, u, title, msg, lvl, key)
+            if keeps:
+                self._push_done(tid, key, lvl, title, msg, res, fixed)
 
     def _recipients(self, level, key, sent_to=None):
         """(target id, target, url, level to post) for every target a push of this level and key goes to. A
@@ -1333,7 +1431,7 @@ class Service:
         out = []
         url = (self.cfg.get("notify") or {}).get("ntfy_url")
         if url and level != "household" and (level != "resolved" or sent_to is None or LEGACY_TARGET_ID in sent_to):
-            out.append((LEGACY_TARGET_ID, {"type": "ntfy", "details": True}, url, level))
+            out.append((LEGACY_TARGET_ID, LEGACY_TARGET, url, level))
         for t in (self.cfg.get("notify") or {}).get("targets") or []:
             if not isinstance(t, dict):
                 continue
@@ -1358,28 +1456,29 @@ class Service:
                     out.append((target_id(t), t, u, level))
         return out
 
-    def _high_sent_to(self, key, before=()):
-        """the targets a high push of key reaches now, added to before: kept on the problem so its resolved message
-        goes to exactly those. Nothing while the key is muted or a custom notifier sends"""
-        if self.muted(key) or getattr(self.notifier, "__func__", None) is not Service._ntfy:
-            return list(before)
-        return sorted(set(before) | {tid for tid, _t, _u, _l in self._recipients("high", key)})
-
-    def _post_target(self, t, url, title, msg, level, key):
+    def _post_target(self, t, url, title, msg, level, key, late="", again=False):
+        """one push to one target -> delivery_result's words. late: the line that says when a push sent again is from;
+        again: it failed before (target_health counts messages, not tries)"""
+        more = {"again": True} if again else {}
         n = self.cfg.get("notify") or {}
         base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
         kind = str(t.get("type") or "ntfy").lower()
+        tid = push_id(t)
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
                 and level in ("high", "low", "resolved"):
             body += f"\nOpen: {base}{alert_page(t, key)}"
+        body = f"{late}\n{body}" if late else body
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
-            self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
+            res = delivery_result(r, kind=kind)
+            self.note_delivery(kind, key, level, res, tid, **more)
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
-            self.note_delivery(kind, key, level, delivery_result(None, e))
+            res = delivery_result(None, e)
+            self.note_delivery(kind, key, level, res, tid, **more)
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
                                       f"{arrtool.redact(e)}\n")
+        return res
 
     @contextlib.contextmanager
     def _quiet_lock(self):
@@ -1433,6 +1532,8 @@ class Service:
         over = ((self.cfg.get("notify") or {}).get("levels") or {})
         for k in (key, key.split(":")[0]):
             if over.get(k) in LEVEL_RANK and over.get(k) != "resolved" and key not in ALWAYS_PUSH:
+                if k != key == DISK_STEADY_ALERT and LEVEL_RANK[over[k]] > LEVEL_RANK["low"]:
+                    continue                     # the disk alert's own level may lower this quiet notice, never raise it
                 return over[k]
         if default:
             return default
@@ -1472,9 +1573,9 @@ class Service:
             return self._alert(key, msg, level, again, news, part or key, said or msg)
 
     def _alert(self, key, msg, level, again, news, part, said):
-        now, said = self.clock(), arrtool.redact(said)
+        now, said = self.clock(), SECRET_RX.sub("[redacted]", said)
         level = self.alert_level(key, level)
-        msg = arrtool.redact(msg)
+        msg = SECRET_RX.sub("[redacted]", msg)
         if level == "high" and not resolvable(key):
             level = "high once"                           # notify.levels raised an event: pushed, no open problem
         if level == "high":
@@ -1484,8 +1585,6 @@ class Service:
                 due = sum(1 for s in REMIND_AFTER if (now - since).total_seconds() >= s)
                 if again and due <= p.get("reminders", 0):
                     p["msg"] = msg[:400]
-                    if "sent_to" in p:
-                        p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                     self.alerts[key] = iso(now)
                     self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
                     self._send(f"Optimizearr: {alert_title(part)}", alert_push_text(part, said), "high", part)
@@ -1498,15 +1597,18 @@ class Service:
                         self.save()
                     return False
                 p["reminders"], p["msg"] = due, msg[:400]
-                if "sent_to" in p:
-                    p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                 self.alerts[key] = iso(now)
                 self.log("service").write(f"{now:%m-%d %H:%M} ALERT (reminder {due}) {key}: {msg}\n")
                 self._send(f"Optimizearr: still open: {alert_title(part)}", alert_push_text(part, said), "high", part)
                 self.save()
                 return True
-            self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400],
-                                  "sent_to": self._high_sent_to(part)}
+            # sent_to: the targets that took a push of it (_push_done), so its resolved message goes to exactly those
+            self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400], "sent_to": []}
+            # an older "fixed" that still waits would be wrong now, under any of its names. Its target took the alert before
+            # and never heard that it ended: it hears when this one does
+            names = problem_parts(key, self.problems[key]) | {part}
+            self.problems[key]["sent_to"] = sorted({w["id"] for w in self.push_wait if w["level"] == "resolved" and w["key"] in names})
+            self._push_forget(names, "resolved")
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
@@ -1535,6 +1637,21 @@ class Service:
         self.save()
         return True
 
+    def leaving_soon_notices(self, lines):
+        """what a run of Leaving Soon says, whatever its exit code: a title the media server refused is a failed run, and
+        the others have entered or leave soon all the same (1.2.7). The run marks a line as said once it is printed"""
+        # digest lines: titles that entered the collection, and titles near their grace deadline
+        for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
+                         ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
+            found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
+            if found:
+                self.alert(key, cut_message(SECRET_RX.sub("[redacted]", "\n".join(found)), 400, page=False), "digest")
+        # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
+        for x in lines:
+            m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,4000})\Z", x.strip())
+            if m:
+                self.requester_notice(m.group(1), cut_message(SECRET_RX.sub("[redacted]", m.group(2)), 400, page=False))
+
     def requester_notice(self, h, msg):
         """one Seerr requester's Leaving Soon notice (titles and counts only): to the targets whose requester hashes
         to h, now. Logged by hash, never by name"""
@@ -1552,7 +1669,12 @@ class Service:
         none is left. A library that didn't answer for the first time (it may only be restarting) is looked at again
         in FLEET_LOOK_AGAIN seconds; that second look alerts."""
         text = " ".join(x for x in (fleet_down_words(lines, end), fleet_alert_words(summ)) if x)
-        if rc == 1:
+        if self._app_down("fleet", end, words=fleet_down_words(lines, end)):
+            # 1.2.7 (U8-3): the library that doesn't answer is its own problem: here only what else the check found
+            other = fleet_without_down(summ, self.report("fleet"))
+            if rc == 1 and other:
+                self.alert("fleet problems", fleet_alert_words(other), again=True)
+        elif rc == 1:
             self.alert("fleet problems", text, again=True)
         elif fleet_open_count(summ):
             if "fleet problems" in self.problems:
@@ -1585,6 +1707,177 @@ class Service:
         if not (down & libs if libs else down):
             self._verify_again(end, end, "the Apps check reached " + (", ".join(sorted(libs)) or "every app") + " again")
 
+    def _apps_back(self, end):
+        """the Apps check's report -> the libraries that answer again (_verify_app_back, then every other job)"""
+        self._verify_app_back(end)
+        rep = self.report("fleet")
+        if isinstance(rep, dict) and isinstance(rep.get("unreachable"), list):
+            down = set(_strs(rep["unreachable"]))
+            self._libs_back(end, [n for n in self._lib_names() if n not in down])
+
+    def _lib_names(self):
+        return [str(n) for n in (self.cfg or {}).get("instances") or {} if not str(n).startswith("_")]
+
+    def _libs_back(self, end, back):
+        """1.2.7 (U8-2): these libraries answer again: every job that failed on one runs again, once, when it only reads
+        and is on (_recheck_on: never a writer, never a search), and the "isn't answering" problem ends with its last
+        library. The config check waits until all of its own are back (_verify_app_back). A job that failed while that
+        check's second look was to come, and doesn't run again by itself, is said now: it missed its turn"""
+        back, again, missed = set(back), [], []
+        if not back:
+            return
+        said = _strs((self.problems.get(APP_DOWN_ALERT) or {}).get("jobs"))
+        with self.lock:
+            for n, j in list(self.jobs.items()):
+                mark = down_mark(j, back=False)
+                here = [x for x in _strs(mark.get("libs")) if x in back]
+                if n == "fleet" or not here or n == "verify" and len(here) < len(mark["libs"]):
+                    continue
+                self.jobs[n] = dict(j, lib_down=dict(mark, libs=here, back=iso(end)))
+                if self._runs_when_back(n) and n not in self.queue and self.running != n:
+                    self.recheck_due[n] = min(end, self.recheck_due.get(n, end))
+                    again.append(n)
+                elif mark.get("held") and n not in said and not self._runs_when_back(n):
+                    missed.append((n, j))
+        for n, j in missed:
+            self.alert(f"job failed: {n}", f"{j.get('summary') or 'it gave no reason'} (exit code {j.get('rc')})")
+        if again:
+            self._recheck_save()
+            self.log("service").write(f"{end:%m-%d %H:%M} {and_words(sorted(back))} read again: "
+                                      f"{', '.join(again)} failed on it and run again now\n")
+        p = self.problems.get(APP_DOWN_ALERT)
+        libs = _strs((p or {}).get("libs"))
+        left = [x for x in libs if x not in back]
+        if not p or left == libs:
+            return
+        if left:
+            with self.lock:
+                p.update(libs=left, lead="", msg=self._app_down_words(dict(p, lead=""), left)[:400])
+            self.save()
+            return
+        self.resolve(APP_DOWN_ALERT, f"{and_words(libs)} answer{'' if len(libs) > 1 else 's'} again",
+                     self._app_back_words(_strs(p.get("jobs"))))
+
+    def _libs_answered(self, name, rc, job, lines, owed):
+        """the libraries a run that ended by itself had an answer from: those it had failed on since its last good run
+        (owed), and every one a check that reads them all has read. The config check and Check for edits say it also when
+        they found a fault: only what they read. A report that read the others names those it left out in a note"""
+        missed = [str(x) for x in lines if _LEFT_OUT_RX.match(str(x))]
+        owed = [n for n in owed if not any(_lib_named(n, x) for x in missed)]
+        if name == "verify":
+            read = rc == 0 or rc == 1 and any(str(x).startswith(("VERIFY FAILED", "VERIFY WAITING")) for x in lines) and \
+                not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
+            return set(owed) | set(read_only_libs(self.cfg)[1]) if read else set()
+        if name == "drift" and (rc != 0 or job.get("libraries")):
+            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update", "move")}
+        if name in READS_EVERY_LIBRARY:
+            return set(owed) | {n for n in self._lib_names() if not arrtool._archived_folder(n)}
+        return set(owed)
+
+    def _lib_watched(self, lib):
+        """a job that is on will say when this library answers again (_libs_answered)"""
+        on = lambda n: self.job_spec(n).get("enabled") is not False                         # noqa: E731
+        managed = lib in read_only_libs(self.cfg)[1]
+        return on("fleet") or any(on(n) for n in READS_EVERY_LIBRARY) or managed and (on("verify") or on("drift")) or \
+            any(lib in _strs(j.get("unanswered")) and on(n) for n, j in list(self.jobs.items()))
+
+    def _known_down(self):
+        """the libraries known not to answer: the open problem's, and those the config check waits for (_verify_looks_again)"""
+        return set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) | \
+            set(_strs(down_mark(self.jobs.get("verify"), back=False).get("libs")))
+
+    def _verify_looks_again(self, libs):
+        """the config check got no answer from one of these once, and its second look, minutes later, is still to come: that
+        look says it, so a short restart says nothing. When it never came, the next check is the second one"""
+        v = self.jobs.get("verify") or {}
+        away = v.get("away") if isinstance(v.get("away"), dict) else {}
+        return _int(away.get("tries")) == 1 and bool(set(libs) & set(_strs(down_mark(v, back=False).get("libs")))) and \
+            "verify failed" not in self.problems and not self.muted("verify failed") and \
+            self.alert_level("verify failed", "high") == "high" and \
+            ("verify" in (getattr(self, "recheck_due", None) or {}) or "verify" in self.queue)
+
+    def _runs_when_back(self, n):
+        return hasattr(self, "recheck_due") and n not in APP_BACK_WAITS and n != "fleet" and self._recheck_on(n)
+
+    def _app_back_words(self, jobs):
+        """what failed meanwhile, and which of it runs again now: only a job that is really queued or due is promised"""
+        jobs = [n for n in jobs if n != "fleet"]
+        with self.lock:
+            now = {n for n in jobs if n in self.recheck_due or n in self.queue or self.running == n}
+            bad = {n for n in jobs if (self.jobs.get(n) or {}).get("rc") not in (0, None) and down_mark(self.jobs.get(n))}
+        late = {n for n in bad - now if self.next.get(n)}
+        passed = "verify" in jobs and (self.jobs.get("verify") or {}).get("rc") == 0
+        return " ".join(x for x in (f"Failed meanwhile: {jobs_said(jobs)}." if jobs else "",
+                                    "The config check passed since: the upgrade search may run." if passed else "",
+                                    f"Running again now: {jobs_said(now)}." if now else "",
+                                    f"At the next time: {jobs_said(late)}." if late else "") if x)
+
+    def _app_down_words(self, p, libs):
+        """the problem's words: the libraries, since when, and the jobs that failed because of it so far"""
+        since = parse_iso(p.get("since")) or self.clock()
+        jobs = sorted((n for n in _strs(p.get("jobs")) if n != "fleet"), key=lambda n: n not in ("verify", "drift"))
+        said = jobs_said(jobs[:APP_DOWN_JOBS]) + (f" and {len(jobs) - APP_DOWN_JOBS} more" if len(jobs) > APP_DOWN_JOBS else "")
+        out = p.get("lead") or (f"{and_words(libs)} {'have' if len(libs) > 1 else 'has'}n't answered since "
+                                f"{since:%b} {since.day}, {since:%H:%M}.")
+        if jobs:
+            out += f" Failed because of it: {said}."
+        if "verify" in jobs:
+            out += " The upgrade search waits until the config check passes."
+        if any(self._runs_when_back(n) for n in jobs):
+            out += f" Most checks that only read run again by themselves once {'they answer' if len(libs) > 1 else 'it answers'}."
+        return out
+
+    def _app_down(self, name, end, words=""):
+        """1.2.7 (U8-3): job name failed on a library that doesn't answer: one problem and one push for all of them,
+        whichever job found it. -> True when that says this failure (the caller sends no alert of its own). False, so the
+        alert goes out as before: a kind the owner muted or moved to another level (this one too), one whose own problem
+        is open already, and a first failure that has no second look soon. The config check's first failure waits for its
+        second look too, and so does what fails in between. Only the Apps check knows why (words): a reason that waiting
+        doesn't mend, such as a refused key, is pushed once more when the first push couldn't name it"""
+        mark = down_mark(self.jobs.get(name), back=False)
+        if not mark:
+            return False
+        own = {"verify": "verify failed", "fleet": "fleet problems", "drift": "drift not checked"}.get(name, f"job failed: {name}")
+        moved = lambda k: self.muted(k) or self.alert_level(k, "high") != "high"            # noqa: E731
+        if moved(APP_DOWN_ALERT) or moved(own) or own in self.problems and name != "fleet":
+            return False
+        p = self.problems.get(APP_DOWN_ALERT)
+        if not p and name != "fleet" and self._verify_looks_again(mark["libs"]):
+            self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer from {and_words(mark['libs'])} (said if the "
+                                      "config check's second look fails too)\n")
+            if name not in ("verify", "drift"):
+                with self.lock:                  # said by itself when that look passes and nothing runs it again (_libs_back)
+                    self.jobs[name] = dict(self.jobs[name], lib_down=dict(mark, held=True))
+            return True
+        if not p and name not in ("verify", "fleet"):
+            if name == "drift":
+                return False                     # the digest's own line, as before
+            if _int((self.jobs.get(name) or {}).get("fails")) < 2:
+                if name not in (getattr(self, "recheck_due", None) or {}):
+                    return False
+                self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer from {and_words(mark['libs'])} (said if "
+                                          "its second look fails too)\n")
+                return True
+        with self.lock:
+            now_down = {n: _strs(down_mark(j, back=False).get("libs")) for n, j in self.jobs.items()}
+            jobs = sorted({n for n, ls in now_down.items() if ls} | set(_strs((p or {}).get("jobs"))))
+            old = _strs((p or {}).get("libs"))
+            libs = [n for n in self._lib_names() if n in set(old) | set(mark["libs"])]
+            # the libraries whose own reason (a refused key, a login page) the words name now, and those a push named already
+            named = {n for n in libs if re.search(rf"(?i)(?<![\w-]){re.escape(n)}\)? can't be read", words)}
+            told = set(_strs((p or {}).get("cause"))) & set(old)
+        lead = SECRET_RX.sub("[redacted]", words or (str((p or {}).get("lead") or "") if libs == old else ""))
+        new = {"since": (p or {}).get("since") or iso(end), "jobs": jobs, "lead": lead}
+        # the push goes out after the lock: stopped while it is on its way, the saved problem has its libraries, or nothing
+        # could ever end it
+        with self._quiet_lock():
+            self.alert(APP_DOWN_ALERT, self._app_down_words(new, libs), again=bool(p) and (libs != old or not named <= told))
+            p = self.problems.get(APP_DOWN_ALERT)
+            if p is not None:
+                p.update(libs=libs, jobs=jobs, lead=lead, cause=sorted(told | named))
+            self.save()
+        return True
+
     def _verify_again(self, at, now, why):
         if not hasattr(self, "recheck_due") or not self._recheck_on("verify") or "verify" in self.queue:
             return
@@ -1606,6 +1899,18 @@ class Service:
                 self._resolve(key, "the config passes its check")
             elif key == "sweep stopped on an error" and not self.sweep.get("enabled"):
                 self._resolve(key, "the upgrade search is turned off")
+            elif key == APP_DOWN_ALERT:
+                libs = _strs((self.problems[key] or {}).get("libs"))
+                here = [n for n in libs if n in self._lib_names()]
+                left = [n for n in here if self._lib_watched(n)]
+                if libs and not here:
+                    self._resolve(key, f"{and_words(libs)} {'are' if len(libs) > 1 else 'is'} no longer set up here")
+                elif libs and not left:
+                    self._resolve(key, f"every check that reads {and_words(here)} is turned off, so whether "
+                                       f"{'they answer' if len(here) > 1 else 'it answers'} isn't known")
+                elif left != libs:
+                    p = self.problems[key]
+                    p.update(libs=left, lead="", msg=self._app_down_words(dict(p, lead=""), left)[:400])
             elif key == "space pause: torrents still stopped" and self.job_spec("space-pause").get("enabled") is False:
                 self._settle_space_pause(key)
 
@@ -1636,30 +1941,41 @@ class Service:
             p["msg"] = msg
             self.save()
 
-    def resolve(self, key, why=""):
-        """the check behind an open problem passed again: one low push with how long it lasted"""
+    def resolve(self, key, why="", more=""):
+        """the check behind an open problem passed again: one low push with how long it lasted. more: a last sentence"""
         with self._quiet_lock():
-            return self._resolve(key, why)
+            return self._resolve(key, why, more)
 
-    def _resolve(self, key, why=""):
+    def _resolve(self, key, why="", more=""):
         p = self.problems.pop(key, None)
         if not p:
+            # a first failure is low and opens no problem: one that still waits for its target is old news now. A waiting
+            # "fixed" has the same key, and stays
+            n = len(self.push_wait)
+            self._push_forget({key}, "low")
+            if len(self.push_wait) < n:
+                self.save()
             return False
         now = self.clock()
         name = key if p.get("days_told", True) else p.get("part") or key       # what its pushes were muted under
+        parts = problem_parts(key, p) | {name}
+        self._push_forget(parts)
+        for k in parts:
+            self._push_fixed[k] = self._push_fixed.get(k, 0) + 1
         self.alerts.pop(key, None)
         lasted = fmt_duration((now - (parse_iso(p.get("since")) or now)).total_seconds())
         self.log("service").write(f"{now:%m-%d %H:%M} RESOLVED {key}: resolved after {lasted}"
                                   + (f" ({why})" if why else "") + "\n")
-        body = resolved_text(name, lasted, why)
-        if self.quiet(now):
+        body = resolved_text(name, lasted, why) + (f" {more}" if more else "")
+        ours, quiet = getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(name), self.quiet(now)
+        if "sent_to" in p and ours:
+            if not hasattr(self, "_resolved_to"):
+                self._resolved_to = {}
+            self._resolved_to[name] = _strs(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
+        if quiet:
             self._to_digest(now, f"resolved: {name}", body)
-        else:
-            if "sent_to" in p and getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(name):
-                if not hasattr(self, "_resolved_to"):
-                    self._resolved_to = {}
-                self._resolved_to[name] = list(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
-            self._send(f"Optimizearr: fixed: {alert_noun(name)}", body, "resolved", name)
+        if ours or not quiet:
+            self._send(f"Optimizearr: fixed: {alert_noun(name)}", body, "held" if quiet else "resolved", name)
         self.save()
         return True
 
@@ -1762,7 +2078,9 @@ class Service:
         it said}}: one that left the alert and is back within DISK_TOLD_DAYS, no worse than it was told (disk_worse), is
         no news (RCC-2). "back" are those: news once they are worse, or when the week is over. When only nearly full
         disks are left to say, the push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the
-        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news"""
+        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.2.7
+        (M5-1): a forecast under the days of a disk that regular clean-ups keep steady (disk_steady) is no alert but a low
+        notice, once in DISK_STEADY_DAYS a library. Nearly full is never quiet"""
         key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
         try:
             libs, _ = self.trends(30, now=now)
@@ -1775,11 +2093,17 @@ class Service:
         held, full = set(), set((p or {}).get("full") or ())
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
-        low = []
+        low, calm = [], []
+        away = set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) - held
         for n, v in libs.items():
             v = forecast_shown(v)
+            if n in away and not v.get("low"):
+                continue                         # 1.2.7: its app doesn't answer, which is said: an old number is no news
             if v.get("days_left") is not None and v["days_left"] < days:
-                low.append((v["days_left"], n, v))
+                if v.get("steady") and not v.get("low"):
+                    calm.append((v["days_left"], n))
+                else:
+                    low.append((v["days_left"], n, dict(v, steady=None)))
             elif v.get("low"):
                 low.append((0, n, dict(v, days_left=None)))
         named = {n for _d, n, _v in low}
@@ -1806,7 +2130,8 @@ class Service:
             def words(rows):
                 """the alert's text about these. 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends
                 and the weekly report use"""
-                old = [n for _d, n, v in rows if v.get("days_left") is not None and v.get("pace") == "before"]
+                old = [n for _d, n, v in rows if v.get("days_left") is not None and v.get("pace") == "before" and not v.get("old")]
+                past = [(n, v) for _d, n, v in rows if v.get("old")]
                 line = any(v.get("days_left") is not None for _d, _n, v in rows)
                 return "; ".join(
                     f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
@@ -1814,7 +2139,8 @@ class Service:
                     + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in rows) + (
                         " (a straight line; a share's free space is the sum across its disks). " if line else ". ") + (
                         f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
-                        "today's free space. " if old else "") + (
+                        "today's free space. " if old else "") + "".join(
+                        f"{n} was last read {day_label(v['old'], now)}, so its free space is from that day. " for n, v in past) + (
                         "Free some space, or let the upgrade search shrink files (Storage).")
             part = DISK_LOW_ALERT if named == near else key
             rows = [x for x in low if x[1] not in near or part != key or not hush][:6]
@@ -1836,7 +2162,18 @@ class Service:
                 if p != was:
                     self.save()
         elif not wait:
-            self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")
+            why = f"no disk is forecast to fill within {days:g} days, and none is nearly full"
+            if calm:
+                why = f"no disk is nearly full. {disk_steady_words(calm)}. Your clean-ups keep the space steady"
+            told_too = bool((p or {}).get("sent_to")) and not self.muted(key)
+            if self.resolve(key, why) and told_too:       # a new dict each time: save() may be reading this one
+                self.disk_steady_told = {**self.disk_steady_told, **{n: iso(now) for _d, n in calm}}
+        since = {n: parse_iso(t) for n, t in self.disk_steady_told.items()}
+        if any(since.get(n) is None or (now - since[n]).total_seconds() >= DISK_STEADY_DAYS * 86400 for _d, n in calm) \
+                and not self.muted(DISK_STEADY_ALERT):
+            self.disk_steady_told = {**self.disk_steady_told, **{n: iso(now) for _d, n in calm}}
+            self.alert(DISK_STEADY_ALERT, f"{disk_steady_words(calm)}. If a clean-up is missed, or the disk gets nearly full, "
+                                          "the usual alert comes")
 
     def space_beside(self, days=(7, 30), lib=None):
         """1.1.8: what stands beside "space saved": the change in free space over the upgrade report's own days (up to
@@ -1948,7 +2285,8 @@ class Service:
             ifor = getattr(self, "ignored_for", None) or {}
             self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
-                    "alert_said": self.alert_said,
+                    "push_wait": self.push_wait,
+                    "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
@@ -2239,6 +2577,7 @@ class Service:
         silent_before = (self.jobs.get(name) or {}).get("no_answer")
         runs_before = [r for r in (self.jobs.get(name) or {}).get("runs") or [] if isinstance(r, dict)]
         night_before = (self.jobs.get(name) or {}).get("night")
+        owed = _strs((self.jobs.get(name) or {}).get("unanswered"))
         # built whole, then swapped in under the lock: save() and the page read self.jobs from other threads, and
         # a dict that gains keys while json.dump walks it raises
         job = {"last": iso(start), "rc": rc, "duration": round(self.mono() - t0, 1),
@@ -2270,6 +2609,11 @@ class Service:
         again = job.get("not_read") and not (self.jobs.get(name) or {}).get("not_read")
         if name == "verify":
             self._verify_away(rc, lines, end, job)
+        down = job_down_libs(name, rc, summ, lines, self._lib_names(), self._known_down())
+        if down:                                        # 1.2.7 (U8-2): it runs again once they answer (_libs_back)
+            job["lib_down"] = {"libs": down, "at": iso(end)}
+        if down or owed:            # kept over a run that fails for another reason, until a good one (_libs_answered)
+            job["unanswered"] = sorted({*down, *owed})
         with self.lock:
             self.jobs[name] = job
         if again and hasattr(self, "recheck_due") and self._recheck_on(name):
@@ -2284,6 +2628,8 @@ class Service:
             # a Run now keeps the schedule: one that ran across the nightly time doesn't take the nightly run's place
             self.next[name] = next_run(self.job_spec(name), end, start)
         failed = False
+        if name == "leaving-soon":
+            self.leaving_soon_notices(lines)
         if name == "verify":
             self.sweep["stopping_for_verify"] = False
             if rc == 0:
@@ -2320,13 +2666,14 @@ class Service:
                     # the setup wizard's first check, before any check passed: said on its done page, not pushed
                     self.log("service").write(f"{end:%m-%d %H:%M} the setup wizard's config check didn't pass yet "
                                               "(no alert: none has passed before)\n")
-                elif not self.config_unedited():
+                elif not self.config_unedited() and not self._app_down(name, end):
                     self.alert("verify failed", f"Config check failed: {verify_reason(lines, summ)}. The upgrade "
                                                 "search waits until it passes.")
             self.verify_quiet_once = False          # one check only: the next one alerts as always
         elif name == "drift" and rc == 1 and only_unreachable(summ) and \
                 not {"edits", "key"} & set((job.get("libraries") or {}).values()):
-            self.alert("drift not checked", summ)       # a library didn't answer: nobody edited anything
+            if not self._app_down(name, end):
+                self.alert("drift not checked", summ)       # a library didn't answer: nobody edited anything
         elif name == "drift" and rc == 1 and summ.startswith("DRIFT:"):
             self.alert("drift found", summ or "live differs from the desired state")
         elif name == "drift" and rc == 1 and update_waiting_words(summ):
@@ -2339,7 +2686,7 @@ class Service:
             self.alert("arr settings changed", summ + self.settings_safety_words())   # low: once a day per key
         elif name == "fleet" and (rc == 0 or rc == 1 and summ.startswith("FLEET:")):
             self.fleet_after(rc, summ, lines, end)
-            self._verify_app_back(end)
+            self._apps_back(end)
         elif name == "groups-report" and rc == 1 and summ.startswith("GROUPS REPORT:"):
             self.alert("new release groups", summ)
         elif name == "upgrade-report" and rc == 1 and summ.startswith("UPGRADE REPORT:"):
@@ -2350,18 +2697,6 @@ class Service:
             pass                                        # findings are on the To fix page; not a failed job
         elif rc == 1 and name in AUDIT_HEADLINES and summ.startswith(AUDIT_HEADLINES[name]):
             pass                                        # the read-only audits: findings go to To fix, not alerts
-        elif name == "leaving-soon" and rc == 0:
-            # digest lines: titles that entered the collection, and titles near their grace deadline
-            for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
-                             ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
-                found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
-                if found:
-                    self.alert(key, SECRET_RX.sub("[redacted]", "\n".join(found))[:400], "digest")
-            # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
-            for x in lines:
-                m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,600})\Z", x.strip())
-                if m:
-                    self.requester_notice(m.group(1), SECRET_RX.sub("[redacted]", m.group(2))[:400])
         elif name == "dict-watch" and rc == 1 and summ.startswith("DICT WATCH:"):
             self.alert("Dictionarry lists changed", summ)
         elif name == "queue-clean" and rc == 1 and any(x.startswith("SAFETY STOP") for x in lines):
@@ -2388,6 +2723,8 @@ class Service:
         # the last JOB_RUNS_KEPT runs (time, exit code, how it went) for Tasks' dots; each links to its log
         run = {"at": iso(start), "rc": rc, "kind": "failed" if failed else "setup" if needs_setup({"rc": rc, "summary": summ})
                or setup_waiting(summ) else "findings" if rc or report_findings(name, summ) else "ok"}
+        if failed and run_why(summ):
+            run["why"] = run_why(summ)
         quiet = no_answer_kind(summ) if failed and not timed_out and (job_every_hours(self.job_spec(name)) or 24) <= 1 else ""
         with self.lock:
             self.jobs[name] = dict(self.jobs[name], fails=fails + 1 if failed else 0, no_answer=quiet or None,
@@ -2398,8 +2735,15 @@ class Service:
             # fails too (as high). 1.1.9 (G6-2): one library that couldn't be read, then the media server itself, are two
             # short ones; a third run in a row that fails is said whatever it is
             self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer: {summ} (said if the next run fails too)\n")
-        elif failed and not self.config_unedited():        # a fresh install's jobs fail until the config is edited
+        elif failed and not self.config_unedited() and not self._app_down(name, end):
+            # (a fresh install's jobs fail until the config is edited)
             self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
+        if name != "fleet" and (not down or name == "drift") and not only and not job.get("not_read") and run["kind"] in ("ok", "findings"):
+            back = self._libs_answered(name, rc, job, lines, owed)
+            if job.get("unanswered"):
+                with self.lock:
+                    self.jobs[name] = dict(self.jobs[name], unanswered=[n for n in job["unanswered"] if n not in back])
+            self._libs_back(end, back)                      # no need for the Apps check
         if not failed:
             # a run stopped for a missing setting didn't run "without an error": it is said as what it is now
             self.resolve(f"job failed: {name}", "it now needs a setting: Tasks says which"
@@ -2577,6 +2921,8 @@ class Service:
                 t = parse_iso(getattr(self, attr, None))
                 if t is not None and t > now:
                     setattr(self, attr, iso(now))
+            self._push_clock_back(now, back)
+            self.disk_steady_told = {n: iso(now) if (parse_iso(t) or now) > now else t for n, t in self.disk_steady_told.items()}
             self.side_retry.clear()
         self._update_stamps_back(now, back)
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
@@ -2624,6 +2970,8 @@ class Service:
             self._clock_jumped_back(prev, now)
         elif prev is None and (parse_iso(self.ver_changed_at) or now) - now > CLOCK_BACK_SLACK:
             self._update_stamps_back(now, datetime.timedelta(0))
+        if self.shutdown_at is None:
+            self._side("waiting pushes", self._push_tick, now)       # before the lock: a send can take 20 s
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()
@@ -5471,10 +5819,10 @@ class Service:
             r = notify_open(target_request(t, u, "Optimizearr test", "A test from Settings → Notifications.",
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
             res = delivery_result(r, kind=kind)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
         except Exception as e:
             res = delivery_result(None, e)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
             # the words first (built from the status alone, never the URL), then the exact error, redacted
             words = delivery_words(res, kind)
             raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
@@ -5954,12 +6302,13 @@ class Service:
     def mutes_path(self):
         return os.path.join(self.state_dir, "notify-mutes.json")
 
-    def note_delivery(self, target, key, level, result):
-        """one row in the bounded delivery log: when, the target's kind (never its URL or topic), the alert key, the
-        level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
+    def note_delivery(self, target, key, level, result, tid="", again=False):
+        """one row in the bounded delivery log: when, the target's kind (never its URL or topic) and its id (target_id's
+        hash), the alert key, the level and the HTTP status, error kind or "muted", "again" for one sent before. Kept to
+        NOTIFY_LOG_KEEP rows."""
         rec = {"at": iso(self.clock()), "target": target if target in NOTIFY_LOG_TARGETS else "other",
                "key": arrtool.redact(str(key or ""))[:NOTIFY_KEY_MAX], "level": str(level or "")[:12],
-               "result": arrtool.redact(str(result or ""))[:120]}
+               "result": arrtool.redact(str(result or ""))[:120], **({"id": str(tid)} if tid else {}), **({"again": True} if again else {})}
         lock = self.__dict__.setdefault("_notify_log_lock", threading.Lock())
         with lock:
             try:
@@ -5990,7 +6339,8 @@ class Service:
             except ValueError:
                 continue
             if isinstance(r, dict):
-                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result")})
+                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result", "id")}
+                           | ({"again": True} if r.get("again") is True else {}))
         return out
 
     def _read_mutes(self):
@@ -6015,11 +6365,12 @@ class Service:
     def muted(self, key):
         """a push for key is held back: the owner muted exactly that key (its reminders and its "resolved" push go
         with it). A mute of the disk alert covers its "nearly full" pushes too, as before 1.1.9; theirs covers only them.
+        So with the notice about clean-ups that keep a disk steady.
         The alerts notify.levels can't lower are never muted."""
         key = str(key or "")
         if not key or key in ALWAYS_PUSH:
             return False
-        return key in self.mutes() or key == DISK_LOW_ALERT and DISK_ALERT in self.mutes()
+        return key in self.mutes() or key in (DISK_LOW_ALERT, DISK_STEADY_ALERT) and DISK_ALERT in self.mutes()
 
     def mute_check(self, key, days=None):
         """the key and duration a Mute… form may save: a key the delivery log lists (or one muted now), never an
@@ -7291,6 +7642,9 @@ class Service:
             return None
         if ver.get("rc") not in (0, None):
             return None
+        # 1.2.7: nor while a movie waits for its Lossless copy: both checks pass then, and the plan has to show its move
+        if lossless_hold(ver.get("summary"), self.read_verified()) or "move" in (drift.get("libraries") or {}).values():
+            return None
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}
         managed = {n for n, c in insts.items() if isinstance(c, dict) and c.get("mode") != "protect"}
@@ -7640,12 +7994,20 @@ class Service:
         prev = self.jobs.get("verify") or {}
         job = dict(prev, last=iso(start), rc=rc, summary=summ, duration=took,
                    passed=iso(start) if rc == 0 else prev.get("passed"))
+        job.pop("lib_down", None)
+        libs = job_down_libs("verify", rc, summ, lines, self._lib_names())
+        if libs:
+            job["lib_down"] = {"libs": libs, "at": iso(self.clock())}
+        owed = _strs(job.pop("unanswered", None))
+        if rc != 0 and (libs or owed):
+            job["unanswered"] = sorted({*libs, *owed})
         self._verify_away(rc, lines, self.clock(), job)
         with self.lock:
             self.jobs["verify"] = job
         if rc == 0:
             self.sweep["blocked"] = None
             self.resolve("verify failed", "the config check after Apply passed")
+            self._libs_back(self.clock(), self._libs_answered("verify", rc, job, lines, owed))
             self._check_covered()
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
@@ -12158,13 +12520,15 @@ class Service:
         out["stray"], out["read_only_rules"] = ls_blocking_libraries(self.cfg)       # why it can't be turned on (APPS-6)
         out["servers"] = sorted(set(ls_lib_servers(self.cfg).values()))
         out["ms_kinds"] = ls_ms_kinds(self.cfg)
+        out["uncounted"] = arrtool.ls_uncounted_plays(self.cfg)
         out["promote_plex_only"] = bool(any(arrtool.ls_promote_flags(conf)) and
                                         set(ls_lib_servers(self.cfg).values()) - {"plex"})
         return out
 
-    def ls_delete_args(self, op, sels):
+    def ls_delete_args(self, op, sels, shown=()):
         """Delete ticked… / Clear in Seerr… -> ls-delete's arguments, every value checked here (arrtool checks them,
-        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap"""
+        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap. shown: the
+        confirm page's own seasons fields, "library:key=1,2" (a title kept by season)"""
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         if op not in ("delete", "seerr"):
             raise ValueError("not one of Leaving Soon's buttons")
@@ -12183,13 +12547,18 @@ class Service:
                 clean.append(s)
         if not clean:
             raise ValueError("tick at least one title first")
+        for s in shown:
+            m = arrtool.LS_SHOWN_RX.match(s or "")
+            if op != "delete" or not m or m.group(1) not in clean:
+                raise ValueError("the confirm page's list of seasons can't be read; open it again. Nothing was deleted")
         cap = min(conf["delete"]["max_per_batch"], arrtool.LS_DELETE_HARD_MAX)
         if op == "seerr" and len(clean) != 1:
             raise ValueError("Clear in Seerr: one title at a time")
         if len(clean) > cap:
             raise ValueError(f"{len(clean)} titles ticked: at most {cap} per confirm "
                              "(leaving_soon.delete.max_per_batch); nothing was deleted")
-        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean]
+        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean] + \
+            [f"--shown={s}" for s in dict.fromkeys(shown)]
 
     def _ls_delete_exec(self, args, timeout):
         if not self.act_slots.acquire(blocking=False):
@@ -15008,7 +15377,10 @@ class Service:
     def _safe_summary(self):
         try:
             s = self.summary()
-            return {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
+            out = {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
+            ro = set(read_only_libs(self.cfg)[0])           # those are never in the share: nothing is missing
+            out["x265_without"] = old_readings({n: v for n, v in self.trends(30)[0].items() if n not in ro}, self.clock())
+            return out
         except Exception:
             return {}
 
@@ -15028,7 +15400,8 @@ class Service:
         # G1 S2: the x265 share, mis-scored and cutoff counts over the scored libraries only, by the same function
         # Trends and the weekly report use (a Read only library isn't audited: its old history is not counted)
         ro_now = set(read_only_libs(self.cfg)[0])
-        scored = {n: v for n, v in libs.items() if n not in ro_now}
+        # 1.2.7: nor one whose last reading is old (Trends leaves it out of its totals too)
+        scored = {n: v for n, v in read_lately(libs).items() if n not in ro_now}
         beside = self.space_beside((30,))
         # a count that starts after a jump isn't 30 days' change: null here, said in words on the pages
         f30, bins = beside["free"]["30"], beside["bins"]["bytes"]
@@ -15300,14 +15673,18 @@ class Service:
             robots.append(f"indexers (30 days, share of grabs imported): best {ranked[0].get('indexer')} "
                           f"{ranked[0]['success']}%, worst {ranked[-1].get('indexer')} {ranked[-1]['success']}%")
             links.append("/indexers")
-        share, (then, moved) = libs_x265_share(libs), x265_share_change(libs)
+        fresh = read_lately(libs)               # 1.2.7 (F1-3): never an old audit's number as this week's
+        share, (then, moved) = libs_x265_share(fresh), x265_share_change(fresh)
         y, w, _ = now.isocalendar()
         ro, managed = read_only_libs(self.cfg)
         ro = [n for n in ro if n not in libs]
         # Read only libraries aren't audited: "not checked", never a 0 or "no history yet" that reads as pending
         head = (f"x265 {share}%" + (f" ({moved:+.1f} pts in 4 weeks)" if moved is not None
                                     else "") if share is not None else
-                "x265 not checked (every library is Read only)" if ro and not managed else "no audit history yet")
+                "x265 not checked (every library is Read only)" if ro and not managed else
+                "no library read this week" if libs else "no audit history yet")
+        if fresh and len(fresh) < len(libs):
+            head += f" · {plural(len(libs) - len(fresh), 'library', 'libraries')} not read lately"     # no name: a push's headline
         head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
                  + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
@@ -15443,7 +15820,7 @@ class Service:
         errs_ = fl_.get("connect_errors") if isinstance(fl_.get("connect_errors"), dict) else {}
         tied_ = set()
         for lib in [str(x) for x in fl_.get("unreachable") or []][:20]:
-            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and down_tied(lib, k, p.get("msg"))]
+            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and down_tied(lib, k, p.get("msg"), p.get("libs"))]
             tied_.update(tied)
             also = sorted({"Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0]
                            for k in tied if k == "verify failed" or k.startswith("job failed: ")} |
@@ -15465,14 +15842,19 @@ class Service:
                 link=f"/settings?tab=libraries#lib-{lib}" if _LIB_ANCHOR_RX.match(lib) else "/apps",
                 go="Its settings" if _LIB_ANCHOR_RX.match(lib) else "Apps")
             items[-1]["run"] = "fleet"
-        for lib, ks in failed_while_down([dict(p, key=k) for k, p in sorted(probs_now.items()) if k not in tied_],
+        back_ = [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in sorted(jobs_now.items())
+                 if down_mark(j, back=True) and job_pill(n, j)[0] == "failed" and f"job failed: {n}" not in probs_now]
+        for lib, ks in failed_while_down([dict(p, key=k) for k, p in sorted(probs_now.items()) if k not in tied_] + back_,
                                          jobs_now, fl_).items():
             tied_.update(ks)
+            many = " and " in lib                       # two that went away together
             names = sorted("Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0] for k in ks)
-            add("problem", lib, f"was-down:{lib}", f"{plural(len(ks), 'check or job', 'checks and jobs')} failed while "
-                f"{lib} was down", f"{lib} answers again. Failed: {', '.join(names)}.",
-                "Nothing to fix. " + again_words(ks, {n: {"next": next_run(self.job_spec(n), self.clock())} for n in
-                                                      jobs_now}) + " Or press Run now on Tasks.",
+            add("problem", None if many else lib, f"was-down:{lib}",
+                f"{plural(len(ks), 'check or job', 'checks and jobs')} failed while {lib} {'were' if many else 'was'} down",
+                f"{lib} answer{'' if many else 's'} again. Failed: {', '.join(names)}.",
+                "Nothing to fix. " + again_words(ks, {n: {"next": next_run(self.job_spec(n), self.clock()),
+                                                          "due_again": n in self.recheck_due or n in self.queue}
+                                                      for n in jobs_now}) + " Or press Run now on Tasks.",
                 link="/system/tasks", go="Tasks")
         # review 6 (F1-13): jobs one app's key or address made fail are one row, as on Status (_same_app_fails)
         also_of = {}
@@ -16184,8 +16566,8 @@ class Service:
                     f"{r.get('streak')} searches brought nothing better in"
                     + (": " + "; ".join(str(x[0] if isinstance(x, list) else x) for x in _lst(r.get("near")) if x)
                        if r.get("near") else ""),
-                    ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search has "
-                     "stopped trying it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
+                    ("Unmonitor it (asks first), stage Keep this copy, or change its profile: the upgrade search skips "
+                     "it for now. Press Stop skipping to let it be tried again." if sn and sn.get("snoozed")
                      else "Unmonitor it (asks first), press Skip in upgrade search, or change its profile: it may not "
                      "exist at this quality."),
                     link="/search", acts=acts, snooze=sn,
@@ -16725,7 +17107,7 @@ class Service:
     def libs(self):
         """{library: {"app", "mode"}} for the libraries in the config: which page buttons each row may have"""
         return {n: {"app": c.get("app"), "mode": c.get("mode"), "rename": c.get("rename") is True,
-                    "archived": c.get("archived") is True} for n, c in
+                    "archived": c.get("archived") is True, **({"small_files": True} if small_files_on(c) else {})} for n, c in
                 ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
 
     def _act_ok(self, n):
@@ -16764,6 +17146,14 @@ class Service:
         seasons = [x for x in seasons if isinstance(x, int) and x >= 0][:SEASON_BUTTONS]
         return [dict(base, season=str(x), label="Interactive Search: Specials" if x == 0 else
                      f"Interactive Search season {x}") for x in seasons]
+
+    def writers_on(self):
+        """1.2.7 (U6-1): the jobs that change things by themselves now, by name, for the footer: turned on, set up and not
+        held back by Report only (job_write_state, as Tasks' badge)"""
+        cfg = self.cfg or {}
+        on = [job_label(n)[0] for n in JOB_ORDER if self.job_spec(n).get("enabled") is not False
+              and job_write_state(n, cfg)[0] is True and not self.job_waits_setup(n)]
+        return ["Upgrade search"] * bool(self.sweep_job_on() and not self.report_only_on()) + on
 
     def sweep_job_on(self):
         """is the upgrade search turned on in the schedule"""
@@ -18001,6 +18391,7 @@ class Service:
                     + quarantine_expire_words(qr.get("expire_days"), qr.get("cleanup_enabled")),
                     kind="in the quarantine", acts=[{"do": "quarantine-undo", "target": b, "label": "Move back…"}],
                     files=[short_path(str(q.get("src"))) for q in rs][:200])
+        self.notify_fix_rows(add)
         # integrity-scan: files ffprobe can't decode
         ig = self.report("integrity") or {}
         fails = [r for r in ig.get("failures") or [] if isinstance(r, dict)] \
@@ -18453,6 +18844,7 @@ class Service:
         # made by an older version (after an update), or Edits in Radarr or Sonarr from before the last Apply: not current
         j["old"] = self.result_is_old(n)
         j["due_again"] = n in (getattr(self, "recheck_due", None) or {})     # it runs again by itself in a moment
+        j["when_back"] = bool(down_mark(j, back=False)) and self._runs_when_back(n)    # ... once its library answers
         j.pop("differs", None)                 # only To fix's Hide reads it
         j.pop("night", None)                   # Last night's own record (night_add): read from the jobs, not shown
         if n == "drift":
@@ -18846,7 +19238,7 @@ class Service:
         c = getattr(self, "_nav_disk", None)
         if c is None or len(c) < 3 or c[2] != key or time.monotonic() - c[0] > NAV_FOOT_DISK_S:
             try:
-                d = disk_left(self.trends(30)[0])
+                d = disk_left(read_lately(self.trends(30)[0]))
             except Exception:
                 d = None
             c = self._nav_disk = (time.monotonic(), d, key)
@@ -18914,7 +19306,7 @@ class Service:
             c = getattr(self, "_guards_cache", None)
             guards = c[1][0] if c and isinstance(c[1], tuple) else []
         try:
-            libs = self.trends(30)[0]
+            libs = read_lately(self.trends(30)[0])            # 1.2.7: not an old reading as today's space
         except Exception:
             libs = {}
         cfg = self.cfg or {}
@@ -19123,7 +19515,7 @@ class Service:
             "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
-            "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg")} for k, p in sorted(self.problems_now().items())],
+            "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg"), "libs": p.get("libs")} for k, p in sorted(self.problems_now().items())],
             "digest_waiting": len(self.digest),
             "to_fix": self._safe_fix_counts(),
             "misscored": self._safe_mismatch_counts(),

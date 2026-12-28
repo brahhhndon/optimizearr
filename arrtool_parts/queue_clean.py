@@ -339,12 +339,22 @@ def queue_stays_too(row, t, cfg, cli, ctx, kind=""):
 QUEUE_STAYS_WORDS = "stays in the queue until it finishes, because its torrent has to stay in the client"
 
 
+KEEP_LATE = "not read yet)"             # how _away_reason's words end when its time ran out: the next snapshot goes on
+KEEP_UNREAD = "couldn't be read just now)"      # and when a client didn't give a file list: the next snapshot asks again
+
+
 def queue_hold_staying(rows):
     """1.2.6: hold each row whose torrent stays in the queue too (queue_stays_too), as the run's other holds do: never
     removed, and never listed as about to go. One that something else holds keeps that reason"""
     for r in rows:
         if r.get("stays") and not r.get("held"):
             r.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
+        elif r.get("act") and not r.get("held") and r["category"] != "malware" and \
+                str(r.get("keep_in_client") or "").endswith((KEEP_LATE, KEEP_UNREAD)):
+            # 1.2.7: taken off now, its torrent would stay behind in the client, and no run would look at it again
+            r.update(act=False, held="another torrent's file list couldn't be read; the next run asks for it again"
+                     if r["keep_in_client"].endswith(KEEP_UNREAD) else
+                     "the check for shared files isn't done yet; the next run goes on with it")
     return rows
 
 
@@ -2055,11 +2065,12 @@ NOT_UPGRADE_LIB_WHY = {
              "trusted there yet",
     "update": "this version of Optimizearr has changes to apply in {lib}, so 'not an upgrade' can't be trusted there "
               "until you apply them",
+    "move": "a movie in {lib} waits to move to its Lossless copy, so 'not an upgrade' can't be trusted there until you apply it",
     "down": "the last Edits in Radarr or Sonarr check couldn't reach {lib}, so its formats weren't checked",
     "key": "the key for {lib} was refused in the last Edits in Radarr or Sonarr check, so its formats weren't checked",
 }
 NOT_UPGRADE_LIBS_MAX = 100
-NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|update|down|key)\Z")
+NOT_UPGRADE_LIB_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})=(clean|edits|update|move|down|key)\Z")
 
 
 def not_upgrade_libs(args):
@@ -2077,7 +2088,7 @@ def not_upgrade_libs(args):
     for x in items:
         m = NOT_UPGRADE_LIB_RX.match(x)
         if not m or ".." in m.group(1) or m.group(1) in out:
-            die("--not-upgrade-libs: each item is library=clean|edits|update|down|key, every library once")
+            die("--not-upgrade-libs: each item is library=clean|edits|update|move|down|key, every library once")
         out[m.group(1)] = m.group(2)
     if not out or len(out) > NOT_UPGRADE_LIBS_MAX:
         die(f"--not-upgrade-libs: 1 to {NOT_UPGRADE_LIBS_MAX} libraries")
@@ -2196,11 +2207,14 @@ def _cmd_queue_clean(model, args):
     try:
         with open(state_path(model, "verified.json")) as fh:
             vh = json.load(fh) or {}
-        vh, was_empty = vh.get("desired_hash"), set(vh.get("empty") or ())
+        vh, was_empty, to_move = vh.get("desired_hash"), set(vh.get("empty") or ()), set(vh.get("to_lossless") or ())
     except (OSError, ValueError, AttributeError, TypeError):
-        vh, was_empty = None, set()
+        vh, was_empty, to_move = None, set(), set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
-                   if vh != desired_hash(model) else "")
+                   if vh != desired_hash(model) else
+                   # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
+                   f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
+                   "held in every library until you apply it" if to_move else "")
     nu_hold = drift_hold or verify_hold
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)

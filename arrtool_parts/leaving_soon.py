@@ -1231,10 +1231,75 @@ def ls_own_writes(model):
     return out
 
 
-def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, log=print, save=None):
+LS_SAID_MAX = 10                       # titles a notice names; the rest are a count
+
+
+def ls_title_words(x):
+    """a title as a notice names it: "Show One (season 1)" when only those seasons are in"""
+    ss = [s for s in x.get("seasons") or [] if _plain_int(s)]
+    if not ss:
+        return str(x.get("title"))
+    nums = [str(s) for s in ss if s]
+    words = [f"season{'' if len(nums) == 1 else 's'} {', '.join(nums)}"] * bool(nums) + ["specials"] * (0 in ss)
+    return f"{x.get('title')} ({' and '.join(words)})"
+
+
+def ls_by_date(rows):
+    """"after 2026-12-28: Alpha, Bravo; after 2027-01-10: Show One (season 1)": each title's own date, soonest first"""
+    rows = sorted(rows, key=lambda x: (_ts(x.get("deadline")) or 0, str(x.get("title"))))
+    days = collections.OrderedDict()
+    for x in rows[:LS_SAID_MAX]:
+        days.setdefault(_day(x.get("deadline")), []).append(ls_title_words(x))
+    return "; ".join(f"after {d}: {', '.join(ts)}" for d, ts in days.items()) + (
+        f"; and {len(rows) - LS_SAID_MAX} more" if len(rows) > LS_SAID_MAX else "")
+
+
+def ls_play_saves(lib, rows):
+    """does a play take every one of these titles out again? Not one that is in by its tag (tag_schedules)"""
+    return bool(rows) and all(
+        lib.get("exclude_played_within_days") or x.get("rule") in ("watched_more_than_days",
+                                                                   "never_played_added_more_than_days")
+        or not x.get("rule") and not lib.get("tag_schedules") for x in rows)
+
+
+def ls_said_row(k, e):
+    return {"key": k, "title": e.get("title"), "deadline": e.get("deadline"), "seasons": e.get("seasons") or [],
+            "rule": e.get("rule") or ""}
+
+
+def ls_print_said(rep):
+    """the lines the service's notices are made of, one library's"""
+    for tag in ("new", "due", "shrink"):
+        for line in rep[f"{tag}_lines"]:
+            print(f"LEAVING SOON {tag.upper()}: {line}", flush=True)
+
+
+def ls_hand_over(model, conf, done, comps, seerr, now_ts):
+    """after each library's lines are printed: the requesters' own lines, then every notice is marked as said and saved.
+    In this order, a run that is cut off says a notice twice and never not at all. done: {library: (its state, its
+    report, the titles that entered in this run)}"""
+    if not done:
+        return
+    if seerr is not None:
+        for h, text in ls_requester_lines(ls_requester_names(model), conf,
+                                          {n: rep for n, (_, rep, _) in done.items()}, comps, seerr):
+            print(f"LEAVING SOON FOR {h}: {text}", flush=True)
+    warns = ls_warn_list(conf)
+    for v, rep, just in done.values():
+        # a show with no season left was named in no notice, so it isn't marked as warned either
+        ls_due_warnings({k: e for k, e in v["entries"].items() if e.get("seasons") != []}, just, warns, now_ts, True)
+        for x in rep["entered"]:
+            v["entries"][x["key"]].pop("unsaid", None)
+        for k in rep["shrink_keys"]:
+            v["entries"][k]["shrink_said"] = True
+    write_ls_state(model, {n: v for n, (v, _, _) in done.items()}, now_ts)
+
+
+def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, log=print, save=None, done=None):
     """the collection changes for each instance in comp -> (state updates, per-instance report). With apply, Plex is
     written (journaled); without, nothing is. Only titles this tool put in the collection are ever taken out.
-    save(library, its state): called after each write, so a run that is stopped half way leaves a state that knows it"""
+    save(library, its state): called after each write, so a run that is stopped half way leaves a state that knows it.
+    done: a dict that gets each library as it is finished, for ls_hand_over (a later one may stop the run)"""
     own = ls_own_writes(model)
     grace = ls_grace_secs(conf)                     # with efficient_first: grace_days + second_grace_days
     shrink = float(conf["grace_days"]) * 86400 if ls_efficient_first(conf)["enabled"] else None
@@ -1305,7 +1370,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         (entries.get(k) or {}).get("status") not in ("in", "owner")):
                     it = (c.get("items") or {}).get(k) or entries.get(k) or {}
                     entries[k] = {"title": it.get("title") or k, "year": it.get("year"), "id": it.get("id"), "rk": rk,
-                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False}
+                                  "entered": int(at), "deadline": int(at + grace), "status": "in", "warned": False,
+                                  "unsaid": True}
             # leave: an entry that is no longer a candidate
             for k, e in sorted(entries.items()):
                 if e.get("status") != "in" or k in c["cands"]:
@@ -1375,7 +1441,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if apply:
                     entries[r["key"]] = {"title": r["title"], "year": r["year"], "id": r["id"], "rk": r["rk"],
                                          "entered": int(now_ts), "deadline": int(now_ts + grace), "reason": r["reason"],
-                                         "rule": r.get("rule") or "", "status": "in", "warned": False}
+                                         "rule": r.get("rule") or "", "status": "in", "warned": False,
+                                         "unsaid": True}           # until its notice was handed over (ls_hand_over)
                     if shrink is not None:
                         entries[r["key"]]["shrink_at"] = int(now_ts + shrink)     # efficient_first: stage Efficient
                     if r.get("seasons"):
@@ -1394,32 +1461,36 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                         rep["failed"].append(f"{e.get('title')}: not in the collection on read-back")
                         e.update(status="removed", left_at=int(now_ts), left_why=f"{LS_UNCONFIRMED} by {srv}")
                 members = set(now_members)
-            if rep["added"]:
-                when = _day(now_ts + grace)
-                rep["new_lines"].append(f"{len(rep['added'])} title(s) entered {title!r} in {isec['title']} ({n}): "
-                                        + ", ".join(str(x["title"]) for x in rep["added"][:8])
-                                        + (" ..." if len(rep["added"]) > 8 else "")
-                                        + (f"; to stage as Efficient after {_day(now_ts + shrink)}" if shrink else "")
-                                        + f"; offered for unmonitoring after {when}")
-            due = ls_due_warnings(entries, just, warns, now_ts, apply)
+            # what a notice says: the titles that entered and weren't said yet (an earlier run may have been cut off), and
+            # those near their deadline. Which season leaves, and each title's own date
+            keeps = lambda rows: " A title someone watches before that stays." if ls_play_saves(lib, rows) else ""  # noqa: E731
+            # (a per_season show none of whose seasons matches any more is in none: nothing of it leaves)
+            said = {k: e for k, e in entries.items() if e.get("status") == "in" and e.get("seasons") != []}
+            rep["entered"] = [ls_said_row(k, e) for k, e in said.items() if e.get("unsaid")]
+            if rep["entered"]:
+                small = sorted(_ts(e.get("shrink_at")) for e in said.values() if e.get("unsaid") and _ts(e.get("shrink_at")))
+                rep["new_lines"].append(f"{plural_n(len(rep['entered']), 'title')} entered {title!r} in {isec['title']}, "
+                                        f"leaving {ls_by_date(rep['entered'])}."
+                                        + (f" To stage as Efficient after {_day(small[0])}"
+                                           + (" at the earliest." if _day(small[0]) != _day(small[-1]) else ".")
+                                           if shrink and small else "")
+                                        + keeps(rep["entered"]))
             dk = {id(e): k for k, e in entries.items()}
-            rep["due"] = [{"key": dk.get(id(e)), "title": e.get("title"), "deadline": e.get("deadline")} for e in due]
-            if due:
-                rep["due_lines"].append(f"{len(due)} title(s) in {title!r} ({n}) reach their grace deadline by "
-                                        f"{_day(max(e['deadline'] for e in due))}: "
-                                        + ", ".join(str(e.get("title")) for e in due[:8]) + (" ..." if len(due) > 8 else "")
-                                        + "; then plan offers to unmonitor them (nothing is deleted)")
+            rep["due"] = [ls_said_row(dk[id(e)], e) for e in ls_due_warnings(said, just, warns, now_ts, False)]
+            if rep["due"]:
+                rep["due_lines"].append(f"{plural_n(len(rep['due']), 'title')} in {title!r} in {isec['title']} "
+                                        f"leave{'s' if len(rep['due']) == 1 else ''} soon, {ls_by_date(rep['due'])}."
+                                        + keeps(rep["due"]) + ("" if ls_delete_conf(conf.get("delete"))["enabled"] else
+                                                               " Nothing is deleted."))
             rep["shrink_lines"] = []
-            sh = [e for k, e in entries.items() if e.get("status") == "in" and _ts(e.get("shrink_at")) and
+            sh = [e for k, e in said.items() if _ts(e.get("shrink_at")) and
                   e["shrink_at"] <= now_ts < (_ts(e.get("deadline")) or 0) and not e.get("shrink_said")]
             if sh:
                 rep["shrink_lines"].append(f"{len(sh)} title(s) in {title!r} ({n}) are past the first grace period: "
                                            + ", ".join(str(e.get("title")) for e in sh[:8])
                                            + (" ..." if len(sh) > 8 else "") + "; stage them as Efficient on the "
                                            "Leaving Soon page to keep a smaller copy (efficient_first)")
-                if apply:
-                    for e in sh:
-                        e["shrink_said"] = True
+            rep["shrink_keys"] = [dk[id(e)] for e in sh]
             # in: what the collection holds after this run (a dry run: the entries that stay)
             rep["in"] = sorted(({"title": e.get("title"), "year": e.get("year"), "entered": e.get("entered"),
                                  "key": k, "id": e.get("id"),
@@ -1439,12 +1510,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             updates[n] = {"synced_at": int(now_ts) if apply and not rep["failed"] else old.get("synced_at"),
                           "section": isec["key"], "entries": entries, "held": held}
             report[n] = rep
+            if done is not None and apply:
+                done[n] = (updates[n], rep, just)
     return updates, report, counts
 
 
 def ls_reentered(e, conf, ent):
     """an entry an undo put back: its old entry date, warnings to be said again, efficient_first's first deadline"""
-    for k in ("left_at", "warned_days", "shrink_said", "shrink_at"):
+    for k in ("left_at", "warned_days", "shrink_said", "shrink_at", "unsaid"):
         e.pop(k, None)
     if ls_efficient_first(conf)["enabled"]:
         e["shrink_at"] = int(ent + float(conf["grace_days"]) * 86400)
@@ -1632,19 +1705,23 @@ def ls_requester_lines(names, conf, report, comps, seerr):
     out = []
     for nm in names:
         low = nm.strip().lower()
-        got = []
+        got, played, asked = [], [], []
         for n, rep in report.items():
             c = comps.get(n) or {}
-            for x in list(rep.get("added") or []) + list(rep.get("due") or []):
+            lib = (conf.get("libraries") or {}).get(n) or {}
+            for x in list(rep.get("entered") or []) + list(rep.get("due") or []):
                 it = (c.get("items") or {}).get(x.get("key"))
                 rq = _ls_seerr(seerr, c.get("app"), it) if it else None
-                if rq and low in rq["by"] and x.get("title") not in [g[0] for g in got]:
-                    got.append((x.get("title"), x.get("deadline")))
+                if rq and low in rq["by"] and x.get("title") not in [g.get("title") for g in got]:
+                    got.append(x)
+                    played.append(ls_play_saves(lib, [x]))
+                    asked.append(bool(lib.get("not_requested_within_days")))
         if got:
-            when = max(int(d or 0) for _, d in got)
-            out.append((_ls_user_hash(nm), f"{len(got)} title(s) you requested are in {conf['collection']!r} and leave "
-                                           f"after {_day(when)} unless watched or requested again: "
-                                           + ", ".join(str(t) for t, _ in got[:10]) + (" ..." if len(got) > 10 else "")))
+            one = len(got) == 1
+            stays = " or ".join(["watched"] * all(played) + ["requested again"] * all(asked))
+            out.append((_ls_user_hash(nm), f"{plural_n(len(got), 'title')} you requested {'is' if one else 'are'} in "
+                                           f"{conf['collection']!r} and leave{'s' if one else ''} {ls_by_date(got)}."
+                                           + (f" A title that is {stays} before that stays." if stays else "")))
     return out
 
 
@@ -1810,6 +1887,26 @@ def ls_server(conf, n):
     return str((conf["libraries"].get(n) or {}).get("server") or conf.get("default_server") or "plex")
 
 
+def ls_uncounted_plays(c, names=None):
+    """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): it asks only a library's own
+    media server. Plex's plays count for a library on Jellyfin or Emby when Tautulli tells them, by the title's name only. c: the config;
+    names: these libraries only (the confirm page's)"""
+    c = c if isinstance(c, dict) else {}
+    libs = (c.get("leaving_soon") if isinstance(c.get("leaving_soon"), dict) else {}).get("libraries")
+    libs = libs if isinstance(libs, dict) else {}
+    on = {ls_lib_server(c, v) for n, v in libs.items() if not str(n).startswith("_") and (names is None or n in names)}
+    out = []
+    for other in [k for k in LS_SERVERS if isinstance(c.get(k), dict) and c[k].get("url")]:
+        blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other} and not (other == "plex" and c.get("tautulli"))]
+        if blind:
+            out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}.")
+        named = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other}] if other == "plex" and c.get("tautulli") else []
+        if named:
+            out.append(f"Plays on Plex count for libraries on {' and '.join(named)} only when Tautulli has the title under the same "
+                       "name.")
+    return out
+
+
 def ls_client(model, srv):
     pc = MediaServerClient(srv, model.c[srv]) if srv != "plex" else PlexClient(model.c["plex"])
     pc.whole = True                     # a list cut short raises: nothing unread counts as "none"
@@ -1842,11 +1939,11 @@ def _leaving_soon_run(model, args, conf, names):
     st = read_ls_state(model)
     journal = Journal(state_path(model, "journals", f"leaving-soon-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
     updates, report, counts = {}, collections.OrderedDict(), collections.Counter()
-    promote = []
+    promote, done = [], collections.OrderedDict()
     try:
         for srv, comp in comps.items():
             u, rp, cn = leaving_soon_sync(model, pcs[srv], conf, comp, st, now_ts, args.apply, journal,
-                                           save=lambda n, v: write_ls_state(model, {n: v}, now_ts))
+                                           save=lambda n, v: write_ls_state(model, {n: v}, now_ts), done=done)
             updates.update(u)
             for n, x in rp.items():
                 x["server"] = srv
@@ -1862,7 +1959,15 @@ def _leaving_soon_run(model, args, conf, names):
             elif any(ls_promote_flags(conf)):
                 promote.append(f"plex_promote: {LS_LABEL.get(srv, srv)} has no Home pinning this tool sets; only "
                                "Plex collections are promoted")
-    except RuntimeError as e:
+    except (RuntimeError, Abort) as e:
+        # the libraries finished before the stop: their notices go out, for their titles are in the collection. The time
+        # of their last whole run stays the old one, as after any run that was stopped
+        for n, (v, rep, _just) in done.items():
+            v["synced_at"] = (st["instances"].get(n) or {}).get("synced_at")
+            ls_print_said(rep)
+        ls_hand_over(model, conf, done, {n: c for comp in comps.values() for n, c in comp.items()}, seerr, now_ts)
+        if isinstance(e, Abort):
+            raise
         print(f"LEAVING SOON: stopped: {redact(e)}" + ("" if not args.apply else " (what was written is in the journal)"))
         write_ls_report(model, args, now_ts, conf, {}, error=f"stopped: {e}",
                         journal=journal.path if journal and os.path.exists(journal.path) else None)
@@ -1902,18 +2007,12 @@ def _leaving_soon_run(model, args, conf, names):
                   + (" ..." if len(rep["owner"]) > 8 else ""))
         for f in rep["failed"]:
             print(f"  FAILED: {f}")
-        for line in rep["new_lines"] if args.apply else []:
-            print(f"LEAVING SOON NEW: {line}")
-        for line in rep["due_lines"] if args.apply else []:
-            print(f"LEAVING SOON DUE: {line}")
-        for line in rep.get("shrink_lines") or [] if args.apply else []:
-            print(f"LEAVING SOON SHRINK: {line}")
     for line in promote:
         print(f"  {line}")
-    if args.apply and seerr is not None:
-        for h, text in ls_requester_lines(ls_requester_names(model), conf, report,
-                                          {n: c for comp in comps.values() for n, c in comp.items()}, seerr):
-            print(f"LEAVING SOON FOR {h}: {text}")
+    if args.apply:                             # last of all: the service reads the end of a long run's lines
+        for rep in report.values():
+            ls_print_said(rep)
+    ls_hand_over(model, conf, done, {n: c for comp in comps.values() for n, c in comp.items()}, seerr, now_ts)
     jpath = journal.path if journal and os.path.exists(journal.path) else None
     if jpath:
         print(f"journal: {jpath}  (undo: leaving-soon --undo {jpath} --apply)")
@@ -2349,6 +2448,7 @@ def ls_mark_unmonitored(model, name, rows, now_ts=None):
 LS_DELETE_DEFAULTS = {"enabled": False, "max_per_batch": 10, "allow_protected": False, "add_import_exclusion": False}
 LS_DELETE_HARD_MAX = 50
 LS_KEEP_TAGS = ("keep",)
+LS_SHOWN_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}:(?:tmdb|tvdb):\d{1,10})=(\d{1,5}(?:,\d{1,5}){0,199})\Z")
 LS_SEL_RX = re.compile(r"^([A-Za-z0-9_.-]{1,100}):((?:tmdb|tvdb):\d{1,10})\Z")
 SEERR_CLEAR_SHAPES = (re.compile(r"^/api/v1/request/\d{1,9}\Z"), re.compile(r"^/api/v1/media/\d{1,9}\Z"))
 LS_UNDERSTOOD = "I understand the files are deleted"
@@ -2916,6 +3016,11 @@ def ls_compute_extra(model, n, cli, app, pc, sec, plex, lib, now_ts, items=None)
     return lib, extra
 
 
+def ls_seasons_size(it, seasons):
+    return sum(((s.get("statistics") or {}).get("sizeOnDisk") or 0) for s in it.get("seasons") or []
+               if isinstance(s, dict) and s.get("seasonNumber") in seasons)
+
+
 def ls_cand_row(k, it, plex, reason, sk, extra):
     """one candidate as compute keeps it: the ids, reason, sort key, size and path (the delete's confirm page), and
     per_season's seasons"""
@@ -2926,8 +3031,7 @@ def ls_cand_row(k, it, plex, reason, sk, extra):
     seasons = (extra.get("_seasons") or {}).get(k) if extra.get("season_data") else None
     if seasons:
         row["seasons"] = list(seasons)
-        size = sum(((s.get("statistics") or {}).get("sizeOnDisk") or 0) for s in it.get("seasons") or []
-                   if isinstance(s, dict) and s.get("seasonNumber") in seasons)
+        size = ls_seasons_size(it, seasons)
     row["size"] = size if isinstance(size, (int, float)) and not isinstance(size, bool) else None
     return row
 
@@ -3317,6 +3421,34 @@ def _gb_words(b):
     return f"{b / 1e9:.1f} GB" if isinstance(b, (int, float)) and not isinstance(b, bool) else "? GB"
 
 
+def ls_shown_seasons(raw):
+    """--shown LIBRARY:KEY=1,2 -> {(library, key): the seasons the confirm page listed for deletion}"""
+    out = {}
+    for s in raw or []:
+        m = LS_SHOWN_RX.match(s or "")
+        if not m:
+            die("--shown: a ticked title and its seasons, e.g. sonarr:tvdb:121361=1,2; nothing was deleted")
+        out[LS_SEL_RX.match(m.group(1)).groups()] = {int(x) for x in m.group(2).split(",")}
+    return out
+
+
+def ls_only_shown(rows, refused, shown, comps):
+    """the rows as the owner confirmed them: of a title kept by season only the seasons the page listed. One the page listed
+    another way (the whole title, or no seasons at all) is refused: nobody confirmed what would go now"""
+    keep = []
+    for r in rows:
+        was, words = shown.get((r["instance"], r["key"])), "the confirm page didn't list what would be deleted now: open it again"
+        if r["seasons"] is not None and was:
+            r["seasons"] = [s for s in r["seasons"] if s in was]
+            r["size"] = ls_seasons_size(comps[r["instance"]]["items"].get(r["key"]) or {}, r["seasons"])
+            words = "none of the seasons on the confirm page matches the rules now"
+        if (r["seasons"] is None) == (was is None) and r["seasons"] != []:
+            keep.append(r)
+        else:
+            refused.append({"instance": r["instance"], "key": r["key"], "title": r["title"], "why": words})
+    return keep
+
+
 def cmd_ls_delete(model, args):
     """Leaving Soon's delete after the grace period, one JSON line. --preview reads only:
     each ticked title re-checked, with size, path and the arrs' recycle bins. Without it: needs --understood (and
@@ -3346,6 +3478,7 @@ def cmd_ls_delete(model, args):
     if len(sels) > cap:
         die(f"{len(sels)} titles ticked: at most {cap} per confirm (leaving_soon.delete.max_per_batch); nothing was "
             "deleted")
+    ls_shown_seasons(getattr(args, "shown", None))          # refused before anything is read
     names = sorted({n for n, _ in sels})
     for n in names:
         if n not in conf["libraries"]:
@@ -3391,17 +3524,45 @@ def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):
     return clients, comps, watch, seerr, ls_window(conf, model)
 
 
+def ls_not_in_collection(model, conf, n, k, e, comp, read=None):
+    """why a title the state calls "in" must not be deleted, by the collection as its media server lists it now ('' when it
+    is still in it, or when Leaving Soon unmonitored it and took it out itself). A title someone took out by hand is kept
+    from that moment, not from the next sync (1.2.7). A collection that is gone, smart or can't be read in full holds
+    nothing. read: {(server, what the collection belongs to): the collection or the refusal}, one read for a whole confirm page"""
+    if e.get("status") != "in":
+        return ""
+    srv, name = ls_server(conf, n), conf["collection"]
+    label = LS_LABEL.get(srv, srv)
+    key = (srv, "" if srv != "plex" else comp["section"]["key"])
+    read = {} if read is None else read
+    if key not in read:
+        try:
+            read[key] = ls_find_collection(ls_client(model, srv), comp["section"], name) or \
+                f"{label} has no {name!r} collection now, so it counts as taken out"
+        except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as err:
+            read[key] = f"the {name!r} collection in {label} couldn't be read just now ({redact(err)[:100]})"
+    col = read[key]
+    if isinstance(col, str):
+        return col
+    if col["smart"]:
+        return f"the {name!r} collection in {label} is a smart one now, so nobody can tell what is still in it"
+    # by the id its server gives the title now: the one saved when it entered can be another title's by now
+    rk = ((comp.get("plex") or {}).get(k) or {}).get("rk")
+    return "" if rk and str(rk) in col["members"] else f"taken out of the {name!r} collection in {label}"
+
+
 def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     now_ts = time.time()
     st = read_ls_state(model)
     clients, comps, watch, seerr, window = _ls_recheck(model, conf, names, sels, now_ts,
                                                        not getattr(args, "preview", False))
-    rows, refused, others = [], [], {}
+    rows, refused, others, cols = [], [], {}, {}
     for n, k in sels:
         inst = st["instances"].get(n) or {}
         e = (inst.get("entries") or {}).get(k)
         why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, comps[n], now_ts) if e else \
             "not in Leaving Soon"
+        why = why or ls_not_in_collection(model, conf, n, k, e, comps[n], cols)
         title = (e or {}).get("title") or k
         if why:
             refused.append({"instance": n, "key": k, "title": title, "why": why})
@@ -3416,6 +3577,8 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         rows.append({"instance": n, "key": k, "id": d["id"], "title": title, "year": d.get("year"),
                      "elsewhere": ls_held_elsewhere(comps[n]["app"], k, *others[n]), "size": d.get("size"), "path": d.get("path"), "seasons": ls_entry_seasons(e, d),
                      "app": comps[n]["app"]})
+    if not getattr(args, "preview", False):
+        rows = ls_only_shown(rows, refused, ls_shown_seasons(getattr(args, "shown", None)), comps)
     recycle = {}
     for n in sorted({r["instance"] for r in rows}):
         try:
@@ -3434,7 +3597,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         if freed is not None and len(whole) < len(rows):
             freed["partial"] = len(rows) - len(whole)        # per-season rows: their seasons' files aren't counted
         return out(ok=True, preview={"rows": rows, "refused": refused, "recycle": recycle, "total": total,
-                                     "freed": freed,
+                                     "freed": freed, "uncounted": ls_uncounted_plays(model.c, {r["instance"] for r in rows}),
                                      "seerr": bool(model.c.get("seerr")), "cap": min(conf["delete"]["max_per_batch"],
                                                                                      LS_DELETE_HARD_MAX),
                                      "import_exclusion": conf["delete"]["add_import_exclusion"]})
@@ -3715,6 +3878,16 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         why = ls_delete_path_refusal(model, cli, cur)
         if why:
             return False, f"{r['title']}: {why}; its files are not deleted"
+    files = None
+    if seasons is not None:
+        try:                                    # 1.2.7: an answer that is no list is no "nothing left to delete"
+            files = get_list(cli, f"/episodefile?seriesId={int(r['id'])}")
+        except (RuntimeError, *NO_ANSWER_ERRORS) as err:
+            return False, f"{r['title']}: its files could not be read ({redact(err)[:100]}); nothing changed"
+    # the last read before the first write: someone can take it out while the confirm page is open
+    why = ls_not_in_collection(model, conf, n, k, e, c)
+    if why:
+        return False, f"{r['title']}: {why}; not deleted"
     info = {"title": str(r["title"])[:120], "instance": n, "id": r["id"], "key": k, "path": str(r.get("path") or ""),
             "size": r.get("size"), "seasons": seasons, "recycle_bin": recycle.get(n) or None}
     _ActJournal.current_item = r["id"]
@@ -3747,8 +3920,7 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         if still:
             return True, f"{r['title']} ({_gb_words(r.get('size'))}; Radarr/Sonarr still lists it: look again)"
         return True, f"{r['title']} ({_gb_words(r.get('size'))})"
-    files = [f for f in cli.get(f"/episodefile?seriesId={int(r['id'])}") or []
-             if isinstance(f, dict) and f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]
+    files = [f for f in files if f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]
     cli.journal = _LsDeleteJournal(jpath, f"Leaving Soon: delete {r['title']} season(s) "
                                           f"{', '.join(str(s) for s in seasons)}", dict(info, files=len(files)))
     paths = [f"/episodefile/{f['id']}" for f in files]

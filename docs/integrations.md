@@ -132,7 +132,7 @@ may change; as an object it also maps each library to your Radarr and Sonarr (ed
 the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
 left out; `"watch_history": false` turns it off for `watch-audit`, which then
 calls no title unwatched; Leaving Soon always reads it for a library on this
-server). The server keeps each user's last play of a title, not a log.
+server, and only for those). The server keeps each user's last play of a title, not a log.
 
 Everything Plex does works with Jellyfin and Emby, through their own fixed-shape gates
 ([write-gates.md](write-gates.md)): media-check, the date fix, Leaving Soon (its collection, delete after the grace
@@ -302,7 +302,8 @@ names get a 421.
 | `/api/scorecard` | the indexer and release-group scorecard (`indexers[]`, `groups[]`, `lq_candidates[]`) |
 | `/api/weekly` | the weekly report as JSON (`week`, `at`, `headline`, `x265_pct`, `x265_pct_4w`, `libraries`, `not_checked` (the Read only libraries the audit doesn't score), `needs_you`, `needs_areas`, `to_fix`, `robots`, `upgrades`, `saved_7d`) |
 
-`ok` is true when verify passed in the last 48 hours and no job is failing.
+`ok` is true when verify passed in the last 48 hours and no job is failing. An open high alert (an app that is down, a
+disk nearly full) doesn't change it: those are in `open_problems`, so a check for "all is well" reads both.
 
 ## Homepage
 
@@ -353,7 +354,9 @@ One row per library:
 ## Uptime Kuma
 
 - **Is the service alive:** an HTTP(s) monitor on `http://192.168.1.10:8484/healthz`, every 60 s.
-- **Is everything fine:** an HTTP(s) – Json Query monitor on `/api/summary`. Set the query to `ok` and the expected value to `true`. It goes down when verify is older than 48 hours or a job keeps failing.
+- **Is everything fine:** an HTTP(s) – Json Query monitor on `/api/summary`. Set the query to
+  `ok and $count(open_problems) = 0` and the expected value to `true`. It goes down when verify is older than 48 hours, a
+  job keeps failing or a high alert is open.
   Under **HTTP Options → Headers** add `{"Authorization": "Bearer <viewer token>"}`.
 
 ## Prometheus and Grafana
@@ -390,6 +393,10 @@ groups:
       - alert: OptimizearrDown       # a 401 (no token, or an old one) looks the same as down: check /healthz first
         expr: up{job="optimizearr"} == 0 or optimizearr_up == 0
         for: 30m
+      - alert: OptimizearrOpenProblem      # a high alert not resolved yet: an app that is down, a disk nearly full
+        expr: optimizearr_open_problems > 0
+        for: 30m
+        annotations: {summary: "Optimizearr: {{ $value }} open, see To fix on its page"}
       - alert: OptimizearrJobFailing
         expr: optimizearr_job_fails == 1
         for: 2h

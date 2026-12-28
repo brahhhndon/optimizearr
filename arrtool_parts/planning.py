@@ -2679,6 +2679,62 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
     return moves
 
 
+# 1.2.7 (C8-1; the owner's yes, 2026-12-28): a movie that only waits to move to its Lossless copy is no fault of the
+# library, so the config check and the check for edits count it apart. Nothing else is let through
+LOSSLESS_WAIT_SKIP = "it waits to move to its Lossless copy (Changes: plan, then Apply), and a search could replace its lossless sound"
+
+
+def lossless_waiting(model, name, app, live, ops):
+    """the plan's moves of a movie from a base profile to that profile's Lossless copy, in a Managed Radarr library, each
+    proven again on what was read: the movie is in the list once, in that profile, with an x264 file that has a lossless
+    track. [] when the read doesn't hold together (a title in a profile that isn't in the list, two profiles with one
+    name): the moves then count as every other difference does"""
+    moves = [m for m in ops.get("moves") or [] if variant_of(m["from"]) is None and m["to"] == m["from"] + SEP + "Lossless"]
+    if not moves or app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return []
+    pname = {p["id"]: p["name"] for p in live["profiles"]}
+    items = [it for it in live.get("items") or [] if isinstance(it, dict)]
+    if len(set(pname.values())) < len(live["profiles"]) or any(it.get("qualityProfileId") not in pname for it in items):
+        return []
+    by = collections.defaultdict(list)
+    for it in items:
+        by[it.get("id")].append(it)
+    return [m for m in moves if len(by[m["id"]]) == 1 and pname[by[m["id"]][0]["qualityProfileId"]] == m["from"]
+            and is_lossless_x264(model, by[m["id"]][0].get("movieFile"))]
+
+
+def ops_without_moves(ops, gone):
+    """these ops without the moves in gone, and without the copies only those need (plan_instance makes a copy's profile
+    when a title is about to move into it). Everything else stays as it was"""
+    if not gone:
+        return ops
+    left = [m for m in ops["moves"] if m not in gone]
+    alone = {m["to"] for m in gone} - {m["to"] for m in left}
+    return dict(ops, moves=left, profile_create=[p for p in ops["profile_create"] if p.get("name") not in alone])
+
+
+def lossless_waiting_words(counts):
+    """"1 movie waits to move to its Lossless copy: plan, then Apply" """
+    n = sum(counts.values())
+    return f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
+
+
+def lossless_waiting_ids(model, name, cli, app, items=None):
+    """the movies the plan would move to their Lossless copy now: the upgrade search leaves them alone until Apply has.
+    items: only these (default: the whole library)"""
+    if app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return set()
+    R = Builder(model, name).build()
+    if "Lossless" not in R["variants"]:
+        return set()
+    items = cli.get("/movie") if items is None else items
+    profiles = cli.get("/qualityprofile")
+    if not isinstance(items, list) or not isinstance(profiles, list):
+        raise RuntimeError("its movies or quality profiles were not read")
+    return {m["id"] for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
+            if variant_of(m["to"]) == "Lossless"}
+
+
 def efficient_refuse_notes(model, name, app, moves):
     """a note naming the titles a planned move into Efficient would leave with a file Efficient refuses (the last
     audit's efficient-refuse.json): their own file would then score -10000 or lower, and the arr's RSS replaces it"""

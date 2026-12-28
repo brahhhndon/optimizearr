@@ -13,8 +13,9 @@ library scores 0, the cause is almost always its file name: the **naming fix** b
 
 ## Why hasn't this title upgraded?
 
-On **Upgrades → Upgrade search**, type a movie or series into **Why hasn't this title upgraded?** (`Title (2011)` picks
-one year; add a season for a series). Each title page has the same check as a **Why no upgrade?** link, and Seerr requests
+On **Upgrades → Upgrade search**, type a movie or series into **Why hasn't this title upgraded?** (`Title (2011)` or
+`Title 2011` picks one year; add a season for a series). Accents don't matter, and any alphabet works. Each title page
+has the same check as a **Why no upgrade?** link, and Seerr requests
 on To fix link to it. One card per match shows:
 
 - its files, and which list of the upgrade search each is on (x264 files waiting for an x265 encode, x265 files

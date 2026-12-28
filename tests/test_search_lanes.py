@@ -180,6 +180,7 @@ class Snooze(RV.Base):
         self.assertEqual((m["radarr:2:"]["streak"], m["radarr:2:"]["next"]), (0, 0))
 
     def test_snoozed_and_recent_grab_are_skipped(self):
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
         meta = {"radarr:1:": {"next": time.time() + 86400, "streak": 3}}
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), meta, {},
                             recent={("radarr", 3, "")})

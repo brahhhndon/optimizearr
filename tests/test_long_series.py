@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -26,6 +27,14 @@ import test_title_page as TP  # noqa: E402
 
 class Model:
     """what title_info asks of the config model for a read-only library"""
+    c = {}                               # a config with no upgrade search
+    dec = {}
+
+    def __init__(self):
+        self.state_dir = tempfile.mkdtemp()
+
+    def tool_info(self):
+        return {}
 
     def inst(self, n):
         return {"app": "sonarr", "mode": "protect"}
@@ -39,7 +48,9 @@ class Reads(unittest.TestCase):
         arr = F.FakeArr("sonarr", long)
         self.addCleanup(arr.stop)
         cli = T.Client(arr.url + "/api/v3", F.KEY, "sonarr", "sonarr", True, retry_waits=[])
-        return T.title_info(Model(), "sonarr", cli, "sonarr", 9), arr
+        res = T.title_info(Model(), "sonarr", cli, "sonarr", 9)
+        self.assertNotIn("error", res["search"] or {})           # the stand-in is enough for the search's part too
+        return res, arr
 
     def test_every_season_has_its_files(self):
         res, _ = self.info(F.LongShow(800, 40))
@@ -93,7 +104,7 @@ class Reads(unittest.TestCase):
 
     def test_it_says_how_long_each_read_took(self):
         res, _ = self.info(F.LongShow(40, 10, per_file=0.01))
-        self.assertEqual(set(res["reads"]), {"title", "profiles", "files", "episodes", "history"})
+        self.assertEqual(set(res["reads"]), {"title", "profiles", "files", "episodes", "history", "why"})
         self.assertGreaterEqual(res["reads"]["files"], 0.4)
 
     def test_why_not_does_not_read_the_files_again(self):

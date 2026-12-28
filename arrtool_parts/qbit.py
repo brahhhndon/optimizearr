@@ -361,6 +361,10 @@ def qbit_client(model, arr_dcs=None, server=None):
                       timeout=qc.get("timeout") or 20), ""
 
 
+# {client id: {hash: [sizes]}}: the file lists _away_reason read, so that the next snapshot goes on from there
+AWAY_SIZES = "torrent-file-sizes.json"
+
+
 def qbit_snapshot(model, clients, qb=None, readers=None):
     """what the torrent clients see (every qBittorrent of the qbit block, and Transmission, Deluge and rTorrent through
     the same read surface: every one with a block in the config), or why they can't be read. Fails closed: ok is
@@ -383,7 +387,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
             "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_groups(model.c), "usenet_known": usenet_known_dirs(model),
-            "unread": unread, "untold": lambda: untold_torrent_clients(model, apps, unread),
+            "away_sizes": lambda: state_path(model, AWAY_SIZES), "unread": unread, "untold": lambda: untold_torrent_clients(model, apps, unread),
             "library_roots": lambda: library_root_paths(model, apps(), unread)}
     if many:
         snap["many_qbit"], snap["ids"] = True, list(ids)

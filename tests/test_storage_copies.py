@@ -294,7 +294,8 @@ class Page(VR.Base):
         self.assertEqual(S.storage_copies_html([]), "")
         copies = self.fill()
         h = S.storage_copies_html(copies)
-        self.assertEqual(re.findall(r"href='([^']+)'", h), [f"/storage/copy?name={c['name']}" for c in copies])
+        self.assertEqual(re.findall(r"href='([^']+)'", h), [
+            f"/storage/copy?name={c['name']}" + v for c in copies for v in ("", "&amp;view=gone")])
         self.assertEqual(h.count("kept for good: files were gone after it"), 1)
         self.assertIn("2 copies, 1 kept for good", h)
         self.assertIn("<td>1 KB</td>", h)
@@ -311,6 +312,179 @@ class Page(VR.Base):
                     self.assertNotIn("file-list-", n)
                     self.assertNotIn(TITLE.encode(), z.read(n), n)
                     self.assertNotIn(copies[0]["name"].encode(), z.read(n), n)
+
+
+def movie(item, tmdb=None, title=None, file=None, gb=5, lib="movies"):
+    return {"lib": lib, "app": "radarr", "item": item, "tmdb": tmdb, "title": title or f"Movie {item}", "year": 2001, "season": None,
+            "file": file or item, "size": gb * 10 ** 9, "path": f"/m/{title or item}.mkv"}
+
+
+def episode(item, season, name, tvdb=None, gb=1, lib="tv"):
+    return {"lib": lib, "app": "sonarr", "item": item, "tvdb": tvdb or 9000 + item, "title": f"Show {item}", "year": 2002, "season": season,
+            "file": 1, "size": gb * 10 ** 9, "path": f"/t/Show {item}/{name}.mkv"}
+
+
+def listing(files, *libs, at="2026-01-04T07:15:00"):
+    return {"at": at, "files": files, "libs": {n: sum(f["lib"] == n for f in files) for n in libs or {f["lib"] for f in files}}}
+
+
+def gone(then, now, *libs):
+    """[(title, season, then, now)] and the whole answer"""
+    d = T.storage_gone(listing(then, *libs), listing(now, *libs))
+    return [(r["title"], r["season"], r["then"], r["now"]) for r in d["rows"]], d
+
+
+class GoneSince(unittest.TestCase):
+    """1.2.7 (I4-2): which titles and seasons have fewer files than an older list"""
+
+    def test_exactly_the_gone_ones_among_many_replaced(self):
+        then = [movie(n, 100 + n) for n in range(1, 3001)]
+        now = [dict(m, file=m["file"] + (9000 if m["item"] <= 1200 else 0), size=1) for m in then if m["item"] <= 2880]
+        rows, d = gone(then, now)
+        self.assertEqual(sorted(r[0] for r in rows), sorted(f"Movie {n}" for n in range(2881, 3001)))
+        self.assertEqual(d["libs"], {"movies": [120, 120]})
+
+    def test_one_season_of_a_show(self):
+        then = [episode(1, s, f"S0{s}E0{e}") for s in (0, 1, 2) for e in range(1, 7)] + [episode(2, 1, "S01E01")]
+        now = [r for r in then if r["season"] != 1 or r["item"] == 2 or r["path"].endswith(("E05.mkv", "E06.mkv"))]
+        rows, d = gone(then, now)
+        self.assertEqual(rows, [("Show 1", 1, 6, 2)])
+        self.assertEqual((d["libs"], d["rows"][0]["size_then"], d["rows"][0]["size_now"]), ({"tv": [4, 1]}, 6 * 10 ** 9, 2 * 10 ** 9))
+
+    def test_two_episodes_in_one_file(self):
+        two, one = [episode(1, 1, "S01E01"), episode(1, 1, "S01E02")], [episode(1, 1, "S01E01-E02")]
+        self.assertEqual(gone(two, one)[0], [])                              # nothing is lost
+        self.assertEqual(gone(one, two)[0], [])
+        self.assertEqual(gone(two, [episode(1, 1, "S01E01")])[0], [("Show 1", 1, 2, 1)])
+        self.assertEqual(gone(one, [])[0], [])                               # no library in the current list
+        self.assertEqual(gone(one, [], "tv")[0], [("Show 1", 1, 1, 0)])
+        self.assertEqual(gone([episode(1, 1, "x"), episode(1, 1, "y")], one)[0], [("Show 1", 1, 2, 1)])     # names that say nothing
+
+    def test_a_library_that_was_not_read_is_never_gone(self):
+        a, b = [movie(1), episode(1, 1, "S01E01")], [movie(1)]
+        d = gone(a, b)[1]
+        self.assertEqual((d["rows"], d["not_now"], d["not_then"], list(d["libs"])), ([], ["tv"], [], ["movies"]))
+        d = gone(b, a)[1]
+        self.assertEqual((d["rows"], d["not_now"], d["not_then"]), ([], [], ["tv"]))
+        old = dict(listing(b), libs=None)                                    # a current list from an older check names none
+        self.assertEqual(T.storage_gone(listing(a), old)["not_now"], ["tv"])
+
+    def test_a_list_that_was_cut_short_is_not_compared(self):
+        d = T.storage_gone(listing([movie(1), movie(2)]), dict(listing([movie(1)]), libs={"movies": 2}))
+        self.assertEqual((d["rows"], d["part"], d["libs"]), ([], ["movies"], {}))
+
+    def test_an_app_that_was_built_new(self):
+        then = [movie(1, 11, "A"), movie(2, 12, "B"), movie(3, 13, "C"), movie(4, None, "D")]
+        now = [movie(1, 12, "B"), movie(2, 11, "A"), movie(4, None, "E")]    # other ids, C and D are gone
+        self.assertEqual(sorted(r[0] for r in gone(then, now)[0]), ["C", "D"])
+        self.assertEqual(gone([movie(1, 11, "A")], [movie(1, 99, "A")])[0], [])       # one title, its TMDB id put right
+        self.assertEqual(gone([movie(1, 11, "A")], [movie(1, 11, "A: The Film")])[0], [])       # renamed: found by its TMDB id
+
+    def test_the_largest_loss_first(self):
+        then = [movie(1, gb=9), movie(2, gb=50)] + [episode(1, 1, f"S01E0{n}") for n in (1, 2, 3)]
+        self.assertEqual([r[0] for r in gone(then, [], "movies", "tv")[0]], ["Show 1", "Movie 2", "Movie 1"])
+
+
+class GonePage(VR.Base):
+    def lists(self, then, now, libs=("movies",)):
+        sd = self.svc.state_dir
+        os.makedirs(sd, exist_ok=True)
+        model = types.SimpleNamespace(state_dir=sd, c={"instances": {"movies": {}, "tv": {}}})
+        S.STORAGE_GONE_LAST.clear()
+        for k, rows in enumerate((then, now)):
+            with mock.patch.object(T, "now", lambda k=k: START + datetime.timedelta(days=7 * k)):
+                T.write_storage_files(model, rows, listing(rows, *libs)["libs"])
+                T.keep_storage_copy(model, listing(rows, *libs)["libs"])
+        return sorted(T.storage_copies(sd), key=lambda c: c["at"])
+
+    def ask(self, name, ck=None, **q):
+        return self.req("GET", S.page_url(S.STORAGE_COPY_PATH, name=name, view="gone", **q), ck)
+
+    def test_only_the_owners_login(self):
+        self.go(token_for="post")
+        ck = self.set_password()
+        vck = self.viewer_login(ck)
+        old, _new = self.lists([movie(1, title=TITLE)], [])
+        for q in ({}, {"fmt": "csv"}, {"fmt": "json"}):
+            code, body, _ = self.ask(old["name"], ck, **q)
+            self.assertEqual((code, TITLE.encode() in body), (200, True))
+            for who, want in ((None, 401), (vck, 403)):
+                code, body, _ = self.ask(old["name"], who, **q)
+                self.assertEqual((code, TITLE.encode() in body), (want, False))
+        for bad in ("", "../storage-files.json.gz", "file-list-20200101-000000.json.gz"):
+            self.assertEqual(self.ask(bad, ck)[0], 404)
+
+    def page(self, name, **q):
+        with mock.patch.object(S, "page", lambda title, body, **kw: body):
+            return S.render_storage_gone(next(c for c in T.storage_copies(self.svc.state_dir) if c["name"] == name),
+                                         S.storage_gone_read(self.svc.state_dir, name), q)
+
+    def test_the_page(self):
+        self.go()
+        old, new = self.lists([movie(n, gb=n) for n in range(1, 121)] + [episode(1, 0, "S00E01")], [movie(1)], ("movies", "tv"))
+        h = self.page(old["name"])
+        self.assertIn("<b>movies</b>: 119 titles have fewer files, 119 in all. Files added elsewhere aren't counted.", h)
+        self.assertIn("<b>tv</b>: 1 title has fewer files, 1 in all.", h)
+        self.assertEqual(h.count("<tr><td>"), 50)
+        self.assertLess(h.index("Movie 120 "), h.index("Movie 119 "))
+        self.assertIn("page=3", h)
+        last = self.page(old["name"], page="99")
+        self.assertEqual(last.count("<tr><td>"), 20)
+        self.assertIn("Specials", last)
+        for no in ("<form", "<button", "<input"):
+            self.assertNotIn(no, h)
+        self.assertIn("renamed when the list has no TMDB or TVDB id for it, or episodes moved to another season, look the same as lost ones", h)
+        self.assertIn("This copy is the current list itself", self.page(new["name"]))
+
+    def test_what_was_not_compared_is_said(self):
+        self.go()
+        old, _ = self.lists([movie(1), movie(2)], [movie(1), movie(2)])
+        self.assertIn("No title has fewer files in movies.", self.page(old["name"]))
+        c = {"at": "2026-01-04T07:15:00", "name": "x"}
+        h = S.render_storage_gone(c, {"rows": [], "libs": {}, "not_now": ["tv"], "not_then": ["kids"], "part": ["big"], "now_at": "2026-01-11T07:15:00"}, {})
+        for w in ("tv (not read for the current list", "kids (not read on 2026-01-04", "big (too large for the list"):
+            self.assertIn(w, h)
+        self.assertNotIn("fewer files", h)
+
+    def test_episodes_filed_in_another_season_are_not_called_fewer_files_of_the_library(self):
+        """1.2.7 (gone-2): 24 files before and 24 after; it said "tv has 12 fewer files" """
+        self.go()
+        old, _ = self.lists([episode(1, 1, f"S01E{n:02d}") for n in range(1, 25)],
+                            [episode(1, 1 if n < 13 else 2, f"S0{1 if n < 13 else 2}E{n:02d}") for n in range(1, 25)], ("tv",))
+        h = self.page(old["name"])
+        self.assertIn("<b>tv</b>: 1 title has fewer files, 12 in all. Files added elsewhere aren't counted.", h)
+        self.assertIn("or episodes moved to another season, look the same as lost ones", h)
+
+    def test_a_copy_or_a_list_that_cannot_be_used(self):
+        self.go()
+        old, new = self.lists([movie(1)], [])
+        sd = self.svc.state_dir
+        at = os.path.join(sd, T.STORAGE_COPIES_DIR, old["name"])
+        with open(at, "rb") as fh:
+            data = fh.read()
+        for bad in (data[:40], b"x", b"", gzip.compress(b"[]"), gzip.compress(b'{"files": 1}')):
+            with open(at, "wb") as fh:
+                fh.write(bad)
+            self.assertIn("can't be read", S.storage_gone_read(sd, old["name"])["why"])
+            self.assertEqual(self.ask(old["name"], fmt="csv")[0], 409)
+        with open(at, "wb") as fh:
+            fh.write(data)
+        self.assertTrue(S.storage_gone_read(sd, old["name"])["rows"])          # a failed read isn't kept
+        with mock.patch.object(T, "read_storage_files", side_effect=AssertionError("read again")):
+            self.assertTrue(S.storage_gone_read(sd, old["name"])["rows"])      # the last answer is
+        with mock.patch.object(T, "now", lambda: START - datetime.timedelta(days=9)):
+            T.write_storage_files(types.SimpleNamespace(state_dir=sd), [], {"movies": 0})
+        self.assertIn("older than this copy", S.storage_gone_read(sd, old["name"])["why"])
+        os.remove(os.path.join(sd, T.STORAGE_FILES))
+        self.assertIn("no current file list", S.storage_gone_read(sd, old["name"])["why"])
+
+    def test_the_csv_runs_no_formula_and_the_page_is_escaped(self):
+        self.go()
+        old, _ = self.lists([movie(1, title="=HYPERLINK(1)"), movie(2, title="<img src=x>")], [])
+        body = self.ask(old["name"], fmt="csv")[1].decode()
+        self.assertTrue(body.startswith("library,title,year,season,files_then,files_now,bytes_then,bytes_now\r\n"))
+        self.assertIn("movies,'=HYPERLINK(1),2001,,1,0,5000000000,0", body)
+        self.assertNotIn("<img", self.page(old["name"]))
 
 
 if __name__ == "__main__":

@@ -1970,6 +1970,22 @@ def nopass_html(html):
             "<a class=mut href='/help#buttons'>About the buttons</a></p>")
 
 
+WRITERS_ON_FN = lambda: ()    # noqa: E731  the running Service's writers_on(): the footer names the jobs that change things
+
+
+def footer_changes_html():
+    """1.2.7 (U6-1): what changes things here, true with and without a job that does so on its own"""
+    try:
+        on = [str(x) for x in WRITERS_ON_FN() or ()]
+    except Exception:                       # noqa: BLE001  it is on every page, the error page too: the line without names
+        on = []
+    names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
+    return ("Jobs that change things are off until you turn them on"
+            + (f" (<a href='/system/tasks'>on now</a>: {_e(names)})" if on else "")
+            + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
+            "its own. An upgrade replaces the old file.")
+
+
 def access_note():
     auth = PAGE_AUTH_FN()
     return (f"Login: a token ({TOKEN_ENV})." if auth == "token" else
@@ -2716,8 +2732,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<div class=content>{safe_mode_html()}{flash_closable(page_flash_html(body))}"
             f"{'' if title == 'Confirm' else hub_tabs(title, current)}"
             f"{'' if bare else nopass_html(tbar + body)}{flash_closable(body)}</div></main>"
-            f"<footer>Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … "
-            f"asks first</a>. Nothing deletes media on its own. "
+            f"<footer>{footer_changes_html()} "
             f"{_e(access_note())}<span class=ver>Optimizearr {_e(arrtool.VERSION)} · "
             f"<a href='/system/about'>About</a></span></footer></body></html>"))
 
@@ -3898,7 +3913,8 @@ def summary_text(text, semis=True):
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
             return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else \
-                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_empty_said(t)) if x)
+                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_lossless_said(t),
+                                     verify_empty_said(t)) if x)
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")
@@ -4147,9 +4163,6 @@ def health_html(code, href=None):
 _ERRNO_RX = re.compile(r"\[Errno (\d+)\] ([^:]+): '([^']+)'")
 
 
-# a host name that doesn't resolve (Linux, macOS and musl words)
-_DNS_FAIL_RX = re.compile(r"name or service not known|nodename nor servname|temporary failure in name resolution|"
-                          r"no address associated with hostname|\[Errno -[23]\]|\[Errno 8\]|getaddrinfo failed", re.I)
 DNS_FAIL_WORDS = ("its host name doesn't resolve from this container: use the server's LAN address (an IP such as "
                   "192.168.1.10, with the app's port), or put it on the same Docker network as this container")
 # what is left of urllib's wrapper just before the matched DNS words ("<urlopen error [Errno -2] ")
@@ -4427,8 +4440,6 @@ def _error_kind(text, app=None, clean=None):
 # arrtool's own refusal lines in a job's error: "STOP: …" (main's, connect's "not found / not reachable: …") and
 # "BLOCKED: …" (a write gate). Safe mode's line keeps summary_text's words
 _ERR_STOP_RX = re.compile(r"^\s*(?:STOP:(?!\s*safe mode:)|BLOCKED: )")
-_NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
-_NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
 
 
 def _stop_error_words(line, app=None, lib=None):
@@ -4445,7 +4456,7 @@ def _stop_error_words(line, app=None, lib=None):
     nf = _NOT_FOUND_RX.match(t)
     if nf:
         words = []
-        for part in re.split(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))", nf.group(1)):
+        for part in _NOT_FOUND_SPLIT_RX.split(nf.group(1)):
             c = _NOT_FOUND_PART_RX.match(part.strip())
             if not c:
                 return None

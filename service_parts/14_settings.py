@@ -2364,6 +2364,7 @@ def mute_confirm(key, days):
         keeps="Other alerts are not muted." if str(key) in MUTE_NAMES else
               "A forecast that puts a disk within your days of full is still sent, and the status page still shows the "
               "problem." if key == DISK_LOW_ALERT else
+              "The alert that a disk is running out or nearly full is still sent." if key == DISK_STEADY_ALERT else
               "Other alerts are not muted, and the status page still shows the problem. \"Disk nearly full\" is part of "
               "this alert and is held back too: to mute only that, use Mute… on its own row." if key == DISK_ALERT else
               "Other alerts are not muted, and the status page still shows the problem.",
@@ -3047,10 +3048,13 @@ def settings_view(svc):
             modes[e["instance"]]["small_files"]["staged"] = e.get("value")
     live = live_quality_profiles(svc)
     targets = []
+    tid_health = svc.notify_health() if hasattr(svc, "notify_health") else {}
     nt = cfg.get("notify") if isinstance(cfg.get("notify"), dict) else {}
     for t in nt.get("targets") or [] if isinstance(nt.get("targets"), list) else []:
         if isinstance(t, dict):
             targets.append({k: bool(target_secret(t.get(k))) for k, _ in TARGET_VARS if t.get(k)})
+            if tid_health.get(push_id(t)):
+                targets[-1]["health"] = tid_health[push_id(t)]
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
@@ -3596,6 +3600,8 @@ def what_sent_html(nt):
                                         "during those hours") + "."),
         ("Resolved", "one short message when a problem's check passes again: it is fixed. It goes only to the "
                      "targets that got the problem."),
+        ("Sent again", "a message a target didn't take because it gave no answer or had an error of its own is sent to it "
+                       "again for up to 24 hours, unless the problem is fixed by then."),
         ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
                          "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
                          "inside quiet hours is sent when they end."),
@@ -3671,6 +3677,23 @@ def render_notify_preview(pv, targets=None):
     return "".join(out)
 
 
+def target_health_html(h):
+    """a target's own row: when it last took a message, or that its last ones failed, and how many wait (1.2.7)"""
+    if not h:
+        return ""
+    now = datetime.datetime.now()
+    out = []
+    if h.get("failed"):
+        n = h["failed"]
+        out.append(f"<div><span class=bad>{'Last message' if n == 1 else f'Last {n} messages'} failed</span></div>")
+    if h.get("ok"):
+        out.append(f"<div class=mut>Last delivered {when_rel_html(h['ok'], now)}</div>")
+    if h.get("waits"):
+        out.append(f"<div class=mut>{plural(h['waits'], 'message')} {'waits' if h['waits'] == 1 else 'wait'} to be sent "
+                   "again</div>")
+    return "".join(out)
+
+
 def render_notify_log(rows, mutes, always=()):
     """Settings → Notifications: what was sent, to which kind of target (never its URL or topic), and the result;
     Mute… per alert key, and the mutes in force with Unmute…"""
@@ -3700,7 +3723,7 @@ def render_notify_log(rows, mutes, always=()):
                 else "bad"
             act = ""
             if key and key not in seen and key not in (mutes or {}) and key not in always and key != "test" and \
-                    not (key == DISK_LOW_ALERT and DISK_ALERT in (mutes or {})):
+                    not (key in (DISK_LOW_ALERT, DISK_STEADY_ALERT) and DISK_ALERT in (mutes or {})):
                 act = (f"<form class='inline small' method=post action='{MUTE_POST}'><input type=hidden name=action "
                        f"value=mute><input type=hidden name=key value='{_e(key)}'><select name=days "
                        f"aria-label='mute for'>{opts}</select><button>Mute…</button></form>")
@@ -4496,6 +4519,7 @@ def _render_config_tab(tab, v, auth):
                                                       "<span class='pill p-find'>not saved yet</span> <a "
                                                       f"href='/settings?tab=keys#key-{_e(t.get(k))}'>Keys →</a>") + "</div>"
                 for k, lbl in TARGET_VARS if t.get(k))
+            badges += target_health_html(have.get("health"))
             tname = NOTIFY_TYPE_WORDS.get(str(t.get("type") or "ntfy").lower(), str(t.get("type") or "ntfy"))
             sends = target_sends_words(t)
             rows.append(f"<tr><td>{_e(tname)}</td><td><code>{_e(src)}</code>{badges}</td>"

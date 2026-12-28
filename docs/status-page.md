@@ -322,7 +322,8 @@ A few things work the same on every page:
   are staged or a plan is waiting to be read and applied. When the plan already holds what is staged, the step says
   *The plan is ready* with how many changes it makes in how many libraries. The Problems areas and the To decide lists are To fix's own
   (1.1.2, the owner's call: the verdict's links lead there).
-  **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
+  **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
+  (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
   row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
   with a link to them on Tasks.
@@ -345,9 +346,9 @@ A few things work the same on every page:
   The row *Queue cleaning stopped itself* is amber, not red. Its safety stop worked and nothing was removed.
   It sits under its own heading, *Stopped itself, nothing removed*, and counts with the problems, not as broken now.
   A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
-- **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share, the disk (the free space of the
-  library that fills first, with [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six
-  months) and space saved,
+- **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share (it names a library that isn't read any more
+  and so isn't in it), the disk (the free space of the library that fills first, with
+  [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
   isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest). It links to Apps' list of things
@@ -441,6 +442,8 @@ Dictionarry differences, and titles that never find anything.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
   again, together; it only reads, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
+- **After an app was down (1.2.7):** when Radarr or Sonarr answers again, the checks that failed on it and only read run once
+  more by themselves. Until then their row says when they failed, and which run again and which wait for their next time.
 - **Out of date rows (1.1.3):** when a title page finds that the app no longer has the title, its rows say
   *Out of date* and lose their link until the checks behind them have run again.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,
@@ -519,7 +522,8 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows.
+  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
+  last card the review says it is done.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -754,7 +758,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   has in their own column (what that means said once above it), and good releases
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
-  hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
+  hours from grab to removal per indexer. Since 1.2.7 a line for each reason says how many were removed, after how many of them
+  the title got a copy later (and a worse one) or nothing new in 14 days (no loss when it already had a
+  file), and how many are too new to say. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
@@ -1154,7 +1160,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   up) or needs you. A row under Suggestions never makes a title *needs you*: the page says *Nothing urgent: 1
   suggestion in Diagnostics* (1.1.3). A target above the most the profile can give a release (its best rank plus every other
   positive format) says so and links **Profiles**; a target above the best rank's own score, but within reach of
-  bonus formats, says a release reaches it only with bonus formats and links Profiles too. A missing title that
+  bonus formats, says a release reaches it only with bonus formats and links Profiles too. From 1.2.7 it goes by what
+  Why not goes by: it promises no search that is skipped, resting, off on Settings → Schedule, or not done in that kind of
+  library, and a file under the quality cutoff is never *at target*, whatever it scores. A missing title that
   isn't monitored says nothing looks for it; a series with no aired episode says so; a file whose score isn't known,
   and a profile with no upgrade-until score, each get a sentence. A recent import reads **Upgraded** only for the
   same movie or the same episode scoring higher; otherwise *New episode S03E02 added*, *Replaced by a lower-scoring
@@ -1193,7 +1201,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
   library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
   library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
+  and *waiting on Changes →* for one already staged; one line says what each does. A library on **Smallest files** isn't
+  offered Efficient: its upgrades would stop earlier there than the library's own. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.

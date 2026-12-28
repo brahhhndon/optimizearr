@@ -454,6 +454,15 @@ class Page(SC.Page):
         self.assertNotIn("effdoes", page)
         self.assertNotIn("Stage: Keep this copy", page)                                   # Efficient only here
         self.assertIn("href='/title?lib=kr&amp;id=1'", page)
+        # 1.2.7: a Smallest files library goes further than Efficient already, so its rows don't offer it
+        S.set_small_files(self.svc.cfg, "kr", "smallest")
+        self.assertTrue(self.svc.libs()["kr"]["small_files"])
+        self.assertNotIn("small_files", self.svc.libs()["tv"])
+        with mock.patch.object(S.Service, "overlay_choices", lambda svc: {"kr": ["Keep", "Efficient"], "tv": ["Efficient"]}):
+            page = self.get("/storage?view=hogs&lib=kr")
+            self.assertNotIn(">Stage: Efficient</button>", page)
+            self.assertIn(">Stage: Efficient</button>", self.get("/storage?view=hogs&lib=tv"))
+        S.set_small_files(self.svc.cfg, "kr", "best")
         page = self.get("/storage?view=hogs&show=gbh")
         self.assertLess(page.index("Dense"), page.index(">Big (2020)<"))                 # 30 GB/h before 20 GB/h
         self.assertNotIn("Show (2020)", page)                   # no run time: not ranked by GB/h

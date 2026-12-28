@@ -4,6 +4,7 @@ Hide, review-card Hide, Setup's banner Hide and "No thanks", Run all / Check aga
 Decision and Keep/Efficient in bulk. Each keeps its own server check, cap and journal, and works as before without
 the script's header. Offline. Run: python3 -m unittest tests.test_in_place_2 -v"""
 import json, os, re, subprocess, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -276,6 +277,48 @@ class Routes(OX.Base):
                                {"id": "group:TAoE", "days": "30", "review": "group", "i": "3"})
         self.assertEqual(code, 303)
         self.assertIn("/fix/review?area=group&i=3", hd["Location"])
+
+    def test_review_hide_skips_no_card(self):
+        """1.2.7: Hide on the first, a middle and the last card, with and without the script, and a card that left by a
+        check: the next one is the one that comes after, and the last one ends the review"""
+        names = ["Alpha", "Bravo", "Charlie", "Delta"]
+
+        def rows(_h=None):
+            return [r for r in ({"id": f"hdr:{n}", "area": "hdr", "what": n, "library": "radarr", "detail": "", "fix": "x",
+                                 "ignored": None, "link": None, "cmd": None, "new": False} for n in names)
+                    if r["id"] not in self.svc.ignored]
+
+        def card(url):
+            page = self.req("GET", url, dict(self.origin, Accept="text/html"))[1].decode()
+            return next((n for n in names if f">{n}" in page.split("<main", 1)[1]), "done" if "reviewed." in page else page)
+        with mock.patch.object(S.Handler, "_fix_rows", rows):
+            for script in (True, False):
+                for at, want in ((0, "Bravo"), (2, "Delta"), (3, "done")):
+                    with self.subTest(script=script, at=at):
+                        self.svc.ignored.clear()
+                        form = {"id": f"hdr:{names[at]}", "days": "30", "review": "hdr", "i": str(at)}
+                        if script:
+                            a = self.js("/fix/ignore", form)[1]
+                            self.assertEqual(a["link"]["label"], "Finish" if want == "done" else "Next card")
+                            url = a["link"]["href"]
+                        else:
+                            url = self.req("POST", "/fix/ignore", dict(self.origin, Accept="text/html"), form)[2]["Location"]
+                        self.assertEqual(card(url), want)
+            self.svc.ignored.clear()
+            page = self.req("GET", "/fix/review?area=hdr&i=1", dict(self.origin, Accept="text/html"))[1].decode()
+            nxt, prev = (re.search(rf"/fix/review\?area=hdr&amp;i=\d+&amp;{w}=[0-9a-f]{{12}}", page).group(0).replace("&amp;", "&")
+                         for w in ("after", "before"))
+            self.assertEqual((card(nxt), card(prev)), ("Charlie", "Alpha"))
+            self.svc.ignored["hdr:Bravo"] = "2099-01-01T00:00:00"                 # it left the list: Next goes on from it
+            self.assertEqual(card(nxt), "Charlie")
+            self.svc.ignored["hdr:Alpha"] = "2099-01-01T00:00:00"
+            self.assertEqual(card(nxt), "Delta")                                  # its place, when the card itself is gone too
+            with mock.patch.object(S, "render_fix_review", return_value="") as drawn:
+                for q in ("after=<x>&before=" + "g" * 12, "after=" + "a" * 13, ""):
+                    self.req("GET", "/fix/review?area=hdr&i=0&" + q, dict(self.origin, Accept="text/html"))
+                    self.assertEqual(drawn.call_args[0][-2:], ("", ""), q)
+                self.req("GET", "/fix/review?area=hdr&i=0&after=" + "a" * 12, dict(self.origin, Accept="text/html"))
+                self.assertEqual(drawn.call_args[0][-2:], ("a" * 12, ""))
 
     def test_setup_no_thanks_in_place(self):
         code, a = self.js("/fix/ignore", {"id": S.PHONE_ALERTS_ID, "days": "forever"})

@@ -490,9 +490,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.2.6"
+RESULTS_CHANGED_IN = "1.2.7"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.6"
+RESULTS_ASKED_IN = "1.2.7"
 
 
 def results_revision():
@@ -863,6 +863,9 @@ def _job_pill(name, j, rc, counts=None):
         if link:
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
+        if name == "verify" and verify_lossless_said(j.get("summary")):
+            said = " ".join(x for x in (verify_lossless_said(j["summary"]), verify_empty_said(j["summary"])) if x)
+            return "ok", (f"<a class='pill p-warn' href='/changes#plan' title='{_e(said)}'>{lossless_waits(j['summary'])}</a>")
         if name == "verify" and verify_empty(j.get("summary")):
             # 1.1.6: it passed, but a library with nothing in it couldn't be checked: amber, never a plain green OK
             return "ok", (f"<span class='pill p-warn' title='{_e(verify_empty_said(j['summary']))}'>"
@@ -942,7 +945,17 @@ def _night_count(rec, run):
     n = rec["n"].get(kind) or [0, None]
     rec["n"][kind] = [_int(n[0]) + 1, str(run["at"])]
     if kind == "failed":
-        rec["failed"] = (rec["failed"] + [{"at": str(run["at"]), "rc": run.get("rc")}])[-NIGHT_FAILED_KEPT:]
+        why = {"why": run["why"][:RUN_WHY_MAX]} if isinstance(run.get("why"), str) and run["why"] else {}
+        rec["failed"] = (rec["failed"] + [dict({"at": str(run["at"]), "rc": run.get("rc")}, **why)])[-NIGHT_FAILED_KEPT:]
+
+
+def run_why_words(n, r):
+    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
+    why = str(r.get("why") or "") if isinstance(r, dict) else ""
+    ew = last_run_words(n, {"summary": why, "rc": r.get("rc")}) if why else None
+    if ew and ew.kind == "unknown":                     # no words for it: the reason itself, which was redacted when it was kept
+        return re.sub(r"^\s*(?:STOP:\s*)+", "", why)[:RUN_WHY_MAX] or ew.said
+    return ew.said[:RUN_WHY_MAX] if ew else ""
 
 
 def night_ok(rec):
@@ -1477,6 +1490,9 @@ def tasks_tally_lines(on, counts):
                 if empty:
                     line += _e(f" ({job_label('verify')[0]}: {plural(len(empty), 'empty library', 'empty libraries')} "
                                "not checked)")
+                waits = lossless_waits(x[3].get("summary")) if x[2] == "verify" and x[4] == k else ""
+                if waits:
+                    line += _e(f" ({job_label('verify')[0]}: {waits} for Apply)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
         out.append(line)
@@ -1879,14 +1895,23 @@ def _tied_name(key):
 def _also_failing(tied, jobs=None):
     """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
     folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
-    names = sorted({_tied_name(p["key"]) for p in tied if p["key"] != "fleet problems"})
+    names = sorted({_tied_name(p["key"]) for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT)})
     if not names:
         return ""
     # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
     # 1.2.3 (U8-2): the button runs only the config check and Check for edits again (Service.recheck_apps)
-    later = [p for p in tied if p["key"] not in ("fleet problems", "verify failed", "drift found", "job failed: verify",
-                                                 "job failed: drift")]
+    later = [p for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT, "verify failed", "drift found",
+                                                 "job failed: verify", "job failed: drift")]
     n = len(names) - len({_tied_name(p["key"]) for p in later})
+    # 1.2.7: the ones that run by themselves once the library answers (Service._libs_back), then the rest
+    back = {p["key"] for p in later if ((jobs or {}).get(str(p["key"])[len("job failed: "):]) or {}).get("when_back")}
+    late = [p["key"] for p in later if p["key"] not in back]
+    if back:
+        own = (("Check apps again runs the config check and Check for edits again. " if n else "") +
+               f"Once it answers, {'these run' if len(back) > 1 else 'this runs'} again by "
+               f"{'themselves' if len(back) > 1 else 'itself'}: {', '.join(sorted(_tied_name(k) for k in back))}. ")
+        return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+                f"<span class='fixline mut'>{_e((own + (again_words(late, jobs or {}, True) if late else '')).strip())}</span>")
     return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
             "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
                                             ("Check apps again runs the config check and Check for edits again. " if n else "")
@@ -1895,9 +1920,9 @@ def _also_failing(tied, jobs=None):
 
 def was_down_row(lib, keys, jobs):
     """1.2.3 (U8-2): the checks and jobs that failed while a library was down, once it answers again (failed_while_down)"""
-    names = sorted({_tied_name(k) for k in keys})
-    return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} was down</b>"
-            f"<span class=fixline>{_e(lib)} answers again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
+    names, many = sorted({_tied_name(k) for k in keys}), " and " in lib          # many: two that went away together
+    return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} {'were' if many else 'was'} down</b>"
+            f"<span class=fixline>{_e(lib)} answer{'' if many else 's'} again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
             f"<span class='fixline mut'>Nothing to fix. {_e(again_words(keys, jobs))} Or press Run now on Tasks.</span>")
 
 
@@ -2168,7 +2193,7 @@ def status_lists(st):
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
-        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"))]
+        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"), p.get("libs"))]
         tied += [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in jobs.items()
                  if job_pill(n, j)[0] == "failed" and down_tied(lib, f"job failed: {n}", j.get("summary"))
                  and f"job failed: {n}" not in [p["key"] for p in tied]]
@@ -2181,6 +2206,8 @@ def status_lists(st):
         detail = error_html(error_words(err, lib=lib), strong=True) if err else (
             f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
         broken.append(row("bad", detail + also, recheck_form()))
+    if any(p["key"] == APP_DOWN_ALERT for p in problems):
+        used.update(f"job:{n}" for n, j in jobs.items() if down_mark(j, back=False))
     for c in list(fl.get("clients_down") or [])[:10]:
         name = str(c.get("client") or "A download client")
         err = c.get("error") or ""
@@ -2424,7 +2451,7 @@ def todo_row_widths(rows):
 
 # Status' Problems and To fix's Problems tab, most important first: downloads stuck, files that won't play, loops,
 # then the rest
-PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
+PROBLEM_ORDER = ("problem", "health", "notify", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
                  "language", "mislabeled-remux")
 PROBLEM_ONE_CHECK_MIN = 10
 
@@ -2923,6 +2950,10 @@ def status_tiles(st):
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
                 "settings changed since it passed")
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
+    elif verify_lossless_said(vj.get("summary")):
+        # 1.2.7: it passed, and queue cleaning's removals wait for an Apply: said here, or nobody would know
+        said = " ".join(x for x in (verify_lossless_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
+        tile("/changes#plan", "Config check", "passed", f"{lossless_waits(vj['summary'])} for Apply, removals paused", "warn", said)
     elif verify_empty(vj.get("summary")):
         said = verify_empty_said(vj["summary"])
         # every job listed: the default view folds this one away as OK
@@ -3080,7 +3111,11 @@ def status_tiles(st):
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:
-        tile("/trends", "x265 share", f"{p:.0f}%" if p == int(p) or p >= 10 else f"{p:.1f}%", "of your files")
+        gone = _strs(s.get("x265_without"))         # 1.2.7: a library that isn't read any more isn't in the share
+        sub = whole = "of your files" + (f", without {and_words(gone)}" if gone else "")
+        if len(whole) > TILE_SUB_MAX:
+            sub = f"of your files, without {plural(len(gone), 'library', 'libraries')} not read lately"
+        tile("/trends", "x265 share", f"{p:.0f}%" if p == int(p) or p >= 10 else f"{p:.1f}%", sub, hint=whole if gone else "")
     # B3: free space, with the forecast Trends shows (the library whose disk fills first)
     dl = st.get("disk_left")
     if isinstance(dl, dict):

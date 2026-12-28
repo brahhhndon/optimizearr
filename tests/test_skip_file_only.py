@@ -20,6 +20,10 @@ SKIPPED = "skipped by sweep.skip_file_only"
 class Sweep(FO.EndToEnd):
     """Fast Five (Radarr movie 1) is an x264 file scored down by an MP4 format a release never lists"""
 
+    def setUp(self):
+        super().setUp()
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
+
     def preview(self):
         rc, out = self.run_cmd(T.cmd_sweep, apply=False, preview=10, probe=None, batch=None, pause=None)
         self.assertEqual(rc, 0, out)

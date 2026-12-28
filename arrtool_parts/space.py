@@ -210,7 +210,12 @@ def space_quarantine(c, jdir, today=None):
             unread.append(str(root))
     if not folders and not shut and not conf["enabled"]:
         return None                              # off and nothing in it
-    return {"folders": quarantine_mark_kept(folders, jdir), "unread": unread, "expire_days": conf["expire_days"],
+    # 1.2.7: where each file was, as the storage report writes it: a report from before the move still lists it there
+    spelled = collections.defaultdict(set)
+    for root in conf["roots"]:
+        spelled[os.path.realpath(root)] |= {os.path.normpath(root), os.path.realpath(root)}
+    was = {os.path.join(root, r["rel"]): [f["date"], r["size"]] for f in folders for r in f["rows"] for root in spelled[f["root"]]}
+    return {"folders": quarantine_mark_kept(folders, jdir), "was": was, "unread": unread, "expire_days": conf["expire_days"],
             "cleanup": conf["cleanup_enabled"] is True}
 
 
@@ -282,6 +287,13 @@ def space_steps(reps, conf, now_ts=None):
     if not s["state"]:
         loose = [r for r in lst(fs.get("untracked")) if isinstance(r.get("path"), str)
                  and not set(QUARANTINE_DIRS) & set(r["path"].split("/"))]
+        was = dct(dct(qr).get("was"))
+
+        def moved(r):
+            """is it in the quarantine by now? The same size there, moved on the report's day or later"""
+            day, b = (was.get(os.path.normpath(r["path"])) or ["", None])[:2]
+            return b is not None and day >= str(walked)[:10] and round(size(b) / 1e9, 2) == r.get("gb")
+        loose = [r for r in loose if not moved(r)]
         two = {os.path.normpath(r["path"]): r for r in loose if untracked_why(r) == "second"}
         free = [r for r in two.values() if not r.get("linked")]            # a hardlink elsewhere (a torrent's): nothing comes back
         s.update(bytes=round(sum(size(r.get("gb")) for r in free) * 1e9), n=len(free), linked=len(two) - len(free), unsure=len(loose) - len(two),
@@ -369,12 +381,15 @@ def space_steps(reps, conf, now_ts=None):
         done(s)
 
     up = reps.get("upgrades")
-    s = step("x264", sf, dct(sf).get("at"), libs=[], swaps_at=dct(up).get("at"), swaps=_space_age(up, dct(up).get("at"), now_ts))
+    s = step("x264", sf, dct(sf).get("at"), libs=[], aside={"off": 0, "stays": 0}, swaps_at=dct(up).get("at"), swaps=_space_age(up, dct(up).get("at"), now_ts))
     if not s["state"]:
         x = collections.defaultdict(lambda: [0, 0])
         for r in rows:
             if r.get("codec") == "x264" and r.get("lib") in (conf.get("covers") or ()) and \
                     (r.get("lib"), r.get("file")) not in taken and (r.get("lib"), r.get("item")) not in whole:
+                if r.get("no_search") in s["aside"]:         # 1.2.7 (M5-3): the search never takes it, as the Estimate says
+                    s["aside"][r["no_search"]] += 1
+                    continue
                 x[r["lib"]][0] += 1
                 x[r["lib"]][1] += size(r.get("size"))
         for n, (c, b) in sorted(x.items()):

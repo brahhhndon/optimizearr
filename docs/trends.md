@@ -58,6 +58,10 @@ With the page script on, the chart adds more:
 
 Without script the chart across libraries isn't drawn; everything else works.
 
+A library the audit no longer reads (its last reading is over two days older than the newest one) keeps its row, with
+"last read Dec 15" under its name. Its old numbers are left out of the tiles and the totals, and the page says which
+library that is (1.2.7).
+
 ## Disk forecast
 
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
@@ -94,6 +98,14 @@ days left after only "nearly full" or the other way round. Otherwise it is pushe
 The alert ends when the readings show enough room (for "nearly full", half as much again as its line), never
 because a reading is missing. Until then every page says "nearly full" too, with the time left when that is two weeks
 or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its own](notifications.md#delivery-log-and-mutes).
+**Clean-ups that keep a disk steady.** The forecast starts again after each clean-up, so it sees what is used and not what
+comes back. When the last 30 days show at least two clean-ups, and the free space before each one is no lower than
+before, the disk isn't filling. Every page then says "about 9 days left without your next clean-up", and in place of the
+high alert you get one low notice, again after 30 days. This needs 14 nights with at most one night missing (what was used
+over it counts as one night, and may be no more than two nights like the worst one), the disk's own size,
+unchanged, and at the lowest point enough room for three more nights like the worst one before "nearly full". When any
+of that is missing, or a clean-up is late or frees less than the ones before, you get the high alert as before. "Nearly
+full" is always the high alert.
 The levers that free space are gathered in
 [storage.md](storage.md); Leaving Soon's `disk_tiers` shorten its day rules as the disk fills
 ([leaving-soon.md](leaving-soon.md)).
@@ -140,6 +152,9 @@ The tabs at the top go to the week before and the week after, back to the first 
 further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
 only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
 audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
+
+A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
+totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).
 
 It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.

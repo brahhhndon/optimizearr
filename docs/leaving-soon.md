@@ -40,7 +40,11 @@ below are the same settings in the config file.
 2. Watch history. Plex: optional `tautulli` (all users). Without it, Plex's own `lastViewedAt` is used, which only
    counts the account the token belongs to. With it, both are used (the later play wins). Jellyfin and Emby: every
    user's own played state (each user's last play of a title, from the server), for all the users the API key can
-   see; disabled users are left out. No Tautulli is needed or read for them.
+   see; disabled users are left out. No Tautulli is needed for them.
+   **With two kinds of media server**, a library asks only its own: a play on Jellyfin or Emby doesn't count for a library
+   on Plex, nor one on Emby for a library on Jellyfin. Plex's plays count for a library on Jellyfin or Emby only through
+   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted,
+   or count by name only.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
@@ -124,7 +128,8 @@ is kept 30 days a season, not for good. With `per_season` each season has its ow
 - A series whose history in Sonarr can't be read stays; the others are still judged.
 
 The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
-**What counts as a play there** is any play since the title entered Leaving Soon, by anyone, finished or not:
+**What counts as a play there** is any play on the library's own media server since the title entered Leaving Soon, by
+anyone, finished or not:
 
 - one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)
 - one stopped halfway, whether or not Tautulli calls it watched, read from Tautulli at that moment and never from the
@@ -155,6 +160,7 @@ python3 arrtool.py apply <plan file>
 or gone since). It only ever takes out titles it put in: one you added by hand stays. The state is saved after each
 title, and a title an interrupted run added is known from its journal, so it never counts as yours. A title you take out of the
 collection in Plex, Jellyfin or Emby is held out for 30 days or until that library's rules change; so is one an undo took out.
+The hold starts at the next sync, but Delete ticked… already keeps the title: it reads the collection again first.
 `<state_dir>/leaving-soon-state.json` records when each title entered (merged per instance, so `--only` touches only
 its own libraries); the grace deadline is that date plus `grace_days`. A longer `grace_days` counts for the titles
 already in it; a shorter one only for titles that enter later. If that file can't be read, every Leaving Soon
@@ -335,13 +341,16 @@ order and the one that keeps it out, with its Leaving Soon dates. Each title's p
 The container's `leaving-soon` job (off until `service.jobs.leaving-soon.enabled` is true; daily at 02:45) puts two
 lines in the daily digest: titles that entered the collection, and titles whose deadline is within `warn_days`
 (said once per title, or once per threshold with a list). With `efficient_first`, a third line lists titles past
-the first grace period. A notification target with `"only": ["leaving soon"]` (Settings → Notifications, "Leaving Soon
+the first grace period. Each line names the season when only some seasons are in, and gives each title's own date,
+soonest first. It says that watching a title keeps it only where the rule that picked it looks at plays. A title the
+media server refuses makes the job fail, and the lines about the others are sent all the same; a line a stopped run
+couldn't hand over goes out with the next run. A notification target with `"only": ["leaving soon"]` (Settings → Notifications, "Leaving Soon
 only") is a household target: it gets these Leaving Soon lines when the job runs, and nothing else. 
 
 **Per-requester notice (opt in).** A notification target with `"requester": "alice"` (Settings → Notifications,
 "For one requester only"; a Seerr display name, user name, Plex user name or email) gets only that person's notice:
 when the job's run puts a title they requested in Seerr into the collection, or it reaches a warning, one push lists
-how many and which titles, and when they leave. No other target and not the digest gets it, and that target gets
+how many and which titles, and when each leaves. No other target and not the digest gets it, and that target gets
 nothing else. Needs the `seerr` block; the job's log file has the name's hash, never the name, and the pages show
 neither. The **Leaving Soon** page (Media server) lists the titles with their reason and grace deadline,
 the last run's adds and removals, and the dry-run commands. There is no Run now for the job (it writes to the media server).

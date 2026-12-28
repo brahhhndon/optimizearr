@@ -211,7 +211,7 @@ class Requester(unittest.TestCase):
         items = {"tmdb:101": F.movie(1, "Alpha", 101), "tmdb:102": F.movie(2, "Bravo", 102)}
         seerr = {("movie", 101): {"last": 0, "by": {"ann", "ann@example.org"}},
                  ("movie", 102): {"last": 0, "by": {"bo"}}}
-        report = {"radarr": {"added": [{"key": "tmdb:101", "title": "Alpha", "deadline": NOW + 14 * DAY}],
+        report = {"radarr": {"entered": [{"key": "tmdb:101", "title": "Alpha", "deadline": NOW + 14 * DAY}],
                              "due": [{"key": "tmdb:102", "title": "Bravo", "deadline": NOW + DAY}]}}
         comps = {"radarr": {"items": items, "app": "radarr"}}
         lines = T.ls_requester_lines(["Ann", "Bo", "Cy"], conf, report, comps, seerr)

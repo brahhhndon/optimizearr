@@ -504,7 +504,8 @@ class Notify(Base):
         with mock.patch.object(S, "notify_open", lambda req, timeout=0: Resp()):
             self.svc.test_notify(0)
         self.assertEqual(self.svc.notify_log()[0], {"at": self.svc.notify_log()[0]["at"], "target": "discord",
-                                                    "key": "test", "level": "low", "result": "HTTP 200"})
+                                                    "key": "test", "level": "low", "result": "HTTP 200",
+                                                    "id": S.target_id(self.svc.cfg["notify"]["targets"][0])})
 
 
 # ---------------------------------------------------------------- published JSON schemas

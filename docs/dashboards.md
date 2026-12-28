@@ -37,7 +37,7 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 
 | Field | Type | What it is |
 |---|---|---|
-| `ok` | true / false | the config check (`verify`) passed in the last 48 hours and no job is failing |
+| `ok` | true / false | the config check (`verify`) passed in the last 48 hours and no job is failing. It says nothing about `open_problems`: read both |
 | `verify_age_h` | number or null | hours since the config check (`verify`) last passed |
 | `sweep_state` | text | the upgrade search (`sweep`): `off`, `running`, `waiting`, `paused`, `stopping`, `stopped` or `error` |
 | `searches_today` | number | searches the upgrade search sent in the last 24 hours (the name is kept for old dashboards) |
@@ -61,7 +61,10 @@ One flat JSON object. A number is `null` until the job that feeds it has run onc
 | `not_checked` | list | the Read only libraries the audit doesn't score, by name (the same list as `/api/weekly`'s); empty when every library is scored |
 
 Read only libraries aren't audited, so they add nothing to `misscored`, `cutoff_unmet`, `x265_pct` or `libraries`;
-`not_checked` lists them (as `/api/weekly`'s does). Titles and release groups are never in it. Library names are.
+`not_checked` lists them (as `/api/weekly`'s does). A library whose last audit is over two days older than the newest one
+keeps its last numbers in `libraries`, and the totals leave it out (since 1.2.7).
+
+Titles and release groups are never in it. Library names are.
 
 ## Home Assistant
 
@@ -86,7 +89,7 @@ rest:
       - name: Optimizearr problem
         unique_id: optimizearr_problem
         device_class: problem                      # on = something needs you
-        value_template: "{{ not value_json.ok }}"
+        value_template: "{{ not value_json.ok or value_json.open_problems | length > 0 }}"
     sensor:
       - name: Optimizearr to fix
         unique_id: optimizearr_to_fix
@@ -132,8 +135,9 @@ its row:
         unit_of_measurement: d
 ```
 
-**An alert when it stays unhappy.** The binary sensor is on while the config check is stale or a job keeps
-failing; the page and its own alerts already tell you why, so this only nudges, with the problems in words:
+**An alert when it stays unhappy.** The binary sensor is on while the config check is stale, a job keeps
+failing or a high alert is open (an app that is down, a disk nearly full). The page and its own alerts already tell
+you why, so this only nudges, with the problems in words:
 
 ```yaml
 automation:

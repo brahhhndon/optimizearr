@@ -578,7 +578,8 @@ def cmd_plan(model, args):
         f += resource_invariants(n, R, read_live(mem, app, with_items=False))
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
-        plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        # 1.2.7: the ids of the titles this plan moves, on their own: apply calls a move late only when its title isn't here
+        plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops, "moved": [m["id"] for m in ops["moves"]]}
         wait = setup_waiting(model, n, R, live, ops)
         if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
             plan["instances"][n]["setup"] = wait
@@ -1243,6 +1244,29 @@ def stopped_at(names, n, how):
             f"not touched: {', '.join(names[i + 1:]) or 'none'}")
 
 
+HELD_COUNTS = ("held_formats", "held_profiles", "held_other")
+
+
+def late_moves(after, planned, arrived, before, live):
+    """1.2.7 (C8-3): the moves a plan makes after an Apply that are no fault of it: of a title that arrived or moved between
+    the plan and the Apply (arrived, that Apply's own look), or while it wrote (it wasn't there, or had another file or one
+    not analyzed yet). Never a title this Apply was to move, one that stayed as it was, or one that something else put in
+    another profile meanwhile"""
+    mine = {m["id"] for m in planned.get("moves") or []}
+    known = {(m["id"], m["from"], m["to"]) for m in arrived}
+
+    def seen(live_):
+        names = {p["id"]: p["name"] for p in live_["profiles"]}
+        return {it["id"]: (names.get(it.get("qualityProfileId")), mf.get("id"), stable_hash(mf.get("mediaInfo")))
+                for it in live_.get("items") or [] for mf in [it.get("movieFile") or {}]}
+    was, is_ = seen(before), seen(live)
+
+    def new(i):
+        a, b = was.get(i), is_.get(i)
+        return b is not None and (a is None or a[0] == b[0] and a != b)
+    return [m for m in after.get("moves") or [] if (m["id"], m["from"], m["to"]) in known or m["id"] not in mine and new(m["id"])]
+
+
 def cmd_apply(model, args):
     banner(model, "apply")
     report_only_gate("apply")          # before verified.json is dropped and a backup written for nothing
@@ -1264,7 +1288,7 @@ def cmd_apply(model, args):
     if prot:
         die(f"this plan writes to protected instance(s) {', '.join(prot)}; nothing was applied")
     clients = connect(model, names)
-    live_profiles, live_before, dem_rows = {}, {}, {}
+    live_profiles, live_before, dem_rows, arrived = {}, {}, {}, {}
     for n in names:
         cli, app, ver = clients[n]
         live = read_live(cli, app)
@@ -1279,10 +1303,18 @@ def cmd_apply(model, args):
         # the marker broke can't write round 2)
         ops_raw, R_now = plan_instance(model, n, app, live, rollout_check=rollout_gate(model, n, cli, app, live))
         now_ops = json.loads(json.dumps(ops_raw, default=str))
-        if demotion_ops(ops_raw):
-            mem = simulate_state(model, n, app, live, ops_raw, R_now)
-            dem_rows[n] = (app, live, ops_raw, R_now, mem.cfs, mem.profiles)
         ops_f = plan["instances"][n]["ops"]
+        # 1.2.7 (C8-3): a title that arrived or moved since the plan isn't in it. Its move (and a copy only it needs) waits
+        # for the next plan, and is no difference, for the files the plan demotes too. One the plan did move, and that was
+        # taken out of its file, is no late one: it isn't made, and the check after the writes fails on it
+        was_in = plan["instances"][n].get("moved")
+        was_in = {m["id"] for m in now_ops.get("moves") or []} if not isinstance(was_in, list) else \
+            {x for x in was_in if isinstance(x, int)} | {m["id"] for m in ops_f.get("moves") or []}
+        arrived[n] = [m for m in now_ops.get("moves") or [] if m["id"] not in was_in]
+        dem_ops = ops_without_moves(ops_raw, [m for m in ops_raw.get("moves") or [] if m["id"] not in was_in])
+        if demotion_ops(dem_ops):
+            mem = simulate_state(model, n, app, live, dem_ops, R_now)
+            dem_rows[n] = (app, live, dem_ops, R_now, mem.cfs, mem.profiles)
         pname = {p["id"]: p["name"] for p in live["profiles"]}
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
         now_mv = {(m["id"], m["from"], m["to"]) for m in now_ops.get("moves") or []}
@@ -1298,9 +1330,17 @@ def cmd_apply(model, args):
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
         # name), so they never count as a difference
         same = dict(moves=None, unmonitor=None, notes=None)
-        if stable_hash(dict(now_ops, **same)) != stable_hash(dict(ops_f, **same)) or any(
-                (m["id"], m["from"], m["to"]) not in now_mv and now_in.get(m["id"]) == m["from"]
-                for m in ops_f.get("moves") or []):
+        # (how many changes a held part counts is no difference either)
+
+        def bare(ops_):
+            ro = ops_.get("rollout")
+            return dict(ops_, **same, rollout={k: v for k, v in ro.items() if k not in HELD_COUNTS} if isinstance(ro, dict) else ro)
+        if any((m["id"], m["from"], m["to"]) not in now_mv and now_in.get(m["id"]) == m["from"]
+               for m in ops_f.get("moves") or []) or \
+                stable_hash(bare(ops_without_moves(now_ops, arrived[n]))) != stable_hash(bare(ops_f)):
+            left = [m for m in ops_f.get("moves") or [] if m["id"] not in now_in or now_in[m["id"]] != m["from"]]
+            if left and stable_hash(bare(ops_without_moves(now_ops, arrived[n]))) == stable_hash(bare(ops_without_moves(ops_f, left))):
+                die(f"a title in the plan for {n} left or moved since the plan was made. Run plan again.")
             die(f"the plan's changes for {n} are not what plan makes now (edited by hand?). Run plan again.")
     # re-derive from live too, so a plan file edited by hand can't drop the list
     risky = {(d["instance"], d["id"]): d for d in (plan.get("scored_deletes") or []) + scored_deletes(plan, live_profiles)}
@@ -1375,6 +1415,11 @@ def cmd_apply(model, args):
             f += resource_invariants(n, R, live)
             f = held_invariant_filter(model, n, R, live_before[n], ops, f)
             ops2, _ = plan_instance(model, n, app, live)
+            late = late_moves(ops2, ops, arrived[n], live_before[n], live)
+            if late:
+                log(f"  {n}: {len(late)} title(s) arrived or moved since the plan: the next plan moves "
+                    f"{'it' if len(late) == 1 else 'them'}")
+                ops2 = ops_without_moves(ops2, late)
             if only_size_ops(ops2):
                 # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
                 def replan():
@@ -1836,7 +1881,7 @@ def verify_run(model, args, fails, at):
     inconclusive, checks, untested, warns = [], 0, [], []
     empty, tested = {}, []          # a Managed library with no title in it (what to say if it's the only one), and
                                     # those whose release names were tested
-    rollout_pending, lives, waiting, updating = [], {}, {}, {}
+    rollout_pending, lives, waiting, updating, to_lossless = [], {}, {}, {}, {}
     rank_hits = {}                  # what rank_notes matched, for the next library with the same formats
     for n, (cli, app, ver) in clients.items():
         if model.protected(n) or model.inst(n)["mode"] not in ("tiered", "addon"):
@@ -1859,6 +1904,9 @@ def verify_run(model, args, fails, at):
         # 1.1.3: a library that never had its first full Apply can't pass yet: its missing formats and scores are said
         # as waiting (the sweep stays locked), never as failures. What the config itself gets wrong still fails
         wait = setup_waiting(model, n, R, live, ops)
+        moving = [] if wait else lossless_waiting(model, n, app, live, ops)
+        if moving:                      # 1.2.7: counted apart; whatever else differs still fails below
+            to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
         # 1.1.6: out of step only because of an update of ours: said as waiting for Apply, never as a failure
         upd = None if wait else update_waiting(model, n, app, live, ops, R)
         if wait:
@@ -2028,6 +2076,8 @@ def verify_run(model, args, fails, at):
         print("  ??    " + f)
     for f in untested:
         print("  note  " + f)
+    for n, c in sorted(to_lossless.items()):
+        print(f"  note  {n}: {lossless_waiting_words({n: c})}. The upgrade search leaves {'it' if c == 1 else 'them'} alone until then")
     for f in warns:
         # 1.0.8: the profile's own order, not a format, ranks resolution: a warning that never fails verify
         print("  warn  " + f)
@@ -2074,11 +2124,13 @@ def verify_run(model, args, fails, at):
                       dict({"at": now().isoformat(), "desired_hash": desired_hash(model), "instances": checked,
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {}),
+                           **({"to_lossless": to_lossless} if to_lossless else {}),
                            **({"empty": sorted(empty)} if empty else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
     # an empty library's formats and scores matched too: its next update can be said as an update
     last_match_mark(model, {n: lives[n] for n in checked + sorted(empty) if n not in rollout_pending})
-    but = f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else ""
+    but = (f" ({lossless_waiting_words(to_lossless)})" if to_lossless else "") + \
+        (f" (empty, not searched yet: {', '.join(sorted(empty))})" if empty else "")
     if rollout_pending:
         print("VERIFY PASSED - sweep unlocked for this exact tool/data/config (rollout round 2 pending: "
               f"{', '.join(sorted(rollout_pending))})" + but)
@@ -2172,7 +2224,7 @@ def writer_suspects(hist, n, keys, now_ts=None):
 DRIFT_KEY_REFUSED = "configured, but its key was refused (not reachable)"
 # drift's line of each Managed library's result: "  by library: radarr clean, sonarr found edits, kids not reachable"
 DRIFT_BY_LIBRARY = "  by library: "
-DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "not reachable", "key refused")
+DRIFT_LIB_RESULTS = ("clean", "found edits", "waits for Apply", "a move waits", "not reachable", "key refused")
 # drift-history.json's shape. A file without it (before 1.1.6) counted our own updates as another tool's writes: its
 # counts start again, once
 DRIFT_HISTORY_V = 2
@@ -2198,7 +2250,7 @@ def writer_suspect_line(n, app, back, times, guards=()):
 def cmd_drift(model, args):
     banner(model, "drift")
     clients = connect(model, args.only)
-    problems, waiting, updating, matched = [], {}, {}, {}
+    problems, waiting, updating, matched, to_lossless = [], {}, {}, {}, {}
     hp = state_path(model, "drift-history.json")
     try:
         with open(hp) as fh:
@@ -2233,6 +2285,9 @@ def cmd_drift(model, args):
                     if "no quality profile carries format scores" in x:
                         print("  note: " + x)
             continue
+        moving = lossless_waiting(model, n, app, live, ops)
+        if moving:                      # 1.2.7: nobody edited anything; whatever else differs is said below
+            to_lossless[n], ops = len(moving), ops_without_moves(ops, moving)
         upd = update_waiting(model, n, app, live, ops, R)
         if upd:
             # 1.1.6: only an update of ours, the same test as verify's: nobody edited anything, no other tool wrote
@@ -2268,6 +2323,8 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
+            if moving:                  # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+                by_lib[n] = "a move waits"
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:
         # a refused key is said apart from an app that's down: it is a real problem, never "only unreachable"
@@ -2313,7 +2370,8 @@ def cmd_drift(model, args):
         print(f"DRIFT WAITING - nothing to compare until setup is applied: {setup_waiting_line(waiting)}. "
               "Next: plan, then apply")
         return 1
-    print("no drift: live matches desired state and all invariants hold")
+    print("no drift: live matches desired state and all invariants hold"
+          + (f". {lossless_waiting_words(to_lossless)}" if to_lossless else ""))
     return 0
 
 

@@ -244,7 +244,9 @@ class Review(unittest.TestCase):
         self.assertIn("All 2 rows reviewed.", html)
         self.assertIn("href='/fix?area=hdr'", html)
         last = S.render_fix_review([row("hdr"), row("hdr", "Quiet Pines")], "hdr", 1)
-        self.assertIn("i=1&amp;done=1'>Done</a>", last)
+        self.assertIn("'>Done</a>", last)
+        gone = S.render_fix_review([row("hdr"), row("hdr", "Quiet Pines")], "hdr", 2, after=S.review_row_id(row("hdr", "Quiet Pines")))
+        self.assertIn("All 2 rows reviewed.", gone)
 
     def test_review_all_walks_every_problem(self):
         # PH-13: one route through every problem area, in the tab's order; offered from three problems
