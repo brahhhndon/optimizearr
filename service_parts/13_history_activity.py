@@ -351,9 +351,14 @@ def read_lately(libs):
     return {n: v for n, v in (libs or {}).items() if not v.get("old")}
 
 
+def old_readings(libs, now=None):
+    """["radarr (last read Dec 15)"] of the libraries that aren't read any more"""
+    return [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
+
+
 def old_readings_words(libs, now=None):
     """"Left out of the totals: radarr (last read Dec 15)." for the libraries that aren't read any more, or "" """
-    old = [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
+    old = old_readings(libs, now)
     return f"Left out of the totals: {', '.join(old[:20])}{f' and {len(old) - 20} more' if len(old) > 20 else ''}." if old else ""
 
 

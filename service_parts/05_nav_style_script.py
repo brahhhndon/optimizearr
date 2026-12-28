@@ -4440,6 +4440,7 @@ def _error_kind(text, app=None, clean=None):
 # "BLOCKED: …" (a write gate). Safe mode's line keeps summary_text's words
 _ERR_STOP_RX = re.compile(r"^\s*(?:STOP:(?!\s*safe mode:)|BLOCKED: )")
 _NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
+_NOT_FOUND_SPLIT_RX = re.compile(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))")
 _NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
 
 
@@ -4457,7 +4458,7 @@ def _stop_error_words(line, app=None, lib=None):
     nf = _NOT_FOUND_RX.match(t)
     if nf:
         words = []
-        for part in re.split(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))", nf.group(1)):
+        for part in _NOT_FOUND_SPLIT_RX.split(nf.group(1)):
             c = _NOT_FOUND_PART_RX.match(part.strip())
             if not c:
                 return None

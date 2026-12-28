@@ -1,7 +1,8 @@
 **Notifications**
 
 - **One message when Radarr or Sonarr stops answering, one when it is back.** Each job that failed on it sent its own. The
-  message names the library and what failed. Mute or move it as `app not answering`.
+  message names the library and what failed. A short restart sends nothing: the config check looks a second time after
+  10 minutes. Mute or move it as `app not answering`.
 - **The checks that failed meanwhile run again by themselves** once the app answers. Only those that read; a job that changes
   something waits for its own time.
 
@@ -9,6 +10,6 @@
 
 - **Last night says why a job failed**, also when a later run worked.
 - **Trends and the weekly report no longer count old numbers.** A library the audit can't read any more says when it was last
-  read, and is left out of the totals. The tiles on Status and the dashboard summary do the same.
+  read, and is left out of the totals. Status and the dashboard summary do the same.
 - **The line at the foot of every page names the jobs that change things on their own.** It said that changes happen only when
   you press a button, which isn't so once you turn one on.

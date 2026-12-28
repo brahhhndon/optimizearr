@@ -114,6 +114,28 @@ class StatusAndTheSummary(C.ServiceBase):
             self.assertEqual([list(v) for v in seen], [["sonarr"], ["sonarr"]])
 
 
+    def test_the_tile_names_who_is_left_out(self):
+        svc = self.service(jobs={})
+        x = OldReadings()
+        x.dir = svc.state_dir
+        self.clock.t = NOW
+        for libs, want in (({"radarr": (12, 488), "sonarr": (0, 200)}, "of your files, without radarr (last read Dec 15)"),
+                           ({"radarr": (0, 488), "sonarr": (0, 200)}, "of your files"),
+                           ({"radarr": (12, 488), "sonarr": (13, 1), "anime": (0, 200)},
+                            "of your files, without 2 libraries not read lately")):
+            with self.subTest(want=want), \
+                    unittest.mock.patch.object(svc, "trends", lambda *a, **k: S.trends(svc.state_dir, 30, NOW)):
+                shutil.rmtree(os.path.join(svc.state_dir, "history"), True)
+                x.history(**libs)
+                h = S.status_tiles({"strip": svc._safe_summary()})
+                h = h if isinstance(h, str) else "".join(h)
+                tile = next(t for t in re.findall(r"(?s)<a class='tile.*?</a>", h) if "x265 share" in t)
+                self.assertIn(f"<span>{want}</span>", html.unescape(tile))
+                self.assertEqual("title=" in tile, want != "of your files")
+                if "2 lib" in want:
+                    self.assertIn("without radarr (last read Dec 15) and sonarr (last read Dec 14)", html.unescape(tile))
+
+
 class TheHeadline(C.ServiceBase):
     def test_it_names_no_old_number(self):
         svc = self.service(jobs={})

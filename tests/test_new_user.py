@@ -272,7 +272,11 @@ class TwoParts(NewUser):
         self.part_one()
         self.radarr.down = True
         self.svc.run_job("verify")
-        # 1.2.7 (U8-2): one problem for the app, with what failed because of it, in place of one for each job
+        # 1.2.7 (U8-2): red at once, and said once its second look ten minutes later finds it down too
+        self.assertTrue(S.job_failing("verify", self.svc.jobs_now()["verify"]))
+        self.assertTrue(self.svc.sweep["blocked"])
+        self.svc.run_job("verify")
+        # one problem for the app, with what failed because of it, in place of one for each job
         self.assertEqual(self.svc.problems["app not answering"]["jobs"], ["verify"])
         self.assertTrue(S.job_failing("verify", self.svc.jobs_now()["verify"]))
 
