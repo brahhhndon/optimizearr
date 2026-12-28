@@ -2759,11 +2759,32 @@ def every_drawn(spec):
     return ("minutes", format(round(h * 60, 2), "g")) if 0 < h < 1 else ("hours", format(h, "g"))
 
 
+def schedule_unpicked(n, f, spec):
+    """1.2.10 (F17-1): refuses, in words, a When field of job n typed beside a button that isn't picked: it was dropped
+    without a word. spec: the job as saved, which the untouched fields still say. An emptied field loses nothing"""
+    unit, every = every_drawn(spec)
+    said = {k: re.sub(r"\s+", " ", str(f.get(f"{k}_{n}") or "").strip()) for k in ("at", "wd", "every", "unit", "cron")}
+    was = {"at": str(spec.get("at") or "04:00"), "wd": str(spec.get("weekday") or "")[:3].lower(), "every": every,
+           "unit": unit, "cron": re.sub(r"\s+", " ", str(spec.get("cron") or "").strip())}
+    for kind, button, keys in (("at", "at", ("at", "wd")), ("every", "time between runs", ("every", "unit")),
+                               ("cron", "cron", ("cron",))):
+        if kind == f[f"kind_{n}"]:
+            continue
+        for k in keys:
+            if f"{k}_{n}" not in f or said[k] == was[k] or not (said[k] or k == "wd"):
+                continue
+            raise ScheduleFieldError(
+                f"{job_label(n)[0]}: you changed \u201c{button}\u201d to {said[k] or 'every day'}, but its button isn't "
+                f"picked. Pick it, or put the field back to {was[k] or ('every day' if k == 'wd' else 'empty')}.", n)
+
+
 def schedule_timing(n, f, spec=None):
     """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
     with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
     (/ui/api/schedule-preview) both use it. spec: the job as saved: its time between runs, sent back as the field drew
-    it, stays as it is"""
+    it, stays as it is, and a field typed beside a button that isn't picked is refused (schedule_unpicked)"""
+    if spec is not None:
+        schedule_unpicked(n, f, spec)
     if f[f"kind_{n}"] == "cron":
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
