@@ -72,7 +72,7 @@ KIND_CAVEAT_SONARR_ANIME = ("In Sonarr, set each anime series' type to Anime (Se
 WIZ_MODES = ("protect", "tiered", "addon", "uhd", "anime")      # LIB_KINDS: Managed (4K) and (anime) are packs
 # a step's fields that are kept and shown again when the server refuses the step (addresses, picks, profile and
 # tracker names). Never a key: step 2's key~ fields and step 5's key forms are not among them
-WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|pk|ptext|pshown|mode|lib|job|sm|smshown)~[A-Za-z0-9_.~-]{1,130}\Z|"
+WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|trkn|pk|ptext|pshown|mode|lib|job|sm|smshown)~[A-Za-z0-9_.~-]{1,130}\Z|"
                           r"(?:host|files|originals|lossless|llshown|trackers|tracker_list)\Z")
 # the apps step 5 offers a login for (user name and password slots, under these default variable names): a login is
 # written to the config only once one is saved there
@@ -1213,9 +1213,14 @@ def wizard_update(step, f, draft, ctx):
         for k in f:
             if k.startswith("trk~") and f[k] == "on":
                 i_ = k[4:]
-                if not re.fullmatch(r"\d{1,2}", i_) or int(i_) >= len(known):
+                # the name shown beside the box: the list is read again here, and one more or one less moves the numbers
+                shown = f.get(f"trkn~{i_}")
+                if shown is not None and shown not in known:
+                    raise ValueError("private trackers: one you ticked isn't among your indexers any more. The list below "
+                                     "is new: check the ticks, then press Next")
+                if shown is None and (not re.fullmatch(r"\d{1,2}", i_) or int(i_) >= len(known)):
                     raise ValueError("private trackers: tick one of the indexers listed")
-                names.insert(0, known[int(i_)])
+                names.insert(0, known[int(i_)] if shown is None else shown)
         if names and t != "none":
             t = "list"                    # something ticked or typed: that's "Yes, these"
         if t == "list":
@@ -2460,9 +2465,15 @@ def _wiz_apps(draft, ctx):
         tl = _wt(ctx, "tracker_list", "\n".join(x for x in draft.get("tracker_list") or [] if x not in sugg))
         pub = set(ctx.get("public_indexers") or ()) - priv
 
+        ty = ctx.get("typed") if isinstance(ctx.get("typed"), dict) else {}
+        # a refused step: the ticks by the names they were beside (the numbers may have moved since)
+        was = {v: f"trk~{k[5:]}" in ty for k, v in ty.items() if k.startswith("trkn~")}
+
         def tick(k, x):
-            return (f"<label class=nw><input type=checkbox name='trk~{k}'"
-                    f"{' checked' if _wc(ctx, f'trk~{k}', x in picked or (fresh and x in priv)) else ''}> {_e(x)}"
+            on = x in picked or (fresh and x in priv)
+            on = was.get(x, on) if was else _wc(ctx, f"trk~{k}", on)
+            return (f"<input type=hidden name='trkn~{k}' value='{_e(x)}'><label class=nw><input type=checkbox "
+                    f"name='trk~{k}'{' checked' if on else ''}> {_e(x)}"
                     + (" <span class='pill p-warn'>private</span>" if x in priv else "") + "</label> ")
         # the private ones first (ticked for you), then those whose privacy isn't known (unticked); the public ones,
         # with no ratio to keep, folded away. Each keeps its number, so the step reads the same ticks

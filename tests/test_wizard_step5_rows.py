@@ -2,7 +2,7 @@
 download client logins said as optional (unless the client is known to ask for one) on step 5 and Settings → Keys,
 the one-line key fields, and a static connection's suggested addresses picked by Look for apps. Run from the tool
 folder: python3 -m unittest discover -s tests -v"""
-import os, sys, unittest
+import os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -39,6 +39,28 @@ class Trackers(unittest.TestCase):
         # a public one already listed opens its fold
         h, _c, _d = self.html(dict(d2))
         self.assertIn("<details class=wpub open>", h)
+
+    def test_a_tick_goes_by_the_name_shown_when_the_list_moved_meanwhile(self):
+        h, c, d = self.html()
+        shown = dict(re.findall(r"<input type=hidden name='(trkn~\d+)' value='([^']*)'>", h))
+        self.assertEqual(shown["trkn~1"], "Alpha (Prowlarr)")
+        self.assertEqual(len(shown), len(self.NAMES))
+        later = dict(c, indexers=["AAA (Prowlarr)"] + self.NAMES)            # a new one that sorts first
+        d2 = S.wizard_update(5, dict(shown, **{"trk~1": "on"}), d, later)
+        self.assertEqual(d2["tracker_list"], ["Alpha (Prowlarr)"])
+        gone = dict(c, indexers=[x for x in self.NAMES if not x.startswith("Alpha")])
+        with self.assertRaisesRegex(ValueError, "isn't among your indexers any more"):
+            S.wizard_update(5, dict(shown, **{"trk~1": "on"}), d, gone)
+        with self.assertRaisesRegex(ValueError, "isn't among your indexers any more"):       # a name nobody offered
+            S.wizard_update(5, {"trk~1": "on", "trkn~1": "Made up"}, d, c)
+
+    def test_a_refused_step_shows_the_ticks_beside_the_same_names(self):
+        h, c, d = self.html()
+        shown = dict(re.findall(r"<input type=hidden name='(trkn~\d+)' value='([^']*)'>", h))
+        typed = S.wizard_clean({"typed": {"step": 5, "fields": dict(shown, **{"trk~3": "on"})}})["typed"]["fields"]
+        h = S._wiz_apps(d, dict(c, indexers=["AAA (Prowlarr)"] + self.NAMES, typed=typed))
+        ticked = re.findall(r"name='trk~\d+' checked> ([^<]*?)(?: <|</label>)", h)
+        self.assertEqual(ticked, ["HomeTracker"])
 
     def test_public_names_come_from_prowlarr_torrent_rows(self):
         rows = [{"name": "TL", "privacy": "private", "protocol": "torrent"},
