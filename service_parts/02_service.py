@@ -13811,12 +13811,13 @@ class Service(PushRetry):
             held = res.get("not_upgrade_held")
             held = sorted((str(k), w) for k, w in held.items() if isinstance(w, str) and w) \
                 if isinstance(held, dict) else []
-            raise ValueError("nothing to remove: a fresh check of the queue flags no download for removal now" +
+            raise ValueError(("no download to remove was found, but " + queue_unread_words(res) if queue_unread_words(res) else
+                              "nothing to remove: a fresh check of the queue flags no download for removal now") +
                              (" (safety stop: " + "; ".join(map(str, res.get("safety_stop"))) + ")"
                               if res.get("safety_stop") else "") +
                              "".join(f". Downloads flagged 'not an upgrade' are kept for now in {k}: {w}"
                                      for k, w in held[:20]))
-        return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX),
+        return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX), "unread": queue_unread_words(res),
                 "safety_stop": [str(x) for x in res.get("safety_stop") or []][:10],
                 "not_upgrade_hold": res.get("not_upgrade_hold"), "not_upgrade_held": res.get("not_upgrade_held")}
 

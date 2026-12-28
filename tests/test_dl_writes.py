@@ -714,6 +714,56 @@ class Checks(unittest.TestCase):
         self.assertTrue(T.qbit_check("qbit-remove-done", row(H1, "deluge", ratio=1.6, ratio_limit=1.5), snap,
                                      self.ctx())[0])
 
+    def test_leaving_a_deluge_label_never_brings_the_ratio_rule_back(self):
+        """1.2.10: the Label plugin first undoes the old label, and one with queue settings of its own then gives the torrent
+        Deluge's general stop and remove at a ratio"""
+        plain = {"apply_move_completed": False, "move_completed": False, "apply_queue": False, "stop_at_ratio": False,
+                 "remove_at_ratio": False}
+        own = dict(plain, apply_queue=True)
+        tmp = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        t = row(H1, "deluge")
+        with open(os.path.join(tmp, "T aaaa"), "w") as fh:
+            fh.write("x")
+
+        def move(old, rule, new=plain, category="radarr", progress=1.0):
+            fake = FakeDe(options={"radarr": old, "seeding": new})
+            cl = de_client(fake)
+            cl.all_files = lambda: {H1: (t["save_path"], [(t["name"], 1, 1)])}
+            real = cl.call
+
+            def call(m, *a):
+                if m == "core.get_config_values":
+                    if isinstance(rule, Exception):
+                        raise rule
+                    return rule
+                return real(m, *a)
+            cl.call = call
+            why = T.label_move_block(dict(t, category=category, progress=progress), {"ok": True, "torrents": {H1: t}, "clients": {"deluge": cl},
+                                                                  "path_maps": {"deluge": {"/data/torrents": tmp}}}, "seeding")
+            self.assertEqual(fake.writes, [])
+            return why
+        on, off = {"stop_seed_at_ratio": True, "stop_seed_ratio": 2.0}, {"stop_seed_at_ratio": False}
+        self.assertIn("Deluge's general stop at a ratio would apply to it", move(own, on))
+        for unread in ({}, None, {"stop_seed_at_ratio": None}):
+            self.assertIn("general stop at a ratio", move(own, unread), unread)
+        self.assertIn("can't be read", move(own, T.TorrentClientError("down")))
+        self.assertIn("now can't be read", move("x", on))
+        self.assertEqual(move(own, off), "")                     # harmless: these moves worked before and still do
+        self.assertEqual(move(plain, on), "")
+        self.assertEqual(move(own, on, category=""), "")         # no label to leave
+        self.assertEqual(move(own, on, new=own), "")             # the new label's own settings say never
+        # its own Move completed: Deluge's general one comes back, and moves an unfinished torrent once it is done
+        moves = dict(plain, apply_move_completed=True, move_completed=True)
+        off_, on_ = dict(off, move_completed=False), dict(off, move_completed=True)
+        for rule in (on_, off, {}, None):                        # on, or not said
+            self.assertIn("general Move completed would move it", move(moves, rule, progress=0.4), rule)
+        self.assertIn("general Move completed", move(moves, on_, progress=None))
+        self.assertEqual(move(moves, on_), "")                   # finished: it stays where it is
+        self.assertEqual(move(moves, off_, progress=0.4), "")
+        self.assertEqual(move(plain, on_, progress=0.4), "")
+        self.assertEqual(move(moves, on_, progress=0.4, new=dict(plain, apply_move_completed=True)), "")     # the new one says never
+
 
 class ReaderSeedFields(unittest.TestCase):
     def test_transmission_modes(self):

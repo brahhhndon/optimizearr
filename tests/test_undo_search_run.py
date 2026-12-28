@@ -249,6 +249,18 @@ class Match(Base):
         out = self.m([grab(12, "ABC", self.t0 - 600)], [queued(12, "ABC")])     # before the search: never the run's
         self.assertEqual(out["tied"] + out["untied"], [])
 
+    def test_a_release_named_by_its_address_keeps_no_key(self):
+        """1.2.10: hidden before the cut, in every list, not only in the one that can be removed"""
+        key = "9f3a71c4e8b25d60a7f41c93e6d80b52"
+        for shape in (f"tracker.example/{key}/announce", f"https://ix.example/get/{key}/x"):
+            for pad in range(220, 300):
+                rel = "w" * pad + " " + shape
+                for source, queue, where in (("Rss", [queued(12, "ABC")], "untied"), ("Search", [], "gone"), ("Search", [queued(12, "ABC")], "tied")):
+                    out = self.m([dict(grab(12, "ABC", self.t0 + 120, source), sourceTitle=rel)], queue)
+                    said = out[where][0]["release"]
+                    self.assertTrue(said.startswith("w" * pad))
+                    self.assertEqual([key[i:i + 4] for i in range(29) if key[i:i + 4] in said], [], (where, pad))
+
     def test_another_search_in_between_unties_it(self):
         other = T.search_rows_of(self.search_rows(at=self.t0 + 60))
         out = self.m([grab(12, "ABC", self.t0 + 120)], [queued(12, "ABC")], others=other)

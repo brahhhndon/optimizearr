@@ -172,7 +172,8 @@ def fleet_alert_words(summ):
 
 
 _QSTOP_RX = re.compile(r"^SAFETY STOP(?: \(nothing removed there\))?:\s*(.*)\Z")
-_QSTOP_ONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+) downloads would go \(limit (\d+)\)\Z")
+_QSTOP_ONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+) downloads would go"
+                           r"(, \d+ of them held as not an upgrade)? \(limit (\d+)\)\Z")
 
 
 def queue_stop_words(line):
@@ -186,7 +187,7 @@ def queue_stop_words(line):
     for part in [x.strip() for x in m.group(1).split(";") if x.strip()]:
         o = _QSTOP_ONE_RX.match(part)
         if o:
-            said.append(f"{o.group(2)} of {o.group(1)}'s downloads at once (the limit is {o.group(3)})")
+            said.append(f"{o.group(2)} of {o.group(1)}'s downloads at once{o.group(3) or ''} (the limit is {o.group(4)})")
         else:
             raw.append(part)
     what = "; ".join(said) if said else "more downloads than the limit allows"
@@ -2335,6 +2336,7 @@ def render_queue_bulk_confirm(p):
                       "too many downloads looked bad at once (its safety stop); nothing was removed. Check why "
                       "so many downloads look bad before removing them.</p></section>"
                       for s in p.get("safety_stop") or []) +
+            (f"<p class=warn>Not all of it: {_e(p['unread'])}.</p>" if p.get("unread") else "") +
             "<p>A fresh check of the queue just now flags each of them. Right before each removal it is checked "
             "again: a download that finished, moved on or is flagged for another reason by then is skipped, not "
             "removed. Blocklisted means Radarr/Sonarr won't grab that same release again.</p>"
