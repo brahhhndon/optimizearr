@@ -18,7 +18,8 @@ Open the WebUI (port 8484). The page is locked until you set its password with t
 
 Before turning on the upgrade search, deal with its mover check: either pick This server has none for it (Settings → General → Safety checks), or fill in the empty Host /var/run path (under Show more settings; its description says why it is empty) and pick Check it, reading: with that path. Setup's Safety checks step shows what is still open. Optional: a Cloudflare cookie cache on port 8191 for Prowlarr (docs/cloudflare.md). Prowlarr reaches it by container name (http://optimizearr:8191), and that only works when Optimizearr is on the same custom Docker network as Prowlarr and the solver: container names don't resolve on the default bridge network this template starts on. Pick the arrs' custom network under Network Type, or use the server's IP and add a port mapping for 8191 yourself (it stays on your LAN).
 
-Times follow Unraid's time zone (Settings → Date and Time): Unraid passes it to the container as TZ.</Overview>
+Times follow Unraid's time zone (Settings → Date and Time): Unraid passes it to the container as TZ.
+Set Settings → Docker → Docker Stop Timeout to 70: Unraid's Stop and Update use that number (10 seconds unless you changed it), and a running search or button needs up to 60 to end cleanly.</Overview>
   <Category>MediaApp:Video Tools:Utilities</Category>
   <ExtraSearchTerms>radarr sonarr arr custom formats tiers x265 hevc upgrade queue cleaner qbittorrent transmission deluge rtorrent leaving soon recyclarr huntarr cleanuparr decluttarr qbit_manage maintainerr</ExtraSearchTerms>
   <WebUI>http://[IP]:[PORT:8484]/</WebUI>

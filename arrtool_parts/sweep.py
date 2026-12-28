@@ -1698,6 +1698,7 @@ def wanted_targets(model, clients, sw, lane, prov=None):
                              "episodes": sorted(e["id"] for e in es), "path": None,
                              "anime": (es[0].get("series") or {}).get("seriesType") == "anime",
                              "file_ids": file_id_list(season_files.get((sid, sn))),
+                             "under": [e.get("episodeFileId") for e in es] if lane == "cutoff" else None,
                              "missing": [{"id": e["id"], "last": e.get("lastSearchTime") or "", "rel": release_ts(e, app)}
                                          for e in es] if lane == "missing" else None,
                              "reason": f"{LANE_WHY[lane]} ({len(es)} episode(s)"
@@ -3373,12 +3374,15 @@ def requested_first(rows, req):
 def until_gives_way(rows, lanes):
     """1.2.9 (backlog 136): a file at its profile's until score but under the quality its profile wants is still upgraded
     by Radarr/Sonarr, so the until score's hold gives its place to the cutoff lane's row of the same title (season): that
-    row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, and for a row whose
-    file was seen (its guards could look). -> (the rows left, the season keys that gave way: their missing episodes are
+    row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, for a row whose
+    file was seen (its guards could look), and in a season when every file under the wanted quality ("under") is one of
+    the held row's own: another one was no target of it, and the search would look for its episode too. -> (the rows left, the season keys that gave way: their missing episodes are
     still searched one by one)"""
-    under = {season_key(r) for r in rows if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else ()
+    under = {season_key(r): set(r["file_ids"] if r.get("app") == "radarr" else r.get("under") or ()) for r in rows
+             if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else {}
     gone = {season_key(r) for r in rows if r.get("guard") == "until" and r["lane"] in ("x264", "cf_score")
-            and lanes.get(r["lane"]) != 0 and season_key(r) in under}
+            and lanes.get(r["lane"]) != 0 and under.get(season_key(r))
+            and under[season_key(r)] <= set(r.get("files") or r.get("file_ids") or ())}
     return [r for r in rows if not (r.get("guard") == "until" and r["lane"] != "cutoff" and season_key(r) in gone)], gone
 
 
@@ -4012,14 +4016,14 @@ def search_result(model, h, win, recs, now_ts, taken, until):
             g = [(t, r) for t, r in g if str(r.get("sourceTitle") or "") == str(h.get("release") or "")]
         if not g:
             continue
-        claim, t = taken.get(dl[-8:], key), min(t for t, _r in g)
+        claim, near = taken.get(dl[-8:], key), any(lo <= t <= hi for t, _r in g)
         g = [x for x in g if x[0] >= lo]
         if claim != key:                                # one download counts for one search
             # 1.2.9 (C4-1): a torrent keeps its id, so a later search of the same title can grab it again: each of the two
             # has what came of the grabs of its own time
             g = [x for x in g if x[0] < until] if claim[:3] == key[:3] else []
             if not g:
-                shared = shared or lo <= t <= hi        # but it may be this one's: two searches at once, one pack
+                shared = shared or near                 # but it may be this one's: two searches at once, one pack
         if not g:
             continue
         t = min(t for t, _r in g)
@@ -4145,7 +4149,10 @@ def _result_rows(model, inst, client, hs, have, until, now_ts):
             row["result"] = "other"                     # the score at import isn't the file's
         row = {f: v for f, v in row.items() if v is not None}
         if p and p.get("dl") and not row.get("dl"):
-            continue                                    # 1.2.9 (C4-4): the title left the app: what was known stays
+            # 1.2.9 (C4-4): the title left the app: what was known stays. A download on its way that long won't be heard of
+            if p["result"] != "coming" or now_ts - _iso_ts(h["at"]) <= COMING_DAYS * 86400:
+                continue
+            row = dict(p, result="unknown", why="its title left the app")
         if row != p:
             out.append(row)
     return out

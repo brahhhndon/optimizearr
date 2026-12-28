@@ -2519,7 +2519,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if (CONFIRM_TOKEN_FIELD + "=").encode() not in self._body_peek:
             if path != ACT_POST:
                 return False                       # no token: the same form may be a press of its own
-            keep = ACT_EVERY                       # 1.2.9 (X8-1): act() refuses the same button that long
+            # 1.2.9 (X8-1): a double click, no longer: Monitor, Unmonitor, Monitor sends the same form twice, and the second
+            # is a press of its own (act() refuses the same button for ACT_EVERY seconds, in words)
+            keep = PRESS_AGAIN
         mine, first = store.press(self._confirm_session(), path, self._body_peek, keep)
         if mine is None:
             first["done"].wait(PRESS_WAIT)
@@ -3277,7 +3279,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                   link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"},
                                   # 1.2.9 (X8-3): the message stays until the result is in, then says it
                                   wait={"tok": tok, "done": f"{act_job_words(f)} is done.",
-                                        "bad": f"{act_job_words(f)} didn't work. The link says why.",
+                                        "bad": f"{act_job_words(f)} ended with an error or only in part. "
+                                               "Look before you press it again: the link says what happened.",
                                         "gone": f"The result of {act_job_words(f)} is gone: Optimizearr has started "
                                                 "again since. Look on the Activity log."})
         job = svc.act_take(tok) or {}

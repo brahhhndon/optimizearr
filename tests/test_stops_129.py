@@ -104,6 +104,7 @@ class AStopWaitsForAPress(C.ServiceBase):
         h = S.press_cut_html(cut)
         self.assertIn("Fake Movie</a> was cut off when Optimizearr stopped", h)
         self.assertIn("look before you press it again", h)
+        self.assertIn("stopped (pressed ", h)                    # the time it was pressed, not the stop's
         self.clock.advance(hours=24 * S.PRESS_CUT_DAYS + 1)
         self.assertEqual(self.service(jobs={}).press_cut(), [])
 
@@ -113,6 +114,18 @@ class AStopWaitsForAPress(C.ServiceBase):
         svc.act_runner = ok
         svc.act(dict(SEARCH))
         self.assertEqual([e["item"] for e in svc.press_cut()], ["8"])
+
+    def test_only_the_same_button_clears_its_line(self):
+        """the torrent and quarantine buttons name a target, a season its number: another one's press clears nothing"""
+        svc = self.service(jobs={})
+        svc.press_cuts = [{"do": "quarantine", "target": t, "at": S.iso(self.clock())} for t in ("a" * 40, "b" * 40)] + [
+            {"do": "search", "instance": "sonarr", "item": "7", "season": "1", "at": S.iso(self.clock())}]
+        with svc.press_running({"do": "quarantine", "target": "a" * 40}):
+            self.assertEqual(self.on_file(svc)[-1]["target"], "a" * 40)
+        with svc.press_running({"do": "search", "instance": "sonarr", "item": "7", "season": "2"}):
+            pass
+        self.assertEqual([(e["do"], e.get("target", "")[:1]) for e in svc.press_cut()], [("quarantine", "b"), ("search", "")])
+        self.assertEqual([e.get("target") for e in self.service(jobs={}).press_cut()], ["b" * 40, None])   # kept over a start
 
     def test_nothing_new_is_sent_once_it_stops(self):
         svc = self.service(jobs={})
@@ -224,6 +237,56 @@ class SlowButtons(C.ServiceBase):
         self.assertEqual(len(calls), 2)
 
 
+    def test_two_presses_of_one_that_ends_soon_both_get_its_result(self):
+        svc = self.service(jobs={})
+        go = threading.Event()
+        self.addCleanup(go.set)
+        svc.act_runner = lambda args, *a, **kw: go.wait(10) and ok(args)
+        with mock.patch.object(S, "ACT_WAIT_FIRST", 0.05):
+            tok, _ = svc.act_start(dict(SEARCH), "/")
+            self.assertEqual(svc.act_start(dict(SEARCH), "/")[0], tok)
+            other, _ = svc.act_start(dict(SEARCH, item="8"), "/")
+        go.set()
+        self.assertTrue(until(lambda: svc.act_peek(tok)["done"] and svc.act_peek(other)["done"]))
+        self.assertTrue(svc.act_take(tok)["res"]["ok"])
+        self.assertTrue(svc.act_peek(tok))                       # the other press still finds it
+        svc.act_take(other)
+        self.assertIsNone(svc.act_peek(other))
+
+    def test_a_button_is_refused_while_its_own_command_runs(self):
+        svc = self.service(jobs={})
+        go, inside, calls = threading.Event(), threading.Event(), []
+        self.addCleanup(go.set)
+        press = dict(SEARCH, do="monitor")
+
+        def run(args, *a, **kw):
+            calls.append(args)
+            if len(calls) == 1:
+                inside.set()
+                go.wait(10)
+                raise subprocess.TimeoutExpired(args, 200)
+            return ok(args)
+        svc.act_runner = run
+
+        def first():
+            with self.assertRaises(subprocess.TimeoutExpired):
+                svc.act(dict(press))
+        t = threading.Thread(target=first, daemon=True)
+        t.start()
+        self.assertTrue(inside.wait(10))
+        self.clock.advance(seconds=S.ACT_EVERY + 5)               # longer than "wait 30 seconds"
+        with self.assertRaises(BlockingIOError) as e:
+            svc.act(dict(press))
+        self.assertEqual(str(e.exception), "Monitor of Fake Movie is still running. Nothing was sent for this press.")
+        svc.act(dict(press, item="8"))                            # another title isn't held up
+        self.assertEqual(len(calls), 2)
+        go.set()
+        t.join(10)
+        self.clock.advance(seconds=S.ACT_EVERY + 5)
+        svc.act(dict(press))                                      # ended, even at its limit: free again
+        self.assertEqual(len(calls), 3)
+
+
 class ADoubleClick(D.HttpBase):
     """X8-1: a confirmed button with no single-use token, clicked twice, shows the first click's result"""
     FORM = {"do": "monitor", "instance": "radarr", "item": "7", "title": "Fake Movie", "confirmed": "1", "back": "/"}
@@ -259,6 +322,19 @@ class ADoubleClick(D.HttpBase):
         with mock.patch.object(self.svc.first_press, "clock", lambda: clock() + S.ACT_EVERY + 1):
             self.press(ck)
         self.assertEqual(len(calls), 2)                          # later it is a press of its own
+
+    def test_the_same_form_a_little_later_is_not_shown_an_old_result(self):
+        """Monitor, Unmonitor, Monitor: the third sends nothing (30 seconds), and says so"""
+        calls = []
+        ck = self.ready(lambda args, *a, **kw: calls.append(args) or ok(args))
+        one = self.press(ck)[2]["Location"]
+        clock = self.svc.first_press.clock
+        self.clock.advance(seconds=S.PRESS_AGAIN + 1)
+        with mock.patch.object(self.svc.first_press, "clock", lambda: clock() + S.PRESS_AGAIN + 1):
+            again = self.press(ck)[2]["Location"]
+        self.assertNotIn("error=", one)
+        self.assertIn("error=", again)
+        self.assertEqual(len(calls), 1)
 
     def test_a_failed_one_can_be_pressed_again_at_once(self):
         calls = []
@@ -301,7 +377,7 @@ class AResultNobodySaw(D.HttpBase):
         tok = self.finished(self.refused)
         for _ in range(2):
             h = self.line(ck)
-            self.assertIn("Search now of Fake Movie <b>didn’t work.</b>", h)
+            self.assertIn("Search now of Fake Movie <b>ended with an error or only in part.</b> Look before you press it again.", h)
             self.assertIn(f"/act/wait?t={tok}", h)
         self.assertIn("error=", self.req("GET", f"/act/wait?t={tok}", self.html(ck))[2]["Location"])
         self.assertEqual(self.line(ck), "")
@@ -318,10 +394,20 @@ class AResultNobodySaw(D.HttpBase):
         ck = self.set_password()
         tok = self.finished(self.refused)
         self.assertNotIn("act", self.svc.pulse_view(tok, act=False))         # a viewer isn't told, and it stays unseen
-        self.assertIn("work.", self.line(ck))
+        self.assertIn("ended with an error", self.line(ck))
         got = json.loads(self.req("GET", f"/ui/api/pulse?t={tok}", dict(self.origin, **ck))[1])["act"]
         self.assertEqual((got["done"], got["ok"]), (True, False))
         self.assertEqual(self.line(ck), "")
+
+    def test_a_dry_run_that_was_left_is_no_news(self):
+        self.start()
+        ck = self.set_password()
+        for do in ("undo-preview", "queue-bulk-preview"):
+            with mock.patch.object(S, "ACT_WAIT_FIRST", 0.01):
+                tok, done = self.svc.act_start({"do": do}, "/", lambda: time.sleep(0.3) or {"ok": True})
+            self.assertFalse(done)
+            self.assertTrue(until(lambda: self.svc.act_peek(tok)["done"]))
+            self.assertEqual(self.line(ck), "", do)
 
     def test_one_answered_at_once_is_not_owed(self):
         self.start()

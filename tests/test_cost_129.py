@@ -64,6 +64,7 @@ class TheField(unittest.TestCase):
         self.assertEqual(self.form("50", {KEY: 50}), {})
         self.assertEqual(self.form("", {}), {})
         self.assertEqual(self.form("", {KEY: 50}), {KEY: None})
+        self.assertEqual(self.form("", {KEY: 0}), {KEY: None})         # a hand-written 0, cleared: the default again
         self.assertEqual(self.form(None, {KEY: 50}), {})               # a form without the field
 
     def test_not_below_the_default(self):
@@ -108,7 +109,8 @@ class TheCost(C.ServiceBase):
         said = self.notes([{"cutoff_unmet": 9, "files": 10, "bytes": 1}, {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12}],
                           [{"check": "recycle-bin", "sev": "warn"}], sweep={"max_searches_per_day": 150, KEY: 50}, qbit={"url": "x"})
         self.assertIn("up to 150 searches a day", said)
-        self.assertIn("100 files are below the wanted quality now. Replacing all of them would be roughly 500 GB", said)
+        self.assertIn("Now you have 100 files below the wanted quality (about 500 GB at most). The sizes are what replacing "
+                      "them all would download, by the average size of your files.", said)
         self.assertIn("a torrent still seeds the old file", said)
         self.assertIn("radarr has no Recycle Bin: a replaced file is gone for good.", said)
         self.assertIn("less than 50 GB free", said)
@@ -117,8 +119,26 @@ class TheCost(C.ServiceBase):
         said = self.notes([{"cutoff_unmet": 100, "files": 1000}], [{"check": "recycle-bin", "sev": "danger"}],
                           sweep={"root_free_guard": False})
         self.assertIn("up to 480 searches a day", said)                    # the pace alone: 5 every 15 minutes
-        for w in ("roughly", "torrent", "Recycle Bin", "GB free"):
+        for w in ("Now you have", "torrent", "Recycle Bin", "GB free"):
             self.assertNotIn(w, said)
+
+    def test_x264_files_count_apart(self):
+        row = {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12, "codec": {"x264": 600, "x265": 400}}
+        said = self.notes([row])
+        self.assertIn("600 files as x264 (about 3 TB at most) and 100 files below the wanted quality (about 500 GB at most), "
+                      "and a file can be both.", said)
+        self.assertIn("Now you have 600 files as x264 (about 3 TB at most). The", self.notes([dict(row, cutoff_unmet=0)]))
+        said = self.notes([row], sweep={"lanes": {"x264": 0}})                 # a list it doesn't work through
+        self.assertNotIn("x264", said)
+        self.assertIn("Now you have 100 files below", said)
+
+    def test_a_read_only_library_it_searches_too(self):
+        """its size isn't known (no audit), but its missing Recycle Bin is"""
+        bin_ = [{"check": "recycle-bin", "sev": "warn"}]
+        for prot, want in ((["radarr"], True), ([], False)):
+            said = self.notes((), bin_, mutate=lambda c: c["instances"]["radarr"].update(mode="protect"),
+                              sweep={"protected_libraries": prot})
+            self.assertEqual("radarr has no Recycle Bin" in said, want)
 
     def test_the_numbers_of_the_same_save_count(self):
         self.assertIn("up to 40 searches", self.notes(mutate=lambda c: c["sweep"].update(max_searches_per_day=40),

@@ -278,6 +278,19 @@ test("a press or a read stops waiting at its limit, and a press says it may have
     void getJSON("/api/what-if");
     assert.equal(signals[2], undefined); // no limit unless asked for
     assert.deepEqual(limits, [30000, 10000]);
+    // Chrome 103 to 123 name the time limit an AbortError
+    const old = Object.assign(new Error("aborted"), { name: "AbortError" });
+    assert.ok(timedOut(old) && !serverAnswered(old));
+    // Safari before 16 has no time limit: the press is sent all the same, and waits
+    // @ts-expect-error an older browser
+    AbortSignal.timeout = undefined;
+    void postForm("/fix/ignore", {});
+    void getJSON("/ui/api/pulse", undefined, 10000);
+    assert.equal(signals.length, 5);
+    assert.equal(signals[3] ?? signals[4], undefined);
+    // a proxy's own errors for a server that is away
+    assert.ok(![502, 504, 520, 530].some((s) => serverAnswered(new HttpError("away", s))));
+    assert.ok([500, 401, 531].every((s) => serverAnswered(new HttpError("its own", s))));
   } finally {
     clearInterval(keep);
     AbortSignal.timeout = was;
