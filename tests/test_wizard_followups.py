@@ -251,6 +251,21 @@ class TypedAndNotNow(W.Page):
         with open(self.svc.wizard_path(), encoding="utf-8") as fh:
             return fh.read()
 
+    def test_an_address_the_draft_cant_hold_is_refused_in_words(self):
+        self.start(W.fixture())
+        self.svc.url_ping = lambda u: 200
+        self.post({"step": "1", "go": "start"})
+        code = "0123456789abcdef" * 2
+        for f in ({"step": "2", "go": "next", "url~radarr": "http://10.0.0.5:7878/a@b"},
+                  {"step": "2", "go": "next", "url~radarr": f"http://10.0.0.5:7878/{code}"},
+                  {"step": "2", "go": "addhand", "new_name": "mine", "new_app": "radarr", "new_url": f"http://10.0.0.5:1/{code}"},
+                  {"step": "5", "go": "update", "app~seerr": "url", "appurl~seerr": f"http://10.0.0.5:5055/{code}"}):
+            with self.subTest(f):
+                _, _, h = self.post(f)
+                self.assertIn("/wizard?step=" + f["step"] + "&error=", h["Location"])
+                self.assertIn(S._e("can't be told from a login or a key"), self.req("GET", h["Location"], self.h)[1].decode())
+                self.assertNotIn(code, self.draft_text())
+
     def test_a_refused_address_leaves_no_key_and_no_login_in_the_draft_file(self):
         self.start(W.fixture())
         self.svc.url_ping = lambda u: 200
@@ -362,6 +377,31 @@ class NotUsed(W.Page):
         self.assertIn("radarr is the only library left", self.req("GET", h["Location"], self.h)[1].decode())
         self.assertEqual(self.state()["draft"]["unused"], ["sonarr"])
 
+    def test_the_one_added_by_hand_stays_when_it_is_the_last(self):
+        self.first()
+        self.post({"step": "2", "go": "addhand", "new_name": "mine", "new_app": "radarr", "new_url": "http://10.0.0.5:7878"})
+        for n in ("radarr", "sonarr"):
+            self.post({"step": "2", "go": f"unuse~{n}"})
+        self.assertEqual(self.state()["draft"]["unused"], ["radarr", "sonarr"])
+        _, _, h = self.post({"step": "2", "go": "drop", "name": "mine"})
+        self.assertIn("mine is the only library left", self.req("GET", h["Location"], self.h)[1].decode())
+        self.assertEqual([m["name"] for m in self.state()["draft"]["manual"]], ["mine"])
+        self.post({"step": "2", "go": "reuse~sonarr"})
+        self.post({"step": "2", "go": "drop", "name": "mine"})
+        self.assertFalse(self.state()["draft"].get("manual"))
+
+    def test_a_key_typed_in_another_row_is_said_not_kept(self):
+        self.first()
+        key = "k" * 32
+        for go in ("unuse~sonarr", "reuse~sonarr"):
+            _, _, h = self.post({"step": "2", "go": go, "key~radarr": key, "key~sonarr": key})
+            page = self.req("GET", h["Location"], self.h)[1].decode()
+            self.assertIn(S._e("The key you typed for radarr wasn't saved: paste it again."), page)
+            self.assertNotIn(key, page)
+        self.assertFalse(self.svc._store().get("keys"))
+        _, _, h = self.post({"step": "2", "go": "unuse~sonarr"})
+        self.assertNotIn("paste it again", self.req("GET", h["Location"], self.h)[1].decode())
+
     def test_it_comes_back(self):
         self.first()
         self.post({"step": "2", "go": "unuse~sonarr"})
@@ -409,6 +449,15 @@ class AnswersChangedUnderTheConfirm(W.Page):
         self.assertIn(S._e(S.WIZ_OTHER_ANSWERS), self.req("GET", h["Location"], self.h)[1].decode())
         self.assertEqual(self.file(), before)
         self.assertIn("hygiene-audit", self.state()["draft"]["jobs"])
+
+    def test_a_browsers_form_without_the_mark_is_refused_and_a_script_may_leave_it_out(self):
+        _mark, before = self.confirm(), self.file()
+        _, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        self.assertIn("/wizard?step=7&error=", h["Location"])
+        self.assertEqual(self.file(), before)
+        script = {k: v for k, v in self.h.items() if k != "Accept"}
+        self.assertEqual(self.post({"step": "7", "go": "save", "confirmed": "1"}, script)[0], 200)
+        self.assertNotEqual(self.file(), before)
 
     def test_the_answers_it_listed_are_saved(self):
         mark, before = self.confirm(), self.file()

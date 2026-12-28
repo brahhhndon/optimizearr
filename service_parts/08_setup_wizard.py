@@ -107,6 +107,20 @@ def wiz_plain_address(v):
     return "" if arrtool.redact(out) != out or arrtool._CUT_LOGIN_RX.search(out) else out
 
 
+def wiz_address_check(label, u):
+    """an address the draft can't hold (wiz_plain_address gives "") is refused in words, never dropped without one"""
+    if u and not wiz_plain_address(u):
+        raise ValueError(f"{label}: it can't be told from a login or a key (an @ or a long code in it), so it isn't kept. Use "
+                         "one without it, such as http://192.168.1.10:7878")
+
+
+def wiz_lost_keys(f, but=""):
+    """what a button of one row says of the keys typed in step 2's other rows: they weren't saved. "" for none"""
+    ns = sorted(k[4:] for k, v in f.items() if k.startswith("key~") and k[4:] != but and _wiz_name_ok(k[4:]) and str(v).strip())
+    return "" if not ns else (f"The key you typed for {ns[0]} wasn't saved: paste it again." if len(ns) == 1 else
+                              f"The keys you typed for {', '.join(ns)} weren't saved: paste them again.")
+
+
 def _wiz_typed_value(k, v):
     """a typed field as the draft file may hold it: an address loses its ? or # part and its login"""
     return wiz_plain_address(v) if k == "host" or k.startswith(("url~", "appurl~")) else v
@@ -408,6 +422,17 @@ def wiz_unused(draft, cfg):
     return [n for n in (draft or {}).get("unused") or [] if wiz_may_unuse(cfg, n)]
 
 
+WIZ_LAST_LIBRARY = "{name} is the only library left: Optimizearr needs one Radarr or Sonarr"
+
+
+def wizard_drop(name, draft, cfg):
+    """step 2's Take out of a library added by hand. Refused when every other one is marked unused"""
+    d = dict(draft, manual=[m for m in draft.get("manual") or [] if m["name"] != name])
+    if wiz_unused(d, cfg) and not wizard_libraries(d, cfg):
+        raise ValueError(WIZ_LAST_LIBRARY.format(name=str(name)[:60]))
+    return d
+
+
 def wizard_unuse(name, on, f, draft, ctx):
     """step 2's "I don't use this one" (on) or "Use it after all": the mark in the draft, nothing else. Refused in
     instance_remove_mutation's words when the config still names it, or nothing would be left"""
@@ -422,7 +447,7 @@ def wizard_unuse(name, on, f, draft, ctx):
         for n in wiz_unused(dict(d, unused=un), cfg):
             left["instances"].pop(n, None)
         if len(_wiz_insts(left)) <= 1:
-            raise ValueError(f"{name} is the only library left: Optimizearr needs one Radarr or Sonarr")
+            raise ValueError(WIZ_LAST_LIBRARY.format(name=name))
         config_mutation({"section": "instance_remove", "instance": name}, left)
         un.append(name)
         (d["libs"].get(name) or {}).pop("url", None)
@@ -1131,6 +1156,7 @@ def wizard_update(step, f, draft, ctx):
                     libs[n].pop("url", None)
                     continue
                 typed_url_check(f"{n}'s address", u)
+                wiz_address_check(f"{n}'s address", u)
                 if not _url_ok(u) or len(u) > 200:
                     raise ValueError(f"{n}: an http(s) address such as http://192.168.1.10:7878")
                 libs[n]["url"] = u
@@ -1307,6 +1333,7 @@ def wiz_app_url_check(b, typed):
     validator (integration_mutation)"""
     name = INTEGRATION_EDITORS[b][0]
     typed_url_check(f"{name}'s address", typed)
+    wiz_address_check(f"{name}'s address", typed)
     if not (block_url_ok(b, typed) or b == "rtorrent" and _scgi_url_ok(typed, need_port=False)) or \
             len(typed) > 200 or not (arrtool.WIZARD_URL_RX.match(typed) or
                                      b == "rtorrent" and typed.lower().startswith("scgi://")):
@@ -1327,6 +1354,7 @@ def wizard_add_hand(f, draft, cfg):
     work = copy.deepcopy(cfg or {})
     for m in (draft or {}).get("manual") or []:
         work.setdefault("instances", {})[m["name"]] = {"app": m["app"], "mode": "protect", "api_key_env": m.get("env")}
+    wiz_address_check(f"{name}'s address", url)
     instance_add_mutation({"new_name": name, "new_app": app, "new_url": url, "new_key_env": env}, work)
     # one key variable per library: a key typed for this one would replace the one another library or app uses,
     # including an app this draft sets up on step 5 (its block's variable, SAB_API_KEY for SABnzbd)

@@ -189,6 +189,15 @@ class PutRightInItsRow(KeysBase):
         self.assertIn("tab=libraries", fix)                       # there the address is on another tab
         self.assertIn("Name or service not known", exact)
 
+    def test_save_and_test_on_one_row_says_the_other_key_wasnt_saved(self):
+        for rc, at in ((0, "msg="), (1, "error=")):
+            self.rc = rc
+            _, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32, "key~sonarr": "n" * 32})
+            self.assertIn(at, h["Location"])
+            self.assertIn(S._e("The key you typed for sonarr wasn't saved: paste it again."),
+                          self.req("GET", h["Location"], self.ck)[1].decode())
+            self.assertNotIn("SONARR_API_KEY", self.store()["keys"])
+
     def test_a_key_in_use_says_that_the_library_waits_for_the_save(self):
         self.svc.save_key("RADARR_API_KEY", "o" * 32)                                   # the one the jobs use now
         _, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})

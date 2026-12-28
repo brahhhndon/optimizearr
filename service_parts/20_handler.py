@@ -4328,21 +4328,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 svc.wizard_store(dict(state, draft=wizard_add_hand(f, draft, svc.cfg or {}), step=2))
                 return to(2, f"{f.get('new_name', '')[:60]} is in the draft (saved with the rest on step 7).")
             if go == "drop":
-                d = dict(draft, manual=[m for m in draft.get("manual") or [] if m["name"] != f.get("name")])
-                svc.wizard_store(dict(state, draft=d, step=2))
+                svc.wizard_store(dict(state, draft=wizard_drop(f.get("name"), draft, svc.cfg or {}), step=2))
                 return to(2)
             if go.startswith("base~"):
                 n = go[5:]
                 draft = wizard_use_base(n, f, draft, ctx, state.get("bases"))
                 svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
                 return to(2, f"{n}'s address is now {state['bases'][n]['to']}. Paste its key and press Save and test; the "
-                             "address is saved with the rest on the last step.")
+                             "address is saved with the rest on the last step. " + wiz_lost_keys(f, n))
             if go.startswith(("unuse~", "reuse~")):
                 n = go[6:]
                 draft = wizard_unuse(n, go.startswith("unuse~"), f, draft, ctx)
                 svc.wizard_store(dict(state, draft=draft, step=2, typed=None))
-                return to(2, f"{n[:60]} is left out when you save on the last step. Until then nothing changes."
-                          if go.startswith("unuse~") else f"{n[:60]} is back: type its address and its key.")
+                return to(2, (f"{n[:60]} is left out when you save on the last step. Until then nothing changes. "
+                              if go.startswith("unuse~") else f"{n[:60]} is back: type its address and its key. ")
+                          + wiz_lost_keys(f, n))
             # the config's libraries and the ones added by hand on this step: the same key fields, the same save
             gone = wiz_unused(draft, svc.cfg or {})
             step2 = [n for n in _wiz_insts(svc.cfg) if n not in gone] + [m["name"] for m in draft.get("manual") or []
@@ -4376,6 +4376,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     "at": datetime.datetime.now().isoformat(timespec="seconds")}
                     (good if ok else bad).append(words or f"{n}: {'the key works' if ok else 'the test failed'}.")
                 svc.wizard_store(dict(state, keytest=tests, bases=bases))
+                lost = wiz_lost_keys(f, names[0]) if go != "next" else ""         # Next saves every row's
+                good += [lost] if lost else []
                 if bad:
                     return to(2, err=said_join(bad + good), here=True)
                 if go == "next":
@@ -4520,7 +4522,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                         "answers": wizard_draft_mark(kept["draft"])},
                                                           "Save the setup",
                                                           "/wizard?step=7"), "text/html; charset=utf-8")
-                svc.wizard_save(f.get("answers"))
+                # a browser's form always carries the mark (one without it is an old page); a script may leave it out
+                svc.wizard_save(f.get("answers", "" if html_ else None))
                 if not html_:
                     return self._send(200, "saved\n")
                 return self._send(303, "saved", extra={"Location": "/wizard?done=1"})
@@ -4537,6 +4540,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                             if k not in ("step", "go")}}))
                 except (OSError, ValueError):
                     pass
+            elif go.startswith(("base~", "unuse~", "reuse~")) and wiz_lost_keys(f, go.split("~", 1)[1]):
+                cut = " " + wiz_lost_keys(f, go.split("~", 1)[1])
             return to(i, err=arrtool.redact(refusal_text(e)) + cut)
 
     def _settings_post(self, path):

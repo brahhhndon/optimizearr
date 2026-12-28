@@ -378,6 +378,12 @@ class Page(ST.D.HttpBase):
     def post(self, form, headers=None):
         return self.req("POST", "/wizard", headers or self.h, form)
 
+    def confirm_save(self):
+        """Save…, then its confirm page's own form, with the mark of the answers it listed"""
+        page = self.post({"step": "7", "go": "save"})[1].decode()
+        mark = re.search(r"name='answers' value='([0-9a-f]{16})'", page)
+        return self.post(dict({"step": "7", "go": "save", "confirmed": "1"}, **({"answers": mark.group(1)} if mark else {})))
+
     def state(self):
         with open(os.path.join(self.svc.state_dir, S.WIZARD_FILE)) as fh:
             return json.load(fh)
@@ -442,7 +448,7 @@ class Page(ST.D.HttpBase):
         self.assertIn("Save the setup?", body.decode())
         self.assertEqual(_testenv.read(self.svc.config_path), before)
         self.runner.calls.clear() if hasattr(self.runner, "calls") else None
-        c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        c, _, h = self.confirm_save()
         self.assertEqual(h["Location"], "/wizard?done=1")
         with open(self.svc.config_path) as fh:
             saved = json.load(fh)

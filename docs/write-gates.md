@@ -810,7 +810,8 @@ everywhere.
   by `config_mutation`; and `instance_remove`, only for a library of a first-start config that still has the example
   address and that the owner marked **I don't use this one** on step 2 (`wiz_may_unuse`, checked again at Save; its
   refusals are Remove…'s own). A key saved for it stays, listed on Keys as unused. The confirm page's form carries a mark
-  of the answers it lists (`answers`, `wizard_draft_mark`): other answers are refused. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
+  of the answers it lists (`answers`, `wizard_draft_mark`): other answers, or a browser's form without the mark, are
+  refused; a script (no HTML asked for) may leave the mark out, and then saves the answers as they are. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
   only a `WIZARD_MANY` block (Bazarr) not yet in the config: one to six addresses, each with its default
