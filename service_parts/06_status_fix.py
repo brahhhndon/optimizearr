@@ -123,37 +123,11 @@ def resolved_text(key, lasted, why=""):
     return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
 
 
-_FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|s)?, (\d+) health error(?:\(s\)|s)? on "
-                           r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
-
-
-_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
-
-
 def fleet_open_count(summ):
     """1.1.3 (U7-01): how many serious findings, app health errors and unread libraries the Apps check's FLEET line
     still counts, new or not (0: nothing is left); None for a line in another shape"""
     m = _FLEET_SUM_RX.match(str(summ or "").strip())
     return int(m.group(1)) + int(m.group(3)) + int(m.group(8) or 0) if m else None
-
-
-def fleet_without_down(summ, report):
-    """1.2.7: the Apps check's FLEET line without the libraries that don't answer, as if the rest were all it found; ""
-    when nothing else in it is new. report: fleet.json, whose "new" names each new thing"""
-    m = _FLEET_SUM_RX.match(str(summ or "").strip())
-    if not m:
-        return ""
-    new = report.get("new") if isinstance(report, dict) else None
-    if isinstance(new, list):
-        other = [str(k) for k in new if "|unreachable|" not in str(k)]
-        n, first = len(other), " ".join(other[0].split("|")[:2]) if other and other[0].count("|") > 1 else ""
-    else:                                         # no report to ask: its own count, less the unread libraries
-        n = max(0, int(m.group(5) or 0) - (int(m.group(8) or 0) if m.group(7) == "unreachable" else 0))
-        first = f"{m.group(6)} {m.group(7)}" if m.group(6) and m.group(7) != "unreachable" else ""
-    if not n:
-        return ""
-    return (f"FLEET: {m.group(1)} danger, {m.group(2)} warning(s), {m.group(3)} health error(s) on {m.group(4)} "
-            f"instance(s), {n} new" + (f": {first}" if re.match(r"^\S+ \S+\Z", first) else ""))
 
 
 def fleet_down_words(lines, now):

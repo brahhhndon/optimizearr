@@ -30,10 +30,12 @@ def down_tied(lib, key, msg):
 _NO_LIB_RX = re.compile(r"\bno library answered \(([^()]{1,400})\)")       # arrtool need_an_answer's line
 
 
-def job_down_libs(name, rc, summ, lines, libs):
+def job_down_libs(name, rc, summ, lines, libs, known=()):
     """1.2.7 (U8-2): the libraries (of libs, the config's) a run failed on because they didn't answer; [] when it failed
     for anything else. The Apps check: those it couldn't read on two looks in a row. One that took too long isn't here (it
-    can have been up and busy), nor a run that read some libraries and kept the last results of the others"""
+    can have been up and busy), nor a run that read some libraries and kept the last results of the others. known: the ones
+    already known not to answer. Only for those a name that can't be found counts (Docker drops a stopped container's
+    name): on its own it can be a wrong address, which has its own alert"""
     libs = [str(n) for n in libs or ()]
     if name == "fleet":
         said = {m.group(1) for m in (_FLEET_DOWN_RX.match(str(x).strip()) for x in lines or []) if m}
@@ -49,10 +51,26 @@ def job_down_libs(name, rc, summ, lines, libs):
     if m:
         said = {x.strip() for x in m.group(1).split(",")}
         return [n for n in libs if n in said]
-    ew = error_words(summ)
-    if ew.kind not in ("down", "starting") or re.search(r"\b504\b|gateway time-?out", str(summ), re.I):
-        return []
-    return [n for n in libs if ew.head.startswith(f"{n} ")]
+    m = _NOT_FOUND_RX.match(re.sub(r"^\s*(?:STOP:\s*)+", "", str(summ or "")).strip())
+    if m:                                       # each library with its own reason: one that isn't "away" is another fault
+        parts = [_NOT_FOUND_PART_RX.match(x.strip()) for x in _NOT_FOUND_SPLIT_RX.split(m.group(1))]
+        said = {x.group(1): x.group(2) or "not reachable" for x in parts if x}
+        if len(said) < len(parts) or not all(_no_answer(why, n in known) for n, why in said.items()):
+            return []
+        return [n for n in libs if n in said]
+    return [n for n in libs if _no_answer(summ, n in known) and error_words(summ).head.startswith(f"{n} ")]
+
+
+def _no_answer(why, known):
+    """this error says that the app is away. known: it is known not to answer, so its name not being found says it too"""
+    if re.search(r"\b504\b|gateway time-?out", str(why), re.I):
+        return False
+    return error_words(why).kind in ("down", "starting") or \
+        bool(known and (_DNS_FAIL_RX.search(str(why)) or str(why).strip() == "name not found"))
+
+
+# these say in their last line which library they couldn't read (arrtool not_read_words): one that says none read them all
+READS_EVERY_LIBRARY = ("audit", "groups-report", "upgrade-report", "import-check", "hdr-audit", "group-audit")
 
 
 # read-only, but it reads every file: it waits for its own time, as after a button (RECHECK_ACTS)
@@ -1725,6 +1743,42 @@ class Service(PushRetry):
         self.resolve(APP_DOWN_ALERT, f"{and_words(libs)} answer{'' if len(libs) > 1 else 's'} again",
                      self._app_back_words(_strs(p.get("jobs"))))
 
+    def _libs_answered(self, name, rc, job, lines, owed):
+        """the libraries a run that ended by itself had an answer from: those it had failed on since its last good run
+        (owed), and every one a check that reads them all has read. The config check and Check for edits say it also when
+        they found a fault: only what they read"""
+        if name == "verify":
+            read = rc == 0 or rc == 1 and any(str(x).startswith(("VERIFY FAILED", "VERIFY WAITING")) for x in lines) and \
+                not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
+            return set(owed) | set(read_only_libs(self.cfg)[1]) if read else set()
+        if name == "drift" and (rc != 0 or job.get("libraries")):
+            return {n for n, how in (job.get("libraries") or {}).items() if how in ("clean", "edits", "update")}
+        if name in READS_EVERY_LIBRARY:
+            return set(owed) | {n for n in self._lib_names() if not arrtool._archived_folder(n)}
+        return set(owed)
+
+    def _lib_watched(self, lib):
+        """a job that is on will say when this library answers again (_libs_answered)"""
+        on = lambda n: self.job_spec(n).get("enabled") is not False                         # noqa: E731
+        managed = lib in read_only_libs(self.cfg)[1]
+        return on("fleet") or any(on(n) for n in READS_EVERY_LIBRARY) or managed and (on("verify") or on("drift")) or \
+            any(lib in _strs(j.get("unanswered")) and on(n) for n, j in list(self.jobs.items()))
+
+    def _known_down(self):
+        """the libraries known not to answer: the open problem's, and those the config check waits for (_verify_looks_again)"""
+        return set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) | \
+            set(_strs(down_mark(self.jobs.get("verify"), back=False).get("libs")))
+
+    def _verify_looks_again(self, libs):
+        """the config check got no answer from one of these once, and its second look, minutes later, is still to come: that
+        look says it, so a short restart says nothing. When it never came, the next check is the second one"""
+        v = self.jobs.get("verify") or {}
+        away = v.get("away") if isinstance(v.get("away"), dict) else {}
+        return _int(away.get("tries")) == 1 and bool(set(libs) & set(_strs(down_mark(v, back=False).get("libs")))) and \
+            "verify failed" not in self.problems and not self.muted("verify failed") and \
+            self.alert_level("verify failed", "high") == "high" and \
+            ("verify" in (getattr(self, "recheck_due", None) or {}) or "verify" in self.queue)
+
     def _runs_when_back(self, n):
         return hasattr(self, "recheck_due") and n not in APP_BACK_WAITS and n != "fleet" and self._recheck_on(n)
 
@@ -1759,7 +1813,8 @@ class Service(PushRetry):
         """1.2.7 (U8-3): job name failed on a library that doesn't answer: one problem and one push for all of them,
         whichever job found it. -> True when that says this failure (the caller sends no alert of its own). False, so the
         alert goes out as before: a kind the owner muted or moved to another level (this one too), one whose own problem
-        is open already, and a first failure that has no second look soon"""
+        is open already, and a first failure that has no second look soon. The config check's first failure waits for its
+        second look too, and so does what fails in between"""
         mark = down_mark(self.jobs.get(name), back=False)
         if not mark:
             return False
@@ -1768,6 +1823,10 @@ class Service(PushRetry):
         if moved(APP_DOWN_ALERT) or moved(own) or own in self.problems and name != "fleet":
             return False
         p = self.problems.get(APP_DOWN_ALERT)
+        if not p and name != "fleet" and self._verify_looks_again(mark["libs"]):
+            self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer from {and_words(mark['libs'])} (said if the "
+                                      "config check's second look fails too)\n")
+            return True
         if not p and name not in ("verify", "fleet"):
             if name == "drift":
                 return False                     # the digest's own line, as before
@@ -1815,11 +1874,15 @@ class Service(PushRetry):
                 self._resolve(key, "the upgrade search is turned off")
             elif key == APP_DOWN_ALERT:
                 libs = _strs((self.problems[key] or {}).get("libs"))
-                left = [n for n in libs if n in self._lib_names()]
-                if libs and not left:
+                here = [n for n in libs if n in self._lib_names()]
+                left = [n for n in here if self._lib_watched(n)]
+                if libs and not here:
                     self._resolve(key, f"{and_words(libs)} {'are' if len(libs) > 1 else 'is'} no longer set up here")
+                elif libs and not left:
+                    self._resolve(key, f"every check that reads {and_words(here)} is turned off, so whether "
+                                       f"{'they answer' if len(here) > 1 else 'it answers'} isn't known")
                 elif left != libs:
-                    self.problems[key]["libs"] = left
+                    self.problems[key].update(libs=left, lead="", msg=self._app_down_words(self.problems[key], left)[:400])
             elif key == "space pause: torrents still stopped" and self.job_spec("space-pause").get("enabled") is False:
                 self._settle_space_pause(key)
 
@@ -2475,7 +2538,7 @@ class Service(PushRetry):
         silent_before = (self.jobs.get(name) or {}).get("no_answer")
         runs_before = [r for r in (self.jobs.get(name) or {}).get("runs") or [] if isinstance(r, dict)]
         night_before = (self.jobs.get(name) or {}).get("night")
-        down_before = down_mark(self.jobs.get(name), back=False)
+        owed = _strs((self.jobs.get(name) or {}).get("unanswered"))
         # built whole, then swapped in under the lock: save() and the page read self.jobs from other threads, and
         # a dict that gains keys while json.dump walks it raises
         job = {"last": iso(start), "rc": rc, "duration": round(self.mono() - t0, 1),
@@ -2507,9 +2570,11 @@ class Service(PushRetry):
         again = job.get("not_read") and not (self.jobs.get(name) or {}).get("not_read")
         if name == "verify":
             self._verify_away(rc, lines, end, job)
-        down = job_down_libs(name, rc, summ, lines, self._lib_names())
+        down = job_down_libs(name, rc, summ, lines, self._lib_names(), self._known_down())
         if down:                                        # 1.2.7 (U8-2): it runs again once they answer (_libs_back)
             job["lib_down"] = {"libs": down, "at": iso(end)}
+        if down or owed:            # kept over a run that fails for another reason, until a good one (_libs_answered)
+            job["unanswered"] = sorted({*down, *owed})
         with self.lock:
             self.jobs[name] = job
         if again and hasattr(self, "recheck_due") and self._recheck_on(name):
@@ -2634,8 +2699,12 @@ class Service(PushRetry):
         elif failed and not self.config_unedited() and not self._app_down(name, end):
             # (a fresh install's jobs fail until the config is edited)
             self.alert(f"job failed: {name}", f"{summ or 'it gave no reason'} (exit code {rc})")
-        if down_before and not down and not only and not job.get("not_read") and run["kind"] in ("ok", "findings"):
-            self._libs_back(end, down_before["libs"])       # it read what it had stopped on: no need for the Apps check
+        if name != "fleet" and (not down or name == "drift") and not only and not job.get("not_read") and run["kind"] in ("ok", "findings"):
+            back = self._libs_answered(name, rc, job, lines, owed)
+            if job.get("unanswered"):
+                with self.lock:
+                    self.jobs[name] = dict(self.jobs[name], unanswered=[n for n in job["unanswered"] if n not in back])
+            self._libs_back(end, back)                      # no need for the Apps check
         if not failed:
             # a run stopped for a missing setting didn't run "without an error": it is said as what it is now
             self.resolve(f"job failed: {name}", "it now needs a setting: Tasks says which"
@@ -7884,13 +7953,16 @@ class Service(PushRetry):
         libs = job_down_libs("verify", rc, summ, lines, self._lib_names())
         if libs:
             job["lib_down"] = {"libs": libs, "at": iso(self.clock())}
+        owed = _strs(job.pop("unanswered", None))
+        if rc != 0 and (libs or owed):
+            job["unanswered"] = sorted({*libs, *owed})
         self._verify_away(rc, lines, self.clock(), job)
         with self.lock:
             self.jobs["verify"] = job
         if rc == 0:
             self.sweep["blocked"] = None
             self.resolve("verify failed", "the config check after Apply passed")
-            self._libs_back(self.clock(), down_mark(prev, back=False).get("libs") or [])
+            self._libs_back(self.clock(), self._libs_answered("verify", rc, job, lines, owed))
             self._check_covered()
         else:
             self._block(f"verify failed after Apply ({summ or 'exit ' + str(rc)})")
@@ -15251,7 +15323,10 @@ class Service(PushRetry):
     def _safe_summary(self):
         try:
             s = self.summary()
-            return {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
+            out = {k: s.get(k) for k in ("ok", "verify_age_h", "searches_today", "x265_pct", "saved_gb_30d")}
+            ro = set(read_only_libs(self.cfg)[0])           # those are never in the share: nothing is missing
+            out["x265_without"] = old_readings({n: v for n, v in self.trends(30)[0].items() if n not in ro}, self.clock())
+            return out
         except Exception:
             return {}
 

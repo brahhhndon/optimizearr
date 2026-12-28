@@ -66,7 +66,7 @@ class Night(C.ServiceBase):
             return 1, ["DRIFT: " + "; ".join(f"{n}: configured but not reachable" for n in down)]
         if len(down) == len(self.libs):
             return 2, [f"STOP: no library answered ({', '.join(down)}): nothing was checked, the last results are kept"]
-        return 0, ["done"]
+        return 0, ["done" + (f"; {len(down)} library not read ({', '.join(down)}): the last results are kept" if name in READS else "")]
 
     def until(self, hour, minute=0, day=0):
         end = SUNDAY + datetime.timedelta(days=day, hours=hour, minutes=minute)
@@ -96,7 +96,7 @@ class OnePush(Night):
         failed = {n for n, j in self.svc.jobs.items() if j.get("rc") not in (0, None)}
         self.assertGreaterEqual(len(failed - {"fleet"}), 12, failed)
         self.assertEqual([t for t, _m in self.pushes], ["Radarr or Sonarr isn't answering"])
-        self.assertIn("radarr and sonarr haven't answered since Dec 6, 03:3", self.pushes[0][1])
+        self.assertIn("radarr and sonarr haven't answered since Dec 6, 03:4", self.pushes[0][1])
         self.assertIn("Config check", self.pushes[0][1])
         self.assertEqual(set(self.svc.problems), {KEY})
         self.assertLessEqual(failed - {"fleet"}, set(self.svc.problems[KEY]["jobs"]))
@@ -125,9 +125,9 @@ class OnePush(Night):
 
     def test_down_again_within_the_hour(self):
         self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}})
-        self.stop(3.4, 3.6)
-        self.stop(3.9, 5)
-        self.until(3, 50)
+        self.stop(3.4, 3.8)                                # the config check at 03:30 and its look at 03:40, not at 04:00
+        self.stop(4.1, 6)
+        self.until(4, 2)
         self.assertEqual(len(self.pushes), 2)
         self.svc.next["verify"] = self.clock() + datetime.timedelta(minutes=10)
         self.until(8)
@@ -135,7 +135,7 @@ class OnePush(Night):
 
     def test_two_apps_that_come_back_apart(self):
         svc = self.start({"verify": {"at": "03:30"}, "audit": {"at": "03:40"}, "fleet": {"every_hours": 6}})
-        self.stop(3.4, 4, "radarr")
+        self.stop(3.4, 3.9, "radarr")
         self.stop(3.4, 9, "sonarr")
         self.until(3, 55)
         self.assertEqual(len(self.pushes), 1)
@@ -149,8 +149,8 @@ class OnePush(Night):
     def test_a_second_app_is_news(self):
         self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}})
         self.stop(3.4, 9, "radarr")
-        self.stop(3.6, 9, "sonarr")
-        self.until(3, 45)
+        self.stop(3.75, 9, "sonarr")
+        self.until(4, 5)
         self.assertEqual(len(self.said("Radarr or Sonarr isn't answering")), 2)
         self.assertIn("radarr and sonarr", self.pushes[1][1])
 
@@ -163,6 +163,175 @@ class OnePush(Night):
         self.assertNotIn("fleet problems", svc.problems)
         self.until(12, 30)
         self.assertEqual([t.startswith("fixed") for t, _m in self.pushes], [False, True])
+
+
+FOLDER = (2, ["STOP: the config names a folder that isn't there"])
+
+
+class ItEnds(Night):
+    """with the Apps check off too: the first good read of the library ends the problem"""
+
+    def only(self, *on):
+        jobs = {n: {"enabled": False} for n in S.JOB_ORDER}
+        return dict(jobs, **{n: {"at": at, "enabled": True} for n, at in on})
+
+    def test_after_a_failure_for_another_reason(self):
+        for job, other in (("audit", FOLDER), ("scorecard", FOLDER), ("scorecard", (124, ["still reading"]))):
+            with self.subTest(job=job, other=other):
+                svc = self.start(self.only((job, "04:00")))
+                self.stop(3.9, 4.5)
+                self.until(5)
+                self.assertEqual(svc.problems[KEY]["libs"], ["radarr", "sonarr"])
+                self.other = {job: other}
+                self.until(5, day=1)
+                self.assertIn(KEY, svc.problems)               # that run says nothing about the app
+                self.other = {}
+                self.until(5, day=2)
+                self.assertEqual(set(svc.problems), set())
+                self.assertIn("answer again", self.said("fixed: Radarr or Sonarr not answering")[0])
+                self.assertFalse(svc.jobs[job].get("unanswered"))
+
+    def test_the_next_good_read_by_another_check(self):
+        """the job that failed isn't due until tomorrow; one that reads every library worked an hour later"""
+        svc = self.start(self.only(("audit", "04:00"), ("groups-report", "05:00")))
+        self.stop(3.9, 4.5)
+        self.until(4, 58)
+        self.assertIn(KEY, svc.problems)
+        self.until(5, 10)
+        self.assertNotIn(KEY, svc.problems)
+
+    def test_a_good_read_of_the_others_ends_nothing(self):
+        svc = self.start(self.only(("audit", "04:00"), ("groups-report", "05:00")))
+        self.stop(3.9, 9)
+        self.until(4, 58)
+        self.other = {"groups-report": (0, ["GROUPS REPORT: no new groups; 1 library not read (radarr): the last results are kept"])}
+        self.until(5, 5)
+        self.assertEqual(svc.problems[KEY]["libs"], ["radarr", "sonarr"])
+
+    def test_a_config_check_that_finds_a_fault_has_read_them(self):
+        bad = "sonarr: Some.Title.S01E01.1080p.WEB-DL.x265-X"
+        said = f"VERIFY FAILED - the sweep is locked. Why: {bad}"
+        for lines, rc, want in (([f"  FAIL  {bad}", said], 1, False), ([f"  FAIL  {bad}", said], 124, True),
+                                ([f"  FAIL  {bad}", "  FAIL  radarr: configured but not reachable", said], 1, True)):
+            with self.subTest(lines=lines, rc=rc):
+                svc = self.start(self.night())
+                svc.problems.clear()
+                svc.jobs.clear()
+                self.stop(0, 9)
+                svc.run_job("verify")
+                svc.run_job("verify")
+                self.assertIn(KEY, svc.problems)
+                self.other = {"verify": (rc, lines)}
+                svc.run_job("verify")
+                self.assertEqual(KEY in svc.problems, want)
+
+    def test_check_for_edits_vouches_only_for_what_it_read(self):
+        svc = self.start(self.night())
+        self.stop(0, 9)
+        svc.run_job("verify")
+        svc.run_job("verify")
+        svc.run_job("drift")
+        self.other = {"drift": (1, ["  by library: radarr not reachable, sonarr found edits",
+                                    "DRIFT: radarr: configured but not reachable; sonarr: 1 format differs"])}
+        svc.run_job("drift")
+        self.assertEqual(svc.problems[KEY]["libs"], ["radarr"])
+        self.assertEqual(svc.jobs["drift"]["unanswered"], ["radarr"])
+
+    def test_when_every_check_that_reads_it_is_turned_off(self):
+        svc = self.start(self.only(("audit", "04:00")))
+        self.stop(3.9, 4.5)
+        self.until(5)
+        self.assertIn(KEY, svc.problems)
+        svc.svc["jobs"]["audit"]["enabled"] = False
+        svc._settle_problems()
+        self.assertNotIn(KEY, svc.problems)
+        self.assertIn("turned off", self.pushes[-1][1])
+        self.assertNotIn("again", self.pushes[-1][1])
+
+
+class TheSecondLook(Night):
+    """the config check that got no answer looks again ten minutes later, and only then says it"""
+
+    def test_a_short_restart_says_nothing(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "leaving-soon": {"at": "03:32", "enabled": True},
+                          "audit": {"at": "03:34", "enabled": True}})
+        self.stop(3.49, 3.6)
+        self.until(3, 38)
+        self.assertTrue(svc.sweep["blocked"])                  # the search waits all the same
+        self.assertEqual(svc.jobs["leaving-soon"]["rc"], 2)
+        self.until(8)
+        self.assertEqual(self.pushes, [])
+        self.assertEqual(svc.problems, {})
+        self.assertFalse(svc.sweep["blocked"])
+        self.assertEqual(svc.jobs["audit"]["rc"], 0)
+
+    def test_still_away_is_one_push(self):
+        self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "leaving-soon": {"at": "03:32", "enabled": True}})
+        self.stop(3.4, 9)
+        self.until(3, 38)
+        self.assertEqual(self.pushes, [])
+        self.until(3, 50)
+        self.assertEqual([t for t, _m in self.pushes], ["Radarr or Sonarr isn't answering"])
+        self.assertIn("Leaving Soon", self.pushes[0][1])
+
+    def test_a_second_look_that_never_came(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"enabled": False}})
+        self.stop(3.4, 99)
+        self.until(3, 34)
+        self.assertEqual(self.pushes, [])
+        svc.recheck_due.clear()                                # stopped before it, and its list lost
+        self.until(3, 40, day=1)
+        self.assertEqual(len(self.said("Radarr or Sonarr isn't answering")), 1)
+
+    def test_without_a_second_look_it_is_said_at_once(self):
+        svc = self.start(self.night())
+        self.stop(0, 9)
+        svc._recheck_on = lambda n: False
+        svc.run_job("verify")
+        self.assertIn(KEY, svc.problems)
+
+    def test_the_first_look_survives_a_restart(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}})
+        self.stop(3.4, 9)
+        self.until(3, 34)
+        with open(os.path.join(svc.state_dir, "service.json"), encoding="utf-8") as fh:
+            st = json.load(fh)["jobs"]["verify"]
+        self.assertEqual((st["away"]["tries"], st["lib_down"]["libs"]), (1, ["radarr", "sonarr"]))
+
+
+class InDocker(Night):
+    """a stopped container's name can't be found on Docker's network"""
+    LINE = "STOP: not found / not reachable: radarr (name not found); sonarr (name not found)"
+
+    def test_one_alert_while_it_is_known_to_be_away(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "leaving-soon": {"at": "04:00", "enabled": True}})
+        self.stop(3.4, 40)
+        self.other = {"leaving-soon": (2, [self.LINE])}
+        self.until(5, day=1)
+        self.assertEqual({t.replace("still open: ", "") for t, _m in self.pushes}, {"Radarr or Sonarr isn't answering"})
+        self.assertEqual(svc.jobs["leaving-soon"]["lib_down"]["libs"], ["radarr", "sonarr"])
+        self.assertIn("leaving-soon", svc.problems[KEY]["jobs"])
+
+    def test_alone_it_can_be_a_wrong_address(self):
+        svc = self.start(self.night())
+        self.other = {"leaving-soon": (2, [self.LINE])}
+        svc.run_job("leaving-soon")
+        svc.run_job("leaving-soon")
+        self.assertNotIn(KEY, svc.problems)
+        self.assertTrue(self.pushes)
+
+    def test_every_library_of_the_line(self):
+        libs = ["radarr", "sonarr", "sonarr-anime"]
+        nf = "STOP: not found / not reachable: "
+        for summ, known, want in (
+                ("radarr (connection refused); sonarr-anime (connection refused)", (), ["radarr", "sonarr-anime"]),
+                ("radarr (name not found); sonarr (connection refused)", ("radarr",), ["radarr", "sonarr"]),
+                ("radarr (name not found); sonarr (connection refused)", ("sonarr",), []),
+                ("radarr (name not found) (--app radarr leaves out the other app)", ("radarr",), ["radarr"]),
+                ("radarr (name not found)", (), []),
+                ("radarr (connection refused); sonarr (timed out)", (), []),
+                ("radarr (connection refused); sonarr (Sonarr refused the key (HTTP 401): copy it again)", ("sonarr",), [])):
+            self.assertEqual(S.job_down_libs("audit", 2, nf + summ, [], libs, known), want, summ)
 
 
 class WhatStaysAsItWas(Night):
@@ -215,6 +384,7 @@ class WhatStaysAsItWas(Night):
     def test_a_library_that_was_taken_out_never_answers_again(self):
         svc = self.start(self.night())
         self.stop(0, 99, "radarr")
+        svc.run_job("verify")
         svc.run_job("verify")
         self.assertIn(KEY, svc.problems)
         svc.cfg["instances"].pop("radarr")

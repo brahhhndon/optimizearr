@@ -922,7 +922,6 @@ def run_now_wait_html(wait, label="Run now"):
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
 NIGHTS_KEPT = 2                     # the night Last night shows, and the one that starts at 20:00 while it still does
 NIGHT_FAILED_KEPT = 24              # failed runs kept one by one a night (newest); the rest are only counted
-RUN_WHY_MAX = 200                   # characters of a failed run's last line it keeps ("why"; redacted first: run_why)
 RUN_DOT_WORDS = {"ok": "worked", "findings": "found something", "failed": "failed", "setup": "needs setup"}
 
 
@@ -945,11 +944,6 @@ def _night_count(rec, run):
     if kind == "failed":
         why = {"why": run["why"][:RUN_WHY_MAX]} if isinstance(run.get("why"), str) and run["why"] else {}
         rec["failed"] = (rec["failed"] + [dict({"at": str(run["at"]), "rc": run.get("rc")}, **why)])[-NIGHT_FAILED_KEPT:]
-
-
-def run_why(summ):
-    """1.2.7 (F16-3): what a failed run keeps of its last line, for Last night: redacted, then cut"""
-    return arrtool.redact(SECRET_RX.sub("[redacted]", str(summ or "").strip()))[:RUN_WHY_MAX]
 
 
 def run_why_words(n, r):
@@ -3104,7 +3098,11 @@ def status_tiles(st):
     # 1.0.8 (F4): the x265 share is a tile like the others (it was the hero's gauge; one copy of each number)
     p = _pct(s.get("x265_pct"))
     if p is not None:
-        tile("/trends", "x265 share", f"{p:.0f}%" if p == int(p) or p >= 10 else f"{p:.1f}%", "of your files")
+        gone = _strs(s.get("x265_without"))         # 1.2.7: a library that isn't read any more isn't in the share
+        sub = whole = "of your files" + (f", without {and_words(gone)}" if gone else "")
+        if len(whole) > TILE_SUB_MAX:
+            sub = f"of your files, without {plural(len(gone), 'library', 'libraries')} not read lately"
+        tile("/trends", "x265 share", f"{p:.0f}%" if p == int(p) or p >= 10 else f"{p:.1f}%", sub, hint=whole if gone else "")
     # B3: free space, with the forecast Trends shows (the library whose disk fills first)
     dl = st.get("disk_left")
     if isinstance(dl, dict):
