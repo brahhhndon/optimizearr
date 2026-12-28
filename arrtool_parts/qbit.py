@@ -37,7 +37,6 @@ QB_TORRENT_KEYS = ("hash", "name", "state", "progress", "availability", "num_see
                    # 1.2.6, queue cleaning's own check (queue_clean_shared_reason): the bytes it ever got, and where its
                    # unfinished files are
                    "completed", "downloaded", "download_path")
-QB_STALLED = ("stalledDL", "metaDL", "forcedMetaDL")
 QB_KNOWN_KEYS = {"url", "api_key_env", "user_env", "pass_env", "path_map", "content_blocker", "timeout"}
 # qbit_manage's lists (config.yml.sample): what a tracker says when it dropped the torrent for good
 QB_UNREGISTERED = re.compile(r"unregistered|not registered|torrent not found|torrent is not found|not authorized|"

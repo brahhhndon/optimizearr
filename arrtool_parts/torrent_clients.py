@@ -3149,7 +3149,7 @@ def episode_numbers(e):
 def name_fits(name, release, series, eps):
     """1.2.10: is a video called this one of the episodes eps (Sonarr's records) of series, grabbed as release? "fits";
     "unrelated"; or "coded" (a scrambled Usenet name: it says nothing). Any episode mark fits, also another number: scene
-    and TVDB numbers differ. Only a report asks this: it decides no removal"""
+    and TVDB numbers differ. Queue cleaning asks too (128): only "unrelated" for every video keeps an early one a fake"""
     stem = os.path.splitext(re.split(r"[\\/]", str(name or ""))[-1])[0].lower()
     title, said = _name_words(series.get("title")), _name_words(stem)
     whole = "".join(title)

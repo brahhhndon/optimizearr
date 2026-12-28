@@ -93,7 +93,9 @@ class Classify(unittest.TestCase):
         ep = {"airDateUtc": utc(days=3)}
         r = qrec(1, "Show.S01E01.1080p.WEB.x264-GRP", added=utc(), episode=ep, series={"title": "Show", "runtime": 45},
                  movie=None)
-        self.assertEqual(self.cat([r], "sonarr"), "fake")
+        self.assertEqual(self.cat([r], "sonarr"), "early")                 # 1.2.11 (128): its date alone is no proof
+        fake = dict(r, statusMessages=[{"title": "readme1.mkv", "messages": []}])
+        self.assertEqual(self.cat([fake], "sonarr"), "fake")
         r = dict(r, episode={"airDateUtc": utc(days=-1)})
         self.assertIsNone(self.cat([r], "sonarr"))
         tiny = qrec(2, "Movie.2020.1080p.BluRay.x264-GRP", size=150e6)
@@ -233,6 +235,20 @@ class QueueClean(RV.Base):
     def report(self):
         with open(os.path.join(self.model.state_dir, "queue-clean.json")) as fh:
             return json.load(fh)
+
+    def test_a_spared_early_episode_is_not_counted_by_the_safety_stop(self):
+        """1.2.11 (128): the stop itself is as it was; one that stays isn't due"""
+        ep = dict(series={"title": "Show", "runtime": 45}, movie=None, movieId=None, seriesId=5)
+        for bad, early, want in ((25, 1, (0, 25)), (26, 1, (1, 0)), (24, 1, (0, 24))):
+            self.sonarr.writes.clear()
+            self.sonarr.queue = [dict(blocked(i, "Caution: Found executable file with extension: '.exe'"), episodeId=i,
+                                      episode={"airDateUtc": utc(days=-1)}, **ep) for i in range(1, bad + 1)] + [
+                qrec(100 + i, "Show.S01E01.1080p.WEB.x264-GRP", added=utc(), episodeId=100 + i, episode={"airDateUtc": utc(days=5)}, **ep)
+                for i in range(early)]
+            rc, out = self.run_clean(apply=True)
+            gone = [w[1] for w in self.sonarr.writes if w[0] == "DELETE"]
+            self.assertEqual((rc, len(gone)), want, (bad, early, out[-600:]))
+            self.assertFalse([p for p in gone if p.startswith("/queue/100?")])
 
     def test_the_preview_says_which_library_it_could_not_read(self):
         """1.2.10"""

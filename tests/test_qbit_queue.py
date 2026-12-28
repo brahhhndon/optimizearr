@@ -340,7 +340,96 @@ class QueueClassify(RV.Base):
                            series={"title": "Show", "runtime": 45}, episodeId=i, added=F.utc(), episode={"airDateUtc": F.utc(days=d)})
                     for i, d in enumerate(days)]
         self.assertNotEqual(T.classify_download(self.model, "sonarr", pack(-20, -10, 5), self.cfg)[0], "fake")
-        self.assertEqual(T.classify_download(self.model, "sonarr", pack(5, 12, 19), self.cfg)[0], "fake")
+        self.assertEqual(T.classify_download(self.model, "sonarr", pack(5, 12, 19), self.cfg)[0], "early")      # 1.2.11 (128)
+
+    # ---- 1.2.11 (128): grabbed over 48 hours before it airs: listed, unless a second sign says that it is a fake
+    def early(self, i=1, days=5, **kw):
+        kw = dict({"series": {"title": "Show Night", "runtime": 45}, "episode": {
+            "airDateUtc": F.utc(days=days), "seasonNumber": 1, "episodeNumber": 7, "title": "Harbor"}}, **kw)
+        return F.qrec(i, "Show.Night.S01E07.1080p.WEB.x264-G", downloadId=f"H{i}", seriesId=5, episodeId=i, movieId=None, movie=None,
+                      added=F.utc(), **kw)
+
+    def nine(self, rec, files=None, cfg=None, t=None, fail=False, n=9):
+        """n hourly runs of one Sonarr download -> (its last row, strikes, paths asked of Sonarr)"""
+        qb = FakeQb([torrent("h1", **(t or {}))] if files is not None or t else [], files={"h1": files or []})
+        self.sonarr.queue, st, asked, now, out = [rec], {}, [], time.time(), None
+        kept = {}                                                         # the content verdicts are kept from run to run
+        if fail:
+            get = qb.get
+            qb.get = lambda path, **kw: (_ for _ in ()).throw(T.QbitError("no")) if path == "torrents/files" else get(path, **kw)
+        real = self.sonarr.get
+        with mock.patch.object(self.sonarr, "get", lambda p, *a, **kw: (asked.append(p), real(p, *a, **kw))[1]):
+            for h in range(n):
+                snap = T.qbit_snapshot(self.model, {"sonarr": (self.sonarr, "sonarr", "4.0.19")}, qb)
+                rows = T.queue_clean(self.model, "sonarr", self.sonarr, "sonarr", cfg or self.cfg, st, now + h * 3600,
+                                     {"snap": snap, "private_indexers": {}, "content": kept})
+                out = rows[0] if rows else None
+        return out, st, asked
+
+    @staticmethod
+    def named(*names, **kw):
+        return [dict({"name": n, "size": 3e9}, **kw) for n in names]
+
+    def test_an_early_one_with_nothing_against_it_stays(self):
+        done = dict(status="completed", trackedDownloadStatus="warning", trackedDownloadState="importPending")
+        said = lambda *xs: [{"title": t, "messages": [m]} for t, m in xs]  # noqa: E731
+        right = "Show.Night.S01E07.1080p.WEB.x264-G/show.night.s01e07.mkv"
+        cases = {
+            "right name": (self.early(), self.named(right)),
+            "33 days": (self.early(days=33), self.named(right)),
+            "scrambled": (self.early(), self.named("a8f3k29dk3m1x7q0b2.mkv")),
+            "junk beside it": (self.early(), self.named(right, "how to install codec.txt")),
+            "still packed": (self.early(), self.named("x/show.r00", "x/show.rar", "x/sample.mkv")),
+            "a disc": (self.early(), self.named("x/BDMV/STREAM/00055.m2ts")),
+            "a file it skips": (self.early(), self.named("web.mkv", priority=0)),
+            "one of two fits": (self.early(), self.named("web.mkv", right)),
+            "no files yet": (self.early(), []),
+            "small, length unknown": (self.early(size=5e7, series={"title": "Show Night"}), self.named(right)),
+            "waits to be unpacked": (self.early(**done, statusMessages=said(("show.rar", "Found archive file, might need to be extracted"))), None),
+            "packed, with a video": (self.early(**done, statusMessages=said(("show.rar", "Unable to parse file"), ("web.mkv", "Unable to parse file"))), None),
+            "a rejected sample": (self.early(**done, statusMessages=said(("sample-web.mkv", "Not a quality upgrade"))), None),
+            "usenet": (self.early(protocol="usenet"), None),
+            "not an upgrade": (self.early(**done, statusMessages=said((right.split("/")[1], "Not a Custom Format upgrade for existing episode file(s)"))), None),
+            "matched by ID": (self.early(**done, statusMessages=said(("x", "release was matched to series by ID. Manual Import required."))), None),
+            "stalled": (self.early(status="warning", errorMessage="The download is stalled with no connections"), self.named(right)),
+            "unmonitored": (self.early(episode={"airDateUtc": F.utc(days=5), "monitored": False, "seasonNumber": 1, "episodeNumber": 7}), self.named(right))}
+        for name, (rec, files) in cases.items():
+            for fake_on in (True, False):
+                cfg = dict(self.cfg, categories=dict.fromkeys(self.cfg["categories"], True), stall_min_days=0)
+                cfg["categories"]["fake"] = fake_on
+                with self.subTest(name, fake=fake_on):
+                    row, st, asked = self.nine(rec, files, cfg, t={"state": "stalledDL"} if name == "stalled" else None)
+                    self.assertEqual((row["category"], row["act"]), ("early", False), row["detail"])
+                    self.assertNotIn("sonarr:H1:fake", st)
+                    self.assertFalse([p for p in asked if p.startswith("/manualimport")])
+
+    def test_an_early_one_with_a_second_sign_is_a_fake(self):
+        done = dict(status="completed", trackedDownloadStatus="warning", trackedDownloadState="importBlocked")
+        said = lambda *xs: [{"title": t, "messages": [m]} for t, m in xs]  # noqa: E731
+        right = "show.night.s01e07.mkv"
+        cases = {
+            "far too small": (self.early(size=5e7), self.named(right), "50"),
+            "nothing to import": (self.early(**done, statusMessages=said((right, "Sample"))), None, "nothing in it can be imported"),
+            "a locked archive": (self.early(**done, statusMessages=said(("x", "archive is encrypted, password needed"))), None, "nothing in it"),
+            "no video": (self.early(), self.named("x/readme.txt", "x/cover.jpg"), "no video file in the torrent"),
+            "another video": (self.early(), self.named("x/readme1.mkv"), "its video is called readme1.mkv"),
+            "half done": (self.early(), self.named("x/web.mkv.!qB"), "its video is called web.mkv"),
+            "Sonarr names it": (self.early(**done, statusMessages=said(("web.mkv", "Unable to parse file"))), None, "its video is called web.mkv")}
+        for name, (rec, files, why) in cases.items():
+            with self.subTest(name):
+                row, _, _ = self.nine(rec, files)
+                self.assertEqual((row["category"], row["act"], row["detail"].startswith("grabbed ")), ("fake", True, True), row)
+                self.assertIn(why.replace("50", "48 MB"), row["detail"])
+                self.assertFalse(self.nine(rec, files, n=2)[0]["act"])            # its strikes count as before
+        row, _, _ = self.nine(self.early(), self.named("x/setup.exe", right), n=1)
+        self.assertEqual((row["category"], row["act"]), ("malware", True))        # at once, as before
+
+    def test_a_file_list_that_cannot_be_read_is_no_sign(self):
+        row, st, _ = self.nine(self.early(), self.named("x/web.mkv"), fail=True)
+        self.assertEqual((row["category"], row["act"], "sonarr:H1:fake" in st), ("early", False, False))
+        # nor is one that isn't looked at
+        row, _, _ = self.nine(self.early(), self.named("x/web.mkv"), dict(self.cfg, content_blocker=False))
+        self.assertEqual(row["category"], "early")
 
     def test_a_pack_has_one_downloads_size(self):
         # Sonarr sends one record per episode, each with the whole download's size

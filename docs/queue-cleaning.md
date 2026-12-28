@@ -11,7 +11,7 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | Category | What it means | On by default | Removed |
 |---|---|:---:|---|
 | malware | an executable inside the download (the arr's own warning, or a file name from the pinned malware list), even one the torrent client is set to skip | yes | at once |
-| fake | grabbed before the episode was out (a season pack: before any of its episodes was), or far too small (length unknown: only listed) | yes | after strikes |
+| fake | far too small (length unknown: only listed), or grabbed over two days before the episode airs with [a second sign](#early-episodes) that it isn't real | yes | after strikes |
 | not an upgrade | the arr refuses to import it because it isn't better than the file you have | yes | at once |
 | failed import | a sample, no video, an archive the arr can't open | yes | after strikes |
 | stalled | a torrent that stopped moving (the torrent client must agree, when one is set up) | yes | after strikes |
@@ -23,9 +23,22 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | worse than your file (`policy`) | the queued release is worse than the file it would replace, by your ranks (the check `queue-review` makes) | no | at once, no blocklist or new search |
 | orphan | its title was deleted from the arr. Kept so old configs load: the queue can't tell this from an unmatched download, so these show as needs you | no | never |
 | needs you | a manual import the arr is waiting for, or a season pack only part of which was imported | always listed | never: **Import…** or **Force import…** on the Queue page |
-| early | claims a WEB or Blu-ray source more than a week before the movie has one | always listed | never |
+| early | an episode grabbed over two days before it airs, with no second sign of a fake; or a movie that claims a WEB or Blu-ray source more than a week before it has one | always listed | never |
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
+
+### Early episodes
+
+Many real episodes are out days before they air, so the date alone removes nothing. A download grabbed over two days before
+its episode airs (a season pack: before any of its episodes does) is a fake only with a second sign:
+
+- it is far too small, and the episode's length is known;
+- it is finished, and nothing in it can be imported (only samples, no video, a locked archive);
+- the torrent client lists no video in it, or every video has a name that fits neither the episode nor the release.
+
+An executable inside is malware, as always. Anything that isn't sure counts for nothing: a scrambled name, an archive that isn't
+unpacked, a disc, a file list that can't be read. Such a download is listed as early and stays, also after the episode airs. One
+without seeders then waits until you press **Remove…**. The names are checked only while `queue_clean.content_blocker` is on.
 
 An episode already imported more than two days before it airs isn't in the queue any more. When the file's name fits
 neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed.

@@ -2380,7 +2380,10 @@ it wrongly.
     command of its own. `slow_loop_reason` sends `skipRedownload=true` once `grab_loop_max` slow removals of the same
     movie or episode were searched again with no import since, over at least 30 days (`slow_searched`: its own journals,
     and `state/queue-slow.json` for those since deleted). A removal with no clear answer counts too.
-  - `client_error` (a torrent the client stopped with an error) and `needs_you` are report only: no removal.
+  - `client_error` (a torrent the client stopped with an error), `needs_you` and `early` are report only: no removal. An
+    episode grabbed over 48 hours before it airs is `early`, and `fake` only with a second sign (`early_fake_proof`,
+    `early_files_proof`; 1.2.11, the owner's yes of 2026-12-28). It never falls through to another rule. Not due, it isn't
+    counted by the safety stop.
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
     A download gone from a queue that was read loses them.

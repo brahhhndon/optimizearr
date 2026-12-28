@@ -63,7 +63,8 @@ QUEUE_IGNORE_KEYS = ("trackers", "categories", "tags")
 QUEUE_CATEGORIES = {
     # category: (blocklist, search for another release, needs strikes, what it means)
     "malware": (True, True, False, "executable or dangerous file in the download"),
-    "fake": (True, True, True, "grabbed before the episode or film was out, or far too small to be real"),
+    "fake": (True, True, True, "an episode grabbed over two days before it airs with a second sign that it isn't real, or a "
+                                 "download far too small to be real"),
     "not_upgrade": (True, False, False, "finished, but Radarr/Sonarr won't import it: not an upgrade over the file on disk"),
     "failed_import": (True, True, True, "finished, but nothing in it can be imported (sample, no video, archive)"),
     "stalled": (True, True, True, "torrent stalled: no peers, or stuck fetching metadata"),
@@ -80,13 +81,15 @@ QUEUE_CATEGORIES = {
     "needs_you": (False, False, False, "Radarr/Sonarr needs a decision (manual import); never removed automatically"),
     "will_resolve": (False, False, False, "Radarr/Sonarr is waiting on something that sorts itself out (a TBA episode title); "
                                           "never removed"),
-    "early": (False, False, False, "claims a WEB or Blu-ray source more than a week before the movie has one; "
-                                   "reported only, never removed (release dates can be wrong)"),
+    "early": (False, False, False, "an episode grabbed over two days before it airs with no other sign of a fake, or a movie that claims "
+                                   "a WEB or Blu-ray source more than a week before it has one; reported only, never "
+                                   "removed (many are real, and release dates can be wrong)"),
     "client_error": (False, False, False, "the torrent client stopped it with an error; reported only, never removed"),
     "unpacking": (False, False, False, "still unpacking (an archive Unpackerr or the download client has to "
                                        "extract); no strikes while it waits"),
 }
 EARLY_DAYS = 7
+QB_STALLED = ("stalledDL", "metaDL", "forcedMetaDL")
 SLOW_LOOP_DAYS = 30         # slow downloads of one title count toward grab_loop_max at least this long
 SLOW_LOOP_MOST = 3650       # and at most this long, whatever the config says
 _RX_HOME_SOURCE = re.compile(r"web[ .-]?(dl|rip)|\bweb\b|blu-?ray|bdrip|brrip|remux|\bbd(25|50|66|100)?\b", re.I)
@@ -560,6 +563,65 @@ def _usual_length(app, rs):
     return "an episode" if len(rs) == 1 else f"{len(rs)} episodes"
 
 
+def queue_small(model, app, rs):
+    """a download far too small for its length -> (MB, MB a minute, minutes, is that length known), else None"""
+    r = rs[0]
+    size = r.get("size") or 0
+    item = r.get("series") or r.get("movie") or {}
+    known = item.get("runtime")
+    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
+    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
+    per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
+    hevc = re.search(r"x265|hevc|h\.?265|av1", r.get("title") or "", re.I)
+    if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+        return size / 1048576, per_min, runtime, bool(known)
+    return None
+
+
+_RX_DISC_FILE = re.compile(r"(?:\A|[\\/])(?:BDMV|VIDEO_TS)[\\/]", re.I)
+
+
+def early_names_proof(rs, vids):
+    """why these videos can't be the episode (grabbed before it aired), or "": every one has a name that is unrelated
+    (name_fits). A scrambled name or a disc's numbered files say nothing: not sure is never a proof"""
+    r = rs[0]
+    series = r.get("series") if isinstance(r.get("series"), dict) else {}
+    if not vids or not series.get("title") or not r.get("title") or any(_RX_DISC_FILE.search(x) for x in vids):
+        return ""
+    if any(name_fits(x, r["title"], series, queue_episodes(rs)) != "unrelated" for x in vids):
+        return ""
+    name = kept_words(re.split(r"[\\/]", vids[0])[-1], 120)
+    return f"its video is called {name}, which fits neither the episode nor the release"
+
+
+def early_fake_proof(model, app, rs):
+    """1.2.11 (128): what besides its date says that an episode grabbed over 48 hours before it airs is a fake, by its queue
+    record, or "": far too small for a length that is known; finished, and nothing in it can be imported; no name fits"""
+    r = rs[0]
+    small = queue_small(model, app, rs)
+    if small and small[3]:
+        return f"{small[0]:.0f} MB for {len(rs)} x {small[2]} min"
+    if (r.get("trackedDownloadState") or "").lower() in ("importblocked", "importpending", "importfailed", "failedpending", "failed") \
+            and _all_junk(r) and not unpack_wait(r):
+        return "nothing in it can be imported"
+    # Sonarr names the files it has something to say about, not all of them: a sample or a packed one says nothing
+    names = [str(sm.get("title") or "").strip() for sm in r.get("statusMessages") or []]
+    if any(_RX_ARCHIVE_NAME.search(x) for x in names):
+        return ""
+    return early_names_proof(rs, [x for x in names if _RX_VIDEO_NAME.search(x) and not re.search(r"\bsample\b", x, re.I)])
+
+
+def early_files_proof(rs, files, video):
+    """the same by the torrent client's file list (video: the content rules' extensions), or "": no video at all, or only
+    unrelated ones. Files the client is set to skip don't count, and an empty list says nothing"""
+    names = [re.sub(r"\.(?:!qB|part)\Z", "", str(f.get("name") or ""), flags=re.I) for f in files or []
+             if isinstance(f, dict) and f.get("priority") != 0]
+    if not names or any(_RX_ARCHIVE_NAME.search(x) for x in names):
+        return ""
+    vids = [x for x in names if x.rsplit(".", 1)[-1].lower() in video]
+    return early_names_proof(rs, vids) if vids else "no video file in the torrent"
+
+
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
     """one download (its queue records) -> (category, detail) or (None, ""). unpack=False: a download that waited to
     be unpacked for longer than queue_clean.unpack_wait_hours is classified like any other"""
@@ -585,18 +647,17 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
         added = _utc(r.get("added"))
         airs = [a for a in (_utc((x.get("episode") or {}).get("airDateUtc")) for x in rs) if a]
         if airs and added and added < min(airs) - datetime.timedelta(hours=48):
-            return "fake", f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
-    size = r.get("size") or 0
-    item = r.get("series") or r.get("movie") or {}
-    known = item.get("runtime")
-    known = known if isinstance(known, (int, float)) and not isinstance(known, bool) and known > 0 else 0
-    runtime = 0 if app == "lidarr" else known or (45 if app == "sonarr" else 100)   # music: no floor
-    per_min = size / max(1, len(rs)) / 1048576 / max(1, runtime)
-    hevc = re.search(r"x265|hevc|h\.?265|av1", title, re.I)
-    if size and runtime >= 10 and per_min < model.d["size_floor"]["min"] / (8 if hevc else 4):
+            # 1.2.11 (128): many real releases are early, so the date alone is no proof. Answered here in both cases: the
+            # rules below could make it "not an upgrade", which goes at once
+            said = f"grabbed {added:%Y-%m-%d %H:%M} UTC, episode airs {min(airs):%Y-%m-%d %H:%M} UTC"
+            proof = early_fake_proof(model, app, rs)
+            return ("fake", f"{said}; {proof}") if proof else ("early", said)
+    small = queue_small(model, app, rs)
+    if small:
+        mb, per_min, runtime, known = small
         if not known:                    # it may be a short: reported only (queue_rows holds it)
-            return "fake", f"{size / 1048576:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
-        return "fake", f"{size / 1048576:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
+            return "fake", f"{mb:.0f} MB, little for {_usual_length(app, rs)}, but {LENGTH_UNKNOWN}"
+        return "fake", f"{mb:.0f} MB for {len(rs)} x {runtime} min ({per_min:.1f} MB/min)"
     if state in ("importblocked", "importpending", "importfailed", "failedpending", "failed") or \
             (status == "completed" and (r.get("trackedDownloadStatus") or "").lower() in ("warning", "error")):
         if unpack and not _RX_NOT_UPGRADE.search(msgs):
@@ -1215,13 +1276,14 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         # content blocker: what qBittorrent says is inside, before the arr ever sees it
         if t is not None and cfg.get("content_blocker", True) and cat != "malware" and t.get("has_metadata", True):
             h = t["hash"]
-            if h not in content and _snap_client(snap, t) is not None:
+            files, look = [], cat == "early" and app == "sonarr"      # the verdict is kept, the names aren't: read each run
+            if (h not in content or look) and _snap_client(snap, t) is not None:
                 try:
                     files = _snap_client(snap, t).get("torrents/files", hash=h) or []
                     v = classify_files(files, rules, app)
                     if app == "lidarr" and v[0] != "malware":
                         v = (None, "", [])      # the junk rules look for video: every album would be "junk"
-                    if files:
+                    if files and h not in content:
                         content[h] = [v[0], v[1]]
                 except QbitError:
                     pass
@@ -1230,6 +1292,9 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 cat, detail = "malware", v[1]
             elif v and v[0] == "junk":
                 extra["junk_files"] = v[1]
+            proof = early_files_proof(rs, files, set(rules["video"])) if look and cat == "early" else ""
+            if proof:
+                cat, detail = "fake", f"{detail}; {proof}"
         # structured import verdicts
         state = (r.get("trackedDownloadState") or "").lower()
         if state in ("importblocked", "importfailed", "importpending", "failedpending") and app != "lidarr" and \

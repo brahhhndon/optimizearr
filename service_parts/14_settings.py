@@ -4834,7 +4834,8 @@ QC_CATEGORY_HINT = {
             "strikes: only a good speed starts them again. Nearly done is left alone. A slow torrent is then blocklisted and "
             "searched again, unless you turn that off below",
     "failed_import": "A sample, no video, or an archive Radarr/Sonarr can't open. After strikes",
-    "fake": "Grabbed before the episode or film was out, or far too small. After strikes",
+    "fake": "Far too small, or an episode grabbed over two days before it airs with a second sign that it isn't real (such as "
+            "a file whose name doesn't fit). Early alone is only listed. After strikes",
     "malware": "An executable inside the download. At once",
     "not_upgrade": "Radarr/Sonarr refuses to import it: not better than the file you have. At once, except while the "
                    "formats in Radarr or Sonarr were changed by hand and no longer match the settings here",
