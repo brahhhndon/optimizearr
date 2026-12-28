@@ -2164,7 +2164,8 @@ it wrongly.
     answers with anything but true), `app` the client's kind, the
     operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
     a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client
-    and a fingerprint of its address (never the address), and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
+    and a fingerprint of its address (never the address), and their start goes back to that client only,
+    while its switch is on (else the torrent stays held and the run
     says so). Remove Completed is read from the arrs' download clients of the torrent's own kind
     (`arrs_remove_completed(..., kinds=)`), and the seed goal by the rule the arrs use for that client
     (`arr_seed_limit_reached`, each from Radarr's source: qBittorrent's HasReachedSeedLimit; Transmission's
