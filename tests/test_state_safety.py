@@ -427,6 +427,8 @@ class CatchUp(unittest.TestCase):
             self.assertNotIn(n, S.CATCH_UP_JOBS)
         self.assertFalse(S.CATCH_UP_JOBS & set(S.CONFIG_HELD_WRITERS))
         self.assertLessEqual(S.CATCH_UP_JOBS, set(S.RUN_NOW))
+        for n in S.CATCH_UP_JOBS:                # a job recheck_ok_job refuses is listed, and never caught up
+            self.assertTrue(S.recheck_ok_job(n), n)
 
     def test_last_run_in_the_future_counts_as_now(self):
         now = datetime.datetime(2026, 12, 6, 12, 0)
@@ -437,7 +439,8 @@ class CatchUp(unittest.TestCase):
 class WeeklyCatchUp(C.ServiceBase):
     """1.2.10 (C12-1): the weekly reports missed during a stop run after the start, a minute apart, once"""
     JOBS = {"scorecard": {"at": "06:30", "weekday": "sun"}, "group-audit": {"at": "06:15", "weekday": "sun"},
-            "detect-deletions": {"at": "07:00", "weekday": "sun"}, "backup": {"at": "03:05", "weekday": "sun"}}
+            "detect-deletions": {"enabled": True, "at": "07:00", "weekday": "sun"},
+            "backup": {"enabled": True, "at": "03:05", "weekday": "sun"}}
     WEEKLY = {"scorecard", "group-audit"}
 
     def due(self, svc):

@@ -191,7 +191,7 @@ class StatusPageDoc(unittest.TestCase):
         named = " ".join(para).split(" run once when")[0]
         for n in S.CATCH_UP_JOBS:
             self.assertIn(n, named, n)
-        for n in ("detect-deletions", "queue-clean", "leaving-soon", "backup"):
+        for n in ("detect-deletions", "queue-clean", "leaving-soon", "backup", "profile-templates"):
             self.assertNotIn(n, S.CATCH_UP_JOBS)
             self.assertNotIn(n, re.split(r"[ ,]+", named))
 

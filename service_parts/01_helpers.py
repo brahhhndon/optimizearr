@@ -108,9 +108,10 @@ WAITS_SETUP_FREE = frozenset({"trash-watch", "dict-watch", "profile-templates"})
 CATCH_UP_JOBS = frozenset({"verify", "drift", "fleet", "audit", "groups-report", "upgrade-report", "import-check",
                            "trash-watch", "backup-check", "hygiene-audit",
                            # 1.2.10 (C12-1): the other weekly reports, named one by one, never "all of RUN_NOW"
-                           # (detect-deletions sends a Refresh; backup writes a file and uses up a kept place)
+                           # (detect-deletions sends a Refresh; backup writes a file and uses up a kept place;
+                           # profile-templates is a download, not a check: recheck_ok_job refuses it)
                            "hdr-audit", "group-audit", "scorecard", "plex-check", "sub-audit", "media-check",
-                           "storage-audit", "watch-audit", "profile-templates", "torrent-audit", "lidarr-report",
+                           "storage-audit", "watch-audit", "torrent-audit", "lidarr-report",
                            "load-report", "blocklist-report", "removal-regret"})
 # one rule for Run now and a page toolbar's Refresh (Check again): once per job per 2 minutes
 RUN_NOW_EVERY = 120

@@ -1689,10 +1689,10 @@ The jobs in detail:
   **watch-audit** (Sundays 07:30) fill To fix → Storage ideas. The weekly report counts each.
 - **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch,
   backup-check, hygiene-audit, arr-settings, hdr-audit, group-audit, scorecard, plex-check, sub-audit, media-check,
-  storage-audit, watch-audit, profile-templates, torrent-audit, lidarr-report, load-report, blocklist-report and
+  storage-audit, watch-audit, torrent-audit, lidarr-report, load-report, blocklist-report and
   removal-regret run once when the container starts again if their time passed while it was down.
   - The weekly ones start a minute apart. storage-audit and torrent-audit walk your folders, so sleeping disks may wake.
-  - A job on a cron line waits for its next time, and so do a backup and detect-deletions.
+  - A job on a cron line waits for its next time, and so do a backup, detect-deletions and profile-templates.
   - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
     the start, whichever it is. It counts as no failure and sends no alert.
   - Writers never catch up on their own: one the stop cut short waits for its next time.
