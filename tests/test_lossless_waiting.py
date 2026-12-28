@@ -459,6 +459,19 @@ class TheApply(LosslessBase):
         self.assertIn("1 title(s) arrived or moved since the plan", out)
         self.assertIn("re-plan after apply still shows 1 change(s)", out)
 
+    def test_one_more_held_title_is_no_difference(self):
+        """1.2.8: how many titles a move is held for is words: a title that comes to it since the plan doesn't refuse the Apply"""
+        self.settle()
+        base = dict(copy.deepcopy(self.radarr.profiles[0]), id=70, name="Mine")
+        bare = dict(copy.deepcopy(base), id=71, name="Mine" + T.SEP + "Lossless")
+        bare["formatItems"] = [dict(f, score=0) for f in base["formatItems"]]
+        self.radarr.profiles += [base, bare]
+        self.arrives(9, qualityProfileId=70)
+        rc, out, wrote = self.go(lambda: self.arrives(10, qualityProfileId=70))
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(wrote)
+        self.assertIn("2 titles not moved into 'Mine", out)
+
     def test_a_late_title_while_the_sizes_are_read_again(self):
         """1.2.8: each new read leaves the late move out too, or it could never come to nothing"""
         self.settle()
