@@ -1192,6 +1192,10 @@ def render_detect_deletions(rep):
             if isinstance(x, dict):
                 rows.append(f"<tr><td>{_e(n)}</td><td>{title_link(str(x.get('title') or ''), n, x.get('id'))}</td>"
                             f"<td>{_e(x.get('why'))}</td><td>{'<span class=bad>' + error_fix_html(x['error'], lib=n) + '</span>' if x.get('error') else 'refresh sent' if rep.get('mode') == 'refresh' else 'would refresh'}</td></tr>")
+        for x in r.get("left") if isinstance(r.get("left"), list) else []:
+            if isinstance(x, dict):
+                rows.append(f"<tr><td>{_e(n)}</td><td>{title_link(str(x.get('title') or ''), n, x.get('id'))}</td>"
+                            f"<td>{_e(x.get('why'))}</td><td class=mut>nothing: Read only library</td></tr>")
         if _int(r.get("pending")):
             rows.append(f"<tr><td>{_e(n)}</td><td colspan=3 class=mut>{_int(r['pending'])} more wait for the next "
                         "run <span title='Config file: detect_deletions.max_per_run'>(each run takes a set number, "
@@ -1203,7 +1207,7 @@ def render_detect_deletions(rep):
     return (f"<section id=detect-deletions><h2>Deleted file check <span class=mut>{when_text(rep.get('at'))}"
             "</span></h2><p class=mut>Titles whose file count dropped since the job's last run (or that Radarr/Sonarr's "
             "history lists as MissingFromDisk) get Radarr/Sonarr's own Refresh, so it notices and applies its own "
-            "\"unmonitor deleted\" setting. It never deletes anything.</p>" + body + "</section>")
+            "\"unmonitor deleted\" setting. Titles in a Read only library are only listed. It never deletes anything.</p>" + body + "</section>")
 
 
 def _date(ts):

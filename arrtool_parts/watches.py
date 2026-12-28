@@ -3,7 +3,8 @@
 # ================================================================= detect deletions (Decluttarr's detect_deletions)
 # A scheduled job, off until the owner turns it on: titles whose file count dropped since
 # the last run (or that the arr's history lists as MissingFromDisk since then) get the arr's own RefreshMovie /
-# RefreshSeries, the safe command, so the arr notices and applies its own "unmonitor deleted" setting. At most
+# RefreshSeries, the safe command, so the arr notices and applies its own "unmonitor deleted" setting. A Read only
+# library's are only listed. At most
 # max_per_run (20) per run; the rest wait for the next. It never deletes anything.
 DETECT_DELETIONS_DEFAULTS = {"max_per_run": 20, "instances": None}
 DETECT_EMPTY_RUNS = 3          # empty answers in a row before a library that had titles counts as empty
@@ -30,7 +31,7 @@ def _file_count(app, it):
 
 def cmd_detect_deletions(model, args):
     """compare each arr's file counts with the last run and refresh (--refresh) the titles that lost files, so the
-    arr notices; without --refresh it only reports (and keeps no snapshot)"""
+    arr notices; without --refresh it only reports (and keeps no snapshot). Nothing is sent to a Read only library"""
     banner(model, "detect-deletions")
     conf = detect_deletions_conf(model)
     send = bool(getattr(args, "refresh", False))
@@ -96,6 +97,11 @@ def cmd_detect_deletions(model, args):
         except (RuntimeError, urllib.error.URLError, OSError) as e:
             r["error"] = f"history not read: {redact(e)[:120]}"   # read from the same point next run
         todo = sorted((i for i in cands if by_id[i].get("monitored")), key=lambda i: str(by_id[i].get("title")))
+        if model.protected(n):
+            # 1.2.11 (J1-3): nothing is sent to a Read only library, only said. The new counts are kept and nothing waits
+            # for later, so a library that becomes Managed doesn't start with a pile of old ones
+            r["left"] = [{"id": int(i), "title": str(by_id[i].get("title") or i)[:120], "why": cands[i]} for i in todo]
+            todo = []
         go, wait = todo[:max(budget, 0)], todo[max(budget, 0):]
         cli.safe_actions, cli.retry_waits, cli.timeout = True, [], 60
         retry = []                              # a Refresh that failed: its old count stays, so it is found again
@@ -133,6 +139,8 @@ def cmd_detect_deletions(model, args):
         for x in r.get("refreshed") or []:
             print(f"  {n}: {'REFRESH' if send else 'would refresh'} {x['title']} ({x['why']})"
                   + (f" FAILED: {x['error']}" if x.get("error") else ""))
+        for x in r.get("left") or []:
+            print(f"  {n}: {x['title']} ({x['why']}): Read only library, nothing sent")
         if r.get("first"):
             print(f"  {n}: first run" + (": file counts recorded" if send else " (dry run: nothing recorded)"))
         if r.get("pending"):

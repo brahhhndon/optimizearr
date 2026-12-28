@@ -106,6 +106,28 @@ class Detect(F.LsBase):
         self.write_cfg()
         self.assertEqual(T.detect_deletions_conf(self.model())["max_per_run"], 20)
 
+    def test_a_read_only_library_gets_no_refresh(self):
+        """1.2.11 (J1-3): said, never sent, also when the job's own list names it; and nothing piles up for later"""
+        self.cfg["instances"]["radarr"]["mode"] = "protect"
+        del self.cfg["leaving_soon"]
+        self.cfg["detect_deletions"] = {"max_per_run": 1, "instances": ["radarr", "sonarr"]}
+        self.write_cfg()
+        self.run_dd()
+        for it in self.radarr.items[:2]:
+            it["hasFile"] = False
+        self.sonarr.items[0]["statistics"]["episodeFileCount"] = 2
+        rc, _, out = self.run_dd()
+        self.assertEqual((rc, self.radarr.commands), (0, []), out)
+        self.assertEqual(self.sonarr.commands, [{"name": "RefreshSeries", "seriesId": 1}])     # its cap of 1 is still whole
+        self.assertIn("radarr: Bravo (1 → 0 file(s)): Read only library, nothing sent", out)
+        rep = self.report()
+        self.assertEqual((len(rep["instances"]["radarr"]["left"]), rep["instances"]["radarr"]["refreshed"]), (2, []))
+        self.assertEqual(S.render_detect_deletions(rep).count("nothing: Read only library"), 2)
+        self.cfg["instances"]["radarr"]["mode"] = "tiered"
+        self.write_cfg()
+        self.run_dd()
+        self.assertEqual(self.radarr.commands, [])
+
     def test_one_empty_list_keeps_the_counts(self):
         """1.2.10 (S10-6)"""
         self.run_dd()
