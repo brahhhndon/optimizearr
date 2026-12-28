@@ -102,8 +102,8 @@ A hardlink outside the torrent folders, such as the arr's import into the librar
 If any of this can't be checked, the torrent stays in the client. That covers no `path_map` for its client, a
 path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
 Readarr that couldn't be read, a torrent folder that couldn't be walked, a
-torrent saved under a `usenet` folder that can't be read here, a finished torrent whose folder is empty here and that has a
-file of the same size (a disk or mount that is away leaves an empty folder), any torrent
+torrent saved under a `usenet` folder that can't be read here, a torrent whose files are missing here (its disk or mount may
+be away) and that has a file of the same size, any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
 It still leaves the arr's queue.
 

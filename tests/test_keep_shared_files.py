@@ -221,8 +221,9 @@ class KeepSharedFiles(unittest.TestCase):
         b = os.path.join(self.root, "usenet", "seed", "B")
         os.makedirs(b)
         self.assertEqual(self.both(self.one(), both), GOES)                       # read, and no link in it
+        os.remove(os.path.join(self.root, T.AWAY_SIZES))                          # it remembers the sizes of a hash
         with mock.patch.object(Qb, "sizes", (5, 9)):                              # 1.2.7: empty, and its file could be this one
-            self.assertIn("the folder of B is empty here", self.both(self.one(), both))
+            self.assertIn("the files of B are missing here", self.both(self.one(), both))
         real = os.scandir
 
         def denied(p="."):
@@ -231,6 +232,7 @@ class KeepSharedFiles(unittest.TestCase):
             return real(p)
         with mock.patch.object(os, "scandir", denied):
             self.assertEqual(self.both(self.one(), both), untold)
+        os.remove(os.path.join(self.root, T.AWAY_SIZES))
         os.rmdir(b)
         self.assertEqual(self.both(self.one(), both), GOES)                       # its files are gone: no link either
         self.put("usenet/seed/B")                                                 # one file

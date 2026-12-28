@@ -339,12 +339,19 @@ def queue_stays_too(row, t, cfg, cli, ctx, kind=""):
 QUEUE_STAYS_WORDS = "stays in the queue until it finishes, because its torrent has to stay in the client"
 
 
+KEEP_LATE = "not read yet)"             # how _away_reason's words end when its time ran out: the next snapshot goes on
+
+
 def queue_hold_staying(rows):
     """1.2.6: hold each row whose torrent stays in the queue too (queue_stays_too), as the run's other holds do: never
     removed, and never listed as about to go. One that something else holds keeps that reason"""
     for r in rows:
         if r.get("stays") and not r.get("held"):
             r.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
+        elif r.get("act") and not r.get("held") and r["category"] != "malware" and \
+                str(r.get("keep_in_client") or "").endswith(KEEP_LATE):
+            # 1.2.7: taken off now, its torrent would stay behind in the client, and no run would look at it again
+            r.update(act=False, held="the check for shared files isn't done yet; the next run goes on with it")
     return rows
 
 
