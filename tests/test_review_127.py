@@ -51,7 +51,7 @@ class OwnNumberPage(OS.OwnBase):
         self.assertEqual((asked, look.get("short")), (T.OWN_PARSE_LOOK, True))
         res = {"app": "sonarr", "search": look}
         self.assertTrue(S.search_look(res)["error"])                       # not "leaves them out"
-        self.assertIn("couldn't be read just now", S.search_out_words(S.search_look(res)))
+        self.assertIn("isn't known yet", S.search_out_words(S.search_look(res)))
         for _ in range(3):
             asked, look = self.open()
         self.assertEqual((asked, look.get("short")), (T.OWN_PARSE_LOOK, None))
@@ -181,8 +181,7 @@ class Outage(A.Night):
         self.until(23)                                                     # two more looks
         self.assertGreaterEqual([n for n, _a in self.ran].count("fleet"), 4)
         self.assertEqual(len(self.pushes), 2)
-        row = next(i for i in svc.fix_items() if i["area"] == "problem" and "answering" in i["what"])
-        self.assertNotIn("Check that it is running", json.dumps(row))
+        self.assertEqual(S.problem_words(A.KEY, svc.problems[A.KEY]["msg"]).fix, "")
 
     def test_one_library_alone_with_a_refused_key(self):
         self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}})
@@ -212,7 +211,7 @@ class Outage(A.Night):
         self.stop(3.4, 60)
         self.until(23)
         self.assertEqual(len(self.pushes), 1)
-        self.assertIn("Check that it is running", json.dumps(self.svc.fix_items()))
+        self.assertEqual(S.problem_words(A.KEY, self.svc.problems[A.KEY]["msg"]).fix, "Check that it is running.")
 
     def test_a_long_list_of_jobs_leaves_room_for_the_rest(self):
         svc = self.start(self.night())

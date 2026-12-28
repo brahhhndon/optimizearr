@@ -3487,7 +3487,7 @@ def launch_argv(args):
 # more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
 # without the heading would read as a failed job (code review 3, item 3)
 PROC_KEEP_LINES = 400
-PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY, "  note: configured but not reachable: ")
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
 

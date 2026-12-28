@@ -66,7 +66,8 @@ class Night(C.ServiceBase):
             return 1, ["DRIFT: " + "; ".join(f"{n}: configured but not reachable" for n in down)]
         if len(down) == len(self.libs):
             return 2, [f"STOP: no library answered ({', '.join(down)}): nothing was checked, the last results are kept"]
-        return 0, ["done" + (f"; {len(down)} library not read ({', '.join(down)}): the last results are kept" if name in READS else "")]
+        return 0, ["  note: configured but not reachable: " + ", ".join(f"{n} (connection refused)" for n in down)] + [
+            "done" + (f"; {len(down)} library not read ({', '.join(down)}): the last results are kept" if name in READS else "")]
 
     def until(self, hour, minute=0, day=0):
         end = SUNDAY + datetime.timedelta(days=day, hours=hour, minutes=minute)
@@ -89,6 +90,19 @@ class Night(C.ServiceBase):
 
 
 class OnePush(Night):
+    def test_a_report_that_left_a_library_out_says_nothing_of_it(self):
+        """both were away and radarr is back: a report without a "not read" line of its own went on with it alone"""
+        svc = self.start({"arr-settings": {"at": "03:10", "enabled": True}, "verify": {"at": "03:30"}, "fleet": {"every_hours": 6}})
+        self.stop(3, 11, "radarr")
+        self.stop(3, 60, "sonarr")
+        self.until(23)
+        self.assertEqual(svc.problems[KEY]["libs"], ["sonarr"])
+        self.assertEqual([t for t, _m in self.pushes if t.startswith("fixed")], [])
+        self.assertEqual(svc.jobs["arr-settings"]["rc"], 0)
+        noted = ["  note: configured but not reachable: sonarr (timed out)"]
+        self.assertEqual(svc._libs_answered("arr-settings", 0, {}, noted, ["radarr", "sonarr"]), {"radarr"})
+        self.assertEqual(svc._libs_answered("storage-audit", 0, {}, ["  note: sonarr not read (boom): left out"], ["radarr", "sonarr"]), {"radarr"})
+
     def test_a_night_with_thirteen_jobs(self):
         self.start(self.night())
         self.stop(3.3, 7)
