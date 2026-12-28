@@ -7,3 +7,4 @@
 - **A legacy label lands where the Ladder says.** With a rank change staged, its places and the preset for low ranks could
   stage another score than the one shown.
 - **A 4K-only template can't be staged for a Managed 1080p library.** It would have stopped every 1080p release there.
+  A profile named as a 4K one still takes it.

@@ -3078,16 +3078,18 @@ def template_qualities_text(v):
     return out
 
 
-def template_targets(profiles, app, skip=()):
+def template_targets(profiles, app, only_4k=()):
     """[(value, label)] for the Stage form: each base profile of each library of this app that may be staged (never
-    a protected one, nor one in skip: template_fit), from the Apps check's last read; [] when it hasn't read any"""
+    a protected one, of one in only_4k just its 4K profiles: template_fit), from the Apps check's last
+    read; [] when it hasn't read any"""
     out = []
     for lb in (profiles or {}).get("libraries") or []:
-        if lb.get("app") != app or lb.get("protected") or lb.get("instance") in skip:
+        if lb.get("app") != app or lb.get("protected"):
             continue
         bases = sorted({arrtool.base_of(str(p["name"])) for p in ((lb.get("live") or {}).get("quality") or [])
                         if isinstance(p, dict) and p.get("name")})
-        out += [(f"{lb['instance']}|{b}", f"{lb['instance']} · {b}") for b in bases]
+        out += [(f"{lb['instance']}|{b}", f"{lb['instance']} · {b}") for b in bases
+                if lb["instance"] not in only_4k or arrtool.is_4k_profile({"name": b})]
     return out
 
 
@@ -3163,8 +3165,8 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
                 stage = "<span class=warn>can't be staged: " + _e("; ".join(t["unusable"])) + "</span>"
             elif not libs[a]:
                 stage = f"<span class=mut>no {_e(APP_NAMES.get(a, a))} library that may be staged</span>"
-            elif not fits:
-                stage = f"<span class=mut>Not for {_e(', '.join(held))}: it {_e(why[held[0]])}.</span>"
+            elif not fits and not template_targets(profiles, a, held):
+                stage = f"<span class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</span>"
             else:
                 hid = (f"<input type=hidden name=template value='{_e(t['id'])}'>"
                        f"<input type=hidden name=back value='{_e(back)}'>")
@@ -3177,7 +3179,7 @@ def render_templates(rep, profiles, q=None, note="", err="", insts=None):
                             "aria-label='base profile'>")
                 stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
                 if held:
-                    stage += f"<div class=mut>Not for {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
+                    stage += f"<div class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
             out.append(f"<tr><td><span class=t>{name}</span>{flag}"
                        f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"

@@ -211,10 +211,20 @@ class Stage(P3.Base):
         with self.assertRaisesRegex(ValueError, "2160p and no 1080p.*Nothing was staged for radarr"):
             stage("only4k")
         self.assertEqual(self.svc.pending_files(), {})
-        self.assertIn("Not for radarr: it allows 2160p and no 1080p", row("only4k"))
+        self.assertIn("Not for the 1080p profiles of radarr: it allows 2160p and no 1080p", row("only4k"))
         self.assertNotIn("<form", row("only4k"))
         self.assertIn("value='radarr|1080p'", row("both"))
         self.assertIn("both", stage("both"))
+        # a 4K profile by its name in that library (Radarr's own Ultra-HD) takes it; its 1080p one still doesn't
+        fleet = json.loads(json.dumps(P3.FLEET))
+        qp = fleet["instances"]["radarr"]["profiles"]["quality"]
+        qp.append(dict(qp[0], id=9, name="Ultra-HD"))
+        U.wj(os.path.join(self.sd, "fleet.json"), fleet)
+        self.assertIn("value='radarr|Ultra-HD'", row("only4k"))
+        self.assertNotIn("value='radarr|1080p'", row("only4k"))
+        self.assertIn("only4k", self.svc.stage_template({"template": "trash:radarr:only4k", "target": "radarr|Ultra-HD"}))
+        with self.assertRaisesRegex(ValueError, "Nothing was staged for radarr · 1080p"):
+            stage("only4k")
         for change in ({"uhd": True}, {"mode": "addon"}):
             with self.subTest(change=change), unittest.mock.patch.dict(ic, change):
                 self.assertEqual(S.template_fit(tpl("only4k", only), "radarr", ic), "")
