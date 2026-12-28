@@ -193,33 +193,52 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
             if len(gone) == 1:
                 self.assertEqual(self.held()[2], T.VERIFY_LEFT_OUT, names)
 
-    def test_held_downloads_count_toward_the_safety_stop(self):
-        """1.2.10: 26 due, 5 of them held: the 21 others went, where 26 at once stop the run"""
-        T.write_json_atomic(T.state_path(self.model, "verified.json"),
-                            dict(T.read_json_quiet(T.state_path(self.model, "verified.json")), instances=["sonarr"]))
+    MANY = "Caution: Found executable file with extension: '.exe'"
 
-        def clean(bad, held=5):
-            self.radarr.writes.clear()
-            self.radarr.queue = [F.blocked(i, "Caution: Found executable file with extension: '.exe'") for i in range(1, bad + 1)] + [
-                F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 101 + held)]
-            rc, out = self.run_clean(apply=True)
-            return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
-        rc, out, gone = clean(21)
+    def clean_many(self, bad, held, msg=MANY, ver=None, **kw):
+        """bad downloads that go and held "not an upgrade" ones, under verified.json's ver -> (rc, output, DELETEs)"""
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), dict(self.passed, **(ver or {})))
+        self.radarr.writes.clear()
+        self.radarr.queue = [F.blocked(i, msg) for i in range(1, bad + 1)] + [
+            F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 101 + held)]
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=True, **kw)
+        return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
+
+    def passed_check(self):
+        self.passed = dict(T.read_json_quiet(T.state_path(self.model, "verified.json")), instances=sorted(self.model.c["instances"]))
+
+    def test_the_new_hold_never_lets_a_stopped_run_go(self):
+        """1.2.10: 26 due stopped the run. With 5 of them held, because the check left the library out, the 21 others went"""
+        self.passed_check()
+        ver = {"instances": ["sonarr"]}
+        line = "radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)"
+        rc, out, gone = self.clean_many(21, 5, ver=ver)
         self.assertEqual((rc, gone), (1, 0), out)
-        self.assertIn("radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)", out)
+        self.assertIn(line, out)
         rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
         res = json.loads(out.strip().splitlines()[-1])
-        self.assertEqual((res["preview"], res["safety_stop"]), ([], [
-            "radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)"]))
-        rc, out, gone = clean(20)                          # 25 in all: the limit itself
-        self.assertEqual((rc, gone), (0, 20), out)
-        rc, out, gone = clean(0, held=30)                  # nothing would go: nothing to stop
-        self.assertEqual((rc, gone), (0, 0), out)
-        p = T.state_path(self.model, "verified.json")      # the other holds count too: a title whose move to Keep is held
-        T.write_json_atomic(p, dict(T.read_json_quiet(p), instances=sorted(self.model.c["instances"]), to_keep={"sonarr": 1}))
-        rc, out, gone = clean(21)
-        self.assertEqual((rc, gone), (1, 0), out)
-        self.assertIn("can't move to Keep", self.report()["not_upgrade_held"]["radarr"])
+        self.assertEqual((res["preview"], res["safety_stop"]), ([], [line]))
+        for bad, held, want in ((20, 5, (0, 20)),          # 25 in all: the limit itself
+                                (1, 25, (1, 0)),           # as before this hold: 26 due
+                                (0, 30, (0, 0))):          # nothing would go: nothing to stop
+            rc, out, gone = self.clean_many(bad, held, ver=ver)
+            self.assertEqual((rc, gone), want, (bad, held, out))
+
+    def test_an_older_hold_never_keeps_malware_from_going(self):
+        """the downloads these keep never counted: a long hold would keep the safety stop on, and the malware in the queue"""
+        self.passed_check()
+        for why, ver, kw in (("aren't verified", {"desired_hash": "other"}, {}), ("was empty", {"empty": ["radarr"]}, {}),
+                             ("Lossless copy", {"to_lossless": {"sonarr": 1}}, {}), ("can't move to Keep", {"to_keep": {"sonarr": 1}}, {}),
+                             ("general", {}, {"hold_not_upgrade": "general"}),
+                             ("found formats edited", {}, {"hold_not_upgrade": "general", "not_upgrade_libs": "radarr=edits"}),
+                             # held by both: the older one alone would have kept them
+                             ("general", {"instances": ["sonarr"]}, {"hold_not_upgrade": "general"})):
+            with self.subTest(why):
+                for bad, held, want in ((1, 25, (0, 1)), (21, 5, (0, 21)), (25, 30, (0, 25)), (0, 30, (0, 0)), (26, 0, (1, 0)), (26, 5, (1, 0))):
+                    rc, out, gone = self.clean_many(bad, held, ver=ver, **kw)
+                    self.assertEqual((rc, gone), want, (bad, held, out))
+                    self.assertIn(why, self.report()["not_upgrade_held"]["radarr"])
+                self.assertIn("radarr: 26 downloads would go (limit 25)", out)          # the held ones aren't in its count
 
     def test_a_library_no_check_reads_is_not_left_out(self):
         """a Read only library, and one with ranks of its own ("ladder"), are never in the check: as before 1.2.10"""

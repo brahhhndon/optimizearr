@@ -2361,13 +2361,15 @@ def _cmd_queue_clean(model, args):
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
                 if n in was_empty else VERIFY_LEFT_OUT if n in left_out else ""))
-            waiting = 0                            # held here, but as much a sign that something is wrong as the rest
+            # kept by the newest hold alone (1.2.10): they count toward the safety stop as before it, or it would let the rest
+            # of a run go that stopped. The older holds' never counted: they must not keep malware from going
+            waiting = 0
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:
                     if r["act"] and r["category"] == "not_upgrade":
                         r["act"], r["held"] = False, lib_hold
-                        waiting += only is None    # the page's confirmed list is judged as it was
+                        waiting += only is None and lib_hold == VERIFY_LEFT_OUT     # the page's confirmed list: as it was
             if only is None and not preview and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
                 for r in rows:                     # strikes still count; the owner's own Remove buttons still work
                     if r["act"]:
