@@ -1420,6 +1420,7 @@ after. A field change sends the record the app has now (read just before) with o
 or the value isn't the button's (`FIX_FIELD_ACTIONS`). Journaled in `journals/actions-*.jsonl` with the record's id
 and name, the field, before and after, then read back. Undo (Apps → Changed from this page) is the same action with
 the old value (`--value`), accepted only when it is the before of the newest journaled change to that record and field.
+Since 1.2.10 the record must also still have the name it had then; of several records, only a renamed one is refused.
 
 - `prowlarr-retest`: `POST /api/v1/indexer/test` with exactly the indexer's record as Prowlarr has it now, or
   `POST /api/v1/indexer/testall` (no body).
@@ -1605,7 +1606,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 - **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
-  (`kf_undone_from_page`; for a priority `kf_priority_yours`, 1.2.10: also one you set with the single button). A file
+  (`kf_undone_from_page`; for a priority `kf_priority_yours`, 1.2.10: also one you set with the single button, kept in the
+  switch's own record too, as the journals are cleared by age). A file
   switch goes a library at a time and records each before the next. `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
   baseline too), and what it set stays recorded. When that file can't be read, the run stops and leaves it as it is;
@@ -2328,7 +2330,7 @@ it wrongly.
     run is started early (by the limits read when it was stopped, `limits` in the state file, when qBittorrent doesn't
     give them then). The run says how many it left seeding. Each hash is written to
     `state/mover-pause.json` before the send and journaled (attempt → ok / error / unknown). Once the mover is idle
-    after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
+    after that start (or, for each torrent by itself, after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped, and so is
     one a recheck left stopped with pieces missing (it is not started; the run says to look). One being checked,
     moved or in error stays held until it shows as stopped, and so does one a stop or start got no clear answer for (in
