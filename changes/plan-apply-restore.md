@@ -1,4 +1,4 @@
-**Changes and Apply**
+**Changes**
 
 - **A renamed or deleted quality profile stops only its own library.** The others still plan and apply. The library that
   waits says which profile is missing, what it is called now if that is known, and where to choose it.
@@ -19,7 +19,7 @@
   which counts for every library, is staged.
 - **The plan warns of a picked 4K profile before the Apply,** not only after it.
 
-**Undo an apply**
+**Restore**
 
 - **Restore into a rebuilt app moves no wrong title.** A rebuilt app numbers its titles anew. New backups know which title
   each number was; a title that doesn't fit keeps its profile and is named. For older backups the confirm says this can't be
