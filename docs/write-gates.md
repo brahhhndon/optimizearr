@@ -791,8 +791,10 @@ everywhere.
   such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
   saved there, so a blank login never reaches the config.
   On step 2 (static connection) a refused key is put right in its row (`wiz_key_words`): the answer has no link to
-  Keys, which would test the config's old address. Each library's row holds a `key~NAME` field, saved by its **Save and test** or by
-  Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
+  Keys, which would test the config's old address. A redirect to the app's own URL Base fails the test and isn't
+  followed, so the key goes nowhere else (`_BaseRedirect`: same scheme, host and port, and the same path under it); the
+  row's **Use …** button (`go=base~NAME`) only fills the draft's address in, from what the test read, never from the form.
+  Each library's row holds a `key~NAME` field, saved by its **Save and test** or by Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
   `test-key --url NAME=URL`; a typed key whose test fails is not kept). A library added by hand on that step (in the
   draft, not yet in the config) has the same row and the same path: its variable counts as the config's only for
   that save, bound to the address it was added with, and it is tested with `test-key --draft-lib
@@ -805,7 +807,10 @@ everywhere.
   the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
   (`instance_add`, `general`, `integration`, `integration_many`, `job_on` only for a job that only reads), each checked
-  by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
+  by `config_mutation`; and `instance_remove`, only for a library of a first-start config that still has the example
+  address and that the owner marked **I don't use this one** on step 2 (`wiz_may_unuse`, checked again at Save; its
+  refusals are Remove…'s own). A key saved for it stays, listed on Keys as unused. The confirm page's form carries a mark
+  of the answers it lists (`answers`, `wizard_draft_mark`): other answers are refused. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
   only a `WIZARD_MANY` block (Bazarr) not yet in the config: one to six addresses, each with its default

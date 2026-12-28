@@ -572,9 +572,21 @@ def _second_service(state_dir):
     return 2
 
 
+class NoFileLocks(Exception):
+    """the state folder's disk can't lock a file. Not an OSError: a start never goes on without the lock"""
+
+
+def _no_file_locks(state_dir, e):
+    print(f"STOP: files in {state_dir} can't be locked ({arrtool.redact(e)}), so Optimizearr can't tell whether another one "
+          "already runs there, and it doesn't start. A network share (NFS or SMB) without file locks does this: keep "
+          "/config on a local disk.", file=sys.stderr)
+    return 2
+
+
 def take_service_lock(state_dir):
     """an exclusive flock on <state>/service.lock for the life of this process -> its open file (keep it), or None
-    when another service holds it. The kernel drops it when the process ends, so a crash leaves nothing stale."""
+    when another service holds it. The kernel drops it when the process ends, so a crash leaves nothing stale.
+    NoFileLocks: the disk refused the lock itself"""
     try:
         import fcntl
     except ImportError:                     # no fcntl (Windows): no guard
@@ -583,9 +595,12 @@ def take_service_lock(state_dir):
     fh = open(os.path.join(state_dir, "service.lock"), "a")
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except (BlockingIOError, PermissionError):      # held (a few systems say EACCES)
         fh.close()
         return None
+    except OSError as e:
+        fh.close()
+        raise NoFileLocks(e.strerror or str(e)) from None
     return fh
 
 

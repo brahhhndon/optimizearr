@@ -51,8 +51,8 @@ Welcome's sentence and links back to the steps before it.
    the test fails, names the address to use, and the row gets a **Use http://…/radarr** button. Nothing changes the
    address until you press it. On a new setup a library that still has the example address has **I don't use this
    one**: the last step's Save then leaves it out (**Use it after all** brings it back). **Add one by hand** sits
-   above Back and Next. A library the last Apps check couldn't read (at the address it still has) gets an amber note on its row: a pill by the kind of error (**not reachable** when nothing
-   answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
+   above Back and Next. A library the last Apps check couldn't read (at the address it still has) gets an amber note on
+   its row: a pill by the kind of error (**not reachable** when nothing answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
    table says the notes are from the last Apps check and that Save and test on the row (static) or Check apps again
    on Apps reads it again. A key test that passes on this step after that check clears the row's note. The step bar
    marks step 2 amber while a note is left.
