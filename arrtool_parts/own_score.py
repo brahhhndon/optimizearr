@@ -172,14 +172,19 @@ def own_score_read(model, n, cli, app, sw, index, only=None):
     plist = [p for p in plist if isinstance(p, dict) and "id" in p]
     tsets = sweep_tag_sets(cli, sw)                     # raises when tags are set and can't be read: nothing is searched
     pfull = {p["id"]: p for p in plist}
-    items = []
+    items, leaving = [], []
     for it in got:
         if not isinstance(it, dict) or not _plain_int(it.get("id")) or not it.get("monitored") or \
                 (app == "radarr" and not it.get("hasFile")) or tag_skip(it.get("tags"), tsets, OWN_SCORE):
             continue
+        if leaving_profile(model.inst(n), (pfull.get(it.get("qualityProfileId")) or {}).get("name")):
+            leaving.append(it)
+            continue
         if sw.get("skip_keep") and variant_of((pfull.get(it.get("qualityProfileId")) or {}).get("name") or "") == "Keep":
             continue
         items.append(it)
+    if only is None:
+        say_leaving(n, leaving, OWN_SCORE)
     ctx = {"app": app, "cli": cli, "sw": sw, "pfull": pfull, "prov": index, "compact_names": set(),
            "naming": own_score_naming(cli, app), "parse": OwnParse(model, n, cli, plist),
            "label_cost": label_cost_reader(model, n, app, None), "rescored": rescored_reader(model, n, plist)}

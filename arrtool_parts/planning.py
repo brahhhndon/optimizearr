@@ -2511,7 +2511,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 "MB/min)")
     # ---- title moves between base and variant profiles
     if R["variants"] and live.get("items") is not None:
-        ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
+        ops["moves"] = hold_unsafe_moves(model, name, app, R, profiles, ops, plan_moves(
+            model, name, app, R, profiles, live["items"], live.get("files"), ops))
         ops["notes"] += efficient_refuse_notes(model, name, app, ops["moves"])
     keep_used_profiles(ops, live.get("items"), app)
     # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
@@ -2669,6 +2670,44 @@ def is_lossless_x264(model, mf):
     mi = (mf or {}).get("mediaInfo") or {}
     return bool(CODEC_X264.match((mi.get("videoCodec") or "").strip())) and \
         any(re.search(model.d["lossless_audio_re"], c, re.I) for c in audio_codecs(mi))
+
+
+def leaving_profile(cfg, pname):
+    """1.2.8: why a title's profile keeps it out of every search, or "": its library's delete_profiles names it, so no plan
+    scores it and none of the blocks in it are known to be there"""
+    if not pname or (cfg or {}).get("mode") == "protect" or pname not in ((cfg or {}).get("delete_profiles") or ()):
+        return ""
+    return f"its profile '{pname}' is in the library's delete_profiles, so it isn't scored any more: give the title another profile"
+
+
+def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
+    """1.2.8: the moves whose target is safe. Left out and said: one into a profile that delete_profiles names, or into a copy
+    that is there and that no plan of this library sets (ours_here): a "· Keep" with upgrades on, or an Efficient or style
+    copy nothing scores. Its files could be replaced there, and none of the checks would see it"""
+    byname = {p["name"]: p for p in profiles}
+    pids, gone = ours_here(model, name, R, profiles)[0], set(R.get("delete_profiles") or ())
+    off = {u["id"] for u in ops["profile_update"] if any(str(c).startswith("Upgrades Allowed:") and "-> off" in str(c)
+                                                         for c in u["changes"])}
+    arr, why, out = APP_LABEL.get(app, app), {}, []
+    for m in moves:
+        p, v = byname.get(m["to"]), variant_of(m["to"])
+        fix = f"add '{base_of(m['to'])}' to the library's score_profiles, or rename '{m['to']}' in {arr}"
+        if p is None:
+            out.append(m)                       # this plan makes it
+        elif m["to"] in gone:
+            why.setdefault(m["to"], ["the library's delete_profiles names it. Take it off that list first", []])[1].append(m["title"])
+        elif v == "Keep" and p["id"] not in pids and p.get("upgradeAllowed") is not False and p["id"] not in off:
+            why.setdefault(m["to"], [f"Upgrades Allowed is on in it, and no plan sets it. Turn that off in {arr}, or {fix}", []])[
+                1].append(m["title"])
+        elif v and v not in ("Keep", "Lossless") and p["id"] not in pids:
+            why.setdefault(m["to"], [f"nothing scores it here. To use it, {fix}", []])[1].append(m["title"])
+        else:
+            out.append(m)
+    if why:
+        ops["held_moves"] = [f"{plural_n(len(ts), 'title')} not moved into '{to}' ({_few(sorted(ts), 5)}): {w}"
+                             for to, (w, ts) in sorted(why.items())]
+        ops["notes"] += ["!! " + w for w in ops["held_moves"]]
+    return out
 
 
 def plan_moves(model, name, app, R, profiles, items, files, ops):

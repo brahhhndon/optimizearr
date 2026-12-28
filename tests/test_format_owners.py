@@ -1,8 +1,10 @@
 """1.1.10: whose formats these are (arrtool_parts/owners.py). A plan renames, rewrites and deletes only what the record,
 or a rule after it, proves ours; the owner's formats stay beside ours at 0; leaving Managed gives their scores back."""
+import contextlib
 import copy
 import datetime
 import glob
+import io
 import json
 import os
 import sys
@@ -921,6 +923,81 @@ class NextToTheRest(Case):
         self.radarr.delete = used
         _, _, out = self.once()
         self.assertIn("profile 'Old one' stays: the app didn't let it go", out)
+        self.assertNotIn("a re-plan is empty", out)
+        self.assertIn("a re-plan only deletes 'Old one' (radarr), which the app kept", out.strip().splitlines()[-1])
+        rc, out = self.run_cmd(T.cmd_verify)                      # still a change that waits: it names it and the way out
+        self.assertEqual(rc, 1)
+        self.assertIn("(1 change(s)); run plan + apply first. It is only the delete of 'Old one'", out)
+        self.assertIn("take it off the library's delete_profiles", out)
+
+    # L2-5
+    def test_titles_in_such_a_profile_are_not_searched(self):
+        """nothing scores that profile any more, so the blocks in it may be gone"""
+        self.settle()
+        it, sw = self.radarr.items[0], {"lanes": {"x264": 50, "cf_score": 50}}
+        self.profile("Old one")
+        it["qualityProfileId"], it["hasFile"] = 77, True
+        rec = dict(it, movieFile={"id": 11}, isAvailable=True)
+        lib = {self.LIB: self.clients[self.LIB]}
+
+        def found(kind):
+            with mock.patch.object(T, "read_wanted_all", lambda *a, **k: ([dict(rec)], 1, False)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                got = T.sweep_targets(self.model, lib, sw) if kind == "own" else T.wanted_targets(self.model, lib, sw, kind)
+            return [r["id"] for r in got if r["id"] == it["id"]], out.getvalue()
+        for kind in ("own", "missing", "cutoff"):
+            self.inst().pop("delete_profiles", None)
+            self.assertEqual(found(kind)[0], [it["id"]], kind)
+            self.inst()["delete_profiles"] = ["Old one"]
+            got, out = found(kind)
+            self.assertEqual(got, [], kind)
+            self.assertIn("1 title not searched: the library's delete_profiles names their profile", out)
+        self.assertEqual(T.leaving_profile(dict(self.inst(), mode="protect"), "Old one"), "")
+
+    # L2-1
+    def test_no_title_moves_into_a_copy_that_no_plan_sets(self):
+        """a hand-made "1080p · Keep" with upgrades on: the app could replace the file that Keep promises to keep"""
+        self.settle()
+        son, cfg = self.sonarr, self.inst("sonarr")
+        for k in ("score_profiles", "quality_profiles"):
+            cfg.pop(k, None)
+        show = next(s for s in son.items if s["title"] == "Example Keep Show")
+        keep = next(p for p in son.profiles if p["name"] == RV.KEEP)
+        base = next(p for p in son.profiles if p["name"] == T.base_of(RV.KEEP))
+        son.profiles.remove(keep)
+        mine = dict(copy.deepcopy(keep), id=88, upgradeAllowed=True)
+        for fi in mine["formatItems"]:
+            fi["score"] = 0
+        son.profiles.append(mine)
+
+        def plan():
+            show["qualityProfileId"] = base["id"]
+            ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+            return [m["to"] for m in ops["moves"] if m["id"] == show["id"]], [n for n in ops["notes"] if "not moved into" in n]
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"!! 1 title not moved into '{RV.KEEP}' ('Example Keep Show (2002)'): Upgrades Allowed is on in it", notes[0])
+        self.assertIn(f"warn  sonarr: 1 title not moved into '{RV.KEEP}'", self.run_cmd(T.cmd_verify)[1])
+        mine["upgradeAllowed"] = False
+        self.assertEqual(plan(), ([RV.KEEP], []))
+        cfg["delete_profiles"] = [RV.KEEP]
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertIn("the library's delete_profiles names it", notes[0])
+        # upgrades on, and the plan turns them off: the move stays
+        cfg.pop("delete_profiles")
+        mine["upgradeAllowed"], cfg["score_profiles"] = True, [base["name"]]
+        self.assertEqual(plan(), ([RV.KEEP], []))
+        # an Efficient copy that nothing scores
+        cfg.pop("score_profiles")
+        mine.update(name=RV.EFF)
+        son.profiles[:] = [p for p in son.profiles if p["name"] != RV.EFF or p is mine]
+        two = next(s for s in son.items if s["title"] == "Example Sitcom")
+        two["qualityProfileId"] = base["id"]
+        ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+        self.assertNotIn(RV.EFF, [m["to"] for m in ops["moves"]])
+        self.assertIn(f"not moved into '{RV.EFF}' ('Example Sitcom (1999)'): nothing scores it here", str(ops["notes"]))
 
     # S5-2
     def ours(self):
@@ -1019,6 +1096,9 @@ class NextToTheRest(Case):
         self.inst()["quality_profiles"] = {"Nope": {"upgrade_allowed": False}}
         words = T.unproven_words("radarr", self.ops())
         self.assertIn("quality_profiles names a profile Radarr doesn't have: 'Nope'. Its profiles: ", words)
+        rc, out = self.run_cmd(T.cmd_doctor)                      # L2-2: doctor fails on it, as before 1.2.8
+        self.assertEqual(rc, 1)
+        self.assertIn("radarr: nothing planned. ", out.split("DOCTOR FAILED:")[1])
 
     # C8-2
     def test_a_format_you_stop_scoring_is_not_deleted(self):
@@ -1126,6 +1206,20 @@ class RebuiltApp(Case):
         rc, out = self.restore()
         self.assertEqual(rc, 0, out)
         self.assertEqual({x["title"]: x["qualityProfileId"] for x in self.radarr.items}, {"Elm": 77, "Oak": 1, "Fir": 77})
+        self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
+        self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
+
+    def test_a_rebuilt_app_that_is_still_empty(self):
+        """L2-3: none of the backup's numbers is there, so its folder and tag numbers are the old app's too"""
+        self.rebuild()
+        for items in ([], [dict(self.radarr.items[0], id=9)]):
+            self.radarr.items[:] = items
+            out = self.restore(apply=False)[1]
+            for words in ("not restored: the profiles of its titles (none of the backup's 3 titles is in Radarr under its number: "
+                          "was Radarr rebuilt?)", "not restored: the Recycle Bin folder", "not restored: delay profiles with a tag"):
+                self.assertIn(words, out)
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
         self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
         self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
 

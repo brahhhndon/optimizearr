@@ -133,7 +133,7 @@ The service looks at the file every minute: as soon as it loads, the service res
   3. Re-reads live and checks the invariants.
   4. Re-plans.
 
-  It only prints `APPLY OK` if the re-plan is empty, or holds only the second part of this Apply: then it says `part 1 of 2`, and one more plan and Apply does the rest.
+  It only prints `APPLY OK` if the re-plan is empty, or holds only a profile the app wouldn't delete (it names it), or only the second part of this Apply: then it says `part 1 of 2`, and one more plan and Apply does the rest.
 - **`verify`** runs live `/parse` checks of known titles against the expected formats, plus the invariants and an empty plan. `VERIFY PASSED` unlocks the upgrade search (`sweep`) for exactly this tool, data and config. Change anything and you must verify again. It also fails when a scored profile has Upgrades Allowed off (someone turned it off in the arr): run plan and Apply. Its `warn` lines (a profile that groups two resolutions, own formats past the room) never fail it.
 - **`drift`** (good for cron) exits 1 if anything drifted, for example when someone edited a format in the UI. Set `notify.ntfy_url` to get a push.
 

@@ -500,6 +500,8 @@ def cmd_doctor(model, args):
             ops, R = plan_instance(model, n, app, live)
             if ops.get("unproven"):
                 print(f"  plan    {unproven_words(n, ops, False)}")
+                if ops["unproven"].get("profiles"):          # as before 1.2.8: a config that doesn't fit the app
+                    bad.append(unproven_words(n, ops, False))
                 continue
             cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
             f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
@@ -1367,7 +1369,7 @@ def cmd_apply(model, args):
     prev = read_json_quiet(state_path(model, "applied.json"))
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
-    part1, full = [], []
+    part1, full, kept = [], [], []         # kept: the profiles an app didn't let go, in words
     matched = {}                       # the libraries that carry the whole desired state now, as they read back
     for n in names:
         cli, app, ver = clients[n]
@@ -1402,6 +1404,7 @@ def cmd_apply(model, args):
             more, again, stayed = apply_leftover(ops, ops2, live_before[n])
             if more:
                 f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+            kept += [f"'{x}' ({n})" for x in stayed]
             for x in stayed:
                 log(f"  {n}: profile '{x}' stays: the app didn't let it go (an import list or a collection may use it). Take "
                     "it off the library's delete_profiles, or change what uses it")
@@ -1447,6 +1450,13 @@ def cmd_apply(model, args):
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
     last_match_mark(model, matched)
+    if kept and part1:
+        print(f"\nStill there: {', '.join(kept)}. The app didn't let {'it' if len(kept) == 1 else 'them'} go, and the config check "
+              "fails until you take it off the library's delete_profiles or change what uses it")
+    if kept and not part1:
+        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept. Next: take "
+              f"{'it' if len(kept) == 1 else 'them'} off the library's delete_profiles")
+        return 0
     if part1:
         print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
               f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it does the rest")
@@ -1892,7 +1902,10 @@ def verify_run(model, args, fails, at):
         elif upd:
             updating[n], f = upd["count"], upd["fails"]
         elif count_ops(ops):
-            f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
+            f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first"
+                     + (f". It is only the delete of {_few([p['name'] for p in ops['profile_delete']])}: if an Apply just left it, "
+                        "take it off the library's delete_profiles, or change what uses it in the app"
+                        if len(ops["profile_delete"]) == count_ops(ops) else ""))
         fails += f
         # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
         stage = (ops.get("rollout") or {}).get("stage")
@@ -1930,6 +1943,7 @@ def verify_run(model, args, fails, at):
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
         warns += [f"{n}: {w}" for w in remux_first_warnings(model.inst(n), app, live["profiles"])]
+        warns += [f"{n}: {w}" for w in ops.get("held_moves") or []]
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
                   + unmanaged_notes(model, n, R, live["cfs"], live["profiles"]) if w.startswith("!!")]
         lib = live["items"]

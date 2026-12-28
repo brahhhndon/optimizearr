@@ -262,6 +262,10 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
     if not it.get("monitored"):
         return rows
     pname = prof.get("name") or ""
+    if leaving_profile(ctx.get("lib"), pname):
+        if leaving_profile(ctx["lib"], pname) not in notes:
+            notes.append(leaving_profile(ctx["lib"], pname))
+        return rows
     if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
         if not any("sweep.skip_keep" in x for x in notes):
             notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
@@ -3045,8 +3049,8 @@ RESTORE_NO_IDS = ("this backup doesn't say which title each number stands for (m
 
 def restore_same_titles(cli, app, s, items):
     """1.2.8: a rebuilt app numbers its titles anew, so a backup's number can be another title now -> (the backup cut to
-    the titles whose TMDB or TVDB id fits, what is left alone and why, a note or ""). With such a title found, the Recycle
-    Bin folder and the delay and release profiles with a tag stay too: folders and tag numbers are the old app's. Reads"""
+    the titles whose TMDB or TVDB id fits, what is left alone and why, a note or ""). With such a title found, or with none
+    of the backup's numbers in the app (rebuilt and still empty), the Recycle Bin folder and the delay and release profiles with a tag stay too: folders and tag numbers are the old app's. Reads"""
     pm, ids = s.get("profile_map") or {}, s.get("title_ids")
     if not pm or not isinstance(ids, dict):
         return s, [], RESTORE_NO_IDS if pm else ""
@@ -3059,11 +3063,13 @@ def restore_same_titles(cli, app, s, items):
         have = it.get(OVERLAY_ID_KEY[app]) or 0
         return was[0] == have if was[0] and have else was[1] == str(it.get("title") or "")
     other = [i for i in pm if i in now_ and not fits(i)]
-    if not other:
+    if not other and any(i in now_ for i in pm):
         return s, [], ""
     s = dict(s, profile_map={i: p for i, p in pm.items() if i not in other})
     left = [f"the profile of {plural_n(len(other), 'title')} (the backup's number is another title's: was {app.capitalize()} "
-            f"rebuilt?): {_few(sorted(str(now_[i].get('title')) for i in other), 20)}"]
+            f"rebuilt?): {_few(sorted(str(now_[i].get('title')) for i in other), 20)}" if other else
+            f"the profiles of its titles (none of the backup's {plural_n(len(pm), 'title')} is in {app.capitalize()} under its "
+            f"number: was {app.capitalize()} rebuilt?)"]
     mm, bin_ = cli.get("/config/mediamanagement") or {}, "recycleBin"
     if mm.get(bin_) != s["config/mediamanagement"].get(bin_):
         s["config/mediamanagement"] = dict(s["config/mediamanagement"], **{bin_: mm.get(bin_)})
