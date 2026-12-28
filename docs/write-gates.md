@@ -2579,7 +2579,8 @@ it wrongly.
     go with it in the same batch, each checked by the same mover rules (one an arr or a torrent uses stays); a video
     that doesn't move takes none. Undo moves them back with it. The press takes only the subtitles its confirm said go along
     (1.2.8: `keep=`, `--subs=`: `s`, then 10 characters for each, at most 500); one that came later, or that the confirm showed as
-    left alone, stays. A press without it, from a page of an older version, is refused.
+    left alone, stays. On the page a press without it is refused (a confirm page of an older version). The command line works
+    without it as before: all of a video's subtitles go along.
   - Journaled (source, destination, size, mtime) before the move. At most `quarantine.max_per_confirm` (20, hard max
     100) a confirm.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
