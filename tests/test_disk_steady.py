@@ -70,7 +70,8 @@ class Rule(unittest.TestCase):
         self.assertIsNone(steady(points([2000 - 100 * n for n in range(18)])))
 
     def test_a_gap_in_the_readings(self):
-        pts = points(saw(29, 7, 1200))
+        pts = points(saw(29, 7))                                     # plenty of room: only the gap speaks against it
+        self.assertTrue(steady(pts))
         for bad in (pts[:10] + pts[11:], pts[:10] + [(10 * DAY, None, TOTAL)] + pts[11:],
                     pts[:10] + [(10 * DAY, pts[10][1], None)] + pts[11:]):
             self.assertIsNone(steady(bad))
@@ -83,8 +84,10 @@ class Rule(unittest.TestCase):
         self.assertTrue(steady([(t, f, TOTAL + i) for i, (t, f, _t) in enumerate(pts)]))         # a few bytes
 
     def test_near_the_nearly_full_line(self):
-        self.assertTrue(steady(points(saw(29, 7, 800))))             # 200 GB at the lowest, the line is 50
-        self.assertIsNone(steady(points(saw(29, 7, 740))))           # 140: one more night leaves 40
+        self.assertTrue(steady(points(saw(29, 7, 960))))             # 360 GB at the lowest, the line is 50
+        self.assertIsNone(steady(points(saw(29, 7, 940))))           # 340: three more nights leave 40
+        self.assertTrue(steady(points(saw(29, 14, 1760))))           # 460
+        self.assertIsNone(steady(points(saw(29, 14, 1560))))         # 260: the loud alert would come two nights before it is full
 
     def test_a_clean_up_over_two_nights_is_one(self):
         frees = saw(42, 14, 2000, 40)                                # 1480 GB before each
@@ -120,7 +123,7 @@ class Alert(F.OneForecastEverywhere):
         self.assertNotIn("without your next clean-up", said)
 
     def test_a_missing_night_is_the_loud_alert(self):
-        frees = saw(60, 7, 1200)
+        frees = saw(60, 7, 1300)                                     # room for more than three nights, the gap's two in one too
         frees[50] = None
         got = self.pushes(frees)
         self.assertEqual([n for n, lv in self.levels(got, 30) if lv == "high"][:1], [50])

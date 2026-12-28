@@ -270,6 +270,7 @@ STEADY_NIGHTS = 14                  # ...over at least so many nights...
 STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)
 STEADY_HOLD = 0.95                  # a low point holds at this share of the highest one before it
 STEADY_LATE = 1.5                   # a clean-up this many times later than the longest wait before it is missing
+STEADY_ROOM = 3                     # nights like the worst one that must fit above nearly full: days to act when clean-ups stop
 
 
 def disk_steady(points, now):
@@ -278,7 +279,7 @@ def disk_steady(points, now):
     space that comes back. points: disk_forecast's, with this disk's own totals; now: a unix time. Any doubt is None, and
     None is the loud alert: a night missing or without free space or total, another size, too few nights or clean-ups, a
     lower low point than before (tonight's too, so a clean-up that stops), one that is late, or less room at the lowest
-    point than one more night like the worst could use before the disk is nearly full"""
+    point than STEADY_ROOM more nights like the worst could use before the disk is nearly full"""
     num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
     pts = [(p[0], p[1]) for p in points if len(p) > 2 and num(p[1]) and num(p[2]) and p[2] > 0]
     if len(pts) < len(points) or _nights(pts) < STEADY_NIGHTS:
@@ -304,7 +305,7 @@ def disk_steady(points, now):
     if any(y < STEADY_HOLD * max(lows[:k]) for k, y in enumerate(lows) if k):
         return None
     worst = max(a[1] - b[1] for a, b in zip(pts, pts[1:]))
-    if min(lows) < disk_low_line(min(totals)) + max(0, worst):
+    if min(lows) < disk_low_line(min(totals)) + STEADY_ROOM * max(0, worst):
         return None
     return {"n": len(ups), "low": min(lows[:-1])}
 
