@@ -14066,7 +14066,12 @@ class Service(PushRetry):
                 raise ValueError("pick a release from an Interactive Search")
             args += [f"--guid={guid}", f"--indexer={f['indexer']}"] + ([f"--release={release}"] if release else [])
         if do == "queue-remove":
-            args += [queue_arg()] + (["--blocklist"] if f.get("blocklist") == "1" else [])
+            keep_, bl_ = f.get("keep") == "1", f.get("blocklist")
+            if keep_ and bl_ == "1":
+                # 1.2.11 (press-3): a page that says the torrent stays, but not whether its release can be blocklisted
+                raise ValueError("this page doesn't say whether the release can be blocklisted: open Remove and blocklist… again. "
+                                 "Nothing was removed")
+            args += [queue_arg()] + (["--blocklist"] if bl_ == ("kept" if keep_ else "1") else [])
             # 1.1.3 (B-07): the confirm said the torrent stays in the client: it does, whatever changed since
             args += ["--keep-torrent"] if f.get("keep") == "1" else []
         if do == "queue-keep":

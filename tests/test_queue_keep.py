@@ -4,8 +4,10 @@ arrtool, and Leaving Soon's Turn delete on… is a red danger confirm (tests/tes
 The new write: its own exact-shape gate, torrents only (read again inside the gate), protected libraries as Remove…,
 journaled attempt -> ok / error, a dry run (--preview) for the amber confirm page. Offline.
 Run: python3 -m unittest discover -s tests -v"""
+import html
 import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -199,6 +201,12 @@ class Act(SC.Act):
         self.assertEqual([x for x in c.sent if x[0] not in ("GET", "DELETE")], [])
         return res, deletes(c)
 
+    def test_the_press_asks_remove_failed_again(self):
+        """1.2.11 (press-3): a form that says "kept" is only a wish"""
+        for rf, bl in ((False, "true"), (True, "false"), (None, "false")):
+            _, sent = self.act_remove(self.KEPT, rf, blocklist=True, keep_torrent=True)
+            self.assertIn(f"removeFromClient=false&blocklist={bl}", sent[0])
+
     def test_the_dry_run_says_what_the_removal_will_do(self):
         """1.1.3 (B-07): the same checks, only reads; the plan it shows is what the removal then does"""
         for why, rf, bl, want in (("", None, False, (None, True, False)), ("", None, True, (None, True, True)),
@@ -336,7 +344,9 @@ class Page(SC.Page):
                                                        "keep": None, "from_client": True, "blocklist": False,
                                                        "not_blocklisted": None}, **plan)})
         f = dict({"do": "queue-remove", "instance": "kr", "item": "12", "queue": "7", "title": "CleanTree"}, **kw)
-        return f, self.req("POST", "/act", self.html(ck), dict(f, back="/queue", keep="1"))[1].decode(), ck
+        # a form can't say keep (a row's button never does); with blocklist=1 it is refused at once (1.2.11)
+        said = {} if f.get("blocklist") else {"keep": "1"}
+        return f, self.req("POST", "/act", self.html(ck), dict(f, back="/queue", **said))[1].decode(), ck
 
     def test_a_torrent_that_stays_gets_an_amber_confirm_with_the_reason(self):
         """1.1.3 (B-07)"""
@@ -376,6 +386,43 @@ class Page(SC.Page):
         self.assertIn("class='dlg dlg-warn'", page)
         self.assertIn("The release is blocklisted", page)
         self.assertNotIn("use the same address", page)
+        self.assertIn("name='blocklist' value='kept'", page)
+
+    def press(self, page, ck):
+        """the confirm page's own form, sent as it is -> (the command, the page that follows)"""
+        form = dict(re.findall(r"<input type=hidden name='([^']+)' value='([^']*)'>", page.split("class=dlg-acts")[0]))
+        form.update(confirmed="1", understood="1" if "name=understood" in page else "")
+        self.fake_runner({"ok": True, "message": "kr: removed"})
+        self.svc.act_at.clear()
+        n = len(self.ran)
+        out = self.req("POST", "/act", self.html(ck), {k: html.unescape(v) for k, v in form.items() if v})[1].decode()
+        return [x for x in self.ran[n:] if "--preview" not in x], out
+
+    def test_the_press_blocklists_only_what_its_page_said(self):
+        """1.2.11 (press-3): "It can't be blocklisted here" stood on the page, and its form asked for it all the same"""
+        no = {"keep": "cross-seeded: B", "from_client": False, "not_blocklisted": "not blocklisted (the setting is unknown)"}
+        for plan, want in ((no, (True, False)), (dict(no, blocklist=True, not_blocklisted=None), (True, True)),
+                           ({"blocklist": True}, (False, True))):
+            with self.subTest(plan):
+                _, page, ck = self.confirm(plan, blocklist="1")
+                self.assertEqual("name='blocklist'" in page, want[1])
+                (cmd,), _ = self.press(page, ck)
+                self.assertEqual(("--keep-torrent" in cmd, "--blocklist" in cmd), want)
+            self.tearDown()
+            self.setUp()
+
+    def test_a_form_that_does_not_say_which_is_refused(self):
+        f, _, ck = self.confirm({"keep": "cross-seeded: B", "from_client": False, "blocklist": True}, blocklist="1")
+        self.fake_runner({"ok": True, "message": "kr: removed"})
+        self.svc.act_at.clear()
+        n = len(self.ran)
+        out = self.req("POST", "/act", self.html(ck), dict(f, back="/queue", keep="1", confirmed="1"))[1].decode()
+        self.assertEqual(self.ran[n:], [])
+        with self.assertRaisesRegex(ValueError, "open Remove and blocklist… again. Nothing was removed"):
+            self.svc.act_args(dict(f, keep="1"))
+        # "kept" says nothing about one that doesn't stay
+        self.assertNotIn("--blocklist", self.svc.act_args(dict(f, blocklist="kept"))[0])
+
 
     def test_kept_and_not_blocklistable_says_why(self):
         _, page, _ = self.confirm({"keep": "cross-seeded: B", "from_client": False, "not_blocklisted":

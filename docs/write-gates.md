@@ -1189,6 +1189,9 @@ These may act on any library in the config, protect mode included, unless noted.
   arrtool leaves the torrent and its files in the client even when a fresh check would let them go. A torrent whose
   files would go keeps the red confirm, and is still kept when the fresh check right before the send says so. When the
   dry run can't be had, the red confirm says it couldn't be checked.
+  1.2.11: that form says `blocklist=kept` only when the check said the release will be blocklisted. `keep=1` with
+  `blocklist=1` (an older or changed form, which doesn't say) is refused in `act_args`, nothing sent. arrtool reads the
+  client's Remove Failed again right before the send, and blocklists a kept torrent only when it is known to be off.
 - **Remove from the queue, keep the torrent…** (`act --do=queue-keep`, 1.1.2, the owner's decision 7 of 2026-12-21),
   on the Queue page for a torrent row: the arr forgets that one queue record; the torrent, its files and its seeding
   stay in the client, nothing is blocklisted and no search starts. The one write is
