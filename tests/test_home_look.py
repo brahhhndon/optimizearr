@@ -214,7 +214,13 @@ class Names(Base):
         self.svc.set_viewer_password(VPW, VPW)
         self.seed()
         edit = {"kind": "import", "source": "janitorr", "id": "", "key": "import:janitorr", "instances": {}, "blocks": {
-            "leaving_soon": {"libraries": {"radarr": {"skip_favorites": True, "favorites_users": ["Nia-Marker", "Omar-Marker"]}}}}}
+            "leaving_soon": {"libraries": {"radarr": {"skip_favorites": True, "favorites_users": ["Nia-Marker", "Omar-Marker"]}}},
+            "queue_clean": {"ignore": {"trackers": ["new.example"]}}}}
+        with open(self.svc.config_path) as fh:
+            cfg = json.load(fh)
+        cfg["queue_clean"] = {"ignore": {"trackers": ["own-tracker.example"]}}
+        self.wj(self.svc.config_path, cfg)
+        self.svc.page_changed()
         view = self.cookie(VPW)
         for staged in ([edit], []):
             self.svc.plan_result = {"at": "2026-12-24T07:00:00", "rc": 0, "edits": [copy.deepcopy(edit)]}
@@ -230,6 +236,11 @@ class Names(Base):
                 if staged:
                     page = self.req("GET", "/changes", view)[1].decode()
                     self.assertIn("added to yours, together: 3 people", page)
+                    self.assertIn("added to yours, together: 2 names", page)
+                    self.assertNotIn("own-tracker", page)
+                    own = self.req("GET", "/changes", self.cookie(PW))[1].decode()
+                    self.assertIn("added to yours, together: own-tracker.example, new.example", own)
+                    self.assertIn("added to yours, together: 3 people", own)
 
     def test_open_pages(self):
         self.start(L.TOKEN, token_for="post")

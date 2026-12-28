@@ -34,7 +34,8 @@ have them yet.
   `strike_rules`, `nohl_categories`, category moves). Added to, they would pick more than either tool did. With
   `skip_favorites` on and no `favorites_users`, everybody's favorites count now; an imported list takes the place of that.
 - Import settings, **Changes to apply** and Apply's confirm say it for each setting that has a value now: "Added to yours,
-  together: keep, mine" or "Replaces yours: 30". Where the setting names people, it says how many, not who.
+  together: keep, mine" or "Replaces yours: 30". Where the setting names people, it says how many, not who; for anyone but the
+  owner's own login, Changes says how many of every list.
 - Several files (one Maintainerr rule group after another) can be staged only one per tool: Apply the first before the next.
   The leave-alone lists add up; the other settings are the last file's.
 

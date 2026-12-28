@@ -1127,10 +1127,10 @@ IMPORT_BLOCK_NOTES = {"sweep": "These are the upgrade search's settings only: th
                                "turn it on yourself on Settings → Schedule."}
 
 
-def staged_import_effects(svc, edits=None, new=None):
+def staged_import_effects(svc, edits=None, new=None, names=False):
     """import_effects of each staged import -> {the edit's key: {path: words}}, each against the config with the
     staged changes before it; new: an import not staged yet, against the config with every other one. None instead
-    of the words: the config couldn't be worked out, so nothing is known"""
+    of the words: the config couldn't be worked out, so nothing is known. names: see import_effects"""
     edits = [e for e in (svc.pending_edits() if edits is None else edits) if isinstance(e, dict)]
     if new:
         edits = [e for e in edits if e.get("key") != new["key"]] + [new]
@@ -1138,7 +1138,7 @@ def staged_import_effects(svc, edits=None, new=None):
     for i, e in enumerate(edits):
         if e.get("kind") == "import" and (not new or e is new):
             try:
-                out[e.get("key")] = import_effects(svc.materialize(edits[:i])[1], e)
+                out[e.get("key")] = import_effects(svc.materialize(edits[:i])[1], e, names)
             except (ValueError, TypeError, KeyError, AttributeError, OSError):
                 out[e.get("key")] = None
     return out
@@ -1152,16 +1152,17 @@ def import_proposal_effects(svc, rec):
         return {}
     new = {"kind": "import", "key": f"import:{rec.get('source')}",
            "blocks": prop.get("blocks") or {}, "instances": prop.get("instances") or {}}
-    return staged_import_effects(svc, new=new)[new["key"]]
+    return staged_import_effects(svc, new=new, names=True)[new["key"]]        # Settings is for the owner only
 
 
-def import_effect_lines(svc, edits):
-    """{a staged import's key: its lines on Changes and on Apply's confirm}: what it adds to and what it replaces"""
+def import_effect_lines(svc, edits, names=False):
+    """{a staged import's key: its lines on Changes and on Apply's confirm}: what it adds to and what it replaces.
+    names: only for the owner's own login"""
     def lines(eff):
         if eff is None:
             return "<span class='mut blk'>What it replaces in your settings couldn't be worked out.</span>"
         return "".join(f"<span class='mut blk'>{_e(config_key_name(p))}: {_e(w)}</span>" for p, w in eff.items())
-    return {k: lines(eff) for k, eff in staged_import_effects(svc, edits).items()}
+    return {k: lines(eff) for k, eff in staged_import_effects(svc, edits, names=names).items()}
 
 
 def render_import_tab(v, auth):

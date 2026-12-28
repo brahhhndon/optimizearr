@@ -1226,7 +1226,7 @@ class NeverTouchLists(P3.Base):
                         "sweep": {"include_tags": ["b"], "batch": 3},
                         "queue_clean": {"strike_rules": [{"name": "y"}, {"name": "z"}], "ignore": {"categories": ["TV", "4k"]}}},
              "instances": {}}
-        said = S.import_effects(cfg, e)
+        said, seen = S.import_effects(cfg, e, names=True), S.import_effects(cfg, e)
         S.materialize_import(cfg, e)
         lib = cfg["leaving_soon"]["libraries"]["radarr"]
         self.assertEqual((lib["genres_not_in"], lib["labels_not_in"], lib["keep_tags"]), (["Documentary ", "Music"], ["mine", "gold"], ["Keep"]))
@@ -1242,6 +1242,10 @@ class NeverTouchLists(P3.Base):
             "leaving_soon.libraries.sonarr.keep_tags": "added to yours, together: keep, b",
             "sweep.include_tags": "replaces yours: a", "queue_clean.strike_rules": "replaces yours: 1 rule",
             "queue_clean.ignore.categories": "added to yours, together: tv, 4k"})                      # batch only fills in: no line
+        self.assertEqual(seen, dict(said, **{                                              # for anyone but the owner
+            r + "genres_not_in": "added to yours, together: 2 names", r + "labels_not_in": "added to yours, together: 2 names",
+            r + "genres_in": "replaces yours: 1 name", "leaving_soon.libraries.sonarr.keep_tags": "added to yours, together: 2 names",
+            "sweep.include_tags": "replaces yours: 1 name", "queue_clean.ignore.categories": "added to yours, together: 2 names"}))
 
     def test_people_are_joined_counted_and_never_named(self):
         """a favorite of one of them keeps a title, so the owner's people stay; and Changes is read by others too"""
@@ -1288,7 +1292,7 @@ class NeverTouchLists(P3.Base):
             rec = self.svc.import_preview(src, tool_bytes(name), {})
             self.svc.stage_import({"id": rec["id"]}, {"block:sweep"})
         self.assertEqual(self.pending()["sweep"]["exclude_tags"], ["mine", "on-hold", "no-upgrade"])
-        got = S.staged_import_effects(self.svc)
+        got = S.staged_import_effects(self.svc, names=True)
         self.assertEqual([v["sweep.exclude_tags"] for v in got.values()], ["added to yours, together: mine, on-hold",
                                                                            "added to yours, together: mine, on-hold, no-upgrade"])
         again = S.import_proposal_effects(self.svc, self.svc.import_last())                  # staged already: not against itself

@@ -1461,30 +1461,33 @@ def materialize_import(cfg, e):
             ic["keep_formats"] = cur + [x for x in v["keep_formats"] if x not in cur]
 
 
-def _import_own_words(v):
-    """a value the config has now, in a few words: names in full (up to 20), a list of rules as a count"""
+def _import_own_words(v, names=False):
+    """a value the config has now, in a few words: names in full (up to 20), a list of rules as a count. Not
+    names: any list as a count"""
     if isinstance(v, bool):
         return "on" if v else "off"
     if isinstance(v, dict):
-        return ", ".join(f"{key_label(k)} {_import_own_words(x)}" for k, x in v.items() if x is not None)[:300]
+        return ", ".join(f"{key_label(k)} {_import_own_words(x, names)}" for k, x in v.items() if x is not None)[:300]
     if isinstance(v, list):
         if any(isinstance(x, dict) for x in v):
             return f"{len(v)} rule{'' if len(v) == 1 else 's'}"
+        if not names:
+            return plural(len(v), "name")
         return ", ".join(arrtool.redact(str(x))[:80] for x in v[:20]) + (f" and {len(v) - 20} more" if len(v) > 20
                                                                          else "")
     return arrtool.redact(str(v))[:80]
 
 
-def import_effects(cfg, e):
+def import_effects(cfg, e, names=False):
     """what an import does to settings the config (as it is before this import) has already -> {path: words}: a list
     of what to leave alone is added to, anything else is replaced. A setting it only fills in has no entry. A rule that names
-    people says how many, never who: Changes is read by others than the owner"""
+    people says how many, never who. names: the owner is reading, so tags, trackers and clients are named; else how many"""
     out = collections.OrderedDict()
 
     def said(at, v):
         if at[-1] in LS_PEOPLE_RULES and isinstance(v, (list, str)):
             return plural(len(v) if isinstance(v, list) else 1, "person", "people")
-        return _import_own_words(v)
+        return _import_own_words(v, names)
 
     def walk(cur, src, path):
         for k, v in src.items():
