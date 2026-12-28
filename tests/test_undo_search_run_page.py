@@ -46,6 +46,8 @@ def preview(n=2, more=0):
              "release": "Made.Up.U.2020.1080p.x265-GRP", "protocol": "usenet", "client": "sab", "from_client": False,
              "files": "only Radarr/Sonarr's queue forgets it: the Usenet download and its files stay in the download "
                       "client"}],
+        "finished": [{"instance": "radarr", "release": "Made.Up.Waits.2016.1080p.x265-GRP",
+                      "why": "it finished, and waits for its import"}],
         "imported": [{"instance": "radarr", "release": "Made.Up.Done.2018.1080p.x265-GRP", "why": ""}],
         "untied": [{"instance": "radarr", "release": "Made.Up.Rss.2017.1080p.x265-GRP",
                     "why": "grabbed from RSS, not from the run's search"}],
@@ -77,6 +79,8 @@ class Shapes(unittest.TestCase):
         self.assertIn("Usenet: only off the queue", h)
         self.assertIn("Already imported: not touched", h)
         self.assertIn("Made.Up.Done.2018", h)
+        self.assertIn("Finished, or not certain to be unfinished: left alone", h)
+        self.assertIn("Made.Up.Waits.2016", h)
         self.assertIn("Not tied to this run with certainty", h)
         self.assertIn("grabbed from RSS", h)
         self.assertIn("3 more are tied to this run", h)

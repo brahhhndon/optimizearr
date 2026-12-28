@@ -6,6 +6,11 @@
 @media (max-width:760px){.toolbar .tb form.tba>button span.tbl{display:none}}
 /** M13: the review card as wide as a confirm page, so Next sits near Hide; a progress bar that reads at a glance */
 section.rvcard,p.rvnote{max-width:760px}progress.rvp{-webkit-appearance:none;appearance:none;height:8px;border:0;border-radius:4px;background:var(--line2);overflow:hidden}progress.rvp::-webkit-progress-bar{background:var(--line2);border-radius:4px}progress.rvp::-webkit-progress-value{background:var(--link);border-radius:4px}progress.rvp::-moz-progress-bar{background:var(--link);border-radius:4px}
+/** 1.2.8 (X2-1): the review card's bar (main answer, Hide, Next) stays in view on a phone, above the menu; Previous is its arrow */
+section.rvcard{overflow:visible}div.rvdone{margin:-4px 0 8px}
+@media (max-width:760px){section.rvcard div.revnav{position:sticky;z-index:3;bottom:calc(64px + env(safe-area-inset-bottom,0px));
+background:var(--panel);margin:12px -12px 0;padding:8px 12px;box-shadow:0 -4px 10px var(--sh1)}section.rvcard a.prev span{display:none}
+section.rvcard div.revnav a.next{flex:0 1 auto;height:40px;line-height:38px;font-size:14px}}
 /** R4: a row's own advice (no band above it): under its detail, in the text color, a hairline above it */
 table.fixt div.fxone{margin-top:6px;padding-top:5px;border-top:1px dashed var(--line);font-size:13px;color:var(--text);max-width:110ch}table.fixt div.fxone>b{color:var(--hi)}
 /** H4: the bar's "Tick rows first" goes once a row of its section is ticked (the count says how many then) */

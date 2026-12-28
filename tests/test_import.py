@@ -4,7 +4,7 @@ Rangarr, Upgradinatorr, Decluttarr, Cleanuparr, qbit_manage, Maintainerr and Jan
 ever reaches the proposal), the writer switches it never proposes, and Settings → Import (upload, proposal, Stage
 these through the pending config). Fixtures in tests/fixtures/import hold made-up values only.
 Run: python3 -m unittest discover -s tests -v"""
-import argparse, collections, contextlib, http.client, io, json, os, random, sqlite3, string, sys, tempfile, unittest
+import argparse, collections, contextlib, html, http.client, io, json, os, random, shutil, sqlite3, string, subprocess, sys, tempfile, unittest
 import urllib.parse
 from unittest import mock
 
@@ -1112,6 +1112,203 @@ class Stage(P3.Base):
         self.assertIn(("import", "Import settings"), S.SETTINGS_TABS)
 
 
+# each tool's file (a fixture, a made-up database or lines of its own) and what the config has already -> what each list
+# of what to leave alone holds after the import: the owner's names first, in their spelling, then the new ones
+LS_LIB = {"section": "Movies", "min_age_days": 30, "watched_more_than_days": 90}
+JOINS = (
+    ("huntarr", "huntarr-radarr.json", {"sweep.exclude_tags": (["Mine", "NO-hunt"], ["Mine", "NO-hunt"])}),
+    ("rangarr", "rangarr.yaml", {"sweep.exclude_tags": (["mine"], ["mine", "on-hold"])}),
+    ("upgradinatorr", "upgradinatorr.conf", {"sweep.exclude_tags": (["mine"], ["mine", "no-upgrade"])}),
+    ("decluttarr", "decluttarr.yaml", {"queue_clean.ignore.tags": (["seed"], ["seed", "Keep"])}),
+    ("decluttarr", b"general:\n  protected_tag: hold\n  ignored_download_clients:\n    - Deluge\n    - QB\njobs:\n  remove_stalled:\n",
+     {"queue_clean.ignore.tags": (["seed"], ["seed", "hold"]), "queue_clean.ignore_clients": (["qb", "sab"], ["qb", "sab", "Deluge"])}),
+    ("cleanuparr", "cleanuparr_db", {"queue_clean.ignore.tags": (["seed"], ["seed", "keep-me"]),
+                                     "queue_clean.ignore.trackers": (["mine.example"], ["mine.example", "tracker.example.org"]),
+                                     "sweep.exclude_tags": (["mine"], ["mine", "no-seek"])}),
+    ("qbit_manage", "qbit_manage.yml", {"qbit_writes.signals.nohl_exclude_tags": (["mine"], ["mine", "TrackerOne", "TrackerTwo"])}),
+    ("maintainerr", "maintainerr.yaml", {"leaving_soon.libraries.radarr.keep_tags": (["mine"], ["mine", "keep-forever"])}),
+    ("janitorr", "janitorr.yml", {
+        "leaving_soon.libraries.radarr.keep_tags": (None, ["keep", "janitorr_keep", "janitorr_keep_too"]),       # its default
+        "leaving_soon.libraries.sonarr.keep_tags": ([], ["janitorr_keep", "janitorr_keep_too"])}),               # turned off
+)
+
+
+def at_path(doc, path):
+    for k in path.split("."):
+        doc = (doc or {}).get(k)
+    return doc
+
+
+def tool_bytes(name):
+    """a fixture's bytes, a made-up database's, or the bytes themselves"""
+    if isinstance(name, bytes):
+        return name
+    if not name.endswith("_db"):
+        return slurp(os.path.join(FIX, name), binary=True)
+    d = tempfile.mkdtemp()
+    try:
+        globals()[name](os.path.join(d, "x.db"))
+        return slurp(os.path.join(d, "x.db"), binary=True)
+    finally:
+        shutil.rmtree(d)
+
+
+def seed(svc, lists):
+    """the owner's own lists into the live config"""
+    with open(svc.config_path) as fh:
+        cfg = json.load(fh)
+    cfg["leaving_soon"] = {"libraries": {"radarr": dict(LS_LIB), "sonarr": dict(LS_LIB, section="TV Shows")}}
+    for path, (own, _) in lists.items():
+        d, keys = cfg, path.split(".")
+        for k in keys[:-1]:
+            d[k] = d[k] if isinstance(d.get(k), dict) else {}
+            d = d[k]
+        if own is not None:
+            d[keys[-1]] = own
+    with open(svc.config_path, "w") as fh:
+        json.dump(cfg, fh)
+
+
+class NeverTouchLists(P3.Base):
+    """an import adds to the owner's lists of what to leave alone and never replaces them"""
+
+    def pending(self):
+        return json.loads(slurp(os.path.join(self.svc.pending_dir, "instances.json")))
+
+    def test_each_tool(self):
+        first = slurp(self.svc.config_path)
+        for src, name, lists in JOINS:
+            with self.subTest(src=src, name=str(name)[:30]):
+                self.svc._write_pending([])
+                with open(self.svc.config_path, "w") as fh:
+                    fh.write(first)
+                seed(self.svc, lists)
+                rec = self.svc.import_preview(src, tool_bytes(name), {"movies_section": "Movies", "tv_section": "TV Shows"})
+                self.svc.stage_import({"id": rec["id"]}, {f"block:{b}" for b in rec["result"]["proposal"]["blocks"]})
+                for path, (_, after) in lists.items():
+                    self.assertEqual(at_path(self.pending(), path), after, path)
+
+    def test_every_list_an_importer_sets_is_decided(self):
+        """a new list has to be put on one side: added to (IMPORT_JOIN) or replaced (named here, and said on the page)"""
+        replaced = {"queue_clean.strike_rules", "qbit_writes.signals.nohl_categories", "qbit_writes.category_moves.rules",
+                    "sweep.include_tags", "leaving_soon.libraries.*.tag_schedules",
+                    "leaving_soon.libraries.*.disk_tiers", "leaving_soon.libraries.*.genres_in", "leaving_soon.libraries.*.labels_in",
+                    "leaving_soon.libraries.*.resolution_in", "leaving_soon.libraries.*.video_codec_in"}
+        seen = set()
+        files = [(s, n) for s, n, _ in JOINS] + [("newtarr", "newtarr-sonarr.json"), ("neutarr", "neutarr.json"),
+                                                ("huntarr", "huntarr2-settings.json"), ("huntarr", "huntarr_db"),
+                                                ("huntarr", "huntarr2_db"), ("recyclarr", "recyclarr.yml"), ("configarr", "configarr.yml")]
+
+        def walk(d, path):
+            for k, v in d.items():
+                if isinstance(v, dict):
+                    walk(v, path + (k,))
+                elif isinstance(v, list):
+                    at = path + (k,)
+                    name = ".".join(at[:2] + ("*",) + at[3:] if at[:2] == ("leaving_soon", "libraries") else at)
+                    seen.add(name)
+                    self.assertNotEqual(T.import_joins(at), name in replaced, name)
+        for src, name in files:
+            out = run(src, data=tool_bytes(name), movies_section="Movies", tv_section="TV Shows")
+            walk(out["proposal"]["blocks"], ())
+        self.assertGreater(len(seen), 7)
+        self.assertEqual([p for p in T.IMPORT_JOIN if not T.import_joins(p)], [])
+        for never in replaced:
+            self.assertFalse(T.import_joins(tuple(never.split("."))), never)
+
+    def test_the_other_leave_alone_lists_and_the_ones_that_pick(self):
+        cfg = {"leaving_soon": {"libraries": {"radarr": {"genres_not_in": ["Documentary "], "labels_not_in": ["mine"],
+                                                         "genres_in": ["Horror"], "keep_tags": ["Keep"], "skip_favorites": True}}},
+               "sweep": {"include_tags": ["a"]}, "queue_clean": {"strike_rules": [{"name": "x"}], "ignore": {"categories": ["tv"]}}}
+        e = {"blocks": {"leaving_soon": {"libraries": {"radarr": {"genres_not_in": ["documentary", "Music"], "labels_not_in": ["gold"],
+                                                                 "genres_in": ["Drama"], "keep_tags": ["KEEP"], "favorites_users": ["u"]},
+                                                       "sonarr": {"keep_tags": ["b"]}}},
+                        "sweep": {"include_tags": ["b"], "batch": 3},
+                        "queue_clean": {"strike_rules": [{"name": "y"}, {"name": "z"}], "ignore": {"categories": ["TV", "4k"]}}},
+             "instances": {}}
+        said, seen = S.import_effects(cfg, e, names=True), S.import_effects(cfg, e)
+        S.materialize_import(cfg, e)
+        lib = cfg["leaving_soon"]["libraries"]["radarr"]
+        self.assertEqual((lib["genres_not_in"], lib["labels_not_in"], lib["keep_tags"]), (["Documentary ", "Music"], ["mine", "gold"], ["Keep"]))
+        self.assertEqual((lib["genres_in"], lib["favorites_users"]), (["Drama"], ["u"]))
+        self.assertEqual(cfg["leaving_soon"]["libraries"]["sonarr"]["keep_tags"], ["keep", "b"])      # a library new to Leaving Soon
+        self.assertEqual((cfg["sweep"]["include_tags"], len(cfg["queue_clean"]["strike_rules"])), (["b"], 2))
+        self.assertEqual(cfg["queue_clean"]["ignore"]["categories"], ["tv", "4k"])
+        r = "leaving_soon.libraries.radarr."
+        self.assertEqual(said, {
+            r + "genres_not_in": "added to yours, together: Documentary , Music", r + "labels_not_in": "added to yours, together: mine, gold",
+            r + "genres_in": "replaces yours: Horror", r + "keep_tags": "yours has all of it already",
+            r + "favorites_users": "replaces: everybody's favorites",
+            "leaving_soon.libraries.sonarr.keep_tags": "added to yours, together: keep, b",
+            "sweep.include_tags": "replaces yours: a", "queue_clean.strike_rules": "replaces yours: 1 rule",
+            "queue_clean.ignore.categories": "added to yours, together: tv, 4k"})                      # batch only fills in: no line
+        self.assertEqual(seen, dict(said, **{                                              # for anyone but the owner
+            r + "genres_not_in": "added to yours, together: 2 names", r + "labels_not_in": "added to yours, together: 2 names",
+            r + "genres_in": "replaces yours: 1 name", "leaving_soon.libraries.sonarr.keep_tags": "added to yours, together: 2 names",
+            "sweep.include_tags": "replaces yours: 1 name", "queue_clean.ignore.categories": "added to yours, together: 2 names"}))
+
+    def test_people_are_joined_counted_and_never_named(self):
+        """a favorite of one of them keeps a title, so the owner's people stay; and Changes is read by others too"""
+        def lib(d):
+            return {"leaving_soon": {"libraries": {"radarr": d}}}
+        at = "leaving_soon.libraries.radarr.favorites_users"
+        for own, new, after, words in ((["ann"], ["Bo", "ANN"], ["ann", "Bo"], "added to yours, together: 2 people"),
+                                       (["ann"], ["Ann"], ["ann"], "yours has all of it already"),
+                                       ([], ["Bo"], ["Bo"], "replaces: everybody's favorites")):
+            cfg, e = lib({"skip_favorites": True, "favorites_users": own}), {"blocks": lib({"favorites_users": new}), "instances": {}}
+            self.assertEqual(S.import_effects(cfg, e), {at: words})
+            S.materialize_import(cfg, e)
+            self.assertEqual(at_path(cfg, at), after)
+
+    def test_what_it_replaces_shows_one_level_up_or_down_too(self):
+        def h(name, to, eff):
+            return S.import_part_words(name, [{"to": to, "from": "x", "value": 1}], effects=eff)
+        self.assertIn("<br><b>Cf score: replaces yours: 5</b><br><b>Cutoff: replaces yours: 9</b>", h("sweep", "sweep.lanes", {
+            "sweep.lanes.cf_score": "replaces yours: 5", "sweep.lanes.cutoff": "replaces yours: 9", "sweep.lanes_x": "no", "sweep.batch": "no"}))
+        self.assertIn("<b>Replaces yours: 3</b>", h("queue_clean", "queue_clean.strikes.default", {"queue_clean.strikes": "replaces yours: 3"}))
+        self.assertNotIn("<b>Batch", h("sweep", "sweep", {"sweep.batch": "replaces yours: 3"}))      # a whole block's line
+        many = [{"to": f"sweep.k{i}", "from": "x", "value": i} for i in range(25)] + [{"to": "sweep.lanes", "from": "y", "value": 1}]
+        self.assertIn("Cf score: replaces", S.import_part_words("sweep", many, effects={"sweep.lanes.cf_score": "replaces yours: 5"}))
+
+    def test_too_many_clients_together_are_refused_when_staged(self):
+        """over 50 names queue cleaning stops, and removes nothing"""
+        name = JOINS[4][1]
+        for own, ok in ((48, True), (49, False)):
+            seed(self.svc, {"queue_clean.ignore_clients": ([f"c{i}" for i in range(own)], None)})
+            rec = self.svc.import_preview("decluttarr", tool_bytes(name), {})
+            pick = lambda _r=rec: self.svc.stage_import({"id": _r["id"]}, {"block:queue_clean"})      # noqa: E731
+            if ok:
+                pick()
+                self.assertEqual(len(self.pending()["queue_clean"]["ignore_clients"]), 50)
+                self.svc._write_pending([])
+            else:
+                with self.assertRaisesRegex(ValueError, "51 download clients alone, and 50 is the most"):
+                    pick()
+                self.assertEqual(self.svc.pending_edits(), [])
+
+    def test_two_imports_add_up(self):
+        seed(self.svc, {"sweep.exclude_tags": (["mine"], None)})
+        for src, name in (("rangarr", "rangarr.yaml"), ("upgradinatorr", "upgradinatorr.conf")):
+            rec = self.svc.import_preview(src, tool_bytes(name), {})
+            self.svc.stage_import({"id": rec["id"]}, {"block:sweep"})
+        self.assertEqual(self.pending()["sweep"]["exclude_tags"], ["mine", "on-hold", "no-upgrade"])
+        got = S.staged_import_effects(self.svc, names=True)
+        self.assertEqual([v["sweep.exclude_tags"] for v in got.values()], ["added to yours, together: mine, on-hold",
+                                                                           "added to yours, together: mine, on-hold, no-upgrade"])
+        again = S.import_proposal_effects(self.svc, self.svc.import_last())                  # staged already: not against itself
+        self.assertEqual(again["sweep.exclude_tags"], "added to yours, together: mine, on-hold, no-upgrade")
+        with mock.patch.object(self.svc, "materialize", side_effect=ValueError("gone")):
+            self.assertIn("worked out", S.import_effect_lines(self.svc, self.svc.pending_edits())["import:rangarr"])
+            page = S.render_import_tab({"import": rec, "import_libs": {}, "import_effects": None}, "password")
+            self.assertIn("worked out", page.replace("&#x27;", "'"))
+
+    def test_by_hand(self):
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), "arrtool.py"), "--config",
+                            os.path.join(os.path.dirname(HERE), "config", "instances.example.json"), "import", "--from", "rangarr",
+                            os.path.join(FIX, "rangarr.yaml")], capture_output=True, text=True)
+        self.assertIn("add these names to your list, don't replace it", " ".join(r.stdout.split()))
+
+
 class Http(P3.Http):
     def multipart(self, ck, fields, files):
         b = "----optimizearrtest"
@@ -1129,6 +1326,40 @@ class Http(P3.Http):
         r.read()
         c.close()
         return r.status, r.getheader("Location") or ""
+
+    def test_each_tool_through_the_form(self):
+        """the file goes in on the page, the page and Changes say what is added to and what is replaced, and the config
+        that Apply writes has the owner's names still"""
+        self.start()
+        ck, first = self.set_password(), slurp(self.svc.config_path)
+        for src, name, lists in JOINS:
+            with self.subTest(src=src, name=str(name)[:30]):
+                self.svc._write_pending([])
+                with open(self.svc.config_path, "w") as fh:
+                    fh.write(first)
+                seed(self.svc, dict(lists, **{"sweep.batch": (77, None), "queue_clean.stall_min_days": (77, None)}))
+                code, loc = self.multipart(ck, {"source": src, "movies_section": "Movies", "tv_section": "TV Shows"},
+                                           {"file": ("x", tool_bytes(name))})
+                self.assertTrue(loc.startswith("/settings?tab=import&msg="), loc)
+                page = html.unescape(self.req("GET", "/settings?tab=import", ck)[1].decode())
+                rec = self.svc.import_last()
+                body = urllib.parse.urlencode([("id", rec["id"])] + [("part", f"block:{b}") for b in rec["result"]["proposal"]["blocks"]])
+                c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+                c.request("POST", S.IMPORT_STAGE_POST, body=body, headers=dict(self.html(ck), **{"Content-Type": "application/x-www-form-urlencoded"}))
+                self.assertTrue(c.getresponse().getheader("Location").startswith("/changes?msg="))
+                c.close()
+                changes = html.unescape(self.req("GET", "/changes", ck)[1].decode())
+                pend = json.loads(slurp(os.path.join(self.svc.pending_dir, "instances.json")))
+                for path, (own, after) in lists.items():
+                    self.assertEqual(at_path(pend, path), after, path)
+                    own = ["keep"] if own is None else own
+                    if own:
+                        line = "ours has all of it already" if len(own) == len(after) else f"dded to yours, together: {', '.join(after)}"
+                        self.assertIn(line, page, path)
+                        self.assertIn(line, changes, path)
+                if at_path(rec["result"]["proposal"]["blocks"], "sweep.batch"):
+                    self.assertIn("eplaces yours: 77", page)
+                    self.assertIn("eplaces yours: 77", changes)
 
     def test_upload_and_stage(self):
         self.start()

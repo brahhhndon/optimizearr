@@ -5,7 +5,7 @@
 PUSH_AGAIN = (1, 5, 15, 60)              # minutes between the tries of one push; the last one repeats
 PUSH_AGAIN_FOR = datetime.timedelta(hours=24)
 LEGACY_TARGET = {"type": "ntfy", "details": True}     # notify.ntfy_url as a target (its id: LEGACY_TARGET_ID)
-PUSH_FAILS_TOLD = 3                      # so many failed sends in a row make a row on To fix
+PUSH_FAILS_TOLD = 3                      # so many failed messages in a row make a row on To fix
 PUSH_UNSURE_MAX = 2                      # sends of one push whose answer never came: the target may have it by now
 PUSH_WAIT_MAX = 50                       # waiting pushes a target: the oldest that isn't a high alert goes first
 
@@ -36,9 +36,10 @@ def push_id(t):
 
 
 def target_health(rows):
-    """{target id: {"ok": when it last took a message or "", "last": when the newest failed or "", "failed": the failed
-    sends since, "result": the newest one's words, "bad": is it worth a row on To fix}} from the delivery log, newest
-    first. bad: the last PUSH_FAILS_TOLD sends failed, or it took none for a day before the newest one failed"""
+    """{target id: {"ok": when it last took a message or "", "last": when the newest failed or "", "failed": the messages
+    that failed since (one that was tried again counts once), "result": the newest one's words, "bad": is it worth a row on
+    To fix}} from the delivery log, newest first. bad: the last PUSH_FAILS_TOLD messages failed, or it took none for a day
+    before the newest one failed"""
     out = {}
     for r in rows:
         if not r.get("id") or not parse_iso(r.get("at")):
@@ -49,10 +50,12 @@ def target_health(rows):
         if delivery_ok(r.get("result")):
             h["ok"] = r["at"]
         else:
-            h["failed"], h["last"] = h["failed"] + 1, h["last"] or r["at"]
+            h["failed"], h["last"], h["first"] = h["failed"] + (not r.get("again")), h["last"] or r["at"], r["at"]
     for h in out.values():
+        first = h.pop("first", None)
+        h["failed"] = max(h["failed"], int(bool(first)))         # its first try can be older than the last one that arrived
         h["bad"] = h["failed"] >= PUSH_FAILS_TOLD or bool(
-            h["failed"] and h["ok"] and parse_iso(h["last"]) - parse_iso(h["ok"]) >= datetime.timedelta(days=1))
+            first and parse_iso(h["last"]) - parse_iso(h["ok"] or first) >= datetime.timedelta(days=1))
     return out
 
 
@@ -113,6 +116,8 @@ class PushRetry:
             # over since, or open again since: neither its alert nor its "fixed" waits any more
             over = level == "high" and self._push_fixed.get(key, 0) != fixed or level == "resolved" and \
                 any(key in problem_parts(k, p) for k, p in self.problems.items())
+            if again and over and level == "resolved":  # it never heard that it ended: it hears when this one does
+                self._push_took(tid, key)
             if again and not over:
                 self._push_add(tid, key, level, title, msg, now, tries=1, unsure=int(unsure))
             if level == "high" or again:
@@ -134,8 +139,8 @@ class PushRetry:
         if level == "high":
             for x in mates:
                 x["next"], x["tries"] = iso(soon), 1
-        w = {"id": tid, "key": str(key or ""), "level": level, "title": arrtool.redact(str(title))[:300],
-             "msg": cut_message(arrtool.redact(str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
+        w = {"id": tid, "key": str(key or ""), "level": level, "title": SECRET_RX.sub("[redacted]", str(title))[:300],
+             "msg": cut_message(SECRET_RX.sub("[redacted]", str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
              "unsure": unsure, "next": iso(max([parse_iso(x["next"]) for x in mates], default=soon)),
              "until": iso(now + PUSH_AGAIN_FOR) if tries else None}
         self.push_wait.append(w)
@@ -201,7 +206,8 @@ class PushRetry:
                       "Its last message didn't arrive. ") + (said or f"Its answer: {h['result']}.")
                      + (f" {plural(waits, 'message')} {'waits' if waits == 1 else 'wait'} and {'is' if waits == 1 else 'are'} "
                         "sent again for up to 24 hours." if waits else ""),
-                     "Fix what it says. " + ("Then press Send test: once it arrives, this row goes away."
+                     ("If it goes on, look at that service. " if delivery_again(h["result"]) else "Fix what it says. ")
+                     + ("Then press Send test: once it arrives, this row goes away."
                                              if i is not None else "This row goes away with the next message that arrives."),
                      link="/settings?tab=notifications#notify-targets", go="Its settings")
             if i is not None:
@@ -245,7 +251,7 @@ class PushRetry:
                 continue
             self._push_start(w["id"], w["key"])
             res = self._post_target(to[0], to[1], w["title"], w["msg"], w["level"], w["key"],
-                                    late=late_line(parse_iso(w["at"]), w["held"]))
+                                    late=late_line(parse_iso(w["at"]), w["held"]), again=w["tries"] > 0)
             with self.lock:
                 self._push_busy.remove((w["id"], w["key"]))
                 unsure = delivery_unsure(res)

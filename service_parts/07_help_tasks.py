@@ -490,9 +490,9 @@ def job_found_something(name, j):
 # the version whose checks last changed their rules (what a check finds, or how it words a row): results an older
 # version made are "from before the update" after an update. Bump it only in a release that changes a check's rules,
 # not on every release, so a plain update leaves Status' numbers alone
-RESULTS_CHANGED_IN = "1.2.6"
+RESULTS_CHANGED_IN = "1.2.7"
 # the last release that said whether its checks' rules changed (tools/release.py --rules asks, and sets both lines)
-RESULTS_ASKED_IN = "1.2.6"
+RESULTS_ASKED_IN = "1.2.7"
 
 
 def results_revision():
@@ -863,6 +863,12 @@ def _job_pill(name, j, rc, counts=None):
         if link:
             # review 3 (C17): amber, as Status' Tasks tile and Apps' "N to look at" say it (FINDINGS_PILL)
             return "findings", f"<a class='{FINDINGS_PILL}' href='{_e(findings_href(name, j.get('summary'), counts))}'>Findings</a>"
+        if name == "verify" and verify_lossless_said(j.get("summary")):
+            said = " ".join(x for x in (verify_lossless_said(j["summary"]), verify_keep_said(j["summary"]), verify_empty_said(j["summary"])) if x)
+            return "ok", (f"<a class='pill p-warn' href='/changes#plan' title='{_e(said)}'>{lossless_waits(j['summary'])}</a>")
+        if name == "verify" and verify_keep_said(j.get("summary")):
+            said = " ".join(x for x in (verify_keep_said(j["summary"]), verify_empty_said(j["summary"])) if x)
+            return "ok", f"<a class='pill p-warn' href='/changes#plan' title='{_e(said)}'>Keep: a move is held</a>"
         if name == "verify" and verify_empty(j.get("summary")):
             # 1.1.6: it passed, but a library with nothing in it couldn't be checked: amber, never a plain green OK
             return "ok", (f"<span class='pill p-warn' title='{_e(verify_empty_said(j['summary']))}'>"
@@ -949,7 +955,10 @@ def _night_count(rec, run):
 def run_why_words(n, r):
     """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
     why = str(r.get("why") or "") if isinstance(r, dict) else ""
-    return last_run_words(n, {"summary": why, "rc": r.get("rc")}).said[:RUN_WHY_MAX] if why else ""
+    ew = last_run_words(n, {"summary": why, "rc": r.get("rc")}) if why else None
+    if ew and ew.kind == "unknown":                     # no words for it: the reason itself, which was redacted when it was kept
+        return re.sub(r"^\s*(?:STOP:\s*)+", "", why)[:RUN_WHY_MAX] or ew.said
+    return ew.said[:RUN_WHY_MAX] if ew else ""
 
 
 def night_ok(rec):
@@ -1515,6 +1524,9 @@ def tasks_tally_lines(on, counts):
                 if empty:
                     line += _e(f" ({job_label('verify')[0]}: {plural(len(empty), 'empty library', 'empty libraries')} "
                                "not checked)")
+                waits = lossless_waits(x[3].get("summary")) if x[2] == "verify" and x[4] == k else ""
+                if waits:
+                    line += _e(f" ({job_label('verify')[0]}: {waits} for Apply)")
         if show:
             line += (f". <a href='{_e(page_url('/system/tasks', show=show))}'>Show {'it' if n == 1 else 'them'}</a>")
         out.append(line)
@@ -2215,7 +2227,7 @@ def status_lists(st):
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
-        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"))]
+        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"), p.get("libs"))]
         tied += [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in jobs.items()
                  if job_pill(n, j)[0] == "failed" and down_tied(lib, f"job failed: {n}", j.get("summary"))
                  and f"job failed: {n}" not in [p["key"] for p in tied]]
@@ -3021,6 +3033,13 @@ def status_tiles(st):
                 "rank data changed since it passed" if set(vparts) <= {"data", "moves"} else
                 "settings changed since it passed")
         tile("/system/tasks#job-verify", "Config check", "check again", vsub, "warn", vw + ".")
+    elif verify_lossless_said(vj.get("summary")):
+        # 1.2.7: it passed, and queue cleaning's removals wait for an Apply: said here, or nobody would know
+        said = " ".join(x for x in (verify_lossless_said(vj["summary"]), verify_keep_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
+        tile("/changes#plan", "Config check", "passed", f"{lossless_waits(vj['summary'])} for Apply, removals paused", "warn", said)
+    elif verify_keep_said(vj.get("summary")):
+        said = " ".join(x for x in (verify_keep_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
+        tile("/changes#plan", "Config check", "passed", "a title can't move to Keep", "warn", said)
     elif verify_empty(vj.get("summary")):
         said = verify_empty_said(vj["summary"])
         # every job listed: the default view folds this one away as OK

@@ -1,7 +1,7 @@
 **Status**
 
-- **Status says what last night did, in one sentence.** The green card counts the files that came in, what the upgrade
-  search looked for and grabbed, and the jobs that failed. Each number links to its lines.
+- **Status says what last night did, in short.** The green card counts the files that came in, what the upgrade
+  search looked for and grabbed, and the jobs that failed. The files, the grabs and the failed jobs link to their lines.
 
 **Activity**
 

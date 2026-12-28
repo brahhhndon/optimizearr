@@ -1,7 +1,7 @@
 """Storage's bars and Free up space (1.2.0): arrtool_parts/space.py (the 4K copies nobody played, the steps) and
 service_parts/09_space.py (the bars, the page). Offline: fake apps, reports as dicts.
 Run: python3 -m unittest discover -s tests -v"""
-import copy, datetime, os, re, sys, tempfile, time, types, unittest
+import copy, datetime, json, os, re, sys, tempfile, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -70,9 +70,11 @@ class Unplayed(unittest.TestCase):
 
     def run_(self, days=1000, **over):
         show = lambda i, p: {"id": i, "title": "Harbor", "year": 2012, "tvdbId": 88, "path": p, "statistics": {"episodeFileCount": 2}}   # noqa: E731
+        held = lambda fs: [{"seasonNumber": 1, "episodeNumber": f["id"] % 10, "episodeFileId": f["id"]} for f in fs]                 # noqa: E731
         ans = {"films": {"/movie": [self.hd]}, "films-4k": {"/movie": [self.uhd]},
-               "shows": {"/series": [show(1, "/tv/Harbor")], "/episodefile?seriesId=1": self.hd_eps},
-               "shows-4k": {"/series": [show(2, "/tv4/Harbor")], "/episodefile?seriesId=2": self.uhd_eps}}
+               "shows": {"/series": [show(1, "/tv/Harbor")], "/episodefile?seriesId=1": self.hd_eps, "/episode?seriesId=1": held(self.hd_eps)},
+               "shows-4k": {"/series": [show(2, "/tv4/Harbor")], "/episodefile?seriesId=2": self.uhd_eps,
+                            "/episode?seriesId=2": held(self.uhd_eps)}}
         ans.update(over)
         self.arrs = {n: Arr(a) for n, a in ans.items()}
         clients = {n: (a, self.model.inst(n)["app"], "5") for n, a in self.arrs.items()}
@@ -198,6 +200,29 @@ class Unplayed(unittest.TestCase):
         self.assertEqual(self.run_()["kept"], {"poor": 1})
         os.remove(paths[3])                                                          # one episode of three
         self.assertEqual((self.libs(), self.run_()["kept"]), ([], {"poor": 2}))
+
+    def test_what_sonarr_says_and_a_damaged_hd_copy_keep_it_off_the_list(self):
+        """1.2.8 (101, 124): the names agree, and the 4K file holds one episode more; or the last scan found the HD copy damaged"""
+        two = [{"seasonNumber": 1, "episodeNumber": n, "episodeFileId": f} for n, f in ((1, 201), (2, 202), (9, 201))]
+        r = self.run_(**{"shows-4k": {"/series": [{"id": 2, "title": "Harbor", "year": 2012, "tvdbId": 88, "path": "/tv4/Harbor",
+                                                   "statistics": {"episodeFileCount": 2}}],
+                                      "/episodefile?seriesId=2": self.uhd_eps, "/episode?seriesId=2": two}})
+        self.assertEqual(([t["lib"] for t in r["titles"]], r["kept"]), (["films-4k"], {"episodes": 1}))
+        for f in self.hd_eps + self.uhd_eps:
+            f.pop("eps", None)
+        top = os.path.join(self.model.state_dir, "media")
+        for d, f in (("m11", self.hd), ("m21", self.uhd)):
+            p = os.path.join(top, d, "Quarry Lane", f["movieFile"]["relativePath"])
+            os.makedirs(os.path.dirname(p))
+            with open(p, "w") as fh:
+                fh.truncate(int(f["movieFile"]["size"]))
+        self.model.c["storage"] = {"path_map": {"/m11": top + "/m11", "/m21": top + "/m21"}}
+        self.assertEqual(self.libs(), ["films-4k", "shows-4k"])
+        hd = os.path.join(top, "m11", "Quarry Lane", "q11.mkv")
+        with open(os.path.join(self.model.state_dir, T.INTEGRITY_CACHE), "w") as fh:
+            json.dump({os.path.realpath(hd): {"ok": False, "kind": "decode_errors", "key": f"{5 * GB}:{int(os.stat(hd).st_mtime)}"}}, fh)
+        r = self.run_()
+        self.assertEqual(([t["lib"] for t in r["titles"]], r["kept"]), (["shows-4k"], {"poor": 1}))
 
     def test_one_poor_episode_is_enough(self):
         self.hd_eps[2]["mediaInfo"]["resolution"] = "640x360"
@@ -360,7 +385,7 @@ class Steps(unittest.TestCase):
         self.assertEqual([(v["lib"], v["files"], v["bytes"]) for v in s["libs"]], [("films", 1, 18 * GB), ("shows", 1, 0)])
         self.assertEqual(s["aside"], {"off": 2, "stays": 1})
         w = words(S.render_storage({"view": "space", "libs": Page.LIBS, "space": T.space_steps(self.reps, self.conf, NOW)}, {"view": "space"}))
-        self.assertIn("2 not monitored and 1 whose profile doesn't upgrade them any more", w)
+        self.assertIn("2 not monitored and 1 whose profile upgrades no further by score", w)
 
     def test_which_files_the_search_never_takes(self):
         plist = [{"id": 1, "upgradeAllowed": True, "cutoffFormatScore": 100}, {"id": 2, "upgradeAllowed": False}]
@@ -728,11 +753,13 @@ class Page(unittest.TestCase):
         good = {"why": "", "since": "2024-01-01", "young": False, "window_days": 730, "titles": [t], "kept": {"played": 1},
                 "not_read": ["shows"]}
         odd = (None, [], {}, "x", -1, 1.5, True, [None], ["x"], [[1]], [[]], {"a": None}, 10 ** 15)
+        whole = lambda u: words(self.page(watch={"at": iso(1), "uhd_unplayed": u}, files=None))       # noqa: E731
+        end = whole(good)[-40:]
         for v in odd:
             for k in good:
-                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, **{k: v})}, files=None)
+                self.assertEqual(whole(dict(good, **{k: v}))[-40:], end, (k, v))
             for k in t:
-                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, **{k: v})])}, files=None)
+                self.assertEqual(whole(dict(good, titles=[dict(t, **{k: v})]))[-40:], end, (k, v))
             for f in ([v, GB], [11, v], v):
                 self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, files=[f])])}, files=None)
 

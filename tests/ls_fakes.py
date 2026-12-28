@@ -190,6 +190,10 @@ class LsBase(unittest.TestCase):
         return self.radarr if n == "radarr" else self.sonarr
 
     def save_state(self, held=None):
+        """the state, and the collections as the last sync left them: the delete reads them again (1.2.7)"""
+        for rk, sec, n in (("890", "1", "radarr"), ("891", "2", "sonarr")):
+            self.plex.collections[rk] = {"title": "Leaving Soon", "section": sec, "smart": False, "members": [
+                e["rk"] for e in self.entries[n].values() if e.get("status") in ("in", "owner")]}
         st = {"instances": {n: {"synced_at": NOW - 3600, "entries": es, "held": (held or {}).get(n, {})}
                             for n, es in self.entries.items()}}
         os.makedirs(self.cfg["state_dir"], exist_ok=True)
@@ -233,6 +237,10 @@ class LsBase(unittest.TestCase):
         return rc or 0, (json.loads(lines[-1]) if lines else None), out.getvalue()
 
     def ls_delete(self, *sels, **kw):
+        """shown: the seasons the confirm page listed; without it every season of a per_season library, as if all were listed"""
+        libs = self.cfg["leaving_soon"]["libraries"]
+        kw.setdefault("shown", [f"{s}=0,1,2,3,4,5,6,7,8,9" for s in sels if T.LS_SEL_RX.match(s) and
+                                (libs.get(s.split(":")[0]) or {}).get("per_season")])
         return self.run_cmd(T.cmd_ls_delete, sel=list(sels), **kw)
 
     def journal(self):

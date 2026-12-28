@@ -29,6 +29,20 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   support bundle show it without the login. Up to 1.2.0, a key variable ending in a line break, or such an address, could
   put the key or the password in an error's text. If you shared logs or a support bundle, search them for `Invalid header
   value` and `nonnumeric port`, and change what you find there in that app.
+- Of a torrent's tracker address only the host is kept or shown: on a private tracker the rest often holds your passkey. Up to
+  1.2.5, `queue-clean.json`, `/api/queue`, queue cleaning's journals and the state database held it whole for each torrent
+  queue cleaning listed (qBittorrent, Transmission and rTorrent). If others could read your pages or your `/config` folder,
+  get a new passkey after the update, and give it to the torrents you already have. Your tracker says how.
+- An app's own words can quote an address with a key in it, so each address in them is cut to its host. Up to 1.2.5 three
+  reports kept them whole. In the Apps check (`fleet.json`, `/api/fleet`, `/fix`), Radarr or Sonarr can quote its request to
+  SABnzbd, with SABnzbd's API key. In the Usenet check (`usenet-audit.json`, `/fix`), SABnzbd names a download added by address
+  after that address, often with your indexer's API key. The queue report (`queue-clean.json`, `/api/queue`) and queue
+  cleaning's journals can hold such a name too. If others could read your pages or your `/config` folder, make new keys in
+  SABnzbd and at the indexer after the update. Then put SABnzbd's new key in Radarr, Sonarr, Optimizearr and every other app
+  that uses it, and the indexer's in Prowlarr or your apps: until then they can't connect.
+- If only you can read your pages and `/config`, you need no new keys. Journals and the state database from before the update
+  keep these addresses until they expire (180 days unless you changed it), and an old report file does until its job runs
+  again. So don't share a copy of `/config`.
 
 **The page:**
 - It is locked until you choose how it is protected: a password, `OPTIMIZEARR_TOKEN` on the container, or **No login on

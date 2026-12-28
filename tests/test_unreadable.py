@@ -133,10 +133,8 @@ class NeverGotAByte(Breaks, LB.Folders):
         self.assertEqual(self.ask(), ("", "empty"))
 
 
-class EveryOtherCaller(Breaks, DC._Folders):
-    """the released versions had it too: Remove…, Undo this search run, the category move and the torrent buttons, with a
-    folder whose names can be listed and whose files can't be looked at"""
-    LISTED = 0o444
+class _Callers(Breaks, DC._Folders):
+    """a torrent with one file and another one, asked as Remove…, Undo this search run, the category move and the buttons do"""
 
     def setUp(self):
         super().setUp()
@@ -169,6 +167,17 @@ class EveryOtherCaller(Breaks, DC._Folders):
         for who, why in self.every().items():
             self.assertIn(words, why, who)
 
+
+class EveryOtherCaller(_Callers):
+    """the released versions had it too: a folder whose names can be listed and whose files can't be looked at"""
+    LISTED = 0o444
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.t, "other/Theirs/own.mkv"), "w") as fh:
+            fh.write("its own")
+        self.torrents["o1"].update(size=7, amount_left=0)          # 1.2.8: all it has is here, so its file list isn't asked for
+
     def test_alone_it_may_go(self):
         self.assertEqual(set(self.every().values()), {""})
 
@@ -199,6 +208,8 @@ class EveryOtherCaller(Breaks, DC._Folders):
                 self.all_keep("could not be read")
                 back()
         os.remove(os.path.join(d, "b.mkv"))
+        with open(os.path.join(d, "own.mkv"), "w") as fh:
+            fh.write("its own")
         self.assertEqual(set(self.every().values()), {""})
 
     def test_its_own_folder_only_listed(self):
@@ -207,6 +218,309 @@ class EveryOtherCaller(Breaks, DC._Folders):
         for who, why in self.every().items():
             self.assertNotEqual(why, "", who)
         self.assertIsNone(T._payload_files(os.path.join(self.t, "movies/Film")))       # by itself too, whatever the folders' walk says
+
+
+class GoneMount(_Callers):
+    """1.2.7: the files of another torrent are missing here, as when their mount is gone; it may use this one's files through
+    a symlink that nobody sees then"""
+    MISSING = "the files of Theirs are missing here"
+
+    def setUp(self):
+        super().setUp()
+        self.lists = {"o1": [{"name": "Theirs/b.mkv", "size": 1}], "f1": [{"name": "Film/a.mkv", "size": 1}]}
+        self.qb = Q.FakeQb(files=self.lists)
+        self.torrents["o1"]["progress"] = 1
+        self.where, self.memory = os.path.join(self.t, "other"), os.path.join(self.root, "sizes.json")
+        os.symlink(self.mine, os.path.join(self.where, "Theirs/b.mkv"))
+        self.all_keep("cross-seeded: symlinked from")
+
+    def snap(self):
+        return dict(super().snap(), client=self.qb, away_sizes=lambda: self.memory)
+
+    def gone(self):
+        shutil.rmtree(self.where)
+        os.makedirs(self.where)
+
+    def goes(self):
+        self.assertEqual(set(self.every().values()), {""})
+
+    def forget(self):
+        if os.path.exists(self.memory):
+            os.remove(self.memory)
+
+    def asked(self):
+        got = [c[1]["hash"] for c in self.qb.calls if c[0] == "torrents/files"]
+        self.qb.calls.clear()
+        return got
+
+    def many(self, n=400, size=1000):
+        """as many torrents whose files were cleaned up while they stayed in the client"""
+        for i in range(n):
+            self.torrents[f"g{i}"] = Q.torrent(f"g{i}", private=False, name=f"Gone {i}", save_path="/data/other", progress=1,
+                                               content_path=f"/data/other/Gone {i}")
+            self.lists[f"g{i}"] = [{"name": f"Gone {i}/x.mkv", "size": size + i}]
+
+    def test_its_files_are_missing(self):
+        self.gone()
+        self.all_keep(self.MISSING)
+        os.makedirs(os.path.join(self.where, "Theirs/Sub"))              # its own folder is left, with no file in it
+        self.all_keep(self.MISSING)
+        open(os.path.join(self.where, "Theirs/.DS_Store"), "w").close()
+        self.all_keep(self.MISSING)
+        shutil.rmtree(self.where)                                        # not even the folder
+        self.all_keep("is not readable here")
+
+    def test_the_bare_mount_point_is_not_quite_empty(self):
+        self.gone()
+        open(os.path.join(self.where, ".DS_Store"), "w").close()
+        self.all_keep(self.MISSING)
+        os.makedirs(os.path.join(self.where, "tv"))
+        self.all_keep(self.MISSING)
+        with open(os.path.join(self.where, "new.mkv"), "w") as fh:       # a download that came after the mount went
+            fh.write("new")
+        self.all_keep(self.MISSING)
+
+    def test_a_link_that_leads_nowhere(self):
+        """the torrent's own path is a symlink into the mount that is gone"""
+        self.gone()
+        os.symlink("/nowhere/at/all", os.path.join(self.where, "Theirs"))
+        self.all_keep(self.MISSING)
+
+    def test_one_that_is_not_complete(self):
+        self.gone()
+        for kw in ({"progress": 0.98}, {"progress": None}, {"progress": 0, "state": "missingFiles"}, {"progress": 0, "state": "error"},
+                   {"progress": 0, "state": "stoppedDL"}, {"progress": 0, "state": "checkingUP"}, {"progress": 0.01, "state": "stalledDL"}):
+            with mock.patch.dict(self.torrents["o1"], kw):
+                self.all_keep(self.MISSING)
+
+    def test_one_that_has_nothing_keeps_nothing(self):
+        self.gone()
+        for state in ("downloading", "stalledDL", "forcedDL", "queuedDL"):
+            with mock.patch.dict(self.torrents["o1"], progress=0, state=state):
+                self.goes()
+        with mock.patch.dict(self.torrents["o1"], progress=None, has_metadata=False):
+            self.goes()
+        for state in ("metaDL", "forcedMetaDL"):                 # a magnet link, from a client that sends no has_metadata
+            for progress in (0, None):
+                with mock.patch.dict(self.torrents["o1"], progress=progress, state=state):
+                    self.torrents["o1"].pop("has_metadata", None)
+                    self.goes()
+            with mock.patch.dict(self.torrents["o1"], progress=0.5, state=state):
+                self.all_keep(self.MISSING)                      # it says both: not known to have nothing
+
+    def test_one_whose_files_are_here_keeps_nothing(self):
+        """another size or not is no matter then: the walk sees every link. An unfinished file has its own ending"""
+        self.gone()
+        for name in ("Theirs", "Theirs.!qB"):
+            with open(os.path.join(self.where, name), "w") as fh:
+                fh.write("y")
+            self.goes()
+            self.assertEqual(self.asked(), [])
+            os.remove(os.path.join(self.where, name))
+
+    def test_a_file_list_nobody_can_read(self):
+        self.gone()
+        for bad in ([], [{"name": "Theirs/b.mkv"}], [{"name": "Theirs/b.mkv", "size": "1"}], None, ["x"]):
+            self.lists["o1"] = bad
+            self.all_keep(self.MISSING)
+            self.assertFalse(os.path.exists(self.memory))
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 5}]
+        self.goes()
+        self.forget()
+        self.qb.fail = True
+        self.all_keep("the file list of Theirs couldn't be read just now)")
+        self.qb.fail = False
+        self.goes()                                                      # nothing of it is remembered: asked again
+
+    def test_a_list_that_fails_once_holds_the_row_and_stops_no_other(self):
+        """off the queue now, the torrent would stay in its client for good: no run looks at it again"""
+        self.gone()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        self.many(2)
+        real = self.qb.get
+
+        def once(path, **kw):
+            got = real(path, **kw)
+            if path == "torrents/files" and kw["hash"] == "o1":
+                raise T.QbitError("timed out")
+            return got
+        s = self.snap()
+        with mock.patch.object(self.qb, "get", once):
+            why = T.shared_payload_reason(self.torrents["f1"], s)
+            self.assertEqual(sorted(self.asked()), ["g0", "g1", "o1"])
+            self.assertEqual(T.shared_payload_reason(self.torrents["f1"], s), why)
+            self.assertEqual(self.asked(), [])                           # once a snapshot
+            self.lists["g1"] = [{"name": "Gone 1/x.mkv", "size": 1}]     # a list that does tell comes before it
+            self.forget()
+            self.assertIn("the files of Gone 1 are missing here", T.shared_payload_reason(self.torrents["f1"], self.snap()))
+        self.assertTrue(why.endswith(T.KEEP_UNREAD), why)
+        row = {"act": True, "category": "stalled", "waiting": "", "keep_in_client": why}
+        held, bad = T.queue_hold_staying([dict(row), dict(row, category="malware")])
+        self.assertEqual((held["act"], bad["act"], bad.get("held")), (False, True, None))
+        self.assertIn("the next run asks for it again", held["held"])
+
+    def test_files_that_are_missing_on_purpose_keep_nothing(self):
+        """a new category, or one whose files were cleaned up; also beside others that are still there"""
+        self.gone()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}, {"name": "Theirs/b.nfo", "size": 0}]
+        self.many()
+        self.goes()
+        self.forget()
+        with open(os.path.join(self.where, "else.mkv"), "w") as fh:
+            fh.write("x")
+        self.goes()
+        self.torrents = {k: v for k, v in self.torrents.items() if k == "f1"}
+        self.goes()
+
+    # 1.2.8: a torrent with only some of its files here, or that has no folder of its own
+    def write(self, name, n=3):
+        p = os.path.join(self.where, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write("n" * n)
+        return p
+
+    def test_a_torrent_without_a_folder_of_its_own(self):
+        """its path is the save folder, and a download that came later lies there: that says nothing about its own files"""
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(content_path="/data/other")
+        new = self.write("new.mkv")
+        self.all_keep(self.MISSING)
+        for own in ("Theirs/b.mkv", "Theirs/b.mkv.!qB"):
+            p = self.write(own)
+            self.goes()
+            os.remove(p)
+        for f in ({"priority": 0}, {"progress": 0}, {"size": 5}):         # one it doesn't want, has nothing of, or of another size
+            self.lists["o1"] = [dict({"name": "Theirs/b.mkv", "size": 1}, **f)]
+            self.forget()
+            self.goes()
+        os.remove(new)
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+
+    def test_its_own_folder_holds_some_other_file(self):
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(size=1000, amount_left=0)
+        self.write("Theirs/info.nfo", 20)
+        self.all_keep(self.MISSING)
+        with mock.patch.dict(o, amount_left=990):                          # it has 10 bytes, and 20 are here
+            self.goes()
+        for k in ("size", "amount_left"):
+            for v in (None, "1", True):
+                with mock.patch.dict(o, {k: v}):
+                    self.all_keep(self.MISSING)
+        os.symlink("/nowhere/at/all", os.path.join(self.where, "Theirs/b.mkv"))
+        self.all_keep(self.MISSING)
+        os.remove(os.path.join(self.where, "Theirs/b.mkv"))
+        self.write("Theirs/b.mkv", 1)
+        self.goes()
+
+    def test_one_with_all_its_bytes_here_is_not_asked(self):
+        self.gone()
+        self.torrents["o1"].update(size=3, amount_left=0)
+        self.write("Theirs/x.mkv", 3)
+        self.goes()
+        self.assertEqual(self.asked(), [])
+
+    def test_a_client_that_calls_the_folder_something_else(self):
+        """the list's first folder is the torrent's name in the client, and its folder here was renamed"""
+        self.gone()
+        self.torrents["o1"].update(content_path="/data/other/Renamed", size=1000, amount_left=0)
+        self.write("Renamed/info.nfo")
+        self.all_keep(self.MISSING)
+        self.write("Renamed/b.mkv", 1)
+        self.goes()
+
+    def test_kept_names_are_asked_again_before_they_keep_anything(self):
+        self.gone()
+        self.torrents["o1"].update(size=1000, amount_left=0)
+        self.write("Theirs/info.nfo")
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        self.goes()
+        self.assertEqual(self.asked(), ["o1"])                             # three snapshots, one read
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+        self.assertEqual(self.asked(), ["o1"] * 3)                         # what would keep it is asked for in each snapshot
+        s = self.snap()
+        for _ in range(3):
+            self.assertIn(self.MISSING, T.shared_payload_reason(self.torrents["f1"], s))
+        self.assertEqual(self.asked(), ["o1"])                             # and once in it
+        self.write("Theirs/c.mkv", 1)                                      # the client renamed the file since
+        self.lists["o1"] = [{"name": "Theirs/c.mkv", "size": 1}]
+        self.goes()
+        self.lists["o1"] = [{"name": "Theirs/d.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+        with mock.patch.object(T, "AWAY_SECONDS", 0):
+            self.all_keep(T.KEEP_LATE)
+        self.qb.fail = True
+        self.all_keep(T.KEEP_UNREAD)
+        self.qb.fail = False
+        for bad in ('{"qbit": {"o1": [1]}}', '{"qbit": {"o1": [["", 1]]}}', '{"qbit": {"o1": [["x", "1"]]}}', '{"qbit": {"o1": [["x"]]}}'):
+            with open(self.memory, "w") as fh:
+                fh.write(bad)
+            self.all_keep(self.MISSING)
+        for bad in ([], [{"name": "", "size": 5}], [{"size": 5}], [{"name": "Theirs/b.mkv"}], None):
+            self.lists["o1"] = bad
+            self.forget()
+            self.all_keep(self.MISSING)
+
+    def test_each_list_is_read_once(self):
+        self.gone()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        s = dict(self.snap(), away_sizes=None)
+        for _ in range(3):
+            self.assertEqual(T.shared_payload_reason(self.torrents["f1"], s), "")
+        self.assertEqual(self.asked(), ["o1"])
+        self.goes()                                                      # four snapshots, and what the first read is kept
+        self.assertEqual(self.asked(), ["o1"])
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]
+        self.forget()
+        self.all_keep(self.MISSING)
+        self.asked()
+        self.all_keep(self.MISSING)                                      # a remembered size keeps it as a read one does
+        self.assertEqual(self.asked(), [])
+
+    def test_a_memory_that_is_damaged_is_not_believed(self):
+        self.gone()
+        for bad in ("{", "[]", '{"qbit": 1}', '{"qbit": {"o1": []}}', '{"qbit": {"o1": ["5"]}}', '{"qbit": {"o1": 5}}', '{"other": {"o1": [5]}}'):
+            with open(self.memory, "w") as fh:
+                fh.write(bad)
+            self.all_keep(self.MISSING)
+        with mock.patch.object(T, "write_json_atomic", side_effect=OSError("full")):
+            self.forget()
+            self.all_keep(self.MISSING)
+
+    def test_a_slow_client_is_done_after_a_few_snapshots(self):
+        """a second for each list: the time runs out, the torrent stays for now, and the next snapshot goes on from there"""
+        self.gone()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        self.many(49)
+        clock, real = [0.0], self.qb.get
+
+        def slow(path, **kw):
+            clock[0] += path == "torrents/files"
+            return real(path, **kw)
+        self.qb.get = slow
+        with mock.patch.object(T.time, "monotonic", lambda: clock[0]):
+            for left in (30, 10):
+                s = self.snap()
+                why = f"cross-seed check incomplete ({left} file lists not read yet)"
+                for _ in range(3):                                       # the time is the snapshot's, not each torrent's
+                    self.assertEqual(T.shared_payload_reason(self.torrents["f1"], s), why)
+                self.assertEqual(len(self.asked()), T.AWAY_SECONDS)
+            self.assertEqual(T.shared_payload_reason(self.torrents["f1"], self.snap()), "")
+            self.assertEqual(len(self.asked()), 10)
+            self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 1}]     # found among the last ones: it stays
+            self.forget()
+            self.torrents["o1"] = self.torrents.pop("o1")
+            self.assertIn("not read yet", T.shared_payload_reason(self.torrents["f1"], self.snap()))
+            self.assertIn("not read yet", T.shared_payload_reason(self.torrents["f1"], self.snap()))
+            self.assertIn(self.MISSING, T.shared_payload_reason(self.torrents["f1"], self.snap()))
 
 
 class FinishedOrFake(Breaks, LB.Base):
@@ -572,6 +886,24 @@ class Pages(LB.C.ServiceBase):
             page = S.render_queue(rep, None, "")
             self.assertEqual(page.count(inside), 1, why)
             self.assertIn(f"href='{S.FOLDERS_HREF}'>Folders", page)
+        rep["rows"] = [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=f"cross-seed check incomplete ({n})")
+                       for i, n in ((1, "1 file list not read yet"), (2, "30 file lists not read yet"))]
+        page = S.render_queue(rep, None, "")
+        self.assertEqual(page.count("the next check goes on from there"), 1)
+        self.assertIn("They may use the same files.", page)
+        unread = f"cross-seed check incomplete (the file list of Theirs {T.KEEP_UNREAD}"
+        rep["rows"] = [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=unread) for i in (1, 2)]
+        page = S.render_queue(rep, None, "")
+        self.assertEqual(page.count("It may use the same files. The next check asks for it again. If this stays, that torrent"), 1)
+        self.assertIn("/settings?tab=integrations'>Integrations", page)
+        why = "cross-seed check incomplete (the files of Theirs are missing here)"
+        rep["rows"] = [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=why) for i in (1, 2)]
+        page = S.render_queue(rep, None, "")
+        self.assertEqual(page.count("It may use the same files. If their disk or mount is away, bring it back"), 1)
+        self.assertNotIn(inside, page)
+        self.assertEqual(S.untold_client_help("Theirs has a file in Deluge that isn't here, the size of one of these, so a shared "
+                                              "file can't be ruled out"), S.untold_client_help(why))
+        self.assertIn(f"href='{S.FOLDERS_HREF}'>Folders", page)
         self.assertEqual(S.untold_client_help("cross-seed check incomplete (more than 9 files in the torrent folders)"), ("", ""))
         self.assertEqual(S.untold_client_help(T.NOT_HERE_WORDS), ("", ""))
 

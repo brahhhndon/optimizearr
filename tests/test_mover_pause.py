@@ -553,7 +553,7 @@ class Page(unittest.TestCase):
     def test_act_args(self):
         svc = S.Service.__new__(S.Service)
         svc.cfg = {"instances": {"rad": {"app": "radarr", "mode": "tiered"}}}
-        f = {"do": "delete-file", "instance": "rad", "item": "3", "title": "X", "file": "7", "after": "search"}
+        f = {"do": "delete-file", "instance": "rad", "item": "3", "title": "X", "file": "7", "fname": "X.mkv", "after": "search"}
         args, _ = svc.act_args(dict(f, blocklist="1"))
         self.assertIn("--blocklist", args)
         self.assertNotIn("--blocklist", svc.act_args(f)[0])

@@ -5,6 +5,7 @@ The routes are walked from the handler's own code (tests/test_login_choice.py), 
 written. Every name and address here is made up. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
 import copy
+import datetime
 import ipaddress
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -205,6 +207,41 @@ class Names(Base):
         self.seed()
         self.none(self.named(self.cookie(VPW)))
 
+    def test_an_imported_list_of_people(self):
+        """1.2.8: staged from a Janitorr file, and still in the plan's own copy after Unstage"""
+        self.start()
+        self.svc.set_password(PW, PW, first=True)
+        self.svc.set_viewer_password(VPW, VPW)
+        self.seed()
+        edit = {"kind": "import", "source": "janitorr", "id": "", "key": "import:janitorr", "instances": {}, "blocks": {
+            "leaving_soon": {"libraries": {"radarr": {"skip_favorites": True, "favorites_users": ["Nia-Marker", "Omar-Marker"]}}},
+            "queue_clean": {"ignore": {"trackers": ["new.example"]}}}}
+        with open(self.svc.config_path) as fh:
+            cfg = json.load(fh)
+        cfg["queue_clean"] = {"ignore": {"trackers": ["own-tracker.example"]}}
+        self.wj(self.svc.config_path, cfg)
+        self.svc.page_changed()
+        view = self.cookie(VPW)
+        for staged in ([edit], []):
+            self.svc.plan_result = {"at": "2026-12-24T07:00:00", "rc": 0, "edits": [copy.deepcopy(edit)]}
+            with mock.patch.object(self.svc, "pending_edits", lambda _s=staged: copy.deepcopy(_s)):
+                for p in ("/changes", "/api/changes"):
+                    c, b, _ = self.req("GET", p, view)
+                    self.assertEqual((c, re.findall("[a-z]+" + MARK, b.decode().lower())), (200, []), p)
+                api = json.loads(b)
+                self.assertEqual(self.svc.changes_status()["plan"]["edits"], [edit])             # the plan's own copy is whole
+                self.assertEqual(api["plan"]["stale"], not staged)
+                for es in (api["plan"]["edits"], api["edits"] if staged else api["plan"]["edits"]):
+                    self.assertEqual(es[0]["blocks"]["leaving_soon"]["libraries"]["radarr"]["favorites_users"], [S.LS_SOMEONE])
+                if staged:
+                    page = self.req("GET", "/changes", view)[1].decode()
+                    self.assertIn("added to yours, together: 3 people", page)
+                    self.assertIn("added to yours, together: 2 names", page)
+                    self.assertNotIn("own-tracker", page)
+                    own = self.req("GET", "/changes", self.cookie(PW))[1].decode()
+                    self.assertIn("added to yours, together: own-tracker.example, new.example", own)
+                    self.assertIn("added to yours, together: 3 people", own)
+
     def test_open_pages(self):
         self.start(L.TOKEN, token_for="post")
         self.seed()
@@ -318,6 +355,26 @@ class Off(Home):
 
 
 class Reads(Home):
+    def test_older_file_lists_stay_with_the_owners_login(self):
+        """1.2.7 (I4-2): the comparison of an older file list with now, as a page and as a file, and the list itself"""
+        self.start()
+        film = {"lib": "radarr", "app": "radarr", "item": 1, "tmdb": 1, "title": "Made Up Lost Film", "year": 2020, "season": None,
+                "file": 1, "size": 5 * 10 ** 9, "path": "/m/a.mkv"}
+        model = types.SimpleNamespace(state_dir=self.svc.state_dir, c={"instances": {"radarr": {}}})
+        for day, rows in ((4, [film]), (11, [])):
+            with mock.patch.object(S.arrtool, "now", lambda d=day: datetime.datetime(2026, 1, d, 7).astimezone()):
+                S.arrtool.write_storage_files(model, rows, {"radarr": len(rows)})
+                S.arrtool.keep_storage_copy(model, {"radarr": len(rows)})
+        name = min(S.arrtool.storage_copies(self.svc.state_dir), key=lambda c: c["at"])["name"]
+        own = self.cookie(PW)
+        self.assertEqual(self.status(), 200)                     # home viewing is on
+        for q in ({"view": "gone"}, {"view": "gone", "fmt": "csv"}, {"view": "gone", "fmt": "json"}, {}):
+            url = S.page_url(S.STORAGE_COPY_PATH, name=name, **q)
+            c, b, _ = self.req("GET", url, own)
+            self.assertEqual((c, b"Made Up Lost Film" in b), (200, bool(q)), q)
+            c, b, _ = self.req("GET", url, self.home)
+            self.assertEqual((c, b"Made Up Lost Film" in b, b[:2] == b"\x1f\x8b"), (403, False, False), q)
+
     def test_the_viewers_pages_and_nothing_more(self):
         self.start()
         self.svc.set_viewer_password(VPW, VPW)

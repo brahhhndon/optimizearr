@@ -84,6 +84,16 @@ class StaysInTheQueue(Base):
         r, _ = self.row(runs=6, cfg=on, state="downloading")
         self.assertEqual((r["category"], r["act"], r["held"]), ("slow", False, T.QUEUE_STAYS_WORDS))
 
+    def test_a_check_that_is_not_done_yet_holds_it_for_this_run(self):
+        """1.2.7: off the queue but still in its client, no run would look at it again"""
+        late = f"cross-seed check incomplete (3 file lists {T.KEEP_LATE}"
+        row = {"act": True, "category": "stalled", "waiting": "", "keep_in_client": late}
+        got = T.queue_hold_staying([dict(row), dict(row, category="malware"), dict(row, keep_in_client="private torrent"),
+                                    dict(row, held="x"), dict(row, act=False, waiting="1 strike")])
+        self.assertEqual([r["act"] for r in got], [False, True, True, True, False])
+        self.assertIn("the next run goes on with it", got[0]["held"])
+        self.assertEqual((got[3]["held"], got[4]["waiting"], got[4].get("held")), ("x", "1 strike", None))
+
     def test_what_goes_as_before(self):
         with NONE_SHARED:
             r, _ = self.row(private=False)                               # it may leave its client: gone from both
@@ -680,7 +690,7 @@ class AskedAgain(WholeRun):
             self.runs(3, qb=qb, apply=False)
             rows = self.report()["rows"]
             self.assertEqual([r["act"] for r in rows], [True, True])
-            ids = [T.queue_row_id(r) for r in rows]
+            ids = [f"{T.queue_row_id(r)}|{T.queue_does(r['path'])}" for r in rows]
             out = str(self.go(qb=qb, only_ids=",".join(ids), max=2, understood=True))
             rep = self.report()
             self.assertEqual([r.get("removed") for r in rep["rows"]], [True, None])

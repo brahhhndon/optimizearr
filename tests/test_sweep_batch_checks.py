@@ -186,6 +186,96 @@ class PlanGoesStale(_Sweep):
             out = self.sweep()
         self.assertEqual(self.calls, ["radarr:1:"], out)
 
+    def movie(self, **change):
+        """a plan_hook: Barbershop is changed in Radarr once the list is made"""
+        return lambda _plan: next(m for m in self.radarr.items if m["id"] == 3).update(change)
+
+    def test_a_movie_unmonitored_after_the_plan_is_not_searched(self):
+        out = self.sweep(plan_hook=self.movie(monitored=False))
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, it is no longer monitored: radarr Barbershop", out)
+
+    def test_nor_one_whose_files_were_not_listed(self):
+        def hook(plan):
+            self.movie(monitored=False)(plan)
+            for r in (r for rs in plan.values() for r in rs):
+                r["file_ids"] = None
+        out = self.sweep(plan_hook=hook)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+
+    def test_nor_one_tagged_to_be_left_out_since(self):
+        real = self.radarr.get
+        with mock.patch.object(self.radarr, "get", lambda p: [{"id": 5, "label": "leave"}] if p == "/tag" else real(p)):
+            out = self.sweep(plan_hook=self.movie(tags=[5]), exclude_tags=["leave"])
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, it has a tag in sweep.exclude_tags: radarr Barbershop", out)
+
+    def test_nor_one_in_a_keep_profile_since(self):
+        def hook(plan):
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="1080p · Keep"))
+            self.movie(qualityProfileId=77)(plan)
+        out = self.sweep(plan_hook=hook, skip_keep=True)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, its profile is '1080p · Keep' now: radarr Barbershop", out)
+
+    def test_nor_one_in_a_profile_on_its_way_out(self):
+        """1.2.8 (L2-5, H3-1): put into one that delete_profiles names since the list was made; Keep has no part in it"""
+        def hook(plan):
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="Old one"))
+            self.movie(qualityProfileId=77)(plan)
+        self.model.c["instances"]["radarr"]["delete_profiles"] = ["Old one"]
+        out = self.sweep(plan_hook=hook, skip_keep=False)
+        self.assertEqual(self.calls, ["radarr:1:"], out)
+        self.assertIn("not searched, its profile 'Old one' is in the library's delete_profiles", out)
+
+    def sonarr_row(self, **change):
+        series = {"id": 1, "monitored": True, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}
+        eps = [{"id": i, "seasonNumber": 1, "monitored": True} for i in (1, 2, 3)]
+        r = dict({"instance": "sonarr", "app": "sonarr", "id": 1, "season": 1, "lane": "missing", "episodes": [1, 2],
+                  "file_ids": None}, **change)
+
+        def get(p):
+            if isinstance(p, str) and p in answers:
+                if isinstance(answers[p], Exception):
+                    raise answers[p]
+                return answers[p]
+            raise RuntimeError("HTTP 404")
+        answers = {"/series/1": series, "/episode?seriesId=1": eps, "/qualityprofile": []}
+        cli = SimpleNamespace(get=get)
+        return r, series, eps, answers, lambda: T.files_changed(self.model, cli, "sonarr", r)
+
+    def test_sonarr_the_series_the_season_and_the_episodes(self):
+        self.model.c["sweep"] = {}
+        r, series, eps, _a, why = self.sonarr_row()
+        self.assertEqual((why(), r["episodes"]), ("", [1, 2]))
+        eps[0]["monitored"] = False                                  # one of two: only the other is searched
+        self.assertEqual((why(), r["episodes"]), ("", [2]))
+        eps[1]["monitored"] = False
+        self.assertEqual(why(), "its episodes are no longer monitored")
+        series["monitored"] = False
+        self.assertEqual(why(), "it is no longer monitored")
+        r, series, eps, _a, why = self.sonarr_row(episodes=[1, 2, 3])        # a season search stays one
+        eps[0]["monitored"] = False
+        self.assertEqual((why(), r["episodes"]), ("", [1, 2, 3]))
+        for e in eps:
+            e["monitored"] = False
+        self.assertEqual(why(), "its episodes are no longer monitored")
+        r, series, eps, _a, why = self.sonarr_row(lane="x264", episodes=None)
+        self.assertEqual(why(), "")
+        series["seasons"][0]["monitored"] = False
+        self.assertEqual(why(), "its season is no longer monitored")
+
+    def test_sonarr_what_cannot_be_read_is_not_searched(self):
+        self.model.c["sweep"] = {}
+        for path, answer in (("/series/1", RuntimeError("HTTP 500")), ("/series/1", {"id": 2, "monitored": True}),
+                             ("/episode?seriesId=1", RuntimeError("HTTP 500")), ("/episode?seriesId=1", None)):
+            with self.subTest(path=path, answer=answer):
+                _r, _s, _e, answers, why = self.sonarr_row()
+                answers[path] = answer
+                self.assertIn("can't be read again", why())
+        self.model.c["sweep"] = {"exclude_tags": ["leave"]}
+        self.assertIn("can't be read again", self.sonarr_row()[4]())          # its tags
+
     def test_a_skip_pressed_during_the_batch_counts(self):
         def search(model, cli, app, r, near):
             self.calls.append(T.target_key(r))
@@ -333,7 +423,7 @@ class CountsSearches(_Sweep):
             for lane in p:
                 p[lane] = []
             p["missing"] = [dict(rows[0], id=1000 + i, lane="missing", skip="", guard=None, hot=False) for i in range(5)]
-        with mock.patch.object(T, "files_changed", lambda *a: ""):
+        with mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(T, "lossless_now", lambda *a: ""):
             out = self.sweep(search=search, plan_hook=five, lanes={"missing": 20})
         self.assertEqual((len(tries), self.counted()), (3, 3), out)
         self.assertIn("3 searches in a row got no clear answer; ending this run", out)
@@ -385,6 +475,7 @@ class CostlySearches(_Sweep):
             return p
         with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
+                    T, "lossless_now", lambda *a: ""), mock.patch.object(          # the made-up titles aren't in the arr
                     T, "queued_targets", lambda clients, failed, stuck=(): failed.update(unread) or set()), \
                 mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(time, "time", lambda: clock[0]):
@@ -1566,6 +1657,7 @@ class ResultsOfARun(_Sweep):
         so.wanted_missing_records = [
             {"id": sn * 100 + e, "seriesId": 9, "seasonNumber": sn, "episodeNumber": e, "airDateUtc": "2020-01-01T00:00:00Z",
              "series": {"title": "Pack Show", "qualityProfileId": 1}} for sn in (1, 2) for e in (1, 2, 3)]
+        so.episodes = list(getattr(so, "episodes", [])) + [dict(e, monitored=True) for e in so.wanted_missing_records]
         self.sonarr, self.radarr = so, ra
         self.clients.update(sonarr=(so, "sonarr", "4.0.20"), radarr=(ra, "radarr", "6.4.4"))
         self.sweep(search=T.search_target)
