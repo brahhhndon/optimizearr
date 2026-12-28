@@ -48,7 +48,7 @@ class Glossary(unittest.TestCase):
         h = S.render_help()
         self.assertIn("<dt id='buttons'>", h)
         self.assertIn("ends in … shows what it will do on the next page", visible(h))
-        self.assertIn("href='/help#buttons'>a button ending in … asks first</a>", S.page("Status", ""))
+        self.assertIn("href='/help#buttons'>A button ending in … asks first</a>", S.page("Status", ""))
 
 
 class NoPassword(unittest.TestCase):

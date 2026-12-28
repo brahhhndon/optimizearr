@@ -7,7 +7,9 @@ about the rest. A real problem is pushed at once and reminded twice; when its ch
 pushes only its own findings, to the targets you set up: ntfy, Discord, Slack, Telegram, Pushover, Gotify, Apprise
 (and through it Matrix, email and the rest) and plain webhooks.
 
-**On this page:** [Your first target](#your-first-target) · [Targets](#targets) · [Levels](#levels) · [Quiet hours, digest and the weekly report](#quiet-hours-digest-and-the-weekly-report) ·
+**On this page:** [Your first target](#your-first-target) · [Targets](#targets) · [Levels](#levels) ·
+[When a message can't be delivered](#when-a-message-cant-be-delivered) ·
+[Quiet hours, digest and the weekly report](#quiet-hours-digest-and-the-weekly-report) ·
 [Leaving Soon for the household](#leaving-soon-for-the-household) · [Delivery log and mutes](#delivery-log-and-mutes)
 
 Add targets on **Settings → Notifications** (each with **Send test**, and a **Preview** of what the daily digest and
@@ -69,8 +71,8 @@ Every type, with its fields:
   `X-Gotify-Key` header (never in the URL). Priority 8 for high, 3 for low, 2 for resolved and the digest (its app
   makes a sound from 4); with `base_url` a click opens the page.
 - **pushover:** no URL (Pushover's own API). `token_env` holds the application token and `user_env` your user or
-  group key. Priority 1 for high and -1 for the rest, without a sound (never 2, which retries until acknowledged); cut at 1024
-  characters.
+  group key. Priority 1 for high and -1 for the rest, without a sound (never 2, which retries until acknowledged). A
+  message over 1024 characters is cut at the end of a line and says so; the link is a field of its own.
 - **telegram:** no URL. `token_env` holds the bot token (from @BotFather) and `chat_id` is the chat, group (starting
   with `-`) or `@channel` to post in. Plain text, so nothing in a release name formats or links, and no link
   previews. Everything but a high alert arrives without a sound. The bot token sits in Telegram's URL, so that URL is treated as a secret too.
@@ -78,7 +80,8 @@ Every type, with its fields:
   mention a channel or a person or make a link; links don't unfurl.
   Slack has no silent message: how loud it is, is the channel's own setting.
 - **apprise:** the way to reach Matrix, email and the other services [Apprise](https://github.com/caronc/apprise) supports: run the [Apprise API](https://github.com/caronc/apprise-api) container and add it as a target. It posts `{title, body, type, format}` to the Apprise API. Point `url_env` at `http://apprise:8000/notify/<key>` for a saved config. For the stateless `http://apprise:8000/notify`, set `urls_env` to the variable holding the Apprise URLs.
-- **discord:** a webhook URL. Mentions are switched off, and messages are cut at 2000 characters.
+- **discord:** a webhook URL. Mentions are switched off. A message over 2000 characters is cut at the end of a line, ends with
+  "… and more on the status page" and keeps its link (Slack and Telegram the same, at their own limits).
   Everything but a high alert arrives without a sound or a push. With
   `"embeds": true` (or the Discord tick box when adding it) each alert is one embed: its side bar red, green or blue by
   severity, its title linking to the page when `notify.base_url` is set. Text only: no thumbnail, image or icon, so
@@ -104,13 +107,23 @@ to a household or to one requester keep the link to the start page, because thos
 
 | Level | What | Push |
 |---|---|---|
-| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)) or a disk nearly full (its push is called "Disk nearly full", alert key `disk running out: nearly full`), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
+| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, Radarr or Sonarr not answering (`app not answering`), the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)) or a disk nearly full (its push is called "Disk nearly full", alert key `disk running out: nearly full`), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
 | low | an update's own changes waiting for your Apply (`update to apply`, once a version), new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), a library that check couldn't reach, and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
 can't read, and are "fixed" only when none is left; something new is pushed even while an older one is open. A library
-that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing.
+that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing. The config
+check does the same with a second look 10 minutes later; the upgrade search waits meanwhile.
+
+**Radarr or Sonarr not answering is one problem** (1.2.7, alert key `app not answering`), whatever fails because of it. One
+push names the library and the jobs that failed on it, and one says that it answers again, after the first check that reads
+it. When every check that reads it is turned off, the problem ends and says so. A stopped container's name often can't be
+found in Docker: that counts here only while the library is already known not to answer, as on its own it can be a wrong
+address. Then the failed checks that only
+read run once more by themselves, if they are turned on; one that changes something waits for its own time. A second
+library that stops answering is pushed too. The jobs keep their own alerts for every other fault. A job you muted or moved
+to another level, or a muted or moved `app not answering`, goes the way it went before: each job by its own rule.
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 
@@ -126,11 +139,37 @@ alerts still open" (open alerts, as Status' Broken now lists them; To fix's prob
 each line starts with the kind's name. (Before 1.0.4 it said "problems still open".) (Before 1.0.2 titles were the raw key, such as
 "Optimizearr: new release groups" or "resolved: Config check failed": a filter on that text needs updating.)
 
+## When a message can't be delivered
+
+A target that gives no answer, is rate-limiting (429) or has an error of its own (5xx) gets the message again after 1,
+5, 15 and 60 minutes, then every hour, for up to 24 hours. This holds for every kind: alerts, "fixed" messages, the
+digest and the weekly report.
+
+- Messages that wait for the same target are tried together. An urgent alert starts the times again, so it is tried after a
+  minute even when older messages are at an hour.
+- Only the target that failed gets it again, and its text starts with "Sent late: this is from …".
+- A refusal (401, 403, 404, 400) or a login page in the way means that a setting is wrong. It isn't sent again: fix what
+  the Delivery log says, then press **Send test**.
+- An alert whose problem is fixed meanwhile is dropped. A target that never got the problem doesn't get the "fixed".
+- A reminder, or newer words for the same problem, takes the place of the alert that waits: never both.
+- In quiet hours only high alerts are tried again. The rest wait until they end.
+- A restart loses nothing. What waits is in `state/service.json` with its text, never a target's address or key. At
+  most 50 messages wait for one target.
+- When a target was reached and gave no answer in time (20 seconds), nobody can tell whether it took the message. It is
+  sent once more, never a third time, so you can get one twice.
+- Messages that wait for the same target are tried together: one that still gives no answer costs one try.
+
+**A target that keeps failing** is a row on To fix, *Notifications that don't arrive*: when its last three messages failed,
+or when one failed and it has taken none for a day. The row says what the answer means and has **Send test**; it goes away
+with the next message that arrives. On Settings → Notifications the target's own row says when it last took a message,
+how many failed since and how many wait.
+
 ## Quiet hours, digest and the weekly report
 
 - **Quiet hours** (`notify.quiet_hours`, e.g. `"23:00-07:00"`; Settings → Notifications): low alerts and "fixed"
-  pushes raised inside the window wait for the digest. High alerts still push at once: a problem that needs you
-  doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
+  pushes raised inside the window wait for the digest. A target that gets high alerts only takes no digest: the
+  "fixed" of a problem it was told about comes by itself when quiet hours end. High alerts still push at once: a
+  problem that needs you doesn't wait for morning. (The upgrade search has quiet hours of its own, `sweep.quiet_hours`.)
 - **Daily digest** (`notify.digest_at`, 08:00): one push with what waited (digest-level alerts, quiet-hours ones)
   and every problem still open past its last reminder. It is not sent inside quiet hours: when its time falls in
   them, it goes out as they end. Nothing is sent when there is nothing to say. A muted alert is left out, here and in

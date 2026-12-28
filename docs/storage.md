@@ -47,7 +47,8 @@ already makes.
   files have more than one codec shows **mixed**. A text box filters by title, path, library, codec or quality, and the score
   column sorts too. Each row links to its title page and offers **Stage: Efficient (prefer smaller)** where that
   library takes it, so the upgrade search looks for a smaller copy while the file scores below Tier 7 (a
-  better-ranked file stays, however big); a library whose rows have no such button says why
+  better-ranked file stays, however big). A library on **Smallest files** isn't offered it: it goes further already. A
+  library whose rows have no such button says why
   in one muted line above the list, each library's reason and the one thing to do folded under it (for example,
   tick Efficient on Settings → Libraries). Rows replaced since
   the audit are marked; Read only libraries are hidden unless you ask.

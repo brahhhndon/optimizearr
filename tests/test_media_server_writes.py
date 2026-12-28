@@ -481,8 +481,8 @@ class PageWords(unittest.TestCase):
     def test_footer_and_intros(self):
         html = S.page("Status", "")
         self.assertNotIn("never renames", html)
-        self.assertIn("a button ending in … asks first", html)
-        self.assertIn("Nothing deletes media on its own", html)
+        self.assertIn("A button ending in … asks first", html)
+        self.assertIn("never deletes from your library on its own", html)
         for t in ("Jellyfin / Emby", "Find"):
             self.assertIn(t, S.PAGE_INTRO)
         self.assertIn("class=intro", S.page("Find: heat", ""))

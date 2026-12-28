@@ -219,7 +219,7 @@ class ReadOnly(unittest.TestCase):
             self.assertIn("this tool does not search here", w)
             self.assertNotIn("the upgrade search", w)
         w = " ".join(S.title_state(movie(protected=True), {"sweep_protected": True})["words"])
-        self.assertIn("the upgrade search still looks", w)
+        self.assertIn("looks here only for missing titles and ones under the quality cutoff", w)
 
 
 class BestLost(unittest.TestCase):

@@ -2556,9 +2556,9 @@ def night_job_rows(n, j, rec):
     the runs that worked, one for those that found something and one for those that need a setting, with how many and
     the last one's time"""
     label, last = job_label(n)[0], str((j or {}).get("last") or "")
-    base = {"kind": "job", "pill_whole": True, "log": n, "change": ""}
+    base = {"kind": "job", "pill_whole": True, "log": n}
     out = [dict(base, at=str(r.get("at")), what=f"{label} ran", bad=True, pill="", run_at=r.get("at"),
-                result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
+                change=run_why_words(n, r), result=f"{RUN_DOT_WORDS['failed']} (exit {r.get('rc')})")
            for r in rec["failed"] if local_dt(r.get("at"))]
     more = _int((rec["n"].get("failed") or [0])[0]) - len(rec["failed"])
     if more > 0 and out:
@@ -2624,7 +2624,7 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
                             "result": RUN_DOT_WORDS[kind] + (f" (exit {r.get('rc')})" if kind == "failed" else ""),
                             "pill": {"ok": "p-ok", "findings": "p-run", "setup": "p-warn"}.get(kind, ""),
                             "pill_whole": True,
-                            "change": said[:160], "log": n, "run_at": r["at"]})
+                            "change": run_why_words(n, r) if kind == "failed" else said[:160], "log": n, "run_at": r["at"]})
     for u in upgrades or []:
         if inside(u.get("date")):
             word = {"up": "upgraded", "down": "downgraded"}.get(u.get("change"), "imported")
@@ -2743,10 +2743,15 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
     for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
                          ("findings", "found something", "found something")):
         # jobs, not runs: one with several lines (each failed run has its own) says how many its link shows
-        c = len({str(e.get("log") or "") for e in night_only(rows, k)})
+        logs = sorted({str(e.get("log") or "") for e in night_only(rows, k)})
+        c = len(logs)
         if c:
+            # 1.2.7 (F16-3): the failed ones by name, so a night with one bad job says which here
+            named = [job_label(x)[0] for x in logs[:3] if x in JOB_ORDER] if k == "failed" else []
             jobs.append(a(k, f"{c:,} {one if c == 1 else many}"
-                          + (f" ({plural(lines[k], 'line')})" if lines[k] != c else "")))
+                          + (f" ({plural(lines[k], 'line')})" if lines[k] != c else ""))
+                        + (_e(f" ({', '.join(named)}" + (f" and {c - len(named)} more)" if c > len(named) else ")"))
+                           if named else ""))
     c = len({str(e.get("log") or "") for e in night_only(rows, "worked")})
     if not jobs and c:
         jobs.append(a("worked", f"{c:,} worked" + (f" ({plural(lines['worked'], 'line')})" if lines["worked"] != c else ""))

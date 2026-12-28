@@ -21,6 +21,7 @@ ALERT_FIX = {
     EDITS_ALERT: ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
+    APP_DOWN_ALERT: ("Radarr or Sonarr isn't answering", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
     "keep fixed": ("Kept fixed by itself", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "Keep it fixed"),
@@ -41,7 +42,8 @@ _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 # a kind's name as a noun, for "fixed: Config check" (default: its words above without a trailing " failed")
 ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusing the config",
               "state not writable": "Saving its own state", "sweep stopped on an error": "Upgrade search",
-              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems"}
+              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems",
+              APP_DOWN_ALERT: "Radarr or Sonarr not answering"}
 # what the owner does about each kind: the last sentence of its push and of its digest line
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
@@ -117,13 +119,6 @@ def resolved_text(key, lasted, why=""):
     head = sentence(w) if w else f"{alert_noun(key)} is fixed"
     after = ALERT_AFTER.get(str(key or ""), "")
     return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
-
-
-_FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|s)?, (\d+) health error(?:\(s\)|s)? on "
-                           r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
-
-
-_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
 
 
 def fleet_open_count(summ):
@@ -273,7 +268,7 @@ def alert_fix_html(key, msg=None):
 # when they failed too (all read-only, each once per RUN_NOW_EVERY); a fixed name, never a job from the request
 RECHECK_APPS = "recheck-apps"
 # an open problem's own check: its row's Run again runs this job (never the Apps check for every problem)
-PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
+PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", APP_DOWN_ALERT: "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
 # a problem that is its job's failure said in more words: Status shows one row for both
 PROBLEM_OF_JOB = {"queue clean safety stop": "queue-clean", "fleet problems": "fleet"}
 RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Check apps again", "drift": "Check for edits again",
@@ -479,6 +474,8 @@ def problem_words(key, msg):
             "They came with the update: nobody edited Radarr or Sonarr. " + UPDATE_LOCKED[:-1]
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
+    if k == APP_DOWN_ALERT:
+        return ErrorWords("said", text.rstrip("."), ".", "Check that it is running.", "")
     if k == EDITS_ALERT:
         return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
@@ -995,15 +992,23 @@ VARIANT_DOES = {"Keep": "Keep this copy: the file you have stops being replaced.
                 "Efficient": "Efficient: this title prefers smaller files."}
 
 
+def small_files_skip(n, libs):
+    """1.2.7: the per-title choices library n is not offered: Efficient in a "Smallest files" library, where its upgrades
+    stop earlier than the library's own, so it can keep a bigger file"""
+    inst = (libs or {}).get(n)
+    return ("Efficient",) if isinstance(inst, dict) and inst.get("small_files") is True else ()
+
+
 def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, only=None, current=(), staged=(),
-                    short=False):
+                    short=False, skip=()):
     """"Stage: Keep this copy" / "Stage: Efficient (prefer smaller)" for a title, where that library takes them (ov: overlay_choices).
     The page resolves the TVDB/TMDB id itself when the form comes back; these fields only name the title.
     only: the one variant a row is about (a watch row's Keep or Efficient), never the other's button. On a title
     page (back): current, the variants already in effect for it (its profile, or its library's overlay list), get no
     button; staged, the ones waiting on Changes, a "waiting on Changes →" pill instead; and one line says what each
     does. short: a list's rows, where one line above says what Efficient does: the button names it only
-    ("Stage: Efficient"), so 25 rows don't each repeat "(prefer smaller)" (review 3, B8)"""
+    ("Stage: Efficient"), so 25 rows don't each repeat "(prefer smaller)" (review 3, B8). skip: choices this library
+    isn't offered (small_files_skip); one already in effect or staged still shows its way back"""
     if not ov or instance not in ov:
         return ""
     if only:
@@ -1013,7 +1018,7 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
     elif not (back and TITLE_BACK_RX.match(str(back))):
         # a list's rows offer Keep and Efficient only (1.1.1): a style and Standard need to know where the title sits,
         # which its title page does (and To fix's bars offer the styles for ticked rows)
-        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS]}
+        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS and v not in skip]}
         if not ov[instance]:
             return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
@@ -1026,7 +1031,7 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         # 1.1.1: Standard, the way back to the library's own ladder, for a title in Keep, Efficient or a style
         held_in = cur & set(ov[instance])
         for v in list(ov[instance]) + (["Standard"] if held_in and "Standard" not in cur else []):
-            if v in cur:
+            if v in cur or (v in skip and v not in stg):
                 continue
             does.append(variant_does(v))
             if v in stg:
@@ -5179,6 +5184,8 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
         at = len(run) + 1 if g.get("after") and len(out) > len(run) else 0
         out.insert(at, gate_form(g["action"], g["fields"], g.get("label") or "Go on…",
                                  g["cls"] if g.get("cls") in ("pri", "del", "") else "del"))
+    if isinstance(i.get("notify_test"), int):          # 1.2.7: a notification target that takes no messages
+        out.append(post_form("/settings/notify-test", {"index": i["notify_test"]}, "Send test", "pri rowpri"))
     if isinstance(i.get("rename"), list) and i["rename"]:
         out.insert(0, fix_rename_form(i["rename"], back, bool(i.get("rename_more"))))
     # a Stage is the row's own fix (nothing reaches the arrs until Apply): before a link to another page, and the

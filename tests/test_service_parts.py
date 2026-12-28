@@ -104,7 +104,7 @@ class PartsAreLoaded(unittest.TestCase):
         src = _testenv.service_source()
         ast.parse(src)
         self.assertNotRegex(src, r'(?m)^_load_part\(')
-        self.assertIn("class Service:", src)
+        self.assertIn("class Service(PushRetry):", src)
         self.assertIn("class Handler(", src)
 
     def test_no_part_starts_inside_a_statement(self):
@@ -164,7 +164,7 @@ class OneModule(unittest.TestCase):
     def test_inspect_reads_a_function_from_its_part(self):
         src = inspect.getsource(S.Service.run_apply)
         self.assertTrue(src.lstrip().startswith("def run_apply("))
-        self.assertIn("class Service:", _testenv.getsource(S.Service).split("\n")[0])
+        self.assertIn("class Service(PushRetry):", _testenv.getsource(S.Service).split("\n")[0])
         self.assertTrue(_testenv.getsource(S.Handler).startswith("class Handler("))
 
     def test_the_joined_module_defines_every_name_it_reads(self):

@@ -52,6 +52,7 @@ def _load_part(name):
 
 
 _load_part("01_helpers")
+_load_part("01_push_retry")
 _load_part("02_service")
 _load_part("03_page_shell")
 _load_part("04_ranks_organize")

@@ -331,6 +331,27 @@ def pace_long(v):
     return why + " The forecast uses only the days since."
 
 
+OLD_READING = datetime.timedelta(days=2)      # a library's last audit this much older than the newest one isn't today's
+
+
+def mark_old_readings(libs, now=None, monday=None):
+    """1.2.7 (F1-3): mark each library whose last reading ("at") is over two days older than the newest one, or with monday
+    (the shown week's) from before that week: "old" is its day, and the pages leave it out of the totals and of "vs last
+    week" and say "last read Dec 15". -> libs"""
+    ats = {n: parse_iso(v.get("at")) for n, v in libs.items()}
+    newest = max((t for t in ats.values() if t is not None), default=None)
+    for n, t in ats.items():
+        libs[n]["old"] = str(libs[n].get("at"))[:10] if t is not None and (
+            newest - t > OLD_READING or monday is not None and t < monday and now - t > OLD_READING) else None
+    return libs
+
+
+def old_readings_words(libs, now=None):
+    """"Left out of the totals: radarr (last read Dec 15)." for the libraries that aren't read any more, or "" """
+    old = old_readings(libs, now)
+    return f"Left out of the totals: {', '.join(old[:20])}{f' and {len(old) - 20} more' if len(old) > 20 else ''}." if old else ""
+
+
 def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
     """per library series for /trends, /api/summary and /metrics. only: the libraries to read (Service.trends: the
     config's own, so a removed one is left out). soon: the alert's days (notify.disk_days). "early": the early
@@ -379,8 +400,9 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
                    "lent": lent,
                    "bytes": last.get("bytes")}
+    mark_old_readings(libs)
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
-    return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in libs.items()}) if len(ns) > 1]
+    return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in read_lately(libs).items()}) if len(ns) > 1]
 
 
 def _nearest(rows, when, slack_days):
@@ -484,13 +506,16 @@ def weekly_numbers(state_dir, now, only=None, soon=DISK_SOON):
         # the week itself went down too, never beside a "+3"
         eta = (tr.get("burn") or {}).get("eta_days") if isinstance(closing, int) and isinstance(cut_now, int) \
             and closing > cut_now else None
-        out[n] = {"x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
+        out[n] = {"at": last.get("at"), "x265_now": x265_share(last), "x265_4w": x265_share(w4) if w4 is not None and w4 is not last else None,
                   "cutoff_now": cut_now, "cutoff_7d": closing, "cutoff_eta_days": eta,
                   "misscored": last.get("misscored"), "files": last.get("files"),
                   "days_left": tr.get("days_left"), "pace": tr.get("pace"), "jump": tr.get("jump"), "kind": tr.get("kind"),
                   "early": tr.get("early"), "low": tr.get("low"), "free": last.get("free_bytes"),
                   # disk_forecast's own bar (a week of nights, since the last jump in free space)
                   "history_ok": tr.get("pace") is not None}
+    for v in mark_old_readings(out, now, monday).values():
+        if v["old"]:
+            v.update(x265_4w=None, cutoff_7d=None, cutoff_eta_days=None)       # an old number has no "since last week"
     return out
 
 
@@ -596,18 +621,20 @@ def render_weekly(d, ago=0):
                    "you and what the jobs did are kept for the current week.</p>")
     elif d.get("headline") and not d["libraries"]:
         out.append(f"<section><p>{_e(d['headline'])}</p></section>")
-    if d["libraries"]:
+    fresh = read_lately(d["libraries"])
+    if fresh or d["libraries"] and not d.get("past"):       # an earlier week the audit never ran in has no numbers
         lv = d["libraries"]
         # one x265 share on the page: the gauge, to one decimal, the number the headline and the push carry
-        share = d.get("x265_pct") if isinstance(d.get("x265_pct"), (int, float)) else libs_x265_share(lv)
-        moved = x265_share_change(lv)[1]
-        cut = sum(_int(v.get("cutoff_now")) for v in lv.values())
-        cut7 = [v.get("cutoff_7d") for v in lv.values() if isinstance(v.get("cutoff_7d"), (int, float))]
-        dcut = cut - sum(cut7) if len(cut7) == len(lv) else None
+        # 1.2.7 (F1-3): only the libraries read this week are in the totals; the others keep their row, with its day
+        share = d.get("x265_pct") if isinstance(d.get("x265_pct"), (int, float)) else libs_x265_share(fresh)
+        moved = x265_share_change(fresh)[1]
+        cut = sum(_int(v.get("cutoff_now")) for v in fresh.values())
+        cut7 = [v.get("cutoff_7d") for v in fresh.values() if isinstance(v.get("cutoff_7d"), (int, float))]
+        dcut = cut - sum(cut7) if len(cut7) == len(fresh) else None
         under = (f"{moved:+.1f} pts in 4 weeks".replace("-", "\u2212") if share is not None and moved is not None else
-                 "no 4-week point yet")
+                 "no 4-week point yet" if fresh else "no library read this week")
         tiles = [("Below your quality", f"{cut:,}", f"{_weekly_count_delta(dcut, 0)} since last week" if dcut is not None
-                  else "titles to upgrade")]
+                  else "titles to upgrade") if fresh else ("Below your quality", "-", "no library read this week")]
         if not d.get("past"):
             # things, not areas (the headline counts things too); Robots counted lines of text, so it goes
             oldp = set(d.get("old_problem_areas") or ())             # from before the update: not counted
@@ -637,13 +664,14 @@ def render_weekly(d, ago=0):
                                                   cls="share", under=under)
                    + "<div class=wtiles>" + "".join(
             f"<div><span>{_e(a)}</span><b>{_e(b)}</b><small>{_e(c)}</small></div>" for a, b, c in tiles)
-            + "</div></div>")
+            + "</div></div>" + (f"<p class=mut>{_e(old_readings_words(lv, local_dt(d.get('at'))))}</p>"
+                                if len(fresh) < len(lv) else ""))
         # every library on one share: its forecast once, above the table, not the same line on every row
         # R19-01: readings minutes apart differ by megabytes: same_disk_groups' tolerance, as Storage and Trends
-        disks = same_disk_groups({n: v.get("free") for n, v in lv.items()})
-        one_share = len(lv) > 1 and len(disks) == 1 and all(v.get("free") is not None for v in lv.values())
+        disks = same_disk_groups({n: v.get("free") for n, v in fresh.items()})       # an old reading says nothing of today's
+        one_share = len(fresh) > 1 and len(disks) == 1 and all(v.get("free") is not None for v in fresh.values())
         same_as = {n_: ns[0] for _f, ns in disks for n_ in ns[1:]} if not one_share else {}
-        first = next(iter(lv.values()))
+        first = next(iter((fresh or lv).values()))
         # the shared forecast is the Libraries card's own first line, not a line floating between the cards
         disk1 = (f"<p class=mut>Disk full in <b>{_e(_weekly_disk(first))}</b> (one share for every library).</p>"
                  if one_share else "")
@@ -658,10 +686,12 @@ def render_weekly(d, ago=0):
             eta = f" · {weeks_text(v['cutoff_eta_days'])} to clear at this pace" if v.get("cutoff_eta_days") else ""
             xs = f"{v['x265_now']}%" if v.get("x265_now") is not None else "-"
             cn = f"{_int(v['cutoff_now']):,}" if isinstance(v.get("cutoff_now"), int) else "-"
-            out.append(f"<tr><td>{_e(n)}</td><td>{_e(xs)}</td><td>{_e(x4) if x4 else too_new}</td><td>{_e(cn)}</td>"
-                       f"<td>{(_e(c7) + _e(eta)) if c7 else too_new}</td>"
+            old = f"<div class=mut>last read {_e(day_label(v['old'], local_dt(d.get('at'))))}</div>" if v.get("old") else ""
+            no7 = "-" if old else too_new
+            out.append(f"<tr><td>{_e(n)}{old}</td><td>{_e(xs)}</td><td>{_e(x4) if x4 else no7}</td><td>{_e(cn)}</td>"
+                       f"<td>{(_e(c7) + _e(eta)) if c7 else no7}</td>"
                        + ("" if one_share else f"<td><span class=mut>same disk as {_e(same_as[n])}</span></td>"
-                          if n in same_as else f"<td>{_e(_weekly_disk(v))}</td>") + "</tr>")
+                          if n in same_as else f"<td>{'-' if old else _e(_weekly_disk(v))}</td>") + "</tr>")
         # the libraries the report skips: the card's footer
         out.append("</table>" + (f"<p class=mut>Not checked: {_e(', '.join(str(n) for n in d['not_checked'][:20]))} "
                                  f"(Read only). {RO_NOT_SCORED_HTML}</p>" if d.get("not_checked") else "")
@@ -702,7 +732,7 @@ def render_weekly(d, ago=0):
         out.append("<section><h2>What the jobs did</h2><ul>" + "".join(did(i, x) for i, x in enumerate(d["robots"]))
                    + "</ul>" + (f"<p class=mut>{_e(SPACE_WHY)}</p>"
                                 if d.get("saved_7d") is not None else "") + "</section>")
-    lr = d.get("libraries") or {}
+    lr = fresh
     fc = any(v.get("days_left") is not None or v.get("early") or v.get("cutoff_eta_days") for v in lr.values())
     # the backlog's pace is left out of a week that didn't go down: that isn't "too little history"
     wait = forecast_wait_words(lr, "cutoff_7d") if lr else ""
@@ -1086,19 +1116,22 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
         gb = "-" if v["free_now"] is None else f"{v['free_now'] / 1e12:.1f} TB" if v["free_now"] >= 1e12 else size_text(v["free_now"])
         return f"{gb}<br>{spark_svg(v['free'], 'Free space', fmt=size_text, days=v.get('days'), key='free')}{left_html(v)}"
     # every library on one share: its free space once, above the table, not once a row
-    one_share = len(libs) > 1 and any(set(ns) >= set(libs) for ns in shared)
+    # 1.2.7 (F1-3): a library that isn't read any more keeps its row, with its day; its old numbers are in no total
+    fresh = read_lately(libs)
+    one_share = len(fresh) > 1 and any(set(ns) >= set(fresh) for ns in shared)
     # B12: every library with the very same free space and history is one share too, said once above the table
-    same_free = (len(libs) > 1 and not one_share and any(v.get("free_now") is not None for v in libs.values())
+    same_free = (len(fresh) > 1 and not one_share and any(v.get("free_now") is not None for v in fresh.values())
                  and len({json.dumps([v.get("free_now"), v.get("free")], sort_keys=True, default=str)
-                          for v in libs.values()}) == 1)
+                          for v in fresh.values()}) == 1)
     one_share = one_share or same_free
     # B29: no mis-scored file in any library, now or in the history: one line instead of a column of flat zeros
     audited = [v for n_, v in libs.items() if n_ not in set(not_audited or ())]
     no_mis = bool(audited) and not any(_int(v.get("misscored_now")) for v in audited) and not any(
         _num_or_none(p[1] if isinstance(p, (list, tuple)) and len(p) > 1 else p)
         for v in audited for p in (v.get("misscored") if isinstance(v.get("misscored"), list) else []))
-    share = libs_x265_share(libs)
-    tot = lambda k: sum(_int(v.get(k)) for v in libs.values())         # noqa: E731
+    left_out = old_readings_words(libs)
+    share = libs_x265_share(fresh)
+    tot = lambda k: sum(_int(v.get(k)) for v in fresh.values())         # noqa: E731
     # the tiles and the table are the history's last point, which can lag the audit card above: say which
     ats = sorted(str(v.get("at")) for v in libs.values() if v.get("at"))
     point = f"as of {day_label(ats[-1])}" if ats and day_label(ats[-1]) else "as of the last trend point"
@@ -1119,12 +1152,12 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
            # reads as what it is
            f"<p class='mut tsrc'>These are each library's last nightly point ({_e(point)}). Wanted asks Radarr and "
            "Sonarr when you open it, and Storage reads its weekly storage report, so their counts can differ by the "
-           "files added or replaced since.</p>") if share is not None else ""
+           f"files added or replaced since.{_e(' ' + left_out) if left_out else ''}</p>") if share is not None else ""
     # the tiles and the table are the history's last point: its date once, in this card's heading (never on each
     # sparkline); the audit card above has the audit's own age
     out = [top, audit, f"<section><h2>Per library <span class=mut>({_e(span_head)} · {_e(point)})</span></h2>"]
     if one_share:
-        v = next(iter(libs.values()))
+        v = next(iter(fresh.values()))
         # fsone: with script on, the chart below has a Free space line, so this sparkline is hidden (review 3, C13)
         out.append(f"<p class=fsone>Free space <span class=mut>({'the same for every library' if same_free else 'one share for every library'})</span>: {free_html(v)}</p>")
     if no_mis:
@@ -1144,7 +1177,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
     for n, v in libs.items():
         # V14: on a phone every chart cell reads label over value (a short one beside its label, a long one under
         # it, read as two layouts), so each bar and sparkline gets the card's width
-        out.append(f"<tr id='lib-{_e(n)}' data-lib='{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div></td>"
+        out.append(f"<tr id='lib-{_e(n)}' data-lib='{_e(n)}'><td>{_e(n)}<div class=mut>{_e(count_words(v.get('files'), 'file'))}</div>"
+                   + (f"<div class=warn>last read {_e(day_label(v['old']))}</div>" if v.get("old") else "") + "</td>"
                    f"<td data-stk>{_e(v['x265_now'])}%{codec_bar(v.get('codec'))}"
                    f"{spark_svg(v.get('x265') or [], 'x265 share', fmt='{:g}%'.format, days=v.get('days'), key='x265', least=10)}</td>"
                    # 1.0.6 L8: a library the last audit didn't cover has no mis-scored count, not a flat 0
@@ -1152,9 +1186,10 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                       if n in set(not_audited or ())
                       else f"<td data-stk>{_e(v['misscored_now'])}<br>{spark_svg(v['misscored'], 'mis-scored', days=v.get('days'), key='misscored')}</td>")
                    + f"<td data-stk>{_e(v['cutoff_now'])}<br>{spark_svg(v['cutoff_unmet'], 'below your quality', days=v.get('days'), key='cutoff')}"
-                   f"{burn_text(v.get('burn'))}</td>"
+                   f"{'' if v.get('old') else burn_text(v.get('burn'))}</td>"
                    + ("" if one_share else f"<td data-stk><span class=mut>Same disk as {_e(same_as[n])}</span></td>"
-                      if n in same_as else f"<td data-stk>{free_html(v)}</td>") + "</tr>")
+                      if n in same_as else "<td data-stk>-</td>" if v.get("old") else f"<td data-stk>{free_html(v)}</td>")
+                   + "</tr>")
     out.append("</table>")
     for ns in ([] if one_share else shared):
         out.append(f"<p class=mut>Free space is one share for {_e(', '.join(ns))} (a user share's free space is the "
