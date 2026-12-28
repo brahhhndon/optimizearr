@@ -54,7 +54,8 @@ them for every library; it opens on the x265 share:
 With the page script on, the chart adds more:
 
 - Point at the chart, or use the arrow keys once it has focus, to read each library's value and the day.
-- A larger chart sits above the table, with a toggle for each measure and each library.
+- A larger chart sits above the table, with a toggle for each measure and each library. Tap it, slide a finger or point at it to
+  read a day; with the keyboard, Tab to it and use the arrow keys, Home and End (1.2.10).
 - Each library's button shows its line's color and dash, so lines don't rely on color alone.
 - The chart shows its top and bottom values, its first and last day and a caption of what it plots.
 - A library with no data for a chart is listed as "No data yet", never drawn as 0. One with no audit on a day is left

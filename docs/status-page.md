@@ -2230,7 +2230,7 @@ its table. The script never presses a button for you.
 - **Long lists** (Space hogs, Upgrades' flagged titles) get a filter box from 30 rows. From 120 rows only the rows on
   screen are drawn. **Show every row** puts them all back, for the browser's own find.
 - **Trends.** Point at a small chart, or use the arrow keys once it has focus, to read the value and day. The large
-  chart above the table has a toggle for each measure and each library.
+  chart above the table has a toggle for each measure and each library, and takes a tap, a slide and the arrow keys too.
 - **Small things.** A Copy button follows each command, and Esc closes an open menu.
 
 The formats and ladder map is a plain page, not script: **/wizard?map=1**, linked under Setup's checklist. Per library
