@@ -24,8 +24,8 @@ password goes on its card or on Settings → Keys with **Save and test**. The Tr
 Deluge and rTorrent cards take the address, `path_map`, `torrent_roots` and `timeout` (the login's variable names,
 made for you, are in an **Advanced** fold);
 their **Test the connection** reads the client's version, with or without a login (an `scgi://` rTorrent has none).
-The card refuses what the config check would: an `scgi://` address without a port, or with a login. One client of
-each kind. Each of the three is only read until you turn its buttons on, on its card (see
+The card refuses what the config check would: an `scgi://` address without a port, or with a login. One of
+each of these three. Each is only read until you turn its buttons on, on its card (see
 [the torrent buttons in each client](#the-torrent-buttons-in-each-client)). The table is what each block holds.
 
 | Block | Client | Used by | Login (names of environment variables) |

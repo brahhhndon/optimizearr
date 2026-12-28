@@ -1953,10 +1953,12 @@ an undo (`…-undo-…` journal).
 | Undo this run… | Leaving Soon (newest run), Activity log | `/undo/run` `journal=` | `leaving-soon --undo <journal> --page`, then `… --apply --understood` |
 | Undo this run… | Activity log → Undo (each `res-label-*` journal; 1.0.5) | `/undo/run` `journal=` | `fix-resolution-label --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 | Undo this run… | Activity log → Undo (each `replace-label-*` journal; 1.0.6) | `/undo/run` `journal=` | `relabel-replace --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `quality-*` journal; 1.0.7) | `/undo/run` `journal=` | `repair-quality --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
+| Undo this run… | Activity log → Undo (each `replace-real-*` journal; 1.0.8) | `/undo/run` `journal=` | `relabel-real --undo <journal> --page`, then `… --apply --understood` (at most 200 files a run) |
 
 - Owner-pressed only: never a schedule, Run now, webhook or job; refused until a page password is set, while that
   job is running, cross-origin, and for a viewer.
-- `journal` is a file name, never a path: it must match one of the five run-journal patterns (an undo's own
+- `journal` is a file name, never a path: it must match a run-journal pattern of the table above (an undo's own
   journal never does) and be in the service's own journals folder, which the service lists itself.
 - The first press runs the undo's dry run (only reads) and shows every item it would put back (title, what, now →
   after) on a **danger confirm** (red banner) with the tick box *I read the list: undo these changes*. The service
@@ -3091,8 +3093,8 @@ rule at the top of this file.
     only: `recheck_ok_job`, never `detect-deletions` or another writer), `/api/stop-sweep`,
     `/changes/custom-tier`, `/changes/legacy`, `/changes/legacy-step` and (1.1.2, the owner's approval of 2026-12-21) `/changes/rank-place` (the Ladder's Up, Down and Place), the staging buttons
     `/changes/move`, `/changes/format-choice`, `/changes/overlay`, `/changes/overlay-bulk`, `/changes/score` and
-    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), and
-    `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
+    `/changes/decision` (a staged change in the pending files, nothing sent until plan → Apply), `/changes/remove`
+    (Unstage, 1.1.2, above), and `/act/search-now`. A test checks it never meets Apply, `/act`, a delete, quarantine, queue removal, a Settings
     or config save, an import, a writer switch, a danger confirm, `/login` or `/logout`.
   - **The one app write: Search now** (`/act/search-now`, `SEARCH_NOW_POST`), approved by the owner on 2026-12-18
     (decision 8). It takes only Search now of one title, one season or one episode in one library: `do=search`,

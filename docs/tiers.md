@@ -13,7 +13,7 @@ This page lists every rank and every score, and why each sits where it does. The
 ranks; the format names keep the word Tier. For the short version see [the README's ladder](../README.md#the-ladder). To change scores on your own server, see
 [Changing the ranks on your server](#changing-the-ranks-on-your-server) below.
 
-Data version 2026.12.24. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
+Data version 2026.12.28. All numbers come from `data/tiers.json`. Edit that file only to fix a real bug in this repo
 ([Fixing a rank or regex in this repo](#fixing-a-rank-or-regex-in-this-repo-contributors), CONTRIBUTING.md).
 
 **Numbering.** x265 tiers are numbered 1 to 8 and x264 tiers 1 to 3. "Tier 6" on its own always means x265 Tier 6;
@@ -617,7 +617,7 @@ takes it back: only these scores go, and yours stay. It can't be picked over a s
 ## Changing the ranks on your server
 
 The shipped ranks are one person's taste: x265 first, the best encoders, still small. You can change them for your own server
-in three ways. They are not the same, and which one you use is your call:
+in the ways below. They are not the same, and which one you use is your call:
 
 | Way | Where it is kept | Later releases' rank and regex fixes |
 |---|---|---|
