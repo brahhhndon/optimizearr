@@ -447,6 +447,7 @@ class Provenance(unittest.TestCase):
 # ---------------------------------------------------------------- the preview and its JSON
 class Preview(_Radarr):
     def test_preview_counts_and_json(self):
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
         self.movie_x265(3, 650)
         self.radarr.history = [grab(1, 3, "ABC", 3760, "Search"), imported(2, 3, "ABC")]
         plan = T.sweep_plan(self.model, {"radarr": self.clients["radarr"]}, dict(SW), {}, {})
@@ -597,6 +598,9 @@ class HeldSeason(MissingSeasonGuarded):
     def test_a_protected_library_whole_runs(self):
         """sweep --apply behind the real protected rule (test_integration.Guarded): not listed, then listed, three days"""
         self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        # as in a real Sonarr, the missing episodes exist and are monitored: 1.2.8 reads them right before the search
+        self.sonarr.episodes = [{"id": i, "seriesId": 1, "seasonNumber": 1, "episodeNumber": i - 100, "monitored": True}
+                                for i in range(104, 108)]
         self.model.inst("sonarr")["mode"] = "protect"
         t0, sent = time.time(), []
 

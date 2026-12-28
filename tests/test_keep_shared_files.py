@@ -23,9 +23,12 @@ class Qb:
     def __init__(self, *ts):
         self.ts = list(ts)
 
+    sizes = (5,)                      # of the files it lists for any torrent: not the 9 of the film here
+
     def get(self, path, **kw):
         return {"app/version": "v5.1", "transfer/info": {"connection_status": "connected"}, "torrents/info": self.ts,
-                "torrents/categories": {}, "transfer/speedLimitsMode": "0"}.get(path, {})
+                "torrents/categories": {}, "transfer/speedLimitsMode": "0",
+                "torrents/files": [{"name": "a", "size": z} for z in self.sizes]}.get(path, {})
 
     def preferences(self):
         return {}
@@ -176,6 +179,31 @@ class KeepSharedFiles(unittest.TestCase):
             with self.subTest(sab=sab, folders=folders, path=path):
                 self.assertEqual(got, want) if want != setting else self.assertIn(want, got)
 
+    def test_nzbget_on_the_whole_share_keeps_its_torrents_and_says_why(self):
+        """1.2.8 (106): a folder named usenet beside the torrents says nothing about where NZBGet saves, and NZBGet doesn't tell"""
+        os.makedirs(os.path.join(self.root, "usenet"))
+        self.put("nzbget/completed/Rel/a.mkv")
+        nz = lambda at: {"nzbget": {"url": "http://n", "path_map": {"/data": os.path.join(self.root, at)}}}       # noqa: E731
+        ask = lambda path, more: self.both(self.one(**more), {"qbit": Qb(tor(A, "/data/" + path))})             # noqa: E731
+        for path in ("nzbget/completed/Rel", "torrents/Film"):
+            why = ask(path, nz("."))
+            self.assertIn("the Folders setting of NZBGet covers it and NZBGet doesn't tell where", why)
+            self.assertIn("Set that to NZBGet's own download folder (Settings → Integrations)", why)
+        T.write_json_atomic(os.path.join(self.root, "usenet-audit.json"), {"settings": {"complete_dir": "/data/usenet"}})
+        self.assertIn("NZBGet doesn't tell", ask("torrents/Film", nz(".")))                 # an old SABnzbd's word is no word of NZBGet
+        # its own folder set: only that one counts
+        self.assertEqual(ask("torrents/Film", nz("nzbget")), GOES)
+        self.assertEqual(ask("nzbget/completed/Rel", nz("nzbget")), "its files are in a Usenet folder")
+        # SABnzbd there has told, so nothing changes for it
+        self.assertEqual(ask("torrents/Film", {"sab": nz(".")["nzbget"]}), GOES)
+
+    def test_the_snapshot_names_the_folders_and_the_saved_sizes(self):
+        """two merged lines (1.2.7's saved sizes and 1.2.8's 106): the readers fall back in silence when one is missing"""
+        m = types.SimpleNamespace(c=self.one(nzbget={"url": "http://n", "path_map": {"/data": self.root}}), state_dir=self.root)
+        snap = T.qbit_snapshot(m, {}, readers={"qbit": Qb(tor(A, "/data/torrents/Film"))})
+        self.assertEqual(snap["away_sizes"](), os.path.join(self.root, T.AWAY_SIZES))
+        self.assertTrue(snap["usenet_untold"])
+
     def test_two_usenet_clients_on_one_share_keep_both_folders(self):
         """SABnzbd's folder, found by its name or its own word, says nothing about where NZBGet (or a second server) saves"""
         for d in ("usenet/complete", "nzbget/completed", "torrents"):
@@ -218,6 +246,9 @@ class KeepSharedFiles(unittest.TestCase):
         b = os.path.join(self.root, "usenet", "seed", "B")
         os.makedirs(b)
         self.assertEqual(self.both(self.one(), both), GOES)                       # read, and no link in it
+        os.remove(os.path.join(self.root, T.AWAY_SIZES))                          # it remembers the sizes of a hash
+        with mock.patch.object(Qb, "sizes", (5, 9)):                              # 1.2.7: empty, and its file could be this one
+            self.assertIn("the files of B are missing here", self.both(self.one(), both))
         real = os.scandir
 
         def denied(p="."):
@@ -226,6 +257,7 @@ class KeepSharedFiles(unittest.TestCase):
             return real(p)
         with mock.patch.object(os, "scandir", denied):
             self.assertEqual(self.both(self.one(), both), untold)
+        os.remove(os.path.join(self.root, T.AWAY_SIZES))
         os.rmdir(b)
         self.assertEqual(self.both(self.one(), both), GOES)                       # its files are gone: no link either
         self.put("usenet/seed/B")                                                 # one file

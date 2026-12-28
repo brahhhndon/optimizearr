@@ -12,6 +12,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_media_servers as MS  # noqa: E402
+import test_dl_writes as W  # noqa: E402
 import test_qbit_writes as QW  # noqa: E402
 
 H1, H2 = QW.H1, QW.H2
@@ -136,6 +137,50 @@ class RemoveToQuarantine(QW.Act):
             self.assertFalse(self.out[-1]["preview"]["quarantine"])
         self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1)), understood=True)
         self.assertEqual(self.fake.posts[0][1]["deleteFiles"], "true")
+
+    def test_the_quarantine_turned_off_since_the_page_deletes_nothing(self):
+        """1.2.8: the page said its files go to the quarantine; at the press they would be deleted for good"""
+        d = self.move_folder("T aaaa")
+        snap = self.snap(QW.tor(H1))
+        self.act("qbit-remove-done-files", H1, snap, preview=True)
+        keep = S.client_confirm_keep({"do": "qbit-remove-done-files"}, self.out[-1]["preview"])
+        self.assertEqual(keep, "q")
+        self.m.c["quarantine"]["enabled"] = False
+        with self.assertRaises(T.Abort) as e:
+            self.act("qbit-remove-done-files", H1, snap, understood=True, keep_files=keep)
+        self.assertIn("that is off now, so they would be deleted: nothing was sent", str(e.exception))
+        self.assertEqual(self.fake.posts, [])
+        self.m.c["quarantine"]["enabled"] = True
+        self.act("qbit-remove-done-files", H1, snap, understood=True, keep_files=keep)
+        self.assertEqual(self.in_quarantine(), ["en.srt", "movie.mkv"])
+        self.assertFalse(os.path.exists(os.path.join(d, "movie.mkv")))
+
+    def test_a_client_whose_hashes_come_in_capitals(self):
+        """1.2.8: rTorrent's. What the page said stays is kept whichever way the hash is written"""
+        self.m.c["rtorrent"] = {"url": "http://rutorrent/RPC2", "writes": True}
+        self.payload("T aaaa", link_to_lib=True)
+        rt = W.FakeRt()
+        cl = W.rt_client(rt)
+        t = dict(W.row(H1, "rtorrent"), hash=cl._row({"hash": H1.upper()})["hash"])
+
+        def snap():                     # read anew for the page and for each press, as the app does
+            return dict(self.snap(dict(t)), clients={"rtorrent": cl}, torrent_roots=[self.tdir],
+                        path_maps={"rtorrent": {"/data/torrents": self.tdir}})
+        files = [{"name": "T aaaa", "size": 100, "progress": 1, "priority": 1}]
+        with mock.patch.object(cl, "get", lambda path, **kw: files if path == "torrents/files" else []):
+            self.act("qbit-remove-done-files", H1.upper(), snap(), preview=True)
+            p = self.out[-1]["preview"]
+            self.assertEqual([(r["ok"], r["delete_files"]) for r in p["rows"]], [(True, False)], p)
+            p["rows"][0]["hash"] = p["rows"][0]["hash"].upper()
+            f = {"do": "qbit-remove-done-files", "target": H1.upper()}
+            target, keep = S.client_confirm_target(f, p), S.client_confirm_keep(f, p)
+            self.assertEqual((target, keep), (H1.upper(), f"q,{H1[:12]}"))
+            os.remove(os.path.join(self.lib, "T aaaa"))
+            self.act("qbit-remove-done-files", target, snap(), understood=True, keep_files=keep)
+            self.assertIn(T.QBIT_KEPT_AS_SAID, self.out[-1]["message"])
+            self.assertEqual((rt.writes, self.in_quarantine()), ([("d.erase", (H1.upper(),))], []))
+            self.act("qbit-remove-done-files", target, snap(), understood=True)            # without the page's word they would go
+            self.assertEqual(self.in_quarantine(), ["T aaaa"], self.out[-1])
 
     def test_setting_checked(self):
         self.assertIn("remove_files_to_quarantine", T.QBIT_WRITES_DEFAULTS)

@@ -2,6 +2,7 @@
 brings you back where you were. Offline, made-up names only.
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, sys, time, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -359,6 +360,18 @@ class SkipLive(D.HttpBase):
         ctx = self.svc.title_context("radarr", 5, "OakTree")
         self.assertEqual([(r["key"], r["list"]) for r in ctx["search"]], [("radarr:5:", "snoozed")])
         self.assertEqual(self.svc.title_context("radarr", 6, "ElmTree")["search"], [])     # its snooze has passed
+
+    def test_title_context_has_the_download_that_goes_fine(self):
+        """1.2.8 (M1-1): with the time of the check it comes from; another title's isn't there"""
+        self.start()
+        rows = [{"instance": "radarr", "movieId": k, "queue_id": 10 + k, "downloadId": f"D{k}", "status": "downloading",
+                 "title": "OakTree", "release": "OakTree.2020.1080p-GRP", "protocol": "torrent"} for k in (5, 6)]
+        rep = {"at": "2026-12-28T00:00:00", "rows": [], "delayed": [], "normal": rows}
+        real = self.svc.report
+        with mock.patch.object(self.svc, "report", lambda kind, *a, **k: rep if kind == "queue" else real(kind, *a, **k)):
+            ctx = self.svc.title_context("radarr", 5, "OakTree")
+        self.assertEqual([r["queue_id"] for r in ctx["queue"]], [15])
+        self.assertEqual(ctx["report_at"]["queue"], rep["at"])
 
 
 class SetupBanner(unittest.TestCase):

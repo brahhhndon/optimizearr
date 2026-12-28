@@ -109,7 +109,7 @@ class TheCost(C.ServiceBase):
         said = self.notes([{"cutoff_unmet": 9, "files": 10, "bytes": 1}, {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12}],
                           [{"check": "recycle-bin", "sev": "warn"}], sweep={"max_searches_per_day": 150, KEY: 50}, qbit={"url": "x"})
         self.assertIn("up to 150 searches a day", said)
-        self.assertIn("Now you have 100 files below the wanted quality (about 500\u00a0GB at most). The sizes are what replacing "
+        self.assertIn("Now you have 100 files below the wanted quality (about 500\u00a0GB). The sizes are what replacing "
                       "them all would download, by the average size of your files.", said)
         self.assertIn("a torrent still seeds the old file", said)
         self.assertIn("radarr has no Recycle Bin: a replaced file is gone for good.", said)
@@ -125,9 +125,9 @@ class TheCost(C.ServiceBase):
     def test_x264_files_count_apart(self):
         row = {"cutoff_unmet": 100, "files": 1000, "bytes": 5e12, "codec": {"x264": 600, "x265": 400}}
         said = self.notes([row])
-        self.assertIn("600 files as x264 (about 3\u00a0TB at most) and 100 files below the wanted quality (about 500\u00a0GB at most), "
+        self.assertIn("600 files as x264 (about 3\u00a0TB) and 100 files below the wanted quality (about 500\u00a0GB), "
                       "and a file can be both.", said)
-        self.assertIn("Now you have 600 files as x264 (about 3\u00a0TB at most). The", self.notes([dict(row, cutoff_unmet=0)]))
+        self.assertIn("Now you have 600 files as x264 (about 3\u00a0TB). The", self.notes([dict(row, cutoff_unmet=0)]))
         said = self.notes([row], sweep={"lanes": {"x264": 0}})                 # a list it doesn't work through
         self.assertNotIn("x264", said)
         self.assertIn("Now you have 100 files below", said)

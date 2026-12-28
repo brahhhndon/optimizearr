@@ -12,6 +12,8 @@ OWN_SCORE_LIMIT = 1_000_000              # a number further from 0 than this is 
 OWN_REST_DAYS = 90                       # a round that gained nothing rests this long; the second one stays off
 OWN_ROUNDS_MAX = 2
 OWN_PARSE_MAX = 200                      # release names asked for (GET /parse) in one library at a time: the rest next time
+OWN_PARSE_LOOK = 10                       # ... and when a title's page opens: past it the page says it isn't known yet
+OWN_PARSE_NO_DAYS = 7                    # a page takes "another title's name" from this file for so long; the search asks again
 OWN_PARSE_KEEP = 5000
 OWN_PARSE_FILE = "own-score-parse.json"
 OWN_STEPS = 4                            # round numbers the counts show
@@ -61,8 +63,9 @@ class OwnParse:
     """what a release's name scores in this library today (GET /parse, read only), kept in state/own-score-parse.json
     until the library's formats or their scores change"""
 
-    def __init__(self, model, n, cli, plist):
-        self.model, self.n, self.cli, self.left, self.changed = model, n, cli, OWN_PARSE_MAX, False
+    def __init__(self, model, n, cli, plist, look=False):
+        self.model, self.n, self.cli, self.left, self.changed = model, n, cli, OWN_PARSE_LOOK if look else OWN_PARSE_MAX, False
+        self.look, self.short = look, False              # short: a page's look had more names than it may ask for
         try:
             cfs = cli.get("/customformat")
         except Exception:                               # noqa: BLE001
@@ -84,16 +87,22 @@ class OwnParse:
         k = f"{it['id']}:{it.get('qualityProfileId')}:{release}"
         if _cf_int(self.got.get(k)):
             return self.got[k]
+        no = self.got.get(k)
+        if self.look and isinstance(no, dict) and _plain_int(no.get("no")) and 0 <= time.time() - no["no"] < OWN_PARSE_NO_DAYS * 86400:
+            return None
         if self.left <= 0:
+            self.short = True
             return None
         self.left -= 1
         try:
             res = self.cli.get("/parse?title=" + urllib.parse.quote(release))
         except Exception:                               # noqa: BLE001
             return None
-        res = res if isinstance(res, dict) else {}
+        if not isinstance(res, dict):
+            return None
         hit = res.get("movie" if app == "radarr" else "series")
         if not isinstance(hit, dict) or hit.get("id") != it["id"] or not _cf_int(res.get("customFormatScore")):
+            self.got[k], self.changed = {"no": int(time.time())}, True
             return None                                 # /parse scores a name only for the title it matches
         self.got[k], self.changed = res["customFormatScore"], True
         return self.got[k]
@@ -160,7 +169,7 @@ def own_score_holds(ctx, it, f, under, m=None, now_ts=None):
                   if h[0] != "unread"]
 
 
-def own_score_read(model, n, cli, app, sw, index, only=None):
+def own_score_read(model, n, cli, app, sw, index, only=None, look=False):
     """one library as this kind sees it (GETs only) -> ctx: "titles", [(its record, [its files with a score])] of the
     monitored titles the tag rules and sweep.skip_keep leave in, and what own_score_holds needs. Sonarr takes one read a
     series. index: read_provenance's for this library (None: not read). only: one title's id"""
@@ -172,16 +181,21 @@ def own_score_read(model, n, cli, app, sw, index, only=None):
     plist = [p for p in plist if isinstance(p, dict) and "id" in p]
     tsets = sweep_tag_sets(cli, sw)                     # raises when tags are set and can't be read: nothing is searched
     pfull = {p["id"]: p for p in plist}
-    items = []
+    items, leaving = [], []
     for it in got:
         if not isinstance(it, dict) or not _plain_int(it.get("id")) or not it.get("monitored") or \
                 (app == "radarr" and not it.get("hasFile")) or tag_skip(it.get("tags"), tsets, OWN_SCORE):
             continue
+        if leaving_profile(model.inst(n), (pfull.get(it.get("qualityProfileId")) or {}).get("name")):
+            leaving.append(it)
+            continue
         if sw.get("skip_keep") and variant_of((pfull.get(it.get("qualityProfileId")) or {}).get("name") or "") == "Keep":
             continue
         items.append(it)
+    if only is None:
+        say_leaving(n, leaving, OWN_SCORE)
     ctx = {"app": app, "cli": cli, "sw": sw, "pfull": pfull, "prov": index, "compact_names": set(),
-           "naming": own_score_naming(cli, app), "parse": OwnParse(model, n, cli, plist),
+           "naming": own_score_naming(cli, app), "parse": OwnParse(model, n, cli, plist, look),
            "label_cost": label_cost_reader(model, n, app, None), "rescored": rescored_reader(model, n, plist)}
     if app == "radarr":
         files = {f.get("movieId"): [f] for f in scored_movie_files(cli, [it["id"] for it in items]).values()}
@@ -235,11 +249,12 @@ def own_score_judge(m, now_files, now_ts):
     own["next"] = SNOOZE_FOREVER if own["rounds"] >= OWN_ROUNDS_MAX else int(now_ts + OWN_REST_DAYS * 86400)
 
 
-def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None, notes=None):
+def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=None, notes=None, look=None):
     """the own_score lane's rows (as sweep_targets') in each library with a number. A file its own rules hold (or a guard)
     is a held row; a library or profile that can't be searched has no rows, and is said. Reads only; meta is changed in
     memory (own_score_judge), only the sweep saves it. only: (library, title id) for Why not; notes: a list that gets, in
-    words, why it has no row for that title's files"""
+    words, why it has no row for that title's files; look: a dict for a title's page, which asks for few release names:
+    "short" in it when that wasn't enough to tell"""
     now_ts, rows, prov = now_ts or time.time(), [], prov or {}
     for n, under in own_score_numbers(sw).items():
         if n not in clients or (only and n != only[0]):
@@ -251,7 +266,7 @@ def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=Non
             continue
         index = prov[n] if n in prov else read_provenance(model, {n: clients[n]}, sw, now_ts, always=True).get(n)
         try:
-            ctx = own_score_read(model, n, cli, app, sw, index, only[1] if only else None)
+            ctx = own_score_read(model, n, cli, app, sw, index, only[1] if only else None, look is not None)
             left, got = collections.Counter(), []
             for it, files in ctx["titles"]:
                 got += _own_title_rows(ctx, n, it, files, under, meta, now_ts, left)
@@ -261,6 +276,8 @@ def own_score_targets(model, clients, sw, meta, prov=None, now_ts=None, only=Non
             print(f"  {n}: own_score skipped ({redact(str(e))[:80]})")
             continue
         ctx["parse"].save()
+        if look is not None and ctx["parse"].short:
+            look["short"] = True
         rows += got
         if left and only and notes is not None:
             notes.append(f"it scores under your number ({under:,}), but that search leaves it out: "

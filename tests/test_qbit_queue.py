@@ -20,7 +20,7 @@ import test_adversarial as RV  # noqa: E402
 def torrent(h, **kw):
     t = {"hash": h, "name": f"T {h}", "state": "downloading", "progress": 0.5, "availability": 1.0, "num_seeds": 3,
          "private": False, "tracker": "udp://t", "category": "movies", "last_activity": time.time() - 3600,
-         "amount_left": 1, "size": 8e9, "ratio": 0.1, "seeding_time": 0, "has_metadata": True,
+         "amount_left": 8_000_000_000, "size": 8_000_000_000, "ratio": 0.1, "seeding_time": 0, "has_metadata": True,
          "save_path": "/data/complete/movies", "content_path": f"/data/complete/movies/T {h}"}
     t.update(kw)
     return t
@@ -352,6 +352,10 @@ class QueueClassify(RV.Base):
             return T.queue_clean(self.model, "sonarr", self.sonarr, "sonarr", self.cfg, {}, time.time(), c), c
         rows, c = run()
         self.assertEqual((rows, c["normal"][0]["size"]), ([], 8e9))
+        # 1.2.8: what the page's Remove… needs; a grouped Sonarr 5 record is removed nowhere, so it has no id
+        self.assertEqual((c["normal"][0]["queue_id"], c["normal"][0]["downloadId"], c["normal"][0]["status"]), (10, "PACK", "downloading"))
+        with mock.patch.object(T, "queue_grouped", lambda r: True):
+            self.assertIsNone(run()[1]["normal"][0]["queue_id"])
         rows, _ = run(status="warning", errorMessage="The download is stalled with no connections")
         self.assertEqual(rows[0]["size"], 8e9)
 
@@ -586,6 +590,21 @@ class TorrentAudit(unittest.TestCase):
         os.link(self.owned, os.path.join(self.tmp, "lib.mkv"))
         self.assertEqual(T.torrent_audit(self.snap, self.pm)["not_linked"], [])
         self.assertFalse(any("usenet" in o["path"] for o in rep["orphans"] + rep["bait"]))
+
+    def test_a_part_file_of_a_torrent_is_not_left_behind(self):
+        """1.2.8 (H6-1): Transmission's ending for an unfinished file, as qBittorrent's .!qB"""
+        old = time.time() - 30 * 86400
+        for name in ("Half.mkv.part", "Half2.mkv.!qB", "Nobodys.mkv.part"):
+            p = os.path.join(self.root, name)
+            with open(p, "wb") as fh:
+                fh.write(b"x" * 60)
+            os.utime(p, (old, old))
+        for h, name in (("s", "Half.mkv"), ("t", "Half2.mkv")):
+            self.snap["torrents"][h] = torrent(h, progress=0.5, save_path="/data/complete/movies", name=name,
+                                               content_path="/data/complete/movies/" + name)
+        rep = T.torrent_audit(self.snap, self.pm)
+        self.assertEqual([os.path.basename(o["path"]) for o in rep["orphans"]],
+                         ["Bait S01E01.exe", "Leftover", "Nobodys.mkv.part"])
 
     def test_a_folder_a_torrents_files_are_in_is_not_left_behind(self):
         # qBittorrent's "Create subfolder": the torrent's own path is the file, its folder is named nowhere

@@ -3,7 +3,7 @@ fix"): a file the arr labels 2160p whose measured video is smaller gets the labe
 resolution, through the file editor's one exact shape (unchanged), repair-quality's library rule, a dry run, a confirm
 with a tick box checked by the service and arrtool, a cap per press in both, a re-check right before each send, a
 journal first (no full record) and its own undo. Offline (MemArr). Made-up titles only."""
-import copy, glob, json, os, subprocess, sys, unittest
+import copy, glob, json, os, re, subprocess, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -458,8 +458,9 @@ class Page(D.HttpBase):
         self.assertIn("dlg-warn", body)
         self.assertIn("fix-resolution-label --undo", body)
         self.assertIn(f"name=id value='{S._e(self.ROW)}'", body)
+        self.assertIn("name=file value='radarr:12:19:1920x800'", body)
         code, _, h = self.req("POST", S.RESLABEL_POST, self.html(ck), {"id": self.ROW, "confirmed": "1",
-                                                                       "understood": "1"})
+                                                                       "understood": "1", "file": "radarr:12:19:1920x800"})
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/fix?area=hdr&msg="), h["Location"])
         self.assertEqual(self.argv(1), want + ["--apply", "--understood"])
@@ -473,6 +474,42 @@ class Page(D.HttpBase):
         code, _, h = self.req("POST", S.RESLABEL_POST, self.html(ck), {"id": self.ROW, "confirmed": "1"})
         self.assertEqual(code, 303)
         self.assertIn("error=", h["Location"])
+        self.assertEqual(self.ran, [])
+
+    def test_from_the_page_to_the_change(self):
+        """1.2.8 (confirms-3, -9): the confirm's own fields, posted to the real command. The file shown as left alone isn't
+        set, though by the press its reason is gone"""
+        self.start()
+        ck = self.login()
+        c = Command("test_the_cap")
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        self.addCleanup(c.tearDown)
+        c.file(13)["quality"]["quality"] = dict(BR1080)
+
+        def run(args, timeout):
+            o = T.cli_parser().parse_args(args[args.index("fix-resolution-label"):])
+            rc, out = c.run_cmd(T.cmd_fix_resolution_label, **vars(o))
+            return subprocess.CompletedProcess(args, rc, out, "")
+        self.svc.act_runner = run
+        ids = [("id", self.ROW), ("id", "hdr:radarr:Made Up Walk|None|")]
+        page = self.req("POST", S.RESLABEL_POST, self.html(ck), ids)[1].decode()
+        self.assertIn("Left as they are", page)
+        files = re.findall(r"name=file value='([^']*)'", page)
+        self.assertEqual(files, ["radarr:12:19:1920x800"])
+        c.file(13)["quality"]["quality"] = dict(BR4K)
+        h = self.req("POST", S.RESLABEL_POST, self.html(ck), ids + [("file", v) for v in files] + [
+            ("confirmed", "1"), ("understood", "1")])[2]
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual((c.file(12)["quality"]["quality"], c.file(13)["quality"]["quality"]), (BR1080, BR4K))
+
+    def test_a_press_without_the_pages_list_is_refused(self):
+        self.start()
+        ck = self.login()
+        for files in ([], ["x"], ["radarr:12:19:1920x800\nx"], ["radarr:13:19:1280x536"],
+                      [f"radarr:{i}:19:1920x800" for i in range(1, S.RESLABEL_MAX + 2)]):
+            form = [("id", self.ROW), ("confirmed", "1"), ("understood", "1")] + [("file", v) for v in files]
+            self.assertIn("error=", self.req("POST", S.RESLABEL_POST, self.html(ck), form)[2]["Location"], files[:2])
         self.assertEqual(self.ran, [])
 
     def test_ticked_rows_keep_only_what_can_be_set(self):

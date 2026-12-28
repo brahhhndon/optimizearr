@@ -2,7 +2,7 @@
 fix"): repair-quality's own write for the files of the To fix rows, behind a dry run and a confirm with a tick box
 (checked by the service and arrtool), a cap per press in both, each file read again right before, a journal first and
 the page's Undo this run… (repair-quality --undo --page). Offline (MemArr). Made-up titles only."""
-import copy, glob, json, os, subprocess, sys, unittest
+import copy, glob, json, os, re, subprocess, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -198,11 +198,28 @@ class Page(D.HttpBase):
         self.assertIn("error=", h["Location"])                                # no tick box: refused
         self.assertEqual(len(self.ran), 1)
         code, _, h = self.req("POST", S.REMUX_POST, self.html(ck), {"id": self.ROW, "confirmed": "1",
-                                                                    "understood": "1"})
+                                                                    "understood": "1", "file": "radarr:12:Bluray-1080p"})
         self.assertEqual(code, 303)
         self.assertEqual(self.argv(1), want + ["--apply", "--understood"])
         msg = list(self.svc.flash.values())[-1]
         self.assertIn("Undo: Undo this run… on Activity log → Undo", msg)
+
+    def test_the_press_sets_only_the_files_the_page_listed(self):
+        """1.2.8 (confirms-3): the other ticked row was shown as left alone, so it isn't in the press"""
+        self.start()
+        ck = self.login()
+        two = [("id", self.ROW), ("id", "mislabeled-remux:radarr:13")]
+        self.out["refused"] = [{"library": "radarr", "file": 13, "title": "Made Up Walk", "why": "changed since the audit"}]
+        page = self.req("POST", S.REMUX_POST, self.html(ck), two)[1].decode()
+        self.assertEqual(len([a for a in self.ran[0] if a.startswith("--file=")]), 2)
+        self.assertEqual(re.findall(r"name=file value='([^']*)'", page), ["radarr:12:Bluray-1080p"])
+        ok = [("confirmed", "1"), ("understood", "1")]
+        for files in ([], ["x"], ["radarr:12:Bluray-1080p\nx"], ["radarr:12:WEBDL-1080p"]):
+            h = self.req("POST", S.REMUX_POST, self.html(ck), two + ok + [("file", v) for v in files])[2]
+            self.assertIn("error=", h["Location"], files)
+        self.assertEqual(len(self.ran), 1)
+        self.req("POST", S.REMUX_POST, self.html(ck), two + ok + [("file", "radarr:12:Bluray-1080p")])
+        self.assertEqual([a for a in self.ran[1] if a.startswith("--file=")], ["--file=radarr:12:Bluray-1080p"])
 
     def test_refusals_and_cap(self):
         self.start()

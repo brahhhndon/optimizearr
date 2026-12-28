@@ -75,13 +75,11 @@ _SECRET_RX = re.compile(
     r"|(?i:(?<=/api/webhooks/)|(?<=hooks\.slack\.com/services/))[^\s\"'<>]+"
     r"|" + _QUOTED_ERROR)
 _QUOTED_ERROR_RX = re.compile(_QUOTED_ERROR)
-# the same inside a JSON text or a CSV: its quote is written \" or "", and a bare " ends the string it stands in
-_QUOTED_ERROR_JSON_RX = re.compile(
-    r"(?:(?<=Invalid header value )b?|(?<=nonnumeric port: )|(?<=unknown url type: )(?=(?:'|\\\"|\"\")[^\n\"]*@))"
-    r"(\\\"|\"\"|')(?:(?!\1)(?:[^\"\\\n]|\\.))*(?:\1)?")
 _QUOTED_ERROR_WORDS = ("Invalid header value ", "nonnumeric port: ", "unknown url type: ")
 # a login in any address, also one the config no longer has: a host follows, and a port with an @ in its path is none
 _ANY_URL_LOGIN_RX = re.compile(r"(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?:[/?#\s\"'<>]|\Z))[^\s\"'<>]{0,400}@(?=[\w.\[-])")
+# 1.2.8 (107): a login whose text was cut before its @: what follows the ":" is no port (nor the word port, in a help text)
+_CUT_LOGIN_RX = re.compile(r"(?i)(?<=://)[^/?#@:\s\"'<>\[]{0,200}:(?!\d{1,5}(?![\w!$%^*+=~@-])|\W?port\b)[^\s\"'<>@]{1,400}")
 # a login typed into an address: name, then the password up to the last @ (one pasted as is may hold a / or an @). A port
 # and a path with an @ in it (http://host:8080/a@b) is no login
 _URL_LOGIN_RX = re.compile(r"(?is)\s*(?:[a-z][a-z0-9+.-]*://)?([^/?#@:\s\[]*):(?!//|\d{1,5}(?:[/?#]|\Z))(.*)@[^@]*\Z")
@@ -145,13 +143,34 @@ def link_base(url):
 
 def shown(text, written=False):
     """text as a page or an answer may show it, also when a report or a state file of an older version holds it: no login
-    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped"""
+    in an address, nothing Python's errors quote. written: a whole JSON or CSV text, whose quotes are escaped: each of its strings is read
+    as what it stands for, so that nothing of a password is left and nothing beside it goes"""
     text = without_url_logins(text)
     if "@" in text and "://" in text:
         text = _ANY_URL_LOGIN_RX.sub("", text)
-    if any(w in text for w in _QUOTED_ERROR_WORDS):
-        text = (_QUOTED_ERROR_JSON_RX if written else _QUOTED_ERROR_RX).sub("[redacted]", text)
+    if any(w in text for w in _QUOTED_ERROR_WORDS) or _CUT_LOGIN_RX.search(text):
+        text = _written_strings(text) if written else _shown_cut(text)
     return text
+
+
+def _shown_cut(s):
+    return _CUT_LOGIN_RX.sub("[redacted]", _QUOTED_ERROR_RX.sub("[redacted]", s))
+
+
+def _written_strings(text):
+    """_shown_cut for each string of a JSON text, or each field of a CSV. One it doesn't change stays as it was written"""
+    def one(m):
+        raw, s = m[0], None
+        if raw[0] != '"':
+            return _shown_cut(raw)
+        try:
+            s = json.loads(raw, strict=False) if is_json else raw[1:-1].replace('""', '"')
+        except ValueError:
+            return _shown_cut(raw)
+        new = _shown_cut(s)
+        return raw if new == s else json.dumps(new) if is_json else '"' + new.replace('"', '""') + '"'
+    is_json = text.lstrip()[:1] in ("{", "[")
+    return re.sub(r'"(?:[^"\\]|\\.)*"' if is_json else r'"(?:[^"]|"")*"|[^",\r\n]+', one, text)
 
 
 def config_url_logins(c):
@@ -204,13 +223,46 @@ def redact(text):
 # what follows the host in an address: a tracker's or an indexer's key can stand anywhere in it, under any name. In a JSON
 # text an & is often \u0026 and a / \/. After a masked login ([redacted]@host) the host still follows
 _ADDRESS_REST_RX = re.compile(r"(?i)(\b(?:https?|udp|wss?|ftps?):(?:\\?/){2}(?:\[[^\]\s]*\]|[^\s/?#\"'<>\\\]])*|\bmagnet:)"
-                              r"(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+                              r"(?!/\[address hidden\])(?:\\?/|[?#])(?:[^\s\"'<>\\\]]|\\u[0-9a-f]{4}|\\/|\](?=[\w/&=%.~-]))+")
+
+
+# what a torrent client asks a tracker at. The same without a scheme (a host with a dot, or an IP address, never a folder's
+# path), and percent-encoded, as in a magnet's tr=
+_ANNOUNCE_RX = re.compile(r"/announce(?:\.php)?(?![\w-])", re.I)
+_BARE_ADDRESS_RX = re.compile(r"(?i)(?<![^\s\"'<>()\[=,;])((?://)?(?:(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}|\d{1,3}(?:\.\d{1,3}){3})"
+                              r"(?::\d{1,5})?)(\\?/[^\s\"'<>]*)")
+_ENCODED_RX = re.compile(r"(?i)(?<![^\s\"'<>])[^\s\"'<>%]*%[^\s\"'<>]*")
+
+
+def _announce(rest):
+    """is this, what follows the host in an address, more than a plain /announce? Then it can hold a passkey"""
+    t = urllib.parse.unquote(urllib.parse.unquote(rest)).replace("\\/", "/")
+    return bool(_ANNOUNCE_RX.search(t)) and t.strip("/").lower() not in ("announce", "announce.php")
+
+
+def _announce_bare(text):
+    """text without a tracker's address that has no scheme, or is percent-encoded"""
+    if "announce" not in text.lower():
+        return text
+    text = _BARE_ADDRESS_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(m.group(2)) else m.group(0), text)
+    return _ENCODED_RX.sub(lambda m: "[address hidden]" if re.search("%(?:25)*2f", m.group(0), re.I) and _announce(m.group(0))
+                           else m.group(0), text) if "%" in text else text
+
+
+def log_words(text):
+    """redact, for a line that is only read (a log, a summary, an alert), never for a value that is saved
+    or sent to an app: a tracker's own address is cut to its host too, as it can hold a private tracker's passkey"""
+    text = redact(text)
+    if "announce" not in text.lower():
+        return text
+    return _announce_bare(_ADDRESS_REST_RX.sub(lambda m: f"{m.group(1)}/[address hidden]" if _announce(
+        m.group(0)[len(m.group(1)):]) else m.group(0), text))
 
 
 def app_words(text):
     """an app's own error text as it may be kept: redacted, each address in it down to its host. Always before the text
     is cut: half a key is no longer known as one"""
-    return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
+    return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text)))
 
 
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
@@ -469,6 +521,29 @@ def queue_record(cli, qid, app=None, item=None):
         paged = queue_read(cli, app, extra).get("records") or []
         rec = next((r for r in paged if isinstance(r, dict) and r.get("id") == qid), None)
     return rec
+
+
+# an app's words for a download it is done with (lower case): why Undo this search run leaves it alone
+FINISHED_STATES = {"importpending": "it finished, and waits for its import", "importblocked": "it finished, and its import needs you",
+                   "importing": "it finished, and is being imported", "imported": "it is imported already",
+                   "importfailed": "it finished, and its import failed", "failedpending": "it failed", "failed": "it failed",
+                   "ignored": "Radarr/Sonarr was told to ignore it"}
+
+
+def download_finished(rec):
+    """1.2.8: why Undo this search run leaves this queue record alone, or "": the app says it is completed, it is in an
+    import state, or nothing is left of it (a magnet link without metadata has 0 of 0: not finished). Also when the
+    record doesn't say one of these: then nobody can tell"""
+    rec = rec if isinstance(rec, dict) else {}
+    status, state = (str(rec.get(k) or "").strip().lower() for k in ("status", "trackedDownloadState"))
+    size, left = (v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in (rec.get("size"), rec.get("sizeleft")))
+    if state in FINISHED_STATES:
+        return FINISHED_STATES[state]
+    if status == "completed" or (size is not None and size > 0 and left is not None and left <= 0):
+        return "it finished, and waits for its import"
+    if not status or not state or size is None or left is None:
+        return "Radarr/Sonarr doesn't say how far it is"
+    return ""
 
 
 def get_list(cli, path):
@@ -1114,7 +1189,8 @@ class Client:
     def _search_undo_ok(self, method, path, body):
         """Undo this search run…: exactly the bound path, SEARCH_UNDO_PATH_RX's one shape (never blocklisted, no new
         search, no category move), no body, and the record read again here: still in the queue under the bound
-        download id, and a torrent when it leaves the client (never Usenet, never a record that can't be read)"""
+        download id, not finished (download_finished), and a torrent when it leaves the client (never Usenet, never a
+        record that can't be read)"""
         su = self.search_undo
         if method != "DELETE" or body is not None or not isinstance(su, dict) or not su.get("path") or \
                 path != su.get("path") or not su.get("downloadId"):
@@ -1126,7 +1202,7 @@ class Client:
             rec = queue_record(self, int(m.group(1))) or {}
         except Exception:                           # noqa: BLE001
             return False
-        if str(rec.get("downloadId") or "").lower() != str(su["downloadId"]).lower():
+        if str(rec.get("downloadId") or "").lower() != str(su["downloadId"]).lower() or download_finished(rec):
             return False
         return m.group(2) == "false" or rec.get("protocol") == "torrent"
 

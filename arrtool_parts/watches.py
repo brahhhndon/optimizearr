@@ -1270,7 +1270,7 @@ def health_guard(clients):
             return f"cannot read {n} health ({e})"
         b = health_blockers(h)
         if b:
-            return f"{n} health error {b[0].get('source')}: {str(b[0].get('message') or '')[:120]}"
+            return f"{n} health error {b[0].get('source')}: {app_words(b[0].get('message') or '')[:120]}"
     return None
 
 
@@ -1954,7 +1954,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if extra:
             F.append(finding("warn", "prowlarr-extra", f"{n} has {', '.join(extra)} that Prowlarr no longer syncs "
                              "to it", "Run Sync App Indexers: Prowlarr → Settings → Apps", names=extra))
-    summary = {"health": [{k: h.get(k) for k in ("source", "type", "message")} for h in health],
+    summary = {"health": [health_row(h) for h in health],
                "indexers": [{"name": ix.get("name"), "enable": ix.get("enable"),
                              "tags": [tags.get(t, t) for t in ix.get("tags") or []]} for ix in ixs],
                "apps": [{k: r[k] for k in ("name", "impl", "syncLevel", "tags")} for r in app_rows],
@@ -1998,13 +1998,24 @@ def sibling_drift(insts, baseline=None, model=None):
     return rows
 
 
+FLEET_AT_ONCE = 4                     # reads the Apps check sends ahead at once, over all apps (1.2.9)
+# what it asks every library, whatever the answers: sent ahead, each once
+FLEET_READS = ("/health", "/config/mediamanagement", "/rootfolder", "/remotepathmapping", "/customformat",
+               "/config/downloadclient", "/config/importlist", "/importlist", "/indexer", "/qualityprofile", "/config/naming",
+               "/downloadclient", "/delayprofile", "/releaseprofile", "/tag/detail", "/system/task", "/system/backup",
+               "/config/indexer", "/tag", "/qualitydefinition")
+
+
 def cmd_fleet(model, args):
     """doctor --fleet: read every Radarr/Sonarr (protected and unlisted ones too), Lidarr and Prowlarr. Report to
     fleet.json; exit 1 when a danger finding, a health error or a file-loss alarm is new since the last run."""
     banner(model, "fleet")
     fs = fleet_settings(model)
     skip = set(fs.get("skip") or [])
-    clients = {n: v for n, v in connect(model, args.only).items() if n not in skip}
+    clients = {n: (_ReadOnce(v[0]), *v[1:]) for n, v in connect(model, args.only).items() if n not in skip}
+    pool = ReadAhead(FLEET_AT_ONCE)
+    for _n, (cli, app, _ver) in sorted(clients.items()):
+        cli.ahead(pool, *FLEET_READS, "/movie" if app == "radarr" else "/series")
     disc = discover(model)
     now_ts = time.time()
     out = {"at": now().isoformat(timespec="seconds"), "instances": {}, "drift": [], "prowlarr": None,
@@ -2027,7 +2038,7 @@ def cmd_fleet(model, args):
         if is_holyarrs(getattr(cli, "status_ident", None)):
             r["findings"].append(finding("warn", "holyarrs", HOLYARRS_MSG))
         try:
-            r["health"] = [{k: h.get(k) for k in ("source", "type", "message")} for h in cli.get("/health") or []]
+            r["health"] = [health_row(h) for h in cli.get("/health") or []]
         except Exception as e:
             r["findings"].append(finding("danger", "health", f"cannot read /health: {str(e)[:120]}"))
         try:

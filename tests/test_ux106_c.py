@@ -125,7 +125,7 @@ class ReviewCard(unittest.TestCase):
         self.assertIn("Hidden rows are listed under <a href='/fix?area=hdr&amp;ignored=1'>Hidden</a>", html)
         self.assertIn("section.rvcard,p.rvnote{max-width:760px}", S.CSS)
         self.assertIn("progress.rvp::-webkit-progress-value{background:var(--link)", S.CSS)
-        self.assertIn("‹ Previous", S.render_fix_review([row("hdr", "A"), row("hdr", "B")], "hdr", i=1))
+        self.assertIn("aria-label=Previous>‹<span> Previous</span></a>", S.render_fix_review([row("hdr", "A"), row("hdr", "B")], "hdr", i=1))
 
 
 class StatusPolish(unittest.TestCase):
