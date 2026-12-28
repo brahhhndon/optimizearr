@@ -8,6 +8,7 @@
    "repost": "a re-post tag after the name (Usenet, or a tracker tag twice) keeps the encoder's rank",
    "utr": "a UTR re-post in QxR's form keeps its encoder's rank",
    "qxr": "a QxR release of a moved name has QxR's rank",
+   "nogroup": "NoGroup and NOGRP say that nobody knows the group, not that it is a bad one",
    "title": "an encoder name that isn't at the end is a word of the title"
  },
  "names": [
@@ -318,7 +319,7 @@
   {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.AI.Upscaled.BluRay.x265-GRP", "score": -2000},
   {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.BluRay.x265.AI.Enhanced-GRP", "score": -2000},
   {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.WEBRip.x264-Rifftrax", "score": -10000},
-  {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.BluRay.x265-NoGroup", "score": -10000},
+  {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.BluRay.x265-NoGroup", "score": 0, "was": -10000, "why": "nogroup"},
   {"app": "radarr", "t": "Quiet.Harbor.2018.1080p.WEB-DL.x264.exe", "ctx": {"original": "English", "languages": ["English"], "group": ""}, "score": -10000},
   {"app": "radarr", "t": "Quiet.Harbor.2018.1440p.WEB-DL.x264-GRP", "score": -10000},
   {"app": "radarr", "t": "A.Movie.2018.NORDiC.INTERNAL.1080p.BluRay.x264-GRP", "score": 75},

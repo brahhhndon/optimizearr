@@ -800,12 +800,15 @@
    "WEB Tier 03"
   ]
  },
+ "_no_group_names_note": "1.2.10 (the owner's call, 2026-12-28): a release named NoGroup or NOGRP says that nobody knows its group, not that the group is bad. TRaSH lists it as LQ (Radarr); here it scores like any unknown group, and trash-watch doesn't offer it as a new LQ group.",
+ "no_group_names": [
+  "NoGroup"
+ ],
  "lq_groups": [
   "4K4U",
   "VISIONPLUSHDR",
   "Rifftrax",
   "Scene",
-  "NoGroup",
   "STUTTERSHIT",
   "RU4HD",
   "RGzsRutracker",

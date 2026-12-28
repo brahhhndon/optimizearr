@@ -3208,8 +3208,8 @@ def grab_history(cli, since_iso, max_pages=50):
 
 
 # words the arrs (or a release title's last dash) hand over as a "release group" that are codec, audio, source,
-# resolution or language tags, or the site that posted it (eztv, TGx), never
-# a group: the groups report leaves them out, and the page doesn't list them
+# resolution or language tags, the site that posted it (eztv, TGx), or a word for "no group known" (NoGroup, NOGRP),
+# never a group: the groups report leaves them out, and the page doesn't list them
 NOT_GROUP_TOKENS = frozenset("""
 aac ac3 eac3 dd ddp dd5 ddp5 dd2 ddp2 dts dtshd dts-hd dtsx truehd atmos flac mp3 lpcm pcm
 x264 x265 h264 h265 h.264 h.265 hevc avc av1 vp9 xvid divx 10bit 8bit 12bit hdr hdr10 hdr10plus dovi sdr hlg
@@ -3221,6 +3221,7 @@ portuguese ptbr dut dutch swe swedish norwegian danish finnish tur turkish ara a
 cze czech hun hungarian gre greek vie thai tha
 proper repack rerip extended uncut unrated imax nf amzn dsnp hmax atvp hulu pcok pmtp
 eztv eztvx eztvx.to eztv.re tgx
+nogroup nogrp
 """.split())
 # left out on purpose: names real release groups use (OPUS is on the shipped x264 lists) and short words a group
 # could be called (pl, nl, pt, dv, fin, dan, nor, lat, sub, complete, hybrid, internal). A test keeps every name in
@@ -3229,7 +3230,7 @@ eztv eztvx eztvx.to eztv.re tgx
 
 def not_a_group(g):
     """True when a "release group" is really a codec, audio, source, resolution or language tag (AC3, BR, ENG),
-    or the site that posted it (eztv, TGx)"""
+    the site that posted it (eztv, TGx), or a word for "no group known" (NoGroup, NOGRP)"""
     gl = str(g or "").strip().lower()
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 
