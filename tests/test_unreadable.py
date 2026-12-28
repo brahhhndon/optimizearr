@@ -327,7 +327,36 @@ class GoneMount(_Callers):
         self.goes()
         self.forget()
         self.qb.fail = True
-        self.all_keep(self.MISSING)
+        self.all_keep("the file list of Theirs couldn't be read just now)")
+        self.qb.fail = False
+        self.goes()                                                      # nothing of it is remembered: asked again
+
+    def test_a_list_that_fails_once_holds_the_row_and_stops_no_other(self):
+        """off the queue now, the torrent would stay in its client for good: no run looks at it again"""
+        self.gone()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 700}]
+        self.many(2)
+        real = self.qb.get
+
+        def once(path, **kw):
+            got = real(path, **kw)
+            if path == "torrents/files" and kw["hash"] == "o1":
+                raise T.QbitError("timed out")
+            return got
+        s = self.snap()
+        with mock.patch.object(self.qb, "get", once):
+            why = T.shared_payload_reason(self.torrents["f1"], s)
+            self.assertEqual(sorted(self.asked()), ["g0", "g1", "o1"])
+            self.assertEqual(T.shared_payload_reason(self.torrents["f1"], s), why)
+            self.assertEqual(self.asked(), [])                           # once a snapshot
+            self.lists["g1"] = [{"name": "Gone 1/x.mkv", "size": 1}]     # a list that does tell comes before it
+            self.forget()
+            self.assertIn("the files of Gone 1 are missing here", T.shared_payload_reason(self.torrents["f1"], self.snap()))
+        self.assertTrue(why.endswith(T.KEEP_UNREAD), why)
+        row = {"act": True, "category": "stalled", "waiting": "", "keep_in_client": why}
+        held, bad = T.queue_hold_staying([dict(row), dict(row, category="malware")])
+        self.assertEqual((held["act"], bad["act"], bad.get("held")), (False, True, None))
+        self.assertIn("the next run asks for it again", held["held"])
 
     def test_files_that_are_missing_on_purpose_keep_nothing(self):
         """a new category, or one whose files were cleaned up; also beside others that are still there"""
@@ -764,6 +793,11 @@ class Pages(LB.C.ServiceBase):
         page = S.render_queue(rep, None, "")
         self.assertEqual(page.count("the next check goes on from there"), 1)
         self.assertIn("They may use the same files.", page)
+        unread = f"cross-seed check incomplete (the file list of Theirs {T.KEEP_UNREAD}"
+        rep["rows"] = [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=unread) for i in (1, 2)]
+        page = S.render_queue(rep, None, "")
+        self.assertEqual(page.count("It may use the same files. The next check asks for it again. If this stays, that torrent"), 1)
+        self.assertIn("/settings?tab=integrations'>Integrations", page)
         why = "cross-seed check incomplete (the files of Theirs are missing here)"
         rep["rows"] = [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=why) for i in (1, 2)]
         page = S.render_queue(rep, None, "")

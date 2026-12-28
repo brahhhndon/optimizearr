@@ -316,7 +316,8 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
   record goes. Turning it back on is a red confirm.
 - **Flags:** `--preview` is the run without `--apply` with nothing saved (no strikes, no report), ending in one JSON
   line of the downloads it would remove. `--look` reads every queue once and saves the report alone: it removes nothing,
-  gives no strike and saves none, so the next run counts as if nobody had looked. A library that doesn't answer keeps its
+  gives no strike and saves none, so the next run counts as if nobody had looked. Both may also note the file sizes of
+  torrents whose files are missing here (`torrent-file-sizes.json`), which saves the next run that reading. A library that doesn't answer keeps its
   last rows, with their time (`kept` in the report). `--apply --only-ids=LIB|ID|CATEGORY,… --max=N --understood` removes only
   those (at most 25), each only if the run still flags it for that category: the Queue page's **Remove the N flagged
   downloads…** ([write-gates.md](write-gates.md#queue-removal-the-pages-bulk-button)).

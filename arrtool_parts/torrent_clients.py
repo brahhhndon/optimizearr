@@ -2459,15 +2459,16 @@ def _away_keep(snap, rows):
 def _away_reason(h, snap, st, files):
     """1.2.7: "" when no torrent whose files are missing here (_away_rows) can use these files; else why the torrent stays:
     its links to them would be out of sight. Two torrents that use one file have a file of one size, so only a torrent
-    with such a file keeps this one: files that were cleaned up while their torrents stayed don't keep the rest. A file
-    list that can't be read: can't tell. Nor when AWAY_SECONDS are over: the next snapshot goes on from there, so a slow
-    client keeps nothing for good. files: _payload_files of this one"""
+    with such a file keeps this one: files that were cleaned up while their torrents stayed don't keep the rest. A list
+    without usable sizes: can't tell. Nor when the client didn't give one, or AWAY_SECONDS are over: the next snapshot asks
+    again or goes on from there, and these two have endings of their own (KEEP_UNREAD, KEEP_LATE), so that queue cleaning
+    holds the row until then. files: _payload_files of this one"""
     sizes = {s.st_size for _, s in files if s.st_size}
     if not sizes:
         return ""
     if "away" not in st:
         st["away"], st["away_left"] = _away_rows(snap), AWAY_SECONDS
-    rows, news, why, late = [r for r in st["away"] if r[0] != h], False, "", 0
+    rows, news, why, late, unread = [r for r in st["away"] if r[0] != h], False, "", 0, ""
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
         o, x, got = row
         if got is None and st["away_left"] <= 0:
@@ -2476,18 +2477,27 @@ def _away_reason(h, snap, st, files):
         if got is None:
             t0 = time.monotonic()
             try:
-                got = [f.get("size") for f in _snap_client(snap, x).get("torrents/files", hash=o)]
-                got = set(got) if got and all(_byte_count(z) for z in got) else False
+                listed = _snap_client(snap, x).get("torrents/files", hash=o)
             except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
-                got = False
+                got = ""                        # no answer: not asked again in this snapshot
+            else:
+                try:
+                    got = [f.get("size") for f in listed]
+                    got = set(got) if got and all(_byte_count(z) for z in got) else False
+                except (AttributeError, TypeError):
+                    got = False
             st["away_left"] -= time.monotonic() - t0
             row[2], news = got, news or bool(got)
-        if got is False or got & sizes:
+        if got == "":
+            unread = unread or o                # one that keeps failing doesn't stop the others from being read
+        elif got is False or got & sizes:
             why = f"cross-seed check incomplete (the files of {_xs_names({o}, snap)} are missing here)"
             break
     if news and snap.get("away_sizes"):
         _away_keep(snap, st["away"])
-    if not why and late:
+    if not why and unread:
+        why = f"cross-seed check incomplete (the file list of {_xs_names({unread}, snap)} {KEEP_UNREAD}"
+    elif not why and late:
         why = f"cross-seed check incomplete ({plural_n(late, 'file list')} {KEEP_LATE}"
     return why
 

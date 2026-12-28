@@ -103,9 +103,9 @@ If any of this can't be checked, the torrent stays in the client. That covers no
 path outside the `path_map`, files that aren't readable here, a list of download clients in Radarr, Sonarr, Lidarr or
 Readarr that couldn't be read, a torrent folder that couldn't be walked, a
 torrent saved under a `usenet` folder that can't be read here, a torrent whose files are missing here (its disk or mount may
-be away) and that has a file of the same size, any torrent
+be away) and that has a file of the same size or whose file list couldn't be read (yet), any torrent
 whose path isn't mapped, and more than 200,000 files. So **without a `path_map`, no torrent leaves the client**.
-It still leaves the arr's queue.
+It still leaves the arr's queue. Only while such a file list isn't read yet does queue cleaning keep the row for its next run.
 
 **A torrent client Optimizearr isn't told about.** When one of those apps lists a torrent client that isn't set up here,
 every torrent stays in its client, because a torrent in the other one may use the same files. A client you turned off in the
