@@ -186,9 +186,9 @@ sound** (`sweep.hold_lossless`).
 - Ticked, every search for a better file (Cutoff unmet, x264, low score, Your own scores) leaves the library's files with
   HDR, or with lossless sound, alone: also files it took before 1.2.9. A file whose picture or sound Radarr or Sonarr
   hasn't read yet is left alone too.
-- In a season, one such file is enough. Its missing episodes are then searched one by one. Your own scores still looks for
-  the season's other episodes, a few at a time and by episode. A release found for one episode can hold more than one, so
-  it can still replace such a file of an episode beside it.
+- In a season, one such file is enough. Its missing episodes are then searched one by one. In a season without missing
+  episodes, Your own scores still looks for the other episodes, a few at a time and by episode. A release found for one
+  episode can hold more than one, so it can still replace such a file of an episode beside it.
 - What remains: Radarr and Sonarr can still take a release that comes by on its own. A search you start by hand and the
   fixes for a wrong language, poor 4K HDR and broken files can still replace such a file; in a season, also the files
   beside it.

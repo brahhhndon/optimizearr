@@ -165,8 +165,17 @@ class Lowered(C.HeldDemotions):
             d, out = self.dem(guard=g)
             self.assertIn(words, S.render_demotions(d))
             self.assertIn(words, out)
+            h = S.demotions_follow_html(d)                                 # every file held: what lets the search at it
+            self.assertIn("untick the library under Settings → Schedule", h)
+            self.assertNotIn("allow it there", h)
+            two = {"total": 2, "instances": {"a": {"held": {g: 1, "handpicked": 1}}}}
+            self.assertIn("allow it there", S.demotions_follow_html(two))
+            self.assertIn("For files held for HDR or lossless sound, untick", S.demotions_follow_html(two))
             self.model.c["sweep"].pop(k)
             self.assertEqual({k: v for k, v in T.demotion_holds(self.model).items() if k}, {})
+        old = S.demotions_follow_html({"total": 1, "instances": {"a": {"held": {"handpicked": 1}}}})
+        self.assertIn("allow it there", old)
+        self.assertNotIn("untick", old)
 
 
 only_its_own(Lowered, C.HeldDemotions)

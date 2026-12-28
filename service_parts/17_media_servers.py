@@ -3089,7 +3089,7 @@ def search_first_confirm(cfg, lib, do, seen):
 SWEEP_HOLD_WORDS = (
     "A file with a better quality or a better score can come without the HDR or the lossless sound you have now. Ticked, the "
     "upgrade search never looks for a better file for the library's files with it, nor for files whose picture or sound the app hasn't "
-    "read yet. In a season, one such file is enough (Your own scores still looks for the other episodes). Radarr and Sonarr can still "
+    "read yet. In a season, one such file is enough (if no episode is missing, Your own scores still looks for the others). Radarr and Sonarr can still "
     "take a release that comes by on its own. A search you start by hand and the fixes for a wrong language, poor 4K HDR and broken "
     "files can still replace such a file; in a season, also the files beside it.")
 
