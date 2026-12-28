@@ -457,7 +457,7 @@ class SmallPoints(Base):
             self.svc.alert(f"low {i}", "x", level="low")
             self.later(7 * MIN)
         self.asked.clear()
-        for _ in range(23 * 12):
+        for _ in range(22 * 12):                                     # an hour is left of the 24 they wait
             self.later(5 * MIN)
         self.assertLessEqual(len(self.asked), 25)
         self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)

@@ -179,10 +179,7 @@ class Notices(N.F.Base):
         self.stopped("POST")
         (rk,) = self.plex.members("Leaving Soon", "1")
         self.plex.items[rk]["lastViewedAt"] = N.NOW - N.DAY
-        st = self.state()
-        for e in list(st["instances"].get("radarr", {}).get("entries", {})):
-            st["instances"]["radarr"]["entries"].pop(e)                    # its save was lost: only the journal knows
-        N.I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+        self.assertFalse(os.path.exists(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE)))      # only the journal knows
         with mock.patch.object(T, "_ls_remove", lambda *a, **k: False):
             out = self.run_ls(apply=True, only=["radarr"])[1]
         title = {"11": "Alpha", "12": "Bravo"}[rk]
