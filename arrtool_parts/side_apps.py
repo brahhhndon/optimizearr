@@ -294,7 +294,7 @@ def act_queue_keep(args, cli, app, n, label, jpath, out):
         die(QUEUE_KEEP_NOT_TORRENT)
     path = (f"/queue/{args.queue}?removeFromClient=false&blocklist=false&skipRedownload=false"
             "&changeCategory=false")
-    title = str(q.get("title") or "?")[:160]
+    title = no_addresses(str(q.get("title") or "?"))[:160]
     if getattr(args, "preview", False):
         return out(ok=True, preview={"protocol": "torrent", "release": title, "client": str(
             q.get("downloadClient") or "")[:100], "sends": f"DELETE {path}"})
@@ -302,7 +302,7 @@ def act_queue_keep(args, cli, app, n, label, jpath, out):
                               {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
     cli.queue_keep = path
     cli.delete(path)
-    return out(ok=True, message=f"{n}: took {q.get('title') or 'the download'} off the queue; the torrent and its "
+    return out(ok=True, message=f"{n}: took {title if q.get('title') else 'the download'} off the queue; the torrent and its "
                                 "files stay in the download client and keep seeding")
 
 
@@ -469,8 +469,8 @@ def cmd_act_send(model, args):
         b = blocklist_entry(cli, app, args.item, blk)
         if getattr(args, "preview", False):
             return out(ok=True, preview={"release": str(b.get("sourceTitle") or "")[:300],
-                                         "date": str(b.get("date") or "")[:25], "message": str(b.get("message") or
-                                                                                               "")[:300],
+                                         "date": str(b.get("date") or "")[:25], "message": app_words(b.get("message")
+                                                                                                     or "")[:300],
                                          "indexer": str(b.get("indexer") or "")[:80],
                                          "protocol": str(b.get("protocol") or "")})
         cli.unblock = f"/blocklist/{blk}"
@@ -566,8 +566,10 @@ def cmd_act_send(model, args):
         if getattr(args, "preview", False):
             # 1.1.3 (B-07): the confirm page's facts, from the same checks the removal makes; nothing journaled or sent
             return out(ok=True, preview={"protocol": str(q.get("protocol") or "unknown")[:20],
-                                         "release": str(q.get("title") or "?")[:160],
+                                         "release": no_addresses(str(q.get("title") or "?"))[:160],
                                          "client": str(q.get("downloadClient") or "")[:100],
+                                         # 1.2.8: a row that said "downloading" may be done by now
+                                         "finished": str(q.get("status") or "").lower() == "completed",
                                          "keep": keep or None, "from_client": from_client, "blocklist": bl,
                                          "not_blocklisted": not_bl.lstrip("; ") or None})
         if from_client and not getattr(args, "understood", False):
@@ -575,7 +577,7 @@ def cmd_act_send(model, args):
             die(QUEUE_REMOVE_FILES_UNTICKED)
         cli.journal = _ActJournal(jpath, f"Remove from queue{' + blocklist' if bl else ''}"
                                          f"{' (kept in the client: cross-seeded)' if keep else ''}: {label}: "
-                                         f"{str(q.get('title') or '?')[:160]}",
+                                         f"{no_addresses(str(q.get('title') or '?'))[:160]}",
                                   {"downloadId": str(q.get("downloadId"))[:100]} if q.get("downloadId") else None)
         path = (f"/queue/{args.queue}?removeFromClient={'true' if from_client else 'false'}&blocklist="
                 f"{'true' if bl else 'false'}&skipRedownload=false&changeCategory=false")
@@ -585,7 +587,7 @@ def cmd_act_send(model, args):
         cli.delete(path)
         kept = f" (kept in the client: {keep}{not_bl})" if keep else ""
         return out(ok=True, kept_in_client=keep or None,
-                   message=f"{n}: removed {q.get('title') or 'the download'} from the queue" + (
+                   message=f"{n}: removed {no_addresses(str(q.get('title') or 'the download'))} from the queue" + (
                        ", blocklisted it and searched again" if bl else "" if torrent else
                        " (the Usenet download stays in SABnzbd: remove it there if you want the space back)") + kept)
     if do == "queue-keep":
@@ -605,16 +607,67 @@ def cmd_act_send(model, args):
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
 
 
+REFUSED_MAX = 1000                   # the page keeps this much of a refusal: two names of 200 and the way out after them
+OLD_ROW_WAY_OUT = "Reload this page. If it is refused again, press Check again (on a title's page: Read again)."
+
+
+def not_that_file(f, fname):
+    """1.2.8: why the live file record f isn't the file a button was made for (fname, its name in that row), or "". The
+    numbers alone don't tell: a library that points to another app, or an app that was set up again, gives the same
+    numbers to other titles' files. Only the name is compared: a row may have its folder cut or mapped"""
+    now, was = _base_name(f.get("relativePath") or f.get("path")), _base_name(fname)
+    if not now or not was:
+        return "The name of the file under that number can't be read, so it may be another title's."
+    return "" if now == was else (f"That number is another file now ({now[:200]}), not {was[:200]}: the app or its files changed "
+                                  f"since this row was made. {OLD_ROW_WAY_OUT}")
+
+
+# what the pages add to a title on a button: the year, the season or the episode (title_words)
+ROW_TITLE_REST_RX = re.compile(r"(?: \((\d{4})\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z")
+
+
+def not_that_title(live, title, n, year=None):
+    """1.2.8: why the title the app has now under that number isn't the one a button was made for (title, as the row wrote it),
+    or "". Two titles can have a file of the same name ("S01E01.mkv"). The whole title is compared, never a part of it ("It" is
+    in "Split"); a row's own additions don't count: its season or episode, " in <library>", and its year, which must be the app's (year) when both are known: a remake has
+    the same title."""
+    live, was = str(live or "").strip(), str(title or "").strip()
+    if not live:
+        return "The title under that number can't be read, so the file may be another title's."
+    rest = [m for x in (was, was.removesuffix(f" in {n}")) if x.startswith(live) for m in [ROW_TITLE_REST_RX.match(x[len(live):])] if m]
+    if any(not m.group(1) or not year or m.group(1) == str(year) for m in rest) or \
+            (len(was) >= 200 and live[:150] == was[:150]):
+        return ""                                       # the page cuts a title at 200 characters
+    return (f"That number is another title now ({live[:200]}{f' ({year})' if rest and year else ''}), not {was[:200]}: the app or its titles changed since this row was "
+            f"made. {OLD_ROW_WAY_OUT}")
+
+
 def act_delete_file(model, args, cli, app, n, label, jpath, out):
-    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted"""
+    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted. args.fname
+    (the page always sends it): the file's name in the button's row, compared on the confirm and again here, and so is
+    args.title beside it (not_that_title)"""
     if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
         die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
     fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
     f = cli.get(fpath) or {}
     if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
         die("that file is not this title's any more; check again")
+    other = not_that_file(f, args.fname) if getattr(args, "fname", None) is not None else ""
+    if other and getattr(args, "preview", False):
+        return out(ok=True, preview={"refused": other})
+    if other:
+        die(f"{other} Nothing was deleted")
     copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    live = str(it.get("title") or "").strip()[:200]
+    if getattr(args, "fname", None) is not None and args.title:
+        other = not_that_title(it.get("title"), args.title, n, it.get("year"))
+        if other and getattr(args, "preview", False):
+            return out(ok=True, preview={"refused": other})
+        if other:
+            die(f"{other} Nothing was deleted")
+    if live and live.casefold() not in label.casefold():
+        label = live                            # the journal and the message name the title it is, not the row's
     check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
     if getattr(args, "preview", False):
         # read-only, for the confirm page: whether "also blocklist the release" may be offered
@@ -623,6 +676,8 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
         mm0 = cli.get("/config/mediamanagement") or {}
         sc = f.get("customFormatScore")
         pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+              "title": live + (f" ({it['year']})" if live and _plain_int(it.get("year")) and it["year"] > 0 else ""),
+              "path": str(f.get("relativePath") or f.get("path") or "")[-400:],
               "size": f.get("size") if _plain_int(f.get("size")) else None,
               # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
               "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}
@@ -1206,7 +1261,7 @@ def bazarr_report(bc):
             out.setdefault("errors", []).append(str(e))
     try:
         h = bc.get("/api/system/health") or {}
-        out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
+        out["health"] = [app_words(f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else x)
                          for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
         out["notes"] = [x for x in out["health"] if bazarr_note(x)]
         out["health"] = [x for x in out["health"] if not bazarr_note(x)]
@@ -1922,7 +1977,7 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
     for h in snap.get("history") or []:
         st = h.get("status")
         if st == "Failed":
-            msg = re.sub(r"\d+", "#", str(h.get("fail_message") or "failed"))[:90]
+            msg = re.sub(r"\d+", "#", app_words(h.get("fail_message") or "failed"))[:90]
             fails[msg] += 1
         elif st in SAB_BUSY:
             busy.append(h)
@@ -1952,7 +2007,8 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
         st = r.get("trackedDownloadState") or ""
         if r.get("trackedDownloadStatus") in ("warning", "error") or st in ("importBlocked", "failedPending",
                                                                               "importPending"):
-            msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])[:120]
+            msgs = "; ".join(m for x in r.get("statusMessages") or [] for m in x.get("messages") or [])
+            msgs = app_words(msgs)[:120]
             if unpack_wait(r):
                 out.append({"kind": "unpacking", "key": f"{r.get('instance')}:{r.get('downloadId') or r.get('title')}"[:200],
                             "text": f"{r.get('instance')}: {r.get('title')} is waiting to unpack"
@@ -2141,6 +2197,7 @@ def cmd_usenet_audit(model, args):
             if f["kind"] != "arr_stuck":
                 f["client"] = c["name"]          # the server it is about: the page's Resume names it (--client)
             found.append(f)
+    found = no_addresses(found)          # SABnzbd can name an item added by address after it, the indexer's key included
     q = snap["queue"]
     rep = {"at": now().isoformat(timespec="seconds"), "version": snap["version"], "status": q.get("status"),
            "queue": len(q.get("slots") or []), "history": len(snap["history"]), "settings": snap["settings"],

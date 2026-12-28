@@ -695,12 +695,12 @@ def config_mutation(f, cfg):
                 sv.pop("jobs")
         return mutate, "schedule"
     if sec == "notify":
-        base, dig, qh = f.get("base_url", "").strip(), f.get("digest_at", "").strip(), f.get("quiet_hours", "").strip()
+        base, dig, qh = f.get("base_url", "").strip(), typed_hhmm(f.get("digest_at", "")), f.get("quiet_hours", "").strip()
         typed_url_check("status page address", base, (cfg.get("notify") or {}).get("base_url"))
         if base and not _url_ok(base):
             raise ValueError("status page address: an http(s) address such as http://192.168.1.10:8484")
         if dig and not _HHMM.match(dig):
-            raise ValueError("digest: a time as HH:MM")
+            raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
 
@@ -1127,6 +1127,44 @@ IMPORT_BLOCK_NOTES = {"sweep": "These are the upgrade search's settings only: th
                                "turn it on yourself on Settings → Schedule."}
 
 
+def staged_import_effects(svc, edits=None, new=None, names=False):
+    """import_effects of each staged import -> {the edit's key: {path: words}}, each against the config with the
+    staged changes before it; new: an import not staged yet, against the config with every other one. None instead
+    of the words: the config couldn't be worked out, so nothing is known. names: see import_effects"""
+    edits = [e for e in (svc.pending_edits() if edits is None else edits) if isinstance(e, dict)]
+    if new:
+        edits = [e for e in edits if e.get("key") != new["key"]] + [new]
+    out = {}
+    for i, e in enumerate(edits):
+        if e.get("kind") == "import" and (not new or e is new):
+            try:
+                out[e.get("key")] = import_effects(svc.materialize(edits[:i])[1], e, names)
+            except (ValueError, TypeError, KeyError, AttributeError, OSError):
+                out[e.get("key")] = None
+    return out
+
+
+def import_proposal_effects(svc, rec):
+    """what the last import read would do to the settings (import_effects), with every part of it; {}: nothing to
+    say, None: it couldn't be worked out"""
+    prop = ((rec or {}).get("result") or {}).get("proposal") if isinstance((rec or {}).get("result"), dict) else None
+    if not isinstance(prop, dict):
+        return {}
+    new = {"kind": "import", "key": f"import:{rec.get('source')}",
+           "blocks": prop.get("blocks") or {}, "instances": prop.get("instances") or {}}
+    return staged_import_effects(svc, new=new, names=True)[new["key"]]        # Settings is for the owner only
+
+
+def import_effect_lines(svc, edits, names=False):
+    """{a staged import's key: its lines on Changes and on Apply's confirm}: what it adds to and what it replaces.
+    names: only for the owner's own login"""
+    def lines(eff):
+        if eff is None:
+            return "<span class='mut blk'>What it replaces in your settings couldn't be worked out.</span>"
+        return "".join(f"<span class='mut blk'>{_e(config_key_name(p))}: {_e(w)}</span>" for p, w in eff.items())
+    return {k: lines(eff) for k, eff in staged_import_effects(svc, edits, names=names).items()}
+
+
 def render_import_tab(v, auth):
     """Settings → Import: pick the tool, upload its file (arrtool reads it in memory; nothing is kept but the
     proposal), read the proposal and the rows that explain it, then Stage these (staged changes, then Changes)"""
@@ -1186,6 +1224,10 @@ def render_import_tab(v, auth):
     src = str(rec.get("source") or "")
     label = arrtool.IMPORT_LABEL.get(src, src)
     staged = bool(v.get("import_staged"))
+    eff = v.get("import_effects", {})
+    if eff is None and (blocks or insts):
+        out.append("<p class=warn>What this replaces in your settings couldn't be worked out. Look at Changes before you "
+                   "Apply it.</p>")
     out.append(f"<section id=proposal><h2>What {_e(label)}'s file maps to</h2>"
                f"<p class=mut>Read {when_text(rec.get('at'))}. "
                + ("Staged: it waits on Changes, where you plan and Apply it (or take it out). Nothing has changed in "
@@ -1199,7 +1241,7 @@ def render_import_tab(v, auth):
         # 1.F26: the parts as a list, no tick boxes and no second Stage these: it is on Changes already
         out.append("<ul>" + "".join(
             f"<li><span title='{_e(name)}'>{_e(import_part_title(name))}</span>"
-            f"{import_part_words(name, r.get('mapped') or [])}{import_part_note(name)}</li>"
+            f"{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name)}</li>"
             for name in list(blocks) + [f"instances.{k}" for k in insts]) + "</ul>"
             "<p class=mut>To import it again with other parts, take it out on Changes first, then Read the file "
             "again.</p>")
@@ -1208,7 +1250,7 @@ def render_import_tab(v, auth):
         rows = "".join(
             f"<tr><td><label><input type=checkbox name=part value='{_e(pid)}' checked> "
             f"<span title='{_e(name)}'>{_e(import_part_title(name))}</span></label></td>"
-            f"<td>{import_part_words(name, r.get('mapped') or [])}{import_part_note(name)}"
+            f"<td>{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name)}"
             f"<details class=hmore><summary>As config (JSON)</summary><pre>{_e(_import_json(val))}</pre></details>"
             "</td></tr>"
             for pid, name, val in parts)
@@ -6062,6 +6104,8 @@ def clean_report(kind, rep):
     if not isinstance(rep, dict):
         return None
     rep = dict(rep)
+    if kind in ("queue", "torrents", "blocklist", "regret", "usenet"):    # from before 1.2.6: an address, key and all
+        rep = {k: v if k == "settings" else arrtool.no_addresses(v) for k, v in rep.items()}
     if kind == "fleet":
         inst = rep.get("instances") if isinstance(rep.get("instances"), dict) else {}
         rep["instances"] = {}
@@ -6071,6 +6115,7 @@ def clean_report(kind, rep):
             v = dict(v)
             for key in ("health", "findings"):
                 v[key] = [x for x in v.get(key) or [] if isinstance(x, dict)] if isinstance(v.get(key), list) else []
+            v["health"] = [arrtool.health_row(h) for h in v["health"]]
             if isinstance(v.get("ui"), str):            # a report from before 1.2.4 can hold an address with a key in it
                 v["ui"] = arrtool.link_base(v["ui"])
             rep["instances"][str(k)] = v
@@ -6081,6 +6126,7 @@ def clean_report(kind, rep):
             pr = dict(pr)
             for key in ("health", "findings"):
                 pr[key] = [x for x in pr.get(key) or [] if isinstance(x, dict)] if isinstance(pr.get(key), list) else []
+            pr["health"] = [arrtool.health_row(h) for h in pr["health"]]
             if isinstance(pr.get("ui"), str):
                 pr["ui"] = arrtool.link_base(pr["ui"])
         rep["prowlarr"] = pr
@@ -6161,7 +6207,7 @@ def clean_report(kind, rep):
 def _int(x):
     try:
         return int(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):       # json reads 1e999 as infinity
         return 0
 
 

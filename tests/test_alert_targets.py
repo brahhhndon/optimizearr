@@ -12,6 +12,21 @@ import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 
 
+class AddressesInAlerts(C.ServiceBase):
+    def test_an_alert_names_the_host_and_never_the_rest(self):
+        """1.2.8: an address in an app's error can hold a key anywhere behind its host. This page's own links stay whole"""
+        self.cfg["notify"] = {"base_url": "http://opt.invalid:8099/"}
+        C.I.wjson(self.cpath, self.cfg)
+        svc, got = S.Service(self.cpath, runner=C.FakeRunner(None), clock=self.clock), []
+        svc.notifier = lambda title, msg: got.append((title, msg))
+        own = "http://opt.invalid:8099/report/weekly?week=1"
+        svc._deliver("Down: https://idx.invalid/k3y/rss", f"udp://trk.invalid:1/k3y/announce or http://opt.invalid:80991/k3y and {own}",
+                     "low", "job failed: audit")
+        self.assertEqual(got, [("Down: https://idx.invalid/[address hidden]",
+                                "udp://trk.invalid:1/[address hidden] or http://opt.invalid:80991/[address hidden] and " + own)])
+        self.assertEqual(S.alert_words("see http://a.invalid/x"), "see http://a.invalid/[address hidden]")
+
+
 class ResolvedFollowsTheProblem(C.ServiceBase):
     KEY = "apply from the page failed"
 

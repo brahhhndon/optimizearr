@@ -22,8 +22,10 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
     cfg = model.inst(name)
     app = cfg["app"]
     fails += profile_settings_invariants(model, name, R, profiles)
-    # 1.1.3: a 4K profile nobody picked is left alone (left_out_4k), so none of the promises below are about it
-    profiles = [p for p in profiles or [] if not left_out_4k(cfg, p)]
+    # 1.1.3: a 4K profile nobody picked is left alone (left_out_4k), so none of the promises below are about it; nor
+    # (1.2.8) about one of delete_profiles that stays because a title uses it
+    profiles = [p for p in profiles or [] if not left_out_4k(cfg, p) and p.get("name") not in R["delete_profiles"]]
+    set_here, built = ours_here(model, name, R, profiles)
     # every "in every scored profile" check below passes vacuously when no profile carries a score: then the
     # -10000 blocks score 0 and nothing ranks, so verify must not pass (it unlocks sweep --apply)
     if not any(any(fi.get("score") for fi in p.get("formatItems") or []) for p in profiles or []):
@@ -50,7 +52,7 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
     by = {c["name"]: c for c in cfs}
     pscore = lambda p, n: next((fi["score"] for fi in p["formatItems"] if fi["name"] == n), None)
     for p in profiles:
-        v = variant_of(p["name"])
+        v = variant_of(p["name"]) if p.get("id") in set_here else None         # 1.2.8: else unmanaged_notes says it
         if v == "Lossless":
             for t in model.d["variants"]["Lossless"]["zero_tiers"]:
                 cf = R["tier_cf"].get(t)
@@ -98,13 +100,8 @@ def invariants(model, name, R, cfs, profiles, qdefs_before=None, qdefs_after=Non
             if miss:
                 fails.append(f"{name}: x264 Tier 2 lacks {miss[:5]}{'...' if len(miss) > 5 else ''}")
         # no x264-family format may match an x265 title
-        fam = [c for c in cfs if c["name"].startswith(("x264 Tier", "Large x264", "x264 Bluray", "x264 kept",
-                                                          "x264 WEB-DL"))]
-        for t in ("Movie.2020.1080p.BluRay.x265-FLUX", "Movie 2020 (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]",
-                  "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-RANDOW"):
-            hit = evaluate(fam, t, app, size_gib=9, group=_parse_ctx(t)["group"] or "QxR")
-            if hit:
-                fails.append(f"{name}: x264 formats {sorted(hit)} match the x265 title '{t}'")
+        for t, hit in x264_name_hits([c for c in cfs if c["name"] in built], app):
+            fails.append(f"{name}: x264 formats {sorted(hit)} match the x265 title '{t}'")
     if R["mode"] == "addon":
         if R.get("pack"):
             fails += pack_invariants(model, name, R, profiles)

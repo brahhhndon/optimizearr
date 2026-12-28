@@ -29,6 +29,20 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   support bundle show it without the login. Up to 1.2.0, a key variable ending in a line break, or such an address, could
   put the key or the password in an error's text. If you shared logs or a support bundle, search them for `Invalid header
   value` and `nonnumeric port`, and change what you find there in that app.
+- Of a torrent's tracker address only the host is kept or shown: on a private tracker the rest often holds your passkey. Up to
+  1.2.5, `queue-clean.json`, `/api/queue`, queue cleaning's journals and the state database held it whole for each torrent
+  queue cleaning listed (qBittorrent, Transmission and rTorrent). If others could read your pages or your `/config` folder,
+  get a new passkey after the update, and give it to the torrents you already have. Your tracker says how.
+- An app's own words can quote an address with a key in it, so each address in them is cut to its host. Up to 1.2.5 three
+  reports kept them whole. In the Apps check (`fleet.json`, `/api/fleet`, `/fix`), Radarr or Sonarr can quote its request to
+  SABnzbd, with SABnzbd's API key. In the Usenet check (`usenet-audit.json`, `/fix`), SABnzbd names a download added by address
+  after that address, often with your indexer's API key. The queue report (`queue-clean.json`, `/api/queue`) and queue
+  cleaning's journals can hold such a name too. If others could read your pages or your `/config` folder, make new keys in
+  SABnzbd and at the indexer after the update. Then put SABnzbd's new key in Radarr, Sonarr, Optimizearr and every other app
+  that uses it, and the indexer's in Prowlarr or your apps: until then they can't connect.
+- If only you can read your pages and `/config`, you need no new keys. Journals and the state database from before the update
+  keep these addresses until they expire (180 days unless you changed it), and an old report file does until its job runs
+  again. So don't share a copy of `/config`.
 
 **The page:**
 - It is locked until you choose how it is protected: a password, `OPTIMIZEARR_TOKEN` on the container, or **No login on
@@ -105,12 +119,14 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - One answer is different: the confirm page that the in-page confirm dialog frames (the dialog is off by default). It
   gets `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'`, so only Optimizearr's own page can frame it.
 - Browsers send Fetch Metadata headers (`Sec-Fetch-Site`, `Sec-Fetch-Mode`, `Sec-Fetch-User`) to HTTPS and
-  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none.
+  localhost pages. Page script can't set them. Plain HTTP on a LAN address gets none. Safari sends the first two and not
+  `Sec-Fetch-User`.
 - Where they are sent, the final POST of a confirm page (`confirmed=1`, or a danger tick box's `understood=1`) must
   be a navigation a person started: `Sec-Fetch-Mode: navigate`, `Sec-Fetch-User: ?1`, and a same-origin
   `Sec-Fetch-Site`. A script's `fetch()` or `form.submit()` doesn't pass.
 - `service.fetch_metadata_gate` sets what happens to one that doesn't pass. `"report"`, the default for now, writes
-  a line in the service log and lets it go on. `"enforce"` refuses it with a 403.
+  a line in the service log and lets it go on. `"enforce"` refuses it with a 403, and with it every confirm opened in
+  Safari over HTTPS. That is on purpose: "can't tell" doesn't count as a press.
 - A request with no Fetch Metadata (plain HTTP, curl, an older browser) is treated exactly as before: the login and
   the same-origin check decide.
 - Page script may POST only to a short fixed list of 19 routes, `JS_POSTS` (in `service_parts/19_ui_extras.py`, and

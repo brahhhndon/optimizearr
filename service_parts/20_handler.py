@@ -1254,6 +1254,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (arrtool.Abort, OSError, ValueError) as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
+                cs = dict(cs, edits=edits_unnamed(cs["edits"]), plan=dict(cs["plan"], **(
+                    {"edits": edits_unnamed(cs["plan"]["edits"])} if "edits" in cs["plan"] else {})))
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
             # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
             # said about each library (read from its report: no arr call)
@@ -1270,6 +1272,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ovl, ovk = q.get("ovlib"), q.get("ovkey")
             ov_pick = (ovl, ovk) if ovl in (ch.get("libraries") or {}) and ovk in (ch["libraries"][ovl] or ()) \
                 else None
+            cs["import_lines"] = import_effect_lines(self.service, cs["edits"], self._owner)
             return self._send(200, render_changes(cs, ch, self.service.flash.get(q.get("error", ""), ""), pick,
                                                   self.service.flash.get(q.get("msg", ""), ""), q.get("at"), nxt,
                                                   ov_pick),
@@ -1293,7 +1296,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
-                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"]),
+                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
+                                                 estimate=self.service.simulate()),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -1570,6 +1574,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 view["import_staged"] = bool(view["import"]) and any(
                     e.get("kind") == "import" and e.get("id") == view["import"].get("id")
                     for e in svc.pending_edits() or [])
+                view["import_effects"] = import_proposal_effects(svc, view["import"])
             if qtab == "notifications":
                 view["notify_log"], view["mutes"] = svc.notify_log(100), svc.mutes()
                 # 1.0.7: a blank Status page address is filled in from this page's own address (never saved by it)
@@ -2052,12 +2057,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             area = q.get("area")
             if area not in FIX_AREAS and area not in FIX_REVIEW_TABS:
                 return self._send(400, "area: one of the To fix areas, or all, allsuggestions, allstorage")
-            i = _int(q.get("i", 0)) if re.match(r"^\d{1,5}\Z", q.get("i", "0") or "0") else 0
+            i = _int(q["i"]) if re.match(r"^\d{1,5}\Z", q.get("i") or "") else None if q.get("i") is None else 0
             return self._send(200, render_fix_review(self._fix_rows(), area, i, svc.safe_overlay_choices(),
                                                      svc.arr_links(), svc.libs(), svc.flash.get(q.get("msg", ""), ""),
                                                      svc.flash.get(q.get("error", ""), ""), q.get("done") == "1",
                                                      *(q[k] if re.match(r"^[0-9a-f]{12}\Z", q.get(k) or "") else ""
-                                                       for k in ("after", "before"))),
+                                                       for k in ("after", "before", "did", "row")), svc.commands_sent(),
+                                                     svc.review_seen()),
                               "text/html; charset=utf-8")
         if path == "/what-if" and q.get("group") and not q.get("tier"):    # a Rank ladder chip: the form, filled in
             g_ = q["group"].strip()[:40]
@@ -2492,8 +2498,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         self.close_connection = True           # its body may be unread
         self._refused_page(403, "This confirm has to be pressed on the page. The browser said this request didn't "
-                                "come from a person pressing the button, so nothing was done. Open the confirm "
-                                "page again and press its button.", self._referer_back("/"))
+                                "come from a person pressing the button, so nothing was done. "
+                                + ("Safari never says who pressed: use Chrome or Firefox on a computer, or set "
+                                   "service.fetch_metadata_gate to report. " if "Sec-Fetch-User none" in why else "")
+                                + "Open the confirm page again and press its button.", self._referer_back("/"))
         return True
 
     def _pressed_again(self, path):
@@ -2944,6 +2952,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 f = self._form()
                 if f.get("days") not in ("0", "30", "7", "90", "forever"):
                     raise ValueError("days must be 0, 7, 30, 90 or forever")
+                hid = next((str(r.get("what") or "") for r in self._fix_rows() if r["id"] == f.get("id")), "") if f.get("review") else ""
                 self.service.ignore_fix(f.get("id", ""), f["days"])
             except (ValueError, KeyError) as e:
                 if self._script():
@@ -2987,8 +2996,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(303, "ok", extra={"Location": back_with("/setup", "msg", self.service.flash_error(
                     "Noted: no private trackers. Change it any time on Settings → Rules → Queue cleaning."))})
             if review:                                  # back to the review card
+                # 1.2.8: the next card says which row it was, with the list's Undo (it opens the list, the row back on it)
+                said = ignore_words(f["days"], f["days"] != "0", self.service.hide_tied([f["id"]]))
                 return self._send(303, "ok", extra={"Location": back_with(on, "msg", self.service.flash_error(
-                    ignore_words(f["days"], False, self.service.hide_tied([f["id"]]))))})
+                    f"{hid[:120]}: {said[:1].lower()}{said[1:]}" if hid else said,
+                    undo=("hide", f["id"], f"/fix?area={area}") if f["days"] != "0" and area else None))})
             # back to the page it was pressed on; the result (with Undo) inside the row's area section, where the
             # browser lands (#msg), not at the top of a long page
             undo = ("hide", f["id"], back) if f["days"] != "0" else None
@@ -3057,7 +3069,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(429 if isinstance(e, BlockingIOError) else 400, f"{why}\n")
         if not html_:
             return self._send(200, json.dumps({"ok": True, "message": msg}), "application/json")
-        return self._send(303, "ok", extra={"Location": flash_to(back, "msg", svc.flash_error(msg))})
+        if msg.startswith("Renamed 0 titles"):             # 1.2.8: every one was refused: the card still waits
+            return self._send(303, "refused", extra={"Location": flash_to(back, "error", svc.flash_error(msg))})
+        return self._send(303, "ok", extra={"Location": flash_to(self._answered(back), "msg", svc.flash_error(msg))})
 
     def _width_post(self):
         """Settings → General → Page width and the header's Full width: a cookie for this browser only; nothing else
@@ -3161,6 +3175,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f["key"] = import_preview_key(preview)
                     svc.act_args(f)
                 elif do in arrtool.PREVIEW_ACTIONS:
+                    if do in arrtool.CLIENT_ACTIONS:
+                        f.pop("keep", None)                  # only this confirm page's own check sets it
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
                         raise ValueError(str(preview)[:300])
@@ -3185,6 +3201,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if do == "sweep-allow":
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
+                    if do in arrtool.CLIENT_ACTIONS:
+                        f["target"], f["keep"] = client_confirm_target(f, preview), client_confirm_keep(f, preview)
                 elif do == "queue-remove":
                     f.pop("keep", None)                      # only the confirm page's own dry run sets it
                     proto_ = svc.queue_protocol(f.get("instance"), f.get("queue"))
@@ -3202,7 +3220,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if isinstance(preview, dict) and preview.get("refused"):
                         # the search after it could miss an episode in this file, or it is another library's file or the
                         # only copy: arrtool refuses it, so no button
-                        raise ValueError(f"{str(preview['refused'])[:400]} Nothing was deleted.")
+                        raise ValueError(f"{str(preview['refused'])[:arrtool.REFUSED_MAX]} Nothing was deleted.")
                 self._readable = True
                 act_text = with_playing_warning(act_confirm_text(
                     f, preview, getattr(svc, "naming_format_todo", lambda n: None)(f.get("instance"))
@@ -3213,7 +3231,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     act_text, ACT_POST,
                     {k: f[k] for k in ACT_FIELDS + ("back",)
                                                                         if f.get(k) and k != "understood"},
-                    act_button_label(f, preview), back,
+                    None if do in arrtool.CLIENT_ACTIONS and not f["target"] else act_button_label(f, preview), back,
                     danger=f["do"] in ("delete-file", "queue-remove") + arrtool.DANGER_ACTIONS,
                     tone="warn" if do == "queue-remove" and not queue_remove_needs_tick(f, preview) or
                     do in ("grab", "sweep-allow", "queue-keep") else None,
@@ -3259,7 +3277,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if f.get("do") in ("releases", "episode-releases"):
             self._readable = True
             return self._send(200, render_releases(res, f, back), "text/html; charset=utf-8")
-        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message"))))
+        loc = flash_to(self._answered(back), "msg", svc.flash_error(str(res.get("message"))))
         if f.get("do") in ("queue-remove", "queue-keep"):
             loc = queue_remove_landing(back, loc)     # R2-E (S02-R2-18): back to its group on Queue, open
         return self._send(303, "ok", extra={"Location": loc})
@@ -3340,10 +3358,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._readable = True
             return self._send(200, render_releases(res, job["f"], back, tok=tok, view=release_view(q)),
                               "text/html; charset=utf-8")
-        loc = flash_to(back, "msg", svc.flash_error(str(res.get("message") or "Done.")))
+        loc = flash_to(self._answered(back), "msg", svc.flash_error(str(res.get("message") or "Done.")))
         if job["f"].get("do") in ("queue-remove", "queue-keep"):
             loc = queue_remove_landing(back, loc)         # as /act's own answer: back to its open group on Queue
         return self._send(303, "ok", extra={"Location": loc})
+
+    def _answered(self, back):
+        """1.2.8 (X2-1): where a button that did what it says goes on (review_answered); a review card's row is remembered"""
+        self.service.review_seen(back)
+        return review_answered(back)
 
     def _log_stream(self, q):
         """GET /ui/api/log-stream?job=&at=: a log's new lines as they are written (Server-Sent Events), for the Logs
@@ -3489,6 +3512,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RELABEL_UNDERSTOOD}\" first: nothing was changed")
+                if not RELABEL_SHOWN_RX.match(f.get("files", "")):
+                    raise ValueError(RELABEL_NOT_SHOWN)
                 job_f, fn = {"do": "relabel", "refs": fix_row_refs([row], svc.relabel_rows())}, \
                     (lambda: svc.relabel_apply(row, f))
             if not html_:
@@ -3515,8 +3540,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(RESLABEL_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "id"}
+        f = {k: v for k, v in got if k not in ("id", "file")}
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
         back = "/fix?area=mislabeled-remux"
         try:
             svc.remuxlabel_argv(ids)
@@ -3525,8 +3551,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+                files_shown(shown, arrtool.REMUX_LABEL_FILE_RX, REMUX_LABEL_MAX)       # a list the confirm page didn't make: refused first
                 job_f, fn = {"do": "remuxlabel", "refs": fix_row_refs(ids, svc.remuxlabel_rows())}, \
-                    (lambda: svc.remuxlabel_apply(ids, f))
+                    (lambda: svc.remuxlabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "remuxlabel-preview"
                                                   else fn()), "application/json")
@@ -3551,8 +3578,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(RESLABEL_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "id"}
+        f = {k: v for k, v in got if k not in ("id", "file")}
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
         back = "/fix?area=hdr"
         try:
             if "all" in f:
@@ -3567,8 +3595,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RESLABEL_UNDERSTOOD}\" first: nothing was changed")
+                files_shown(shown, arrtool.RESLABEL_FILE_RX, RESLABEL_MAX)       # a list the confirm page didn't make: refused first
                 job_f, fn = {"do": "reslabel", "refs": fix_row_refs(ids, svc.reslabel_rows())}, \
-                    (lambda: svc.reslabel_apply(ids, f))
+                    (lambda: svc.reslabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "reslabel-preview"
                                                   else fn()), "application/json")
@@ -4065,12 +4094,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(ACT_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "sel"}
-        sels = [v for k, v in got if k == "sel"]
+        f = {k: v for k, v in got if k not in ("sel", "seasons")}
+        sels, shown = ([v for k, v in got if k == want] for want in ("sel", "seasons"))
         try:
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: this button deletes files")
-            args = svc.ls_delete_args(f.get("op", ""), sels)
+            args = svc.ls_delete_args(f.get("op", ""), sels, shown)
             if f.get("confirmed") != "1":
                 p = svc.ls_delete_preview(args)
                 if not html_:
@@ -5424,7 +5453,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   health=changes_lib_health(svc.report("fleet"),
                                                                             allowed_versions(svc.cfg)),
                                                   only=(cs_.get("plan") or {}).get("only"),
-                                                  search=svc.apply_search_note()),
+                                                  search=svc.apply_search_note(),
+                                                  import_lines=import_effect_lines(svc, cs_.get("edits") or [], svc.auth_on())),
                     APPLY_POST, self._ctok(APPLY_POST, fields), apply_confirm_label(pl),
                     "/changes#apply", danger=bool(dmo), tone=None if dmo else "warn" if failed else None,
                     check=DEMOTIONS_TICK if dmo else None), "text/html; charset=utf-8")
@@ -5896,6 +5926,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              "claim": "it is Optimizearr's", "later": "decide later"}).get(choice, choice)
                     msg = (f"Staged for {nm} in {inst}: {said}. Nothing changes in Radarr/Sonarr until Apply. "
                            + plan_after_stage(svc, bool(ladder_dest(f, key="")))[1])            # S06-04
+            elif path == UNLIST_POST:
+                # 1.2.8 (M2-1): deleted titles off a library's Keep / Efficient lists, staged like any other change
+                edits = svc.stage({"kind": "unlist", "instance": f.get("instance"), "plan": f.get("plan")})
+                dest = "/changes?at=staged#staged"
+                msg = f"Staged: {describe_edit(edits[-1])}. " + staged_plan_words(svc.queue_plan_staged())
             elif path == "/changes/overlay":
                 try:
                     ov_ed = svc.stage_one({"kind": "overlay", "instance": f.get("instance"), "variant": f.get("variant"),
@@ -5912,6 +5947,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            f"Staged: {variant_words(f.get('variant'))} for {str(f.get('title') or 'this title')[:120]} "
                            f"({str(f.get('instance') or '')[:60]}). Nothing changes until you Apply on Changes. " + pw)
                     fixkey = "changes_review" if came else fixkey
+                    if REVIEW_BACK_RX.match(str(f.get("back") or "")) and act_back(f["back"]) == f["back"]:
+                        dest, fixkey = self._answered(f["back"]), "changes_review"       # on to the next review card
                 if ov_ed is not None and TITLE_BACK_RX.match(str(f.get("back") or "")):
                     # back to the title page it came from, saying what waits and where (one button: Changes)
                     dest, fixkey = f["back"], "changes_review"

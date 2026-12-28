@@ -130,7 +130,7 @@ class StateWords(unittest.TestCase):
                                      ("running", "", {"stop_requested": True})):
             st = st_for(state, reason, **extra)
             ans = S.search_summary_html(st, ACT)
-            for no in ("1 in", "that's normal", "to go", "titles left"):
+            for no in ("1 in", "that's normal", "to go", "titles left", "not searched for yet"):
                 self.assertNotIn(no, ans, (state, reason))
             block = S.render_sweep_block(st)
             self.assertNotIn("left at this pace", block, (state, reason))
@@ -447,7 +447,7 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn("20 of 300 titles searched so far.", block)
         # a real wait keeps its pace
         st2 = st_for("waiting", "30 downloads queued (limit 25)")
-        self.assertIn("left at this pace", S.render_sweep_block(st2))
+        self.assertIn("40 of 100 titles searched this round", S.render_sweep_block(st2))
 
     def test_only_the_exact_unreadable_readings_count(self):
         for raw, g in (("cannot read cache pool /mnt/pool: [Errno 2] No such file", "cache"),

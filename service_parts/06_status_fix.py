@@ -90,7 +90,7 @@ def alert_fix(key):
     m = _NEW_TO_FIX_RX.match(k)
     if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):
         src = "" if m.group(1) == "scan" else f" (from the {job_label(m.group(1))[0]})"
-        return (f"New on To fix{src}", "/fix", "To fix")
+        return (f"New on To fix{src}", f"/fix?tab={FIX_NEW_TAB}", "To fix")
     return (k, "", "")
 
 
@@ -118,7 +118,8 @@ def resolved_text(key, lasted, why=""):
     check passed; it had been open for 2 h. The upgrade search may run.")"""
     w = str(why or "").strip().rstrip(".")
     took = "under a minute" if lasted == "0 min" else lasted
-    head = sentence(w) if w else f"{alert_noun(key)} is fixed"
+    # the libraries that answer again keep their own spelling: "radarr answers again", as in "radarr and sonarr answer again"
+    head = w if w and key == APP_DOWN_ALERT else sentence(w) if w else f"{alert_noun(key)} is fixed"
     after = ALERT_AFTER.get(str(key or ""), "")
     return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
 
@@ -477,7 +478,8 @@ def problem_words(key, msg):
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
     if k == APP_DOWN_ALERT:
-        return ErrorWords("said", text.rstrip("."), ".", "Check that it is running.", "")
+        # "can't be read": it runs, and the text says what is wrong (a refused key, a login page)
+        return ErrorWords("said", text.rstrip("."), ".", "" if "can't be read" in text else "Check that it is running.", "")
     if k == EDITS_ALERT:
         return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
@@ -1025,6 +1027,8 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
             return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
               "year": "" if year is None else year}
+    if REVIEW_BACK_RX.match(str(back or "")):
+        fields["back"] = back                    # a review card: on to the next one
     if back and TITLE_BACK_RX.match(str(back)):
         # from a title page: the button comes back to it with a flash naming what waits on Changes
         fields["back"] = back
@@ -1606,7 +1610,6 @@ FIX_LIB_BACK_RX = re.compile(r"^/fix\?(?=lib=|q=)(?:lib=[A-Za-z0-9_][A-Za-z0-9_.
                              r"((?:tab|area)=[a-z-]{1,40})\Z")
 MISMATCH_FILTER_BACK_RX = re.compile(r"^/mismatches\?(?=[a-z])(q=[A-Za-z0-9%._~-]{1,1200})?(&?lib=[A-Za-z0-9%._~-]{1,100})?"
                               r"(&?kind=[a-z0-9_]{1,40})?\Z")
-REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=\d{1,5}\Z")
 # the Storage page's views: a button there comes back to the same view and library
 STORAGE_BACK_RX = re.compile(r"^/storage(\?view=(hogs|space|copies|quarantine|integrity)(&lib=[A-Za-z0-9%._~-]{1,100})?"
                              r"(&show4k=1)?)?\Z")
@@ -1634,6 +1637,13 @@ def act_back(b):
         return b
     m = REVIEW_BACK_RX.match(b)
     return b if m and (m.group(1) in FIX_AREAS or m.group(1) in FIX_REVIEW_TABS) else "/fix"
+
+
+def review_answered(back):
+    """1.2.8 (X2-1): where a button that did what it says goes on from a review card: the next card (did= names the
+    answered row). Any other back as it is; a refusal and Cancel keep the card's own address"""
+    m = REVIEW_BACK_RX.match(str(back or ""))
+    return f"/fix/review?area={m.group(1)}&i={m.group(2)}&did={m.group(3)}" if m and m.group(3) else back
 
 
 # where Hide / Show again on To fix comes back to: the area or tab it was pressed on, with its sort and page (the
@@ -1828,7 +1838,7 @@ APP_NAMES ={"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readarr
 
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
               "after", "download", "path", "episode", "blk", "files", "rk", "section", "days", "key", "year", "server",
-              "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep")
+              "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep", "fname")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
@@ -2410,7 +2420,8 @@ def render_remuxlabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be fixed here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
         "/fix?area=mislabeled-remux", tone="warn",
@@ -2453,7 +2464,8 @@ def render_reslabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be set here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
         "/fix?area=hdr", tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
@@ -2834,11 +2846,11 @@ def render_realow_confirm(p):
 
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
-    undo, and the danger confirm's tick box. Only the To fix row's id goes back; arrtool reads each file again."""
+    undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
                   f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
-    n = len(rows) + _int(p.get("more"))
+    n = len(rows)
     lib = _e(p.get("library"))
     body = (f"<h2>Fix the release group of {plural(n, 'file')} in {lib}: {_e(p.get('stored') or '(none)')} → "
             f"{_e(p.get('found'))}?</h2>"
@@ -2847,10 +2859,11 @@ def render_relabel_confirm(p):
             f"before each change the file is read again: one whose group changed since is left alone. At most "
             f"{RELABEL_MAX} files a confirm.</p>"
             "<table><tr><th>title and file</th><th>remembered now → after</th></tr>" + trs + "</table>"
-            + (f"<p class=mut>{_int(p['more'])} more are not listed here; this covers them too, up to the cap."
-               "</p>" if p.get("more") else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
             + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or []))
-    inputs = f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+    inputs = (f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+              f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
         "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
@@ -2882,11 +2895,17 @@ UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr a
 # 1.2.6: the cross-seed check's own words for a folder or file it couldn't read (_hardlink_index, _payload_files)
 UNREAD_KEEPS_RX = re.compile(r"cross-seed check incomplete \(.+ (?:could not be read|is not readable here)\)|its files could not all be read")
 
+# 1.2.7: and for a torrent whose files are missing here, or whose file list there was no time for (_away_reason)
+AWAY_KEEPS_RX = re.compile(r"cross-seed check incomplete \(the files of .+ are missing here\)|.+ has a file in Deluge that isn't here,")
+LATE_KEEPS_RX = re.compile(r"cross-seed check incomplete \(\d+ file lists? not read yet\)")
+LIST_KEEPS_RX = re.compile(r"cross-seed check incomplete \(the file list of .+ couldn't be read just now\)")
 
-def untold_client_help(why):
+
+def untold_client_help(why, confirm=False):
     """1.2.1: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
     at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
-    (a root folder that is the whole share holds every torrent), or because a folder couldn't be read; else ("", "")"""
+    (a root folder that is the whole share holds every torrent), or because a folder couldn't be read; else ("", ""). confirm: said on a Remove… confirm, where
+    no next check follows the button"""
     if "it is in (or holds) an app's root folder" in str(why or ""):
         return "It is in an app's root folder, or around it", (
             "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
@@ -2894,6 +2913,19 @@ def untold_client_help(why):
     if UNREAD_KEEPS_RX.match(str(why or "")):
         return "A file or folder among the torrents couldn't be read", (
             "Let the container's user read it (the container's PUID and PGID), and check that its disk or mount is there.")
+    if AWAY_KEEPS_RX.match(str(why or "")):
+        return "The files of another torrent are missing here", (
+            "If their disk or mount is away, bring it back and restart this container. If the files are really gone, delete that "
+            "torrent in its client.")
+    if LATE_KEEPS_RX.match(str(why or "")):
+        return "Other torrents' files are missing here, and there was no time to read all their file lists", (
+            "Cancel and press Remove… again in a minute: the check goes on from there." if confirm else
+            "You don't have to do anything: the next check goes on from there.")
+    if LIST_KEEPS_RX.match(str(why or "")):
+        return "The file list of another torrent couldn't be read", (
+            ("Cancel and press Remove… again in a minute. If it says this again, " if confirm else
+             "The next check asks for it again. If this stays, ")
+            + "that torrent's client doesn't answer: restart the client, or delete that torrent in it.")
     m = UNTOLD_CLIENT_RX.match(str(why or ""))
     if not m:
         return "", ""
@@ -2949,8 +2981,12 @@ def delete_file_label(f):
 # upgrade search replace… confirm's Monitor this title…)
 MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
-                      "again. If Leaving Soon unmonitored this title, monitoring it again counts as keeping it: "
-                      "Leaving Soon never deletes it after that.")
+                      "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
+                      "later. To keep it for good, give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row "
+                      "once the Leaving Soon page lists it again.")
+
+# 1.2.8 (H2-4): turning a season on, said where a season is meant (a whole series changes only its own flag)
+SEASON_ALL_ON_WORDS = "Sonarr turns on every episode of the season, also ones you turned off by hand."
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -3032,6 +3068,15 @@ def replace_file_aside(f):
     if f.get("do") != "delete-file" or f.get("after") != "search" or _int(f.get("item")) <= 0:
         return None
     return title_href(f.get("instance"), f.get("item")), "Interactive Search instead"
+
+
+def file_now_html(f, preview):
+    """1.2.8: the title and the file that go, as the app has them now; without the preview's answer the row's own path (the
+    name is compared once more right before the delete)"""
+    pv = preview if isinstance(preview, dict) else {}
+    if not pv.get("title") or not pv.get("path"):
+        return f"<code>{_e(f.get('path') or '')}</code>"
+    return f"<b>{_e(pv['title'])}</b>, <code>{_e(short_path(pv['path']))}</code>"
 
 
 def delete_file_bin(preview):
@@ -3266,12 +3311,13 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}{whole}?</h2>",
             does=(f"<b>{lib or 'Radarr/Sonarr'}</b> starts watching for this title again: it downloads it when a release "
-                  "shows up. It doesn't search right now (press Search for that). " + MONITOR_ALSO_WORDS
+                  "shows up. It doesn't search right now (press Search for that). " + (SEASON_ALL_ON_WORDS + " " if f.get("season") else "") + MONITOR_ALSO_WORDS
                   if mon else
                   f"<b>{lib or 'Radarr/Sonarr'}</b> stops searching for it and upgrading it."),
             keeps="Its files and its other settings." if mon else "Its files stay.",
             undo=(f"Unmonitor… {here_}, or in Radarr/Sonarr." if mon else
-                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."))
+                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."
+                  + (" " + SEASON_ALL_ON_WORDS if f.get("season") else "")))
     if do == "queue-remove":
         rel = what if f.get("title") else _e(f.get("release") or "this download")
         proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
@@ -3325,7 +3371,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             no_bl = (f" It can't be blocklisted here: {_e(plan['not_blocklisted'].replace('not blocklisted (', '').rstrip(')'))}."
                      if bl and plan.get("not_blocklisted") else "")
             unpack = (f"<p><b>The torrent stays in the download client:</b> {_e(plan['keep'])}.{no_bl}</p>"
-                      + (f"<p>{_e(untold_client_help(plan['keep'])[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
+                      + (f"<p>{_e(untold_client_help(plan['keep'], True)[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
                       f"<p>To delete it and its files, remove it in {_e(plan.get('client') or 'the download client')} "
                       "itself.</p>")
         elif pv.get("unpacking"):
@@ -3333,6 +3379,13 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             # (Manual Import from there) can't work until the client finishes
             unpack = ("<p><b>It is still unpacking.</b> After it is removed from the queue, Radarr/Sonarr won't import it "
                       "by itself, even once the unpacking is done.</p>")
+        elif pv.get("downloading") and proto == "usenet":
+            # 1.2.8: a download that goes fine: only the queue entry goes, and nothing is in the completed folder yet
+            unpack = ("<p><b>The download client goes on with it, or has finished by now.</b> Stop it there (SABnzbd or NZBGet) if you don't "
+                      "want it. Radarr/Sonarr won't import it.</p>")
+            undo = ("nothing is lost: the download client goes on with it. Once it is done, bring it in with Radarr/Sonarr's "
+                    "Wanted → Manual Import, pointed at the client's completed folder.")
+        if pv.get("unpacking") and not queue_remove_stays(f, preview):
             undo = {"usenet": "nothing is lost: the download client keeps it and finishes unpacking it. Once it is "
                               "done, bring it in with Radarr/Sonarr's Wanted → Manual Import, pointed at the client's "
                               "completed folder.",
@@ -3343,6 +3396,8 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                                  "unpacked, can't be brought back.",
                     "unknown": "if the client keeps it, wait until it finishes unpacking, then use Radarr/Sonarr's Wanted → "
                                "Manual Import. Files the client deletes can't be brought back."}[kind]
+        if pv.get("downloading") and plan.get("finished"):
+            unpack = "<p><b>It has finished since the last check</b> and waits to be imported.</p>" + unpack
         priv = ("<p class=mut>Its tracker is private: removing it ends its seeding, which may count against your "
                 "ratio.</p>" if pv.get("private") and not queue_remove_stays(f, preview) else "")
         # the item first: the release and its library, and why it is listed; then What happens, What stays, Undo
@@ -3419,7 +3474,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                    "releases and grabs only the one you pick, and this file stays until that one imports.</p>")
         return confirm_text(
             # the file first, before What happens and Undo (round 26, R12: the B6 lead, as Unmonitor and Remove)
-            f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}</code></p>{gap}{gone}"
+            f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: {file_now_html(f, preview)}</p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),
@@ -3511,6 +3566,31 @@ def kept_copy_html(r):
         return ""
     more = f" and {plural(len(ks) - 1, 'more file')}" if len(ks) > 1 else ""
     return f"<div class=mut>Kept: {wrap_path(short_path(ks[0]))}{more}</div>"
+
+
+def client_confirm_target(f, p):
+    """1.2.8 (151): the ids a torrent client's or quarantine's confirm sends: only the rows it says it does. One it shows as left
+    alone was sent too, and done when its reason was gone by the press. A button that names a batch or a list keeps its own"""
+    raw = str(f.get("target") or "")
+    if f.get("do") not in arrtool.CLIENT_ACTIONS or f["do"] in CLIENT_TARGET_NOT_ROWS:
+        return raw
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    ok = {str(r.get("id") or r.get("hash") or "").lower() for r in rows if isinstance(r, dict) and r.get("ok")}
+    return ",".join(x.strip() for x in raw.split(",") if x.strip() and x.strip().lower() in ok)
+
+
+def client_confirm_keep(f, p):
+    """1.2.8 (confirms-1): the torrents a Remove with files… confirm says keep their files, each by the start of its hash.
+    arrtool then keeps them whatever its new check says. First what it says of the others: QBIT_TO_QUARANTINE or QBIT_TO_DELETE"""
+    if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
+        return ""
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    return ",".join([arrtool.QBIT_TO_QUARANTINE if rows and p.get("quarantine") else arrtool.QBIT_TO_DELETE] + [
+        str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
+        if isinstance(r, dict) and r.get("ok") and not r.get("delete_files")])
+
+
+CLIENT_TARGET_NOT_ROWS = ("qbit-undo", "qbit-mover-resume", "qbit-space-resume", "quarantine-undo")
 
 
 def client_confirm_text(f, p):
@@ -3767,6 +3847,11 @@ def queue_item(r):
     return None
 
 
+def queue_healthy(r):
+    """1.2.8: a download the last queue check found nothing wrong with ("Downloading normally")"""
+    return not r.get("category") and str(r.get("status") or "").lower() == "downloading"
+
+
 def queue_name(r):
     """1.1.2 (overnight review 17): a queued download's name for the page: the title Radarr/Sonarr matched, else its
     release name (a download it couldn't match has no title), never a bare question mark"""
@@ -3826,9 +3911,9 @@ def queue_acts(r, libs, marks=None):
                         aria=f"Force import {said}…"))
     if isinstance(item, int) and not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int):
         q = dict(base, do="queue-remove", item=str(item), queue=str(r["queue_id"]))
-        # a healthy download still unpacking or held by a delay profile: a plain Remove…, not a red one (its confirm
+        # a healthy download, one still unpacking or one held by a delay profile: a plain Remove…, not a red one (its confirm
         # says what removal costs)
-        calm = r.get("category") == "unpacking" or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
+        calm = r.get("category") == "unpacking" or queue_healthy(r) or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
         out.append(dict(q, label="Remove…", aria=f"Remove {said} from the queue…",
                         **({"neutral": True} if calm else {})))
         if r.get("protocol") == "torrent":
@@ -4452,16 +4537,18 @@ FIX_BULK_ACTS = collections.OrderedDict([
                            "button does: Radarr/Sonarr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
-                           "on)."}),
+                           "on). For a season, " + SEASON_ALL_ON_WORDS}),
     ("monitor", {"dos": ("monitor",), "button": "Monitor the ticked…", "row": "Monitor…", "verb": "Monitor", "cap": "monitor",
                  "danger": True,
                  "head": "Monitor {n}?", "go": "Monitor {n}", "check": "monitor {these}; each may download a new copy",
                  "does": "Each title (or season) listed is set to monitored in Radarr/Sonarr, as its Monitor… button "
                          "does. " + "Monitoring turns Radarr/Sonarr's own searching on for each: missing episodes (or "
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
-                         "looks at its files again. Nothing is searched right now.",
+                         "looks at its files again. For a season, " + SEASON_ALL_ON_WORDS + " Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
-                          "Soon unmonitored a title, monitoring it again counts as keeping it.",
+                          "Soon unmonitored a title, it can offer it again later. To keep one for good, give it a "
+                          "keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row once the Leaving Soon page "
+                          "lists it again.",
                  "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
                          "season. A download that started stays until you remove it on Queue.",
                  "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "
@@ -5138,6 +5225,22 @@ def keep_off_words(n, inst):
             "", "")
 
 
+def fix_done_html(i, sent=None):
+    """(what was done about a To fix row already, as its label, "" for nothing; whether that answers the row for now).
+    "Search sent 2 min ago" from the page's own commands (commands_sent), then "Fixed just now: checking…" until its
+    check ran again (1.0.7). A command that failed, or a row still found after the fix, still waits for an answer"""
+    ref, job, out, done = fix_ref(i), RECHECK_FIX_JOBS.get(i.get("area")), "", False
+    if ref and sent and tuple(ref) in sent:
+        out = f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
+        done = sent[tuple(ref)].get("phase") == "ok"
+    if job:
+        # a button pressed on this row; a bulk or slow button names the row by its id
+        st = (recheck_state(job, ref[0], item=ref[1]) if ref else None) or recheck_state(job, row=i["id"])
+        out += recheck_fix_line(st, i["area"])
+        done = st["state"] == "checking" if st else done
+    return out, done
+
+
 def keep_off_html(lib, title="", off=None):
     """F3-06: a Replaced with worse row's Keep this copy… where its library has no Keep profile: shown, off, with the
     reason and, where the page can change it, the one place to fix it (off: keep_off_words). No new write: the
@@ -5165,7 +5268,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     """a To fix row's buttons: the first one (the row's way to fix it), then its More menu (row_menu), grouped: what
     to look at (the page that shows it, Open in the arr), what to change (the other safe commands, Stage as
     Keep/Efficient), Skip in upgrade search and Hide this row (inline rows), and a button whose confirm deletes last.
-    see: a group row's own open and close links"""
+    see: a group row's own open and close links. flat: every button in a row (the review card: "bar" gives its main answer and the others apart)"""
     # the first command keeps its words (the row's way to fix it); a Refresh after it is a compact icon button
     acts = [a for a in i.get("acts") or [] if isinstance(a, dict) and a.get("label")]
     # an open problem: Run again runs its own check (the config check for "Config check failed", the job for "X
@@ -5261,7 +5364,7 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
     o = i.get("overlay") if isinstance(i.get("overlay"), dict) else None
     if o:
         b_ = overlay_buttons(ov, o.get("instance"), o.get("item"), o.get("title") or "", o.get("year"),
-                             only=o.get("only"))
+                             only=o.get("only"), back=back if flat else None)
         sv = i.get("setup_variant") if isinstance(i.get("setup_variant"), dict) else {}
         if not b_ and sv.get("href") and o.get("instance"):
             # a Keep / Efficient row in a library that can't stage it yet: where to read how, instead of nothing
@@ -5320,9 +5423,10 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
             # (Open the title, a page to go to) stays secondary: green is for the action, not for looking (§9.2)
             lead_[0] = re.sub(r"<button class='((?:small)?)'", lambda m: f"<button class='{(m.group(1) + ' pri').strip()}'",
                               lead_[0], count=1)
-        return "".join(lead_) + (
+        others = "".join(lead_[1:]) + (
             "<details class=rvother><summary>Other actions</summary><div class=acts>" + "".join(dels_) +
             "</div></details>" if dels_ else "")
+        return ("".join(lead_[:1]), others) if flat == "bar" else "".join(lead_[:1]) + others
     if see:
         # LOOK-11: a group row's See the N … is what its advice says to press: first on the row, or right after the
         # row's own action; a link to a page (Open the title) then goes under More, so the buttons stay on one row
@@ -6374,7 +6478,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             # 1.1.3 (A-02): folders not looked in are no all-clear
             none_ = "No storage ideas from what was checked." if tab == "storage" and folders_note("/fix", True) else \
                 fix_empty_words(tab, lib)
-            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}</section>")
+            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}"
+                       # a "New on To fix" message opens this tab: its rows may have left it since
+                       + (" <a href='/fix'>See all of To fix →</a>" if tab == FIX_NEW_TAB else "") + "</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}
@@ -6634,13 +6740,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             ref = fix_ref(i)
             # the title page's crumb comes back to this row of this area
             what = title_link(i["what"], ref[0], ref[1], libs, frm=f"fix-{a}", row=rid) if ref else _e(i["what"])
-            if ref and sent and tuple(ref) in sent:
-                what += f" <span class='pill p-run'>{_e(sent_label(sent[tuple(ref)]))}</span>"
-            if RECHECK_FIX_JOBS.get(a):
-                # a button pressed on this row: "Fixed just now: checking…" until its check ran again (1.0.7); a
-                # bulk or slow button names the row by its id
-                what += recheck_fix_line((recheck_state(RECHECK_FIX_JOBS[a], ref[0], item=ref[1]) if ref else None)
-                                         or recheck_state(RECHECK_FIX_JOBS[a], row=i["id"]), a)
+            what += fix_done_html(i, sent)[0]
             o = i.get("overlay") if isinstance(i.get("overlay"), dict) else {}
             cb = bulk_cb(fid, ov, o.get("instance"), o.get("item"), sa_row, i["what"]) if not i["ignored"] \
                 else ""

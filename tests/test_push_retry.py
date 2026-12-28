@@ -509,6 +509,27 @@ class SmallPoints(Base):
         self.later(2 * HOUR)
         self.assertEqual(self.svc.push_wait, [])
 
+    def test_a_private_trackers_address_is_sent_and_kept_as_its_host(self):
+        self.down["pr_two"] = 500
+        line = "made-up torrent: http://tracker.invalid:8080/abc123passkey/announce said no"
+        self.svc.alert(KEY, line)
+        self.svc.alert("queue_clean", line, level="digest")
+        lib = self.svc._lib_names()[0]
+        self.svc.jobs["fleet"] = {"lib_down": {"libs": [lib], "at": S.iso(self.clock())}}
+        self.svc._app_down("fleet", self.clock(), f"{lib} can't be read: {line}")
+        self.assertIn("[address hidden]", self.svc.problems[S.APP_DOWN_ALERT]["lead"])
+        tid = S.target_id(self.svc.cfg["notify"]["targets"][1])
+        self.svc._push_add(tid, KEY, "low", line, line, self.clock())
+        self.svc.save()
+        self.assertTrue(self.got and self.svc.push_wait)
+        said = [str(self.got), str(self.svc.push_wait), str(self.svc.problems), str(self.svc.digest)]
+        for d, _, names in os.walk(self.cfg["state_dir"]):
+            for n in names:
+                with open(os.path.join(d, n), errors="replace") as fh:
+                    said.append(n + ": " + fh.read())
+        self.assertIn("tracker.invalid:8080/[address hidden]", said[0])
+        self.assertEqual([x[:200] for x in said if "abc123passkey" in x], [])
+
     def test_a_long_digest_ends_at_a_line(self):
         self.down["pr_two"] = 500
         text = "\n".join(f"- line {i:04} of the made-up digest" for i in range(300))
@@ -525,14 +546,15 @@ class SmallPoints(Base):
             self.svc.alert(f"low {i}", "x", level="low")
             self.later(7 * MIN)
         self.asked.clear()
-        for _ in range(23 * 12):
+        for _ in range(22 * 12):                                     # an hour is left of the 24 they wait
             self.later(5 * MIN)
         self.assertLessEqual(len(self.asked), 25)
         self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)
         self.assertEqual(len(self.svc.push_wait), 8)
         self.down.clear()
+        self.got.clear()
         self.later(HOUR)
-        self.assertEqual(self.hosts().count("pr_two"), len(self.got) - self.hosts().count("pr_one"))
+        self.assertEqual(self.hosts(), ["pr_two"] * 8)
         self.assertEqual(self.svc.push_wait, [])
 
     def test_the_clock_went_back_while_the_service_was_off(self):

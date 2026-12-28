@@ -1,6 +1,6 @@
 """A link to one job on Settings → Schedule opens that job's group (open=, checked against the jobs) and no other;
 without it every group stays folded. Offline. Run from the tool folder: python3 -m unittest discover -s tests -v"""
-import json, os, re, sys, unittest
+import datetime, json, os, re, sys, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -72,6 +72,20 @@ class Typed(unittest.TestCase):
         c = json.loads(json.dumps(self.CFG))
         S.config_mutation(self.form(kind_audit="cron", cron_audit="0 5 * * 2"), c)[0](c)
         self.assertEqual(c["service"]["jobs"]["audit"], {"cron": "0 5 * * 2"})
+
+    def test_a_time_without_its_colon(self):
+        """1.2.10 (X5-1): the iPhone's number pad has no colon"""
+        for typed in ("0330", "330", "03:30"):
+            self.assertEqual(S.schedule_timing("audit", {"kind_audit": "at", "at_audit": typed}), {"at": "03:30"})
+        for bad in ("2400", "0370", "12", "33000", "\u0663\u0663\u0660"):
+            with self.assertRaises(S.ScheduleFieldError, msg=bad):
+                S.schedule_timing("audit", {"kind_audit": "at", "at_audit": bad})
+        self.assertIn("03:30", S.schedule_preview("audit", {"kind": "at", "at": "0330"},
+                                                  datetime.datetime(2026, 12, 8, 1, 0))["words"])
+        c = json.loads(json.dumps(self.CFG))                                   # "0400" is the drawn 04:00: no change
+        S.config_mutation(self.form(at_audit="0500", at_drift="0400"), c)[0](c)
+        jobs = c["service"]["jobs"]
+        self.assertEqual({n: jobs[n] for n in ("audit", "drift")}, self.CFG["service"]["jobs"])
 
     def test_the_live_preview_says_nothing_of_it(self):
         self.assertEqual(S.schedule_timing("audit", self.form(cron_audit="0 5 * * 2")), {"at": "05:00", "weekday": "mon"})

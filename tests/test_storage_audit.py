@@ -20,14 +20,14 @@ DAY = 86400
 
 def other_mount(real, seen):
     """the folder real also shows at seen, through another file system: its files have another device and inode there"""
-    st = os.stat
-
-    def fake(p, *a, **k):
-        if not str(p).startswith(seen):
-            return st(p, *a, **k)
-        s = st(real + str(p)[len(seen):], *a, **k)
-        return os.stat_result([s.st_mode, s.st_ino + 1, 77, *s[3:]])
-    return mock.patch.object(os, "stat", fake)
+    def fake(st):
+        def look(p, *a, **k):
+            if not str(p).startswith(seen):
+                return st(p, *a, **k)
+            s = st(real + str(p)[len(seen):], *a, **k)
+            return os.stat_result([s.st_mode, s.st_ino + 1, 77, *s[3:]])
+        return look
+    return mock.patch.multiple(os, stat=fake(os.stat), lstat=fake(os.lstat))        # 1.2.8: os.path.lexists asks lstat
 
 
 def mk(path, size, mtime=None, sparse=True):
@@ -149,6 +149,11 @@ class Duplicates(StorageBase):
                               "path": "/data/media/archive/Hacksaw"}]
         self.disney.files = [{"id": 90, "movieId": 9, "size": 5e9, "path": "/data/media/archive/Hacksaw/Hacksaw.mkv"}]
 
+        n_ = next(f["id"] for f in self.sonarr.files if f["seriesId"] == 1)
+        held = {f["id"]: k for k, f in enumerate((f for f in self.sonarr.files if f["seriesId"] == 1), 1)}
+        self.sonarr.episodes = [{"seriesId": 1, "seasonNumber": 1, "episodeNumber": k, "episodeFileId": i} for i, k in held.items()]
+        self.clients["sonarr-kids"][0].episodes = [{"seriesId": 5, "seasonNumber": 1, "episodeNumber": held[n_], "episodeFileId": 50}]
+
         def rows(k):
             return sorted(r["lib"] for r in T.read_storage_files(self.model.state_dir)["files"] if r.get(k))
         rc, out, rep = self.audit()
@@ -221,10 +226,80 @@ class Duplicates(StorageBase):
                                 files=[{"id": 50, "seriesId": 5, "seasonNumber": 1, "size": 2e9, "relativePath": os.path.basename(next(
                                     f["relativePath"] for f in self.sonarr.files if f["seriesId"] == 1))}])
         self.clients["sonarr-kids"] = (self.sonarr4, "sonarr", "4.0.20")
+        self.sonarr.episodes = [{"seriesId": 1, "seasonNumber": 1, "episodeNumber": 1, "episodeFileId": next(
+            f["id"] for f in self.sonarr.files if f["seriesId"] == 1)}]
+        self.sonarr4.episodes = [dict(self.sonarr.episodes[0], seriesId=5, episodeFileId=50)]
         self.model.c.pop("storage")                                  # with folders for one of them, neither is a copy
         rc, out, rep = self.audit()
         self.assertEqual([(d["app"], d["id"]) for d in rep["duplicates"]], [("sonarr", 1001)])
         self.assertEqual(rc, 1)
+        # 1.2.8: a Sonarr that doesn't tell the episodes: nobody knows, so nothing is a second copy
+        get = self.sonarr4.get
+        for bad in (RuntimeError("down"), {"message": "x"}, []):
+            def answer(p, *a, bad=bad, **k):
+                if not p.startswith("/episode?"):
+                    return get(p, *a, **k)
+                if isinstance(bad, Exception):
+                    raise bad
+                return bad
+            with mock.patch.object(self.sonarr4, "get", answer):
+                rc, out, rep = self.audit()
+            self.assertEqual((rep["duplicates"], rc), ([], 0), bad)
+            self.assertEqual("sonarr-kids didn't say which episodes the files of 1 series hold" in out, bad != [], bad)
+            self.assertEqual([r["eps"] for r in T.read_storage_files(self.model.state_dir)["files"] if r["lib"] == "sonarr-kids"], [[]])
+
+    def test_sonarr_says_which_episodes_a_file_holds(self):
+        """1.2.8 (101): "S01E01 Folge2" holds episode 2 too, and its name says so to nobody. The copy that lacks it is no reason
+        to let the file go, on any of the three pages"""
+        def names(a, b, held):
+            """a, b: the two libraries' file names; held: {(library, file number): its episodes}"""
+            per, clients = {}, {}
+            for n, i, fs in (("tv", 1, a), ("kids", 2, b)):
+                it = {"id": i, "title": "Quarry Lane", "year": 2015, "tvdbId": 777, "path": f"/{n}/Quarry Lane"}
+                per[n] = {"app": "sonarr", "error": None, "items": [it], "files": [
+                    (it, {"id": k, "size": 9 * MB, "seasonNumber": 1, "relativePath": f"Season 1/{x}.mkv"}) for k, x in enumerate(fs, 1)]}
+                arr = T.MemArr("sonarr", [], [], [], version="4.0.20", items=[it], files=[])
+                arr.episodes = [{"seriesId": i, "seasonNumber": 1, "episodeNumber": e, "episodeFileId": k}
+                                for (lib, k), es in held.items() if lib == n for e in es]
+                clients[n] = (arr, "sonarr", "4")
+            self.assertEqual(T.storage_episodes(per, clients), {})
+            rows = T.storage_files_rows(per)
+            by = next(iter(T.copies_by_title(json.loads(json.dumps(rows))).values()))        # as it is saved and read again
+            return T.storage_duplicates(per)[0], sum(len(rs) for rs, _own in T.copies_rule("sonarr", by)["twice"].values())
+        for x in ("S01E01 Folge2", "S01E01 Part2", "S01E01 pt2", "S01E01 und zwei", "S01E01"):
+            got = names([x], ["S01E01"], {("tv", 1): (1, 2), ("kids", 1): (1,)})
+            self.assertEqual([c.get("only") for d in got[0] for c in d["copies"]] or got[0], [], x)
+        self.assertEqual(names(["S01E01 Folge2"], ["S01E01 Folge2"], {("tv", 1): (1, 2), ("kids", 1): (1, 2)})[1], 1)
+        d, n = names(["S01E01"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (1,)})
+        self.assertEqual((len(d), n), (1, 1))
+        d, n = names(["S01E01"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (2,)})
+        self.assertEqual((d, n), ([], 0))
+        self.assertEqual(names(["S01E01"], ["S01E01"], {("tv", 1): (1,)}), ([], 0))       # the other Sonarr named none for its file
+        # what Sonarr says never makes a copy of a name that says something else
+        d, n = names(["S01E01 und 02"], ["S01E01"], {("tv", 1): (1,), ("kids", 1): (1,)})
+        self.assertEqual((d, n), ([], 1))                    # only the plain one is held by the other, never the file that may hold more
+        self.assertEqual(names(["S01E01", "S01E02"], ["S01E01-E02"], {("tv", 1): (1,), ("tv", 2): (2,), ("kids", 1): (1, 2)})[1], 1)      # the smaller one goes
+
+    def test_the_check_itself_looks_for_damaged_files(self):
+        """1.2.8 (124): through the command, not the function alone"""
+        with mock.patch.object(T, "storage_damaged") as marks:
+            self.audit()
+        self.assertEqual(marks.call_count, 1)
+        self.assertIn("radarr", marks.call_args.args[0])
+
+    def test_only_a_series_kept_twice_costs_a_read(self):
+        asked = []
+        per = {n: {"app": "sonarr", "error": None, "items": [], "files": [
+            ({"id": i, "tvdbId": i if i < 3 else 10000 * k + i}, {"id": i, "size": 1}) for i in range(1, 2001)]} for k, n in enumerate(("a", "b"), 1)}
+        arr = mock.Mock(get=lambda p: asked.append(p) or [])
+        T.storage_episodes(per, {n: (arr, "sonarr", "4") for n in per})
+        self.assertEqual(sorted(asked), ["/episode?seriesId=1"] * 2 + ["/episode?seriesId=2"] * 2)
+        # 1.2.8 (L4-7): one that hangs is asked once; an error for one series says nothing of the next
+        for err, n in ((TimeoutError("timed out"), 1), (RuntimeError("GET /episode: HTTP 500"), 2)):
+            arr = mock.Mock(get=mock.Mock(side_effect=err))
+            self.assertEqual(T.storage_episodes(per, {n: (arr, "sonarr", "4") for n in per}), {"a": ["?"] * 2, "b": ["?"] * 2})
+            self.assertEqual(arr.get.call_count, 2 * n, err)
+            self.assertEqual({tuple(f["eps"]) for d in per.values() for it, f in d["files"] if "eps" in f}, {()})
 
     def test_a_series_split_between_libraries_is_no_duplicate(self):
         def per(a, b):

@@ -304,9 +304,10 @@ A few things work the same on every page:
 
 ## Status
 
-- **The verdict line:** *All good.* with last night in one sentence (1.2.9: the files that came in, the upgrade search,
-  unless it is off, and the jobs that failed, each number a link to its lines), or how many things need you, counted in words on one
-  line (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
+- **The verdict line:** *All good.* with last night in short (1.2.9: the files that came in, the upgrade search,
+  unless it is off, and the jobs that failed; the files, the grabs and the failed jobs link to their lines), or how
+  many things need you, counted in words on one line
+  (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
   problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
@@ -316,6 +317,11 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
+  *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
+  held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
+  with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
+  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
@@ -326,7 +332,7 @@ A few things work the same on every page:
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
   (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
-  row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
+  row's **Hide** buttons sit in its More menu. When a job missed its runs, a gray line under any other verdict says so,
   with a link to them on Tasks.
 - **Problems** are listed on To fix most important first (downloads waiting, files that won't play, replaced with worse
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
@@ -525,8 +531,14 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
-  last card the review says it is done.
+  tab; an area's own page has **Review one by one →** for its rows. A button that acts on the title (a search, a Skip,
+  Stage as Keep or Efficient, a confirmed Remove… or Replace file…) and Hide go on to the card that comes after, with
+  one line above it that says what was done; Hide has its Undo there. A button that opens another page (a rank to
+  stage, Fix the label…) leads there, and a refusal and Cancel stay on the card. The cards keep the list's order and
+  none is passed over: a row whose title got a command a short time ago only has the list's label ("Search sent 2 min
+  ago", "Fixed just now"). A review opened again starts at the first row that has no answer yet; one whose command
+  failed, or that is still found after the fix, counts as such. After the last card the review says how many rows were
+  answered and how many weren't. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -761,11 +773,16 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   has in their own column (what that means said once above it), and good releases
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
-  hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
+  hours from grab to removal per indexer. Since 1.2.7 a line for each reason says how many were removed, after how many of them
+  the title got a copy later (and a worse one) or nothing new in 14 days (no loss when it already had a
+  file), and how many are too new to say. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
-- *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
+- *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
+  picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
+  is and the time left. A Usenet download goes on in its client, and the confirm says so. A row from a check
+  made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
 
@@ -797,7 +814,11 @@ Settings' Save buttons are off, with links to review or discard them.
 
    **Held back until you fix it** comes next when the plan holds something back: which library, what (moves out of
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
-   the Keep / Efficient lists, then run plan again). Where the lists are kept (`overlay.json`) and the `overlay-pin`
+   the Keep / Efficient lists, then run plan again). A title with a TMDB or TVDB id that its library doesn't have any
+   more was probably deleted: **Take these N off the lists** (1.2.8) stages that, and the lists change at Apply. The
+   button isn't there when the library has far fewer titles with a file than the last audit saw. After you rebuilt Radarr or
+   Sonarr, wait until all titles are back. An entry without an id
+   may be a renamed title, so it stays and still holds the moves back. Where the lists are kept (`overlay.json`) and the `overlay-pin`
    command are in a fold under it. Each library's fold in step 2 names what its plan held back beside its counts
    ("no changes · held back: moves out of Keep or Efficient"), and inside it each of the plan's `note:` lines is a
    sentence.
@@ -810,8 +831,10 @@ Settings' Save buttons are off, with links to review or discard them.
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
    Before a library's first full Apply (1.2.3) its new formats are one closed line in the plan, *Adds 69 formats*, under
-   the rows that change what is there. Upgrades Allowed, sizes, renamed and deleted formats never fold. The three score
+   the rows that change what is there. Settings, sizes, renamed and deleted formats never fold; only long score lists do. The three score
    settings have their names from the glossary with the app's own beside them, and the confirm says *sets up*.
+   A library whose config names a quality profile that the app doesn't have waits alone (1.2.8): the plan says which
+   profile, what it is called now if that is known, and where to choose it. The other libraries still plan and apply.
    Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
    are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
    sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
@@ -929,10 +952,11 @@ Apply's card on Changes has **Undo this Apply…** too.
 **Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
 grab history and the live queue, then shows a red confirm listing each download it would take out of the queue
 (title, release, library, download client, what happens to its files), at most 25. Below the list it says what it
-leaves alone and why: already imported (not touched), no longer in the queue, a Read only library, a download it can't
-tie to the run with certainty (grabbed from RSS or by hand, too long after the search, or after another search of the
-same title), and a library it couldn't read. Nothing is pre-ticked but the one tick box. A torrent leaves the
-download client with its files unless another torrent shares them or its client can't be read; a Usenet download only
+leaves alone and why: finished, failed or ignored (Remove… on Queue takes it out), already imported (not touched), no longer in the
+queue, a Read only library, a download it can't tie to the run with certainty (grabbed from RSS or by hand, too long
+after the search, or after another search of the same title), a library it couldn't read, and a torrent whose download
+client can't be read or doesn't say how far it is. Nothing is pre-ticked but the one tick box. A torrent leaves the
+download client with its files unless another torrent shares them; a Usenet download only
 leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
 again only when asked.
 
@@ -951,7 +975,7 @@ backups, where Optimizearr's own settings are kept.
   the library now, and never a backup with itself (the page says so instead). The library menu lists only libraries
   both backups hold and names the ones left out. The result is a table per area in plain words: custom formats
   added, removed, changed and renamed (a rename in capital letters only is one change), each changed profile's
-  settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management,
+  settings (always shown) and scores (40 rows in all, the rest under "Show N more"), size limits, naming, media management,
   delay and release profiles (when both backups hold them) and title moves. The terminal command is folded
   under Command line, and Restore… shows only when something differs.
 
@@ -1043,8 +1067,9 @@ backups, where Optimizearr's own settings are kept.
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
     **The exact line**. Last searches say
-    [how each ended](upgrade-search.md#what-a-search-brought). The bar and the days left count only
-    titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
+    [how each ended](upgrade-search.md#what-a-search-brought). The answer line also says how long until each title was searched for once, for each kind by its
+    own daily limit (1.2.10); when a total limit fills the day, one time for all. It is an estimate, and a search isn't a
+    find. The bar and those times count only titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
     guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,
     mover or parity check with nothing set says **not set up** (amber) with **Fix it →**, never "says wait"; one set
@@ -1864,7 +1889,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   sentence that it renames files, in every library that isn't Read only, and the row names those libraries.
   - A fold with a recommended job that is off says so by name ("1 recommended job off: Format and profile backup")
     and opens. Each row shows its last run (its result, linked to that run in the job's log) and its next run in one
-    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM, and under an hour reads in minutes ("every 15
+    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM or HHMM, and under an hour reads in minutes ("every 15
     minutes"). The When column has one width in every fold and doesn't wrap.
   - Pause torrents for the mover, Pause torrents when space is low and Move finished torrents' category say **Not
     set up: does nothing yet** in gray, with a link to their section of
@@ -1879,7 +1904,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     one that fails again may be left alone for longer (3 hours instead of 1, say). It sends none in the upgrade search's
     quiet hours. It needs Prowlarr. The result is on Status and Upgrade search for a day, and on
     Activity and Indexers.
-  - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
+  - The upgrade search's row has **GB to keep free** (1.2.9: the search waits while a library's disk has less) and a field
+    for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
   - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such
@@ -2215,7 +2241,7 @@ its table. The script never presses a button for you.
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:
-  - Hide and Show again, Hide selected and Stage selected, a review card's Hide, and Setup's Hide.
+  - Hide and Show again, Hide selected and Stage selected, and Setup's Hide. A review card's buttons load the next card instead.
   - Run now, Run all and Check again (jobs that only read), and Stop upgrade search.
   - On the Ladder: ▲, ▼ and Move (`/changes/rank-place`, approved 2026-12-21, staging only).
   - The Changes staging buttons, and the theme and page width switches.
@@ -2362,11 +2388,13 @@ moment. It can't read the answer.
 - Over HTTPS (and on localhost), browsers tell the page whether a person pressed a button. With
   `"service": {"fetch_metadata_gate": "enforce"}`, a confirm's final button that a script sent instead is refused.
   The default, `"report"`, only writes a line in the service log. Plain HTTP is never affected
-  ([SECURITY.md](../SECURITY.md)).
+  ([SECURITY.md](../SECURITY.md)). Safari (iPhone, iPad and Mac) doesn't send the header that says a person pressed
+  (`Sec-Fetch-User`), so with `"enforce"` every confirm opened in Safari over HTTPS is refused. Other browsers on an iPhone
+  use the same engine. If anyone confirms there, leave it on `"report"`.
 - Over HTTPS (and on localhost), `"service": {"confirm_dialog": true}` opens a button's confirm in a box on the
   page instead of a new page. The confirm, its checks and its button are the same. It needs
   `"fetch_metadata_gate": "enforce"` too: the config check refuses it without. It is off by default until it
-  has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
+  has been checked in Chrome and Firefox. It isn't for Safari, for the same reason. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
 - `"service": {"bind": "127.0.0.1"}` (an IPv4 address) limits the page, and the Cloudflare cache on 8191 when it runs, to the host.

@@ -5,6 +5,7 @@ Names, ids, hashes and scores only: never a key, never a title. The page never w
 
 OWNERS_FILE = "format-owners.json"
 OWNERS_AFTER = "format-owners.after"        # beside each Apply's and Restore's backup: the record as that run left it
+RENAME_SWITCH = "includeCustomFormatWhenRenaming"
 OWNER_ROWS_MAX = 600             # "rescored" rows kept per library: one a format and profile, the newest
 _PRE_DIR_RX = re.compile(r"pre-(apply|restore)-(\d{8}-\d{6})\Z")
 APP_LABEL = {"radarr": "Radarr", "sonarr": "Sonarr"}
@@ -24,6 +25,12 @@ def norm_spec(s):
 
 def norm(cf):
     return (cf["name"], sorted(norm_spec(s) for s in cf["specifications"]))
+
+
+def norm_all(cf):
+    """norm, and what it leaves out: the "Include Custom Format when Renaming" switch and the conditions' names. For
+    Restore and Compare, which say that a format is as it was"""
+    return norm(cf), bool(cf.get(RENAME_SWITCH)), sorted(str(s.get("name")) for s in cf["specifications"])
 
 
 def import_trash_ids():
@@ -619,6 +626,15 @@ def unproven_words(name, ops, mark=True):
     """why a library plans nothing: a name of ours nothing proves, or a record that can't be read"""
     u, app = ops["unproven"], APP_LABEL.get(ops.get("app"), "the app")
     head = ("!! " if mark else "") + f"{name}: nothing planned. "
+    if u.get("profiles"):
+        p = u["profiles"]
+        now_ = p.get("now") or {}
+        return head + "; ".join(
+            f"{k} names {'a profile' if len(p[k]) == 1 else 'profiles'} {app} doesn't have: " + ", ".join(
+                repr(n) + (f" (it is called {now_[n]!r} now)" if n in now_ else "") for n in p[k])
+            for k in ("score_profiles", "quality_profiles") if p.get(k)) + (
+            f". Its profiles: {', '.join(map(repr, p.get('have') or [])) or 'none'}. Pick the profile again on Settings → "
+            f"Libraries, or give it its old name back in {app}, then run plan again")
     if u.get("broken"):
         return head + (f"The record of whose formats these are ({OWNERS_FILE} in the state folder) can't be used "
                        f"({u['broken']}). Put it back from a backup of that folder, or remove it: the next plan then takes "

@@ -276,7 +276,9 @@ class LoginInAnAddress(unittest.TestCase):
         """nothing registered, the address no longer in the config: as text, and inside a JSON or CSV answer that stays whole"""
         said = [f"nonnumeric port: '{PW}@plexbox'", f"Invalid header value b'{KEY}\\r'", f"Invalid header value b\"{KEY}'x\\r\\n\"",
                 f"nonnumeric port: '{PW}", f"Invalid header value b\"{KEY}'x", f"at http://bob:{PW}@plexbox:32400/x", f"at http://:{PW}@plexbox",
-                f"unknown url type: 'bob:{PW}@plexbox'"]
+                f"unknown url type: 'bob:{PW}@plexbox'",
+                # 1.2.8 (107): a password with a quote in it, and an address cut before its @
+                f"unknown url type: 'ftps://bob:x\"{PW}@plexbox/library'", f"at http://bob:{PW}"]
         for x in said:
             text = f"Plex: {x}"
             page = S._e(text)
@@ -286,8 +288,7 @@ class LoginInAnAddress(unittest.TestCase):
             row = io.StringIO()
             csv.writer(row).writerow([text, "after"])
             line = T.shown(row.getvalue(), written=True)
-            if x != f"nonnumeric port: '{PW}":          # cut short, with no quote around the field: hidden to the line's end
-                self.assertIn("after", line)
+            self.assertEqual(next(csv.reader([line]))[1:], ["after"], x)             # 1.2.8: the next columns stay, whatever was cut
             for shown in (page, back["a"], back["b"][1], line):
                 self.assertNotIn(PW, shown, x)
                 self.assertNotIn(KEY, shown, x)
@@ -295,12 +296,18 @@ class LoginInAnAddress(unittest.TestCase):
         for cut in ("x nonnumeric port: ", "x Invalid header value ", "x Invalid header value b", "x unknown url type: "):
             doc = {"a": cut, "b": ["y@z", cut], "c": f"nonnumeric port: '{PW}@h'"}       # cut right there: the answer stays whole
             self.assertEqual(json.loads(T.shown(json.dumps(doc), written=True)), dict(doc, c="nonnumeric port: [redacted]"))
-        for same in ("http://h:8080/a@b", "http://h/x:y@z", "mail me@home", "see http://a:80 or b@c", "http://[fd00::1]:80/a@b"):
+        for same in ("http://h:8080/a@b", "http://h/x:y@z", "mail me@home", "see http://a:80 or b@c", "http://[fd00::1]:80/a@b",
+                     "http://host:port, http://HOST:PORT/x or http://a:{port}", "http://h:8989", "at http://h:8989, then", "http://h:8989.",
+                     "`http://h:8989`", "http://h:8989&#39;", "[http://h:8989]"):
             self.assertEqual(T.shown(same), same)
             self.assertEqual(T.shown(json.dumps([same, "x@y"]), written=True), json.dumps([same, "x@y"]))
         t = time.monotonic()
         T.shown("://a:b" * 40000 + "@", written=True)
+        T.shown("[" + '"://a:b \\\\ nonnumeric port: ", ' * 40000 + "0]", written=True)
         self.assertLess(time.monotonic() - t, 20)
+        # a string nothing is hidden in stays as it was written, beside one that changes
+        doc = '{"a": "caf\\u00e9 \\/ x", "b": "http://bob:%s"}' % PW
+        self.assertEqual(T.shown(doc, written=True), '{"a": "caf\\u00e9 \\/ x", "b": "http://[redacted]"}')
 
     def test_nothing_is_sent_and_the_words_dont_repeat_it(self):
         for op in (T._OPENER, T._SIDE_OPENER, T._PLEX_OPENER, T.named_opener()):

@@ -217,11 +217,17 @@ def plan_turns_upgrades_on(R, pname):
 
 
 def apply_profile(profile, scores, th, fields, R):
-    ch = []
+    """set a profile to what it should have -> what changed, in words: its settings first, then its scores"""
+    sc = []
     for fi in profile["formatItems"]:
         if fi["name"] in scores and fi["score"] != scores[fi["name"]]:
-            ch.append(f"{fi['name']}: {fi['score']} -> {scores[fi['name']]}")
+            sc.append(f"{fi['name']}: {fi['score']} -> {scores[fi['name']]}")
             fi["score"] = scores[fi["name"]]
+    return apply_profile_settings(profile, th, fields, R) + sc
+
+
+def apply_profile_settings(profile, th, fields, R):
+    ch = []
     for k, v in th.items():
         if profile.get(k) != v:
             ch.append(f"{k}: {profile.get(k)} -> {v}")
@@ -2033,6 +2039,90 @@ def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, mana
                 str(x).startswith("Upgrades Allowed:") and "-> on" in str(x) for x in q.get("changes") or [])]}
 
 
+# why a format is deleted with "Delete formats this tool didn't build" on; Apply's own check knows it by these words
+UNUSED_WHY = "score 0 in every profile"
+
+
+def ours_here(model, name, R, profiles):
+    """1.2.8: (the numbers of the profiles this library's plan sets, the names of the formats it builds, takes over or has
+    on record). The checks on a "· Keep" or "· Efficient" name and on x264 names are about these: no plan can change the
+    others, so a check that refused them would refuse every plan"""
+    d, _why = owners_read(model)
+    b = (d or {"libraries": {}})["libraries"].get(name) or {}
+    named = set((model.inst(name) or {}).get("score_profiles") or [])
+    return ({p.get("id") for p in profiles or [] if str(p.get("id")) in (b.get("profiles") or {})
+             or scored_by_name(p["name"], named) or any(fi.get("score") for fi in p.get("formatItems") or [])},
+            set(R["cfs"]) | {a for v in R["adopt"].values() for a in v} | set(b.get("formats") or {}))
+
+
+X264_NAMES = ("x264 Tier", "Large x264", "x264 Bluray", "x264 kept", "x264 WEB-DL")
+X265_TITLES = ("Movie.2020.1080p.BluRay.x265-FLUX", "Movie 2020 (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]",
+               "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-RANDOW")
+
+
+def x264_name_hits(cfs, app):
+    """[(an x265 title, the formats with an x264 name that match it)]"""
+    fam = [c for c in cfs if c["name"].startswith(X264_NAMES)]
+    hits = [(t, evaluate(fam, t, app, size_gib=9, group=_parse_ctx(t)["group"] or "QxR")) for t in X265_TITLES]
+    return [(t, hit) for t, hit in hits if hit]
+
+
+def unmanaged_notes(model, name, R, cfs, profiles):
+    """1.2.8: what the checks of invariants() would refuse in a profile or format this library's plan doesn't set: said,
+    never refused (ours_here)"""
+    if R.get("mode") == "protect":
+        return []
+    out, (pids, names) = [], ours_here(model, name, R, profiles)
+    gone = set(R.get("delete_profiles") or ())
+    for p in profiles or []:
+        v = variant_of(p["name"])
+        if v and p.get("id") not in pids and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (
+                v in ("Efficient", "Lossless") + tuple(R.get("styles") or ()) or v == "Keep" and p.get("upgradeAllowed") is not False):
+            out.append(f"!! '{p['name']}' has the name of a {v} copy, but nothing scores it here, so it is left as it is"
+                       + (" (Upgrades Allowed is on in it)" if v == "Keep" else ""))
+    hit = sorted({n for _t, h in x264_name_hits([c for c in cfs if c["name"] not in names], R.get("app")
+                                                or model.inst(name)["app"]) for n in h}) if R["mode"] == "tiered" else []
+    if hit:
+        out.append(f"!! {_few(hit)} {'has' if len(hit) == 1 else 'have'} an x264 name but also "
+                   f"match{'es' if len(hit) == 1 else ''} x265 releases. Not Optimizearr's, so left as "
+                   f"{'it is' if len(hit) == 1 else 'they are'}")
+    return out
+
+
+def profiles_not_found(cfg, R, profiles, known):
+    """1.2.8: the profiles the config names and the library doesn't have -> {"score_profiles": names, "quality_profiles":
+    names, "now": {name: what it is called now, by its number in the record}, "have": its profiles}, or None when all are
+    there. known: the record's {number: name}"""
+    live = {p["name"] for p in profiles}
+    out = {k: sorted(n for n in v if n not in live) for k, v in (
+        ("score_profiles", cfg.get("score_profiles") or ()), ("quality_profiles", R.get("profile_settings") or ()))}
+    if not any(out.values()):
+        return None
+    was = {n: str(i) for i, n in (known or {}).items()}
+    now_ = {str(p["id"]): p["name"] for p in profiles}
+    return dict(out, now={n: now_[was[n]] for n in sorted(set(out["score_profiles"]) | set(out["quality_profiles"]))
+                          if was.get(n) in now_}, have=[p["name"] for p in profiles[:12]])
+
+
+def keep_used_profiles(ops, items, app):
+    """1.2.8: a profile of delete_profiles that a title still uses, or that a move of this plan fills, isn't planned for
+    deletion (the app refuses it anyway, on every Apply): it is said instead. items None: not read, so nothing is taken out"""
+    if items is None:
+        return
+    into, out = {m["to"] for m in ops["moves"]}, []
+    for pd in ops["profile_delete"]:
+        used = [str(it.get("title")) for it in items if it.get("qualityProfileId") == pd["id"]]
+        if not used and pd["name"] not in into:
+            out.append(pd)
+            continue
+        ops["notes"].append(f"'{pd['name']}' isn't deleted yet: " + (
+            f"{plural_n(len(used), 'title')} still use{'s' if len(used) == 1 else ''} it ({_few(sorted(used), 5)})"
+            if used else "this plan moves titles into it")
+            + f". Give {'it' if len(used) == 1 else 'them'} another profile in {APP_LABEL.get(app, app)}, or take it off "
+              "the library's delete_profiles")
+    ops["profile_delete"] = out
+
+
 def plan_instance(model, name, app, live, rollout_check=None):
     """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure, but for rollout_check: a read-only callable(R) ->
     (ok, why) that proves the file marker before round 2. Without one, a library between rounds gets its round-1
@@ -2055,6 +2145,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
     own = format_owners(model, name, R, live)
     if own["broken"] or own["unproven"]:
         ops["unproven"] = {"names": own["unproven"], "broken": own["broken"]}
+        return ops, R
+    gone = profiles_not_found(b.cfg, R, profiles, own["profiles"])
+    if gone:                                  # 1.2.8: this library's own stop, as an unproven format is; the others go on
+        ops["unproven"] = {"names": [], "broken": "", "profiles": gone}
         return ops, R
     # what the config names itself (adopt) is the owner's own word for it
     ours = set(own["rows"]) | {c["id"] for c in cfs if c["name"] in (R.get("adopt_config") or ())}
@@ -2094,6 +2188,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
         else:
             touched.add(existing["id"])
             nb = dict(existing, **body)
+            # 1.2.8: the owner's own tick in the app stays, unless the config asks for the switch
+            nb[RENAME_SWITCH] = bool(existing.get(RENAME_SWITCH) or body.get(RENAME_SWITCH))
             if norm(nb) != norm(existing):
                 # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
                 ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
@@ -2109,7 +2205,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
     # keep_formats; a common name ('1080p', 'IMAX', 'NF') only when its conditions look like the format it replaces
     unmanaged_ok = bool(model.decision("delete_unmanaged_formats"))
-    held = {"keep": [], "off": [], "shape": [], "names": []}
+    held = {"keep": [], "off": [], "shape": [], "names": [], "zero": []}
+    zf = b.cfg.get("zero_formats")
+    stopped = {n for n in zf if isinstance(n, str)} if isinstance(zf, list) else set()
     addon = R["mode"] == "addon"        # add-on libraries: never delete or rewrite a format the tool didn't build
     for n in R["delete_cfs"]:           # the owner's own list: first, so a cleanup name held below can't hide it
         c = by_name.get(n)
@@ -2199,10 +2297,14 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 held["keep"].append(c["name"])
             elif not unmanaged_ok:
                 held["off"].append(c["name"])
-            elif c.get("includeCustomFormatWhenRenaming"):
+            elif c["name"] in stopped:         # 1.2.8: "stop scoring it" says 0, never deleted
+                held["zero"].append(c["name"])
+            elif c.get(RENAME_SWITCH):
                 held["names"].append(c["name"])
             else:
-                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": "score 0 in every profile"})
+                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": UNUSED_WHY})
+    if held["zero"]:
+        ops["notes"].append("not deleted (you chose Stop scoring it): " + ", ".join(repr(n) for n in sorted(held["zero"])))
     if held["off"]:
         ops["notes"].append(f"not deleted (decisions.delete_unmanaged_formats is off): {len(held['off'])} format(s) the "
                             "tool doesn't use: " + ", ".join(repr(n) for n in sorted(held["off"])))
@@ -2217,10 +2319,6 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # ---- profiles
     live_names = {p["name"]: p for p in profiles}
     want_scored = set(b.cfg.get("score_profiles") or [])
-    missing_sp = sorted(want_scored - set(live_names))
-    if missing_sp:
-        die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
-            + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
     # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
     # named one (1.1.0: scored with its base even before it has a score of its own). Never a 4K profile the config
     # doesn't name (1.1.3, left_out_4k; uhd_profile_notes says why)
@@ -2239,9 +2337,6 @@ def plan_instance(model, name, app, live, rollout_check=None):
                             "absolute-numbered releases don't import (the hygiene-audit job lists series that look "
                             "like anime but aren't set to it, on the page's To fix). Merge the qualities as TRaSH's anime guide says: the pack doesn't touch them")
     settings = R.get("profile_settings") or {}
-    missing_qp = sorted(set(settings) - set(live_names))
-    if missing_qp:
-        die(f"{name}: quality_profiles names profile(s) that don't exist: {missing_qp}")
     # a declared profile is managed whether or not it carries scores (its settings only, then)
     scored_ids = {p["id"] for p in scored_profiles}
     ops["owned"] = R["owned"] = owned_scores(R, b.cfg, own, cfs, profiles, scored_profiles, renames,
@@ -2262,6 +2357,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     for n in sorted(own["claimed"] & {n for v in R["owned"]["give"].values() for n in v}):
         ops["notes"].append(f"'{n}' was said to be Optimizearr's, but the record has it as yours: its score comes back. Set "
                             f"it to 0 in {APP_LABEL.get(app, app)} if you don't want it")
+    planned = {}                                      # {profile id: the profile as this plan leaves it}
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:
@@ -2276,6 +2372,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         sc, th, fl = profile_target(R, q, b)
         after_sc[p["name"]] = sc
         ch = apply_profile(q, sc, th, fl, R)
+        planned[p["id"]] = q
         ops["notes"] += ["!! " + w for w in remux_first_warnings(b.cfg, app, [q])]
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
@@ -2414,8 +2511,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 "MB/min)")
     # ---- title moves between base and variant profiles
     if R["variants"] and live.get("items") is not None:
-        ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
+        ops["moves"] = hold_unsafe_moves(model, name, app, R, profiles, ops, plan_moves(
+            model, name, app, R, profiles, live["items"], live.get("files"), ops))
         ops["notes"] += efficient_refuse_notes(model, name, app, ops["moves"])
+    keep_used_profiles(ops, live.get("items"), app)
     # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
     # no empty "Any · Keep" / "SD · Lossless" clutter for every scored base profile
     for to in dict.fromkeys(mv["to"] for mv in ops["moves"]):
@@ -2455,7 +2554,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
         ops["rollout"] = {"stage": stage, "held": False}
     # 1.1.3: the 4K profiles of a Managed library, last: which formats this plan changes is known now (a round-1 plan
     # changes none)
-    ops["notes"] += uhd_profile_notes(b.cfg, app, profiles, ops)
+    ops["notes"] += uhd_profile_notes(b.cfg, app, [planned.get(p["id"], p) for p in profiles], ops)
+    ops["notes"] += unmanaged_notes(model, name, R, cfs, profiles)
     return ops, R
 
 
@@ -2538,6 +2638,25 @@ def resolve_overlay(model, name, series, app="sonarr", twice=None):
     return out, unresolved
 
 
+def overlay_gone(model, name, items, app):
+    """1.2.8 (M2-1): the entries of the per-title lists that name a deleted title: [{"list", "title", "year", "id"}]. Only
+    one with a TMDB / TVDB id (a number) no title of the library has, while no title there has its name and year: an
+    entry without an id may be a renamed title, and one whose name is there may only have a new id"""
+    idk = OVERLAY_ID_KEY.get(app, "tvdbId")
+    ids = {s.get(idk) for s in items}
+    named = collections.defaultdict(list)
+    for s in items:
+        named[str(s.get("title") or "").lower()].append(s.get("year"))
+    out = []
+    for v, lst in overlay_lists(model, name, idk):
+        for e in lst:
+            y = e.get("year")
+            if _cf_int(e.get(idk)) and e[idk] > 0 and e[idk] not in ids and not any(
+                    not _cf_int(y) or not _cf_int(x) or abs(x - y) <= 1 for x in named.get(str(e.get("title") or "").lower(), ())):
+                out.append({"list": v, "title": e.get("title"), "year": y, "id": e[idk]})
+    return out
+
+
 def audio_info(mi):
     """the audio as {codec, channels, languages, tracks}. Radarr 7 / Sonarr 5 list every track in audioStreams[]
     and keep the flat fields only as a copy of the first (primary) track, marked obsolete; read the streams first and
@@ -2581,6 +2700,45 @@ def is_lossless_x264(model, mf):
     mi = (mf or {}).get("mediaInfo") or {}
     return bool(CODEC_X264.match((mi.get("videoCodec") or "").strip())) and \
         any(re.search(model.d["lossless_audio_re"], c, re.I) for c in audio_codecs(mi))
+
+
+def leaving_profile(cfg, pname):
+    """1.2.8: why a title's profile keeps it out of every search, or "": its library's delete_profiles names it, so no plan
+    scores it and none of the blocks in it are known to be there"""
+    if not pname or (cfg or {}).get("mode") == "protect" or pname not in ((cfg or {}).get("delete_profiles") or ()):
+        return ""
+    return f"its profile '{pname}' is in the library's delete_profiles, so it isn't scored any more: give the title another profile"
+
+
+def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
+    """1.2.8: the moves whose target is safe. Left out and said: one into a profile that delete_profiles names, or into a copy
+    that is there and that no plan of this library sets (ours_here): a "· Keep" with upgrades on, or an Efficient, Lossless
+    or style copy nothing scores. Its files could be replaced there, and none of the checks would see it"""
+    byname = {p["name"]: p for p in profiles}
+    pids, gone = ours_here(model, name, R, profiles)[0], set(R.get("delete_profiles") or ())
+    off = {u["id"] for u in ops["profile_update"] if any(str(c).startswith("Upgrades Allowed:") and "-> off" in str(c)
+                                                         for c in u["changes"])}
+    arr, why, out = APP_LABEL.get(app, app), {}, []
+    for m in moves:
+        p, v = byname.get(m["to"]), variant_of(m["to"])
+        fix = f"add '{base_of(m['to'])}' to the library's score_profiles, or rename '{m['to']}' in {arr}"
+        if m["to"] in gone:                     # first: one that was deleted already isn't made again
+            why.setdefault(m["to"], ["the library's delete_profiles names it. Take it off that list first", []])[1].append(m["title"])
+        elif p is None:
+            out.append(m)                       # this plan makes it
+        elif v == "Keep" and p["id"] not in pids and p.get("upgradeAllowed") is not False and p["id"] not in off:
+            why.setdefault(m["to"], [f"Upgrades Allowed is on in it, and no plan sets it. Turn that off in {arr}, or {fix}", []])[
+                1].append(m["title"])
+        elif v and v != "Keep" and p["id"] not in pids:
+            why.setdefault(m["to"], [f"nothing scores it here. To use it, {fix}", []])[1].append(m["title"])
+        else:
+            out.append(m)
+    if why:
+        ops["held_moves"] = [f"{plural_n(len(ts), 'title')} not moved into '{to}' ({_few(sorted(ts), 5)}): {w}"
+                             for to, (w, ts) in sorted(why.items())]
+        ops["held_kinds"] = dict(collections.Counter(variant_of(to) or "" for to, (_w, ts) in why.items() for _t in ts))
+        ops["notes"] += ["!! " + w for w in ops["held_moves"]]
+    return out
 
 
 def plan_moves(model, name, app, R, profiles, items, files, ops):
@@ -2635,6 +2793,9 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         # Standard" (with no list, nothing can be emptied by mistake any more).
         suppressed = set(hv) if unresolved else set()
         if unresolved:
+            # what the page's button may take off the lists. The block itself stays until they are off
+            ops["overlay_gone"] = {"entries": overlay_gone(model, name, items, app), "of": len(unresolved),
+                                   "titles": sum(1 for it in items if _has_copy(app, it))}    # as the audit counts: with a file
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:
@@ -2693,6 +2854,122 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
                             f"your Keep and Efficient lists only add titles and never move one out. To move one back "
                             f"change its profile in {arr}.")
     return moves
+
+
+# 1.2.7 (C8-1; the owner's yes, 2026-12-28): a movie that only waits to move to its Lossless copy is no fault of the
+# library, so the config check and the check for edits count it apart. Nothing else is let through
+LOSSLESS_WAIT_SKIP = "it waits to move to its Lossless copy (Changes: plan, then Apply), and a search could replace its lossless sound"
+
+
+# 1.2.8: the plan makes no move into a profile that delete_profiles names (hold_unsafe_moves), so "Apply" isn't the way out
+LOSSLESS_GONE_SKIP = ("its Lossless copy '{to}' is in the library's delete_profiles, so it can't move there, and a search could "
+                      "replace its lossless sound: take it off that list, or turn Lossless off")
+# nor into one of that name that nothing scores
+LOSSLESS_BARE_SKIP = ("nothing scores its Lossless copy '{to}' here, so it can't move there, and a search could replace its lossless "
+                      "sound: add '{base}' to the library's score_profiles, or rename '{to}' in Radarr")
+
+
+# the same for a title your Keep list names: it stays where upgrades are on, so a search could replace the file to keep
+KEEP_GONE_SKIP = ("your Keep list names it, but its Keep copy '{to}' is in the library's delete_profiles, so it can't move there, and "
+                  "a search could replace the file you keep: take it off that list, or take the title off Keep")
+KEEP_OPEN_SKIP = ("your Keep list names it, but Upgrades Allowed is on in '{to}' and no plan sets it, so it can't move there, and a search "
+                  "could replace the file you keep: turn that off in Radarr or Sonarr, or add '{base}' to the library's score_profiles")
+
+
+def keep_held(why):
+    """which of the two reasons above a search's skip is: "gone", "open", or "" """
+    return next((k for k, w in (("gone", KEEP_GONE_SKIP), ("open", KEEP_OPEN_SKIP)) if re.match(
+        re.escape(w).replace(re.escape("{to}"), ".*").replace(re.escape("{base}"), ".*"), str(why or ""), re.S)), "")
+
+
+def lossless_held(why):
+    """which of the reasons above a search's skip is: "wait", "gone", "bare", or "" """
+    why = str(why or "")
+    return "wait" if why == LOSSLESS_WAIT_SKIP else next((k for k, w in (("gone", LOSSLESS_GONE_SKIP), ("bare", LOSSLESS_BARE_SKIP))
+                                                          if why.startswith(w.split("{to}")[0])), "")
+
+
+def lossless_waiting(model, name, app, live, ops):
+    """the plan's moves of a movie from a base profile to that profile's Lossless copy, in a Managed Radarr library, each
+    proven again on what was read: the movie is in the list once, in that profile, with an x264 file that has a lossless
+    track. [] when the read doesn't hold together (a title in a profile that isn't in the list, two profiles with one
+    name): the moves then count as every other difference does"""
+    moves = [m for m in ops.get("moves") or [] if variant_of(m["from"]) is None and m["to"] == m["from"] + SEP + "Lossless"]
+    if not moves or app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return []
+    pname = {p["id"]: p["name"] for p in live["profiles"]}
+    items = [it for it in live.get("items") or [] if isinstance(it, dict)]
+    if len(set(pname.values())) < len(live["profiles"]) or any(it.get("qualityProfileId") not in pname for it in items):
+        return []
+    by = collections.defaultdict(list)
+    for it in items:
+        by[it.get("id")].append(it)
+    return [m for m in moves if len(by[m["id"]]) == 1 and pname[by[m["id"]][0]["qualityProfileId"]] == m["from"]
+            and is_lossless_x264(model, by[m["id"]][0].get("movieFile"))]
+
+
+def ops_without_moves(ops, gone):
+    """these ops without the moves in gone, and without the copies only those need (plan_instance makes a copy's profile
+    when a title is about to move into it). Everything else stays as it was"""
+    if not gone:
+        return ops
+    left = [m for m in ops["moves"] if m not in gone]
+    alone = {m["to"] for m in gone} - {m["to"] for m in left}
+    return dict(ops, moves=left, profile_create=[p for p in ops["profile_create"] if p.get("name") not in alone])
+
+
+def lossless_waiting_words(counts):
+    """"1 movie waits to move to its Lossless copy: plan, then Apply" """
+    n = sum(counts.values())
+    return f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy: plan, then Apply"
+
+
+def lossless_waiting_ids(model, name, cli, app, items=None):
+    """{movie id: why it isn't searched} of the movies whose Lossless copy is where they belong now: the upgrade search
+    leaves them alone until Apply has moved them. items: only these (default: the whole library)"""
+    if app != "radarr" or model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return {}
+    R = Builder(model, name).build()
+    if "Lossless" not in R["variants"]:
+        return {}
+    gone, items = set(R.get("delete_profiles") or ()), cli.get("/movie") if items is None else items
+    profiles = cli.get("/qualityprofile")
+    if not isinstance(items, list) or not isinstance(profiles, list):
+        raise RuntimeError("its movies or quality profiles were not read")
+    pids = ours_here(model, name, R, profiles)[0]
+    bare = {p["name"] for p in profiles if p.get("id") not in pids}
+    return {m["id"]: LOSSLESS_GONE_SKIP.format(to=m["to"]) if m["to"] in gone else
+            LOSSLESS_BARE_SKIP.format(to=m["to"], base=base_of(m["to"])) if m["to"] in bare else LOSSLESS_WAIT_SKIP
+            for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
+            if variant_of(m["to"]) == "Lossless"}
+
+
+def keep_held_words(n):
+    """"1 title can't move to Keep: run plan" """
+    return f"{plural_n(n, 'title')} can't move to Keep: run plan"
+
+
+def keep_held_ids(model, name, cli, app, items=None):
+    """1.2.8: {title id: why it isn't searched} of the titles on the Keep list whose move there is held (hold_unsafe_moves). Their
+    file could be replaced where they are. Only the profiles are read while no Keep copy is of that kind. items: only these"""
+    if model.protected(name) or model.inst(name).get("mode") != "tiered":
+        return {}
+    R = Builder(model, name).build()
+    if "Keep" not in R["variants"] or not any(v == "Keep" and lst for v, lst in overlay_lists(model, name, OVERLAY_ID_KEY.get(app, "tvdbId"))):
+        return {}
+    gone, profiles = set(R.get("delete_profiles") or ()), cli.get("/qualityprofile")
+    if not isinstance(profiles, list):
+        raise RuntimeError("its quality profiles were not read")
+    pids = ours_here(model, name, R, profiles)[0]
+    why = dict({p["name"]: KEEP_OPEN_SKIP.format(to=p["name"], base=base_of(p["name"])) for p in profiles if variant_of(p["name"]) == "Keep"
+                and p.get("id") not in pids and p.get("upgradeAllowed") is not False},
+               **{x: KEEP_GONE_SKIP.format(to=x) for x in gone if variant_of(x) == "Keep"})
+    if not why:
+        return {}
+    items = cli.get("/movie" if app == "radarr" else "/series") if items is None else items
+    if not isinstance(items, list):
+        raise RuntimeError("its titles were not read")
+    return {m["id"]: why[m["to"]] for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []}) if m["to"] in why}
 
 
 def efficient_refuse_notes(model, name, app, moves):

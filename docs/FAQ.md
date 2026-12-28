@@ -57,17 +57,24 @@ If you keep the tool on purpose, press **This is mine, stop telling me** on its 
 
 Nothing changes until you apply a plan, so start by looking:
 
-1. Install it. Every library starts **Read only** (`"mode": "protect"` in the config).
-2. Open **Changes to apply** and press **Run plan** (from a terminal: `doctor`, `audit` and `plan`; in a container, prefix them as [install.md](install.md#the-naming-fix-in-a-container) shows). The plan lists every format it would create
+1. Install it and go through the setup wizard once. Every library starts **Read only** (`"mode": "protect"` in the config):
+   leave it so and Save. A Read only library is never in a plan.
+2. Look at one library first. On **Settings → Libraries** set its Mode to **Managed** and press **Save…**. Nothing in Radarr or
+   Sonarr changes until you apply a plan. Then open **Changes to apply** and press **Run plan**. The plan lists every format it would create
    or change, and every profile score it would set. Your own formats stay: none is renamed, rewritten or deleted (only
    *Delete formats this tool didn't build*, off as shipped, deletes any). One of yours that does the same job as one of
    Optimizearr's (TRaSH's WEB Tier 01-03, usually) is set to 0, so its points don't count twice. **Whose formats** on
    Changes names each one, with **Keep it scored as it is**. Leaving Managed puts your scores back.
+   To go back, press **Discard staged changes…** on Changes, or set the library to **Read only** again.
+   To see how your files would rank, open the setup wizard, pick Managed (step 3) and a profile (step 4), and read "What this
+   means for your files" on Review. Leave with **Not now**: your picks stay in the wizard, and no setting is saved.
 3. Turn off the other tool's scores for those profiles. Its formats may stay. In Recyclarr also turn off
    `reset_unmatched_scores` there: it sets Optimizearr's scores to 0. If both keep
    writing, `drift` reports the same change coming back and names "another tool" as the likely cause.
    An update's own changes are never counted as that.
-4. Make one library Managed first (wizard step 3, or Settings → Libraries) and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
+4. Read the plan, then press **Apply** for that one library and leave the rest Read only. Apply saves a backup of it first (`arrtool.py backup` takes one by hand). Wait for the config check to pass, then do the next library.
+   From a terminal, `plan` reads the saved settings, not the staged ones: it shows this library once it is applied
+   (in a container, see [install.md](install.md#the-naming-fix-in-a-container)).
 
 Apply itself deletes, moves and downloads no media file. From then on Radarr's and Sonarr's own RSS grabs follow the new scores (and **Upgrades Allowed** is on for the profiles you picked), so do the naming fix soon after; the upgrade search replaces files only once you turn it on.
 

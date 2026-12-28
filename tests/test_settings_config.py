@@ -475,6 +475,15 @@ class Mutations(unittest.TestCase):
         mut(cfg)
         self.assertNotIn("discovery_url", cfg["instances"]["sonarr"])
 
+    def test_the_digests_time_without_its_colon(self):
+        """1.2.10 (X5-1)"""
+        for saved, typed, want in (("08:00", "0800", "08:00"), ("08:00", "0900", "09:00"), ("08:00", "930", "09:30")):
+            cfg = {"notify": {"digest_at": saved}}
+            S.config_mutation({"section": "notify", "digest_at": typed}, cfg)[0](cfg)
+            self.assertEqual(cfg["notify"], {"digest_at": want})
+        with self.assertRaises(ValueError):
+            S.config_mutation({"section": "notify", "digest_at": "2400"}, {})
+
     def test_unknown_form(self):
         with self.assertRaises(ValueError):
             S.config_mutation({"section": "x"}, {})

@@ -166,7 +166,8 @@ Keep copies stay off on purpose.
 
 **What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
 held, listed but never searched, when its file is already at the profile's until score (but one under the quality its
-profile wants is searched, in the `cutoff` lane: Radarr/Sonarr still takes a better quality), carries a block format
+profile wants is searched, in the `cutoff` lane: Radarr/Sonarr still takes a better quality; see
+below), carries a block format
 (-10000; not when the arr's own quality says SDTV or DVD, or the name says XviD or DivX: that block is certain; nor when every block is a name match, a low-quality group or a dub or audio-description tag), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
 step lower than when it was grabbed (the scores moved, or the file isn't what its release name said; the drop
 made by the low score of **Let the upgrade search replace…** doesn't count), or belongs to a title that is mostly one compact
@@ -175,6 +176,10 @@ counts (also in `state/sweep-preview.json`); `why-not` names the guard for one t
 can be turned off in the config (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
 `respect_compact_collections`); that is yours alone to do. [commands.md](commands.md#the-upgrade-search-sweep) has the
 details.
+
+A file that reached its score but is under the quality its profile wants is searched since 1.2.9. Radarr and Sonarr look at
+quality before score, so a 1080p file with a lower score may replace a good 720p one, also one with lossless sound or HDR.
+**Keep** or **Skip** on a title prevents it.
 
 To let one title through instead of turning a guard off for all of them, press **Let the upgrade search replace
 this…** (Why not's target table, the title page's Diagnostics, or To fix → **Held by the upgrade search's guards**,
@@ -289,8 +294,8 @@ by itself once the config check passes. **Restore…** and the Naming fix still 
 
 ## The settings most people change
 
-On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches and
-searches a day. The rest are config keys in `instances.json` (Unraid: `/mnt/user/appdata/optimizearr/instances.json`;
+On the page, **Settings → Schedule → Upgrade search** has quiet hours, titles per batch, minutes between batches,
+searches a day and GB to keep free. The rest are config keys in `instances.json` (Unraid: `/mnt/user/appdata/optimizearr/instances.json`;
 the page picks up an edit within a minute, with no restart):
 
 ```json
@@ -323,7 +328,7 @@ the page picks up an edit within a minute, with no restart):
   as before. **GB to keep free** on Settings → Schedule sets it.
 - **What it costs:** each better copy is a new download, and while a torrent still seeds the old file, both stay on the disk.
   The confirm that turns the search on says how many searches a day it may send, how many files are x264 or below the
-  wanted quality, how much replacing them all would download at most, and which library has no Recycle Bin.
+  wanted quality, about how much replacing them all would download, and which library has no Recycle Bin.
 - `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
   higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**

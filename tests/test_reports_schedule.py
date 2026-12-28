@@ -220,6 +220,57 @@ class RegretView(unittest.TestCase):
         self.assertIn("26.4", t)
         self.assertNotIn("<form", h)
 
+    def reasons(self, *libs, at="2026-12-20T08:00:00", **more):
+        """the lines of the report's reasons. libs: each one's rows"""
+        inst = {f"lib{k}": dict({"rows": rows}, **more) for k, rows in enumerate(libs)}
+        h = S.render_removal_regret({"at": at, "removals": sum(map(len, libs)), "instances": inst}, {})
+        return [re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<li>(.*?)</li>", h)], words(h)
+
+    @staticmethod
+    def row(day, category="stalled", **kw):
+        return dict({"at": f"2026-12-{day:02d}T08:00:00", "category": category, "movieId": 1, "release": "A.2001.WEB", "score": 100}, **kw)
+
+    def test_what_came_after_by_reason(self):
+        """1.2.7 (I4-3): the regrets had no base: how many removals that reason had, and what came of the others"""
+        got = {"final": "A.2001.BluRay", "final_score": 200, "regret": False}
+        worse = dict(got, final_score=50, regret=True)
+        rows = [self.row(1, **got)] * 3 + [self.row(2, **worse)] + [self.row(6), self.row(5)] + [self.row(7)] * 2 + [
+            self.row(3, "not_upgrade", **dict(got, final_score=None))]
+        lines, t = self.reasons(rows[:4], rows[4:])                          # two libraries, one line a reason
+        self.assertEqual(lines, ["Stalled: 8 removed. 4 got a copy later, 1 of them a worse one. 2 where nothing new came in 14 days or more. "
+                                 "2 too new to say.",
+                                 "Not upgrade: 1 removed. 1 got a copy later, 1 with no known score."])
+        self.assertNotIn("%", " ".join(lines))
+        self.assertNotIn("because", " ".join(lines))
+        self.assertNotIn("last 300", t)
+        no_loss = "Nothing new is no loss when the title already had a file."
+        self.assertIn(no_loss, t)
+        self.assertNotIn(no_loss, self.reasons(rows[:4])[1])                 # nothing to explain
+
+    def test_a_share_from_20_removals_on(self):
+        got = {"final": "A", "final_score": 200, "regret": False}
+        self.assertIn("1 got a copy later.", self.reasons([self.row(1, **got)] + [self.row(1)] * 18)[0][0])
+        self.assertIn("1 got a copy later (5%).", self.reasons([self.row(1, **got)] + [self.row(1)] * 19)[0][0])
+
+    def test_what_nothing_can_be_matched_to_is_no_nothing(self):
+        show = {"movieId": None, "seriesId": 4}
+        rows = [self.row(1, release="Show.2026.12.01.WEB", **show), self.row(1, release="Show.S01E02.WEB", **show),
+                self.row(1, release="Show.S01.WEB", **show), self.row(1, at="?"), self.row(1, at=None),
+                self.row(1, movieId=None), self.row(1, movieId=0)]
+        self.assertEqual(self.reasons(rows)[0], ["Stalled: 7 removed. 2 where nothing new came in 14 days or more. "
+                                                 "5 can't be told (no time, no title, or no episode in the name)."])
+
+    def test_a_kept_library_is_as_old_as_its_own_reading(self):
+        self.assertIn("1 too new to say", self.reasons([self.row(1)], kept_at="2026-12-10T08:00:00")[0][0])
+        self.assertIn("1 where nothing new came", self.reasons([self.row(1)])[0][0])
+
+    def test_the_300_rows_and_odd_ones(self):
+        lines, t = self.reasons([self.row(1)] * 300, [self.row(1)] * 299)
+        self.assertIn("Only the last 300 removals of lib0 are counted.", t)
+        self.assertIn("Stalled: 599 removed.", lines[0])
+        lines, _ = self.reasons([None, "x", {}, {"category": ["a"]}, self.row(1, None)])
+        self.assertEqual(sum(int(re.search(r": (\d+) removed", x).group(1)) for x in lines), 3)
+
     def test_no_regrets(self):
         rep = {"at": "x", "removals": 1, "instances": {"radarr": {"rows": [REGRET["instances"]["radarr"]["rows"][1]],
                                                                   "regrets": 0}}}
