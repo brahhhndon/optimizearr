@@ -470,7 +470,8 @@ class TheApply(LosslessBase):
         rc, out, wrote = self.go(lambda: self.arrives(10, qualityProfileId=70))
         self.assertEqual(rc, 0, out)
         self.assertTrue(wrote)
-        self.assertIn("2 titles not moved into 'Mine", out)
+        ops, _R = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.clients["radarr"][0], "radarr"))
+        self.assertIn("2 titles not moved into 'Mine", str(ops["held_moves"]))       # one when the plan was made
 
     def test_a_late_title_while_the_sizes_are_read_again(self):
         """1.2.8: each new read leaves the late move out too, or it could never come to nothing"""
