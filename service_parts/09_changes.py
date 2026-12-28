@@ -5586,7 +5586,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
     # 1.2.1: the one cause that keeps every torrent, and its way out, once and not on every row
     for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
-        inside, shut = said.startswith("It is in"), said.startswith("A file or folder")
+        inside, shut = said.startswith("It is in"), said.startswith(("A file or folder", "A folder is empty"))
         notes.append(("warn", f"<b>{'A torrent stays' if inside else 'Torrents stay'} in {'its' if inside else 'their'} client.</b> "
                               f"{_e(said)}. {'' if inside else 'Another torrent there may use the same files. '}{_e(todo)} "
                               + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside or shut else

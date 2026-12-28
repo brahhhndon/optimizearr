@@ -2388,7 +2388,7 @@ def shared_payload_reason(t, snap, partial=None, empty=False):
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
-    return _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
+    return _away_reason(h, snap, st, files) or _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
 
 
 def _untold_client_reason(snap, st):
@@ -2404,6 +2404,52 @@ def _untold_client_reason(snap, st):
         return ""
     more = len(st["untold"]) - 1
     return f"{st['untold'][0]}{f' (and {more} more)' if more else ''}, so a cross-seed can't be ruled out"
+
+
+def _bare_folder(p, seen):
+    """1.2.7: is the folder this path is in, the nearest one that is here, completely empty (or not readable)? That is what a
+    mount that is gone leaves. A folder with anything in it: no. seen: what was looked up already"""
+    while True:
+        if p not in seen:
+            try:
+                with os.scandir(p) as it:
+                    seen[p] = next(it, None) is None
+            except OSError as e:
+                seen[p] = None if not_there(e) else True        # None: not here, or a file: the folder above it tells
+        if seen[p] is not None or p == os.path.dirname(p):
+            return bool(seen[p])
+        p = os.path.dirname(p)
+
+
+def _away_reason(h, snap, st, files):
+    """1.2.7: "" when no finished torrent whose folder is a bare one here (_bare_folder) can use these files; else why the
+    torrent stays: its links to them would be out of sight. Two torrents that use one file have a file of one size, so only
+    a torrent with such a file keeps this one: a category folder that is new, or was emptied on purpose, doesn't keep the
+    rest. A file list that can't be read: can't tell. Each list is read once a snapshot. files: _payload_files of this one"""
+    sizes = {s.st_size for _, s in files if s.st_size}
+    if not sizes:
+        return ""
+    if "away" not in st:
+        st["away"], seen = [], {}
+        for o, x in torrent_rows_all(snap):
+            lp = _local_payload(x, (snap.get("path_maps") or {}).get(tid(x)))
+            done = known_progress(x)                         # None: it doesn't say, so it may be finished
+            if lp and x.get("has_metadata") is not False and (done is None or done >= 1) and _bare_folder(lp, seen):
+                st["away"].append([o, x, None])
+    for row in st["away"]:
+        o, x, got = row
+        if o == h:
+            continue
+        if got is None:
+            try:
+                got = [f.get("size") for f in _snap_client(snap, x).get("torrents/files", hash=o)]
+                got = set(got) if got and all(_byte_count(z) for z in got) else False
+            except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+                got = False
+            row[2] = got
+        if got is False or got & sizes:
+            return f"cross-seed check incomplete (the folder of {_xs_names({o}, snap)} is empty here, though it is finished)"
+    return ""
 
 
 def _deluge_files_reason(t, snap, st, lp, here):

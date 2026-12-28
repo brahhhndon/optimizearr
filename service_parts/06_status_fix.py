@@ -2875,6 +2875,9 @@ UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr a
 # 1.2.6: the cross-seed check's own words for a folder or file it couldn't read (_hardlink_index, _payload_files)
 UNREAD_KEEPS_RX = re.compile(r"cross-seed check incomplete \(.+ (?:could not be read|is not readable here)\)|its files could not all be read")
 
+# 1.2.7: and for a finished torrent whose folder is empty here (_away_reason)
+AWAY_KEEPS_RX = re.compile(r"cross-seed check incomplete \(the folder of .+ is empty here")
+
 
 def untold_client_help(why):
     """1.2.1: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
@@ -2887,6 +2890,10 @@ def untold_client_help(why):
     if UNREAD_KEEPS_RX.match(str(why or "")):
         return "A file or folder among the torrents couldn't be read", (
             "Let the container's user read it (the container's PUID and PGID), and check that its disk or mount is there.")
+    if AWAY_KEEPS_RX.match(str(why or "")):
+        return "A folder is empty here, though a finished torrent should have files in it", (
+            "If its disk or mount is away, bring it back and restart this container. If the files are really gone, delete that "
+            "torrent in its client.")
     m = UNTOLD_CLIENT_RX.match(str(why or ""))
     if not m:
         return "", ""
