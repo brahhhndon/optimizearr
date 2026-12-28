@@ -1702,6 +1702,13 @@ def verify_lossless_said(summary):
 LOSSLESS_HOLD = "removals paused: "
 
 
+def queue_unread_words(res):
+    """1.2.10: which libraries queue-clean --preview couldn't read, "" when it read them all"""
+    down = [str(x)[:60] for x in res.get("unread") or []] if isinstance(res.get("unread"), list) else []
+    return (f"{', '.join(down[:10])}{' and more' if len(down) > 10 else ''} didn't answer, so what "
+            f"{'they have' if len(down) > 1 else 'it has'} in the queue isn't known") if down else ""
+
+
 def lossless_hold(summary, ver):
     """1.2.7: why queue cleaning's removals stay paused after a config check that passed while movies wait to move to their
     Lossless copy (the owner's yes, 2026-12-28, is for the upgrade search alone), or None. Read from the check's line and from

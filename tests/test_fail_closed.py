@@ -421,6 +421,22 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         self.assertNotIn("--apply", args)
         self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
 
+    def test_the_preview_names_a_library_that_did_not_answer(self):
+        """1.2.10: "a fresh check flags no download" was said also when nothing had been read"""
+        svc = self.queue_svc()
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None):
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "unread": ["radarr", "<i>x"]}
+            with self.assertRaises(ValueError) as cm:
+                svc.queue_bulk_preview()
+            self.assertEqual(str(cm.exception), "no download to remove was found, but radarr, <i>x didn't answer, so what they have "
+                                                "in the queue isn't known")
+            row = {"id": "radarr|abc|stalled|files|none", "instance": "sonarr", "title": "x"}
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [row], "unread": ["<i>x"]}
+            h = S.render_queue_bulk_confirm(svc.queue_bulk_preview())
+            self.assertIn("Not all of it: &lt;i&gt;x didn&#x27;t answer, so what it has in the queue isn&#x27;t known.", h)
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [row], "unread": []}
+            self.assertNotIn("Not all of it", S.render_queue_bulk_confirm(svc.queue_bulk_preview()))
+
     def test_an_empty_preview_names_the_hold(self):
         svc = self.queue_svc()
         svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "edits"}}

@@ -2335,6 +2335,7 @@ def render_queue_bulk_confirm(p):
                       "too many downloads looked bad at once (its safety stop); nothing was removed. Check why "
                       "so many downloads look bad before removing them.</p></section>"
                       for s in p.get("safety_stop") or []) +
+            (f"<p class=warn>Not all of it: {_e(p['unread'])}.</p>" if p.get("unread") else "") +
             "<p>A fresh check of the queue just now flags each of them. Right before each removal it is checked "
             "again: a download that finished, moved on or is flagged for another reason by then is skipped, not "
             "removed. Blocklisted means Radarr/Sonarr won't grab that same release again.</p>"

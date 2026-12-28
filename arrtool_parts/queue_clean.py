@@ -2413,7 +2413,8 @@ def _cmd_queue_clean(model, args):
     if preview:
         rows = [queue_preview_row(r) for r in out if r["act"]]
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
-                          "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX}))
+                          "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX,
+                          "unread": libs_not_read(model, ["Lidarr" if x == "?" else x for x in missed])}))
         return 0
     if not look:
         # forget strikes for downloads that are gone or fine now

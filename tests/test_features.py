@@ -234,6 +234,13 @@ class QueueClean(RV.Base):
         with open(os.path.join(self.model.state_dir, "queue-clean.json")) as fh:
             return json.load(fh)
 
+    def test_the_preview_says_which_library_it_could_not_read(self):
+        """1.2.10"""
+        for down, want in (({}, []), ({"radarr": "HTTP 503"}, ["radarr"])):
+            self.model.connect_errors = down
+            rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+            self.assertEqual(json.loads(out.strip().splitlines()[-1])["unread"], want)
+
     def test_dry_run_then_apply_with_strikes(self):
         self.radarr.queue = [blocked(1, "Caution: Found executable file with extension: '.exe'"),
                              blocked(2, "Not an upgrade for existing movie file(s)", protocol="usenet"),
