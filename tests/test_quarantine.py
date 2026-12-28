@@ -162,6 +162,8 @@ class Move(unittest.TestCase):
         self.assertTrue(rows[0]["ok"])
         self.assertFalse(rows[1]["ok"])                            # the arr still lists it
         self.assertIn("still used", rows[1]["why"])
+        f = {"do": "quarantine", "target": self.ids(self.stray, self.kept)}               # 1.2.8 (151)
+        self.assertEqual(S.client_confirm_target(f, self.out[-1]["preview"]), self.ids(self.stray))
         self.assertTrue(os.path.exists(self.stray))                # a preview moves nothing
         with self.assertRaises(T.Abort):                           # the danger confirm's tick box
             self.act("quarantine", self.ids(self.stray))
@@ -234,6 +236,14 @@ class Move(unittest.TestCase):
         touch(os.path.join(d, "Old.2001.1080p.BluRay.x265-GRP.srt"))
         self.assertEqual(T.quarantine_sidecars(self.stray), [mine])
 
+    def test_subtitles_of_two_videos_with_one_name_stay(self):
+        """1.2.8 (H1-3): the copy that stays has the same name but for its ending"""
+        base = os.path.splitext(self.stray)[0]
+        touch(base + ".en.srt")
+        self.assertEqual(len(T.quarantine_sidecars(self.stray)), 1)
+        touch(base + (".mp4" if not self.stray.endswith(".mp4") else ".mkv"))
+        self.assertEqual(T.quarantine_sidecars(self.stray), [])
+
     def test_a_sidecar_an_arr_uses_stays(self):
         d = os.path.dirname(self.stray)
         sub = touch(os.path.join(d, "Old.2001.en.srt"))
@@ -303,6 +313,30 @@ class Move(unittest.TestCase):
                 mock.patch.object(T, "_local_payload", lambda t, pm: here):
             refs, why = T.quarantine_references(self.m, self.clients, {"configured": True, "ok": True})
         self.assertIn(here + ".!qB", refs or (), why)
+        self.assertIn(here + ".part", refs or (), why)              # Transmission's ending
+
+    def test_deluges_own_file_list_counts(self):
+        """1.2.8 (H6-3): a name set by hand in Deluge names no file here"""
+        rel = os.path.relpath(self.stray, self.root)
+        row = {"hash": "h", "name": "My own name", "save_path": "/data", "content_path": "/data/My own name", "client_kind": "deluge"}
+        ok = {"h": ("/data", [(rel, 5, 1)])}
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists, said in ((lambda: ok, "still used by a torrent"), (lambda: {"h": ("/else", [(rel, 5, 1)])}, "no path here"),
+                            (lambda: {}, "no path here"), (down, "file lists couldn't be read")):
+            snap = {"configured": True, "ok": True, "path_maps": {"deluge": {"/data": self.root}}, "torrents": {"h": row},
+                    "clients": {"deluge": mock.Mock(all_files=lists)}}
+            with mock.patch.object(T, "_snap_client", lambda s, t: s["clients"]["deluge"]):
+                refs, why = T.quarantine_references(self.m, self.clients, snap)
+            if said.startswith("still"):
+                self.assertIn(said, T.quarantine_refusal(self.stray, [self.root], refs)[3])
+            else:
+                self.assertIsNone(refs)
+                self.assertIn(said, why)
+        row["has_metadata"] = False                                  # a magnet link: no files yet
+        with mock.patch.object(T, "_snap_client", lambda s, t: mock.Mock(all_files=lambda: {})):
+            self.assertIsNotNone(T.quarantine_references(self.m, self.clients, snap)[0])
 
 
 class Page(SC.Page):
@@ -327,7 +361,7 @@ class Page(SC.Page):
 
         def run(args, timeout):
             ran.append(args)
-            out = {"ok": True, "preview": {"rows": [{"src": f, "dst": "/q/old.mkv", "size": 64, "ok": True}]}} \
+            out = {"ok": True, "preview": {"rows": [{"id": T.quarantine_id(f), "src": f, "dst": "/q/old.mkv", "size": 64, "ok": True}]}} \
                 if "--preview" in args else {"ok": True, "message": "moved"}
             return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
         self.svc.act_runner = run

@@ -46,6 +46,7 @@ class FakeMS:
         self.items = {}            # id -> item (with "_lib")
         self.played = {}           # (uid, id) -> UserData
         self.sessions = []         # GET /Sessions
+        self.swaps = False         # Jellyfin 12: a list asked without a user holds the collection, not the titles in it
         self.requests, self.writes, self.unknown, self.bad_auth, self.headers = [], [], [], 0, []
         self.reset_on_write = False
         self._n = 900
@@ -104,6 +105,8 @@ class FakeMS:
         types = set((q.get("IncludeItemTypes") or "").split(",")) - {""}
         pid = q.get("ParentId")
         rows = []
+        if q.get("Ids") and q.get("Recursive") != "true":
+            return {"Items": [], "TotalRecordCount": 0}      # ids alone, without Recursive, may find nothing
         for x in self.items.values():
             if pid and pid in self.items and self.items[pid]["Type"] == "BoxSet":
                 # a collection's members are linked children: listed only in a user's view (as Jellyfin does)
@@ -111,11 +114,20 @@ class FakeMS:
                     continue
             elif pid and pid not in (x.get("_lib"), x.get("SeriesId")):
                 continue
+            if pid and pid == x.get("SeriesId") and x.get("LocationType") == "Virtual":
+                continue                     # asked by its series, Jellyfin leaves out an episode without a file; by its library it doesn't
             if types and x["Type"] not in types:
+                continue
+            if q.get("Ids") and x["Id"] not in q["Ids"].split(","):
                 continue
             if q.get("Filters") == "IsPlayed" and not (self.played.get((uid, x["Id"])) or {}).get("Played"):
                 continue
             rows.append(self.public(x, uid))
+        if self.swaps and not uid and str(q.get("CollapseBoxSetItems")).lower() != "false" and types & {"Movie", "Series"}:
+            boxes = [b for b in self.items.values() if b["Type"] == "BoxSet"]
+            held = {i for b in boxes for i in b["_members"]}
+            hit = {x["Id"] for x in rows} & held
+            rows = [x for x in rows if x["Id"] not in hit] + [self.public(b) for b in boxes if hit & set(b["_members"])]
         start, lim = int(q.get("StartIndex", 0)), int(q.get("Limit", 10 ** 6))
         return {"Items": rows[start:start + lim], "TotalRecordCount": len(rows)}
 
@@ -844,6 +856,7 @@ class LeavingSoonMS(LS.Base):
         self.ms.play(self.ms.episode(62, s, 1, 1, NOW - 950 * DAY), NOW - 900 * DAY)
         self.ms.items[hexid(52)]["ParentIndexNumber"] = season
         self.ms.played.pop((UID, hexid(52)), None)
+        self.plex.items["51"]["lastViewedAt"] = None                  # nor on Plex, whose plays count too (1.2.8)
         if played:
             self.ms.play(hexid(52), played)
 
@@ -870,6 +883,20 @@ class LeavingSoonMS(LS.Base):
             self.ms.query = lambda q, uid=None: ({"Items": [], "TotalRecordCount": 0} if q.get("Ids") else real(q, uid))
             T.ls_last_played_now(self.model(), {"libraries": {"radarr": {"server": self.KIND}}}, "radarr", "radarr",
                                  hexid(99), None, 365, NOW)
+
+    def test_the_read_before_a_movies_delete_takes_only_its_own_id(self):
+        """1.2.8: asked with Recursive. Another item in the answer isn't the movie, and an empty answer refuses the delete"""
+        def last(rk):
+            return T.ls_last_played_now(self.model(), {"libraries": {"radarr": {"server": self.KIND}}}, "radarr", "radarr", rk,
+                                        None, 365, NOW)
+        self.ms.play(hexid(11), NOW - 100 * DAY, uid=UID2)
+        self.assertEqual(last(hexid(11)), NOW - 100 * DAY)
+        real = self.ms.query
+        for answer in ([self.ms.public(self.ms.items[hexid(12)], UID)], []):
+            self.ms.query = lambda q, uid=None, a=answer: ({"Items": a, "TotalRecordCount": len(a)} if q.get("Ids") else
+                                                           real(q, uid))
+            with self.assertRaisesRegex(RuntimeError, "users' lists don't hold it"):
+                last(hexid(11))
 
     def test_a_history_younger_than_the_rule_calls_nothing_never_played(self):
         self.ms.play(hexid(11), NOW - 100 * DAY, uid=UID2)           # the oldest play in Movies: 100 days

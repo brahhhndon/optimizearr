@@ -70,6 +70,7 @@ versions.
    (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
    `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
    `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
+   `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon then deletes what was watched only there);
    and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
    writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
    when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every
@@ -122,6 +123,9 @@ versions.
   confirm flag: `apply --confirm-deletes`, `apply --confirm-demotions`, `restore --understood`,
   `queue-clean --understood`).
 - **Sweep:** never start `sweep --apply` without a passing `verify` or with guards (queue, disk, mover, parity) off.
+  One difference doesn't fail `verify` (the owner's yes, 2026-12-28; [docs/write-gates.md](docs/write-gates.md)): a movie that
+  only waits to move to its Lossless copy. The sweep never searches it, and queue cleaning's removals stay paused. Never
+  widen it.
   With a `static` connection the cache, mover and parity guards don't run (the queue, indexer, arr-health and
   other guards do, plus any `sweep.disk_guards`); say so first. Never turn the container's sweep on until the page
   shows `VERIFY PASSED` for the current config and the guards work (or the owner has heard that the cache, mover and

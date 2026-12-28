@@ -117,10 +117,17 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Besides formats and profiles, `apply` sends exactly what the plan lists:
   - `PUT /config/mediamanagement/<id>`: the arr's own record with only the `mediamanagement` keys the plan's
     `SETTINGS` line names changed;
-  - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists (the arr refuses one in
-    use, and apply keeps going and says so);
+  - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists. One that a title still
+    uses after the plan's moves isn't planned: a note names the titles (1.2.8), and no search looks at those titles in
+    any lane (`leaving_profile`), since nothing scores that profile any more. One that the arr itself keeps (an import
+    list or a collection uses it) is said, and the Apply goes on; the config check then fails (and names it when that is the only change left);
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
-    planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
+    planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused).
+    Not planned, and said in the plan and the config check (`hold_unsafe_moves`, 1.2.8): a move into a profile of
+    `delete_profiles`, into a `· Keep` this library's plan doesn't set and that has Upgrades Allowed on, or into such an
+    Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
+    movie alone that belongs in a Lossless copy. A movie whose move is held this way doesn't pause queue cleaning: no Apply is
+    waiting for it;
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -130,7 +137,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stays, and the plan sets it to **0** in the profiles it scores, inside the same `PUT /qualityprofile/<id>`; the
     old score is recorded first. `keep_formats` keeps it scored. A 4K profile that isn't named is never touched.
     With no proof for a name and other conditions, or a record that can't be read, that library plans nothing and says
-    why; the others go on. Each Apply and Restore also keeps the record as it left it beside its own backup
+    why; the others go on. The same goes for a library where `score_profiles` or `quality_profiles` names a profile the
+    app doesn't have (1.2.8): `verify` and `drift` fail with that reason, so the search stays locked.
+    Each Apply and Restore also keeps the record as it left it beside its own backup
     (`format-owners.after`), so a record that is gone is taken from the newest one. A Restore replaces the record only
     after its last write, and sets a damaged one aside (`format-owners.json.bad-<time>`). A library that left Managed
     before its first record is asked the same questions, against what Managed builds. `keep_formats` on a format an
@@ -144,6 +153,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   done, the one that failed and those not touched, and the Apply card says it. A read-back that
   gets no answer after a library's writes ends it the same way, as `sent, not checked`.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
+  The plan made after a library's writes must be empty. Two things may be left (1.2.8), and the output then says
+  `part 1 of 2`: what a held round held back, and unused formats that only this Apply set to 0. A third is the delete of a
+  profile the arr kept: the output names it and how to end it. Anything more is a failure.
+  A format that is rewritten keeps its *Include Custom Format when Renaming* as it is in the app; only a config that
+  turns it on changes it. A format in `zero_formats` is never deleted as unused.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
   Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
@@ -290,6 +304,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
+  - **Deleted titles off the lists** (1.2.8, `POST /changes/unlist`: `instance`, `plan`): stages taking them out of the
+    pending `overlay.json`. Which ones comes from the plan the page showed (`overlay_gone`: an id the library doesn't
+    have, and no title there of the same name), never from the request; refused when a newer plan ran, or when the
+    plan's answer held under 90% of the titles the last audit saw. `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
+    stay held until a plan finds every entry. Not for page script (`JS_POSTS`). Undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
     there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
     rows link the same way: a group Dictionarry bans
@@ -385,6 +404,24 @@ everywhere.
   app that doesn't answer, also one that stops in the middle of the check, is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
+- **A movie that waits for its Lossless copy (1.2.7).** On 2026-12-28 the owner agreed that this one difference no longer
+  fails the check. In a Managed Radarr library, a planned move from a base profile to that profile's Lossless copy (and the
+  copy's profile, when only such a move needs it) is counted apart: `verify` passes with `(1 movie waits to move to its
+  Lossless copy: plan, then Apply)`, and `drift` ends clean with the same words. `lossless_waiting` proves each move again on
+  what was read. A title in a profile that isn't in the list, a movie listed twice or two profiles with one name count as
+  before. Every other difference still fails, also beside such a movie: a move out of Lossless, into Keep or Efficient, a
+  score, a format. The move itself is still only made by Apply.
+  The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
+  (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
+  monitored, and what its tags and a Keep profile say. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
+  waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
+  for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
+- **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
+  a title the plan didn't move, a copy only that title needs, and how many changes a held part counts are left out of the
+  compare, of the demotion check and of the check after. Such a title isn't moved: the next plan has it. The plan keeps the
+  ids of the titles it moves on their own (`moved`), so a move taken out of the file by hand still fails the check after the
+  writes, as does a title that something else puts in another profile while Apply writes.
 - **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
   `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
   libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the
@@ -1125,8 +1162,8 @@ These may act on any library in the config, protect mode included, unless noted.
 **After a confirm page** (`CONFIRM_ACTS`):
 - monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
   changing). The Monitor… confirm says that monitoring also turns on the arr's own search for the title (missing
-  episodes or a missing film, new releases on RSS, the upgrade search) and that a title Leaving Soon unmonitored and
-  that is monitored again counts as kept (see Leaving Soon below).
+  episodes or a missing film, new releases on RSS, the upgrade search) and that Leaving Soon can offer a
+  title it unmonitored again later (a keep tag, or Stage: Keep this copy, holds it for good).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
   only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
   deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,
@@ -1162,6 +1199,12 @@ These may act on any library in the config, protect mode included, unless noted.
   since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be
   that series' and that file's (`file_search_plan`); the ids never come from the request. One episode goes as
   **episode search** above.
+  - **The file the button was made for** (1.2.8, `not_that_file`): the button sends the file's name (`--fname`), and arrtool
+    compares it with the app's record on the confirm and again before the delete. Another name, or none: refused. The
+    numbers alone fit another title's file once a library points to another app, or its app was set up again. The title is
+    compared too (`not_that_title`), since two titles can have a file of one name: the app's whole title, with only what a
+    row adds to it (year, season or episode, " in <library>"). Under its heading the confirm shows the title and file as the
+    app has them now. By hand, without `--fname`, only the numbers count.
   - **A file of several episodes** (approved by the owner on 2026-12-22): one `EpisodeSearch` with exactly the ids that
     file held, 2 to `FILE_SEARCH_MAX` (10). Its own gate, `Client._file_search_write`: the one body `bind_file_search`
     bound, whole ids above 0 and none twice, once, and only after the arr answered that same file's
@@ -1182,7 +1225,8 @@ These may act on any library in the config, protect mode included, unless noted.
     followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
-    name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
+    name in this file's folder that isn't there (it can be this file, renamed. Since 1.2.8 whatever size that app lists, also on two file
+    systems, and when the title's folder has a new name too), or can't be read (an answer that is no list, or no file for a title
     that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
     the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
@@ -1668,7 +1712,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
   journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
   scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
-  reads. After its last write the restore reads the library again and compares (restore, below). From the command line one
+  reads. After its last write the restore reads the library again and compares (restore, below), with each format's
+  switch for file names and its condition names (1.2.8). A backup from 1.2.8 on also holds each title's TMDB or TVDB id
+  (`title_ids`). A title whose number now belongs to another one, as in a rebuilt app, keeps its profile; then, or when none of the backup's numbers is in the app (rebuilt, still empty), the
+  Recycle Bin folder and the delay and release profiles with a tag stay too, each named as `not restored`. An older
+  backup can't be checked for this, and the dry run and the confirm say so. From the command line one
   restore can hold several libraries: they go one at a time and, as an Apply, it ends at the first that isn't right (a
   refused write, a difference, titles that didn't return, or no answer to the read-back). Nothing is sent to those after
   it. `WHERE IT STOPPED:` names those done, that one and those not touched, then how to go on: the same restore again, or
@@ -1776,7 +1824,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
 - **Delete ticked…** (`POST /leaving-soon/delete`, `op=delete`; the same route also takes `op=seerr` for **Clear in
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
-  `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). Off until the owner sets
+  `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). The confirm sends only the titles it lists for deletion, and for a `per_season` library
+  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
   - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
@@ -1786,17 +1835,27 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     own `--understood` for every delete. **Turn delete off…** is one plain save. Undo: Turn delete off.
   - arrtool re-checks each title at the confirm page and again right before its delete: the state file and overlay
     read again; still a candidate, past grace, not played since it entered (its last play read again from the media
-    server and Tautulli), not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
+    server and Tautulli), still in the collection, not Keep or keep-tagged, not held, not owner-added, not monitored again after Leaving Soon
     unmonitored it, and never on a protected library (one can't be in Leaving Soon, so `allow_protected` has no
     effect). The plays that last read finds are judged too (1.1.4): one from before it entered can also end a match.
     An item or season the media server doesn't list any more is unknown, not unplayed: it is refused (1.1.6). That last
     read counts a play that is running now (the media server's sessions) and one stopped halfway, by any user, and never
     comes from the 6-hour cache (1.1.6). A session list or history that can't be read refuses the title.
+  - The collection is read again too (1.2.7, `ls_not_in_collection`), for the confirm page and as the last read before each
+    title's first write: one that is no longer in it was taken out by hand, and is kept. A collection that is gone, smart,
+    double or not read in full refuses every title that depends on it; the list the last sync saved never stands in for it.
+    Only a title Leaving Soon unmonitored and took out itself needs no collection.
+  - Every other media server in the config is asked too (1.2.8, `ls_other_plays`, and `ls_last_played_now` right before the
+    delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
+    `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
+    `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off. A server that lists no library
+    or no title stops the delete too.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
     around it, also when it is mounted here twice (through another file system: a folder of the same name with a
-    file of the same name, or of the size of one that isn't there under its listed name), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    file of the same name, or whose listed file isn't there. The size counts only where that folder isn't mapped here), when the same title's
+    folder there is gone, or lacks a listed file, and this one can be it under a new name (1.2.8), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
@@ -1935,6 +1994,8 @@ stored group, so these score as the wrong group.
   anything.
 - At most 200 files a confirm (`RELABEL_MAX`; arrtool caps `--max` at the same); the rest are counted, for another
   press.
+- Since 1.2.8 the page lists every file the press changes and sends their ids (`files=`, `RELABEL_SHOWN_RX`; `--files=`,
+  `RELABEL_FILES_RX`): a file that only matches later isn't touched. A press without the list is refused.
 - The write is `write_label`'s: the file record read again right before, only `releaseGroup` changed, only while it
   is still the stored group the dry run saw (else left alone), journaled first (`journals/labels-….jsonl`: id,
   `releaseGroup` before and after). Protect mode is refused (rename-only libraries too: `relabel-groups` stays the
@@ -1957,6 +2018,8 @@ file the arr labels Remux-1080p / Remux-2160p that is an encode.
 - `id` is a To fix row id; the service maps it to the library, the file id and the quality to set from the report it
   read itself (`Service.remuxlabel_rows`). `QUALITY` is one of `Bluray`, `WEBDL`, `WEBRip` at 1080p or 2160p
   (`REMUX_LABEL_FILE_RX`). A ticked row it can't fix is left out and counted.
+- Since 1.2.8 the confirm also carries the files it lists (`file=`, checked by `files_shown`), and the press sends only those,
+  and only while the report still offers them. A press without the list is refused.
 - **Library rule:** repair-quality's own (`quality_repair_writable`, in the service and in arrtool): managed
   libraries, a rename-only one only when `quality_repair.rename_only_libraries` lists it, never a Read only one. A row
   it excludes says why and how to allow it instead of the button.
@@ -1992,7 +2055,8 @@ it wrongly.
   and for a viewer.
 - `id` is a To fix row id. The service maps it to the library and each file's id, label (quality id) and measured
   frame from the hdr-audit report it read itself (`Service.reslabel_rows`); nothing else comes from the request. A
-  ticked row it can't set is left out and counted. A report from before 1.0.5 has no label per file: no button until
+  ticked row it can't set is left out and counted. The press sends only the files the confirm listed (1.2.8, as
+  Fix the label… above). A report from before 1.0.5 has no label per file: no button until
   the next check.
 - **Library rule:** repair-quality's (`quality_repair_writable`, called by the service and by arrtool): managed
   libraries; a rename-only library only when `quality_repair.rename_only_libraries` lists it (its client's
@@ -2160,7 +2224,9 @@ it wrongly.
     another torrent's file that isn't here and has the size of one of these, keeps the files. The same check
     stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
-    torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+    torrent only. A torrent whose files the confirm said stay keeps them, whatever the check at the press says (1.2.8:
+    `keep=`, `--keep-files=`, the first 12 characters of each hash). When the confirm said the files go to the quarantine (`q` first in
+    the same list) and that was turned off since, nothing is sent. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each
@@ -2304,6 +2370,17 @@ it wrongly.
     known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
     Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
     to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
+  - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
+    there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
+    usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
+    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
+    its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
+    (hashes and sizes only). Since 1.2.8 also a torrent that has only some of its files here (`_payload_short`: its folder holds
+    fewer bytes than the client has of it, or it has no folder of its own): the files its client lists are looked for by name,
+    and one that is missing and has a size of this torrent's files keeps it. For those the state file holds the names too, and
+    a kept name is asked for again before it keeps anything. Its limit: it only compares bytes, so another file in that folder can
+    hide one that is missing. Not for malware: that row leaves the queue at once, and its torrent stays in the client.
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:
@@ -2402,8 +2479,9 @@ it wrongly.
   saved: no strikes, no report, no journal) and shows a danger confirm listing every download it would remove now,
   what the removal does to each (taken off the queue, removed with its files, kept seeding, blocklisted or not, a
   new search), at most `QUEUE_BULK_MAX` (25), the undo (none here; a blocklist entry can be taken off in the arr)
-  and a tick box. The confirm carries the listed ids (`library|downloadId|category`, `QUEUE_BULK_ID_RX`) and their
-  count. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
+  and a tick box. The confirm carries the listed ids (`library|downloadId|category` and, since 1.2.8, what the page
+  said the removal does: `|files`, `|queue` or `|move` (to its post-import category), then `|none`, `|block` or `|search`; `QUEUE_BULK_ID_RX`, `queue_does`) and their
+  count. A removal that would do anything else by then is skipped and named. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
   doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
   the job's own "not an upgrade" hold when the last drift didn't end clean: `--hold-not-upgrade REASON`, and when that
   drift said each library's result, `--not-upgrade-libs LIB=RESULT,…`, so a library it checked clean isn't held; the
@@ -2435,7 +2513,9 @@ it wrongly.
     within 60 minutes (a release grab of the run's own: 5 minutes), by an automatic search (`Search` /
     `UserInvokedSearch`; `InteractiveSearch` for the run's own release grab), with no other search of that title
     (another run, the page's buttons) in between. Then: imported (`downloadFolderImported`) → listed "already
-    imported: not touched"; not in the live queue → listed "not in the queue any more"; else a candidate. Anything
+    imported: not touched"; not in the live queue → listed "not in the queue any more"; finished (`search_undo_finished`,
+    1.2.8: the app says completed or an import state, nothing is left of a size above 0, or its torrent client has all of
+    it), or one of these can't be read → listed as left alone, and asked again right before each send; else a candidate. Anything
     else (RSS, a hand pick, another app's push, an unknown source, too late) is listed as not tied, with why, and
     left. A library whose history or queue can't be read, or whose queue is cut off, removes nothing.
   - **Dry run**: the GET runs `undo-search-run --journal=NAME` (reads only) behind Working… and shows a red confirm
@@ -3129,7 +3209,8 @@ rule at the top of this file.
   folders. Its buttons are existing ones: Stage: Efficient (pending overlay.json only), **Delete this copy…** (the
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
-  removes one. The download (`/storage/copy`) is for the admin role only: never open it to the viewer.
+  removes one. The download and the comparison with the current list (`/storage/copy`) are for the admin role only: never open
+  them to the viewer, and never give the comparison a search button.
   **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
   that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups

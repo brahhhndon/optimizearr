@@ -1492,6 +1492,49 @@ def render_blocklist_report(rep, job=None):
     return fold_section("q-blrep", title, "".join(out), count=None if gone_n else total, open_=False)
 
 
+REGRET_WAIT_DAYS = 14          # a title that got nothing new this long after a removal has had its time
+REGRET_SHARE_MIN = 20          # under so many removals a share says nothing
+
+
+def removal_reasons_html(rep, inst):
+    """1.2.7 (I4-3): what came after the removals, a line for each reason. Every removal is in one of: a copy came later, nothing
+    in REGRET_WAIT_DAYS, too new to say, can't tell (no time, no movie or series, or a show's name without an episode: nothing
+    can be matched to those).
+    "Later", never "because": an import after a removal may have come anyway"""
+    by, capped = collections.defaultdict(collections.Counter), []
+    for n, v in sorted(inst.items()):
+        read = local_dt(v.get("kept_at") or rep.get("at"))           # a library not read this time keeps its older rows
+        rows = [x for x in (v.get("rows") if isinstance(v.get("rows"), list) else []) if isinstance(x, dict)]
+        if len(rows) >= 300:                                         # cmd_removal_regret keeps so many
+            capped.append(n)
+        for x in rows:
+            c, at = by[str(x.get("category") or "unknown reason").replace("_", " ")], local_dt(x.get("at"))
+            c["all"] += 1
+            name = str(x.get("release") or "").replace("/", " ")
+            if x.get("final"):
+                c["later"] += 1
+                c["worse"] += x.get("regret") is True
+                c["blind"] += _num_or_none(x.get("score")) is None or _num_or_none(x.get("final_score")) is None
+            elif not at or not read or not (x.get("movieId") or x.get("seriesId")) or x.get("seriesId") and not (
+                    arrtool._episodes_named(name) or arrtool._SEASON_IN_NAME_RX.search(name)):
+                c["unknown"] += 1
+            else:
+                c["none" if read - at >= datetime.timedelta(days=REGRET_WAIT_DAYS) else "new"] += 1
+    lis = []
+    for reason, c in sorted(by.items(), key=lambda x: (-x[1]["all"], x[0])):
+        share = f" ({c['later'] * 100 / c['all']:.0f}%)" if c["all"] >= REGRET_SHARE_MIN and c["later"] else ""
+        bits = [f"{c['later']:,} got a copy later{share}" + (f", {c['worse']:,} of them a worse one" if c["worse"] else "")
+                + (f", {c['blind']:,} with no known score" if c["blind"] else "")] if c["later"] else []
+        bits += [f"{c[k]:,} {w}" for k, w in (("none", f"where nothing new came in {REGRET_WAIT_DAYS} days or more"), ("new", "too new to say"),
+                                              ("unknown", "can't be told (no time, no title, or no episode in the name)")) if c[k]]
+        lis.append(f"<li><b>{_e(sentence(reason))}</b>: {c['all']:,} removed. {'. '.join(bits)}.</li>")
+    if not lis:
+        return ""
+    return ("<h3>What came after, by reason</h3><ul>" + "".join(lis) + "</ul>"
+            + ("<p class=mut>Nothing new is no loss when the title already had a file.</p>" if any(c["none"] for c in by.values()) else "")
+            + (f"<p class=mut>Only the last 300 removals of {', '.join(_e(n) for n in capped)} are counted.</p>" if capped else ""))
+
+
 def render_removal_regret(rep, job=None, removing=False):
     """Queue → Removals you might regret (the removal-regret job's last report): each queue-cleaning removal against
     what the title imported afterwards; a regret is a removed release that scored higher than what finally came in.
@@ -1523,6 +1566,7 @@ def render_removal_regret(rep, job=None, removing=False):
                    "library's history could be read to compare them. Check <a href='/apps'>Apps</a>, then run it "
                    "again.</p>")
         return fold_section("q-regret", title, "".join(out), count=0, open_=False)
+    out.append(removal_reasons_html(rep, inst))
     rows = [dict(x, instance=n) for n, v in sorted(inst.items()) for x in v.get("rows") or []
             if isinstance(x, dict) and x.get("regret") is True]
     n_rem = sum(len(v.get("rows") or []) for v in inst.values() if isinstance(v.get("rows"), list))
@@ -2658,7 +2702,7 @@ WIZARD_STEP_BACK_RX = re.compile(r"^/(?:wizard\?step=[1-7]|setup)\Z")
 CONVERT_POST = "/changes/convert-tiers"
 FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
-                "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
+                "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
                 LEGACY_STEP_POST, RANK_PLACE_POST, RANK_ORDER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
@@ -2909,9 +2953,14 @@ def inplace_forms(body, dialog=False):
     script_form_refusal (script sends it and shows the answer as a toast), and on an /act form that is Search now of
     one title, one season or one episode (search_now_refusal: script sends it to SEARCH_NOW_POST); with dialog, data-dialog on an /act form
     that opens a confirm page. Inert without script: the forms post as they always did"""
+    def reviewing(act, inner):
+        # 1.2.8 (X2-1): a review card's answer is a page load: the next card, with what was done above it
+        f = _hidden_fields(inner)
+        return act != "/jobs/run" and ("review" in f or REVIEW_BACK_RX.match(f.get("back") or ""))
+
     def one(m):
         tag_a, act, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or _inplace_refusal(act, inner):
+        if "data-inplace" in tag_a + tag_b or reviewing(act, inner) or _inplace_refusal(act, inner):
             return m.group(0)
         if act == UNSTAGE_POST and "back" in _hidden_fields(inner):
             return m.group(0)            # the Ladder's Unstage: its own script sends it (dialog-inplace.mjs unstageInPlace)
@@ -2922,7 +2971,7 @@ def inplace_forms(body, dialog=False):
         # /act's Search now of one title, season or episode: script sends it to SEARCH_NOW_POST instead (dialog-inplace.mjs); with
         # script off it is the same /act form as ever
         tag_a, tag_b, inner = m.groups()
-        if "data-inplace" in tag_a + tag_b or _inplace_refusal("/act", inner):
+        if "data-inplace" in tag_a + tag_b or reviewing("/act", inner) or _inplace_refusal("/act", inner):
             return m.group(0)
         return f"<form{tag_a}action='/act'{tag_b} data-inplace>{inner}</form>"
     body = _ACT_FORM_RX.sub(search, body)
@@ -3808,7 +3857,7 @@ RECHECK_POSTS = {
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
-           "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
+           "/changes/discard", "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
            "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
            "/changes/rank-place", "/changes/rank-order"):

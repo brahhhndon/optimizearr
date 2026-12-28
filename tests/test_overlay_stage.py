@@ -2,6 +2,7 @@
 through Run plan, then the pasted apply command and verify. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import gzip, json, os, re, shutil, sys, unittest, urllib.parse
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -186,6 +187,113 @@ class StageDiffDiscard(Base):
         shutil.copyfile(planned, self.svc.overlay_path)
         self.assertTrue(self.svc.pending_promoted())
         self.assertEqual(self.svc.pending_files(), {})
+
+
+class DeletedTitles(Base):
+    """1.2.8 (M2-1): deleted titles off the per-title lists: staged from the plan's own list, never from the request"""
+    def setUp(self):
+        super().setUp()
+        ov = self.live_overlay()
+        self.old = json.loads(json.dumps(ov))
+        ov["instances"]["sonarr"]["variants"]["Keep"].append({"title": "Gone <Show>", "year": 1990, "tvdbId": 501})
+        ov["instances"]["sonarr"]["variants"]["Efficient"] += [{"title": "Gone Too", "tvdbId": 502}, {"title": "No Id Show"}]
+        U.wj(self.svc.overlay_path, ov)
+        self.plan([501, 502])
+
+    def plan(self, ids, titles=4, at="2026-12-28T04:00:00", of=3):
+        rows = {501: {"list": "Keep", "title": "Gone <Show>", "year": 1990, "id": 501},
+                502: {"list": "Efficient", "title": "Gone Too", "year": None, "id": 502},
+                503: {"list": "Keep", "title": "Gone Three", "year": None, "id": 503}}
+        ops = {"instance": "sonarr", "app": "sonarr", "mode": "tiered", "moves": [], "overlay_gone": {
+            "entries": [rows[i] for i in ids], "of": of, "titles": titles}, "notes": [
+            "3 overlay titles not found live (deleted or renamed): 'Gone <Show> (1990)', 'Gone Too (None)', 'No Id Show (None)'",
+            "OUTBOUND MOVES SUPPRESSED (Efficient/Keep): the overlay has unresolved titles, so no title leaves "
+            "Efficient/Keep this run. Fix overlay.json (or run overlay-pin) and re-plan."]}
+        for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete"):
+            ops[k] = []
+        ops.update(qdef_update=None, mm_update=None)
+        pf = os.path.join(self.sd, "plan-1.json")
+        U.wj(pf, {"instances": {"sonarr": {"ops": ops}}})
+        self.svc.plan_result = {"at": at, "rc": 0, "file": pf}
+        self.at = at
+
+    def held(self):
+        return S.held_moves_html(self.svc.plan_details())
+
+    def test_the_button_stages_and_the_lists_wait_for_apply(self):
+        h = self.held()
+        self.assertIn("action='/changes/unlist'", h)
+        self.assertIn(">Take the 2 deleted titles off the lists</button>", h)
+        self.assertIn("<li>Gone &lt;Show&gt; (1990)</li><li>Gone Too</li>", h)
+        self.assertIn("Just rebuilt this library&#x27;s app? Wait until all titles are back.", h.replace("'s app", "&#x27;s app"))
+        self.assertIn("1 other entry may be a renamed title, so it stays and moves are still held back.", h)
+        before = self.live_overlay()
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.assertEqual(self.live_overlay(), before)
+        self.old["instances"]["sonarr"]["variants"]["Efficient"].append({"title": "No Id Show"})
+        self.assertEqual(self.pending_overlay(), self.old)
+        self.assertEqual(sorted(self.svc.pending_files()), ["overlay.json"])
+        self.assertEqual(self.svc.changes_status()["describe"], [
+            "sonarr: take 2 deleted titles off its Keep / Efficient lists: Gone <Show> (1990), Gone Too (overlay.json)"])
+        self.assertIn("A deleted title only leaves its list.", S.render_changes(self.svc.changes_status(), self.svc.change_choices()))
+        self.assertNotIn("/changes/unlist", self.held())                       # staged: no second button
+        with self.assertRaises(ValueError):
+            self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.svc.unstage(0)
+        self.assertEqual(self.svc.pending_files(), {})
+        self.assertIn("/changes/unlist", self.held())
+
+    def test_a_second_press_adds_to_the_first(self):
+        self.plan([501])
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.plan([502], at="2026-12-28T05:00:00")
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.assertEqual(len(self.svc.pending_edits()), 1)
+        v = self.pending_overlay()["instances"]["sonarr"]["variants"]
+        self.assertEqual({x.get("tvdbId") for lst in v.values() for x in lst} & {501, 502}, set())
+
+    def test_a_title_that_came_back_keeps_the_newer_choice(self):
+        """1.2.8 (L5-3): taken off, added to the library again, put on a list: neither refused nor undone by the next press"""
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        with mock.patch.object(self.svc, "resolve_overlay_title",
+                               lambda *a: {"title": "Gone <Show>", "year": 1990, "tvdbId": 501}):
+            self.svc.stage({"kind": "overlay", "instance": "sonarr", "variant": "Keep", "item": "77"})     # live has it in Keep
+        keep = lambda: {x.get("tvdbId") for x in self.pending_overlay()["instances"]["sonarr"]["variants"]["Keep"]}  # noqa: E731
+        self.assertIn(501, keep())
+        with self.assertRaises(ValueError):                                     # the same plan still names it
+            self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        ov = self.live_overlay()
+        ov["instances"]["sonarr"]["variants"]["Keep"].append({"title": "Gone Three", "tvdbId": 503})
+        U.wj(self.svc.overlay_path, ov)
+        self.plan([501, 503], at="2026-12-28T06:00:00")
+        self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.assertEqual((501 in keep(), 502 in keep(), 503 in keep()), (True, False, False))
+        self.assertEqual([x["id"] for e in self.svc.pending_edits() if e["kind"] == "unlist" for x in e["entries"]], [502, 503])
+
+    def test_a_short_answer_or_another_plan_takes_nothing_off(self):
+        for titles in (0, 2):                                                  # the last audit saw 4
+            self.plan([501, 502], titles=titles)
+            self.assertNotIn("/changes/unlist", self.held())
+            self.assertIn("Held back until you fix it", self.held())
+            with self.assertRaises(ValueError):
+                self.svc.stage({"kind": "unlist", "instance": "sonarr", "plan": self.at})
+        self.plan([501, 502])
+        for bad in ({"plan": "2026-12-27T04:00:00"}, {"plan": None}, {"instance": "radarr"}, {"instance": None}):
+            with self.assertRaises(ValueError):
+                self.svc.stage(dict({"kind": "unlist", "instance": "sonarr", "plan": self.at}, **bad))
+        os.remove(os.path.join(self.sd, "snapshot-files.json.gz"))             # no audit: nothing to compare with
+        self.assertNotIn("/changes/unlist", self.held())
+        self.assertEqual(self.svc.pending_files(), {})
+
+    def test_the_route(self):
+        self.assertNotIn(S.UNLIST_POST, S.JS_POSTS)
+        srv = U.Server(self.svc)
+        try:
+            code, _ = srv.post(S.UNLIST_POST, {"instance": "sonarr", "plan": self.at, "id": "353546"})
+        finally:
+            srv.close()
+        self.assertEqual(code, 303)
+        self.assertEqual([x["id"] for x in self.svc.pending_edits()[0]["entries"]], [501, 502])
 
 
 class Csrf(Base):

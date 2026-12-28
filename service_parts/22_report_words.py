@@ -71,11 +71,18 @@ def import_line_words(x):
     return val + (f" ({note})" if note and val else note if note else "")
 
 
-def import_part_words(name, mapped, cap=20):
+def import_part_words(name, mapped, cap=20, effects=None):
     """Import settings: one plain line per setting a staged part sets: the setting's name, its value (with its note or
     unit), and the other tool's own key small and gray after it. A line that repeats says so once, not again; a list
-    cut at cap says "and N more" (6.3, 6.F6). The JSON is folded elsewhere."""
-    lines, count = [], collections.OrderedDict()
+    cut at cap says "and N more" (6.3, 6.F6). The JSON is folded elsewhere. effects (import_effects): what the
+    import does to a value the config has now, said on that setting's line; such lines come first, so the cut never
+    hides one. The effect can lie a level below the setting (one of sweep.lanes) or above it (a map in place of a number)."""
+    lines, count, eff = [], collections.OrderedDict(), effects or {}
+
+    def does_to(to):
+        return tuple(w if p == to or to.startswith(p + ".") else f"{key_label(p[len(to) + 1:])}: {w}" for p, w in eff.items()
+                     if p == to or to.startswith(p + ".") or ("." in to and p.startswith(to + ".")))
+    mapped = sorted(mapped, key=lambda x: not does_to(str(x.get("to") or "")))
     for x in mapped:
         to = str(x.get("to") or "")
         if to == name or to.startswith(name + "."):
@@ -90,12 +97,13 @@ def import_part_words(name, mapped, cap=20):
                 if sep and rest and (head == group or group.startswith(head + " ") or head.startswith(group)):
                     label = rest[:1].upper() + rest[1:]
             what = import_line_words(x)
-            key = (label, what, str(x.get("from") or ""))
+            key = (label, what, str(x.get("from") or ""), does_to(to))
             count[key] = count.get(key, 0) + 1
-    for (label, what, frm), n in count.items():
+    for (label, what, frm, does), n in count.items():
         lines.append(f"<li>{_e(label)}{': <b>' + _e(what) + '</b>' if what else ''}"
                      + (f" <span class=mut>(× {n})</span>" if n > 1 else "")
-                     + (f" <small class=mut>from {wb_text(frm)}</small>" if frm else "") + "</li>")
+                     + (f" <small class=mut>from {wb_text(frm)}</small>" if frm else "")
+                     + "".join(f"<br><b>{_e(w[:1].upper() + w[1:])}</b>" for w in does) + "</li>")
     if not lines:
         return ""
     return ("<ul class=help>" + "".join(lines[:cap]) + "</ul>"

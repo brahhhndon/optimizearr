@@ -2157,7 +2157,10 @@ def why_not_acts(t, libs):
     base = {"instance": n, "item": str(t["id"]), "title": name}
     seasons = sorted({x.get("season") for x in t.get("targets") or [] if isinstance(x, dict)
                       and isinstance(x.get("season"), int)})[:4] if isinstance(t.get("targets"), list) else []
-    out = [dict(base, do="search", label="Search now", pri=True)]
+    # 1.2.8: a search could replace the lossless sound of a movie that belongs in a Lossless copy, so none is offered here
+    held = any(arrtool.lossless_held(x.get("skip")) for x in t.get("targets") or [] if isinstance(x, dict)) \
+        if isinstance(t.get("targets"), list) else False
+    out = [] if held else [dict(base, do="search", label="Search now", pri=True)]
     if libs[n].get("app") == "radarr":
         out.append(dict(base, do="releases", label="Interactive Search"))
     else:
@@ -2484,6 +2487,13 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
+            elif arrtool.lossless_held(sk):
+                # 1.2.8: a copy that no plan moves it into: first what is in the way, then the same
+                first = {"gone": "Take that copy off <code>delete_profiles</code> in the config file, or turn Lossless off on "
+                                 "<a href='/settings?tab=libraries'>Settings → Libraries</a>. Then run",
+                         "bare": "Tick its profile under <a href='/settings?tab=libraries'>Settings → Libraries</a>, or rename the "
+                                 "copy in Radarr. Then run"}.get(arrtool.lossless_held(sk), "Run")
+                held = f"{first} plan on <a href='/changes#plan'>Changes</a>, then press Apply."
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
                         "fix</a> first.")

@@ -282,7 +282,8 @@ def disk_low_line(total=None, seen=None, lent=False):
 
 STEADY_CLEANUPS = 2                 # clean-ups the readings must show...
 STEADY_NIGHTS = 14                  # ...over at least so many nights...
-STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)
+STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)...
+STEADY_MISSED = 2.5 * 86400         # ...but one, when no more was used over it than two nights like the worst could
 STEADY_HOLD = 0.95                  # a low point holds at this share of the highest one before it
 STEADY_LATE = 1.5                   # a clean-up this many times later than the longest wait before it is missing
 STEADY_ROOM = 3                     # nights like the worst one that must fit above nearly full: days to act when clean-ups stop
@@ -292,7 +293,7 @@ def disk_steady(points, now):
     """1.2.7 (M5-1): do regular clean-ups keep this disk where it is? -> {"n": clean-ups seen, "low": the least free space
     before one of them}, or None. The forecast starts again after each clean-up, so it sees all of the use and none of the
     space that comes back. points: disk_forecast's, with this disk's own totals; now: a unix time. Any doubt is None, and
-    None is the loud alert: a night missing or without free space or total, another size, too few nights or clean-ups, a
+    None is the loud alert: a second night missing (or the last one), one without free space or total, another size, too few nights or clean-ups, a
     lower low point than before (tonight's too, so a clean-up that stops), one that is late, or less room at the lowest
     point than STEADY_ROOM more nights like the worst could use before the disk is nearly full"""
     num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
@@ -302,8 +303,13 @@ def disk_steady(points, now):
     totals = [p[2] for p in points]
     if max(totals) - min(totals) >= min(arrtool.RESIZE_BYTES, arrtool.RESIZE_SHARE * min(totals)):
         return None
-    if now - pts[-1][0] > STEADY_GAP or any(b[0] - a[0] > STEADY_GAP for a, b in zip(pts, pts[1:])):
+    pairs = list(zip(pts, pts[1:]))
+    gaps = [(a, b) for a, b in pairs if b[0] - a[0] > STEADY_GAP]
+    worst = max((a[1] - b[1] for a, b in pairs if (a, b) not in gaps), default=0)
+    if now - pts[-1][0] > STEADY_GAP or len(gaps) > 1 or \
+            any(b[0] - a[0] > STEADY_MISSED or a[1] - b[1] > 2 * max(0, worst) for a, b in gaps):
         return None
+    worst = max([worst] + [a[1] - b[1] for a, b in gaps])            # it may all have gone in one of the two nights
     ups = []                                                         # each clean-up's first and last jump
     for i in free_jumps(pts):
         if ups and pts[i][0] - pts[ups[-1][1]][0] <= STEADY_GAP:     # one that took two nights
@@ -319,7 +325,6 @@ def disk_steady(points, now):
     lows = [min(y for _t, y in pts[a:b]) for a, b in zip(starts, ends)]                      # the last one: since then
     if any(y < STEADY_HOLD * max(lows[:k]) for k, y in enumerate(lows) if k):
         return None
-    worst = max(a[1] - b[1] for a, b in zip(pts, pts[1:]))
     if min(lows) < disk_low_line(min(totals)) + STEADY_ROOM * max(0, worst):
         return None
     return {"n": len(ups), "low": min(lows[:-1])}
@@ -404,9 +409,10 @@ def mark_old_readings(libs, now=None, monday=None):
     (the shown week's) from before that week: "old" is its day, and the pages leave it out of the totals and of "vs last
     week" and say "last read Dec 15". -> libs"""
     ats = {n: parse_iso(v.get("at")) for n, v in libs.items()}
-    newest = max((t for t in ats.values() if t is not None), default=None)
+    end = now or datetime.datetime.now()                 # one from a night the clock was ahead isn't the newest
+    newest = max((t for t in ats.values() if t is not None and t <= end), default=None)
     for n, t in ats.items():
-        libs[n]["old"] = str(libs[n].get("at"))[:10] if t is not None and (
+        libs[n]["old"] = str(libs[n].get("at"))[:10] if t is not None and newest is not None and (
             newest - t > OLD_READING or monday is not None and t < monday and now - t > OLD_READING) else None
     return libs
 
@@ -466,7 +472,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
                    "lent": lent,
                    "bytes": last.get("bytes")}
-    mark_old_readings(libs)
+    mark_old_readings(libs, now)
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in read_lately(libs).items()}) if len(ns) > 1]
 
@@ -924,7 +930,7 @@ def queue_removal_row(name, r):
     item = next((o[k] for k in ("movieId", "seriesId") if isinstance(o.get(k), int) and not isinstance(o[k], bool)
                  and o[k] > 0), None)
     return {"title": arrtool.redact(o["title"] + (f" {ep.group(0).upper()}" if ep else ""))[:200], "item": item,
-            "change": arrtool.redact(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
+            "change": arrtool.app_words(f"Queue cleaning's removal: {why}" + (f" ({detail})" if detail else "")
                                      + (f", from {ix}" if ix else "")
                                      + ("; left in the download client" if "removeFromClient=false" in
                                         str(r.get("path") or "") else "")
@@ -1595,6 +1601,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"last played N d ago, but its file came N d ago .+", "played long ago, but its file came " + _LS_NEW_FILE),
     (r"last played N d ago, but a new season came N d ago .+",
      "played long ago, but a new season came " + _LS_NEW_FILE),
+    (r"last played N d ago on (?:Plex|Jellyfin|Emby)", "played on another media server of yours"),
+    (r".+ has it too and can't say when it was last played", "another media server of yours has it and keeps no date of its last play"),
     (r"SN came N d ago \(stays out for N d\)", "a season came " + _LS_NEW_FILE),
     (r"SN played, date unknown", "a season was played, but the media server keeps no date"),
     (r".+ N-N-N, so \"not watched in N days\" can't be said before N-N-N", _LS_SHORT_HISTORY),
@@ -1945,6 +1953,13 @@ def ls_filter(d, q):
     return dict(d, last_run=dict(lr, libraries=libs_)), f
 
 
+def ls_uncounted_words(lines):
+    """the plays a second media server has that Leaving Soon doesn't see (arrtool.ls_uncounted_plays), as one warning"""
+    lines = [str(x) for x in lines or []]
+    return (" ".join(lines) + " A title someone watched only there can look unwatched, so check the list before you "
+            "delete anything.") if lines else ""
+
+
 def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     """/leaving-soon: read-only. The titles in (or about to enter) the Plex collection, each with its reason and
     grace deadline. Never a Run now for the job (it writes to Plex); commands are shown to paste. q: the request's
@@ -1961,6 +1976,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append(f"<section class=warn><p>{settings_links_html(d['needs_server'])}</p></section>")
     if d.get("plex_owner_plays_only"):
         out.append(f"<section class=warn><p>{_e(LS_OWNER_PLAYS_WORDS)}</p></section>")
+    if d.get("uncounted"):
+        out.append(f"<section class=warn><p>{_e(ls_uncounted_words(d['uncounted']))}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
     out.append(ls_summary_html(d))
@@ -1976,7 +1993,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          "yourself, on a confirm page, after its grace period. The collection itself is never deleted.",
          "Watching or requesting a title takes it out again at the next sync" + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
-             if d.get("plex_owner_plays_only") else "."),
+             if d.get("plex_owner_plays_only") else
+             " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),
          *[LS_MS_PLAYS_WORDS.format(label=arrtool.LS_LABEL[k]) for k in d.get("ms_kinds") or []
            if k in arrtool.LS_LABEL],
          *(["Pinning the collection to Home (plex_promote) is Plex only: Jellyfin and Emby have no Home or "
@@ -2380,8 +2398,11 @@ def restore_again_html(text):
     words, names = restore_again(text)
     if not words:
         return ""
+    m = re.search(r"^  " + re.escape(arrtool.RESTORE_NO_FILE) + r"(\d{1,7})$", str(text), re.M)
+    n = _int(m.group(1)) if m else 0
+    bare = f" <b>{n} of them {'has' if n == 1 else 'have'} no file now</b>, so a new copy is downloaded once one is found." if n else ""
     return (f"<p class=warn><b>Monitored again:</b> {_e(words)} an Apply unmonitored (Leaving Soon). The app looks for "
-            "them again and may download. To undo that later: Unmonitor… on the title.</p>"
+            f"them again and may download.{bare} To undo that later: Unmonitor… on the title.</p>"
             + ("<p>The names are too many to show here: the printed command lists them.</p>" if names is None else
                "<details><summary>Which ones</summary><ul class=rvals>"
                + "".join(f"<li>{_e(x)}</li>" for x in names) + "</ul></details>"))
@@ -2628,11 +2649,28 @@ def ls_added_again_note(rows, excluded):
               "<code>leaving_soon.delete.add_import_exclusion</code> set to <code>true</code>.</p></details>")
 
 
+def ls_delete_what(rows):
+    """(what the delete takes, how many, its kinds): ("1 title and 2 seasons", 3, "titles and seasons"). A title kept by
+    season counts as the seasons listed for it, since the series stays"""
+    seasons = sum(len(r["seasons"]) for r in rows if r.get("seasons"))
+    titles = sum(1 for r in rows if not r.get("seasons"))
+    kinds = [(n, w) for n, w in ((titles, "title"), (seasons, "season")) if n] or [(0, "title")]
+    return (" and ".join(plural(n, w) for n, w in kinds), titles + seasons,
+            " and ".join(w if titles + seasons == 1 else w + "s" for _n, w in kinds))
+
+
 def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
     ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
     again by the server and by arrtool."""
+    if op != "seerr":
+        # the press sends only what this page lists for deletion, never a title it shows as not deleted: its reason can be
+        # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
+        sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
+    if op != "seerr":           # and of a title kept by season only the seasons listed here
+        inputs += "".join(f"<input type=hidden name=seasons value='{_e(r['instance'])}:{_e(r['key'])}="
+                          f"{','.join(str(_int(s)) for s in r['seasons'])}'>" for r in p.get("rows") or [] if r.get("seasons"))
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"
         nm = _int(p.get("media"))
@@ -2654,8 +2692,9 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
     else:
         rows, refused, rec = p.get("rows") or [], p.get("refused") or [], p.get("recycle") or {}
         no_bin = sorted(str(n) for n, v in rec.items() if not v)
-        one = len(rows) == 1
-        head = f"Delete {plural(len(rows), 'title')} and {'its' if one else 'their'} files?"
+        what, n, kinds = ls_delete_what(rows)
+        one = n == 1
+        head = f"Delete {what}{', with' if ' and ' in what else ' and'} {'its' if one else 'their'} files?"
         trs = "".join(f"<tr><td>{_e(r.get('title'))}{' (' + _e(r.get('year')) + ')' if r.get('year') else ''} "
                       f"<span class=mut>{_e(r.get('instance'))}</span></td><td>"
                       f"{_e(ls_seasons_words(r.get('seasons')) or 'whole title')}</td><td>{_gb(r.get('size'))}</td>"
@@ -2665,8 +2704,12 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                        + "</li>" for n, v in sorted(rec.items()))
         cap = _int(p.get("cap"))
         body = (f"<h2>{head}</h2>" + ls_playing_warning(rows) +
-                f"<div class='banner bad' role=alert><b>{'This title and its' if one else 'These titles and their'} "
-                "files are deleted.</b>"
+                (f"<div class='banner warn' role=alert>{_e(ls_uncounted_words(p['uncounted']))}</div>" if p.get("uncounted") else "") +
+                (f"<div class='banner warn' role=alert>{_e(' '.join(_strs(p['keeps_nothing'])))} A title you meant to keep that way "
+                 "can be in this list.</div>" if p.get("keeps_nothing") else "") +
+                f"<div class='banner bad' role=alert><b>{'This' if one else 'These'} {kinds}"
+                f"{', with' if ' and ' in what else ' and'} {'its' if one else 'their'} files{',' if ' and ' in what else ''} "
+                "are deleted.</b>"
                 + (f" {_e(' and '.join(no_bin))} {'has' if len(no_bin) == 1 else 'have'} no Recycle Bin: "
                    "those files are gone for good." if no_bin else "") + "</div>"
                 f"<table><tr><th>title</th><th>what</th><th>size</th><th>path</th></tr>{trs}</table>"
@@ -2702,7 +2745,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
             ticks += ("<label class=tick><input type=checkbox name=seerr value=1> also clear its request in "
                       "Seerr" + (" (a title another library still has keeps that library's request)" if both else "")
                       + "</label> ")
-        label = f"Delete {plural(len(rows), 'title')}"
+        label = f"Delete {what}"
     return render_confirm("Confirm", body, LS_DELETE_POST, {"op": op}, label, "/leaving-soon#past-grace", danger=True,
                           inputs=inputs + ticks, does=does, keeps=keeps, undo=undo, detail=detail or None)
 

@@ -219,6 +219,7 @@ class ToFix(SC.Page):
         acts = kr["acts"]
         self.assertEqual([a["do"] for a in acts], ["delete-file", "refresh"])
         self.assertEqual((acts[0]["file"], acts[0]["after"], acts[0]["item"]), ("7", "search", "12"))
+        self.assertEqual(acts[0]["fname"], next(x["path"] for x in rep["failures"] if x["file"] == 7).split("/")[-1])
         other = next(i for i in items if i is not kr)
         self.assertFalse(other.get("acts"))                              # not a configured library: no button
         self.assertEqual(S.FIX_TAB_OF["decode"], "problems")

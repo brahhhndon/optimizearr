@@ -523,8 +523,14 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
-  last card the review says it is done.
+  tab; an area's own page has **Review one by one →** for its rows. A button that acts on the title (a search, a Skip,
+  Stage as Keep or Efficient, a confirmed Remove… or Replace file…) and Hide go on to the card that comes after, with
+  one line above it that says what was done; Hide has its Undo there. A button that opens another page (a rank to
+  stage, Fix the label…) leads there, and a refusal and Cancel stay on the card. The cards keep the list's order and
+  none is passed over: a row whose title got a command a short time ago only has the list's label ("Search sent 2 min
+  ago", "Fixed just now"). A review opened again starts at the first row that has no answer yet; one whose command
+  failed, or that is still found after the fix, counts as such. After the last card the review says how many rows were
+  answered and how many weren't. On a phone the main answer, Hide 30 days and Next stay in view above the menu.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -759,11 +765,16 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   has in their own column (what that means said once above it), and good releases
   blocked only for being stalled or slow; then each queue-cleaning removal against what the title imported later, listing the
   ones that scored higher (with the reason they were removed and a link to Queue cleaning rules) and the typical
-  hours from grab to removal per indexer. A removal whose title has no later copy yet is counted apart, never as an
+  hours from grab to removal per indexer. Since 1.2.7 a line for each reason says how many were removed, after how many of them
+  the title got a copy later (and a worse one) or nothing new in 14 days (no loss when it already had a
+  file), and how many are too new to say. A removal whose title has no later copy yet is counted apart, never as an
   all-clear. Before a first run each says so with **Run now** or **Turn on and run
   now…**; with no removals by then, "Queue cleaning had removed nothing as of Dec 20 21:05, so there was nothing to
   compare".
-- *Downloading normally* (done, size, time left) is folded. After Remove, Import or Grab now the row says so at once.
+- *Downloading normally* (done, size, time left) is folded. Each has the same **Remove…** as the other rows, for a release
+  picked by mistake: the same confirm, tick box and check for shared files. The title's page lists it too, with how far it
+  is and the time left. A Usenet download goes on in its client, and the confirm says so. A row from a check
+  made before 1.2.8 has no button until Queue is checked again. After Remove, Import or Grab now the row says so at once.
 
 ## Changes to apply
 
@@ -795,7 +806,11 @@ Settings' Save buttons are off, with links to review or discard them.
 
    **Held back until you fix it** comes next when the plan holds something back: which library, what (moves out of
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
-   the Keep / Efficient lists, then run plan again). Where the lists are kept (`overlay.json`) and the `overlay-pin`
+   the Keep / Efficient lists, then run plan again). A title with a TMDB or TVDB id that its library doesn't have any
+   more was deleted: **Take the N deleted titles off the lists** (1.2.8) stages that, and the lists change at Apply. The
+   button isn't there when the library has far fewer titles with a file than the last audit saw. After you rebuilt Radarr or
+   Sonarr, wait until all titles are back. An entry without an id
+   may be a renamed title, so it stays and still holds the moves back. Where the lists are kept (`overlay.json`) and the `overlay-pin`
    command are in a fold under it. Each library's fold in step 2 names what its plan held back beside its counts
    ("no changes · held back: moves out of Keep or Efficient"), and inside it each of the plan's `note:` lines is a
    sentence.
@@ -808,8 +823,10 @@ Settings' Save buttons are off, with links to review or discard them.
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
    Before a library's first full Apply (1.2.3) its new formats are one closed line in the plan, *Adds 69 formats*, under
-   the rows that change what is there. Upgrades Allowed, sizes, renamed and deleted formats never fold. The three score
+   the rows that change what is there. Settings, sizes, renamed and deleted formats never fold; only long score lists do. The three score
    settings have their names from the glossary with the app's own beside them, and the confirm says *sets up*.
+   A library whose config names a quality profile that the app doesn't have waits alone (1.2.8): the plan says which
+   profile, what it is called now if that is known, and where to choose it. The other libraries still plan and apply.
    Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
    are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
    sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
@@ -927,10 +944,11 @@ Apply's card on Changes has **Undo this Apply…** too.
 **Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
 grab history and the live queue, then shows a red confirm listing each download it would take out of the queue
 (title, release, library, download client, what happens to its files), at most 25. Below the list it says what it
-leaves alone and why: already imported (not touched), no longer in the queue, a Read only library, a download it can't
-tie to the run with certainty (grabbed from RSS or by hand, too long after the search, or after another search of the
-same title), and a library it couldn't read. Nothing is pre-ticked but the one tick box. A torrent leaves the
-download client with its files unless another torrent shares them or its client can't be read; a Usenet download only
+leaves alone and why: finished, failed or ignored (Remove… on Queue takes it out), already imported (not touched), no longer in the
+queue, a Read only library, a download it can't tie to the run with certainty (grabbed from RSS or by hand, too long
+after the search, or after another search of the same title), a library it couldn't read, and a torrent whose download
+client can't be read or doesn't say how far it is. Nothing is pre-ticked but the one tick box. A torrent leaves the
+download client with its files unless another torrent shares them; a Usenet download only
 leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
 again only when asked.
 
@@ -949,7 +967,7 @@ backups, where Optimizearr's own settings are kept.
   the library now, and never a backup with itself (the page says so instead). The library menu lists only libraries
   both backups hold and names the ones left out. The result is a table per area in plain words: custom formats
   added, removed, changed and renamed (a rename in capital letters only is one change), each changed profile's
-  settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management,
+  settings (always shown) and scores (40 rows in all, the rest under "Show N more"), size limits, naming, media management,
   delay and release profiles (when both backups hold them) and title moves. The terminal command is folded
   under Command line, and Restore… shows only when something differs.
 
@@ -2204,7 +2222,7 @@ its table. The script never presses a button for you.
   - A log on **Tasks and logs** adds its new lines as they are written (a log shown whole, not filtered).
 - **In place.** These work without a page load, with a short message on the page and an Undo toast where there is
   an undo:
-  - Hide and Show again, Hide selected and Stage selected, a review card's Hide, and Setup's Hide.
+  - Hide and Show again, Hide selected and Stage selected, and Setup's Hide. A review card's buttons load the next card instead.
   - Run now, Run all and Check again (jobs that only read), and Stop upgrade search.
   - On the Ladder: ▲, ▼ and Move (`/changes/rank-place`, approved 2026-12-21, staging only).
   - The Changes staging buttons, and the theme and page width switches.

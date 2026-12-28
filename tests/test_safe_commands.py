@@ -852,7 +852,13 @@ class ActConfirmed(Act):
                 ("a real copy", again, "/films/b/p-b.mkv", 9, 496243, same, None),
                 ("the other copy went from its own folder", again, "/films/b/old.mkv", 8, 496243, same, None),
                 ("the same, on another file system", disk1, "/films/b/old.mkv", 9, 496243, far, None),
-                ("the same, a folder of the same name, another size", disk1, "/films/b/Film/old.mkv", 8, 496243, far, None)):
+                # 1.2.8 (108): the size that app knows can be old too, so this can be the one file (it was "a real copy" before)
+                ("the same, a folder of the same name, another size", disk1, "/films/b/Film/old.mkv", 8, 496243, far, moved),
+                ("two file systems, an old name and an old size", disk1, "/films/Film/old.mkv", 5, 496243, far, moved),
+                ("an old folder name", again, "/films/Film (2015)/old.mkv", 5, 496243, same, moved),
+                ("an old folder name, two file systems", disk1, "/films/Film (2015)/old.mkv", 5, 496243, far, moved),
+                ("a folder that went from another library's folder", again, "/films/b/Film (2015)/old.mkv", 5, 496243, same, None),
+                ("a library that isn't there at all", again, "/films/uhd/Film/old.mkv", 5, 496243, same, None)):
             self.model.c["storage"] = {"path_map": folders}
             self.model.c["instances"]["c"] = {"app": "radarr", "mode": "protect"}
             for after in ("search", "unmonitor"):
@@ -866,6 +872,9 @@ class ActConfirmed(Act):
                         self.assertIsNone(pv["refused"])
                         continue
                     self.assertIn(want, pv["refused"] or "")
+                    if want == moved:                # 1.2.8 (L4-1): a scan can't find it when the title's folder has a new name
+                        self.assertEqual("Set its new folder there first" in pv["refused"], "(2015)" in b, case)
+                        self.assertEqual("Rescan it there first" in pv["refused"], "(2015)" not in b, case)
                     with self.assertRaises(T.Abort):
                         self.run_act(libs, do="delete-file", file=7, after=after)
                     self.assertTrue(x.file)
@@ -976,13 +985,52 @@ class ActConfirmed(Act):
         for path, size, patch, want in (("/m/kr/P", 9, same, True), ("/films/kr/P", 9, same, True), ("/films/kr/P", 8, same, True),
                                         ("/other/kr/P", 8, same, True),              # one mount, another path in the app
                                         ("/disk1/kr/P", 9, far, True), ("/nowhere/P", 9, same, True),
-                                        # two apps can each call another folder "/m": no file of that size, so another folder
-                                        ("/m/kr/P", 5, same, False), ("/disk1/kr/P", 5, far, False), ("/nowhere/P", 5, same, False),
-                                        ("/nowhere/P", 0, same, False)):
-            o = {"id": 3, "title": "P", "path": path, "hasFile": True, "movieFile": {"id": 1, "path": path + "/old.mkv", "size": size}}
+                                        # 1.2.8 (108): with an old size too. Two apps that each call another folder "/m" can't be
+                                        # told from that, so they are refused as well (they weren't before)
+                                        ("/m/kr/P", 5, same, True), ("/disk1/kr/P", 5, far, True), ("/nowhere/P", 5, same, False),
+                                        ("/nowhere/P", 0, same, False),
+                                        # the title's folder got a new name too, or the whole library isn't there
+                                        ("/films/kr/P (2015)", 5, same, True), ("/disk1/kr/P (2015)", 5, far, True),
+                                        ("/films/uhd/P (2015)", 5, same, False)):
+            o = {"id": 3, "title": "P", "tmdbId": 5, "path": path, "hasFile": True,
+                 "movieFile": {"id": 1, "path": path + "/old.mkv", "size": size}}
             with patch:
-                got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [])
+                got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:5")
+                other = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:6")
+            self.assertEqual("may keep its files" in other, want and "(2015)" not in path, path)     # another title's lost folder
+            # 1.2.8 (L4-1): a scan of the title's old folder finds nothing, and then nothing refuses any more
+            self.assertEqual("Rescan it there first" in got, want and "(2015)" not in path, (path, got))
+            self.assertEqual("Set its new folder there first (Edit → Path), then rescan" in got, want and "(2015)" in path, (path, got))
+            self.assertEqual("If b means another folder by this path, delete the title in Radarr" in got, path == "/m/kr/P", (path, got))
             self.assertEqual("may keep its files of P in the same folder" in got, want, (path, size, got))
+
+    def test_an_old_folder_that_is_still_there(self):
+        """1.2.8 (L4-1): the title's folder, or a season's, got a new name, and something was left in the old one"""
+        d = os.path.realpath(self.folders("kr"))
+        for x in ("/kr/P/Season 01", "/kr/P/Season 1", "/kr/P (2015)", "/uhd/P (2015)", "/kr/P/Old P"):
+            os.makedirs(d + x)
+        os.rename(d + "/kr/p-kr.mkv", d + "/kr/P/Season 01/new.mkv")
+        self.model.c["storage"] = {"path_map": {"/m": d, "/disk1": d + "-disk1"}}
+        set_it, far = "Set its new folder there first (Edit → Path), then rescan", other_mount(d, d + "-disk1")
+        for path, name, key, patch, want in (("/m/kr/P (2015)", "old.mkv", "tmdb:5", None, set_it), ("/m/kr/P (2015)", "old.mkv", "tmdb:6", None, None),
+                                             ("/m/uhd/P (2015)", "old.mkv", "tmdb:5", None, None),       # a library with a folder of its own
+                                             ("/disk1/uhd/P (2015)", "old.mkv", "tmdb:5", far, set_it),   # nothing tells on two disks
+                                             ("/m/kr/P/Old P", "old.mkv", "tmdb:5", None, set_it),        # a scan in there finds nothing
+                                             ("/m/kr/P/Gone", "old.mkv", "tmdb:5", None, set_it),
+                                             ("/m/kr", "P/old.mkv", "tmdb:5", None, "Rescan it there first")):
+            o = {"id": 3, "title": "P", "tmdbId": 5, "path": path, "hasFile": True, "movieFile": {"id": 1, "path": f"{path}/{name}", "size": 9}}
+            with patch or mock.patch.object(os, "getpid", os.getpid):
+                got = T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key=key)
+            self.assertEqual((want or "") in got and bool(got), bool(want), (path, key, got))
+        with open(d + "/kr/P (2015)/old.mkv", "w") as fh:              # its own file is there: two copies
+            fh.write("x")
+        o.update(path="/m/kr/P (2015)", movieFile={"id": 1, "path": "/m/kr/P (2015)/old.mkv", "size": 1})
+        self.assertEqual(T.folder_delete_refusal(self.model, "/m/kr/P", {"b": (None, "radarr", [o])}, [], key="tmdb:5"), "")
+        sc = T._storage_conf(self.model)
+        for old, top, want in (("/m/kr/P/Season 1/old.mkv", "/m/kr/P", "moved"), ("/m/kr/P/Season 1/old.mkv", None, "gone"),
+                               ("/m/kr/P/Season 9/old.mkv", "/m/kr/P", "moved"), ("/m/kr/P (2015)/x.mkv", "/m/kr/P (2015)", "gone"),
+                               ("/m/kr/P (2014)/Season 1/old.mkv", "/m/kr/P (2014)", "refiled")):
+            self.assertEqual(T.same_file(sc, ("/m/kr/P/Season 01/new.mkv", 9), (old, 9), top), want, (old, top))
 
     def test_a_copy_nobody_can_tell_from_this_file_is_not_one(self):
         """the library's own file can't be seen here (its folder isn't mounted): the same name may be the same file"""
@@ -1020,12 +1068,129 @@ class ActConfirmed(Act):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, item=13)
 
 
+class OldButton(Act):
+    """1.2.8: a row from before its library pointed to another app, or before that app was set up again: the same numbers,
+    another title's file"""
+
+    def setUp(self):
+        super().setUp()
+        self.recs = {"/moviefile/7": {"id": 7, "movieId": 12, "relativePath": "Heat.1995.mkv", "path": "D:\\films\\Heat.1995.mkv", "size": 8},
+                     "/movie/12": {"id": 12, "title": "Heat", "year": 1995, "monitored": True, "tmdbId": 1, "path": "/kr/Heat"},
+                     "/config/mediamanagement": {"recycleBin": "/data/.recycle"}}
+        self.c = client(safe=False)
+        self.c._send = lambda m, p, d: self.c.sent.append((m, p)) or (json.loads(json.dumps(self.recs.get(p))) if m == "GET" else {})
+
+    def press(self, **kw):
+        self.c.sent.clear()
+        return self.run_act({"kr": (self.c, "radarr", "5.0")}, do="delete-file", file=7, **dict({"after": "search", "title": "Heat"}, **kw))
+
+    def writes(self):
+        return [x for x in self.c.sent if x[0] != "GET"]
+
+    def test_another_file_under_the_number_is_refused(self):
+        for after in ("search", "unmonitor"):
+            for was in ("Parasite.2019.mkv", "heat.1995.mkv", "Heat.1995.mkv.bak", "", " "):
+                with self.assertRaises(T.Abort) as e:
+                    self.press(fname=was, after=after)
+                self.assertIn("Nothing was deleted", str(e.exception))
+                self.assertEqual(self.writes(), [])
+                pv = self.press(fname=was, after=after, preview=True)["preview"]
+                self.assertEqual((list(pv), self.writes()), (["refused"], []))
+        self.assertIn("is another file now (Heat.1995.mkv), not Parasite.2019.mkv", self.press(fname="Parasite.2019.mkv", preview=True)["preview"]["refused"])
+
+    def test_a_file_without_a_name_is_refused(self):
+        self.recs["/moviefile/7"].update(relativePath="", path=None)
+        with self.assertRaises(T.Abort) as e:
+            self.press(fname="Heat.1995.mkv")
+        self.assertIn("can't be read", str(e.exception))
+        self.assertEqual(self.writes(), [])
+
+    def test_the_file_the_row_named_goes(self):
+        """whatever its folder is called and whichever slash the app writes"""
+        for rel in ("Heat.1995.mkv", "Old folder/Heat.1995.mkv", "Old\\folder\\Heat.1995.mkv", None):
+            self.recs["/moviefile/7"]["relativePath"] = rel
+            self.press(fname="Heat.1995.mkv")
+            self.assertEqual(self.writes(), [("DELETE", "/moviefile/7"), ("POST", "/command")], rel)
+
+    def test_the_confirm_the_journal_and_the_message_name_the_live_title(self):
+        pv = self.press(fname="Heat.1995.mkv", preview=True)["preview"]
+        self.assertEqual((pv["title"], pv["path"]), ("Heat (1995)", "Heat.1995.mkv"))
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite", "path": "old/Parasite.mkv", "after": "search"}
+        h = str(S.act_confirm_text(form, dict(pv, title="Heat <1995>")))
+        self.assertIn("<b>Heat &lt;1995&gt;</b>, <code>Heat.1995.mkv</code>", h)
+        self.assertNotIn("old/Parasite.mkv", h)
+        self.assertIn("<code>old/Parasite.mkv</code>", str(S.act_confirm_text(form, None)))      # nothing read: the row's own
+        self.assertIn("deleted the file of Heat ", self.press(fname="Heat.1995.mkv", title="Heat (1995)")["message"])
+
+    def refused(self, was, live="Heat", **kw):
+        """the press and its preview: is it refused, and was nothing sent"""
+        self.recs["/movie/12"]["title"] = live
+        pv = self.press(fname="Heat.1995.mkv", title=was, preview=True, **kw)["preview"]
+        if list(pv) != ["refused"]:
+            self.press(fname="Heat.1995.mkv", title=was, understood=True, **kw)
+            self.assertIn(("DELETE", "/moviefile/7"), self.writes(), was)
+            return False
+        with self.assertRaises(T.Abort) as e:
+            self.press(fname="Heat.1995.mkv", title=was, understood=True, **kw)
+        self.assertIn("Nothing was deleted", str(e.exception))
+        self.assertEqual(self.writes(), [])
+        return True
+
+    def test_another_title_with_a_file_of_the_same_name_is_refused(self):
+        for was, live in (("Parasite", "Heat"), ("Parasite (1995)", "Heat"), ("Split", "It"), ("Heat 2", "Heat"), ("Heat", "Heat 2"),
+                          ("The Heat (1995)", "Heat"), ("Heat (2019)", "Heat"), ("Heat (2019) · S01E02", "Heat"), ("Heat (1995) in films", "Heat"), ("Heat", ""), ("#12", "Heat")):
+            with self.subTest(was=was, live=live):
+                self.assertTrue(self.refused(was, live))
+
+    def test_the_same_title_goes_whatever_the_row_adds_to_it(self):
+        long = "Heat " * 30 + "end"
+        for was, live in (("Heat", "Heat"), ("Heat (1995)", "Heat"), ("Heat (1995) in kr", "Heat"), ("Heat in kr", "Heat"),
+                          ("Heat · S01E02", "Heat"), ("Heat (1995) · S01E02", "Heat"), ("Heat S01", "Heat"), ("Heat Specials", "Heat"),
+                          ("Made in kr", "Made in kr"), ("Heat (2019)", "Heat (2019)"), (long, long), (("x" * 260)[:200], "x" * 260)):
+            with self.subTest(was=was, live=live):
+                self.assertFalse(self.refused(was, live))
+        self.recs["/movie/12"]["title"] = "Heat"
+        self.assertIn("then search: Heat: Heat.1995.mkv", json.dumps(self.journal()))
+        self.assertIn("deleted the file of Heat (1995) in kr ", self.press(fname="Heat.1995.mkv", title="Heat (1995) in kr")["message"])
+
+    def test_a_year_nobody_knows_is_no_other_title(self):
+        for year in (None, 0):
+            self.recs["/movie/12"]["year"] = year
+            self.assertFalse(self.refused("Heat (2019)", "Heat"))
+        self.recs["/movie/12"]["year"] = 1995
+        with self.assertRaisesRegex(T.Abort, r"another title now \(Heat \(1995\)\), not Heat \(2019\)"):
+            self.press(fname="Heat.1995.mkv", title="Heat (2019)")
+
+    def test_by_hand_without_a_name_the_numbers_count(self):
+        self.press()                                                       # what every old button did
+        self.assertEqual(self.writes()[0], ("DELETE", "/moviefile/7"))
+
+
 class PageConfirm(Page):
+    def test_a_button_for_another_file_shows_no_confirm(self):
+        """1.2.8: refused on the confirm; a button that names no file never gets there"""
+        self.start()
+        ck = self.set_password()
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search", "title": "Parasite",
+                "path": "Parasite.mkv", "back": "/fix"}
+        for kw in ({}, {"confirmed": "1"}, {"fname": "x" * 401}):
+            _, _, h = self.req("POST", "/act", self.html(ck), dict(form, **kw))
+            self.assertIn("error=", h["Location"])
+            self.assertEqual(self.ran, [])
+        self.fake_runner({"ok": True, "preview": {"refused": "That number is another file now (Heat.mkv), not Parasite.mkv."}})
+        code, page, h = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))
+        self.assertEqual(code, 303)
+        self.assertNotIn(b"name=confirmed", page)
+        self.assertEqual([a[-2:] for a in self.ran], [["--fname=Parasite.mkv", "--preview"]])
+        self.fake_runner({"ok": True, "preview": {"recycle": "/bin"}})
+        page = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[1].decode()
+        self.assertRegex(page, r"name=['\"]?fname['\"]? value=['\"]?Parasite.mkv")               # the send carries it too
+
     def test_confirm_page_first_then_the_command(self):
         self.start()
         ck = self.set_password()
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "Parasite", "path": "Parasite.mkv", "back": "/fix?area=import"}
+                "title": "Parasite", "path": "Parasite.mkv", "fname": "Parasite.mkv", "back": "/fix?area=import"}
         code, body, _ = self.req("POST", "/act", self.html(ck), form)
         page = body.decode()
         self.assertEqual(code, 200)
@@ -1039,8 +1204,8 @@ class PageConfirm(Page):
         self.ran.clear()
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
         self.assertEqual(code, 303)
-        self.assertEqual(self.ran[-1][-7:], ["act", "--do=delete-file", "--instance=kr", "--item=12",
-                                            "--title=Parasite", "--file=7", "--after=search"])
+        self.assertEqual(self.ran[-1][-8:], ["act", "--do=delete-file", "--instance=kr", "--item=12",
+                                            "--title=Parasite", "--file=7", "--after=search", "--fname=Parasite.mkv"])
         self.assertEqual(self.req("POST", "/act", self.origin | ck, dict(form, after="everything"))[0], 400)
 
     def test_delete_file_confirm_with_the_blocklist_box_and_no_recycle_bin(self):
@@ -1049,7 +1214,7 @@ class PageConfirm(Page):
         self.fake_runner({"ok": True, "preview": {"blocklist": {"ok": True, "release": "CleanTree.2020.1080p", "indexer":
                                                                 "idx"}, "recycle": "", "freed_words": "Frees 1.0 GB."}})
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
+                "title": "CleanTree", "path": "CleanTree.mkv", "fname": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=blocklist", page)                              # the preview found the torrent grab
         self.assertIn("CleanTree.2020.1080p", page.replace("<wbr>", ""))
@@ -1116,7 +1281,7 @@ class PageConfirm(Page):
         ck = self.set_password()
         self.fake_runner({"ok": True, "preview": {"recycle": "/bin", "freed_words": "Frees 1.0 GB."}})
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix", "blocklist": "1"}
+                "title": "CleanTree", "path": "CleanTree.mkv", "fname": "CleanTree.mkv", "back": "/fix", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=confirmed", page)
         self.assertNotRegex(page, r"name=['\"]?blocklist")

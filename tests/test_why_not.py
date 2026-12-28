@@ -17,6 +17,7 @@ class WhyNot(RV.Base):
     def setUp(self):
         super().setUp()
         self.model.c["sweep"] = dict(SW)
+        next(f for f in self.radarr.files if f["movieId"] == 1)["mediaInfo"]["audioCodec"] = "AC3"  # lossy sound: a lossless one waits for its Lossless copy (1.2.7)
         self.writes = []
         for mem in (self.radarr, self.sonarr, self.disney):
             for verb in ("post", "put", "delete"):

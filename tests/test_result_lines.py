@@ -21,6 +21,8 @@ LINES = [
     ("DOCTOR OK", "Setup check passed"),
     ("DOCTOR FAILED: radarr not reachable", "Setup check failed"),
     ("APPLY OK: invariants hold and a re-plan is empty. Next: python3 arrtool.py verify", "Applied"),
+    ("APPLY OK: invariants hold, and a re-plan only deletes 'Old one' (radarr), which the app kept. Next: take it off the "
+     "library's delete_profiles", "Applied, but the app didn't delete 'Old one' (radarr). Until"),
     ("POST-APPLY CHECKS FAILED:", "After Apply, a check failed"),
     ("INVARIANTS FAIL on the planned state (nothing written; fix data/config first):", "break a rank rule"),
     ("QUEUE CLEAN (the page's 3): 2 removed, 1 skipped, 0 failed", "Removed 2 of the 3 you picked"),

@@ -20,6 +20,14 @@ IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "c
                 "efficient_first", "remove_files_to_quarantine", "change_category", "trigger_after_upgrade",
                 "replace_corrupt", "remove_from_client", "slow_blocklist", "low_score_real_groups",
                 "own_score", "own_score_under"}
+# the lists of what to leave alone: an import adds to the owner's own list and never replaces it, or a title, tag or
+# tracker they protected would lose that without a word. "*" is any name. The lists that say what to pick
+# (include_tags, genres_in, labels_in, strike_rules...) are not here: added to, they would pick more. favorites_users is:
+# a favorite of one of these people keeps a title out of Leaving Soon, so a longer list keeps more
+IMPORT_JOIN = (("sweep", "exclude_tags"), ("queue_clean", "ignore_clients"), ("queue_clean", "ignore", "*"),
+               ("qbit_writes", "signals", "nohl_exclude_tags"), ("leaving_soon", "libraries", "*", "keep_tags"),
+               ("leaving_soon", "libraries", "*", "genres_not_in"), ("leaving_soon", "libraries", "*", "labels_not_in"),
+               ("leaving_soon", "libraries", "*", "favorites_users"))
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"
@@ -33,6 +41,28 @@ _IMPORT_URLISH = re.compile(r"^\s*[A-Za-z][A-Za-z0-9+.-]{1,15}://")
 _IMPORT_SECRET_ANY = re.compile(r"password|passwd|passkey|(^|_)pass(_|\Z)|token|secret|api_?key|cookie|credential|webhook|"
                                 r"private_?key|(^|_)auth(_|\Z)|session_?id", re.I)
 _IMPORT_CAMEL = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def import_joins(path):
+    """is the setting at this path (its keys, from the block down) a list an import adds to (IMPORT_JOIN)?"""
+    return any(len(path) == len(p) and all(b in ("*", a) for a, b in zip(path, p)) for p in IMPORT_JOIN)
+
+
+def import_own_list(cur, path):
+    """the owner's list at this path as it counts today: a missing keep_tags is its default, an empty one is empty"""
+    if cur is None and path[-1] == "keep_tags":
+        return list(LS_KEEP_TAGS)
+    return list(cur) if isinstance(cur, list) else [cur] if isinstance(cur, str) and cur.strip() else []
+
+
+def import_joined(own, new):
+    """own with new's names added: compared as the tool compares them (any case), each once, own spelling and order"""
+    out, seen = list(own), {str(x).strip().lower() for x in own}
+    for x in new:
+        if str(x).strip().lower() not in seen:
+            seen.add(str(x).strip().lower())
+            out.append(x)
+    return out
 
 
 def import_secret_key(k):
@@ -2617,6 +2647,9 @@ def cmd_import(model, args):
         if prop["instances"]:
             shown["instances"] = prop["instances"]
         print(json.dumps(shown, indent=1, ensure_ascii=False))
+        if any(import_joins(tuple(str(r["to"]).split("."))) for r in out["mapped"]):
+            print("The lists of what to leave alone (tags, trackers, clients) are added to yours when you stage them. By "
+                  "hand: add these names to your list, don't replace it.")
     else:
         print("PROPOSED SETTINGS: none (nothing in the file maps onto a setting this version has)")
     sections = (("MAPPED", out["mapped"], lambda r: f"  {r['from']} -> {r['to']}"

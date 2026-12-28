@@ -3,7 +3,7 @@ request, never the cookie or password), off by default, caps, the done-seeding /
 rules, deleteFiles only for payloads nothing else uses (cross-seeds and hardlinks keep their files), undo, and the
 page's confirm with its tick box. Offline: a fake opener, temp folders with real hardlinks.
 Run: python3 -m unittest discover -s tests -v"""
-import argparse, io, json, os, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
+import argparse, io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -249,7 +249,7 @@ class Act(unittest.TestCase):
 
     def act(self, do, target, snap, **kw):
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
-                                  understood=kw.pop("understood", False))
+                                  understood=kw.pop("understood", False), keep_files=kw.pop("keep_files", None))
         return T.act_qbit(self.m, args, self.jpath, lambda **r: self.out.append(r), snap=snap,
                           clients=kw.pop("clients", {"radarr": (self.arr, "radarr", "6")}))
 
@@ -502,6 +502,7 @@ class Candidates(Act):
     def test_listed_for_the_page(self):
         self.payload("T aaaa")
         self.fake.trackers = {H2: [{"url": "https://t/announce", "status": 4, "msg": "torrent not found"}]}
+        self.fake.files = {H2: [{"index": 0, "name": "T bbbb/b.mkv", "size": 5, "priority": 1}]}      # not here, and no file of H1's
         snap = self.snap(tor(H1), tor(H2, state="stalledUP", ratio=0.1, name="T bbbb",
                                        content_path="/data/torrents/T bbbb"))
         cl = {"radarr": (self.arr, "radarr", "6")}
@@ -562,6 +563,50 @@ class Page(SC.Page):
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
         self.assertIn("msg=", h["Location"])
         self.assertEqual(ran[-1][-4:], ["act", "--do=qbit-remove-done-files", f"--target={H1}", "--understood"])
+
+    def test_from_the_page_to_the_delete_files_it_said_stay_are_kept(self):
+        """1.2.8 (confirms-1, -9): the confirm's own fields, posted to the real removal. By the press nothing holds the second
+        torrent's files any more: the page said they stay, so only the torrent goes"""
+        self.start()
+        self.setup_qbit()
+        ck = self.set_password()
+        a = Act("test_off_by_default")
+        a.setUp()
+        self.addCleanup(a.doCleanups)
+        a.payload("T aaaa")
+        kept = a.payload("T bbbb", link_to_lib=True)
+
+        def run(args, timeout):
+            o = T.cli_parser().parse_args(args[args.index("act"):])
+            a.act(o.do, o.target, a.snap(tor(H1), tor(H2, name="T bbbb", content_path="/data/torrents/T bbbb")),
+                  preview=o.preview, understood=o.understood, keep_files=o.keep_files)
+            return subprocess.CompletedProcess(args, 0, json.dumps(a.out[-1]) + "\n", "")
+        self.svc.act_runner = run
+        page = self.req("POST", "/act", self.html(ck), {"do": "qbit-remove-done-files", "target": f"{H1},{H2}",
+                                                        "back": "/fix?area=torrents"})[1].decode()
+        self.assertIn("Remove 2 torrents, delete the files of 1", page)
+        self.assertIn("removed, files kept (hardlinked into the library", page)
+        form = dict(re.findall(r"name='?([a-z]+)'? value='([^']*)'", page.split("<form", 1)[1]), confirmed="1", understood="1")
+        self.assertEqual((form["target"], form["keep"]), (f"{H1},{H2}", H2[:12]))
+        os.remove(os.path.join(a.lib, "T bbbb"))                    # its copy in the library is gone: this one is the last
+        self.assertEqual(os.stat(kept).st_nlink, 1)
+        code, _, h = self.req("POST", "/act", self.html(ck), form)
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual({p[1]["hashes"]: p[1]["deleteFiles"] for p in a.fake.posts}, {H1: "true", H2: "false"})
+        self.assertIn("1 kept its files because the confirm page said they stay", a.out[-1]["message"])
+
+    def test_what_the_page_says_stays_is_checked(self):
+        self.start()
+        self.setup_qbit()
+        both = {"do": "qbit-remove-done-files", "target": f"{H1},{H2}"}
+        self.assertEqual(self.svc.act_args(dict(both, keep=H2[:12]))[0][-1], f"--keep-files={H2[:12]}")
+        for bad in ("b", "1", H2, H2[:12] + ",", H2[:12] + "\n", H2[:12] + " --x"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.svc.act_args(dict(both, keep=bad))
+        for do, raw in (("qbit-remove-done", H2[:12]), ("qbit-remove-done-files", H3[:12]), ("qbit-remove-done-files", "b")):
+            with self.assertRaises(T.Abort, msg=(do, raw)):
+                T.qbit_keep_as_said(raw, do, [H1, H2])
+        self.assertEqual(T.qbit_keep_as_said(None, "qbit-remove-done", [H1]), ())
 
     def test_torrent_only_removal_has_no_tick_box(self):
         self.start()

@@ -17,7 +17,7 @@ import service as S  # noqa: E402
 import test_page_routes as PR  # noqa: E402
 
 H1 = "a" * 40
-ROWS = {"rows": [{"ok": True, "hash": H1, "name": "Some.Movie.2020", "category": "radarr", "tracker": "t.example",
+ROWS = {"rows": [{"ok": True, "hash": H1, "id": "0123456789abcdef", "name": "Some.Movie.2020", "category": "radarr", "tracker": "t.example",
                   "size": 3e9}], "cap": 25, "quarantine": False, "expire_days": 30}
 
 
@@ -58,13 +58,13 @@ class Served(PR.Base):
 
     def test_a_delete_confirm_says_its_undo_in_its_own_slot(self):
         self.svc.delete_file_preview = lambda f: {"recycle": ""}
-        html = self.served(S.ACT_POST, {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "after": "search"})
+        html = self.served(S.ACT_POST, {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "fname": "h.mkv", "after": "search"})
         self.assert_three_lines(html, "delete-file")
         self.assertIn("class=dlg-undo", html)
 
     def test_a_replace_that_would_miss_an_episode_shows_no_confirm(self):
         self.svc.delete_file_preview = lambda f: {"recycle": "/bin", "refused": "Sonarr didn't say which episodes."}
-        form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3"}
+        form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "fname": "h.mkv"}
         for after in ("search", "unmonitor"):             # Delete this copy…: the only copy, or another library's file
             code, body, h = self.post(S.ACT_POST, dict(form, after=after))
             said = self.flash(h) if code == 303 else body.decode()
@@ -106,6 +106,24 @@ class Served(PR.Base):
                 self.preview = dict(ROWS, batch="qr20261210101010abcd")
                 html = self.served(S.ACT_POST, {"do": do, "target": target})
                 self.assert_three_lines(html, do)
+
+    def test_a_client_confirm_sends_only_what_it_says_it_does(self):
+        """1.2.8 (151): a row shown as left alone isn't in the button's own list; with none left there is no button"""
+        a, b = "a" * 40, "b" * 40
+        for do in ("qbit-remove-done", "qbit-remove-unreg-files", "qbit-skip-files", "quarantine", "quarantine-expire"):
+            key, n = ("id", 16) if do.startswith("quarantine") else ("hash", 40)
+            ids = [a[:n], b[:n]]
+            rows = [{key: ids[0], "ok": True, "name": "One", "src": "/m/one.mkv", "path": "/m/one.mkv"},
+                    {key: ids[1], "ok": False, "why": "still seeding", "name": "Two", "src": "/m/two.mkv", "path": "/m/two.mkv"}]
+            with self.subTest(do):
+                self.preview = {"rows": rows, "cap": 25}
+                html = self.served(S.ACT_POST, {"do": do, "target": ",".join(ids)})
+                self.assertIn("still seeding", html)
+                self.assertEqual(re.findall(r"name='target' value='([^']*)'", html), [ids[0]])
+                self.preview = {"rows": rows[1:], "cap": 25}
+                html = self.served(S.ACT_POST, {"do": do, "target": ids[1]})
+                self.assertIn("still seeding", html)
+                self.assertNotIn("name=confirmed", html)
 
     def test_an_apps_fix_confirm_has_its_three_lines(self):
         self.preview = [{"name": "Slow", "setting": "Enabled", "before": True, "after": False}]

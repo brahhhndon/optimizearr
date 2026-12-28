@@ -186,6 +186,7 @@ def fix_lane_report(model, sw, meta, now_ts=None):
     try:
         clients = connect(model)
         rows, listed = fix_lane_targets(model, clients, sw, meta, FIX_LANES, now_ts)
+        hold_lossless(model, clients, rows)
         blocked = naming_blocked(model, clients, sw)
     except (Abort, Exception) as e:            # noqa: BLE001  a report: say it, never stop the rest
         return {"error": redact(str(e))[:160]}
@@ -262,6 +263,10 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
     if not it.get("monitored"):
         return rows
     pname = prof.get("name") or ""
+    if leaving_profile(ctx.get("lib"), pname):
+        if leaving_profile(ctx["lib"], pname) not in notes:
+            notes.append(leaving_profile(ctx["lib"], pname))
+        return rows
     if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
         if not any("sweep.skip_keep" in x for x in notes):
             notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
@@ -298,7 +303,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
         return rows
     files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
     bad = sorted({f.get("seasonNumber") or 0 for f in files.values() if file_misscored(ctx["model"], ctx["tier_names"], f)[0]}) \
-        if ctx.get("tier_names") and ctx.get("model") else []
+        if ctx.get("model") else []                                # a library with no ranks too, as in the plan
     if bad:                                                        # 1.2.7: as wanted_targets
         if not any(UNSAFE_SERIES in x for x in notes):
             notes.append(f"season(s) {', '.join(str(x) for x in bad)} hold {UNSAFE_SERIES}")
@@ -466,15 +471,17 @@ def _row_rest(r, meta, now_ts):
 
 def title_looks(res):
     """1.2.7: what the sweep does with one title, for its page, from why_not's own answer -> {"rows": [{"lane", "season",
-    "skip" ("" when it may be searched), "guard", "streak", "next"}], "left": [why the rest is left out]}, or None where
-    it never looks (the page says that by the library's kind)"""
+    "skip" ("" when it may be searched), "guard", "streak", "next"}], "left": [why the rest is left out], "short": it had
+    more release names than a page asks for, so a held file may be free}, or None where it never looks (the page says that by
+    the library's kind)"""
     if "targets_page" in res:
         rows, left = res["targets_page"]
     elif res.get("profile") is None:
         return None
     else:
         rows, left = res["targets"], res["notes"]
-    return {"rows": [{k: t.get(k) for k in ("lane", "season", "skip", "guard", "streak", "next")} for t in rows],
+    return {**({"short": True} if res.get("own_short") else {}),
+            "rows": [{k: t.get(k) for k in ("lane", "season", "skip", "guard", "streak", "next")} for t in rows],
             "left": [str(x)[:400] for x in left if not re.search(
                 r"would be in the \w+ lane, which is off|lane is off \(sweep\.|lane won't search it: |: held: |^held: |"
                 r"not aired yet|file-only format check", str(x))][:60]}
@@ -490,9 +497,11 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     meta = load_meta(model, lenient=True)
     state = _read_sweep_state(model)
     try:
-        with open(state_path(model, "near-misses.json")) as fh:
-            near = json.load(fh)
-        near = near if isinstance(near, dict) else {}
+        near = {}
+        if not light:                                    # a title's page doesn't show them
+            with open(state_path(model, "near-misses.json")) as fh:
+                near = json.load(fh)
+        near = {k: v for k, v in near.items() if isinstance(v, dict)} if isinstance(near, dict) else {}
     except (OSError, ValueError):
         near = {}
     hist = [] if light else load_sweep_history(state_path(model, "sweep-history.jsonl"))
@@ -522,6 +531,13 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     theirs = [h for h in hist if any(h.get("instance") == f[0] and h.get("id") == f[4]["id"] for f in found)]
     for h, end in zip(theirs, search_ends(model.state_dir, theirs)):
         h["ended"] = end
+    own_off = lanes.get(OWN_SCORE) == 0
+    look = {} if light else None                         # own_score_targets asks for few release names then
+
+    def own_targets(n, it, prov, notes):
+        """the own_score rows. A title's page asks for nothing while that kind of search is off: its rows aren't shown"""
+        return [] if light and own_off else own_score_targets(
+            model, {n: clients[n]}, sw, meta, prov, now_ts, only=(n, it["id"]), notes=None if own_off else notes, look=look)
     blocked, recent, queued = None, {}, {}
     prov_cache = None
     out = []
@@ -542,8 +558,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
                               + ", with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
             own_left = []
-            own_rows = own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache if light or not unread else None, now_ts,
-                                         only=(n, it["id"]), notes=own_left)
+            own_rows = own_targets(n, it, prov_cache if light or not unread else None, own_left)
+            res["own_short"] = bool(look and look.pop("short", False))
             if picks is not None:                       # a title's page: its missing and cutoff rows too
                 left, mine = [], []
                 ctx = _protected_context(model, n, cli, app, sw, prov_cache.get(n))
@@ -595,11 +611,13 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         # an add-on library has only the missing, cutoff and own_score lanes (no tier formats to upgrade towards)
         rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
         rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
-        rows += own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache, now_ts, only=(n, it["id"]), notes=res["notes"])
+        rows += own_targets(n, it, prov_cache, res["notes"])
+        res["own_short"] = bool(look and look.pop("short", False))
         # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
         fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta,
                                   [x for x in FIX_LANES if not light or lanes.get(x) != 0], now_ts, only=(n, it["id"]))
         rows += fr
+        hold_lossless(model, {n: clients[n]}, rows, {n: [dict(it, movieFile=files[0])]} if app == "radarr" and files else None)
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
@@ -1060,8 +1078,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
             raise
         out["search"] = {"error": True}
         print(f"  note: the upgrade search's part not read: {redact(str(e))[:120]}", file=sys.stderr)
-    if why:
-        secs["why"] = round(time.monotonic() - t, 2)
+    secs["why"] = round(time.monotonic() - t, 2)
     out["reads"] = secs                      # seconds each read took, for the page's slow-page log
     return out
 
@@ -2572,7 +2589,7 @@ def backup_diff(a, b):
     ren_old, ren_new = {o for o, _ in ren}, {n for _, n in ren}
     added = sorted(set(cb) - set(ca) - ren_new)
     removed = sorted(set(ca) - set(cb) - ren_old)
-    changed = sorted(n for n in set(ca) & set(cb) if norm(ca[n]) != norm(cb[n]))
+    changed = sorted(n for n in set(ca) & set(cb) if norm_all(ca[n]) != norm_all(cb[n]))
     out["formats"] = {"added": added[:DIFF_CAP], "removed": removed[:DIFF_CAP], "changed": changed[:DIFF_CAP],
                       "renamed": [list(x) for x in ren[:DIFF_CAP]]}
     out["formats_total"] = len(added) + len(removed) + len(changed) + len(ren)
@@ -2637,6 +2654,7 @@ RESTORE_LIST_HEAD = "goes back to the backup's (now -> backup):"       # the dry
 RESTORE_SAME = "formats, profiles, sizes, naming and settings are as in the backup already"
 RESTORE_LEFT_HEAD = "not as in the backup (now -> backup):"
 RESTORE_AGAIN = "monitored again: "        # what a restore turns on again (1.2.6): the count, then the names under
+RESTORE_NO_FILE = "without a file now: "    # how many of those have none (1.2.8, H4-1)
 RESTORE_AGAIN_HEAD = "the ones monitored again:"                       # this line (service.py reads both back)
 
 
@@ -2757,13 +2775,25 @@ def _restore_val(x):
             cf_cut(x if isinstance(x, str) else json.dumps(x), 600))
 
 
+def cf_all_lines(old, new, aliases=None):
+    """cf_change_lines, and what norm_all sees beside it: the switch, and conditions with another name"""
+    L, on = cf_change_lines(old, new, aliases), [bool(x.get(RENAME_SWITCH)) for x in (old, new)]
+    if on[0] != on[1]:
+        L.append(f"Include Custom Format when Renaming: {_restore_val(on[0])} -> {_restore_val(on[1])}")
+    x, y = ({str(s.get("name")) for s in c.get("specifications") or []} for c in (old, new))
+    if x != y and norm(dict(old, name="")) == norm(dict(new, name="")):
+        L.append("condition names: " + ", ".join(f"'{cf_cut(n)}'" for n in sorted(x - y)[:6]) + " -> "
+                 + ", ".join(f"'{cf_cut(n)}'" for n in sorted(y - x)[:6]))
+    return L or ["the names of its conditions"]
+
+
 def restore_lines(d, a, b, aliases=None):
     """restore_compare's differences, a line each: what it is, then "now -> backup". aliases: as cf_change_lines"""
     L, f = [], d["formats"]
     ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
     L += [f"custom format '{n}': made again" for n in f["added"]]
     L += [f"custom format '{n}': deleted (it isn't in the backup)" for n in f["removed"]]
-    L += [f"custom format '{n}': {'; '.join(cf_change_lines(ca[n], cb[n], aliases))}" for n in f["changed"]]
+    L += [f"custom format '{n}': {'; '.join(cf_all_lines(ca[n], cb[n], aliases))}" for n in f["changed"]]
     L += [f"custom format '{o}': renamed to '{n}'" for o, n in f["renamed"]]
     left = d["formats_total"] - len(L)
     if left > 0:
@@ -2922,10 +2952,10 @@ def restore_unmonitored_words(folder, app, n):
 def restore_again(cli, app, folder, n):
     """1.2.6 (F4-1): what a restore of this backup monitors again in library n: what the Applies' own lists say they
     unmonitored, and only while the app still has that title under that number and still has it off -> {"titles":
-    {id: title}, "seasons": {series id: (title, [numbers])}, "rows": {folder: [UnmonitorList rows]}, "on": the same of
-    what is on already, "notes": why others stay as they are}. A season that had an episode off before stays off: Sonarr
+    {id: title}, "seasons": {series id: (title, [numbers])}, "no_file": the ids of those that have no file
+    now, "rows": {folder: [UnmonitorList rows]}, "on": the same of what is on already, "notes": why others stay as they are}. A season that had an episode off before stays off: Sonarr
     would turn that episode on with it. Reads only; no list, no request"""
-    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "on": {}, "notes": []}, 0, []
+    out, bad, seen = {"titles": {}, "seasons": {}, "rows": {}, "on": {}, "notes": [], "no_file": set()}, 0, []
     for d in restore_applies(folder):
         got, k = restore_saved(d, n) or ({}, 0)
         bad += k
@@ -2961,6 +2991,8 @@ def restore_again(cli, app, folder, n):
             out["titles"][i] = name
         elif part not in out["seasons"].setdefault(i, (name, []))[1]:
             out["seasons"][i][1].append(part)
+        if restore_no_file(it, part):
+            out["no_file"].add(i)
         if phase == "done":
             out["rows"].setdefault(d, []).append(row)
     ap = app.capitalize()
@@ -2984,6 +3016,16 @@ def restore_again(cli, app, folder, n):
     if bad:
         out["notes"].append(f"monitoring in {plural_n(bad, 'line')} of the Apply's list that can't be read. Look in {ap}")
     return out
+
+
+def restore_no_file(it, part=None):
+    """does the app say that this movie, series or season (part) has no file? Only its own False or 0 counts: an answer without
+    the field is no "none\""""
+    if part is None and "hasFile" in it:
+        return it["hasFile"] is False and not it.get("movieFile")
+    x = it if part is None else next((s for s in it.get("seasons") or [] if isinstance(s, dict) and s.get("seasonNumber") == part), {})
+    n = (x.get("statistics") or {}).get("episodeFileCount")
+    return _plain_int(n) and n == 0
 
 
 def restore_again_words(again):
@@ -3043,6 +3085,48 @@ def restore_monitor(cli, app, again, n):
     return f"but {plural_n(len(left), 'title')} {'is' if len(left) == 1 else 'are'} not monitored again" if left else ""
 
 
+RESTORE_NO_IDS = ("this backup doesn't say which title each number stands for (made before 1.2.8), so a title whose number "
+                  "changed since, in a rebuilt app, can't be told apart: read the count below before you restore")
+
+
+def restore_same_titles(cli, app, s, items):
+    """1.2.8: a rebuilt app numbers its titles anew, so a backup's number can be another title now -> (the backup cut to
+    the titles whose TMDB or TVDB id fits, what is left alone and why, a note or ""). With such a title found, or with none
+    of the backup's numbers in the app (rebuilt and still empty), the Recycle Bin folder and the delay and release profiles with a tag stay too: folders and tag numbers are the old app's. Reads"""
+    pm, ids = s.get("profile_map") or {}, s.get("title_ids")
+    if not pm or not isinstance(ids, dict):
+        return s, [], RESTORE_NO_IDS if pm else ""
+    now_ = {str(it.get("id")): it for it in items if isinstance(it, dict)}
+
+    def fits(i):
+        was, it = ids.get(i), now_[i]
+        if not isinstance(was, list) or len(was) != 2:
+            return False
+        have = it.get(OVERLAY_ID_KEY[app]) or 0
+        return was[0] == have if was[0] and have else was[1] == str(it.get("title") or "")
+    other = [i for i in pm if i in now_ and not fits(i)]
+    if not other and any(i in now_ for i in pm):
+        return s, [], ""
+    s = dict(s, profile_map={i: p for i, p in pm.items() if i not in other})
+    left = [f"the profile of {plural_n(len(other), 'title')} (the backup's number is another title's: was {app.capitalize()} "
+            f"rebuilt?): {_few(sorted(str(now_[i].get('title')) for i in other), 20)}" if other else
+            f"the profiles of its titles (none of the backup's {plural_n(len(pm), 'title')} is in {app.capitalize()} under its "
+            f"number: was {app.capitalize()} rebuilt?)"]
+    mm, bin_ = cli.get("/config/mediamanagement") or {}, "recycleBin"
+    if mm.get(bin_) != s["config/mediamanagement"].get(bin_):
+        s["config/mediamanagement"] = dict(s["config/mediamanagement"], **{bin_: mm.get(bin_)})
+        left.append("the Recycle Bin folder, for the same reason")
+    for k, word in (("delayprofile", "delay profiles"), ("releaseprofile", "release profiles")):
+        if s.get(k) is None or (k == "releaseprofile" and app != "sonarr"):
+            continue
+        live = {x.get("id"): x for x in cli.get("/" + k) or []}
+        tagged = {x.get("id") for x in list(s[k]) + list(live.values()) if x.get("tags")}
+        if tagged & {x.get("id") for x in s[k]}:
+            s[k] = [y for y in (live.get(x.get("id")) if x.get("id") in tagged else x for x in s[k]) if y]
+            left.append(f"{word} with a tag, for the same reason")
+    return s, left, ""
+
+
 def cmd_restore(model, args):
     banner(model, "restore")
     if args.apply:
@@ -3100,6 +3184,7 @@ def cmd_restore(model, args):
             continue
         try:
             live = {c["name"]: c for c in cli.get("/customformat")}
+            s, alone, note = restore_same_titles(cli, app, s, cli.get("/movie" if app == "radarr" else "/series") or [])
         except Exception as e:
             if not args.apply:
                 raise
@@ -3113,13 +3198,17 @@ def cmd_restore(model, args):
             raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
-               [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \
+               [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm_all(c) != norm_all(live[nm])] + \
                [("delete", c) for nm, c in live.items() if nm not in want]
         print(f"\n===== {n}: {len(acts)} custom-format change(s) to restore; profiles, size floors, naming, settings"
               + (", delay/release profiles" if s.get("delayprofile") is not None else ""))
         why = restore_sizes_note(app, s, ver)
         if why:
             print(f"  WARNING: {why}")
+        if note:
+            print(f"  WARNING: {note}")
+        for x in alone:
+            print(f"  not restored: {x}")
         if not args.apply:
             d, was, will, notes = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli))
             rows = restore_lines(d, was, will, model.d.get("group_aliases"))
@@ -3127,6 +3216,8 @@ def cmd_restore(model, args):
             if restore_again_words(again):           # first: the confirm shows it even when the rest is cut short
                 print(f"  {RESTORE_AGAIN}{restore_again_words(again)} an Apply unmonitored (Leaving Soon). "
                       f"{app.capitalize()} looks for them again and may download")
+                if again["no_file"]:
+                    print(f"  {RESTORE_NO_FILE}{len(again['no_file'])}")
             print(f"  {RESTORE_LIST_HEAD}" if rows else f"  {RESTORE_SAME}")
             for x in rows:
                 print(f"    - {x}")
@@ -3209,7 +3300,8 @@ def cmd_restore(model, args):
             print(f"  not restored: {x}")
         if on and not why:
             print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
-        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"
+                                    + ("; see above for what was left alone" if alone else "")))
         if why:
             return 1
     if not args.apply:
@@ -3338,6 +3430,8 @@ def restore_snapshot_problem(s):
             return f"{k} has a row with no name"
     if any("id" in s[k] and not _plain_int(s[k]["id"]) for k in ("config/naming", "config/mediamanagement")):
         return "a settings id is not a whole number"
+    if s.get("title_ids") is not None and not isinstance(s["title_ids"], dict):
+        return "title_ids is not an object"
     if any(not re.match(r"[0-9]{1,9}\Z", str(i)) or not _plain_int(p) for i, p in (pm or {}).items()):
         return "profile_map holds an id that is not a whole number"
     return None

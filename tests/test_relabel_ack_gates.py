@@ -2,7 +2,7 @@
 confirm whose tick box the service and arrtool both check, a cap, journal first), TRaSH "I disagree on purpose" and
 Un-acknowledge (staged config edits), the reused qBittorrent and indexer-priority gates in their new places, the
 Dictionarry tab's Stage buttons, and Leaving Soon's read-only "Why is it in, or not?". Made-up names only."""
-import glob, json, os, subprocess, sys, unittest
+import glob, json, os, re, subprocess, sys, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -136,6 +136,17 @@ class RelabelFilesArrtool(RV.Base):
         self.assertEqual(res["more"], 1)
         self.assertEqual(sorted(self.groups()[i] for i in (12, 13)), ["10bit-Silence", "Silence"])
 
+    def test_only_the_files_the_page_listed(self):
+        """1.2.8 (confirms-4): one that matches since the page isn't changed, and one that no longer matches is counted"""
+        rc, out = self.run_cmd(T.cmd_relabel_files, **self.args(apply=True, understood=True, files="12,99"))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.groups()[12], self.groups()[13]), ("Silence", "10bit-Silence"))
+        self.assertIn("1 relabeled; 1 left out (changed or gone since the list)", "; ".join(self.last(out)["summary"]))
+        for bad in ("", "x", "12,", "0", "12\n", ",".join(str(i) for i in range(1, T.RELABEL_MAX + 2))):
+            with self.assertRaises(T.Abort, msg=bad):
+                self.run_cmd(T.cmd_relabel_files, **self.args(apply=True, understood=True, files=bad))
+        self.assertEqual(self.groups()[13], "10bit-Silence")
+
     def test_refusals(self):
         before = self.groups()
         for kw in ({"library": "radarr-archive"}, {"library": "nope"}, {"found": "NotAGroupAnywhere"},
@@ -168,7 +179,7 @@ class RelabelPage(D.HttpBase):
             group_audit()["instances"], **group_audit("radarr-archive")["instances"],
             **{"made-up-lib": group_audit()["instances"]["radarr"]})})
         self.ran = []
-        self.out = {"ok": True, "rows": [{"title": "CleanTree (2020)", "file": "CleanTree x265-Silence.mkv",
+        self.out = {"ok": True, "rows": [{"id": 12, "title": "CleanTree (2020)", "file": "CleanTree x265-Silence.mkv",
                                           "from": "10bit-Silence", "to": "Silence"}], "more": 3,
                     "summary": ["radarr: 4 file(s)"], "journal": None}
 
@@ -211,16 +222,50 @@ class RelabelPage(D.HttpBase):
         self.assertEqual(self.ran[0][-6:], want)
         self.assertNotIn("--apply", self.ran[0])
         self.assertIn("dlg-bad", body)
-        self.assertIn(S._e(S.RELABEL_UNDERSTOOD), body)
-        self.assertIn("Fix the group of 4 files", body)
+        self.assertIn(S._e(S.one_file_words(S.RELABEL_UNDERSTOOD, 1)), body)
+        self.assertIn("Fix the group of 1 file", body)             # 1.2.8: what it lists, never the 3 beyond the limit
+        self.assertIn("3 more are not listed here: press again for them after this.", body)
+        self.assertIn("name=files value='12'", body)
         self.assertIn("undo-labels", body)
         self.assertIn(f"name=row value='{S._e(self.ROW)}'", body)
         code, _, h = self.req("POST", S.RELABEL_POST, self.html(ck), {"row": self.ROW, "confirmed": "1",
-                                                                      "understood": "1"})
+                                                                      "understood": "1", "files": "12"})
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/fix?area=group&msg="), h["Location"])
-        self.assertEqual(self.ran[1][-8:], want + ["--apply", "--understood"])
+        self.assertEqual(self.ran[1][-9:], want + ["--files=12", "--apply", "--understood"])
         self.assertIn("undo-labels journals/labels-20261209-101010.jsonl", list(self.svc.flash.values())[-1])
+
+    def test_from_the_page_to_the_change(self):
+        """1.2.8 (confirms-4, -9): the confirm's own fields, posted to the real command. A file that matches since stays"""
+        self.start()
+        ck = self.login()
+        r = RelabelFilesArrtool("test_refusals")
+        r.setUp()
+        self.addCleanup(r.doCleanups)
+        self.addCleanup(r.tearDown)
+        late = next(f for f in r.radarr.files if f["id"] == 13)
+        late["releaseGroup"] = "Silence"
+
+        def run(args, timeout):
+            o = T.cli_parser().parse_args(args[args.index("relabel-files"):])
+            rc, out = r.run_cmd(T.cmd_relabel_files, **vars(o))
+            return subprocess.CompletedProcess(args, rc, out, "")
+        self.svc.act_runner = run
+        page = self.req("POST", S.RELABEL_POST, self.html(ck), {"row": self.ROW})[1].decode()
+        self.assertEqual(re.findall(r"name=files value='([^']*)'", page), ["12"])
+        late["releaseGroup"] = "10bit-Silence"
+        form = {"row": self.ROW, "confirmed": "1", "understood": "1", "files": "12"}
+        self.assertIn("msg=", self.req("POST", S.RELABEL_POST, self.html(ck), form)[2]["Location"])
+        self.assertEqual((r.groups()[12], r.groups()[13]), ("Silence", "10bit-Silence"))
+
+    def test_a_press_without_the_pages_list_is_refused(self):
+        self.start()
+        ck = self.login()
+        for files in ("", "x", "12,13", "12.", "12\n", ".".join("1" * 9 for _ in range(S.RELABEL_MAX + 1))):
+            h = self.req("POST", S.RELABEL_POST, self.html(ck), {"row": self.ROW, "confirmed": "1", "understood": "1",
+                                                                 "files": files})[2]
+            self.assertIn("error=", h["Location"], files)
+        self.assertEqual(self.ran, [])
 
     def test_confirmed_needs_the_tick_box(self):
         self.start()
