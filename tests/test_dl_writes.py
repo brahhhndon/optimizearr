@@ -457,7 +457,9 @@ class DeWriter(_Tmp):
         w = T.DelugeWriter(de_client(self.fake), journal(self.tmp), 20, pause_ok=True)
         w.write("torrents/stop", {"hashes": f"{H1}|{H2}"}, {})
         w.write("torrents/resume", {"hashes": H1}, {})
-        self.assertEqual(self.fake.writes, [("core.pause_torrent", [[H1, H2]]), ("core.resume_torrent", [[H1]])])
+        # 1.2.10 (H6-2): a call a torrent, not one with the whole list
+        self.assertEqual(self.fake.writes, [("core.pause_torrent", [[H1]]), ("core.pause_torrent", [[H2]]),
+                                            ("core.resume_torrent", [[H1]])])
 
     def test_reader_still_refuses_writes(self):
         cl = de_client(self.fake)

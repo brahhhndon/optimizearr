@@ -2123,7 +2123,7 @@ it wrongly.
     `seedRatioLimit` / `seedIdleLimit` only for mode 1 (Seed without limit: 2 / 2; Undo the modes and limits before).
     No categories, so no category moves. Remove with files is `delete-local-data: true`.
   - **Deluge** (Web UI JSON-RPC): `core.remove_torrent` (one hash, `remove_data` a bool), `core.pause_torrent` /
-    `core.resume_torrent` (a list of hashes; the pause jobs alone), `core.force_recheck` (one hash),
+    `core.resume_torrent` (a list with one hash, a call a torrent since 1.2.10; the pause jobs alone), `core.force_recheck` (one hash),
     `core.set_torrent_options` (one hash, exactly `{stop_at_ratio: false}`, `{stop_at_ratio: true, stop_ratio: n}`,
     or `{file_priorities: [...]}`, the whole list read again right before the send with only the chosen files
     changed, each 0-7; a skipped file of a finished torrent is never wanted again: Deluge 2.2 then marks it
@@ -2156,15 +2156,15 @@ it wrongly.
     the move gave it. Everything else `label_move_block` checks still refuses, and so do rTorrent's switch being off and
     Report only. Journaled as `torrents/undoCategory` with the undone batch (`undo_of`). Undo: none of its own; category
     moves, while on, move it again.
-  - A write that takes several calls (rTorrent's stop of many torrents, its file priorities, Deluge's remove of
-    several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
+  - A write that takes several calls (rTorrent's and Deluge's stop or start of many torrents, rTorrent's file priorities, Deluge's remove
+    of several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
     torrents that changed (`TorrentPartialError`).
   - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown, and so is a remove Deluge
     answers with anything but true), `app` the client's kind, the
     operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
-    a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client,
-    and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
+    a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client
+    and a fingerprint of its address (never the address), and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
     says so). Remove Completed is read from the arrs' download clients of the torrent's own kind
     (`arrs_remove_completed(..., kinds=)`), and the seed goal by the rule the arrs use for that client
     (`arr_seed_limit_reached`, each from Radarr's source: qBittorrent's HasReachedSeedLimit; Transmission's
@@ -2175,6 +2175,10 @@ it wrongly.
     keeps its held torrents held (the run says so and alerts) while the others are started, and nothing is stopped
     that run. A torrent in two clients keeps every client's paths in the snapshot (`snap["copies"]`), so the
     cross-seed and quarantine checks see each copy's files as in use.
+  - Both pause jobs (1.2.10): a held torrent that a later run sees running was started by someone else. It is marked
+    (`by_hand`), and the job neither stops nor starts it for the rest of that pause. One that isn't found while its
+    client's address changed since the stop (`held_moved`) stays held with a high alert, until it is found or a Start the
+    torrents paused… button takes it off the list.
 - **qBittorrent writes** (off until `qbit_writes.enabled`). `QbitWriter` POSTs exactly these shapes and
   refuses everything else (`QB_WRITE_SHAPES`, `qbit_write_refusal`): `torrents/delete` (`hashes`, `deleteFiles`),
   `torrents/filePrio` (one `hash`, file `id`s, `priority`), `torrents/addTags` and `torrents/removeTags` (`hashes`,

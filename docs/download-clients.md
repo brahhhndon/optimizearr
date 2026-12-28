@@ -312,7 +312,8 @@ a torrent client's buttons (`qbit_writes.enabled`, or `writes` in its block) and
 `qbit_writes.space_pause` (`enabled`, `pause_below_gb` 50, `resume_above_gb` 100, optional `path`, `max_per_run`)
 with `service.jobs.space-pause.enabled` (every 15 minutes): below the floor it stops the torrents downloading now
 (never finished, forced or Usenet ones); above the resume level it starts exactly those again, and so does its next
-run after you set `space_pause.enabled` back to false. It has to know how much room is left: one qBittorrent tells it.
+run after you set `space_pause.enabled` back to false. One you started yourself meanwhile is yours: if you stop it again, it
+stays stopped (once a run, every 15 minutes, has seen it running). It has to know how much room is left: one qBittorrent tells it.
 With several, or with Transmission, Deluge or rTorrent alone, set `path` to the download folder as Optimizearr sees it;
 until then it stops nothing, says so, and counts as not set up. Turning the job itself off leaves them stopped: To fix lists
 what it holds, with **Start the torrents paused for low space…** to start them at once. SABnzbd and NZBGet are never touched. A

@@ -1,0 +1,264 @@
+"""1.2.10: space-pause and mover-pause remember a torrent somebody started, a client whose address changed, and Deluge's
+half-done batch. Offline, made-up torrents.
+Run: python3 -m unittest discover -s tests -v"""
+import datetime, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
+import service as S  # noqa: E402
+import test_container as C  # noqa: E402
+import test_dl_clients as DL  # noqa: E402
+import test_dl_writes as DW  # noqa: E402
+import test_mover_pause as MP  # noqa: E402
+import test_qbit_writes as QW  # noqa: E402
+import test_torrent_signals as TS  # noqa: E402
+
+H1, H2, H3 = QW.H1, QW.H2, QW.H3
+DT = datetime.datetime
+quiet = TS.quiet
+
+
+def sent(fake, what):
+    return sorted(h for p, d, _ in fake.posts if p == f"torrents/{what}" for h in d["hashes"].split("|"))
+
+
+class Space(unittest.TestCase):
+    setUp = TS.SpacePause.setUp
+
+    def run_(self, gb, minute=0, apply=True, url="http://qb:8080"):
+        cl = T.QbitClient(url, api_key="K", opener=DL.FakeOpener(self.fake))
+        return quiet(T.space_pause_run, self.m, apply, qb=cl, free=(gb, "test"),
+                     when=DT(2026, 12, 10, 12, 0) + datetime.timedelta(minutes=minute))
+
+    def held(self):
+        with open(os.path.join(self.tmp, T.SPACE_PAUSE_STATE), encoding="utf-8") as fh:
+            return json.load(fh)["paused"]
+
+    def button(self, preview=False, url="http://qb:8080"):
+        got = {}
+        T.act_space_resume(self.m, mock.Mock(target="space", preview=preview), os.path.join(self.tmp, "j.jsonl"),
+                           lambda **kw: got.update(kw), qb=T.QbitClient(url, api_key="K", opener=DL.FakeOpener(self.fake)))
+        return got
+
+    def by_hand(self):
+        """H1 is stopped by the job, started by hand, and seen running by a later run"""
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = "downloading"
+        self.fake.posts.clear()
+        return self.run_(40, 15)[1]
+
+
+class StartedByHand(Space):
+    """H2-1: started by hand, then stopped by hand: not the job's to start"""
+    def test_it_isnt_started_again(self):
+        self.by_hand()
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        rc, out = self.run_(150, 30)
+        self.assertEqual((rc, sent(self.fake, "start")), (0, [H2]))
+        self.assertIn("1 torrent no longer held", out)
+        self.assertEqual(self.held(), {})
+
+    def test_it_isnt_stopped_again_while_space_is_low(self):
+        self.by_hand()
+        out = self.run_(40, 30)[1]
+        self.assertEqual(self.fake.posts, [])
+        self.assertIn("holding 1 torrent", out)
+        self.assertIn("no other torrent is downloading; 1 torrent left alone (started by hand)", out)
+
+    def test_the_button_leaves_it_alone_too(self):
+        self.by_hand()
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        rows = {r["hash"]: r for r in self.button(preview=True)["preview"]["rows"]}
+        self.assertEqual([rows[h]["ok"] for h in (H1, H2)], [False, True])
+        self.assertIn("started by hand since", rows[H1]["why"])
+        self.button()
+        self.assertEqual(sent(self.fake, "start"), [H2])
+
+    def test_a_client_that_needs_a_moment_to_stop_isnt_by_hand(self):
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = "downloading"
+        self.run_(40, 1)
+        self.assertNotIn("by_hand", self.held()[H1])
+        self.fake.torrents[H1]["state"] = "stoppedDL"
+        self.fake.posts.clear()
+        self.run_(150, 15)
+        self.assertEqual(sent(self.fake, "start"), [H1, H2])
+
+    def test_a_stop_without_an_answer_is_said_and_not_by_hand(self):
+        self.fake.fail_write = 504
+        self.run_(10)
+        self.fake.fail_write = None
+        for h in (H1, H2):
+            self.fake.torrents[h]["state"] = "downloading"
+        out = self.run_(10, 15)[1]
+        self.assertIn("2 torrents still downloading although a stop was sent: look in qBittorrent", out)
+        self.assertNotIn("holding", out)
+        self.assertFalse(any(v.get("by_hand") for v in self.held().values()))
+
+    def test_a_dry_run_marks_nothing(self):
+        self.run_(10)
+        self.fake.torrents[H1]["state"] = "downloading"
+        self.run_(40, 15, apply=False)
+        self.assertNotIn("by_hand", self.held()[H1])
+
+
+class Address(Space):
+    """W5-1: the client's address changed: its stopped torrents aren't "gone" """
+    NEW = "http://other:8080"
+
+    def moved(self):
+        self.run_(10)
+        self.fake.posts.clear()
+        self.old = dict(self.fake.torrents)
+        self.fake.torrents.clear()
+        return self.run_(150, 15, url=self.NEW)
+
+    def test_they_stay_held_and_it_is_said(self):
+        rc, out = self.moved()
+        self.assertEqual(rc, 1)
+        self.assertRegex(out, r"(?m)^SPACE PAUSE RESUME HELD: 2 torrents .* the address of qBittorrent changed since")
+        self.assertNotIn("no longer held", out)
+        self.assertEqual(sorted(self.held()), sorted([H1, H2]))
+        self.assertNotIn("qb:8080", json.dumps(self.held()))              # a fingerprint, never the address
+
+    def test_the_old_address_again_starts_them(self):
+        self.moved()
+        self.fake.torrents.update(self.old)
+        rc, _out = self.run_(150, 30)
+        self.assertEqual((rc, sent(self.fake, "start"), self.held()), (0, sorted([H1, H2]), {}))
+
+    def test_the_same_torrents_at_a_new_address_are_started(self):
+        self.run_(10)
+        self.fake.posts.clear()
+        rc, _out = self.run_(150, 15, url=self.NEW)
+        self.assertEqual((rc, sent(self.fake, "start"), self.held()), (0, sorted([H1, H2]), {}))
+
+    def test_the_button_takes_them_off_the_list(self):
+        self.moved()
+        rows = self.button(preview=True, url=self.NEW)["preview"]["rows"]
+        self.assertTrue(rows and all(not r["ok"] and "address changed since" in r["why"] for r in rows))
+        self.assertIn("2 no longer held: the address of qBittorrent changed", self.button(url=self.NEW)["message"])
+        self.assertEqual((self.held(), sent(self.fake, "start")), ({}, []))
+
+    def test_a_gone_one_at_the_same_address_is_dropped(self):
+        self.run_(10)
+        del self.fake.torrents[H1]
+        self.run_(150, 15)
+        self.assertEqual(self.held(), {})
+
+    def test_an_entry_from_before_the_update_is_as_before(self):
+        self.run_(10)
+        p = os.path.join(self.tmp, T.SPACE_PAUSE_STATE)
+        with open(p, encoding="utf-8") as fh:
+            st = json.load(fh)
+        for v in st["paused"].values():
+            del v["server"]
+        T.write_json_atomic(p, st)
+        self.fake.torrents.clear()
+        rc, out = self.run_(150, 15, url=self.NEW)
+        self.assertEqual((rc, self.held()), (0, {}))
+        self.assertIn("2 torrents no longer held", out)
+
+
+class Mover(unittest.TestCase):
+    """the same two in mover-pause"""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.m = MP.Model({"qbit": {"url": "http://qb:8080"}, "qbit_writes": {"enabled": True, "mover_pause": {
+            "enabled": True, "cache_map": {"/data/torrents": "/mnt/cache/t"}}}}, self.tmp)
+        self.fake = MP.FakeQb([QW.tor(h, content_path=f"/data/torrents/{h[:4]}") for h in (H1, H2)])
+
+    def run_(self, hour, minute, mover="idle", url="http://qb:8080"):
+        return quiet(T.mover_pause_run, self.m, True, qb=T.QbitClient(url, api_key="K", opener=DL.FakeOpener(self.fake)),
+                     when=DT(2026, 12, 9, hour, minute), sched=MP.SCHED, mover=(mover, ""), on_cache=set,
+                     remove_completed=lambda m: False)
+
+    def held(self):
+        with open(os.path.join(self.tmp, T.MOVER_PAUSE_STATE), encoding="utf-8") as fh:
+            return json.load(fh)["paused"]
+
+    def test_started_and_stopped_by_hand(self):
+        self.run_(2, 50)
+        self.assertEqual(sorted(self.held()), sorted([H1, H2]))
+        self.fake.torrents[H1]["state"] = "uploading"
+        self.run_(3, 5, "running")
+        self.fake.torrents[H1]["state"] = "stoppedUP"
+        self.fake.posts.clear()
+        self.run_(4, 0)
+        self.assertEqual((sent(self.fake, "start"), self.held()), ([H2], {}))
+
+    def test_another_address(self):
+        self.run_(2, 50)
+        self.fake.torrents.clear()
+        rc, out = self.run_(4, 0, url="http://other:8080")
+        self.assertEqual((rc, sorted(self.held())), (1, sorted([H1, H2])))
+        self.assertIn("MOVER PAUSE RESUME HELD: 2 torrents", out)
+
+
+class OrderlyDe(DW.FakeDe):
+    """Deluge 2: pauses one after the other, and an error at a hash it doesn't have ends the call"""
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+
+    def __call__(self, req):
+        b = json.loads(req.data)
+        if b["method"] in ("core.pause_torrent", "core.resume_torrent"):
+            have = {r["hash"]: r for r in self.rows}
+            for h in b["params"][0]:
+                if h not in have:
+                    return DL.FakeResp({"id": b["id"], "result": None, "error": {"message": f"KeyError: {h}", "code": 4}})
+                have[h]["state"] = "pausedDL" if b["method"] == "core.pause_torrent" else "downloading"
+        return super().__call__(req)
+
+
+class DelugeBatch(DW._Tmp):
+    """H6-2: one torrent of a batch is gone: those paused before it are held, and started again"""
+    def test_the_ones_before_it_are_remembered(self):
+        m = MP.Model({"deluge": {"url": "http://deluge:8112", "writes": True}, "qbit_writes": {"space_pause": {
+            "enabled": True, "pause_below_gb": 10, "resume_above_gb": 20}}}, self.tmp)
+        rows = [{"hash": h, "name": n, "state": "downloading", "progress": 0.5, "save_path": "/d"}
+                for h, n in ((H1, "A"), (H2, "B"), (H3, "C"))]
+        de = OrderlyDe([rows[0], rows[2]])                      # B is gone between the read and the stop
+        cl = DW.de_client(de)
+        cl.get = lambda path, **kw: rows if path == "torrents/info" else {}
+
+        def run(gb):
+            return quiet(T.space_pause_run, m, True, free=(gb, "/d"), readers={"deluge": cl})
+        run(5.0)
+        self.assertEqual([r["state"] for r in rows], ["pausedDL", "downloading", "downloading"])
+        self.assertEqual(list(T.space_pause_load(m)["paused"]), [H1])
+        del rows[1]
+        run(25.0)
+        self.assertEqual(rows[0]["state"], "downloading")
+        self.assertEqual(T.space_pause_load(m)["paused"], {})
+
+
+class OnThePage(C.ServiceBase):
+    """To fix and the alert don't count one that was started by hand"""
+    def state(self, svc, name, **rows):
+        with open(os.path.join(svc.state_dir, name), "w", encoding="utf-8") as fh:
+            json.dump({"paused": {h: dict({"at": "2026-12-10T12:00:00", "name": n, "sent": True}, **kw)
+                                  for h, (n, kw) in rows.items()}}, fh)
+
+    def test_to_fix_and_the_alert(self):
+        svc = self.service(jobs={})
+        self.state(svc, T.SPACE_PAUSE_STATE, **{H1: ("Alpha", {"by_hand": True}), H2: ("Beta", {})})
+        rows = []
+        svc._torrent_job_fix_items(lambda *a, **kw: rows.append((a, kw)) or {})
+        self.assertEqual([(a[3], kw["files"]) for a, kw in rows if a[2] == "space-pause"],
+                         [("1 torrent stopped while free space was low", ["Beta"])])
+        self.state(svc, T.SPACE_PAUSE_STATE, **{H1: ("Alpha", {"by_hand": True})})
+        key = "space pause: torrents still stopped"
+        svc.problems[key] = {"msg": "x", "at": S.iso(self.clock())}
+        with mock.patch.object(svc, "_resolve") as done:
+            svc._settle_space_pause(key)
+        done.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
