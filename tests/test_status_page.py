@@ -572,6 +572,26 @@ class RerunAfterARulesChange(R.Base):
         self.assertIn("It runs again by itself. Or now:", text(S.after_update_html(
             {"version": "1.1.3", "old": 1, "old_jobs": [["audit", "update"]], "due": ["audit"]})))
 
+    def test_the_update_notice_is_closed_with_nothing_to_press(self):
+        """1.2.10 (backlog 115): an open amber card pushed the news down after every update, asking for nothing"""
+        names = ["audit", "fleet", "scorecard"]
+        au = {"version": "1.1.3", "plan": False, "old": 3, "new": [], "old_jobs": [[n, "update"] for n in names]}
+
+        def fold(**kw):
+            h = S.after_update_html(dict(au, **kw), jobs={})
+            self.assertTrue(h.startswith("<details class='sc oldfold' id=after-update><summary><b>Updated to 1.1.3</b>"), h[:200])
+            self.assertIn(S.UPDATE_RUN_LABEL, h)                # the list and its button are inside
+            self.assertNotIn("small pri", h)
+            return text(h[:h.index("</summary>")])
+        self.assertIn("3 checks run again by themselves. Nothing to press here.", fold(due=names))
+        self.assertIn("3 checks run again at their next time on Tasks. Nothing to press here.", fold(due=[]))
+        self.assertIn("3 checks run again, some at their next time on Tasks.", fold(due=["audit"]))
+        self.assertIn("3 checks run again by themselves, then a plan.", fold(due=names, plan=True, coming=True))
+        for kw in ({"plan": True}, {"plan": True, "coming": True, "planned": 4}):          # a plan or an Apply waits
+            h = S.after_update_html(dict(au, due=names, **kw), jobs={})
+            self.assertTrue(h.startswith("<section class='warn afterup' id=after-update>"), h[:200])
+            self.assertIn("href='/changes'", h)
+
     def test_the_older_lists_line(self):
         names = ("import-check", "audit", "upgrade-report", "hdr-audit", "group-audit")
         tf = {"import": 5, "misscored": 5, "loops": 18, "hdr": 3, "norms": 4}

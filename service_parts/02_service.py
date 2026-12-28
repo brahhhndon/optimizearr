@@ -186,6 +186,23 @@ def small_files_changed(i):
     return out
 
 
+def template_fit(t, n, inst, profile=""):
+    """why profile template t isn't for that profile of library n (its config block inst), or "" (1.2.10):
+    one that allows 2160p and no 1080p would stop every 1080p release of a Managed 1080p library. One that allows both stays: the plan lists its
+    qualities. A Language guards only library ranks nothing here, so it may take any, and so may a profile that is a 4K
+    one by its name (Radarr's own Ultra-HD) in a 1080p library"""
+    inst = inst if isinstance(inst, dict) else {}
+    if inst.get("mode") not in ("tiered", "ladder") or library_is_4k(n, inst) or arrtool.is_4k_profile({"name": profile}):
+        return ""
+    names = []
+    for x in (t.get("value") or {}).get("qualities") or []:
+        ms = x.get("qualities") if isinstance(x, dict) else [x]
+        names += [str(q) for q in ms] if isinstance(ms, list) else [str(x.get("name"))]
+    if any("2160p" in q for q in names) and not any("1080p" in q for q in names):
+        return "allows 2160p and no 1080p, so it is for 4K libraries and 4K profiles only"
+    return ""
+
+
 def small_files_refusal(n, i):
     """"" when library n (its config block) may be given the "Smallest files" ranking, else why not, in words. It never
     writes over a score, a place or a stop of the owner's own"""
@@ -4170,6 +4187,9 @@ class Service(PushRetry):
         if not isinstance(ic, dict) or ic.get("app") != t["app"]:
             raise ValueError(f"{t['name']} is a {APP_NAMES.get(t['app'], t['app'])} template: pick a "
                              f"{APP_NAMES.get(t['app'], t['app'])} library")
+        why = template_fit(t, inst, ic, prof.strip())
+        if why:
+            raise ValueError(f"{t['name']} {why}. Nothing was staged for {inst} · {prof.strip()}.")
         val = collections.OrderedDict((k, v) for k, v in t["value"].items() if k in arrtool.QP_KEYS)
         extra = ""
         if "language" in val and (ic.get("features") or {}).get("profile_language_any"):
@@ -10605,6 +10625,32 @@ class Service(PushRetry):
         return collections.OrderedDict((n, self._view_cached("legacy", n, stamp, lambda n=n: legacy_ladder(model, n)))
                                        for n in libs)
 
+    def _staged_legacy_ladders(self, model, edits):
+        """1.2.10 (F10-1): _legacy_ladders with the staged changes in, the ladder the Ladder page draws and offers its
+        places from. A library staged to Read only has none. Abort when the staged changes don't load. A stage calls
+        it under pending_lock, so nothing is staged between the read and the write"""
+        if not edits:
+            return self._legacy_ladders(model)
+        m, keys = self._staged_model(edits), set(legacy_label_keys(model.d))
+        return collections.OrderedDict(
+            (n, legacy_ladder(m, n)) for n in self._legacy_ladders(model)
+            if m.c["instances"][n].get("mode") == "tiered"
+            and keys & set(arrtool.score_override_keys(m.d, m.c["instances"][n]) or ()))
+
+    def _legacy_ladders_to_stage(self, model, instance):
+        """_staged_legacy_ladders for a press on one library or "*", refused in words"""
+        if instance != "*" and instance not in self._legacy_ladders(model):
+            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
+                             "libraries keep their own scores.")
+        try:
+            lads = self._staged_legacy_ladders(model, self.pending_edits())
+        except arrtool.Abort as e:
+            raise ValueError(f"the changes staged so far don't load ({arrtool.redact(str(e))[:200]}): look at Changes "
+                             "first. Nothing was staged.") from None
+        if instance != "*" and instance not in lads:
+            raise ValueError(f"{instance} is staged to stop being Managed, so its scores stay as they are. Nothing was staged.")
+        return lads
+
     def _staged_scores(self):
         """{(library, key): value} of the score overrides staged on Changes (None: its removal is staged)"""
         return {(e.get("instance"), e.get("key")): e.get("value") for e in self.pending_edits()
@@ -10619,6 +10665,10 @@ class Service(PushRetry):
         if not lads:
             return {}
         lib = lib if lib in lads else next(iter(lads))
+        edits = self.pending_edits()
+        after = lads if not edits else self._view_cached(
+            "legacy-staged", "*", (self._model_stamp(model), json.dumps(edits, sort_keys=True, default=str)),
+            lambda: self._staged_legacy_ladders(model, edits))
         labels = legacy_label_keys(model.d)
         shipped = model.d["scores"]
         staged = self._staged_scores()
@@ -10633,27 +10683,27 @@ class Service(PushRetry):
             fixed = k in LEGACY_FIXED_KEYS
             where = (LEGACY_FIXED_WORDS if fixed and L["scores"].get(k) is not None else
                      legacy_where_words(L["scores"].get(k), L["levels"], L["cutoff"], L["gap"]))
-            if per.get(lib, {}).get("staged") and not fixed:
-                # S6: a place staged on Changes: where it will sit once applied (the staged score; a staged removal
-                # is the default score), not the score it has today
-                sv = per[lib]["staged_value"]
-                sv = shipped.get(k) if sv is None else sv
-                where = legacy_where_words(sv, L["levels"], L["cutoff"], L["gap"])
+            A = after.get(lib)
+            then = where if fixed or A is None else legacy_where_words(A["scores"].get(k), A["levels"], A["cutoff"], A["gap"])
+            if not fixed and A is not None and (per.get(lib, {}).get("staged") or then != where):
+                # S6: a place staged on Changes: where it will sit once applied, on the staged ladder (1.2.10: a staged
+                # rank move changes what is around it too), not the score it has today
                 where = "staged: " + re.sub(r"\A(sit|ha)s (?=above|just below|the same)", lambda m: "will " + {
-                    "sit": "sit ", "ha": "have "}[m.group(1)], where) + " once applied"
+                    "sit": "sit ", "ha": "have "}[m.group(1)], then) + " once applied"
             rows.append({"key": k, "name": cf, "tag": tag, "default": shipped.get(k), "libs": per, "fixed": fixed,
                          "where": where})
-        L = lads[lib]
+        L, A = lads[lib], after.get(lib)     # the places come from A, the staged ladder: a press places on it
+        levels = A["levels"] if A else []    # none for a library staged to stop being Managed: nothing can be placed
         opts = []
         for side, end in (("above", "under"), ("below", "over")):
-            for lv in L["levels"]:
+            for lv in levels:
                 t = f"{side}:{lv['keys'][0]}"
-                sc = legacy_place_score(L["levels"], t, L["cutoff"], L["gap"])
-                opts.append((t, slot_words(L["levels"], sc, f"just {side} {lv['name']}", **{end: lv["name"]}), sc))
+                sc = legacy_place_score(levels, t, A["cutoff"], A["gap"])
+                opts.append((t, slot_words(levels, sc, f"just {side} {lv['name']}", **{end: lv["name"]}), sc))
         other = [n for n, c in model.c["instances"].items() if c.get("app") in ("radarr", "sonarr") and n not in lads]
         return {"library": lib, "libraries": list(lads), "labels": rows, "options": opts, "cutoff": L["cutoff"],
-                "gap": L["gap"], "large": L["large"], "preset": self._legacy_preset(model, lads, staged),
-                "preset_at": next((lv["name"] for lv in L["levels"] if LEGACY_PRESET_AT in lv["keys"]), None),
+                "gap": L["gap"], "large": L["large"], "preset": self._legacy_preset(model, after, staged),
+                "preset_at": next((lv["name"] for lv in levels if LEGACY_PRESET_AT in lv["keys"]), None),
                 "others": other}
 
     @staticmethod
@@ -10690,16 +10740,14 @@ class Service(PushRetry):
                              "has no place to pick. Nothing was staged.")
         if not LEGACY_PLACE_RX.match(str(place or "")):
             raise ValueError("Place: pick one of the places in the list.")
-        lads = self._legacy_ladders(model)
-        if instance == "*":
-            libs = [n for n, L in lads.items() if L["scores"].get(key) is not None]
-            if not libs:
-                raise ValueError(f"no Managed library uses {labels[key][1]}: nothing was staged")
-        else:
-            if instance not in lads:
-                raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
-                                 "libraries keep their own scores.")
-            libs = [instance]
+        with self.pending_lock:              # the ladder it is read from and the stage: one step, nothing between
+            return self._stage_legacy_at(key, instance, place, model, self._legacy_ladders_to_stage(model, instance))
+
+    def _stage_legacy_at(self, key, instance, place, model, lads):
+        """stage_legacy's press, on the ladders with the staged changes in (under pending_lock)"""
+        libs = [n for n, L in lads.items() if L["scores"].get(key) is not None] if instance == "*" else [instance]
+        if not libs:
+            raise ValueError(f"no Managed library uses {legacy_label_keys(model.d)[key][1]}: nothing was staged")
         todo = []
         for n in libs:
             L = lads[n]
@@ -10938,15 +10986,12 @@ class Service(PushRetry):
         """the Prefer legacy files over low ranks preset: what legacy_view's preset lists, for one library or "*",
         staged the same way. -> [staged-change words]"""
         model = self.load_model()
-        lads = self._legacy_ladders(model)
-        if instance != "*" and instance not in lads:
-            raise ValueError("Library: pick one of your Managed libraries. Read only and Language guards only "
-                             "libraries keep their own scores.")
-        rows = [r for r in self._legacy_preset(model, lads, self._staged_scores()) if instance in ("*", r[0])]
-        if not rows:
-            raise ValueError("every legacy label there already ranks above x265 Tier 7: nothing was staged")
         out = []
         with self.pending_lock:
+            lads = self._legacy_ladders_to_stage(model, instance)
+            rows = [r for r in self._legacy_preset(model, lads, self._staged_scores()) if instance in ("*", r[0])]
+            if not rows:
+                raise ValueError("every legacy label there already ranks above x265 Tier 7: nothing was staged")
             before = self.pending_edits()
             try:
                 for k in dict.fromkeys(r[1] for r in rows):
@@ -11517,12 +11562,13 @@ class Service(PushRetry):
 
     # -- 1.1.2 (backlog 45): Titles by style, GET /styles. Read only: its one button is the existing bulk staging
     # (BULK_POST, the pending overlay.json), so Changes → plan → Apply makes a move real
-    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1):
+    def styles_view(self, lib=None, style=None, q="", src="", mostly="", sort="", pg=1, hide_staged=False):
         """the Titles by style page's data, offline (no arr call): every Managed library, and for one its titles by
         list (Standard, Keep, Efficient, Lossless, its styles) from the last audit's profiles, each with its files,
         size, x264/x265 counts, main groups and where the choice comes from (picked in the arr, overlay.json, a
         staged change). q, src, mostly, sort and pg filter, order and page the list (each checked against a fixed
-        set; anything else is the default)"""
+        set; anything else is the default). hide_staged: titles staged already are left out before the pages are cut
+        (1.2.10: cut first, a page of staged ones was empty while more titles waited)"""
         model = self.load_model()
         insts = model.c["instances"]
         managed = [n for n, c in insts.items() if c.get("mode") == "tiered" and c.get("app") in OVERLAY_ID]
@@ -11544,7 +11590,7 @@ class Service(PushRetry):
         mostly = mostly if mostly in STYLES_MOSTLY else ""
         sort = sort if sort in STYLES_SORTS else STYLES_SORTS[0]
         words = find_words(q)
-        rows = []
+        rows, hidden = [], 0
         for r in got["rows"]:
             if r["style"] != style:
                 continue
@@ -11555,6 +11601,9 @@ class Service(PushRetry):
             if mostly == "x265" and not (r["x265"] and r["x265"] >= r["x264"]):
                 continue
             if words and find_match(words, f"{r['title']} {r['year'] or ''}") is None:
+                continue
+            if hide_staged and r.get("staged"):
+                hidden += 1
                 continue
             rows.append(r)
         if sort == "size":
@@ -11568,7 +11617,7 @@ class Service(PushRetry):
         pg = min(max(1, _int(pg) or 1), pages)
         ov = self.safe_overlay_choices()
         return dict(out, style=style, styles=[(s_, counts.get(s_, 0)) for s_ in styles], q=str(q or "")[:100],
-                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows),
+                    src=src, mostly=mostly, sort=sort, page=pg, pages=pages, total=len(rows), hidden=hidden,
                     rows=rows[(pg - 1) * STYLES_PAGE:pg * STYLES_PAGE], app=got["app"], audited=got["audited"],
                     files_at=got["files_at"], stage=[v for v in ["Standard"] + list(ov.get(lib) or []) if v != style]
                     if lib in ov else [], stageable=lib in ov)

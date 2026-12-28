@@ -762,7 +762,8 @@ class StatusSteps(R.Base):
         self.assertNotIn("<section", h)
         self.assertNotIn("change things", h)
         three = dict(au, old=3, old_jobs=[(n, "settings") for n in ("drift", "audit", "fleet")])
-        self.assertIn("<section class='warn afterup'", S.after_update_html(three, jobs=jobs))
+        self.assertTrue(S.after_update_html(three, jobs=jobs).startswith("<details "))    # 1.2.10: nothing to press: closed
+        self.assertIn("<section class='warn afterup'", S.after_update_html(dict(three, plan=True), jobs=jobs))
         self.assertIn("Run plan and Apply", S.after_update_html(dict(au, plan=True), jobs=jobs))   # never dropped
 
 

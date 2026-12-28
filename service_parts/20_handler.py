@@ -1978,7 +1978,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1)
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -2030,7 +2030,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(clean_templates(rep), indent=1), "application/json")
             return self._send(200, render_templates(rep, self.service.profiles_page(), q,
                                                     self.service.flash.get(q.get("msg", ""), ""),
-                                                    self.service.flash.get(q.get("error", ""), "")),
+                                                    self.service.flash.get(q.get("error", ""), ""),
+                                                    insts=(self.service.cfg or {}).get("instances")),
                               "text/html; charset=utf-8")
         if path in ("/profiles", "/api/profiles"):
             d = self.service.profiles_page()

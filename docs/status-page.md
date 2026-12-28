@@ -362,7 +362,9 @@ A few things work the same on every page:
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
-  formats reach your arrs*, with a link to Changes to apply. Once the update's own plan has found changes, it
+  formats reach your arrs*, with a link to Changes to apply. With nothing to press
+  (checks that run again, or a plan that comes by itself) it is one closed line instead: *Updated to 1.0.7 · 3 checks run
+  again by themselves*, with the list and its button inside. Once the update's own plan has found changes, it
   gives their number and says *Read the plan, then Apply* instead. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
   row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
@@ -1276,7 +1278,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   and your own styles, where each stops upgrading and how many titles are in it. It also shows where the library's
   upgrades stop, its best ranks, **the upgrade search's guards** (on or off, with the config key) and the libraries that
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
-  list and stages a move for the ones you tick.
+  list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
+  and says how many.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
   this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
@@ -1344,7 +1347,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, under the Ladder's Other guides): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
-  your library), and two views that need no job: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
+  your library), and two views that need no job. A template that allows 2160p and no 1080p isn't offered for a
+  Managed 1080p library, except for a profile there that is a 4K one by its name.
+  The views: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
   scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
   under the room an unknown group's x264 release has below the listed x264 groups (about 20 on Radarr and 40 on
   Sonarr with this version's scores; see tiers.md), and a blocked release blocked, are shown above the list, worked
