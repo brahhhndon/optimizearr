@@ -137,7 +137,6 @@ class UntilGivesWay(G._Radarr):
         super().setUp()
         self.radarr.profiles[0]["cutoffFormatScore"] = 2200
         self.f = self.movie_x265(3, 2300)
-        self.f["mediaInfo"]["videoDynamicRangeType"] = ""            # read by the app: SDR, and its sound is AC3
         self.radarr.wanted_cutoff_records = [{"id": 3, "title": "Barbershop", "qualityProfileId": 1,
                                               "movieFile": {"id": self.f["id"]}}]
 
@@ -166,32 +165,6 @@ class UntilGivesWay(G._Radarr):
         ((lane, skip, guard),) = self.plan()
         self.assertEqual((lane, guard), ("cutoff", "handpicked"))
         self.assertTrue(skip.startswith("held: "))
-
-    def test_lossless_sound_or_hdr_stays_held_and_says_why(self):
-        end = "It is under the quality its profile wants, but a better quality could replace its "
-        for mi, words in (({"audioCodec": "TrueHD Atmos"}, "lossless sound (TrueHD Atmos)"),
-                          ({"audioCodec": "DTS-HD MA"}, "lossless sound (DTS-HD MA)"),
-                          ({"audioStreams": [{"codec": "AAC"}, {"codec": "FLAC"}]}, "lossless sound (FLAC)"),
-                          ({"videoDynamicRangeType": "HDR10"}, "HDR"), ({"videoDynamicRange": "HDR"}, "HDR"),
-                          ({"audioCodec": "PCM", "videoDynamicRangeType": "DV"}, "lossless sound (PCM) and HDR"),
-                          ({"audioCodec": None}, "sound or picture, which isn't known yet"),
-                          ({"videoDynamicRangeType": None}, "sound or picture, which isn't known yet")):
-            was = dict(self.f["mediaInfo"])
-            self.f["mediaInfo"].update(mi)
-            ((lane, skip, guard),) = self.plan()
-            self.f["mediaInfo"] = was
-            self.assertEqual((lane, guard), ("cf_score", "until"), mi)
-            self.assertTrue(skip.startswith("held: its file scores 2,300, at or above its profile's until score (2,200). "), skip)
-            self.assertTrue(skip.endswith(end + words), skip)
-        for mi in ({"audioCodec": "EAC3 Atmos"}, {"audioCodec": "DTS"}, {"videoDynamicRange": "SDR"}):     # neither of them
-            self.f["mediaInfo"].update(mi)
-            self.assertEqual(self.plan(), [("cutoff", "", None)], mi)
-
-    def test_at_the_wanted_quality_the_words_stay(self):
-        self.f["mediaInfo"]["audioCodec"] = "TrueHD"
-        self.radarr.wanted_cutoff_records = []
-        ((_lane, skip, _guard),) = self.plan()
-        self.assertTrue(skip.endswith("(2,200): Radarr/Sonarr won't upgrade it"), skip)
 
     def test_a_file_that_was_not_seen_is_not_let_through(self):
         self.radarr.wanted_cutoff_records = [{"id": 3, "title": "Barbershop", "qualityProfileId": 1}]
@@ -229,12 +202,11 @@ class MixedSeason(G.HeldSeason):
     """an x264 episode at the until score and an x265 one in the same season: the cutoff lane's search would look for
     every episode under the wanted quality, so all of them must be files the until score held"""
 
-    def lanes(self, under, x265=2, rich=None):
+    def lanes(self, under, x265=2):
         """the season's episodes `under` are below the wanted quality; episode 2 is x265, 1 and 3 are x264"""
         self.sonarr.profiles[0]["cutoffFormatScore"] = 2200
         files = [dict(self.FILE, id=30 + i, customFormatScore=2300, customFormats=[], relativePath=f"Season 01/e{i}.mkv",
-                      mediaInfo={"videoCodec": "x265" if i == x265 else "x264", "runTime": "24:00", "audioCodec": "AAC",
-                                 "videoDynamicRange": "", **(rich or {}).get(i, {})},
+                      mediaInfo={"videoCodec": "x265" if i == x265 else "x264", "runTime": "24:00"},
                       releaseGroup="NTb", qualityCutoffNotMet=i in under) for i in (1, 2, 3)]
         self.show(files, missing=1, history=[r for i in (1, 2, 3) for r in (     # the search's own grabs: nobody picked them
             dict(G.grab(i, 1, f"DL{i}", 2300, "Search", app="sonarr"), episodeId=10 + i),
@@ -257,11 +229,6 @@ class MixedSeason(G.HeldSeason):
     def test_every_file_under_the_quality_was_held(self):
         self.assertEqual(self.lanes((1, 3)), [("cutoff", None)])
         self.assertEqual(self.lanes((1,)), [("cutoff", None)])
-
-    def test_a_season_with_lossless_sound_or_hdr_stays_held(self):
-        for i, mi in ((1, {"audioCodec": "FLAC"}), (3, {"videoDynamicRange": "HDR"}), (2, {"audioCodec": "TrueHD Atmos"}),
-                      (1, {"audioCodec": ""})):
-            self.assertEqual(self.lanes((1, 3), rich={i: mi}), [("x264", "until")], (i, mi))
 
     def test_another_file_under_the_quality_keeps_it_held(self):
         self.assertEqual(self.lanes((1, 2)), [("x264", "until")])
@@ -288,8 +255,6 @@ class TwoADay(G._Radarr):
         ids = sorted({f["movieId"] for f in self.radarr.files})[:3]
         self.radarr.wanted_cutoff_records = [
             {"id": i, "title": f"Film {i}", "qualityProfileId": 1, "movieFile": {"id": self.movie_x265(i, 2300)["id"]}} for i in ids]
-        for f in self.radarr.files:
-            f["mediaInfo"].update(audioCodec="AC3", videoDynamicRangeType="")
         self.assertEqual(len(ids), 3)
         rc, out = self.run_cmd(T.cmd_sweep, apply=True, preview=None, probe=None, batch=5, pause=0, max_batches=3)
         sent = [c for c in self.radarr.commands if c.get("name") == "MoviesSearch"]
@@ -301,19 +266,12 @@ class WhyNotSaysTheSame(W.WhyNot):
         self.radarr.profiles[0]["cutoffFormatScore"] = 1
         f = next(f for f in self.radarr.files if f["movieId"] == 1)
         f["customFormatScore"] = 1990
-        f["mediaInfo"].update(audioCodec="AC3", videoDynamicRangeType="")
         t = self.one("Fast Five")
         self.assertIn("until score", t["verdict"])
         f["qualityCutoffNotMet"] = True
         t = self.one("Fast Five")
         self.assertEqual([(x["lane"], x["skip"]) for x in t["targets"]], [("cutoff", "")])
         self.assertFalse([x for x in t["notes"] if "until score" in x])
-        f["mediaInfo"]["videoDynamicRangeType"] = "HDR10"             # Why not says the same as the search's own list
-        t = self.one("Fast Five")
-        why = ("its file scores 1,990, at or above its profile's until score (1). It is under the quality its profile wants, but "
-               "a better quality could replace its HDR")
-        self.assertEqual([(x["lane"], x["skip"]) for x in t["targets"]], [("x264", "held: " + why)])
-        self.assertEqual([x for x in t["notes"] if "until score" in x], ["held: " + why])
 
 
 for _n in [n for n in dir(W.WhyNot) if n.startswith("test_")]:
@@ -329,12 +287,6 @@ class TitlePage(unittest.TestCase):
         words = " ".join(S.title_state(res, {})["words"])
         self.assertIn("reaches its target (2,200), but its quality is under Bluray-1080p", words)
         self.assertIn("the upgrade search still looks for a better release", words)
-        res["search"]["rows"] = [{"lane": "x264", "skip": "held: its file scores 2,300, at or above its profile's until score "
-                                  "(2,200). It is under the quality its profile wants, but a better quality could replace its "
-                                  "lossless sound (TrueHD)"}]
-        words = " ".join(S.title_state(res, {})["words"])
-        self.assertIn("a better quality could replace its lossless sound (TrueHD)", words)
-        self.assertNotIn("still looks", words)
 
 
 del _Results                                                  # a base only: not a test class of this module

@@ -4138,6 +4138,8 @@ HELD_FIX_UNREAD = ("Nothing to do here: it clears by itself once Radarr/Sonarr's
                    "and score-drift guards need it).")
 HELD_FIX_BLOCKED = ("Check the release (Why not, or the title's Diagnostics), then fix the format or replace the file "
                     "yourself. A file scored as blocked is never let through from here.")
+HELD_FIX_CHOICE = ("Leave it. You chose this for the library: to have such files searched again, untick it under Settings → "
+                   "Schedule, on the upgrade search's row.")
 
 
 # 1.1.3 (MEDIA-7): the block is "Not original language", and the file's own audio has that language
@@ -4258,7 +4260,8 @@ def held_fix_row(lib, libs, r, ov=None, styles_from=None):
             a["bulk_files"] = files
     # 1.1.3: a held row needs nothing from the owner, except one whose file is scored as blocked
     fix = held_lang_words(r) if "blocked" in gs else None
-    fix = fix or (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs else HELD_FIX)
+    fix = fix or (HELD_FIX_BLOCKED if "blocked" in gs else HELD_FIX_UNREAD if "unread" in gs
+                  else HELD_FIX_CHOICE if any(g in arrtool.SWEEP_HOLDS for g in gs) else HELD_FIX)
     said = held_words(holds[0][1] or arrtool.SWEEP_GUARD_WORDS.get(holds[0][0], ''))
     if gs[0] == "blocked" and held_lang_words(r):
         said = _HELD_MAYBE_RX.sub(lambda m: f", a false match: its audio has {r['lang']['orig']}", said)

@@ -505,6 +505,24 @@
     "disk_guards": {},
     "exclude_tags": {},
     "health_guard": {},
+    "hold_hdr": {
+     "type": "object",
+     "patternProperties": {
+      "^_": {}
+     },
+     "additionalProperties": {
+      "type": "boolean"
+     }
+    },
+    "hold_lossless": {
+     "type": "object",
+     "patternProperties": {
+      "^_": {}
+     },
+     "additionalProperties": {
+      "type": "boolean"
+     }
+    },
     "include_tags": {},
     "indexer_backoff_share": {},
     "indexer_guard": {},

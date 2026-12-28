@@ -67,7 +67,8 @@ versions.
      false; never set one false.
 
    These are in none of those lists, and the rule is the same: `sweep.repair_quality` and `sweep.skip_file_only`
-   (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
+   (never set them); `sweep.hold_hdr` and `sweep.hold_lossless` (never set one, and never take one out);
+   the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
    `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
    `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
    `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon then deletes what was watched only there);

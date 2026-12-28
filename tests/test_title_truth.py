@@ -287,7 +287,6 @@ class ThreeAnswers(RV.Base, Quiet):
     def test_an_x264_file_at_its_target_under_the_cutoff(self):
         until = next(p for p in self.radarr.profiles if p["id"] == 1)["cutoffFormatScore"]
         f = self.file(customFormatScore=until + 100, qualityCutoffNotMet=True)
-        f["mediaInfo"] = dict(f["mediaInfo"], audioCodec="AC3", videoDynamicRangeType="")      # no lossless sound, no HDR
         self.radarr.wanted_cutoff_records = [dict(next(m for m in self.radarr.items if m["id"] == 1), movieFile=f)]
         skips, v, w = self.answers()
         self.assertEqual(skips, [""])                       # 1.2.9 (136): the cutoff lane searches it

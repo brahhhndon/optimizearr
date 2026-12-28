@@ -1950,7 +1950,8 @@ CONFIG_KEY_WORDS = {"url": "address", "discovery_url": "address", "mode": "mode"
                     "max_searches_per_day_sweep": "searches a day",
                     # 1.0.5: sweep.lanes.<lane>, as the Schedule row and Upgrade search name them (SWEEP_LANE_WORDS)
                     **{f"lanes.{k}_sweep": f"{w} searches a day" for k, w in SWEEP_LANE_WORDS.items()},
-                    "own_score_under_sweep": "your numbers (search files that score under)"}
+                    "own_score_under_sweep": "your numbers (search files that score under)",
+                    "hold_hdr_sweep": "hold files with HDR", "hold_lossless_sweep": "hold files with lossless sound"}
 
 
 def _config_labels():
@@ -2002,6 +2003,8 @@ def config_key_name(k, labels=None):
         rest = ".".join(parts[1:])
         if parts[1] == "own_score_under" and len(parts) > 2:
             return f"Upgrade search: search files that score under, in {'.'.join(parts[2:])}"
+        if parts[1] in arrtool.SWEEP_HOLDS.values() and len(parts) > 2:
+            return f"Upgrade search: {CONFIG_KEY_WORDS[parts[1] + '_sweep']}, in {'.'.join(parts[2:])}"
         return f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep') or CONFIG_KEY_WORDS.get(rest) or words(rest)}"
     if parts[0] in ("notify", "service", "connection") and len(parts) >= 2:
         rest = ".".join(parts[1:]) if parts[0] != "connection" else k
@@ -2070,7 +2073,7 @@ def config_change_words(path, mutate, cap=8):
         elif parts[0] == "sweep" and len(parts) >= 2:
             # the upgrade search's own quiet hours, batch and pace, not the notifications' words
             rest = ".".join(parts[1:])
-            name = (config_key_name(k, labels) if parts[1] == "own_score_under" else
+            name = (config_key_name(k, labels) if parts[1] in ("own_score_under", *arrtool.SWEEP_HOLDS.values()) else
                     f"Upgrade search: {CONFIG_KEY_WORDS.get(rest + '_sweep', rest)}")
         elif parts[0] in ("notify", "service", "connection", "sweep"):
             name = CONFIG_KEY_WORDS.get(".".join(parts[1:]) if parts[0] != "connection" else k,
@@ -2726,7 +2729,7 @@ def sweep_cost_notes(svc, mutate=None):
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
                              r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
-                             r"ln_(?:language|hdr|badfile|own_score)|os_shown|os_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
+                             r"ln_(?:language|hdr|badfile|own_score)|os_shown|hold_shown|(?:os|hold_hdr|hold_lossless)_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
 
 def schedule_typed_values(f, err=None):
@@ -2857,6 +2860,7 @@ def sweep_pace_form(f, cfg):
     out = _skip_file_only_form(f, sw)
     out.update(_sweep_first_form(f, sw, cfg))
     out.update(_own_score_form(f, sw, cfg))
+    out.update(_sweep_holds_form(f, sw, cfg))
     if "sw_shown" not in f:
         return out
     qh = f.get("sw_quiet", "").strip()
@@ -3080,14 +3084,67 @@ def search_first_confirm(cfg, lib, do, seen):
                "the save is logged in the Activity log first.</p>")
 
 
+# 1.2.9 (the owner's choice of 2026-12-28): two ticks a library, off by default: its files with HDR, or with lossless
+# sound, are kept from the search for a better quality (arrtool.SWEEP_HOLDS)
+SWEEP_HOLD_WORDS = (
+    "Radarr and Sonarr look at quality before score. So when a file is below the quality its profile wants, the Cutoff unmet search "
+    "can replace it with a better quality that has no HDR or no lossless sound. Ticked, that search leaves the library's files "
+    "with it alone, and files whose picture or sound the app hasn't read yet. In a season, one such file is enough. The searches for a "
+    "better score still look for them, and Radarr and Sonarr can still replace one by themselves.")
+
+
+def _sweep_holds_form(f, sw, cfg):
+    """the ticks -> {"hold_hdr" / "hold_lossless": {library: true} or None} for what changed. Unticked takes a library's true
+    out; whatever else the block holds stays as written. {} when the form didn't show them"""
+    if f.get("hold_shown") != "1":
+        return {}
+    out = {}
+    for k in arrtool.SWEEP_HOLDS.values():
+        was = sw.get(k) if isinstance(sw.get(k), dict) else {}
+        new = dict(was)
+        for n in sweep_first_libraries(cfg):
+            if f.get(f"{k}_{n}") == "on":
+                new[n] = True
+            elif new.get(n) is True:
+                del new[n]
+        if new != was:
+            out[k] = new or None
+    return out
+
+
+def sweep_holds_changed(a, b):
+    """[(library, ["hold files with HDR on", ...])] of what differs between two sweep blocks"""
+    on = [{(k, n) for k in arrtool.SWEEP_HOLDS.values() if isinstance(sw.get(k), dict) for n, v in sw[k].items() if v is True}
+          for sw in (a, b)]
+    out = {}
+    for k, n in sorted(on[0] ^ on[1]):
+        out.setdefault(n, []).append(f"{CONFIG_KEY_WORDS[k + '_sweep']} {'on' if (k, n) in on[1] else 'off'}")
+    return sorted(out.items())
+
+
+def sweep_holds_field(sw, libs, typed=None):
+    """a line per library with its two ticks, and what they do"""
+    libs = [str(x) for x in libs or ()]
+    if not libs:
+        return ""
+
+    def tick(k, n):
+        on = f"{k}_{n}" in typed if typed else isinstance(sw.get(k), dict) and sw[k].get(n) is True
+        return (f"<label><input type=checkbox class=sw name='{k}_{_e(n)}'{' checked' if on else ''}> {_e(n)}: "
+                f"{CONFIG_KEY_WORDS[k + '_sweep']}</label>")
+    return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
+            + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
+            + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
+
+
 def schedule_save_tone(f, cfg):
-    """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only on or off (it changes what
-    the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the
+    """the plain Schedule save's confirm color: amber when it turns sweep.skip_file_only, or a hold of HDR or lossless sound,
+    on or off (it changes what the upgrade search does, as the other sweep switches' amber confirms; the owner's call, 1.0.10), else the
     default (None)"""
     if (f or {}).get("section") != "schedule":
         return None
     sw = (cfg or {}).get("sweep") if isinstance((cfg or {}).get("sweep"), dict) else {}
-    return "warn" if _skip_file_only_form(f, sw) else None
+    return "warn" if _skip_file_only_form(f, sw) or _sweep_holds_form(f, sw, cfg) else None
 
 
 def _skip_file_only_form(f, sw):
@@ -3444,7 +3501,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
             + sweep_skip_file_only_field(sw, typed)
-            + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
+            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 

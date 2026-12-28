@@ -748,7 +748,8 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
 SWEEP_GUARD_KEYS = {"blocked": "respect_blocked", "handpicked": "respect_handpicked", "drift": "respect_score_drift",
                     "compact": "respect_compact_collections"}
 # the order a held row names its guard in (the first that holds), and the preview's words for each class
-SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained")
+SWEEP_GUARD_ORDER = ("until", "blocked", "handpicked", "drift", "compact", "unread", "grabbed", "once", "gained",
+                     "hdr", "lossless")
 SWEEP_GUARD_WORDS = {
     "until": "at its profile's until score",
     "blocked": "scored as blocked",
@@ -760,7 +761,14 @@ SWEEP_GUARD_WORDS = {
     "grabbed": "its release scored higher than the file does",
     "once": "searched once, and where it came from isn't known",
     "gained": "the last round gained nothing",
+    # 1.2.9: the owner's choice per library (SWEEP_HOLDS)
+    "hdr": "your hold on HDR",
+    "lossless": "your hold on lossless sound",
 }
+# 1.2.9 (the owner's choice of 2026-12-28): Radarr and Sonarr look at the quality before the score, so a better quality
+# can cost a file its HDR or its lossless sound. {guard: the sweep key, {library: true}}: only an explicit true holds a
+# library's files with it back from the search for a better quality (the cutoff lane), and off is the default
+SWEEP_HOLDS = {"hdr": "hold_hdr", "lossless": "hold_lossless"}
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
 DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
                                  # went from 25 to -525 is no choice to keep, and the search may replace it
@@ -789,6 +797,31 @@ SWEEP_ALLOW_NAMES = 5            # file names a held row keeps for the confirm (
 def sweep_guards_on(sw):
     """{guard: on}: every guard is on unless its sweep key is false"""
     return {g: (sw or {}).get(k) is not False for g, k in SWEEP_GUARD_KEYS.items()}
+
+
+def sweep_holds_on(sw, n):
+    """the guards of SWEEP_HOLDS the owner turned on for library n"""
+    maps = {g: (sw or {}).get(k) for g, k in SWEEP_HOLDS.items()}
+    return [g for g, v in maps.items() if isinstance(v, dict) and v.get(n) is True]
+
+
+def held_kind(g, files, lossless_re):
+    """why a hold of SWEEP_HOLDS keeps these files (the movie's, or the whole season's: a search can replace each), or "".
+    A file whose sound or picture the app hasn't read is kept too, and so is a title none of whose files was seen"""
+    unread, what = not files, "lossless sound" if g == "lossless" else "HDR"
+    for f in files or ():
+        mi = f.get("mediaInfo") or {}
+        if g == "lossless":
+            codecs = audio_codecs(mi)
+            hit = next((c for c in codecs if re.search(lossless_re, c, re.I)), "")
+            unread = unread or not codecs
+        else:
+            kinds = [mi.get(k) for k in ("videoDynamicRangeType", "videoDynamicRange")]
+            hit = next((str(k).strip() for k in kinds if str(k or "").strip().upper() not in ("", "SDR")), "")
+            unread = unread or kinds == [None, None]
+        if hit:
+            return f"it has {what}{f' ({hit[:30]})' if hit != what else ''}, which you hold for this library (sweep.{SWEEP_HOLDS[g]})"
+    return f"whether it has {what} isn't known yet, and you hold that for this library (sweep.{SWEEP_HOLDS[g]})" if unread else ""
 
 
 def _hist_int(v):
@@ -1226,6 +1259,9 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
         if cc:
             out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
                                     f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))
+    if (r or {}).get("lane") in ("cutoff", "missing"):      # missing: a season search could replace the files that are there
+        out += [(g, why) for g in sweep_holds_on(ctx.get("sw"), r["instance"])
+                if (why := held_kind(g, season_files, ctx.get("lossless_re")))]
     return out
 
 
@@ -1263,20 +1299,6 @@ def false_language_block(files, prof, item):
     return out
 
 
-def rich_words(files, lossless_re):
-    """1.2.9: what a release of a better quality could take from these files: "its lossless sound (TrueHD) and HDR", or ""
-    with none of it. A file whose sound or picture the app hasn't read isn't known, so it is held too"""
-    sound, hdr, known = "", False, isinstance(lossless_re, str)
-    for f in files or ():
-        mi = (f.get("mediaInfo") if isinstance(f, dict) else None) or {}
-        codecs, kinds = audio_codecs(mi), [mi.get(k) for k in ("videoDynamicRangeType", "videoDynamicRange")]
-        known = known and bool(codecs) and kinds != [None, None]
-        sound = sound or next((c for c in codecs if isinstance(lossless_re, str) and re.search(lossless_re, c, re.I)), "")
-        hdr = hdr or any(str(k or "").strip().upper() not in ("", "SDR") for k in kinds)
-    has = [f"lossless sound ({sound[:30]})"] * bool(sound) + ["HDR"] * hdr
-    return "its " + " and ".join(has) if has else "" if known else "its sound or picture, which isn't known yet"
-
-
 def hold_rows(rows, note, *args):
     """mark each row hold_reasons holds: r["guard"] and r["guard_why"] (the first; plan_skip reads them), r["holds"]
     (every one), and the files it would replace (files_fp, their names without a folder, their count: the allow's
@@ -1285,8 +1307,6 @@ def hold_rows(rows, note, *args):
         hs = hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, item_id)
         if hs:
             r["guard"], r["guard_why"] = hs[0]
-            if hs[0][0] == "until":
-                r["rich"] = rich_words(season_files, ctx.get("lossless_re"))
             r["holds"] = [list(h) for h in hs]
             r["files_fp"] = files_fp(season_files)
             r["files_n"] = len(season_files)
@@ -1406,8 +1426,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     until score, block-scored, hand-picked, scored lower than at its grab, a compact collection) carries "guard" and
     "guard_why": it is listed, never searched (plan_skip)"""
     model = library_model(model, n)          # the library's own rank moves (rank-moves.json schema 2)
-    # hold_rows: the title's original language, and which sound is lossless
-    ctx = dict(ctx, orig={it.get("id"): it}, lossless_re=model.d["lossless_audio_re"])
+    ctx = dict(ctx, orig={it.get("id"): it})      # hold_rows: the title's original language
     note = notes.append if notes is not None else (lambda *_: None)
     lanes, min_gain, sw, tier_names = ctx["lanes"], ctx["min_gain"], ctx["sw"], ctx["tier_names"]
     rows, unsafe = [], 0
@@ -1829,8 +1848,10 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     """the guards on one library's cutoff-lane rows, in place (hold_rows). movies: {item id: its wanted record (Radarr),
     or {"qualityProfileId"} (Sonarr)}. Radarr: the movies' scored files, read 200 a call; Sonarr: the season's files
     wanted_targets read already. A file that can't be read leaves its row as it
-    was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held)"""
-    if not any(sweep_guards_on(sw).values()):
+    was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held, but for
+    the owner's holds of HDR and lossless sound)"""
+    keeps = sweep_holds_on(sw, n)
+    if not any(sweep_guards_on(sw).values()) and not keeps:
         return rows
     pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
     names, R = set(), None
@@ -1838,7 +1859,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
     ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n, plist), "orig": movies}
+           "rescored": rescored_reader(model, n, plist), "orig": movies, "lossless_re": model.d["lossless_audio_re"]}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1847,17 +1868,18 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         for r in rows:
             m = movies.get(r["id"]) or {}
             f = dict(m.get("movieFile") or {}, **(mfile.get(r["id"]) or {}))
-            if not f:
+            if not f and not keeps:
                 continue
             prof = pfull.get(m.get("qualityProfileId")) or {}
-            hold_rows([r], lambda *_: None, (r, [], [f], [f], prof, prof.get("name") or "", ctx, app, r["id"]))
+            hold_rows([r], lambda *_: None, (r, [], [f] if f else [], [f] if f else [], prof, prof.get("name") or "",
+                                             ctx, app, r["id"]))
     else:
         series_files = collections.defaultdict(list)
         for (sid, _sn), fs in season_files.items():
             series_files[sid] += fs
         for r in rows:
             fs = season_files.get((r["id"], r["season"])) or []
-            if not fs:
+            if not fs and not keeps:
                 continue
             prof = pfull.get((movies.get(r["id"]) or {}).get("qualityProfileId")) or {}
             hold_rows([r], lambda *_: None, (r, [], fs, series_files[r["id"]], prof, prof.get("name") or "", ctx, app,
@@ -3513,22 +3535,14 @@ def until_gives_way(rows, lanes):
     by Radarr/Sonarr, so the until score's hold gives its place to the cutoff lane's row of the same title (season): that
     row has its own guards, its own daily limit and the same rests. Only while the cutoff lane is on, for a row whose
     file was seen (its guards could look), and in a season when every file under the wanted quality ("under") is one of
-    the held row's own: another one was no target of it, and the search would look for its episode too. A title (season)
-    with lossless sound or HDR stays held, and guard_why says so: the app looks at the quality first, so a plain 1080p
-    file would replace a good 720p one (the owner's choice of 2026-12-28). -> (the rows left, the season keys that gave
+    the held row's own: another one was no target of it, and the search would look for its episode too. That row's guards
+    keep HDR and lossless sound where the owner holds them (SWEEP_HOLDS). -> (the rows left, the season keys that gave
     way: their missing episodes are still searched one by one)"""
     under = {season_key(r): set(r["file_ids"] if r.get("app") == "radarr" else r.get("under") or ()) for r in rows
              if r["lane"] == "cutoff" and r.get("file_ids")} if lanes.get("cutoff") != 0 else {}
     gone = {season_key(r) for r in rows if r.get("guard") == "until" and r["lane"] in ("x264", "cf_score")
             and lanes.get(r["lane"]) != 0 and under.get(season_key(r))
             and under[season_key(r)] <= set(r.get("files") or r.get("file_ids") or ())}
-    for r in rows:
-        if r.get("guard") == "until" and season_key(r) in gone and r.get("rich"):
-            r["guard_why"] = r["guard_why"].replace(
-                ": Radarr/Sonarr won't upgrade it", ". It is under the quality its profile wants, but a better quality "
-                f"could replace {r['rich']}")
-            r["holds"] = [["until", r["guard_why"]]]
-    gone -= {season_key(r) for r in rows if r.get("guard") == "until" and r.get("rich")}
     return [r for r in rows if not (r.get("guard") == "until" and r["lane"] != "cutoff" and season_key(r) in gone)], gone
 
 

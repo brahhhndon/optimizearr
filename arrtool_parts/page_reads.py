@@ -443,7 +443,7 @@ def _protected_context(model, n, cli, app, sw, prov):
     plist = cli.get("/qualityprofile") or []
     ctx = {"sw": sw, "pfull": {p["id"]: p for p in plist}, "profs": {p["id"]: p["name"] for p in plist}, "mfile": {},
            "prov": prov, "compact_names": set(), "tier_names": set(), "label_cost": label_cost_reader(model, n, app, None),
-           "rescored": rescored_reader(model, n, plist)}
+           "rescored": rescored_reader(model, n, plist), "lossless_re": model.d["lossless_audio_re"]}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:                                    # noqa: BLE001  set but not read: every title is left out
@@ -627,7 +627,8 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             continue
         if n not in prov_cache and any(sweep_guards_on(sw).values()):
             prov_cache.update(read_provenance(model, {n: clients[n]}, sw, now_ts))   # never read yet: read now
-        ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
+        ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model,
+                   lossless_re=model.d["lossless_audio_re"])
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
         if app == "radarr":
@@ -661,12 +662,10 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
-        was = [(r, r["guard_why"]) for r in rows if r.get("guard") == "until"]
-        gone = until_gives_way(rows, lanes)[1]
-        for r, why in was:        # 1.2.9: not held after all (its place is the cutoff lane's), or held for another reason
-            lead = (f"season {r['season']}: " if r["season"] not in ("", None) else "") + "held: "
-            res["notes"] = [lead + r["guard_why"] if x == lead + why else x for x in res["notes"]
-                            if x != lead + why or season_key(r) not in gone]
+        for k in until_gives_way(rows, lanes)[1]:     # 1.2.9: not held after all: its place is the cutoff lane's
+            r = next(r for r in rows if r.get("guard") == "until" and season_key(r) == k)
+            res["notes"] = [x for x in res["notes"] if x != (
+                f"season {r['season']}: " if r["season"] not in ("", None) else "") + f"held: {r['guard_why']}"]
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]
