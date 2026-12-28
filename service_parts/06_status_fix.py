@@ -2872,14 +2872,21 @@ UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr a
                               r"Optimizearr)(?=, so a cross-seed)")
 
 
+# 1.2.6: the cross-seed check's own words for a folder or file it couldn't read (_hardlink_index, _payload_files)
+UNREAD_KEEPS_RX = re.compile(r"cross-seed check incomplete \(.+ (?:could not be read|is not readable here)\)|its files could not all be read")
+
+
 def untold_client_help(why):
     """1.2.1: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
     at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
-    (a root folder that is the whole share holds every torrent); else ("", "")"""
+    (a root folder that is the whole share holds every torrent), or because a folder couldn't be read; else ("", "")"""
     if "it is in (or holds) an app's root folder" in str(why or ""):
         return "It is in an app's root folder, or around it", (
             "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
             "or Sonarr (Settings → Media Management). If only the paths look alike, fill in Settings → General → Folders.")
+    if UNREAD_KEEPS_RX.match(str(why or "")):
+        return "A file or folder among the torrents couldn't be read", (
+            "Let the container's user read it (the container's PUID and PGID), and check that its disk or mount is there.")
     m = UNTOLD_CLIENT_RX.match(str(why or ""))
     if not m:
         return "", ""
@@ -5653,7 +5660,7 @@ _FIXT_RX = re.compile(r"<table class=fixt>.*?</table>", re.S)
 
 # what a row's folded list holds ("5 files", "5 series", "24 titles"): its noun and plural
 FILES_NOUNS = {"file": "files", "series": "series", "title": "titles", "request": "requests", "episode": "episodes",
-               "library": "libraries", "key": "keys"}
+               "library": "libraries", "key": "keys", "folder": "folders"}
 
 
 def fix_file_li(f):

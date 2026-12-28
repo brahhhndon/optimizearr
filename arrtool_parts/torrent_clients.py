@@ -1878,12 +1878,6 @@ class _LinkIndex(collections.defaultdict):
 UNREAD_MAX = 50                       # folders a report names that couldn't be read; its count is of them all
 
 
-def not_there(e):
-    """1.2.6: does this error say that the file or folder isn't there (gone while a check walked)? Any other one says that
-    it is and can't be read: a report names it, and never counts it as empty"""
-    return isinstance(e, (FileNotFoundError, NotADirectoryError))
-
-
 def shut_folders_words(paths, n=0):
     """"2 folders couldn't be read: a, b" for a report's notes. n: how many there are, when paths are the first of them"""
     n = max(n, len(paths))
@@ -1947,16 +1941,18 @@ def _xseed_index(st):
             # the walk leaves the Usenet folders out, but a torrent saved there may symlink into another's files
             # (1.2.6: one whose folder isn't here or can't be read may too: then nobody can tell)
             for lp in [p for p in st["by_local"] if usenet_forbidden(p)]:
-                errs = []
+                errs, found = [], [lp]
                 for d, dirs, files in os.walk(lp, onerror=errs.append):
-                    idx.links += [(p, os.path.realpath(p)) for p in (os.path.join(d, x) for x in dirs + files)
-                                  if os.path.islink(p)]
-                if not os.path.isdir(os.path.dirname(lp)) or any(
-                        not isinstance(e, (FileNotFoundError, NotADirectoryError)) for e in errs):
+                    found += [os.path.join(d, x) for x in dirs + files]
+                for p in found:                     # lstat, not islink: that says "no link" of one it can't look at
+                    try:
+                        if stat.S_ISLNK(os.lstat(p).st_mode):
+                            idx.links.append((p, os.path.realpath(p)))
+                    except OSError as e:
+                        errs.append(e)
+                if not os.path.isdir(os.path.dirname(lp)) or not all(not_there(e) for e in errs):
                     st["index"] = None, "a torrent's folder under a usenet folder could not be read"
                     break
-                if os.path.islink(lp):
-                    idx.links.append((lp, os.path.realpath(lp)))
     return st["index"]
 
 

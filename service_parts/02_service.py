@@ -17972,10 +17972,11 @@ class Service:
         shut = _strs(ta.get("unread"))
         if shut:                                 # 1.2.6: said and not counted: what is in them is in no list
             n_ = max(len(shut), _int(ta.get("unread_count")))
-            add("storage", None, "torrents-unread", f"{plural(n_, 'torrent folder')} couldn't be read",
+            it_ = add("storage", None, "torrents-unread", f"{plural(n_, 'torrent folder')} couldn't be read",
                 "The torrent check couldn't look in " + ("it" if n_ == 1 else "them") + " (or not in all of "
                 + ("it" if n_ == 1 else "them") + "), so files left behind and dangerous names there aren't listed.",
-                UNREAD_FIX, files=[short_path(x) for x in shut])["info"] = True
+                UNREAD_FIX, files=[short_path(x) for x in shut])
+            it_["info"], it_["files_noun"] = True, "folder"
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue

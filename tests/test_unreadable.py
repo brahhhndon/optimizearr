@@ -186,12 +186,112 @@ class EveryOtherCaller(Breaks, DC._Folders):
         self.close(os.path.join(self.t, "other/Theirs"), self.LISTED)
         self.all_keep("could not be read")
 
+    def test_a_torrent_under_a_usenet_folder(self):
+        """that folder is walked on its own: a symlink there to this file, in a folder that is closed or only listed"""
+        d = os.path.join(self.t, "usenet/complete/Theirs")
+        os.makedirs(d)
+        os.symlink(self.mine, os.path.join(d, "b.mkv"))
+        self.torrents["o1"].update(save_path="/data/usenet/complete", content_path="/data/usenet/complete/Theirs")
+        self.all_keep("cross-seeded: symlinked from")
+        for p in (d, os.path.dirname(d)):
+            for mode in (0, self.LISTED):
+                back = self.close(p, mode)
+                self.all_keep("could not be read")
+                back()
+        os.remove(os.path.join(d, "b.mkv"))
+        self.assertEqual(set(self.every().values()), {""})
+
     def test_its_own_folder_only_listed(self):
         os.link(self.mine, os.path.join(self.t, "other/Theirs/b.mkv"))
         self.close(os.path.join(self.t, "movies/Film"), self.LISTED)
         for who, why in self.every().items():
             self.assertNotEqual(why, "", who)
         self.assertIsNone(T._payload_files(os.path.join(self.t, "movies/Film")))       # by itself too, whatever the folders' walk says
+
+
+class FinishedOrFake(Breaks, LB.Base):
+    """a download that finished after it was taken off a queue: a fake only when it is certain that nothing is there"""
+    journal = LB.FinishedSince.journal
+
+    def setUp(self):
+        super().setUp()
+        self.journal("H1")
+        self.d = os.path.realpath(__import__("tempfile").mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.film, self.other = os.path.join(self.d, "Film.mkv"), os.path.join(self.d, "other.mkv")
+        for p in (self.film, self.other):
+            open(p, "w").close()
+
+    def kind(self):
+        t = Q.torrent("h1", progress=1.0, state="stalledUP", added_on=self.t - 9 * 86400, name="Film.mkv", save_path="/data",
+                      content_path="/data/Film.mkv")
+        snap = {"torrents": {"h1": t}, "path_maps": {"qbit": {"/data": self.d}}}
+        return T.left_finished(self.model, snap, (), {"radarr": (self.radarr, "radarr", "6")})["h1"][2]
+
+    def test_a_file_that_cannot_be_looked_at_is_there(self):
+        self.assertEqual(self.kind(), "finished")
+        for mode in (0, 0o444):
+            back = self.close(self.d, mode)
+            self.assertEqual(self.kind(), "finished", oct(mode))
+            back()
+        real = os.lstat
+
+        def lstat(p, **kw):
+            if p == self.film:
+                raise OSError(errno.EIO, "Input/output error", p)
+            return real(p, **kw)
+        with mock.patch.object(os, "lstat", lstat):
+            self.assertEqual(self.kind(), "finished")
+
+    def test_gone_is_a_fake_unless_the_whole_folder_is_empty(self):
+        os.remove(self.film)
+        self.assertEqual(self.kind(), "nofile")
+        back = self.close(self.d, 0o111)                      # not there, but what else is can't be told
+        self.assertEqual(self.kind(), "finished")
+        back()
+        os.remove(self.other)                                 # the bare folder a gone mount leaves
+        self.assertEqual(self.kind(), "finished")
+        os.rmdir(self.d)
+        self.assertEqual(self.kind(), "finished")
+
+
+class LeavingSoonSecondLibrary(Breaks, unittest.TestCase):
+    """two libraries on one folder, seen at two paths"""
+
+    def setUp(self):
+        self.d = os.path.realpath(__import__("tempfile").mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.top = os.path.join(self.d, "movies")
+        self.own = os.path.join(self.top, "Film")
+        os.makedirs(self.own)
+        with open(os.path.join(self.own, "b.mkv"), "w") as fh:
+            fh.write("x" * 9)
+        os.symlink(self.top, os.path.join(self.d, "again"))
+        # as a mount does it, not a symlink: two real paths, one folder
+        real, again = os.path.realpath, os.path.join(self.d, "again")
+        p = mock.patch.object(os.path, "realpath", lambda p, **k: p if str(p).startswith(again) else real(p, **k))
+        p.start()
+        self.addCleanup(p.stop)
+        self.model = types.SimpleNamespace(c={"storage": {"path_map": {"/a": self.top, "/b": os.path.join(self.d, "again")}}})
+
+    def ask(self, others=None):
+        o = {"id": 3, "title": "Film", "path": "/b/Film", "hasFile": True, "movieFile": {"id": 1, "path": "/b/Film/b.mkv", "size": 9}}
+        return T.folder_delete_refusal(self.model, "/a/Film", {"b": (None, "radarr", [o])} if others is None else others, [])
+
+    def test_a_folder_that_cannot_be_looked_in(self):
+        self.assertIn("in the same folder", self.ask())
+        for p in (self.own, self.top):
+            for mode in (0, 0o444):
+                back = self.close(p, mode)
+                self.assertNotEqual(self.ask(), "", (p, oct(mode)))
+                if p == self.top:
+                    self.assertEqual(self.ask({"b": (None, "radarr", [])}), "")       # no title there: nothing to protect
+                back()
+
+    def test_one_that_is_not_here_is_as_before(self):
+        shutil.rmtree(self.own)
+        o = {"id": 3, "title": "Else", "path": "/b/Else", "hasFile": False}
+        self.assertEqual(self.ask({"b": (None, "radarr", [o])}), "")
 
 
 class TorrentCheck(Breaks, unittest.TestCase):
@@ -459,6 +559,21 @@ class Pages(LB.C.ServiceBase):
             rows = [i for i in svc.fix_items() if i["id"].endswith("torrents-unread")]
         self.assertEqual([(r["what"], r.get("info"), r["files"]) for r in rows],
                          [("2 torrent folders couldn't be read", True, ["/t/a", "/t/b"])])
+        self.assertEqual(S.FILES_NOUNS[rows[0]["files_noun"]], "folders")
+
+    def test_queue_says_what_to_do_once(self):
+        row = {"instance": "radarr", "app": "radarr", "category": "stalled", "title": "M", "protocol": "torrent", "act": True, "detail": "d"}
+        inside = "Let the container&#x27;s user read it"
+        for why in ("cross-seed check incomplete (/t/a b could not be read)", "cross-seed check incomplete (/t/a is not readable here)",
+                    "cross-seed check incomplete (a torrent's folder under a usenet folder could not be read)",
+                    "its files could not all be read, so a hardlinked cross-seed can't be ruled out"):
+            rep = {"at": T.now().isoformat(), "applied": False,
+                   "rows": [dict(row, queue_id=i, downloadId=f"D{i}", keep_in_client=why) for i in (1, 2)]}
+            page = S.render_queue(rep, None, "")
+            self.assertEqual(page.count(inside), 1, why)
+            self.assertIn(f"href='{S.FOLDERS_HREF}'>Folders", page)
+        self.assertEqual(S.untold_client_help("cross-seed check incomplete (more than 9 files in the torrent folders)"), ("", ""))
+        self.assertEqual(S.untold_client_help(T.NOT_HERE_WORDS), ("", ""))
 
 
 class UnfinishedFolder(Breaks, LB.Folders):

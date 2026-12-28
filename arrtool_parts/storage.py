@@ -564,6 +564,12 @@ def folder_delete_refusal(model, path, others, unread):
     mine = _both_paths(sc, path)
     lp = _map_path(str(path), sc["path_map"]) if sc else None
     here, places = bool(lp) and os.path.isdir(lp), {}
+    if lp and not here and any(o.get("path") for _c, _a, items in others.values() for o in items):
+        try:
+            os.stat(lp)
+        except OSError as e:                         # 1.2.6: it is there and can't be looked at: the checks below would see nothing
+            if not not_there(e):
+                return "its folder can't be read here, and another library may use the same one"
     for x, (cli, app, items) in others.items():
         for o in items:
             if not o.get("path"):

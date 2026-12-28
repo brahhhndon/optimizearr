@@ -4,6 +4,13 @@
   but not opened, a file shared with another torrent went unseen, so this torrent's files could be deleted. A hardlinked
   copy survived that; one that was only a symlink lost its data.
 
+- **Queue says what to do when a folder keeps torrents in their client** because it can't be read.
+
+**Leaving Soon**
+
+- **A title stays when its folder can't be looked at here** and another library may keep files in it. Until now that check
+  found nothing then, and the delete could take the other library's files too.
+
 **Storage**
 
 - **The Storage check names the folders it couldn't read** on Storage and To fix. Until now their files were missing from the
