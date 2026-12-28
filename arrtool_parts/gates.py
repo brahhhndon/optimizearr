@@ -523,6 +523,29 @@ def queue_record(cli, qid, app=None, item=None):
     return rec
 
 
+# an app's words for a download it is done with (lower case): why Undo this search run leaves it alone
+FINISHED_STATES = {"importpending": "it finished, and waits for its import", "importblocked": "it finished, and its import needs you",
+                   "importing": "it finished, and is being imported", "imported": "it is imported already",
+                   "importfailed": "it finished, and its import failed", "failedpending": "it failed", "failed": "it failed",
+                   "ignored": "Radarr/Sonarr was told to ignore it"}
+
+
+def download_finished(rec):
+    """1.2.8: why Undo this search run leaves this queue record alone, or "": the app says it is completed, it is in an
+    import state, or nothing is left of it (a magnet link without metadata has 0 of 0: not finished). Also when the
+    record doesn't say one of these: then nobody can tell"""
+    rec = rec if isinstance(rec, dict) else {}
+    status, state = (str(rec.get(k) or "").strip().lower() for k in ("status", "trackedDownloadState"))
+    size, left = (v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in (rec.get("size"), rec.get("sizeleft")))
+    if state in FINISHED_STATES:
+        return FINISHED_STATES[state]
+    if status == "completed" or (size is not None and size > 0 and left is not None and left <= 0):
+        return "it finished, and waits for its import"
+    if not status or not state or size is None or left is None:
+        return "Radarr/Sonarr doesn't say how far it is"
+    return ""
+
+
 def get_list(cli, path):
     """1.2.1: the list an app answers this GET with, for a check that decides on a removal, a search or a write. An answer of
     another shape (an empty body, null, {}) raises, as an app that didn't answer does: only [] means that nothing is there"""
@@ -1166,7 +1189,8 @@ class Client:
     def _search_undo_ok(self, method, path, body):
         """Undo this search run…: exactly the bound path, SEARCH_UNDO_PATH_RX's one shape (never blocklisted, no new
         search, no category move), no body, and the record read again here: still in the queue under the bound
-        download id, and a torrent when it leaves the client (never Usenet, never a record that can't be read)"""
+        download id, not finished (download_finished), and a torrent when it leaves the client (never Usenet, never a
+        record that can't be read)"""
         su = self.search_undo
         if method != "DELETE" or body is not None or not isinstance(su, dict) or not su.get("path") or \
                 path != su.get("path") or not su.get("downloadId"):
@@ -1178,7 +1202,7 @@ class Client:
             rec = queue_record(self, int(m.group(1))) or {}
         except Exception:                           # noqa: BLE001
             return False
-        if str(rec.get("downloadId") or "").lower() != str(su["downloadId"]).lower():
+        if str(rec.get("downloadId") or "").lower() != str(su["downloadId"]).lower() or download_finished(rec):
             return False
         return m.group(2) == "false" or rec.get("protocol") == "torrent"
 

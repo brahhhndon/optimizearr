@@ -1277,21 +1277,73 @@ def file_id_list(files):
     return sorted(f["id"] for f in files or () if isinstance(f, dict) and _cf_int(f.get("id")))
 
 
-def files_changed(cli, app, r):
-    """"" while a target's files are the ones its plan saw, else why it isn't searched now: one read right before the
-    send. A run's plan can be hours old, and the guards looked at the files it had then"""
-    if r.get("file_ids") is None:
-        return ""
+def left_alone_now(model, cli, app, r):
+    """1.2.8: (why this target isn't searched any more or "", its movie or series as it is now). Read right before its search:
+    the owner may have unmonitored it, tagged it or given it a Keep profile since the run's list was made, and the app
+    searches an unmonitored title when it is told to. The same rules as the list's own, each lane with its own: missing and
+    cutoff go by the episode, the other lanes by the season too. A search by episode loses the ones that aren't monitored any
+    more. Raises when something can't be read"""
+    it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{int(r['id'])}")
+    if not isinstance(it, dict) or it.get("id") != r["id"]:
+        raise RuntimeError("the answer isn't that title")
+    sw = model.c.get("sweep") or {}
+    if it.get("monitored") is not True:
+        return "it is no longer monitored", it
+    if app == "sonarr":
+        if r["lane"] not in ("missing", "cutoff") and not any(
+                isinstance(s, dict) and s.get("seasonNumber") == r["season"] and s.get("monitored") is True for s in it.get("seasons") or []):
+            return "its season is no longer monitored", it
+        by = r.get("pack_first") or r                   # the episodes an EpisodeSearch would name, or the season was listed for
+        if by.get("episodes"):
+            on = {e.get("id") for e in get_list(cli, f"/episode?seriesId={int(r['id'])}") if isinstance(e, dict) and
+                  e.get("monitored") is True}
+            left = [i for i in by["episodes"] if i in on]
+            if not left:
+                return "its episodes are no longer monitored", it
+            if by is not r or not season_search(r):     # a season search stays one: its cost was counted as one
+                by["episodes"] = left
+    why = tag_skip(it.get("tags"), sweep_tag_sets(cli, sw), r["lane"])
+    if why:
+        return why, it
+    if sw.get("skip_keep"):
+        prof = next((p for p in get_list(cli, "/qualityprofile") if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), None)
+        if prof is None:
+            raise RuntimeError("its quality profile isn't there")
+        if variant_of(prof.get("name") or "") == "Keep":
+            return f"its profile is '{prof['name']}' now", it
+    return "", it
+
+
+def pack_first_now(model, cli, r):
+    """pack_first_recheck, and first whether the season is to be left alone by now (left_alone_now)"""
     try:
+        why = left_alone_now(model, cli, "sonarr", r)[0]
+    except Abort:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        return f"it can't be read again ({redact(str(e))[:80]})"
+    return why or pack_first_recheck(model, cli, r)
+
+
+def files_changed(model, cli, app, r):
+    """"" while a target is still one to search (left_alone_now) and its files are the ones its plan saw, else why it isn't
+    searched now: read right before the send. A run's plan can be hours old, and the guards looked at the files it had then"""
+    try:
+        why, m = left_alone_now(model, cli, app, r)
+        if why:
+            return why
+        if r.get("file_ids") is None:
+            return ""
         if app == "radarr":
-            m = cli.get(f"/movie/{int(r['id'])}") or {}
             fid = (m.get("movieFile") or {}).get("id") or m.get("movieFileId")
             have = [fid] if fid else []
         else:
             have = file_id_list(f for f in cli.get(f"/episodefile?seriesId={int(r['id'])}") or []
                                 if isinstance(f, dict) and f.get("seasonNumber") == r["season"])
+    except Abort:
+        raise
     except Exception as e:                              # noqa: BLE001
-        return f"its files can't be read again ({redact(str(e))[:80]})"
+        return f"it or its files can't be read again ({redact(str(e))[:80]})"
     return "" if have == r["file_ids"] else "its files changed since this run's list was made"
 
 
@@ -3556,9 +3608,9 @@ def release_search(cli, path, r=None):
 def search_target(model, cli, app, r, near, recheck=None):
     """-> (note, grabbed or None, pending). Upgrade lanes with sweep_min_tier grab only a release at that tier. A
     pack-first season (sweep.skip_file_only, r["pack_first"]) goes to search_pack_first, never a SeasonSearch;
-    recheck: its re-check right before each send (pack_first_recheck when not given)"""
+    recheck: its re-check right before each send (pack_first_now when not given)"""
     if r.get("pack_first") and app == "sonarr" and r["lane"] in FILE_ONLY_SKIP_LANES:
-        return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_recheck(model, cli, r)))
+        return search_pack_first(model, cli, r, near, recheck or (lambda: pack_first_now(model, cli, r)))
     model = library_model(model, r.get("instance"))          # the library's own rank moves (rank-moves.json schema 2)
     if r["lane"] in ("x264", "cf_score") and model.dec.get("sweep_min_tier"):
         g = search_min_tier(model, cli, app, r, model.dec["sweep_min_tier"], near)
@@ -4592,7 +4644,7 @@ def _cmd_sweep(model, args):
                         print(f"  {now():%m-%d %H:%M} file gone, refreshed instead: {r['instance']} {r['title']}",
                               flush=True)
                         continue
-                why = "" if r.get("pack_first") else files_changed(cli, app, r) or \
+                why = "" if r.get("pack_first") else files_changed(model, cli, app, r) or \
                     lossless_now(model, r["instance"], cli, app, r)                 # pack-first re-checks its own
                 if why:
                     print(f"  {now():%m-%d %H:%M} not searched, {why}: {r['instance']} {r['title']} {r['season']}",
@@ -4602,7 +4654,7 @@ def _cmd_sweep(model, args):
                 try:
                     if r.get("pack_first"):           # sweep.skip_file_only's pack first: re-checked before each send
                         note, grabbed, pending = search_target(
-                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_recheck(model, _c, _r))
+                            model, cli, app, r, near, recheck=lambda _r=r, _c=cli: pack_first_now(model, _c, _r))
                     else:
                         note, grabbed, pending = search_target(model, cli, app, r, near)
                 except Abort:          # a refused write (protected instance) stops the sweep, not just this title

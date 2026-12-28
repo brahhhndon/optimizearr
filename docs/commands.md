@@ -282,8 +282,8 @@ Instance modes (the page's names first): **Managed** `tiered`, **Managed, own la
 ### undo-search-run
 
 `undo-search-run --journal=sweep-YYYYmmdd-HHMMSS.jsonl` lists the downloads that upgrade search run started that are
-still in Radarr/Sonarr's queue (a dry run: one JSON line, nothing sent), and what it leaves alone and why (already
-imported, a grab it can't tie to the run, a Read only library). The page's **Undo this search run…** confirm runs it
+still in Radarr/Sonarr's queue (a dry run: one JSON line, nothing sent), and what it leaves alone and why (finished,
+already imported, a grab it can't tie to the run, a Read only library). The page's **Undo this search run…** confirm runs it
 with `--apply --understood --only-ids=… --max=N` (at most 25); you don't type that yourself. Each removal is Remove…'s
 own: Usenet only leaves the queue, a cross-seed stays in the client, nothing is blocklisted. Undo: none. The gate is
 in [write-gates.md](write-gates.md), "Undo this search run…".

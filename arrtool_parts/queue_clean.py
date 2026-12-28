@@ -2922,6 +2922,28 @@ def search_undo_match(inst, app, searches, grabs, imports, others, queue):
     return out
 
 
+def search_undo_finished(model, clients, recs, snap=None):
+    """1.2.8: why the Undo leaves this download alone, or "". recs: its queue records. What the app says (download_finished),
+    and for a torrent what its client says: the app's queue can lag behind it. A client that is set up and can't be read, or
+    that doesn't say how far the torrent is: nobody can tell, so it stays. snap: qbit_snapshot's answer, read once for a list"""
+    why = next((w for w in map(download_finished, recs) if w), "")
+    if why or not any(isinstance(q, dict) and q.get("protocol") == "torrent" for q in recs):
+        return why
+    try:
+        snap = qbit_snapshot(model, clients) if snap is None else snap
+    except Exception as e:                              # noqa: BLE001  anything at all: leave it
+        return f"its download client couldn't be read ({redact(str(e))[:80]})"
+    if not snap.get("configured"):
+        return ""                                       # no torrent client here: the app's word is all there is
+    if not snap.get("ok"):
+        return f"{snap.get('label') or 'its download client'} couldn't be read ({str(snap.get('why') or '?')[:80]})"
+    t = (snap.get("torrents") or {}).get(str(recs[0].get("downloadId") or "").lower())
+    if t is None:
+        return ""                                       # not seen: act_cross_seed_keep leaves it and its files in its client
+    done = known_progress(t)
+    return "its download client doesn't say how far it is" if done is None else "its download client has all of it" if done >= 1 else ""
+
+
 def search_undo_preview_row(n, app, t, torrent, keep, from_client):
     q = t["queue"][0]
     item = q.get("movie") if app == "radarr" else q.get("series")
@@ -3012,7 +3034,7 @@ def cmd_undo_search_run(model, args):
     qc = model.c.get("queue_clean") if isinstance(model.c.get("queue_clean"), dict) else {}
     allowed = qc.get("protected_libraries") if isinstance(qc.get("protected_libraries"), list) else []
     res = {"journal": name, "started": run["start"], "ended": run["end"], "searched": sum(
-        1 for s in mine if s.get("kind") in ("search", "grab")), "remove": [], "imported": [], "gone": [],
+        1 for s in mine if s.get("kind") in ("search", "grab")), "remove": [], "finished": [], "imported": [], "gone": [],
         "untied": [], "protected": [], "unread": [], "max": SEARCH_UNDO_MAX}
     if untied_grabs:
         res["untied"].append({"instance": "", "release": "", "why": f"{plural_n(untied_grabs, 'release grab')} of this "
@@ -3053,9 +3075,18 @@ def cmd_undo_search_run(model, args):
                                  for x in m["tied"]]
             continue
         plans[n] = (cli, app, m["tied"])
-    rows = []
+    rows, snap = [], None
     for n, (cli, app, tied) in plans.items():
         for t in tied:
+            if snap is None and any(q.get("protocol") == "torrent" for q in t["queue"]):
+                try:
+                    snap = qbit_snapshot(model, clients)
+                except Exception as e:                  # noqa: BLE001
+                    snap = {"configured": True, "ok": False, "why": redact(str(e))}
+            why = search_undo_finished(model, clients, t["queue"], snap)
+            if why:
+                res["finished"].append({"instance": n, "release": t["release"], "why": why})
+                continue
             torrent, keep, from_client = queue_remove_keep(model, clients, t["queue"][0], n, partial=False)
             rows.append((n, cli, app, t, search_undo_preview_row(n, app, t, torrent, keep, from_client)))
     if ids is None:
@@ -3073,7 +3104,7 @@ def cmd_undo_search_run(model, args):
         if r is None:
             now_r = by_dl.get(i.rsplit("|", 1)[0])
             skipped.append({"id": i, "why": "what happens to its files changed since the confirm: look again" if now_r
-                            else "no longer one this run started that is still downloading (imported, gone, or not "
+                            else "no longer one this run started that is still downloading (finished, imported, gone, or not "
                                  "tied to the run now)"})
             continue
         n, cli, app, t, pv = r
@@ -3085,6 +3116,10 @@ def cmd_undo_search_run(model, args):
             continue
         if not q or str(q.get("downloadId") or "").lower() != t["downloadId"]:
             skipped.append({"id": i, "why": "no longer in the queue"})
+            continue
+        why = search_undo_finished(model, clients, [q])                    # it may have finished since the confirm
+        if why:
+            skipped.append({"id": i, "why": why})
             continue
         torrent, keep, from_client = queue_remove_keep(model, clients, q, n, partial=False)        # again, right before the send
         if ("files" if from_client else "queue") != i.rsplit("|", 1)[1]:

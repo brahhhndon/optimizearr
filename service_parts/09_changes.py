@@ -6181,9 +6181,10 @@ SEARCH_UNDO_GROUPS = (("files", "Removed with their files from the download clie
 
 
 def _search_undo_left(p):
-    """the downloads the dry run leaves alone, each with why, grouped (already imported first)"""
+    """the downloads the dry run leaves alone, each with why, grouped (finished ones first)"""
     parts = []
-    for key, head in (("imported", "Already imported: not touched"), ("gone", "Not in the queue any more"),
+    for key, head in (("finished", "Finished, or not certain to be unfinished: left alone (Remove… on Queue takes it out)"),
+                      ("imported", "Already imported: not touched"), ("gone", "Not in the queue any more"),
                       ("protected", "Read only library: not touched"),
                       ("untied", "Not tied to this run with certainty: left out"),
                       ("unread", "Couldn't be checked: nothing removed there")):
