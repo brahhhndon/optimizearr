@@ -2125,7 +2125,7 @@ class Service(PushRetry):
         elif not wait:
             why = f"no disk is forecast to fill within {days:g} days, and none is nearly full"
             if calm:
-                why = f"no disk is nearly full, and your clean-ups keep the space steady. {disk_steady_words(calm)}"
+                why = f"no disk is nearly full. {disk_steady_words(calm)}. Your clean-ups keep the space steady"
             told_too = bool((p or {}).get("sent_to")) and not self.muted(key)
             if self.resolve(key, why) and told_too:
                 self.disk_steady_told.update({n: iso(now) for _d, n in calm})
