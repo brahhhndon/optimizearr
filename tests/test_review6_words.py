@@ -59,7 +59,7 @@ class F2Words(unittest.TestCase):
         au = {"version": "9.9.9", "plan": False, "old": 1, "new": [], "old_jobs": [["audit", "apply"]],
               "writers": ["queue-clean"]}
         h = S.after_update_html(au)
-        self.assertIn(f"<h3>{S.AFTER_UPDATE_RERUN_TITLE}</h3>", h)       # an Apply, not an update
+        self.assertIn(f"<b>{S.AFTER_UPDATE_RERUN_TITLE}</b>", h)       # an Apply, not an update
         self.assertNotIn("Updated to", h)
         self.assertNotIn("Run by you", h)
         self.assertIn("Nothing here needs you to run them.", h)

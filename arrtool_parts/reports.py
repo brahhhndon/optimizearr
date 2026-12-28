@@ -671,6 +671,9 @@ def own_scored_formats(live, foreign):
 
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
+    # 1.2.10 (M2-2): a file of a season that isn't monitored isn't searched for, though its show is monitored
+    off = any(isinstance(s, dict) and s.get("monitored") is False and s.get("seasonNumber") == f.get("seasonNumber")
+              for s in it.get("seasons") or [])
     # tvdbId/tmdbId: the page stages overlay Keep/Efficient entries from these (ids only, nothing secret)
     row = {"item": it.get("id"), "title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
             "tvdbId": it.get("tvdbId"), "tmdbId": it.get("tmdbId"),
@@ -678,7 +681,7 @@ def snapshot_file(it, f, profiles):
             # the file name with its extension: offline scoring scores a file as the arr does (File on disk)
             "file": _base_name(f.get("relativePath") or f.get("path") or ""),
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
-            "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
+            "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": False if off else it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
     if f.get("dateAdded"):
         # which import it is (file_provenance): was it picked by hand? (the plan's FILES DEMOTED, what-if)

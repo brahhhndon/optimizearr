@@ -433,15 +433,30 @@ OTHER_MM_KEYS = ("recycleBin", "recycleBinCleanupDays", "copyUsingHardlinks", "d
                  "autoUnmonitorPreviouslyDownloadedTracks", "fileDate", "rescanAfterRefresh")
 
 
+# the checks behind each settings block of a Lidarr / Readarr / Whisparr, for the Apps check's "not checked" line
+OTHER_READS = {"/config/naming": ("naming", ("naming",)),
+               "/config/mediamanagement": ("Media Management settings", ("recycle-bin", "hardlinks"))}
+
+
+def other_block(cli, path):
+    """one settings block; an empty answer is no answer (a block has an id), never "nothing is set" """
+    got = cli.get(path)
+    if not isinstance(got, dict) or not got:
+        raise ValueError("an empty answer")
+    return got
+
+
 def health_row(h):
     """an app's health line as it is kept: its message can quote a whole request, with another app's API key in it"""
     m = h.get("message")
     return {"source": h.get("source"), "type": h.get("type"), "message": app_words(m) if isinstance(m, str) else m}
 
 
-def other_arr_read(n, app, base, key, make_client=None):
+def other_arr_read(n, app, base, key, make_client=None, missed=None):
     """one Lidarr / Readarr / Whisparr, GETs only (a protected client: it cannot write): version, health, naming and
-    media-management settings, and the findings they give. -> fleet's instance record"""
+    media-management settings, and the findings they give. missed (a dict) gets what couldn't be read ({words: checks},
+    1.2.10: what the last check found there is then kept, never "solved"). -> fleet's instance record"""
+    missed = {} if missed is None else missed
     mk = make_client or (lambda b, k, a, name: Client(b, k, a, name, True, retry_waits=PROBE_WAITS, timeout=30))
     cli = mk(re.sub(r"/api/v\d+$", OTHER_ARR_API[app], base), key, app, n)
     r = {"app": app, "version": None, "protected": True, "read_only": True, "health": [], "findings": [],
@@ -450,6 +465,7 @@ def other_arr_read(n, app, base, key, make_client=None):
         st = cli.get("/system/status") or {}
     except Exception as e:
         r["findings"].append(finding("warn", "unreachable", f"not read: {redact(str(e))[:100]}"))
+        missed.update(OTHER_READS.values())
         return r
     got = str(st.get("appName") or "").lower()
     r["version"] = st.get("version")
@@ -464,16 +480,16 @@ def other_arr_read(n, app, base, key, make_client=None):
     except Exception as e:
         r["findings"].append(finding("warn", "health", f"cannot read /health: {redact(str(e))[:100]}"))
     try:
-        nm = cli.get("/config/naming") or {}
+        nm = other_block(cli, "/config/naming")
         r["settings"]["naming"] = {k: (v if isinstance(v, bool) else str(v)[:200]) for k, v in sorted(nm.items())
                                    if OTHER_NAMING_KEYS.match(k) and isinstance(v, (str, bool))}
         if nm and not any(v is True for k, v in nm.items() if k.startswith("rename")):
             r["findings"].append(finding("info", "naming", "renaming is off: files keep the download's name",
                                          "Turn on Rename: Settings → Media Management"))
-    except Exception as e:
-        r["findings"].append(finding("info", "naming", f"naming not read: {redact(str(e))[:100]}"))
+    except Exception:                        # noqa: BLE001  a report: never stops the fleet check
+        missed.update([OTHER_READS["/config/naming"]])
     try:
-        mm = cli.get("/config/mediamanagement") or {}
+        mm = other_block(cli, "/config/mediamanagement")
         r["settings"]["mediamanagement"] = {k: mm[k] for k in OTHER_MM_KEYS if k in mm and
                                             isinstance(mm[k], (str, bool, int, float))}
         rb = str(mm.get("recycleBin") or "").strip()
@@ -486,20 +502,20 @@ def other_arr_read(n, app, base, key, make_client=None):
         if mm.get("copyUsingHardlinks") is False:
             r["findings"].append(finding("warn", "hardlinks", "imports copy instead of hardlinking: torrents use the "
                                          "space twice", "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
-    except Exception as e:
-        r["findings"].append(finding("info", "settings", f"media management not read: {redact(str(e))[:100]}"))
+    except Exception:                        # noqa: BLE001  a report: never stops the fleet check
+        missed.update([OTHER_READS["/config/mediamanagement"]])
     return r
 
 
-def other_arrs(model, disc, only=None, skip=(), make_client=None):
+def other_arrs(model, disc, only=None, skip=(), make_client=None, missed=None):
     """{name: record} for every Lidarr, Readarr and Whisparr discovery found (local or ssh-discovery only: a static
-    config lists Radarr/Sonarr). Read-only."""
+    config lists Radarr/Sonarr). missed: {name: other_arr_read's}. Read-only."""
     out = {}
     for n, (base, key) in sorted((disc or {}).items()):
         app = other_arr_app(n)
         if not app or n in skip or (only and n not in only) or _archived_folder(n):
             continue                         # an archived copy (_archived_folder) is never read as a live app
-        out[n] = other_arr_read(n, app, base, key, make_client)
+        out[n] = other_arr_read(n, app, base, key, make_client, missed=None if missed is None else missed.setdefault(n, {}))
     return out
 
 

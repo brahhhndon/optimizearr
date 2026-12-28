@@ -140,6 +140,14 @@ class Links(unittest.TestCase):
                 for level in ("high", "low", "resolved"):
                     self.assertEqual(self.link(kind, key, level), want, (kind, key, level))
 
+    def test_a_new_to_fix_message_opens_the_new_tab(self):
+        """1.2.10 (X5-3): it opened the first tab with rows, old ones"""
+        for key in ("new to fix: scan", "new to fix: audit"):
+            self.assertEqual(S.alert_page({}, key), "/fix?tab=new")
+            self.assertEqual(S.alert_page({"requester": True}, key), "/")
+        self.assertIn("href='/fix'>See all", S.render_fix([], tab="new"))          # a late tap: its rows are older now
+        self.assertNotIn("See all of To fix", S.render_fix([], tab="problems"))
+
     def test_no_name_ever_gets_into_a_link(self):
         for href in ("/title?name=Some Film", "/title/Some%20Film", "//evil.invalid/x", "http://evil.invalid/", "/fix\n",
                      "/data/Some.Film.2001.mkv", ""):

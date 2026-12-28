@@ -1296,7 +1296,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  render_status_audit(self.service.audit_numbers(), jobs.get("audit"),
                                                                      at=mm_at, unchecked=unchecked),
                                                  read_only=ro, none_managed=bool(ro) and not managed,
-                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"]),
+                                                 not_audited=[n for n, w in unchecked.items() if w == "not_audited"],
+                                                 estimate=self.service.simulate()),
                               "text/html; charset=utf-8")
         if path == "/help":
             return self._send(200, render_help(), "text/html; charset=utf-8")
@@ -1982,7 +1983,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 v = svc.styles_view(q.get("lib") or None, q.get("style") or None, str(q.get("q") or "")[:100],
                                     q.get("src") or "", q.get("mostly") or "", q.get("sort") or "",
-                                    _int(q.get("page")) or 1)
+                                    _int(q.get("page")) or 1, hide_staged=q.get("staged") == "hide")
             except (arrtool.Abort, OSError, ValueError, KeyError, TypeError) as e:
                 return self._send(200, page("Titles by style", f"<section class=warn><p>Can't list the titles: "
                                             f"{_e(arrtool.redact(e))}</p></section>", current=STYLES_PATH),
@@ -2034,7 +2035,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(clean_templates(rep), indent=1), "application/json")
             return self._send(200, render_templates(rep, self.service.profiles_page(), q,
                                                     self.service.flash.get(q.get("msg", ""), ""),
-                                                    self.service.flash.get(q.get("error", ""), "")),
+                                                    self.service.flash.get(q.get("error", ""), ""),
+                                                    insts=(self.service.cfg or {}).get("instances")),
                               "text/html; charset=utf-8")
         if path in ("/profiles", "/api/profiles"):
             d = self.service.profiles_page()
@@ -2496,8 +2498,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         self.close_connection = True           # its body may be unread
         self._refused_page(403, "This confirm has to be pressed on the page. The browser said this request didn't "
-                                "come from a person pressing the button, so nothing was done. Open the confirm "
-                                "page again and press its button.", self._referer_back("/"))
+                                "come from a person pressing the button, so nothing was done. "
+                                + ("Safari never says who pressed: use Chrome or Firefox on a computer, or set "
+                                   "service.fetch_metadata_gate to report. " if "Sec-Fetch-User none" in why else "")
+                                + "Open the confirm page again and press its button.", self._referer_back("/"))
         return True
 
     def _pressed_again(self, path):

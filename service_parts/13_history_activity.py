@@ -458,6 +458,13 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
             span = max(1.0, (parse_iso(last["at"]) - parse_iso(b0["at"])).total_seconds() / 86400)
             burn = {"from": c0, "to": c1, "days": round(span),
                     "eta_days": round(c1 / ((c0 - c1) / span)) if c0 > c1 else None}
+            # 1.2.10 (M2-2): some of these files have nothing better, so the count never reaches 0 and a time from a fall
+            # that slows only grows. Under 90% of the 14 days before: no time
+            b1 = _nearest(rows, (now or datetime.datetime.now()) - datetime.timedelta(days=28), 5)
+            if burn["eta_days"] and b1 is not None and b1 is not b0 and isinstance(b1.get("cutoff_unmet"), int):
+                before = (b1["cutoff_unmet"] - c0) / max(1.0, (parse_iso(b0["at"]) - parse_iso(b1["at"])).total_seconds() / 86400)
+                if (c0 - c1) / span < 0.9 * before:
+                    burn.update(eta_days=None, slowing=True)
         steady = None if lent else disk_steady(pts, (now or datetime.datetime.now()).timestamp())
         libs[n] = {"x265": [x265_share(r) for r in rows], "misscored": [r.get("misscored") for r in rows],
                    "codec": last.get("codec") if isinstance(last.get("codec"), dict) else {}, "burn": burn,
@@ -1110,7 +1117,8 @@ def burn_text(b):
     if not b["to"]:
         return "<div class=ok>nothing below your quality ✓</div>"     # the column's name (review 4, A6)
     if b["to"] < b["from"]:
-        eta = f", {weeks_text(b['eta_days'])} at this pace" if b.get("eta_days") else ""
+        eta = f", {weeks_text(b['eta_days'])} at this pace" if b.get("eta_days") else \
+            ": the fall is slowing, so no time is given" if b.get("slowing") else ""
         return f"<div class=mut>{_e(b['from'])} → {_e(b['to'])} in {_e(b['days'])} days{_e(eta)}</div>"
     return f"<div class=mut>{_e(b['from'])} → {_e(b['to'])} in {_e(b['days'])} days: not shrinking</div>"
 
@@ -1152,10 +1160,52 @@ def trends_span(libs, now=None):
     return (f"history since {since}, {plural(days, 'day')}" if days else "history since today"), f"since {since}"
 
 
-def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=()):
+def finish_line(est):
+    """1.2.10 (M2-2): {library: {"files", "gained", "can", "alone", "noup", "unmon"}} from the kept estimate
+    (Service.simulate): nothing left to gain in score, can still get better, left alone; the three add up to its files.
+    {} with no estimate"""
+    out = {}
+    for n, v in ((est or {}).get("instances") or {}).items():
+        lanes = v.get("lanes") if isinstance(v.get("lanes"), dict) else {}
+        nums = [v.get("files"), *((lanes.get(k) or {}).get("files") for k in ("x264", "cf_score")), v.get("noup_files"), v.get("unmon_files")]
+        if any(not isinstance(x, int) or isinstance(x, bool) for x in nums) or nums[0] < sum(nums[1:]):
+            continue
+        files, x264, low, noup, unmon = nums
+        out[n] = {"files": files, "can": x264 + low, "alone": noup + unmon, "noup": noup, "unmon": unmon,
+                  "gained": files - x264 - low - noup - unmon}
+    return out
+
+
+def what_is_left_html(est, libs):
+    """Trends' "What is left": finish_line's numbers, a row a library"""
+    rows = finish_line(est)
+    if not rows:
+        return ("<section><h2>What is left</h2><p class=mut>How many files can still get better shows here after a plan: "
+                "<a href='/changes#plan'>Changes to apply</a>.</p></section>" if est is None else "")
+    out = ["<section><h2>What is left</h2><table><tr><th>library</th><th class=num>files</th><th class=num>nothing left to gain</th>"
+           "<th class=num>can still get better</th><th class=num>left alone</th></tr>"]
+    for n, v in rows.items():
+        why = [w for k, w in ((v["noup"], f"{v['noup']:,} on profiles with upgrades off"),
+                              (v["unmon"], f"{v['unmon']:,} not monitored, or specials")) if k]
+        out.append(f"<tr><td>{_e(n)}</td><td class=num>{v['files']:,}</td><td class=num>{v['gained']:,}</td>"
+                   f"<td class=num><a href='/search'>{v['can']:,}</a></td><td class=num><a href='/profiles'>{v['alone']:,}</a>"
+                   + "".join(f"<div class=mut>{w}</div>" for w in why) + "</td></tr>")
+    at, rest = day_label(est.get("files_at")), [n for n in libs or {} if n not in rows]
+    out.append("</table><p class=mut>Files" + (f" in the audit of {_e(at)}" if at else " in the last audit")
+               + ", with the scores of the last plan. By score only: a file with nothing left to gain can still be below the "
+               "quality cutoff, or have a gain smaller than the least the search goes for. Upgrade search counts titles and seasons, not files.</p>"
+               + "".join(f"<p class=mut>{_e(n)}: scored without {_e(own_missing_words([x[0] for x in miss]))}.</p>" for n in rows
+                         if (miss := [x for x in est["instances"][n].get("own_missing") or [] if isinstance(x, (list, tuple)) and x]))
+               + (f"<p class=mut>Not in this table: {_e(', '.join(rest[:20]))} (not Managed, or not in that audit).</p>" if rest else "")
+               + "</section>")
+    return "".join(out)
+
+
+def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False):
     """/trends: the last audit (audit: render_status_audit's section), then each library over 90 days. sweep is no
     longer shown here: the upgrade search's days are on Upgrade search. read_only: the Read only libraries the audit
-    skips (named as not checked, never counted as 0); none_managed: every library is Read only"""
+    skips (named as not checked, never counted as 0); none_managed: every library is Read only. estimate:
+    Service.simulate()'s answer, for What is left (False: not asked)"""
     # a Read only library is "not checked" even when it has history from before it was made Read only: it
     # leaves the tiles, the table and the share, and is named with the others
     ro = list(read_only or ())
@@ -1274,6 +1324,8 @@ def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed
                 "<p class=mut>The line under each Below your quality count compares today with about 14 days ago."
                 "</p>" if fc else "") + (f"<p class=mut>{_e(wait)} The audit adds one point a night.</p>" if wait else "")
                + ro_p + "</section>")
+    if estimate is not False:
+        out.append(what_is_left_html(estimate, libs))
     if (sweep or {}).get("libraries"):
         out.append("<p class=mut>The upgrade search's searches and grabs per library: <a href='/search#searches-30d'>"
                    "Upgrade search →</a></p>")

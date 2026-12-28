@@ -6,6 +6,9 @@ number is wrong refuses to start, and setting it is this script's job).
                                      say, once a release, whether a check's rules changed (what it finds or how it words
                                      a row): "changed" makes every report from before the update run again after it.
                                      Goes with the steps below; they stop until it is answered
+  python3 tools/release.py --apply needed|none
+                                     say, with the first run of a release, whether the owner must read the plan and press
+                                     Apply after the update; writes that line under the opening paragraph
   python3 tools/release.py           do them: set PARTS_SHA256 in arrtool.py to the sha of arrtool_parts/, and move the
                                      notes in changes/ into CHANGELOG.md, under a new heading for VERSION
   python3 tools/release.py --again   the same when CHANGELOG.md has VERSION's section already (a late fix before the
@@ -38,6 +41,12 @@ CHANGED_RX = re.compile(r'^RESULTS_CHANGED_IN = "(\d+\.\d+\.\d+)"$', re.M)
 ASKED_RX = re.compile(r'^RESULTS_ASKED_IN = "(\d+\.\d+\.\d+)"$', re.M)
 RULES_ASK = ("did a check's rules change in {} (what a check finds, or how it words a row)? Say so: run again with --rules "
              "changed or --rules same")
+# what a new version's section says of plan and Apply, one of these lines under its opening paragraph
+APPLY_LINES = {"needed": "After the update: read the plan, then press Apply. Until you do, the upgrade search waits, and "
+                         "Radarr and Sonarr score as before.",
+               "none": "After the update: nothing to apply. No score, format or profile changed."}
+APPLY_ASK = ("must the owner press Apply after updating to {} (does a score, a format or a profile change)? Say so: run "
+             "again with --apply needed or --apply none")
 INTRO = "_intro.md"                        # the release's opening paragraph
 LAST = "For contributors"                  # the group that closes a section
 MAX_NOTE, MAX_INTRO = 300, 600             # characters in one entry and in the intro: an owner reads all of them
@@ -175,15 +184,28 @@ def merged(groups):
     return [(k, v) for k, v in out.items() if v]
 
 
-def section(head, intro, groups):
+def tiers_changed(root):
+    """whether data/tiers.json differs from the last version's tag; Stop when git can't say"""
+    def git(*a):
+        return subprocess.run(["git", "-C", root, *a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
+    name = tag.stdout.decode("utf-8", "replace").strip()
+    rc = git("diff", "--quiet", name, "--", "data/tiers.json").returncode if tag.returncode == 0 and name else -1
+    if rc not in (0, 1):
+        raise Stop("git can't compare data/tiers.json with the last version's tag, so --apply none can't be checked: run "
+                   "git fetch --tags first")
+    return rc == 1
+
+
+def section(head, intro, groups, line=""):
     """one version's part of CHANGELOG.md, with the blank line that ends it"""
-    out = [head] + ([intro] if intro else [])
+    out = [head] + [x for x in (intro, line) if x]
     for name, entries in groups:
         out += ([f"**{name}**"] if name else []) + ["\n".join(entries)]
     return "\n\n".join(out) + "\n\n"
 
 
-def join_notes(root, again=False, today=None):
+def join_notes(root, again=False, today=None, apply=None):
     """-> (CHANGELOG.md's new text or None when there is nothing to join, [the notes' paths])"""
     ver = version(read(os.path.join(root, "arrtool.py")))
     log = read(os.path.join(root, "CHANGELOG.md"))
@@ -197,17 +219,29 @@ def join_notes(root, again=False, today=None):
         raise Stop(f"CHANGELOG.md has a section for {ver} already. A new release: bump VERSION first. A late fix for "
                    "this one, before it is out: run again with --again")
     if not old:
+        if apply is None:
+            raise Stop(APPLY_ASK.format(ver))
+        if apply == "none" and tiers_changed(root):
+            raise Stop("data/tiers.json changed since the last version, so its scores or groups did: --apply needed")
         first = re.search(r"(?m)^## Version ", log)
         at = first.start() if first else len(log)
         head = f"## Version {ver} ({(today or datetime.date.today()).isoformat()})"
-        return log[:at] + section(head, intro, merged(groups)) + log[at:], paths
+        return log[:at] + section(head, intro, merged(groups), APPLY_LINES[apply]) + log[at:], paths
     head, _, body = old.group(0).partition("\n")
     m = re.match(r"\s*((?!- |\*\*)[^\n]+(?:\n[^\n]+)*)", body)
     was = m.group(1) if m else ""
-    have = blocks(body[m.end():] if m else body, f"CHANGELOG.md's section for {ver}")
-    if section(head, was, have).rstrip() != old.group(0).rstrip():
+    body = body[m.end():] if m else body
+    line = next((x for x in APPLY_LINES.values() if was == x or body.strip().startswith(x)), "")
+    if was == line:                      # no opening paragraph: the first one is the line
+        was = ""
+    elif line:
+        body = body.strip()[len(line):]
+    if apply and APPLY_LINES[apply] != line:
+        raise Stop(f"CHANGELOG.md's section for {ver} says something else of plan and Apply: change that line by hand")
+    have = blocks(body, f"CHANGELOG.md's section for {ver}")
+    if section(head, was, have, line).rstrip() != old.group(0).rstrip():
         raise Stop(f"CHANGELOG.md's section for {ver} was changed by hand: add the notes to it by hand too")
-    return log[:old.start()] + section(head, intro or was, merged(have + groups)) + log[old.end():], paths
+    return log[:old.start()] + section(head, intro or was, merged(have + groups), line) + log[old.end():], paths
 
 
 def missing(root):
@@ -248,9 +282,12 @@ def main(argv=None, root=ROOT):
     g.add_argument("--again", action="store_true", help="add the notes to VERSION's section, which exists already")
     ap.add_argument("--if-new-since", metavar="REV", help="with --check: only when VERSION differs from REV's")
     ap.add_argument("--rules", choices=("changed", "same"), help="whether a check's rules changed in this version")
+    ap.add_argument("--apply", choices=tuple(APPLY_LINES), help="whether the owner must press Apply after the update")
     a = ap.parse_args(argv)
     if a.rules and (a.parts or a.check):
         ap.error("--rules goes with the release's steps, not with --parts or --check")
+    if a.apply and (a.parts or a.check):
+        ap.error("--apply goes with the release's steps, not with --parts or --check")
     if a.if_new_since is not None and not a.check:
         ap.error("--if-new-since goes with --check")
     try:
@@ -268,7 +305,7 @@ def main(argv=None, root=ROOT):
             return 0
         if not a.parts and not a.rules and not rules_answered(root):
             raise Stop(RULES_ASK.format(version(read(os.path.join(root, "arrtool.py")))))
-        text, paths = (None, []) if a.parts else join_notes(root, a.again)     # stops before anything is changed
+        text, paths = (None, []) if a.parts else join_notes(root, a.again, apply=a.apply)     # stops before anything is changed
         if a.rules:
             answer_rules(root, a.rules == "changed")
             print(f"the checks' rules: {a.rules}")

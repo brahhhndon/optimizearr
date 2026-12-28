@@ -2759,11 +2759,33 @@ def every_drawn(spec):
     return ("minutes", format(round(h * 60, 2), "g")) if 0 < h < 1 else ("hours", format(h, "g"))
 
 
+def schedule_unpicked(n, f, spec):
+    """1.2.10 (F17-1): refuses, in words, a When field of job n typed beside a button that isn't picked: it was dropped
+    without a word. spec: the job as saved, which the untouched fields still say. An emptied field loses nothing"""
+    unit, every = every_drawn(spec)
+    said = {k: re.sub(r"\s+", " ", str(f.get(f"{k}_{n}") or "").strip()) for k in ("at", "wd", "every", "unit", "cron")}
+    said["at"] = typed_hhmm(said["at"])
+    was = {"at": str(spec.get("at") or "04:00"), "wd": str(spec.get("weekday") or "")[:3].lower(), "every": every,
+           "unit": unit, "cron": re.sub(r"\s+", " ", str(spec.get("cron") or "").strip())}
+    for kind, button, keys in (("at", "at", ("at", "wd")), ("every", "time between runs", ("every", "unit")),
+                               ("cron", "cron", ("cron",))):
+        if kind == f[f"kind_{n}"]:
+            continue
+        for k in keys:
+            if f"{k}_{n}" not in f or said[k] == was[k] or not (said[k] or k == "wd"):
+                continue
+            raise ScheduleFieldError(
+                f"{job_label(n)[0]}: you changed \u201c{button}\u201d to {said[k] or 'every day'}, but its button isn't "
+                f"picked. Pick it, or put the field back to {was[k] or ('every day' if k == 'wd' else 'empty')}.", n)
+
+
 def schedule_timing(n, f, spec=None):
     """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
     with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
     (/ui/api/schedule-preview) both use it. spec: the job as saved: its time between runs, sent back as the field drew
-    it, stays as it is"""
+    it, stays as it is, and a field typed beside a button that isn't picked is refused (schedule_unpicked)"""
+    if spec is not None:
+        schedule_unpicked(n, f, spec)
     if f[f"kind_{n}"] == "cron":
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
@@ -2796,9 +2818,9 @@ def schedule_timing(n, f, spec=None):
                                      "15 minutes).", n)
         timing = {"every_hours": h}
     else:
-        at = f.get(f"at_{n}", "")
+        at = typed_hhmm(f.get(f"at_{n}", ""))
         if not _HHMM.match(at):
-            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
+            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 0330 or 03:30 (24-hour clock).", n)
         timing = {"at": at}
         if f.get(f"wd_{n}"):
             if f[f"wd_{n}"] not in WEEKDAYS:
@@ -3485,6 +3507,21 @@ def sweep_day_ceiling(sw):
         a, b = int(m.group(1)) * 60 + int(m.group(2)), int(m.group(3)) * 60 + int(m.group(4))
         quiet = (b - a) if a <= b else (1440 - a + b)
     return int(per_hour * (1440 - quiet) / 60)
+
+
+def sweep_pace(sw):
+    """1.2.10 (M5-2): what limits the upgrade search, for sweep_finish: "turns" (titles a day its batches and pauses
+    allow), "searches" (a day, by its two total limits; None: no limit), "limit" (the total limit that holds, in words),
+    "caps" ({kind: titles a day, None: no limit}) and "recheck" (days until a title comes up again)"""
+    sw = sw if isinstance(sw, dict) else {}
+    day, hour = (_int(sw.get(k)) for k in ("max_searches_per_day", "max_searches_per_hour"))
+    # its open hours x the hourly limit: the ceiling of a pace nothing else limits
+    by_hour = sweep_day_ceiling(dict(sw, batch=10 ** 6, pause=1)) if hour > 0 else None
+    said = [(n, w) for n, w in ((day if day > 0 else None, f"{plural(day, 'search', 'searches')} a day"),
+                                (by_hour, f"{plural(hour, 'search', 'searches')} an hour")) if n is not None]
+    n, w = min(said) if said else (None, "")
+    return {"turns": sweep_day_ceiling(dict(sw, max_searches_per_hour=None)), "searches": n, "limit": w,
+            "caps": arrtool.sweep_lanes(sw), "recheck": max(1, _int(sw.get("recheck_days", 30)))}
 
 
 def set_library_mode(c, n, mode, lad, pack=None):

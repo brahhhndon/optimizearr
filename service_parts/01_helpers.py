@@ -106,7 +106,13 @@ NIGHT_FILES_WAIT = datetime.timedelta(minutes=5)     # after the night's end, be
 WAITS_SETUP_FREE = frozenset({"trash-watch", "dict-watch", "profile-templates"})
 # missed while the container was down -> run once at start: read-only reports (writers never catch up on their own)
 CATCH_UP_JOBS = frozenset({"verify", "drift", "fleet", "audit", "groups-report", "upgrade-report", "import-check",
-                           "trash-watch", "backup-check", "hygiene-audit"})
+                           "trash-watch", "backup-check", "hygiene-audit",
+                           # 1.2.10 (C12-1): the other weekly reports, named one by one, never "all of RUN_NOW"
+                           # (detect-deletions sends a Refresh; backup writes a file and uses up a kept place;
+                           # profile-templates is a download, not a check: recheck_ok_job refuses it)
+                           "hdr-audit", "group-audit", "scorecard", "plex-check", "sub-audit", "media-check",
+                           "storage-audit", "watch-audit", "torrent-audit", "lidarr-report",
+                           "load-report", "blocklist-report", "removal-regret"})
 # one rule for Run now and a page toolbar's Refresh (Check again): once per job per 2 minutes
 RUN_NOW_EVERY = 120
 TOOLBAR_REFRESH_EVERY = RUN_NOW_EVERY
@@ -1419,11 +1425,12 @@ def cron_words(line):
     return f"cron {re.sub(chr(92) + 's+', ' ', str(line).strip())}"
 
 
-def next_run(spec, now, last=None, catch_up=False):
+def next_run(spec, now, last=None, catch_up=False, first=None):
     """when a job runs next (naive local datetimes, TZ applies), or None if it is off.
     "at": "HH:MM" -> the next time the clock shows HH:MM after now. With catch_up (the service starting, for the
     read-only jobs in CATCH_UP_JOBS): now, once, when the last run is older than the latest time it was due (the
-    container was down then, as for a nightly backup or an update). "every_hours": N -> N hours after the last run,
+    container was down then, as for a nightly backup or an update). A job that never ran counts from first, this
+    install's first start, so one missed every week since then runs too. "every_hours": N -> N hours after the last run,
     or now if it never ran (or is overdue). A last run stamped in the future (the clock was wrong, then corrected)
     counts as now, so the job waits N hours, not until that date."""
     if not spec or spec.get("enabled") is False:
@@ -1441,6 +1448,7 @@ def next_run(spec, now, last=None, catch_up=False):
         if spec.get("weekday"):                      # "weekday": "sun" -> that day of the week only
             want = WEEKDAYS.index(str(spec["weekday"]).lower()[:3])
             cand += datetime.timedelta(days=(want - cand.weekday()) % 7)
+        last = first if last is None else last
         if catch_up and last is not None:
             prev = cand - datetime.timedelta(days=7 if spec.get("weekday") else 1)     # the latest time it was due
             if last < prev <= now:

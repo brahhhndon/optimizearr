@@ -503,9 +503,10 @@ class FirstDayPages(unittest.TestCase):
         self.assertIn("<b>6 checks</b>", h)
         self.assertIn(S.UPDATE_RUN_LABEL, h)             # the button is inside
         self.assertNotIn("small pri", h)
-        for x in (dict(au, plan=True), dict(au, old=1, old_jobs=[[new[0], "update"]])):
-            self.assertIn("class='warn afterup'", S.after_update_html(x, quiet=True))
-        self.assertIn("class='warn afterup'", S.after_update_html(au))
+        self.assertIn("class='warn afterup'", S.after_update_html(dict(au, plan=True), quiet=True))
+        # 1.2.10: closed too, under its own title
+        self.assertIn("<b>Updated to 9.9.9</b>", S.after_update_html(dict(au, old=1, old_jobs=[[new[0], "update"]]), quiet=True))
+        self.assertIn(f"<b>{S.AFTER_UPDATE_RERUN_TITLE}</b>", S.after_update_html(au))
 
     def test_the_plan_is_named_once(self):
         cl = [["VERIFY PASSED", False, ""], ["sweep enabled", False, ""]]

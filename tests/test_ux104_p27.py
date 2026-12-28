@@ -237,7 +237,7 @@ class Served(SCF.Base):
         page = self.req("GET", loc.split("#")[0], self.ck)[1].decode()
         r = row(page, "verify")
         self.assertIn("<details class=when open>", r)
-        self.assertIn("Config check: a time like 03:30 (24-hour clock).", r)
+        self.assertIn("Config check: a time like 0330 or 03:30 (24-hour clock).", r)
         self.assertIn("value='9pm'", r)
         self.assertIn("<details class=sched open><summary><b>Core checks</b>", page)
 
@@ -265,8 +265,8 @@ class Words(unittest.TestCase):
         h = sched({"verify": {}, "fleet": {"every_hours": 1}})
         self.assertNotIn("type=time", h)
         self.assertIn("name='at_verify' value='04:00' size=5 maxlength=5 class='w5 hhmm' inputmode=numeric "
-                      "pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]'", h)
-        self.assertIn("title='24-hour clock, for example 03:30'", h)
+                      "pattern='([01]?[0-9]|2[0-3]):?[0-5][0-9]'", h)
+        self.assertIn("title='24-hour clock, for example 0330 or 03:30'", h)
         self.assertIn("time between runs <input type=number name='every_fleet'", h)   # 1.0.7: hours or minutes
         self.assertNotIn("> hours</label>", h)                          # no "every [1] hours"
         self.assertIn("every hour · Change</summary>", h)
@@ -281,7 +281,7 @@ class Words(unittest.TestCase):
                              ({"sw_shown": "1", "sw_pause_min": "0"}, "sweep",
                               "Minutes between batches: a number from 1 to 1440, or leave it blank."),
                              ({"kind_audit": "at", "at_audit": "4", "en_audit": "on"}, "audit",
-                              "Library audit: a time like 03:30 (24-hour clock).")):
+                              "Library audit: a time like 0330 or 03:30 (24-hour clock).")):
             with self.assertRaises(S.ScheduleFieldError) as cm:
                 S.config_mutation(dict(f, section="schedule"), {})
             self.assertEqual((cm.exception.job, str(cm.exception)), (job, said))

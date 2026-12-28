@@ -35,9 +35,9 @@ class Page(SP.Base):
         h = S.render_styles(v, select_all=True)
         self.assertNotRegex(h, r"value='sonarr\|42' [^>]* checked>")     # Bluey is staged: left unticked
         self.assertEqual(len(re.findall(r"form=bulk-styles name=sel [^>]* checked>", h)), S.STYLES_PAGE - 1)
-        h = S.render_styles(v, hide_staged=True)
+        h = S.render_styles(self.svc.styles_view("sonarr", "Keep", hide_staged=True), hide_staged=True)
         self.assertNotIn("Bluey &lt;Kids&gt;", h)
-        self.assertIn("1 staged title hidden on this page", h)
+        self.assertIn("1 staged title hidden", h)
         self.assertIn("<option value='hide' selected>hide staged</option>", h)
         back = re.search(r"name=back value='([^']+)'", h).group(1).replace("&amp;", "&")
         self.assertIn("staged=hide", back)

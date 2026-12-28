@@ -317,6 +317,11 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
+  *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
+  held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
+  with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
+  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
@@ -327,7 +332,7 @@ A few things work the same on every page:
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
   (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
-  row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
+  row's **Hide** buttons sit in its More menu. When a job missed its runs, a gray line under any other verdict says so,
   with a link to them on Tasks.
 - **Problems** are listed on To fix most important first (downloads waiting, files that won't play, replaced with worse
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under
@@ -363,7 +368,9 @@ A few things work the same on every page:
   waiting: the Cloudflare cache doesn't answer*), with the exact error folded under it. While the card shows, the Setup banner
   stays hidden (the card is its next step), unless the banner has a warning of its own.
 - **After an update:** a notice under the headline headed *Updated to 1.0.7*, then *Run plan and Apply so the updated
-  formats reach your arrs*, with a link to Changes to apply. Once the update's own plan has found changes, it
+  formats reach your arrs*, with a link to Changes to apply. With nothing to press
+  (checks that run again, or a plan that comes by itself) it is one closed line instead: *Updated to 1.0.7 · 3 checks run
+  again by themselves*, with the list and its button inside. Once the update's own plan has found changes, it
   gives their number and says *Read the plan, then Apply* instead. It is amber when it is the only warning on Status, and a
   plain note when other amber boxes already show. Once the config check has seen the update's changes (1.1.6), an amber
   row with the Problems, *Optimizearr 1.1.6 has changes to apply*, says it instead: how many, that nobody edited anything,
@@ -1060,8 +1067,9 @@ backups, where Optimizearr's own settings are kept.
     what to do by cause (a score that differs: **Open Changes**; a library that didn't answer: **Open Apps**; a key
     not saved: **Settings → Keys**; a check that stopped on an error: its log), the check's own line folded under
     **The exact line**. Last searches say
-    [how each ended](upgrade-search.md#what-a-search-brought). The bar and the days left count only
-    titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
+    [how each ended](upgrade-search.md#what-a-search-brought). The answer line also says how long until each title was searched for once, for each kind by its
+    own daily limit (1.2.10); when a total limit fills the day, one time for all. It is an estimate, and a search isn't a
+    find. The bar and those times count only titles it can search; the ones it leaves out are said under it (already at their profile's score, held by its
     guards with a link to To fix, or skipped for now).
   - The **safety checks** (queue, cache, mover, parity, disk), each saying when it makes the search wait. A cache,
     mover or parity check with nothing set says **not set up** (amber) with **Fix it →**, never "says wait"; one set
@@ -1295,7 +1303,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   and your own styles, where each stops upgrading and how many titles are in it. It also shows where the library's
   upgrades stop, its best ranks, **the upgrade search's guards** (on or off, with the config key) and the libraries that
   aren't Managed. It only reads: ranks move on the Ladder. Its second tab, **Titles by style**, lists the titles in each
-  list and stages a move for the ones you tick.
+  list and stages a move for the ones you tick. **Hide staged** leaves out the titles you staged already, on every page,
+  and says how many.
 - **What if:** how moving a group to another rank would change the scores of your files and recent grabs, with **Stage
   this move on the Ladder →** to fill the move in (What if itself stages nothing). It starts from your staged changes and
   says how many files cross the line where their own profile's upgrades stop. Picking the group's current rank
@@ -1363,7 +1372,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, under the Ladder's Other guides): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
-  your library), and two views that need no job: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
+  your library), and two views that need no job. A template that allows 2160p and no 1080p isn't offered for a
+  Managed 1080p library, except for a profile there that is a 4K one by its name.
+  The views: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
   scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
   under the room an unknown group's x264 release has below the listed x264 groups (about 20 on Radarr and 40 on
   Sonarr with this version's scores; see tiers.md), and a blocked release blocked, are shown above the list, worked
@@ -1386,6 +1397,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   To fix's words: "several versions in Plex", not "duplicates"; the files Plex plays that no app has are said apart,
   with their own link). A library no Plex library covers was never compared:
   its "not in Plex" cell is "–" (not checked), and when most libraries share that it is said once above the table.
+  "Clean" is only for a check that read every library: one it couldn't read is named, and its last results stay.
   With no library picked on Plex's card, the answer and the snapshot say so and link the card. The Jobs fold names
   only what is still off, each with its Schedule row; the date fix's link goes to its own row once the snapshot is
   on. The dry run to paste is one fold that says where to paste it: in the server's terminal when the line starts
@@ -1438,11 +1450,13 @@ button at all.
   isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
   (Episode Title Required) is not. Also not pre-ticked: Reject Blocklisted Torrent Hashes once Prowlarr's sync has set it
   back, and a delay profile whose wait isn't known; one with no wait isn't listed. Indexer priorities are suggested only
-  for indexers with 50 finished grabs and a difference that is more than chance (1.1.3). **Apply the ticked…** asks
+  for indexers with 50 finished grabs and a difference that is more than chance (1.1.3), and are not pre-ticked when one
+  of them has another priority than Prowlarr's own 25 or isn't known to be public; the row says which. **Apply the ticked…** asks
   first on one confirm page that lists every change (red, with a tick box, when it turns a fix search on), then runs
   each through its own button's check or a Settings save; the result lists each row's outcome. A row that started ticked
   and that you untick, or one you mark **Don't suggest this again**, is recorded as declined in `state/decisions.json`
-  and isn't offered again unless what it depends on changes. A row that starts unticked stays offered. The folded
+  and isn't offered again unless what it depends on changes (indexer priorities: not until you press **Offer it
+  again**, whatever the numbers are). A row that starts unticked stays offered. The folded
   **Declined** list has **Offer it again** for each; a value you set yourself is never "corrected". An applied row shows
   as applied until the check behind it runs again, a day at most; a fix that check still finds is offered again, not
   ticked, with who set it back. **Check my setup again** reads it all again and shows only what's new since. Status
@@ -1705,9 +1719,11 @@ The jobs in detail:
   to Why not for a title in an arr), and SABnzbd or NZBGet findings. **storage-audit** (Sundays 07:15) and
   **watch-audit** (Sundays 07:30) fill To fix → Storage ideas. The weekly report counts each.
 - **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch,
-  backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
-  it was down.
-  - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
+  backup-check, hygiene-audit, arr-settings, hdr-audit, group-audit, scorecard, plex-check, sub-audit, media-check,
+  storage-audit, watch-audit, torrent-audit, lidarr-report, load-report, blocklist-report and
+  removal-regret run once when the container starts again if their time passed while it was down.
+  - The weekly ones start a minute apart. storage-audit and torrent-audit walk your folders, so sleeping disks may wake.
+  - A job on a cron line waits for its next time, and so do a backup, detect-deletions and profile-templates.
   - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
     the start, whichever it is. It counts as no failure and sends no alert.
   - Writers never catch up on their own: one the stop cut short waits for its next time.
@@ -1755,7 +1771,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   feature's own exceptions still apply.
 - **Schedule:** a job runs at a time, every so many hours or minutes (15 minutes at least; stored as hours), or on
   an advanced cron line (five fields: minute hour day-of-month month day-of-week, in the container's time zone;
-  `service.jobs.<job>.cron`). A long field help sits behind a **?** beside the field; short help stays under it.
+  `service.jobs.<job>.cron`). Typing in one of these fields picks its button; without the page script, a save with a
+  field changed beside a button that isn't picked is refused in words. A long field help sits behind a **?** beside the field; short help stays under it.
 - **Keys:** a row for each key your config uses (Plex, Jellyfin, Emby, Tautulli, Seerr, each Bazarr, SABnzbd, NZBGet,
   qBittorrent, Transmission, Deluge, rTorrent, cross-seed, Unpackerr and each notification target's variable; with a
   static connection also Prowlarr and the arrs, named like *Radarr API key (library: radarr-4k)*). With the local
@@ -1872,7 +1889,7 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
   sentence that it renames files, in every library that isn't Read only, and the row names those libraries.
   - A fold with a recommended job that is off says so by name ("1 recommended job off: Format and profile backup")
     and opens. Each row shows its last run (its result, linked to that run in the job's log) and its next run in one
-    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM, and under an hour reads in minutes ("every 15
+    24-hour clock style ("next: Sun 07:40"); times are typed as HH:MM or HHMM, and under an hour reads in minutes ("every 15
     minutes"). The When column has one width in every fold and doesn't wrap.
   - Pause torrents for the mover, Pause torrents when space is low and Move finished torrents' category say **Not
     set up: does nothing yet** in gray, with a link to their section of
@@ -2371,11 +2388,13 @@ moment. It can't read the answer.
 - Over HTTPS (and on localhost), browsers tell the page whether a person pressed a button. With
   `"service": {"fetch_metadata_gate": "enforce"}`, a confirm's final button that a script sent instead is refused.
   The default, `"report"`, only writes a line in the service log. Plain HTTP is never affected
-  ([SECURITY.md](../SECURITY.md)).
+  ([SECURITY.md](../SECURITY.md)). Safari (iPhone, iPad and Mac) doesn't send the header that says a person pressed
+  (`Sec-Fetch-User`), so with `"enforce"` every confirm opened in Safari over HTTPS is refused. Other browsers on an iPhone
+  use the same engine. If anyone confirms there, leave it on `"report"`.
 - Over HTTPS (and on localhost), `"service": {"confirm_dialog": true}` opens a button's confirm in a box on the
   page instead of a new page. The confirm, its checks and its button are the same. It needs
   `"fetch_metadata_gate": "enforce"` too: the config check refuses it without. It is off by default until it
-  has been checked in Chrome, Firefox and Safari. Plain HTTP always gets the full confirm page.
+  has been checked in Chrome and Firefox. It isn't for Safari, for the same reason. Plain HTTP always gets the full confirm page.
 - Open the page by the server's IP address. To use a host name instead (for example `tower.local`), list it in
   `service.allowed_hosts`. Other names get a 421, which stops another web page from reading it through DNS rebinding.
 - `"service": {"bind": "127.0.0.1"}` (an IPv4 address) limits the page, and the Cloudflare cache on 8191 when it runs, to the host.

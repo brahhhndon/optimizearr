@@ -1371,7 +1371,8 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
 
     def found_words(pc):
         found = ms_disagree_n(pc)
-        return ("they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
+        return ("nothing in what it read" if not found and (pc.get("not_read") or pc.get("watch_unread")) else
+                "they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
 
     if failed:
         bits.append(f"<b>The last {_e(sv)} check failed</b>: the reason is under {_e(sv)} check below.")
@@ -1390,7 +1391,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
     elif isinstance(pc, dict):
         found = found_words(pc)[1]
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
-        bits.append(f"<b>{_e(sv)}, Radarr and Sonarr agree</b>{_e(when)}." if not found else
+        bits.append(f"<b>{ms_agree_words(pc, sv)}</b>{_e(when)}." if not found else
                     f"<b>{_e(sv)}, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
         bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
@@ -1453,7 +1454,29 @@ def ms_counts_line(found, sv):
 def ms_counts_html(found, sv):
     """'<b>2</b> not in Plex · <b>1</b> several versions in Plex' for a check's non-zero counts"""
     return " · ".join(f"<b>{_int(v)}</b> {_e(MS_CHECK_COUNT_WORDS.get(k, k.replace('_', ' ')).format(s=sv))}"
+                      + (" (To fix lists the first 500)" if k == "unmatched" and _int(v) > 500 else "")
                       for k, v in found.items())
+
+
+def ms_check_result(pc, found, sv):
+    """the check section's answer: its counts, or "Clean" only when every library was read and compared (1.2.10,
+    S10-4), and which ones weren't read"""
+    unread = pc.get("not_read") or []
+    said = ("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and ms_none_compared(pc) else
+            ms_counts_line(found, sv) if found else
+            "<p class=mut>Nothing found in the libraries it read.</p>" if unread else
+            "<p class=mut>Nothing found in what it read. The watched state couldn't be read.</p>" if pc.get("watch_unread") else
+            f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>")
+    return said + (f"<p class=warn>Not read by this check: {_e(', '.join(unread))}. What an earlier check found there "
+                   "is kept.</p>" if unread else "")
+
+
+def ms_agree_words(pc, sv):
+    """a media server page's lead when the check found nothing: "agree" only when it read every library, and the
+    watched state when it was wanted"""
+    return "Nothing found in the libraries the last check read" if (pc or {}).get("not_read") else \
+        "Nothing found in what the last check read" if (pc or {}).get("watch_unread") else \
+        f"{_e(sv)}, Radarr and Sonarr agree"
 
 
 def job_cadence(spec):
@@ -1674,10 +1697,7 @@ def render_media(d, note="", err=""):
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
         out.append(f"<p class=mut>{when_rel_html(pc.get('at'), now)}"
                    + ("" if pc.get("watch_read") else " · watched state not read") + "</p>")
-        out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
-                   ms_none_compared(pc) else
-                   f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>" if not found else
-                   ms_counts_line(found, sv))
+        out.append(ms_check_result(pc, found, sv))
     else:
         out.append(f"<p class=mut>No {_e(sv)} check report yet: the "
                    + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check").strip())
@@ -1845,10 +1865,7 @@ def render_plex(d, cmd=None, note="", err=""):
     if pc:
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
         out.append(f"<p class=mut>{when_rel_html(pc.get('at'), now)}</p>")
-        out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
-                   ms_none_compared(pc) else
-                   "<p class=ok>Clean: Plex, Radarr and Sonarr agree.</p>" if not found else
-                   ms_counts_line(found, "Plex"))
+        out.append(ms_check_result(pc, found, "Plex"))
         if pc.get("instances"):
             out.append(ms_check_table(pc["instances"], "Plex", "plex"))
     else:
@@ -2507,6 +2524,15 @@ SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="librari
 INTEGRATION_SECTIONS = ("integration", "integration_remove", "integration_add", "integration_server",
                         "integration_server_remove")
 _HHMM = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d\Z")
+HHMM_TYPED = "([01]?[0-9]|2[0-3]):?[0-5][0-9]"      # a time field's pattern: the iPhone's number pad has no colon
+
+
+def typed_hhmm(s):
+    """a time typed without its colon (330, 0330) as HH:MM (03:30); anything else as it is, for _HHMM to judge"""
+    s = str(s or "").strip()
+    return f"{s[:-2]:0>2}:{s[-2:]}" if re.match(r"[0-9]{3,4}\Z", s) else s
+
+
 _HOST_RX = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\Z")
 
 
@@ -4242,6 +4268,10 @@ def _render_config_tab(tab, v, auth):
         def tv(key, saved):
             """a field's value: what was typed (a refused save) or the saved one"""
             return str(typed.get(key, "")) if typed else saved
+
+        def was(key, saved):
+            """the saved value of a field redrawn as typed: the page script puts it back when another button is picked"""
+            return f" data-saved='{_e(saved)}'" if typed and tv(key, saved) != str(saved) else ""
         sweep_on = (jobs.get("sweep") or {}).get("enabled") is True
         for n in ["sweep"] + [j for j in JOB_ORDER if j in jobs]:
             spec = jobs.get(n) or {}
@@ -4267,8 +4297,8 @@ def _render_config_tab(tab, v, auth):
                 kind_every = kind_t == "every"
                 wd_t = tv(f"wd_{n}", wd)
                 # 1.0.7: under an hour in minutes (stored as hours, as before: 30 minutes is every_hours 0.5)
-                unit_t, every_t = every_drawn(spec)
-                unit_t, every_t = tv(f"unit_{n}", unit_t), tv(f"every_{n}", every_t)
+                unit_s, every_s = every_drawn(spec)
+                unit_t, every_t = tv(f"unit_{n}", unit_s), tv(f"every_{n}", every_s)
                 cron_t = tv(f"cron_{n}", crons)
                 lbl = _e(job_label(n)[0])
                 # 6.F11: one clock style: a 24-hour HH:MM text field (a time field shows "04:00 AM" in some
@@ -4278,19 +4308,20 @@ def _render_config_tab(tab, v, auth):
                         "Change</summary>"
                         f"<label><input type=radio name='kind_{n}' value=at{' checked' if kind_t == 'at' else ''}> at "
                         f"<input name='at_{n}' value='{_e(tv(f'at_{n}', spec.get('at') or '04:00'))}' size=5 "
-                        "maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
-                        f"placeholder='HH:MM' title='24-hour clock, for example 03:30' aria-label='{lbl}: time of day'> "
-                        f"<select name='wd_{n}' aria-label='{lbl}: day of the week'><option value=''>every day</option>" +
+                        "maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
+                        f"placeholder='HH:MM' title='24-hour clock, for example 0330 or 03:30' aria-label='{lbl}: time of day'"
+                        f"{was(f'at_{n}', spec.get('at') or '04:00')}> "
+                        f"<select name='wd_{n}' aria-label='{lbl}: day of the week'{was(f'wd_{n}', wd)}><option value=''>every day</option>" +
                         days.replace(f"value={_e(wd_t)}>", f"value={_e(wd_t)} selected>") + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=every{' checked' if kind_every else ''}> "
                         f"time between runs <input type=number name='every_{n}' min=0.25 step=any class=w5 "
-                        f"value='{_e(every_t)}' aria-label='{lbl}: how long between runs'> "
-                        f"<select name='unit_{n}' aria-label='{lbl}: hours or minutes'>"
+                        f"value='{_e(every_t)}' aria-label='{lbl}: how long between runs'{was(f'every_{n}', every_s)}> "
+                        f"<select name='unit_{n}' aria-label='{lbl}: hours or minutes'{was(f'unit_{n}', unit_s)}>"
                         + "".join(f"<option value={u_}{' selected' if u_ == unit_t else ''}>{u_}</option>"
                                   for u_ in ("hours", "minutes")) + "</select></label>"
                         f"<label><input type=radio name='kind_{n}' value=cron{' checked' if kind_t == 'cron' else ''}"
                         f"> cron <input name='cron_{n}' value='{_e(cron_t)}' size=14 maxlength=80 class=cron "
-                        f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'>"
+                        f"spellcheck=false autocomplete=off aria-label='{lbl}: cron line'{was(f'cron_{n}', crons)}>"
                         "</label>" + field_help(CRON_HELP, block=True)
                         + job_limit_field(n, spec, typed) + ferr + "</details>")
             extra = ""
@@ -4497,8 +4528,8 @@ def _render_config_tab(tab, v, auth):
                    # K24: a 24-hour HH:MM text field, as the Schedule's and quiet hours' times (a time field shows
                    # "08:00 AM" in some browsers)
                    f"<label>Daily digest at <input name=digest_at value='{_e(nt.get('digest_at') or '08:00')}' "
-                   "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='([01]?[0-9]|2[0-3]):[0-5][0-9]' "
-                   "title='24-hour clock, for example 08:00'>"
+                   "size=5 maxlength=5 class='w5 hhmm' inputmode=numeric pattern='" + HHMM_TYPED + "' "
+                   "title='24-hour clock, for example 0800 or 08:00'>"
                    f"</label><label>Quiet hours for notifications <input name=quiet_hours size=14 value='{_e(nt.get('quiet_hours') or '')}' "
                    "><span class=fhelp>Two times like 22:00-07:00. Low alerts wait for the digest, "
                    "and a digest due inside them goes out when they end "

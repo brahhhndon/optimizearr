@@ -1608,7 +1608,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
   (`kf_undone_from_page`; for a priority `kf_priority_yours`, 1.2.10: also one you set with the single button). A file
   switch goes a library at a time and records each before the next. `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
-  baseline too), and what it set stays recorded.
+  baseline too), and what it set stays recorded. When that file can't be read, the run stops and leaves it as it is;
+  a journal that can't be read stops the switches that look in it (1.2.10).
 - **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work
   through the files the single fix's dry run lists now, oldest found first (`found` in `state/keep-fixed.json`, then
   the arr's file id), at most their cap a run, across runs until done, then new ones as they arrive. The switch's
@@ -2646,8 +2647,9 @@ it wrongly.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
   RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
-  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). It never
-  deletes, unmonitors or searches.
+  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). A library
+  that lists no titles after it had some counts as not read, and its counts stay, until the third such run in a row
+  (1.2.10). It never deletes, unmonitors or searches.
 
 ### Give files a low score from To fix (the page's "Let the upgrade search replace…")
 
@@ -3023,8 +3025,8 @@ rule at the top of this file.
   before its handler runs: it must be `Sec-Fetch-Mode: navigate` with `Sec-Fetch-User: ?1` (a form a person submitted
   with a click or a key press), and `Sec-Fetch-Site`, when sent, `same-origin` (as `_same_origin()` already asks).
   Page script can't set these headers, so a `fetch()` or a script's `form.submit()` can't confirm by itself.
-  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default until the check in
-  Chrome, Firefox and Safari) writes one line in the service log (the path and the header values, nothing from the
+  `service.fetch_metadata_gate` decides what a POST that fails gets: `"report"` (the default: Safari sends
+  no `Sec-Fetch-User`, so `"enforce"` refuses every confirm opened in it) writes one line in the service log (the path and the header values, nothing from the
   form) and lets it go on; `"enforce"` answers 403 and sends nothing. A request with no Fetch Metadata at all (plain
   HTTP, curl, an older browser) and a press that passes are never read ahead and behave exactly as before. Import's
   **Read the file** (multipart, no confirm) is left out. It is a security setting, not a writer switch: never turn
