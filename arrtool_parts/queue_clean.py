@@ -2393,9 +2393,9 @@ def _cmd_queue_clean(model, args):
                         r["act"], r["held"] = False, f"download client unhealthy: {why}"
                 todo = []
             elif todo and len(todo) + waiting > cfg["max_removals"]:
-                stopped.append(f"{n}: {len(todo) + waiting} downloads would go (limit {cfg['max_removals']})")
-                note = (f" (SAFETY STOP: more than {cfg['max_removals']}, nothing removed here"
-                        f"{f'; {waiting} of them held anyway' if waiting else ''})")
+                stopped.append(f"{n}: {len(todo) + waiting} downloads would go"
+                               f"{f', {waiting} of them held as not an upgrade' if waiting else ''} (limit {cfg['max_removals']})")
+                note = f" (SAFETY STOP: more than {cfg['max_removals']}, nothing removed here)"
                 todo = []
             if not todo:
                 for r in rows:

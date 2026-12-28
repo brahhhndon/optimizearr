@@ -206,15 +206,20 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
             return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
         rc, out, gone = clean(21)
         self.assertEqual((rc, gone), (1, 0), out)
-        self.assertIn("radarr: 26 downloads would go (limit 25)", out)
-        self.assertIn("5 of them held anyway", out)
+        self.assertIn("radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)", out)
         rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
         res = json.loads(out.strip().splitlines()[-1])
-        self.assertEqual((res["preview"], res["safety_stop"]), ([], ["radarr: 26 downloads would go (limit 25)"]))
+        self.assertEqual((res["preview"], res["safety_stop"]), ([], [
+            "radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)"]))
         rc, out, gone = clean(20)                          # 25 in all: the limit itself
         self.assertEqual((rc, gone), (0, 20), out)
         rc, out, gone = clean(0)                           # nothing would go: nothing to stop
         self.assertEqual((rc, gone), (0, 0), out)
+        p = T.state_path(self.model, "verified.json")      # the other holds count too: a title whose move to Keep is held
+        T.write_json_atomic(p, dict(T.read_json_quiet(p), instances=sorted(self.model.c["instances"]), to_keep={"sonarr": 1}))
+        rc, out, gone = clean(21)
+        self.assertEqual((rc, gone), (1, 0), out)
+        self.assertIn("can't move to Keep", self.report()["not_upgrade_held"]["radarr"])
 
     def test_a_library_no_check_reads_is_not_left_out(self):
         """a Read only library, and one with ranks of its own ("ladder"), are never in the check: as before 1.2.10"""
