@@ -1034,7 +1034,7 @@ class OldButton(Act):
 
     def press(self, **kw):
         self.c.sent.clear()
-        return self.run_act({"kr": (self.c, "radarr", "5.0")}, do="delete-file", file=7, **dict({"after": "search"}, **kw))
+        return self.run_act({"kr": (self.c, "radarr", "5.0")}, do="delete-file", file=7, **dict({"after": "search", "title": "Heat"}, **kw))
 
     def writes(self):
         return [x for x in self.c.sent if x[0] != "GET"]
@@ -1101,6 +1101,7 @@ class OldButton(Act):
                           ("Made in kr", "Made in kr"), ("Heat (2019)", "Heat (2019)"), (long, long), (("x" * 260)[:200], "x" * 260)):
             with self.subTest(was=was, live=live):
                 self.assertFalse(self.refused(was, live))
+        self.recs["/movie/12"]["title"] = "Heat"
         self.assertIn("then search: Heat: Heat.1995.mkv", json.dumps(self.journal()))
         self.assertIn("deleted the file of Heat (1995) in kr ", self.press(fname="Heat.1995.mkv", title="Heat (1995) in kr")["message"])
 
