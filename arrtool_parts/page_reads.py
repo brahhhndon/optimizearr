@@ -1447,9 +1447,11 @@ def wanted_read(model, n, page=1, sort="newest", collections=True):
     cli.write_block = "wanted only reads"
     out = {"instance": n, "app": app, "page": page, "page_size": WANTED_PAGE, "at": now().isoformat(timespec="seconds"),
            "sort": sort, "errors": []}
-    for which in ("missing", "cutoff"):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        lists = {w: ex.submit(_wanted_list, cli, app, w, page, sort) for w in ("missing", "cutoff")}
+    for which, got in lists.items():
         try:
-            out[which] = _wanted_list(cli, app, which, page, sort)
+            out[which] = got.result()
         except Exception as e:               # noqa: BLE001  one list failing still shows the other
             out[which] = {"total": None, "rows": []}
             out["errors"].append(f"{which}: {redact(str(e))[:160]}")
@@ -1495,12 +1497,13 @@ def wanted_whole(model, n, which):
 
 
 WANTED_ALL_MAX = 60                   # libraries one `wanted --all` reads at most
+WANTED_AT_ONCE = 8                    # libraries it reads side by side, each with two reads at most (1.2.9)
 
 
 def cmd_wanted(model, args):
     """read-only: one library's Wanted lists (missing and cutoff unmet, one page of each), the next 14 days of its
     calendar and, for Radarr, the collection gaps. One JSON line for the page's Wanted. --all: page 1 of several
-    libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), one after another,
+    libraries in this one process ({"libraries": {name: its answer, or {"instance", "error"}}}), side by side,
     so the page's every-library view starts one process instead of one per library. --whole: every row of one list of
     one library (wanted_whole)"""
     sort = getattr(args, "sort", None) or "newest"
@@ -1514,14 +1517,17 @@ def cmd_wanted(model, args):
         bad = [x for x in names if not model.inst(x)]
         if bad:
             die(f"{bad[0]}: not a library in the config")
-        libs = {}
-        for n in names[:WANTED_ALL_MAX]:
-            try:
-                libs[n] = wanted_read(model, n, 1, sort, cols)
+        names = list(dict.fromkeys(names))[:WANTED_ALL_MAX]
+
+        def one(n):
+            try:                             # its own copy: connect() keeps what it found on the model
+                return wanted_read(copy.copy(model), n, 1, sort, cols)
             except Abort as e:               # one library down: the others still answer
-                libs[n] = {"instance": n, "error": redact(str(e))[:400]}
+                return {"instance": n, "error": redact(str(e))[:400]}
             except Exception as e:           # noqa: BLE001
-                libs[n] = {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
+                return {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WANTED_AT_ONCE) as ex:
+            libs = dict(zip(names, ex.map(one, names)))
         print(json.dumps({"libraries": libs, "at": now().isoformat(timespec="seconds")}), flush=True)
         return 0
     n = args.instance

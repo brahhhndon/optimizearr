@@ -1,5 +1,5 @@
 """1.2.9: pages and checks read each thing once, and only what they need. Counts of reads, never seconds. Offline."""
-import datetime, gzip, json, os, shutil, sys, tempfile, threading, unittest
+import contextlib, datetime, gzip, io, json, os, shutil, sys, tempfile, threading, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -228,6 +228,159 @@ class OneBuild(C.ServiceBase):
         built = []
         self.assertEqual(self.svc.page_memo("x", lambda: built.append(1)), "new")
         self.assertEqual(built, [])
+
+
+class SearchStart(unittest.TestCase):
+    """P7-2: a start of the upgrade search that finds nothing new leaves its big files as they are"""
+    DAY = 86400
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.model = type("M", (), {"state_dir": self.dir, "c": {}, "protected": lambda s, n: False,
+                                    "inst": lambda s, n: {"mode": "tiered", "app": "radarr"}})()
+        self.now = time.time()
+        self.asked, self.recs, self.down = [], [self.rec(1, "grabbed", 2), self.rec(2, "downloadFolderImported", 1)], False
+        self.wrote = []
+        real = T.write_text_atomic
+        for p in (mock.patch.object(T, "history_since", self.since), mock.patch.object(T, "sweep_protected", lambda m, sw: set()),
+                  mock.patch.object(T, "write_text_atomic", lambda p, t: (self.wrote.append(os.path.basename(p)), real(p, t))[1])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def rec(self, i, kind, ago):
+        return {"id": i, "eventType": kind, "movieId": 7, "downloadId": "ab", "sourceTitle": "Example",
+                "date": T.utc_from_ts(self.now - ago * self.DAY).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "data": {"customFormatScore": "100", "releaseSource": "Rss", "fileId": str(i)}}
+
+    def since(self, cli, since, kinds):
+        self.asked.append(since)
+        if self.down:
+            raise OSError("down")
+        return [r for r in self.recs if r["date"] >= since]
+
+    def read(self, later=0):
+        self.wrote.clear()
+        return T.read_provenance(self.model, {"radarr": (None, "radarr", "5")}, {}, now_ts=self.now + later)
+
+    def read_to(self):
+        return T._iso_ts(T.load_provenance(self.model)["radarr"]["read_to"])
+
+    def test_nothing_new_writes_only_how_far_it_read(self):
+        a = self.read()
+        self.assertEqual(self.wrote, [T.PROV_FILE])
+        b = self.read(3600)
+        self.assertEqual((b, self.wrote), (a, [T.PROV_READ_FILE]))
+        self.assertAlmostEqual(self.read_to(), self.now + 3600, delta=1)       # as if the big file had been written
+        self.recs.append(self.rec(3, "downloadFolderImported", 0))
+        self.assertNotEqual(self.read(7200), a)
+        self.assertEqual(self.wrote, [T.PROV_FILE])
+        self.assertAlmostEqual(self.read_to(), self.now + 7200, delta=1)
+
+    def test_a_file_put_back_is_read_on_from_its_own_time(self):
+        """an older copy put back hasn't read as far as the small file says: nothing in between may be lost"""
+        self.read()
+        p = os.path.join(self.dir, T.PROV_FILE)
+        with open(p) as fh:
+            old = fh.read()
+        self.recs.append(self.rec(3, "downloadFolderImported", 0))
+        self.read(10 * self.DAY)
+        self.read(11 * self.DAY)
+        with open(p, "w") as fh:
+            fh.write(old)
+        self.assertAlmostEqual(self.read_to(), self.now, delta=1)
+        self.assertIn(3, [r[2 + 1] for r in self.read(12 * self.DAY)["radarr"]["7"]])
+
+    def test_a_damaged_small_file_and_an_app_that_is_down(self):
+        self.read()
+        for bad in ("{", "[]", '{"of": 1}', '{"of": null, "read_to": 5}'):
+            with open(os.path.join(self.dir, T.PROV_READ_FILE), "w") as fh:
+                fh.write(bad)
+            self.assertAlmostEqual(self.read_to(), self.now, delta=1)
+        self.down = True
+        self.assertTrue(self.read(self.DAY)["radarr"])
+        self.assertEqual(self.wrote, [])
+        self.assertAlmostEqual(self.read_to(), self.now, delta=1)              # not read, so not said to be
+
+    def test_the_same_target_list_gets_only_its_time(self):
+        row = {"instance": "radarr", "app": "radarr", "id": 1, "title": "Example, the second \u00e9", "season": "", "gbh": 2,
+               "lane": "x264", "gain": 5, "reason": "x", "skip": ""}
+        p = T.write_sweep_targets(self.model, {"x264": [row]})
+        os.utime(p, (1, 1))
+        self.wrote.clear()
+        T.write_sweep_targets(self.model, {"x264": [row]})
+        self.assertEqual(self.wrote, [])
+        self.assertGreater(os.path.getmtime(p), self.now - 60)                   # the pages say when it was made
+        T.write_sweep_targets(self.model, {"x264": [dict(row, skip="held")]})
+        self.assertEqual(self.wrote, ["sweep-targets.csv"])
+
+    def test_the_search_history_is_cut_once_a_day_not_at_each_start(self):
+        p = os.path.join(self.dir, "sweep-history.jsonl")
+
+        def put(*days, tail=""):
+            with open(p, "w") as fh:
+                for d in days:
+                    fh.write(json.dumps({"at": T.utc_from_ts(self.now - d * self.DAY).strftime("%Y-%m-%dT%H:%M:%SZ"), "id": d}) + "\n")
+                fh.write(tail)
+            self.wrote.clear()
+            T.prune_sweep_history(self.model)
+            with open(p) as fh:
+                return self.wrote != [], [json.loads(x)["id"] for x in fh]
+        n = T.SWEEP_HISTORY_DAYS
+        self.assertEqual(put(n - 1, 1), (False, [n - 1, 1]))
+        self.assertEqual(put(n + .5, 1), (False, [n + .5, 1]))
+        self.assertEqual([r["id"] for r in T.load_sweep_history(p)], [1])          # a reader never sees it
+        self.assertEqual(put(n + 1.5, n + .5, 1), (True, [1]))
+        self.assertEqual(put(1, tail="{half\n"), (True, [1]))
+
+
+class WantedApp:
+    """a made-up Radarr: its first list waits until every other library's was asked too"""
+    write_block = None
+
+    def __init__(self, met):
+        self.met, self.lock, self.open, self.most = met, threading.Lock(), 0, 0
+
+    def get(self, path):
+        with self.lock:
+            self.open += 1
+            self.most = max(self.most, self.open)
+        try:
+            if "/wanted/missing" in path:
+                self.met.wait(20)                # breaks (and the read fails) when they are asked one after another
+            return [] if "/calendar" in path or "/qualityprofile" in path else {"totalRecords": 3, "records": []}
+        finally:
+            with self.lock:
+                self.open -= 1
+
+
+class Wanted(unittest.TestCase):
+    """P3-3: Wanted reads its libraries side by side; one that is down stays on its own"""
+
+    def test_side_by_side(self):
+        libs = ["radarr", "radarr-4k", "radarr-kids", "down", "wrong"]
+        met = threading.Barrier(3)
+        apps = {n: WantedApp(met) for n in libs[:3]}
+
+        def connect(m, only):
+            m.connect_urls = {only[0]: "x"}
+            if only[0] == "down":
+                T.die("down: not reachable")
+            if only[0] == "wrong":
+                raise ValueError("odd")
+            return {only[0]: (apps[only[0]], "radarr", "6")}
+        model = type("M", (), {"c": {"instances": {}}, "inst": lambda s, n: {"app": "radarr"}})()
+        args = type("A", (), {"all": True, "libs": ",".join(libs), "no_collections": True})()
+        said = io.StringIO()
+        with mock.patch.object(T, "connect", connect), contextlib.redirect_stdout(said):
+            self.assertEqual(T.cmd_wanted(model, args), 0)
+        got = json.loads(said.getvalue().splitlines()[-1])["libraries"]
+        self.assertEqual(list(got), libs)
+        for n in libs[:3]:
+            self.assertEqual((got[n]["missing"]["total"], got[n]["cutoff"]["total"], got[n]["errors"]), (3, 3, []))
+            self.assertLessEqual(apps[n].most, 2)
+        self.assertEqual((got["down"]["error"], got["wrong"]["error"]), ("down: not reachable", "ValueError: odd"))
+        self.assertFalse(hasattr(model, "connect_urls"))                      # each read had a model of its own
 
 
 if __name__ == "__main__":
