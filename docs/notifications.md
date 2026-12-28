@@ -117,14 +117,16 @@ that doesn't answer is looked at again 4 minutes later, and only then alerted on
 check does the same with a second look 10 minutes later; the upgrade search waits meanwhile. A job that failed in between
 and doesn't run again by itself, such as Leaving Soon, has its own alert once that look passes.
 
-**Radarr or Sonarr not answering is one problem** (1.2.7, alert key `app not answering`), whatever fails because of it. One
-push names the library and the jobs that failed on it, and one says that it answers again, after the first check that reads
-it. When every check that reads it is turned off, the problem ends and says so. A stopped container's name often can't be
-found in Docker: that counts here only while the library is already known not to answer, as on its own it can be a wrong
-address. Then the failed checks that only
-read run once more by themselves, if they are turned on; one that changes something waits for its own time. A second
-library that stops answering is pushed too. The jobs keep their own alerts for every other fault. A job you muted or moved
-to another level, or a muted or moved `app not answering`, goes the way it went before: each job by its own rule.
+**Radarr or Sonarr not answering is one problem** (1.2.7, alert key `app not answering`), whatever fails because of
+it. One push names the library and the jobs that failed on it, and one says that it answers again, after the first
+check that reads it. When waiting doesn't mend it, such as a refused key, and the first push couldn't say so, one more
+names the reason: the Apps check finds it. When every check that reads it is turned off, the problem ends and says so.
+A stopped container's name often can't be found in Docker: that counts here only while the library is already known
+not to answer, as on its own it can be a wrong address. Then the failed checks that only read run once more by
+themselves, if they are turned on. One that changes something waits for its own time, and so does the file integrity
+scan, which takes long. A second library that stops answering is pushed too. The jobs keep their own alerts for every
+other fault. A job you muted or moved to another level, or a muted or moved `app not answering`, goes the way it went
+before: each job by its own rule.
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 
@@ -146,8 +148,8 @@ A target that gives no answer, is rate-limiting (429) or has an error of its own
 5, 15 and 60 minutes, then every hour, for up to 24 hours. This holds for every kind: alerts, "fixed" messages, the
 digest and the weekly report.
 
-- Messages that wait for the same target are tried together. An urgent alert starts the times again, so it is tried after a
-  minute even when older messages are at an hour.
+- Messages that wait for the same target are tried together, so one that still gives no answer costs one try. An
+  urgent alert starts the times again, so it is tried after a minute even when older messages are at an hour.
 - Only the target that failed gets it again, and its text starts with "Sent late: this is from …".
 - A refusal (401, 403, 404, 400) or a login page in the way means that a setting is wrong. It isn't sent again: fix what
   the Delivery log says, then press **Send test**.
@@ -158,12 +160,11 @@ digest and the weekly report.
   most 50 messages wait for one target.
 - When a target was reached and gave no answer in time (20 seconds), nobody can tell whether it took the message. It is
   sent once more, never a third time, so you can get one twice.
-- Messages that wait for the same target are tried together: one that still gives no answer costs one try.
 
-**A target that keeps failing** is a row on To fix, *Notifications that don't arrive*: when its last three messages failed,
-or when one failed and it has taken none for a day. The row says what the answer means and has **Send test**; it goes away
-with the next message that arrives. On Settings → Notifications the target's own row says when it last took a message,
-how many failed since and how many wait.
+**A target that keeps failing** is a row on To fix, *Notifications that don't arrive*: when its last three messages
+failed (one that is tried again counts once), or when it has taken none for a day. The row says what the answer means
+and has **Send test**; it goes away with the next message that arrives. On Settings → Notifications the target's own
+row says when it last took a message, how many failed since and how many wait.
 
 ## Quiet hours, digest and the weekly report
 

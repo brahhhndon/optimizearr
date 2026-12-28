@@ -360,7 +360,7 @@ class Steps(unittest.TestCase):
         self.assertEqual([(v["lib"], v["files"], v["bytes"]) for v in s["libs"]], [("films", 1, 18 * GB), ("shows", 1, 0)])
         self.assertEqual(s["aside"], {"off": 2, "stays": 1})
         w = words(S.render_storage({"view": "space", "libs": Page.LIBS, "space": T.space_steps(self.reps, self.conf, NOW)}, {"view": "space"}))
-        self.assertIn("2 not monitored and 1 whose profile doesn't upgrade them any more", w)
+        self.assertIn("2 not monitored and 1 whose profile upgrades no further by score", w)
 
     def test_which_files_the_search_never_takes(self):
         plist = [{"id": 1, "upgradeAllowed": True, "cutoffFormatScore": 100}, {"id": 2, "upgradeAllowed": False}]

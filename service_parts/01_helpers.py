@@ -1544,6 +1544,7 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
 # 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
 APP_DOWN_ALERT = "app not answering"
+APP_DOWN_JOBS = 6                        # the jobs its words name: with a whole night's list the end was cut off
 ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
