@@ -2692,10 +2692,10 @@ def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
     for m in moves:
         p, v = byname.get(m["to"]), variant_of(m["to"])
         fix = f"add '{base_of(m['to'])}' to the library's score_profiles, or rename '{m['to']}' in {arr}"
-        if p is None:
-            out.append(m)                       # this plan makes it
-        elif m["to"] in gone:
+        if m["to"] in gone:                     # first: one that was deleted already isn't made again
             why.setdefault(m["to"], ["the library's delete_profiles names it. Take it off that list first", []])[1].append(m["title"])
+        elif p is None:
+            out.append(m)                       # this plan makes it
         elif v == "Keep" and p["id"] not in pids and p.get("upgradeAllowed") is not False and p["id"] not in off:
             why.setdefault(m["to"], [f"Upgrades Allowed is on in it, and no plan sets it. Turn that off in {arr}, or {fix}", []])[
                 1].append(m["title"])

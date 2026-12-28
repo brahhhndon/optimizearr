@@ -13718,7 +13718,7 @@ class Service(PushRetry):
             # 1.2.8: the file's name from the button's row, so a number that is another title's file by now is refused
             fname = text("fname", 400)
             if not fname:
-                raise ValueError("this button doesn't say which file it was made for: reload the page, or press Check again")
+                raise ValueError("this button doesn't say which file it was made for. " + arrtool.OLD_ROW_WAY_OUT)
             args += [f"--file={f['file']}", f"--after={f['after']}", f"--fname={fname}"] + (["--blocklist"] if f.get("blocklist") == "1"
                                                                        else [])
         app = icfg.get("app")
@@ -17821,7 +17821,9 @@ class Service(PushRetry):
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
                     continue
-                base = {"instance": ci, "item": str(_int(c["item"])), "title": f"{_title(d)} in {ci}"[:200]}
+                base = {"instance": ci, "item": str(_int(c["item"])),
+                        # the copy's own title: two libraries can have one film in two languages
+                        "title": f"{_title(dict(d, title=c.get('title') or d.get('title')))} in {ci}"[:200]}
                 if d.get("app") == "radarr" and _int(c.get("file")) > 0:
                     acts.append(dict(base, do="delete-file", file=str(_int(c["file"])), after="unmonitor",
                                      path=short_path(str(c.get("path") or ""))[:400], fname=arrtool._base_name(c.get("name")),

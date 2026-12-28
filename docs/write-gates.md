@@ -120,7 +120,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists. One that a title still
     uses after the plan's moves isn't planned: a note names the titles (1.2.8), and no search looks at those titles in
     any lane (`leaving_profile`), since nothing scores that profile any more. One that the arr itself keeps (an import
-    list or a collection uses it) is said, and the Apply goes on; the config check then fails and names it;
+    list or a collection uses it) is said, and the Apply goes on; the config check then fails (and names it when that is the only change left);
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused).
     Not planned, and said in the plan and the config check (`hold_unsafe_moves`, 1.2.8): a move into a profile of
@@ -1174,8 +1174,10 @@ These may act on any library in the config, protect mode included, unless noted.
   **episode search** above.
   - **The file the button was made for** (1.2.8, `not_that_file`): the button sends the file's name (`--fname`), and arrtool
     compares it with the app's record on the confirm and again before the delete. Another name, or none: refused. The
-    numbers alone fit another title's file once a library points to another app, or its app was set up again. The confirm
-    shows the title and file as the app has them now. By hand, without `--fname`, only the numbers count.
+    numbers alone fit another title's file once a library points to another app, or its app was set up again. The title is
+    compared too (`not_that_title`), since two titles can have a file of one name: the app's whole title, with only what a
+    row adds to it (year, season or episode, " in <library>"). Under its heading the confirm shows the title and file as the
+    app has them now. By hand, without `--fname`, only the numbers count.
   - **A file of several episodes** (approved by the owner on 2026-12-22): one `EpisodeSearch` with exactly the ids that
     file held, 2 to `FILE_SEARCH_MAX` (10). Its own gate, `Client._file_search_write`: the one body `bind_file_search`
     bound, whole ids above 0 and none twice, once, and only after the arr answered that same file's

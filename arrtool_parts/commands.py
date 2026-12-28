@@ -1314,8 +1314,8 @@ def cmd_apply(model, args):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
                   "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
-        # name), so they never count as a difference
-        same = dict(moves=None, unmonitor=None, notes=None)
+        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for
+        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None)
         if stable_hash(dict(now_ops, **same)) != stable_hash(dict(ops_f, **same)) or any(
                 (m["id"], m["from"], m["to"]) not in now_mv and now_in.get(m["id"]) == m["from"]
                 for m in ops_f.get("moves") or []):

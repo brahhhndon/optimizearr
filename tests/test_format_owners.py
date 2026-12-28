@@ -985,6 +985,13 @@ class NextToTheRest(Case):
         moves, notes = plan()
         self.assertEqual(moves, [])
         self.assertIn("the library's delete_profiles names it", notes[0])
+        son.profiles.remove(mine)                               # deleted already: it isn't made again for the title
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertIn("the library's delete_profiles names it", notes[0])
+        ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+        self.assertNotIn(RV.KEEP, [p.get("name") for p in ops["profile_create"]])
+        son.profiles.append(mine)
         # upgrades on, and the plan turns them off: the move stays
         cfg.pop("delete_profiles")
         mine["upgradeAllowed"], cfg["score_profiles"] = True, [base["name"]]

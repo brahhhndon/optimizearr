@@ -1072,7 +1072,35 @@ class OldButton(Act):
         self.assertIn("<b>Heat &lt;1995&gt;</b>, <code>Heat.1995.mkv</code>", h)
         self.assertNotIn("old/Parasite.mkv", h)
         self.assertIn("<code>old/Parasite.mkv</code>", str(S.act_confirm_text(form, None)))      # nothing read: the row's own
-        self.assertIn("deleted the file of Heat ", self.press(fname="Heat.1995.mkv", title="Parasite")["message"])
+        self.assertIn("deleted the file of Heat ", self.press(fname="Heat.1995.mkv", title="Heat (1995)")["message"])
+
+    def refused(self, was, live="Heat", **kw):
+        """the press and its preview: is it refused, and was nothing sent"""
+        self.recs["/movie/12"]["title"] = live
+        pv = self.press(fname="Heat.1995.mkv", title=was, preview=True, **kw)["preview"]
+        if list(pv) != ["refused"]:
+            self.press(fname="Heat.1995.mkv", title=was, understood=True, **kw)
+            self.assertIn(("DELETE", "/moviefile/7"), self.writes(), was)
+            return False
+        with self.assertRaises(T.Abort) as e:
+            self.press(fname="Heat.1995.mkv", title=was, understood=True, **kw)
+        self.assertIn("Nothing was deleted", str(e.exception))
+        self.assertEqual(self.writes(), [])
+        return True
+
+    def test_another_title_with_a_file_of_the_same_name_is_refused(self):
+        for was, live in (("Parasite", "Heat"), ("Parasite (1995)", "Heat"), ("Split", "It"), ("Heat 2", "Heat"), ("Heat", "Heat 2"),
+                          ("The Heat (1995)", "Heat"), ("Heat (1995) in films", "Heat"), ("Heat", ""), ("#12", "Heat")):
+            with self.subTest(was=was, live=live):
+                self.assertTrue(self.refused(was, live))
+
+    def test_the_same_title_goes_whatever_the_row_adds_to_it(self):
+        long = "Heat " * 30 + "end"
+        for was, live in (("Heat", "Heat"), ("Heat (1995)", "Heat"), ("Heat (1995) in kr", "Heat"), ("Heat in kr", "Heat"),
+                          ("Heat · S01E02", "Heat"), ("Heat (2019) · S01E02", "Heat"), ("Heat S01", "Heat"), ("Heat Specials", "Heat"),
+                          ("Made in kr", "Made in kr"), ("Heat (2019)", "Heat (2019)"), (long, long), (("x" * 260)[:200], "x" * 260)):
+            with self.subTest(was=was, live=live):
+                self.assertFalse(self.refused(was, live))
         self.assertIn("then search: Heat: Heat.1995.mkv", json.dumps(self.journal()))
         self.assertIn("deleted the file of Heat (1995) in kr ", self.press(fname="Heat.1995.mkv", title="Heat (1995) in kr")["message"])
 

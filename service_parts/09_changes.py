@@ -151,9 +151,13 @@ PLAN_PART_WORDS = {"tool": "Optimizearr was updated", "rank data": "the rank dat
 
 # the last line apply printed, by what it says, in words (first match wins; the line itself stays in the fold under
 # "What Apply printed"). The page's own refusals ("refused: ...") already read as sentences
+APPLY_KEPT_RX = re.compile(r"(?:STOP:\s*)?APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S)
+APPLY_OK_RX = re.compile(r"(?:STOP:\s*)?APPLY OK(?! \(part 1 of 2\b)\b")
 APPLY_WORDS = (
     (re.compile(r"(?:STOP:\s*)?APPLY OK \(part 1 of 2\b"), f"{PART1_DONE}. {PART1_NEXT}"),
-    (re.compile(r"(?:STOP:\s*)?APPLY OK\b"),
+    (APPLY_KEPT_RX, lambda m: f"Every change was made and read back, but the app didn't delete {m.group(1)}. Until you take it off "
+                              "the library's delete_profiles, or change what uses it, the config check fails."),
+    (APPLY_OK_RX,
      "Every change was made and read back, and a fresh plan finds nothing left to change."),
     (re.compile(r"(?:STOP:\s*)?this plan was made with a different (tool|rank data|config or overlay|config|overlay)(?= \(|\.)(.*?)\."
                 r" Run plan again"), lambda m: "Nothing was applied: " + PLAN_PART_WORDS[m.group(1)]
@@ -319,7 +323,8 @@ def render_apply_state(ap, nxt=None, lead=False, libs=None, updated=""):
         run, earlier = apply_log_runs(ap.get("log"))
         # 1.1.2 (overnight review 5): the Apply's own result first (it went through), then why its plan is out of
         # date now, so the card says OK without opening What Apply printed
-        said = ("Every change was made and read back." if APPLY_WORDS[1][0].match(str(ap.get("summary") or "").strip())
+        said = ("Every change was made and read back." if APPLY_OK_RX.match(str(ap.get("summary") or "").strip())
+                and not APPLY_KEPT_RX.match(str(ap.get("summary") or "").strip())
                 else re.sub(r"^Apply failed:\s*", "", apply_words(ap.get("summary")), flags=re.I).strip())
         vrc = ap.get("verify_rc")
         chk = ("" if vrc is None else " The config check right after it <span class='pill p-ok'>passed</span>."

@@ -597,6 +597,9 @@ def cmd_act_send(model, args):
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
 
 
+OLD_ROW_WAY_OUT = "Reload this page. If it is refused again, press Check again (on a title's page: Read again)."
+
+
 def not_that_file(f, fname):
     """1.2.8: why the live file record f isn't the file a button was made for (fname, its name in that row), or "". The
     numbers alone don't tell: a library that points to another app, or an app that was set up again, gives the same
@@ -605,12 +608,31 @@ def not_that_file(f, fname):
     if not now or not was:
         return "The name of the file under that number can't be read, so it may be another title's."
     return "" if now == was else (f"That number is another file now ({now[:200]}), not {was[:200]}: the app or its files changed "
-                                  "since this row was made. Press Check again.")
+                                  f"since this row was made. {OLD_ROW_WAY_OUT}")
+
+
+# what the pages add to a title on a button: the year, the season or the episode (title_words)
+ROW_TITLE_REST_RX = re.compile(r"(?: \(\d{4}\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z")
+
+
+def not_that_title(live, title, n):
+    """1.2.8: why the title the app has now under that number isn't the one a button was made for (title, as the row wrote it),
+    or "". Two titles can have a file of the same name ("S01E01.mkv"). The whole title is compared, never a part of it ("It" is
+    in "Split"); a row's own additions don't count: its year, its season or episode, " in <library>"."""
+    live, was = str(live or "").strip(), str(title or "").strip()
+    if not live:
+        return "The title under that number can't be read, so the file may be another title's."
+    if any(x.startswith(live) and ROW_TITLE_REST_RX.match(x[len(live):]) for x in (was, was.removesuffix(f" in {n}"))) or \
+            (len(was) >= 200 and live[:150] == was[:150]):
+        return ""                                       # the page cuts a title at 200 characters
+    return (f"That number is another title now ({live[:200]}), not {was[:200]}: the app or its titles changed since this row was "
+            f"made. {OLD_ROW_WAY_OUT}")
 
 
 def act_delete_file(model, args, cli, app, n, label, jpath, out):
     """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted. args.fname
-    (the page always sends it): the file's name in the button's row, compared on the confirm and again here"""
+    (the page always sends it): the file's name in the button's row, compared on the confirm and again here, and so is
+    args.title beside it (not_that_title)"""
     if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
         die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
     fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
@@ -625,6 +647,12 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
     copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
     live = str(it.get("title") or "").strip()[:200]
+    if getattr(args, "fname", None) is not None and args.title:
+        other = not_that_title(it.get("title"), args.title, n)
+        if other and getattr(args, "preview", False):
+            return out(ok=True, preview={"refused": other})
+        if other:
+            die(f"{other} Nothing was deleted")
     if live and live.casefold() not in label.casefold():
         label = live                            # the journal and the message name the title it is, not the row's
     check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
