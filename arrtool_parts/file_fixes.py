@@ -1572,6 +1572,7 @@ def repair_quality_write(model, n, cli, app, rows, journal, log=print):
 
 
 REPAIR_CHANGE = "the quality change"         # repair_quality_page finds the line that stopped a run by these words
+REPAIR_READ = "this file's quality"          # or by these, when the read before the change failed
 
 
 def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo, log):
@@ -1587,9 +1588,10 @@ def _repair_quality_edits(model, n, cli, app, rows, journal, quals, groups, todo
             continue
         try:
             f = cli.get(f"{ep}/{r['file']}") or {}
-        except RuntimeError as e:
+        except (RuntimeError, *NO_ANSWER_ERRORS) as e:
             if "HTTP 404" not in str(e):
-                raise
+                log(f"  {n}: {r['name'][:70]}: {read_stopped(e, REPAIR_READ)}; stopped here")
+                break
             log(f"  {n}: {r['name'][:70]}: the file is gone since; left alone")
             continue
         hit = remux_mislabel(model, f, groups)
@@ -1676,7 +1678,13 @@ def repair_quality_page(model, args):
         for ln, fid, to in picks:
             if ln != n:
                 continue
-            f = _reslabel_read(cli, app, fid)
+            try:
+                f = _reslabel_read(cli, app, fid)
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                if not (args.apply and done):
+                    raise                            # nothing set yet: the error as it is
+                stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                break
             if f is None:
                 refused.append({"library": n, "file": fid, "title": "?", "name": "",
                                 "why": "no longer in Radarr/Sonarr (deleted or replaced since the audit)"})
@@ -1702,14 +1710,16 @@ def repair_quality_page(model, args):
             # files set are renamed; an edit the arr refuses stops the run
             got = repair_quality_write(model, n, cli, app, todo, journal, log=log.append)
             done += got or 0
-            stopped = next((redact(str(x))[:300] for x in log if REPAIR_CHANGE in str(x)), None)
+            stopped = next((redact(str(x))[:300] for x in log if REPAIR_CHANGE in str(x) or
+                            f"{REPAIR_READ} {READ_STOPPED}" in str(x)), None)
     summary = [f"{len(rows) + more} file(s) held as Remux that are encodes can be fixed"
                + (f"; {len(refused)} left as they are (said why)" if refused else "")]
     if more:
         summary.append(f"{more} more than this press's cap of {cap}: press again for the rest")
     if args.apply:
         summary.append(f"{done} set to their quality and renamed"
-                       + (f"; {len(rows) - done} left alone (changed since the list)" if len(rows) > done else ""))
+                       + (f"; {len(rows) - done} " + ("not set" if stopped else "left alone (changed since the list)")
+                          if len(rows) > done else ""))
         if stopped:
             summary.append(f"stopped: {stopped}")
     jname = os.path.basename(journal.path) if journal and os.path.exists(journal.path) else None
@@ -1928,6 +1938,15 @@ def _reslabel_same(f, fid, qid, video):
             ((f.get("quality") or {}).get("quality") or {}).get("id") == qid and reslabel_video(f) == video)
 
 
+READ_STOPPED = "couldn't be read, so nothing was sent for it"
+
+
+def read_stopped(e, what="a file"):
+    """what stopped a run at the read before a write, for its summary (1.2.10, H2-3 and H5-2). Nothing was sent for that
+    file, so neither "refused a change" nor "may be done" (change_stopped); the files set before it stay in the report"""
+    return f"{what} {READ_STOPPED} ({redact(str(e) or type(e).__name__)[:160]})"
+
+
 def cmd_fix_resolution_label(model, args):
     """files labeled 2160p whose measured video is smaller get the label of the same source at the measured
     resolution. --file=LIB:FILE:QUALITY:WxH (the page: the To fix rows' files, as the 4K HDR check saw them; a file
@@ -1972,7 +1991,13 @@ def cmd_fix_resolution_label(model, args):
             for ln, fid, qid, video in picks:
                 if ln != n:
                     continue
-                f = _reslabel_read(cli, app, fid)
+                try:
+                    f = _reslabel_read(cli, app, fid)
+                except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                    if not (args.apply and done):
+                        raise                            # nothing set yet: the error as it is
+                    stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                    break
                 if f is None:
                     gone += 1
                     continue
@@ -2008,7 +2033,11 @@ def cmd_fix_resolution_label(model, args):
             continue
         path, key = QUALITY_EDITOR[app]
         for r in [x for x in rows if x["library"] == n]:
-            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
+            try:
+                f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = read_stopped(e)
+                break
             if f is None:
                 gone += 1
                 r["result"] = "gone"
@@ -2444,7 +2473,13 @@ def cmd_relabel_replace(model, args):
             for ln, fid, grp, reason in picks:
                 if ln != n:
                     continue
-                f = _reslabel_read(cli, app, fid)
+                try:
+                    f = _reslabel_read(cli, app, fid)
+                except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                    if not (args.apply and done):
+                        raise                            # nothing set yet: the error as it is
+                    stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                    break
                 if f is None:
                     gone += 1
                     continue
@@ -2495,13 +2530,17 @@ def cmd_relabel_replace(model, args):
                                                     or [])), small_file_profiles(model, n, profs.values()))
         ep = "/episodefile" if app == "sonarr" else "/moviefile"
         for r in [x for x in rows if x["library"] == n]:
-            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
-            if f is None:
-                gone += 1
-                r["result"] = "gone"
-                continue
-            it = _replabel_item(cli, app, f, items)
-            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            try:
+                f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
+                if f is None:
+                    gone += 1
+                    r["result"] = "gone"
+                    continue
+                it = _replabel_item(cli, app, f, items)
+                prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = read_stopped(e)
+                break
             if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
                 changed += 1
                 r["result"] = "changed"
@@ -2899,7 +2938,13 @@ def cmd_relabel_real(model, args):
         for ln, fid, reason, grp in picks:
             if ln != n:
                 continue
-            f = _reslabel_read(cli, app, fid)
+            try:
+                f = _reslabel_read(cli, app, fid)
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                if not (args.apply and done):
+                    raise                            # nothing set yet: the error as it is
+                stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                break
             if f is None:
                 gone += 1
                 continue
@@ -2942,13 +2987,17 @@ def cmd_relabel_real(model, args):
         ep = "/episodefile" if app == "sonarr" else "/moviefile"
         side_cache.clear()                   # Bazarr read again for the apply's own re-check
         for r in [x for x in rows if x["library"] == n]:
-            f = _reslabel_read(cli, app, r["file"])          # right before the write: still as listed?
-            if f is None:
-                gone += 1
-                r["result"] = "gone"
-                continue
-            it = _replabel_item(cli, app, f, items)
-            prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            try:
+                f = _reslabel_read(cli, app, r["file"])      # right before the write: still as listed?
+                if f is None:
+                    gone += 1
+                    r["result"] = "gone"
+                    continue
+                it = _replabel_item(cli, app, f, items)
+                prob, why, _ = judge(f, it, r["reason"]) if f.get("id") == r["file"] else (None, "changed", "changed")
+            except (RuntimeError, *NO_ANSWER_ERRORS) as e:
+                stopped = read_stopped(e)
+                break
             if (f.get("releaseGroup") or "").strip() != r["from"] or not prob or why:
                 changed += 1
                 r["result"] = "changed"

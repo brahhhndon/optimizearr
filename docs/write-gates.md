@@ -1605,7 +1605,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 - **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
-  (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
+  (`kf_undone_from_page`; for a priority `kf_priority_yours`, 1.2.10: also one you set with the single button). A file
+  switch goes a library at a time and records each before the next. `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
   baseline too), and what it set stays recorded.
 - **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work

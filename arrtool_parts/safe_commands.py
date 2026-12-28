@@ -225,6 +225,13 @@ def set_monitored(cli, app, item, on, season, n, label):
     else:
         rec["monitored"] = on
     rec.pop("statistics", None)
+    # 1.2.10 (J5-2): the app can have another title under that number than the button's row had (it was rebuilt): the
+    # answer and the journal name the one that was changed
+    live = redact(str(rec.get("title") or "").strip())[:120]
+    if live and not str(label).startswith((live, "#")):
+        label = f"{live} (the button said {label})"
+        if isinstance(getattr(cli, "journal", None), _ActJournal):
+            cli.journal.what += f" (that number is {live} now)"
     cli.put(path, rec)
     return f"{n}: {label}{f' season {season}' if season is not None else ''} is now {'monitored' if on else 'unmonitored'}"
 
@@ -869,9 +876,10 @@ def fix_value(do, raw):
     return v
 
 
-def fix_journaled_before(jdir, do, inst, target):
+def fix_journaled_before(jdir, do, inst, target, name=None):
     """the "before" of the latest page change (phase ok) of this action on this record in the actions journals ->
-    (True, value), or (False, None) when there is none"""
+    (True, value), or (False, None) when there is none. name: what the app calls the record now. 1.2.10 (J5-3): another
+    name than the journal's stops the Undo, for a number can be another record's after the app was rebuilt or moved"""
     try:
         names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
     except OSError:
@@ -893,6 +901,10 @@ def fix_journaled_before(jdir, do, inst, target):
         except OSError:
             continue
         if best is not None:
+            was = str(best["fix"].get("name") or "")
+            if name is not None and was and was[:100] != str(name)[:100]:
+                die(f"the change was made to {was}, and that number is {name} now: renamed since, or another one. Nothing "
+                    "was sent. Set it back in the app itself")
             return True, best["fix"]["before"]
     return False, None
 
@@ -1248,7 +1260,7 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
             if _host_key(before) in {_host_key(h) for h in candidates}:
                 die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
     if undo_v is not None:
-        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target)
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target, nm)
         if not had or not _same_typed(old, undo_v):
             die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
                 "what the latest change from the page replaced)")
@@ -1329,7 +1341,7 @@ def act_prowlarr_app(model, args, jpath, out):
         die("Prowlarr has no such app now")
     if value is False:
         # an Undo: only what this button turned on for this library, the newest change of it
-        had, old = fix_journaled_before(os.path.dirname(jpath), do, n, target)
+        had, old = fix_journaled_before(os.path.dirname(jpath), do, n, target, _fix_name(rec, target))
         if not had or not _same_typed(old, value):
             die(f"--value {_fix_value_words(value)}: not the old value of {_fix_name(rec, target)}'s {words} in this tool's "
                 "journal (an Undo puts back only what the latest change from the page replaced)")
@@ -1602,7 +1614,7 @@ def act_fix(model, args, jpath, out):
         # an Undo: only the old value this tool journaled for this record and action, the latest change of it
         for r in rows:
             had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst,
-                                            r["id"])
+                                            r["id"], r["name"])
             if not had or not _same_typed(old, value):
                 die(f"--value {_fix_value_words(value)}: not the old value of {r['name']}'s {words} in this tool's "
                     "journal (an Undo puts back only what the latest change from the page replaced)")
@@ -1940,9 +1952,43 @@ def kf_prefer_apply(model, clients, rows, sst, t, jpath):
                                                      "library": r["library"]}
 
 
+def kf_priority_yours(jdir, target, cur):
+    """1.2.10 (H2-2): the priority Prowlarr has now is the one the owner's own press set last (an Undo, or Set priority
+    to 50): the latest ok row of this indexer has no "via", which this switch's steps and Set the suggested priorities…
+    have. A journal that can't be read may hold that press: it stops the switch (Abort)"""
+    best = None
+    try:
+        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        die(f"the actions journals can't be read ({e.strerror or e}), and one may hold your own Undo: nothing set")
+    for f in names[:60]:
+        try:
+            with open(os.path.join(jdir, f), errors="replace") as fh:
+                lines = [x for x in fh if '"indexer-priority"' in x]
+        except FileNotFoundError:
+            continue                         # cleared by age since the list was read
+        except OSError as e:
+            die(f"the actions journal {f} can't be read ({e.strerror or e}), and it may hold your own Undo: nothing set")
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
+            if isinstance(fx, dict) and fx.get("do") == "indexer-priority" and str(fx.get("target")) == str(target) and \
+                    "after" in fx and (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
+                best = r
+        if best is not None:
+            return not best["fix"].get("via") and _same_typed(best["fix"]["after"], cur)
+    return False
+
+
 def kf_priorities(model, pcli, sst, t):
     """the scorecard's suggested priorities, a step of at most KEEP_FIXED_STEP from what Prowlarr has now"""
     stamp, moves = suggested_priority_moves(model)
+    jdir = state_path(model, "journals")
     rows = []
     for m in moves:
         try:
@@ -1964,6 +2010,8 @@ def kf_priorities(model, pcli, sst, t):
             row.update(state="left", why="changed in Prowlarr since the scorecard read it: left alone")
         elif step == 0 or str(rec.get("name") or "") != m["name"]:
             continue
+        elif kf_priority_yours(jdir, m["id"], cur):
+            row.update(state="left", why="put back or set from this page: left alone")
         rows.append(row)
     return stamp, rows
 
@@ -2043,6 +2091,12 @@ def kf_files(model, sw, libs, sst, t):
 
 
 def kf_files_apply(model, sw, rows, sst, t):
+    """the picked files, a library at a time (1.2.10, H2-3): what was set in one is recorded before the next one is read"""
+    for lib in sorted({r["library"] for r in rows}):
+        _kf_files_apply_library(model, sw, [r for r in rows if r["library"] == lib], sst, t)
+
+
+def _kf_files_apply_library(model, sw, rows, sst, t):
     picks = [r["spec"] for r in rows]
     if sw == "fake_4k_labels":
         res = _kf_call(cmd_fix_resolution_label, model, file=picks, max=KEEP_FIXED_CAPS[sw], apply=True,
@@ -2057,10 +2111,14 @@ def kf_files_apply(model, sw, rows, sst, t):
             sst["items"][f"{r['library']}:{r['id']}"] = {
                 "value": x.get("to") if sw == "audio_language" else _kf_to_id(x),
                 "at": t.isoformat(timespec="seconds"), "library": r["library"], "journal": res.get("journal")}
+        elif x and x.get("result") == "error":
+            r.update(state="error", why="refused, or no clear answer, so it may or may not be done: look in "
+                                             "Radarr/Sonarr. The run stopped here")
+        elif x and not x.get("result") and res.get("ok") is False:
+            r.update(state="error", why="not sent: the run stopped before it")
         else:
             r.update(state="left", why="changed since this run read it: left alone" if x else "not set (see the "
                                                                                                 "fix's own words)")
-    return res
 
 
 def _kf_to_id(x):
