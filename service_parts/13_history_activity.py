@@ -2627,6 +2627,10 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
     """the danger confirm for Delete ticked… (op delete) or the confirm for Clear in Seerr… (op seerr), from
     ls-delete --preview, through render_confirm (the extra tick boxes ride in its inputs). The tick boxes are checked
     again by the server and by arrtool."""
+    if op != "seerr":
+        # the press sends only what this page lists for deletion, never a title it shows as not deleted: its reason can be
+        # gone by then (a collection that couldn't be read just now), and nobody confirmed that one
+        sels = [f"{r['instance']}:{r['key']}" for r in p.get("rows") or [] if r.get("instance") and r.get("key")]
     inputs = "".join(f"<input type=hidden name=sel value='{_e(s)}'>" for s in sels)
     if op == "seerr":
         head = f"Clear {_e(p.get('title'))} in Seerr?"

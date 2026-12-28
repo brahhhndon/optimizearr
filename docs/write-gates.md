@@ -1124,7 +1124,7 @@ These may act on any library in the config, protect mode included, unless noted.
 - monitor or unmonitor one title or season (compared field by field with the arr's record, exactly one field
   changing). The Monitor… confirm says that monitoring also turns on the arr's own search for the title (missing
   episodes or a missing film, new releases on RSS, the upgrade search) and that Leaving Soon can offer a
-  title it unmonitored again after a whole new grace period (only Keep holds it for good).
+  title it unmonitored again later (a keep tag, or Stage: Keep this copy, holds it for good).
 - remove one queued download: a torrent from its client, optionally blocklisted and searched again; a Usenet download
   only from the arr's queue, never from SABnzbd and never blocklisted. Cross-seeds: see AGENTS.md. A removal that
   deletes a torrent's files (anything but a download the last queue report saw as Usenet) is a danger confirm (1.1.2,

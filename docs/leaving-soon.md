@@ -43,7 +43,8 @@ below are the same settings in the config file.
    see; disabled users are left out. No Tautulli is needed for them.
    **With two kinds of media server**, a library asks only its own: a play on Jellyfin or Emby doesn't count for a library
    on Plex, nor one on Emby for a library on Jellyfin. Plex's plays count for a library on Jellyfin or Emby only through
-   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted.
+   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted,
+   or count by name only.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 

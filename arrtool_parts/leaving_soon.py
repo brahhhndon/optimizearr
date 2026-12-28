@@ -1888,7 +1888,7 @@ def ls_server(conf, n):
 
 def ls_uncounted_plays(c, names=None):
     """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): it asks only a library's own
-    media server. Plex's plays do count for a library on Jellyfin or Emby when Tautulli tells them. c: the config;
+    media server. Plex's plays count for a library on Jellyfin or Emby when Tautulli tells them, by the title's name only. c: the config;
     names: these libraries only (the confirm page's)"""
     c = c if isinstance(c, dict) else {}
     libs = (c.get("leaving_soon") if isinstance(c.get("leaving_soon"), dict) else {}).get("libraries")
@@ -1899,6 +1899,10 @@ def ls_uncounted_plays(c, names=None):
         blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other} and not (other == "plex" and c.get("tautulli"))]
         if blind:
             out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}.")
+        named = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other}] if other == "plex" and c.get("tautulli") else []
+        if named:
+            out.append(f"Plays on Plex count for libraries on {' and '.join(named)} only when Tautulli has the title under the same "
+                       "name.")
     return out
 
 
@@ -3506,8 +3510,9 @@ def ls_not_in_collection(model, conf, n, k, e, comp, read=None):
         return col
     if col["smart"]:
         return f"the {name!r} collection in {label} is a smart one now, so nobody can tell what is still in it"
-    rks = {str(x) for x in (e.get("rk"), ((comp.get("plex") or {}).get(k) or {}).get("rk")) if x}
-    return "" if rks & col["members"] else f"taken out of the {name!r} collection in {label}"
+    # by the id its server gives the title now: the one saved when it entered can be another title's by now
+    rk = ((comp.get("plex") or {}).get(k) or {}).get("rk")
+    return "" if rk and str(rk) in col["members"] else f"taken out of the {name!r} collection in {label}"
 
 
 def _ls_delete_run(model, args, conf, sels, names, jpath, out):

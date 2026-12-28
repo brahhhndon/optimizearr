@@ -2950,7 +2950,8 @@ def delete_file_label(f):
 MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
                       "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
-                      "after a whole new grace period. To keep it for good, press Keep on the Leaving Soon page.")
+                      "later. To keep it for good, give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row "
+                      "once the Leaving Soon page lists it again.")
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -4461,8 +4462,9 @@ FIX_BULK_ACTS = collections.OrderedDict([
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
                          "looks at its files again. Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
-                          "Soon unmonitored a title, it can offer it again after a whole new grace period: Keep on the "
-                          "Leaving Soon page keeps it for good.",
+                          "Soon unmonitored a title, it can offer it again later. To keep one for good, give it a "
+                          "keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row once the Leaving Soon page "
+                          "lists it again.",
                  "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
                          "season. A download that started stays until you remove it on Queue.",
                  "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "

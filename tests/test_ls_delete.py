@@ -3,7 +3,7 @@ exact shapes, ls-delete re-checks every title (at the confirm page and right bef
 boxes, stays inside the cap, refuses Keep / owner / held / protected / no-longer-matching titles, journals without
 keys or records; the page lists the titles past the grace period and shows the danger confirm. Offline.
 Run: python3 -m unittest discover -s tests -v"""
-import json, os, subprocess, sys, unittest
+import json, os, re, subprocess, sys, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -556,6 +556,9 @@ class PerSeason(F.LsBase):
         self.assertIn("kept its request", res["message"])
 
 
+T_NAME = "Plex count for libraries on {} only when Tautulli has the title under the same name"
+
+
 class SecondServer(F.LsBase):
     """1.2.7: plays on another media server than the library's own aren't read; the pages say so, only where it is true"""
     PLEX, JF, EMBY = {"url": "http://p"}, {"url": "http://j"}, {"url": "http://e"}
@@ -568,12 +571,14 @@ class SecondServer(F.LsBase):
                  ["Jellyfin aren't counted for libraries on Plex"]),
                 ("a Jellyfin library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {"server": "jellyfin"}},
                  ["Plex aren't counted for libraries on Jellyfin"]),
-                ("the same with Tautulli", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {"server": "jellyfin"}}, []),
+                ("the same with Tautulli", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {"server": "jellyfin"}},
+                 [T_NAME.format("Jellyfin")]),
                 ("both kinds of library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {}, "b": {"server": "jellyfin"}},
                  ["Plex aren't counted for libraries on Jellyfin", "Jellyfin aren't counted for libraries on Plex"]),
                 ("three", {"plex": self.PLEX, "jellyfin": self.JF, "emby": self.EMBY, "tautulli": {"url": "x"}},
                  {"a": {}, "b": {"server": "jellyfin"}},
-                 ["Jellyfin aren't counted for libraries on Plex", "Emby aren't counted for libraries on Plex and Jellyfin"]),
+                 [T_NAME.format("Jellyfin"), "Jellyfin aren't counted for libraries on Plex",
+                  "Emby aren't counted for libraries on Plex and Jellyfin"]),
                 ("no library", {"plex": self.PLEX, "jellyfin": self.JF}, {}, []), ("a server with no address", {"plex": self.PLEX, "jellyfin": {}}, {"a": {}}, [])):
             got = T.ls_uncounted_plays(dict(conf, leaving_soon={"libraries": libs}))
             self.assertEqual(got, [f"Plays on {w}." for w in want], case)
@@ -712,6 +717,45 @@ class TakenOutPlexMovie(TakenOut, F.LsBase):
         self.plex.handle = lambda m, p, q, t: (asked.append(p), real(m, p, q, t))[1]
         self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
         self.assertEqual(asked.count("/library/collections/890/children"), 1)
+
+    def press(self, *sels):
+        """the confirm page of these ticked titles, then its button: only the page's own fields are sent -> (page, the arrs' deletes)"""
+        _rc, res, _ = self.ls_delete(*sels, preview=True)
+        html = S.render_ls_delete_confirm("delete", res["preview"], list(sels), False)
+        self.undo_it()
+        self.ls_delete(*re.findall(r"name=sel value='([^']*)'", html), understood=True)
+        return html, [c[1].split("?")[0] for c in self.deletes(self.radarr) + self.deletes(self.sonarr)]
+
+    def test_the_press_never_deletes_one_the_page_shows_as_kept(self):
+        """its collection couldn't be read just for the page, or it was put back in before the press"""
+        real, both = self.plex.handle, ("radarr:tmdb:101", "sonarr:tvdb:501")
+
+        def unread(m, p, q, t):
+            return (500, {}) if p == "/library/collections/891/children" else real(m, p, q, t)
+        self.plex.handle = unread
+        self.undo_it = lambda: setattr(self.plex, "handle", real)
+        html, gone = self.press(*both)
+        self.assertIn("Show One", html[html.index("Not deleted"):])
+        self.assertEqual(gone, ["/movie/1"])
+
+    def test_one_put_back_before_the_press_stays_too(self):
+        self.members(["12"])
+        self.undo_it = lambda: self.members(["11", "12"])
+        html, gone = self.press("radarr:tmdb:101", "radarr:tmdb:102")
+        self.assertIn("Alpha", html[html.index("Not deleted"):])
+        self.assertEqual(gone, ["/movie/2"])
+
+    def test_the_id_saved_at_entry_is_another_title_now(self):
+        """Plex matched item 11 to another film, which is in the collection; Alpha is item 77, which isn't"""
+        old = self.plex.items.pop("11")
+        self.plex.movie(77, "Alpha", 101, NOW - 800 * DAY)
+        self.plex.movie(11, "Someone Else", 999, NOW - 800 * DAY)
+        self.assertIn("lastViewedAt", old)
+        self.assertIn("11", self.plex.collections["890"]["members"])
+        self.refused("taken out of the 'Leaving Soon' collection")
+        self.members(["77"])
+        rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
 
     def test_only_the_one_taken_out_stays(self):
         self.members(["12", "13", "14"])
