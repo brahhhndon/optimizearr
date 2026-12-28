@@ -3127,7 +3127,8 @@ rule at the top of this file.
   folders. Its buttons are existing ones: Stage: Efficient (pending overlay.json only), **Delete this copy…** (the
   confirmed single-file `delete-file`, `after=unmonitor`, its usual confirm page) and Empty expired… (above).
   storage-audit also keeps dated copies of that list in `state/storage-copies`. `keep_storage_copy` is the only code that
-  removes one. The download (`/storage/copy`) is for the admin role only: never open it to the viewer.
+  removes one. The download and the comparison with the current list (`/storage/copy`) are for the admin role only: never open
+  them to the viewer, and never give the comparison a search button.
   **Free up space** (`?view=space`, `space_steps`) only adds up saved reports and lists the quarantine: never give it a button, a tick box or a form
   that posts. A 4K copy gets on its list only when nothing speaks against it (`_uhd_doubt`): never let a doubt pass.
 - **Undo an apply** (`/backups`, Changes to apply's second tab) only reads, apart from **Restore…** (its own gate, above): it lists and diffs arrtool's backups
