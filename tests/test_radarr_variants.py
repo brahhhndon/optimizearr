@@ -265,6 +265,16 @@ class HeldOutOfKeep(RadarrVariants):
                 self.assertEqual(rc, 0, out)
                 line = out.strip().splitlines()[-1]
                 self.assertIn("(1 title can't move to Keep: run plan)", line)
+                # queue cleaning waits too, from the file and from the line; and the drift says a move waits
+                with open(T.state_path(self.model, "verified.json")) as fh:
+                    ver = json.load(fh)
+                self.assertEqual((ver.get("to_keep"), ver.get("to_lossless")), ({"radarr": 1}, None))
+                for hold in (S.lossless_hold("", ver), S.lossless_hold(line, {})):
+                    self.assertIn("removals paused: 1 title on your Keep list can't move to Keep", hold)
+                    self.assertTrue(S.is_lossless_hold(hold))
+                rc, out = self.run_cmd(T.cmd_drift)
+                self.assertEqual(rc, 0, out)
+                self.assertIn("radarr a move waits", out)
                 h = S.why_not_card({"id": BARB, "instance": "radarr", "title": "B", "year": 2002, "monitored": True,
                                     "targets": [{"lane": "x264", "skip": why}]}, {"radarr": {"app": "radarr"}}, None, "/why-not")
                 self.assertIn(words, h)
@@ -283,7 +293,8 @@ class HeldOutOfKeep(RadarrVariants):
 
     def test_the_pages_say_it_in_amber(self):
         line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (2 titles can't move to Keep: run plan)"
-        said = "2 titles on your Keep list can't move to Keep: Changes, Run plan says why. The upgrade search leaves them alone until then."
+        said = "2 titles on your Keep list can't move to Keep: Changes, Run plan says why. The upgrade search leaves them alone until then, " \
+            "and queue cleaning's own removals are paused."
         self.assertEqual(S.verify_keep_said(line), said)
         self.assertIn(said, S.summary_text(line))
         job = {"rc": 0, "summary": line}

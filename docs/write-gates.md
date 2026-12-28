@@ -128,7 +128,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
     movie alone that belongs in a Lossless copy, and a title of the Keep list that can't move to its Keep copy (`keep_held_ids`,
     asked again right before each search): both stay where their file can be replaced. The check passes and names them in its
-    result, amber on the page. A movie whose move into a Lossless copy is held pauses queue cleaning like one that waits for Apply;
+    result, amber on the page. Either one pauses queue cleaning, like a movie that waits for Apply (`to_lossless`, `to_keep`);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -417,7 +417,8 @@ everywhere.
   monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`, whether it is a Keep one. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
-  for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
+  for that movie. A title of the Keep list whose move there is held pauses them the same way (`keep_hold`, `to_keep`, 1.2.8).
+  "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
 - **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
   a title the plan didn't move, a copy only that title needs, and how many changes a held part counts are left out of the
   compare, of the demotion check and of the check after. Such a title isn't moved: the next plan has it. The plan keeps the
