@@ -3,6 +3,64 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.11 (2026-12-28)
+
+Fixes and safer checks, and nothing new is turned on. Queue cleaning no longer calls an early episode a fake by its date alone.
+Leaving Soon skips a title whose file changed while the confirm page was open. After more than a week without a run, downloads
+paused for low space wait for your press. Trends now says why files are still waiting for an upgrade.
+
+After the update: nothing to apply. No score, format or profile changed.
+
+**Queue cleaning**
+
+- **An early episode is no longer called a fake by its date alone.** Grabbed over two days before it airs, it is listed as Early
+  and stays, unless a second sign says it is a fake: far too small, no video in it, or a file name that doesn't fit. One without
+  seeders waits for your **Remove…**.
+- **A finished torrent now stays in the client when Radarr or Sonarr has no indexer of its name**: it was renamed or deleted since
+  the grab, or another tool pushed the release. Its seed goal isn't known then.
+- **Remove and blocklist… never blocklists when its page said it can't.** A confirm page left open during this update has to be
+  opened again.
+
+**Low space pause**
+
+- **A pause that never arrived is tried again at the next run**, while the torrent still downloads.
+- **After more than 7 days without a run, paused downloads wait for you.** Once space is back an alert says so, and **Start the
+  torrents paused for low space…** on To fix starts them. Before, they started by themselves.
+
+**Leaving Soon**
+
+- **A new file stops a delete.** When a whole title's size changed since its confirm page was opened (a better copy came in), it is
+  skipped, and the page says so.
+- **A title monitored again gets new days.** If somebody monitors a title that Leaving Soon had unmonitored, its grace period
+  starts over. After it the title can be deleted. Press Keep to hold it for good.
+- **A hold survives a wrong clock.** A title taken out by hand stays out when the server's clock jumped ahead for a while.
+- **Deleted seasons are counted as seasons,** not as titles.
+
+**Libraries**
+
+- **The deleted file check sends nothing to a Read only library.** Its titles are still listed.
+
+**Trends**
+
+- **What is left says why files wait.** It now shows how many were asked for three times or more with nothing better found, how
+  many wait, and how many you left alone. Files below the quality cutoff no longer count as done, from the next audit on.
+
+**Storage**
+
+- **Empty expired… finds old files behind many others.** With more than 5,000 files in the quarantine it could offer nothing
+  while files that may go were there. It now offers the oldest that may go, so you may see more to delete. Each file is
+  checked as before, and nothing goes without your press.
+- **One failed read of the file list no longer empties Storage for 15 minutes.** The next page reads it again.
+- **Compare with now** says so when another comparison is running. It waited for minutes before.
+
+**Status and settings**
+
+- **A wrong clock deletes nothing that night.** After a jump of the clock, the nightly cleanup of old audits, plans, journals
+  and backups waits a night, and Hides come back once the clock is right. The first night after this update removes
+  nothing either.
+- **Turning on the upgrade search names the day of its file counts.** They can be two weeks old.
+- **"No answer from Optimizearr"** also shows when a login page answers in its place, and no longer after one slow answer.
+
 ## Version 1.2.10 (2026-12-28)
 
 Movies now stop upgrading at 4,100 instead of 3,700, and releases named NOGRP are no longer blocked. **Run the plan and press Apply
