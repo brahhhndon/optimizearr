@@ -1544,6 +1544,7 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
 # 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
 APP_DOWN_ALERT = "app not answering"
+APP_DOWN_JOBS = 6                        # the jobs its words name: with a whole night's list the end was cut off
 ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
@@ -3517,7 +3518,7 @@ def launch_argv(args):
 # more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
 # without the heading would read as a failed job (code review 3, item 3)
 PROC_KEEP_LINES = 400
-PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY, "  note: configured but not reachable: ")
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
 

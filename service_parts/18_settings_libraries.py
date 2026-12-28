@@ -6052,7 +6052,7 @@ def clean_report(kind, rep):
 def _int(x):
     try:
         return int(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):       # json reads 1e999 as infinity
         return 0
 
 

@@ -345,7 +345,9 @@ class ConfirmNextStep(unittest.TestCase):
             body = str(t) + json.dumps(getattr(t, "slots", {}))
             self.assertIn("missing episodes (or a missing film)", body)
             self.assertIn("RSS", body)
-            self.assertIn("Leaving Soon never deletes it", body)
+            # 1.2.7 (H4-2): it said "Leaving Soon never deletes it after that", and after a sync it can be offered again
+            self.assertNotIn("never deletes", body)
+            self.assertIn("offer it again after a whole new grace period", body)
         t = S.act_confirm_text({"do": "unmonitor", "instance": "sonarr", "item": "3", "title": "Made Up"})
         self.assertNotIn("Leaving Soon", str(t) + json.dumps(getattr(t, "slots", {})))
 

@@ -949,7 +949,10 @@ def _night_count(rec, run):
 def run_why_words(n, r):
     """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
     why = str(r.get("why") or "") if isinstance(r, dict) else ""
-    return last_run_words(n, {"summary": why, "rc": r.get("rc")}).said[:RUN_WHY_MAX] if why else ""
+    ew = last_run_words(n, {"summary": why, "rc": r.get("rc")}) if why else None
+    if ew and ew.kind == "unknown":                     # no words for it: the reason itself, which was redacted when it was kept
+        return re.sub(r"^\s*(?:STOP:\s*)+", "", why)[:RUN_WHY_MAX] or ew.said
+    return ew.said[:RUN_WHY_MAX] if ew else ""
 
 
 def night_ok(rec):
@@ -2184,7 +2187,7 @@ def status_lists(st):
     for lib in list(fl.get("unreachable") or [])[:20]:
         lib = str(lib)
         err = errs.get(lib) or ""
-        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"))]
+        tied = [p for p in problems if p["key"] not in used and down_tied(lib, p["key"], p.get("msg"), p.get("libs"))]
         tied += [{"key": f"job failed: {n}", "msg": j.get("summary")} for n, j in jobs.items()
                  if job_pill(n, j)[0] == "failed" and down_tied(lib, f"job failed: {n}", j.get("summary"))
                  and f"job failed: {n}" not in [p["key"] for p in tied]]

@@ -15,14 +15,14 @@ FMTKEEP_KEYS = {"keep_formats": "keep", "zero_formats": "zero", "claim_formats":
 RECHECK_LATER = {"prowlarr-app-reject": 120}
 
 
-def down_tied(lib, key, msg):
+def down_tied(lib, key, msg, libs=None):
     """1.2.3 (U8-4): this problem is library lib being down said again, so it goes under lib's row: the Apps check, or the
     config check, Check for edits or a job that failed on reading it. A warning that only names lib (a disk running
     out, queue cleaning's own stop) keeps its row"""
     if key == "fleet problems":
         return _lib_named(lib, msg) or "not reachable" in str(msg or "")
-    if key == APP_DOWN_ALERT:
-        return _lib_named(lib, msg)
+    if key == APP_DOWN_ALERT:                # its words can name the app ("Radarr") where the library is "radarr"
+        return lib in _strs(libs) or _lib_named(lib, msg)
     return (key in ("verify failed", "drift found") or key.startswith("job failed: ")) and _lib_named(lib, msg) and \
         (error_words(msg).kind in ERROR_WORDS or bool(_NO_LIB_RX.search(str(msg or ""))))
 
@@ -69,6 +69,8 @@ def _no_answer(why, known):
         bool(known and (_DNS_FAIL_RX.search(str(why)) or str(why).strip() == "name not found"))
 
 
+# the note of a run that went on without a library (connect, storage-audit)
+_LEFT_OUT_RX = re.compile(r"\s*note: (?:configured but not reachable: |[\w.-]+ not read \()")
 # these say in their last line which library they couldn't read (arrtool not_read_words): one that says none read them all
 READS_EVERY_LIBRARY = ("audit", "groups-report", "upgrade-report", "import-check", "hdr-audit", "group-audit")
 
@@ -93,7 +95,7 @@ def down_mark(j, back=None):
     d = (j or {}).get("lib_down")
     if not isinstance(d, dict) or not _strs(d.get("libs")) or back is not None and bool(d.get("back")) is not back:
         return {}
-    return d
+    return dict(d, libs=_strs(d["libs"]))
 
 
 def again_words(keys, jobs, named=False):
@@ -432,7 +434,7 @@ class Service(PushRetry):
         # what each low alert last said (a second one within its day goes to the digest only when it says more)
         self.alert_said = {k: v for k, v in (st.get("alert_said") or {}).items() if k in self.alerts} \
             if isinstance(st.get("alert_said"), dict) else {}
-        self.problems = dict(st.get("problems") or {})
+        self.problems = {k: p for k, p in (st.get("problems") or {}).items() if isinstance(p, dict)}      # a hand edit's
         self._push_init(st)
         # the version that wrote the state: a different one (or none, from before 1.0.4) over results that exist is
         # an update. Its time is kept, so results without this version's "ver" stamp show as from before the update
@@ -1454,8 +1456,10 @@ class Service(PushRetry):
                     out.append((target_id(t), t, u, level))
         return out
 
-    def _post_target(self, t, url, title, msg, level, key, late=""):
-        """one push to one target -> delivery_result's words. late: the line that says when a push sent again is from"""
+    def _post_target(self, t, url, title, msg, level, key, late="", again=False):
+        """one push to one target -> delivery_result's words. late: the line that says when a push sent again is from;
+        again: it failed before (target_health counts messages, not tries)"""
+        more = {"again": True} if again else {}
         n = self.cfg.get("notify") or {}
         base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
@@ -1468,10 +1472,10 @@ class Service(PushRetry):
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
             res = delivery_result(r, kind=kind)
-            self.note_delivery(kind, key, level, res, tid)
+            self.note_delivery(kind, key, level, res, tid, **more)
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
             res = delivery_result(None, e)
-            self.note_delivery(kind, key, level, res, tid)
+            self.note_delivery(kind, key, level, res, tid, **more)
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
                                       f"{arrtool.redact(e)}\n")
         return res
@@ -1743,7 +1747,7 @@ class Service(PushRetry):
             return
         if left:
             with self.lock:
-                p.update(libs=left, lead="", msg=self._app_down_words(p, left)[:400])
+                p.update(libs=left, lead="", msg=self._app_down_words(dict(p, lead=""), left)[:400])
             self.save()
             return
         self.resolve(APP_DOWN_ALERT, f"{and_words(libs)} answer{'' if len(libs) > 1 else 's'} again",
@@ -1752,7 +1756,9 @@ class Service(PushRetry):
     def _libs_answered(self, name, rc, job, lines, owed):
         """the libraries a run that ended by itself had an answer from: those it had failed on since its last good run
         (owed), and every one a check that reads them all has read. The config check and Check for edits say it also when
-        they found a fault: only what they read"""
+        they found a fault: only what they read. A report that read the others names those it left out in a note"""
+        missed = [str(x) for x in lines if _LEFT_OUT_RX.match(str(x))]
+        owed = [n for n in owed if not any(_lib_named(n, x) for x in missed)]
         if name == "verify":
             read = rc == 0 or rc == 1 and any(str(x).startswith(("VERIFY FAILED", "VERIFY WAITING")) for x in lines) and \
                 not any("not reachable" in str(x) or "no library answered" in str(x) for x in lines)
@@ -1804,15 +1810,16 @@ class Service(PushRetry):
     def _app_down_words(self, p, libs):
         """the problem's words: the libraries, since when, and the jobs that failed because of it so far"""
         since = parse_iso(p.get("since")) or self.clock()
-        jobs = [n for n in _strs(p.get("jobs")) if n != "fleet"]
+        jobs = sorted((n for n in _strs(p.get("jobs")) if n != "fleet"), key=lambda n: n not in ("verify", "drift"))
+        said = jobs_said(jobs[:APP_DOWN_JOBS]) + (f" and {len(jobs) - APP_DOWN_JOBS} more" if len(jobs) > APP_DOWN_JOBS else "")
         out = p.get("lead") or (f"{and_words(libs)} {'have' if len(libs) > 1 else 'has'}n't answered since "
                                 f"{since:%b} {since.day}, {since:%H:%M}.")
         if jobs:
-            out += f" Failed because of it: {jobs_said(jobs)}."
+            out += f" Failed because of it: {said}."
         if "verify" in jobs:
             out += " The upgrade search waits until the config check passes."
         if any(self._runs_when_back(n) for n in jobs):
-            out += f" The checks that only read run again by themselves once {'they answer' if len(libs) > 1 else 'it answers'}."
+            out += f" Most checks that only read run again by themselves once {'they answer' if len(libs) > 1 else 'it answers'}."
         return out
 
     def _app_down(self, name, end, words=""):
@@ -1820,7 +1827,8 @@ class Service(PushRetry):
         whichever job found it. -> True when that says this failure (the caller sends no alert of its own). False, so the
         alert goes out as before: a kind the owner muted or moved to another level (this one too), one whose own problem
         is open already, and a first failure that has no second look soon. The config check's first failure waits for its
-        second look too, and so does what fails in between"""
+        second look too, and so does what fails in between. Only the Apps check knows why (words): a reason that waiting
+        doesn't mend, such as a refused key, is pushed once more when the first push couldn't name it"""
         mark = down_mark(self.jobs.get(name), back=False)
         if not mark:
             return False
@@ -1850,14 +1858,19 @@ class Service(PushRetry):
             jobs = sorted({n for n, ls in now_down.items() if ls} | set(_strs((p or {}).get("jobs"))))
             old = _strs((p or {}).get("libs"))
             libs = [n for n in self._lib_names() if n in set(old) | set(mark["libs"])]
-        lead = words or (str((p or {}).get("lead") or "") if libs == old else "")
+            # the libraries whose own reason (a refused key, a login page) the words name now, and those a push named already
+            named = {n for n in libs if re.search(rf"(?i)(?<![\w-]){re.escape(n)}\)? can't be read", words)}
+            told = set(_strs((p or {}).get("cause"))) & set(old)
+        lead = arrtool.redact(words or (str((p or {}).get("lead") or "") if libs == old else ""))
         new = {"since": (p or {}).get("since") or iso(end), "jobs": jobs, "lead": lead}
-        self.alert(APP_DOWN_ALERT, self._app_down_words(new, libs), again=bool(p) and libs != old)
-        with self.lock:
+        # the push goes out after the lock: stopped while it is on its way, the saved problem has its libraries, or nothing
+        # could ever end it
+        with self._quiet_lock():
+            self.alert(APP_DOWN_ALERT, self._app_down_words(new, libs), again=bool(p) and (libs != old or not named <= told))
             p = self.problems.get(APP_DOWN_ALERT)
             if p is not None:
-                p.update(libs=libs, jobs=jobs, lead=lead)
-        self.save()
+                p.update(libs=libs, jobs=jobs, lead=lead, cause=sorted(told | named))
+            self.save()
         return True
 
     def _verify_again(self, at, now, why):
@@ -1891,7 +1904,8 @@ class Service(PushRetry):
                     self._resolve(key, f"every check that reads {and_words(here)} is turned off, so whether "
                                        f"{'they answer' if len(here) > 1 else 'it answers'} isn't known")
                 elif left != libs:
-                    self.problems[key].update(libs=left, lead="", msg=self._app_down_words(self.problems[key], left)[:400])
+                    p = self.problems[key]
+                    p.update(libs=left, lead="", msg=self._app_down_words(dict(p, lead=""), left)[:400])
             elif key == "space pause: torrents still stopped" and self.job_spec("space-pause").get("enabled") is False:
                 self._settle_space_pause(key)
 
@@ -1930,6 +1944,12 @@ class Service(PushRetry):
     def _resolve(self, key, why="", more=""):
         p = self.problems.pop(key, None)
         if not p:
+            # a first failure is low and opens no problem: one that still waits for its target is old news now. A waiting
+            # "fixed" has the same key, and stays
+            n = len(self.push_wait)
+            self._push_forget({key}, "low")
+            if len(self.push_wait) < n:
+                self.save()
             return False
         now = self.clock()
         name = key if p.get("days_told", True) else p.get("part") or key       # what its pushes were muted under
@@ -2102,7 +2122,8 @@ class Service(PushRetry):
             def words(rows):
                 """the alert's text about these. 1.1.3 (SAME-2): each library's own pace, in the words the Disk tile, Trends
                 and the weekly report use"""
-                old = [n for _d, n, v in rows if v.get("days_left") is not None and v.get("pace") == "before"]
+                old = [n for _d, n, v in rows if v.get("days_left") is not None and v.get("pace") == "before" and not v.get("old")]
+                past = [(n, v) for _d, n, v in rows if v.get("old")]
                 line = any(v.get("days_left") is not None for _d, _n, v in rows)
                 return "; ".join(
                     f"{n}: {size_text(v['free_now'])} free, nearly full" if v.get("days_left") is None else
@@ -2110,7 +2131,8 @@ class Service(PushRetry):
                     + (pace_words(v) if v.get("pace") else DISK_PACE) for d, n, v in rows) + (
                         " (a straight line; a share's free space is the sum across its disks). " if line else ". ") + (
                         f"{', '.join(old)}: free space jumped lately, so this is the pace from before that, with "
-                        "today's free space. " if old else "") + (
+                        "today's free space. " if old else "") + "".join(
+                        f"{n} was last read {day_label(v['old'], now)}, so its free space is from that day. " for n, v in past) + (
                         "Free some space, or let the upgrade search shrink files (Storage).")
             part = DISK_LOW_ALERT if named == near else key
             rows = [x for x in low if x[1] not in near or part != key or not hush][:6]
@@ -2136,12 +2158,12 @@ class Service(PushRetry):
             if calm:
                 why = f"no disk is nearly full. {disk_steady_words(calm)}. Your clean-ups keep the space steady"
             told_too = bool((p or {}).get("sent_to")) and not self.muted(key)
-            if self.resolve(key, why) and told_too:
-                self.disk_steady_told.update({n: iso(now) for _d, n in calm})
+            if self.resolve(key, why) and told_too:       # a new dict each time: save() may be reading this one
+                self.disk_steady_told = {**self.disk_steady_told, **{n: iso(now) for _d, n in calm}}
         since = {n: parse_iso(t) for n, t in self.disk_steady_told.items()}
         if any(since.get(n) is None or (now - since[n]).total_seconds() >= DISK_STEADY_DAYS * 86400 for _d, n in calm) \
                 and not self.muted(DISK_STEADY_ALERT):
-            self.disk_steady_told.update({n: iso(now) for _d, n in calm})
+            self.disk_steady_told = {**self.disk_steady_told, **{n: iso(now) for _d, n in calm}}
             self.alert(DISK_STEADY_ALERT, f"{disk_steady_words(calm)}. If a clean-up is missed, or the disk gets nearly full, "
                                           "the usual alert comes")
 
@@ -2892,6 +2914,7 @@ class Service(PushRetry):
                 if t is not None and t > now:
                     setattr(self, attr, iso(now))
             self._push_clock_back(now, back)
+            self.disk_steady_told = {n: iso(now) if (parse_iso(t) or now) > now else t for n, t in self.disk_steady_told.items()}
             self.side_retry.clear()
         self._update_stamps_back(now, back)
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
@@ -6271,12 +6294,13 @@ class Service(PushRetry):
     def mutes_path(self):
         return os.path.join(self.state_dir, "notify-mutes.json")
 
-    def note_delivery(self, target, key, level, result, tid=""):
+    def note_delivery(self, target, key, level, result, tid="", again=False):
         """one row in the bounded delivery log: when, the target's kind (never its URL or topic) and its id (target_id's
-        hash), the alert key, the level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
+        hash), the alert key, the level and the HTTP status, error kind or "muted", "again" for one sent before. Kept to
+        NOTIFY_LOG_KEEP rows."""
         rec = {"at": iso(self.clock()), "target": target if target in NOTIFY_LOG_TARGETS else "other",
                "key": arrtool.redact(str(key or ""))[:NOTIFY_KEY_MAX], "level": str(level or "")[:12],
-               "result": arrtool.redact(str(result or ""))[:120], **({"id": str(tid)} if tid else {})}
+               "result": arrtool.redact(str(result or ""))[:120], **({"id": str(tid)} if tid else {}), **({"again": True} if again else {})}
         lock = self.__dict__.setdefault("_notify_log_lock", threading.Lock())
         with lock:
             try:
@@ -6307,7 +6331,8 @@ class Service(PushRetry):
             except ValueError:
                 continue
             if isinstance(r, dict):
-                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result", "id")})
+                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result", "id")}
+                           | ({"again": True} if r.get("again") is True else {}))
         return out
 
     def _read_mutes(self):
@@ -15780,7 +15805,7 @@ class Service(PushRetry):
         errs_ = fl_.get("connect_errors") if isinstance(fl_.get("connect_errors"), dict) else {}
         tied_ = set()
         for lib in [str(x) for x in fl_.get("unreachable") or []][:20]:
-            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and down_tied(lib, k, p.get("msg"))]
+            tied = [k for k, p in sorted(probs_now.items()) if k not in tied_ and down_tied(lib, k, p.get("msg"), p.get("libs"))]
             tied_.update(tied)
             also = sorted({"Config check" if k == "verify failed" else job_label(k[len("job failed: "):])[0]
                            for k in tied if k == "verify failed" or k.startswith("job failed: ")} |
@@ -19475,7 +19500,7 @@ class Service(PushRetry):
             "recent_searches": recent_searches(self.state_dir, ended=True),
             "sweep_day": sweep_day_counts(self.state_dir, self.clock()),
             "sweep_quiet": str((self.cfg.get("sweep") or {}).get("quiet_hours") or "")[:20],
-            "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg")} for k, p in sorted(self.problems_now().items())],
+            "problems": [{"key": k, "since": p.get("since"), "msg": p.get("msg"), "libs": p.get("libs")} for k, p in sorted(self.problems_now().items())],
             "digest_waiting": len(self.digest),
             "to_fix": self._safe_fix_counts(),
             "misscored": self._safe_mismatch_counts(),

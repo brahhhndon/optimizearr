@@ -118,7 +118,8 @@ def resolved_text(key, lasted, why=""):
     check passed; it had been open for 2 h. The upgrade search may run.")"""
     w = str(why or "").strip().rstrip(".")
     took = "under a minute" if lasted == "0 min" else lasted
-    head = sentence(w) if w else f"{alert_noun(key)} is fixed"
+    # the libraries that answer again keep their own spelling: "radarr answers again", as in "radarr and sonarr answer again"
+    head = w if w and key == APP_DOWN_ALERT else sentence(w) if w else f"{alert_noun(key)} is fixed"
     after = ALERT_AFTER.get(str(key or ""), "")
     return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
 
@@ -477,7 +478,8 @@ def problem_words(key, msg):
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
     if k == APP_DOWN_ALERT:
-        return ErrorWords("said", text.rstrip("."), ".", "Check that it is running.", "")
+        # "can't be read": it runs, and the text says what is wrong (a refused key, a login page)
+        return ErrorWords("said", text.rstrip("."), ".", "" if "can't be read" in text else "Check that it is running.", "")
     if k == EDITS_ALERT:
         return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
@@ -2968,8 +2970,8 @@ def delete_file_label(f):
 # upgrade search replace… confirm's Monitor this title…)
 MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
-                      "again. If Leaving Soon unmonitored this title, monitoring it again counts as keeping it: "
-                      "Leaving Soon never deletes it after that.")
+                      "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
+                      "after a whole new grace period. To keep it for good, press Keep on the Leaving Soon page.")
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -4480,7 +4482,8 @@ FIX_BULK_ACTS = collections.OrderedDict([
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
                          "looks at its files again. Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
-                          "Soon unmonitored a title, monitoring it again counts as keeping it.",
+                          "Soon unmonitored a title, it can offer it again after a whole new grace period: Keep on the "
+                          "Leaving Soon page keeps it for good.",
                  "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
                          "season. A download that started stays until you remove it on Queue.",
                  "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "

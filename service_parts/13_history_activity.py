@@ -389,9 +389,10 @@ def mark_old_readings(libs, now=None, monday=None):
     (the shown week's) from before that week: "old" is its day, and the pages leave it out of the totals and of "vs last
     week" and say "last read Dec 15". -> libs"""
     ats = {n: parse_iso(v.get("at")) for n, v in libs.items()}
-    newest = max((t for t in ats.values() if t is not None), default=None)
+    end = now or datetime.datetime.now()                 # one from a night the clock was ahead isn't the newest
+    newest = max((t for t in ats.values() if t is not None and t <= end), default=None)
     for n, t in ats.items():
-        libs[n]["old"] = str(libs[n].get("at"))[:10] if t is not None and (
+        libs[n]["old"] = str(libs[n].get("at"))[:10] if t is not None and newest is not None and (
             newest - t > OLD_READING or monday is not None and t < monday and now - t > OLD_READING) else None
     return libs
 
@@ -451,7 +452,7 @@ def trends(state_dir, days=90, now=None, only=None, soon=DISK_SOON):
                    "low": disk_low(last.get("free_bytes"), size, seen, lent), "total_now": size, "free_seen": seen,
                    "lent": lent,
                    "bytes": last.get("bytes")}
-    mark_old_readings(libs)
+    mark_old_readings(libs, now)
     # several libraries on one share report the same free space (within same_disk_groups' tolerance): forecast it once
     return libs, [ns for _f, ns in same_disk_groups({n: v["free_now"] for n, v in read_lately(libs).items()}) if len(ns) > 1]
 

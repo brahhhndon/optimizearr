@@ -299,7 +299,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
         return rows
     files = {f.get("id"): f for f in cli.get(f"/episodefile?seriesId={it['id']}") or []}
     bad = sorted({f.get("seasonNumber") or 0 for f in files.values() if file_misscored(ctx["model"], ctx["tier_names"], f)[0]}) \
-        if ctx.get("tier_names") and ctx.get("model") else []
+        if ctx.get("model") else []                                # a library with no ranks too, as in the plan
     if bad:                                                        # 1.2.7: as wanted_targets
         if not any(UNSAFE_SERIES in x for x in notes):
             notes.append(f"season(s) {', '.join(str(x) for x in bad)} hold {UNSAFE_SERIES}")
@@ -463,15 +463,17 @@ def _row_rest(r, meta, now_ts):
 
 def title_looks(res):
     """1.2.7: what the sweep does with one title, for its page, from why_not's own answer -> {"rows": [{"lane", "season",
-    "skip" ("" when it may be searched), "guard", "streak", "next"}], "left": [why the rest is left out]}, or None where
-    it never looks (the page says that by the library's kind)"""
+    "skip" ("" when it may be searched), "guard", "streak", "next"}], "left": [why the rest is left out], "short": it had
+    more release names than a page asks for, so a held file may be free}, or None where it never looks (the page says that by
+    the library's kind)"""
     if "targets_page" in res:
         rows, left = res["targets_page"]
     elif res.get("profile") is None:
         return None
     else:
         rows, left = res["targets"], res["notes"]
-    return {"rows": [{k: t.get(k) for k in ("lane", "season", "skip", "guard", "streak", "next")} for t in rows],
+    return {**({"short": True} if res.get("own_short") else {}),
+            "rows": [{k: t.get(k) for k in ("lane", "season", "skip", "guard", "streak", "next")} for t in rows],
             "left": [str(x)[:400] for x in left if not re.search(
                 r"would be in the \w+ lane, which is off|lane is off \(sweep\.|lane won't search it: |: held: |^held: |"
                 r"not aired yet|file-only format check", str(x))][:60]}
@@ -487,9 +489,11 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     meta = load_meta(model, lenient=True)
     state = _read_sweep_state(model)
     try:
-        with open(state_path(model, "near-misses.json")) as fh:
-            near = json.load(fh)
-        near = near if isinstance(near, dict) else {}
+        near = {}
+        if not light:                                    # a title's page doesn't show them
+            with open(state_path(model, "near-misses.json")) as fh:
+                near = json.load(fh)
+        near = {k: v for k, v in near.items() if isinstance(v, dict)} if isinstance(near, dict) else {}
     except (OSError, ValueError):
         near = {}
     hist = [] if light else load_sweep_history(state_path(model, "sweep-history.jsonl"))
@@ -519,6 +523,13 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
     theirs = [h for h in hist if any(h.get("instance") == f[0] and h.get("id") == f[4]["id"] for f in found)]
     for h, end in zip(theirs, search_ends(model.state_dir, theirs)):
         h["ended"] = end
+    own_off = lanes.get(OWN_SCORE) == 0
+    look = {} if light else None                         # own_score_targets asks for few release names then
+
+    def own_targets(n, it, prov, notes):
+        """the own_score rows. A title's page asks for nothing while that kind of search is off: its rows aren't shown"""
+        return [] if light and own_off else own_score_targets(
+            model, {n: clients[n]}, sw, meta, prov, now_ts, only=(n, it["id"]), notes=None if own_off else notes, look=look)
     blocked, recent, queued = None, {}, {}
     prov_cache = None
     out = []
@@ -539,8 +550,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
                               + ", with Radarr/Sonarr's own search and Radarr/Sonarr's own scores (this tool's "
                               "tier lanes don't apply here)")
             own_left = []
-            own_rows = own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache if light or not unread else None, now_ts,
-                                         only=(n, it["id"]), notes=own_left)
+            own_rows = own_targets(n, it, prov_cache if light or not unread else None, own_left)
+            res["own_short"] = bool(look and look.pop("short", False))
             if picks is not None:                       # a title's page: its missing and cutoff rows too
                 left, mine = [], []
                 ctx = _protected_context(model, n, cli, app, sw, prov_cache.get(n))
@@ -592,7 +603,8 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         # an add-on library has only the missing, cutoff and own_score lanes (no tier formats to upgrade towards)
         rows = item_targets(model, n, cli, app, it, ctx, res["notes"])[0] if cfg["mode"] == "tiered" else []
         rows += item_wanted(n, cli, app, it, ctx, res["notes"], now_ts)
-        rows += own_score_targets(model, {n: clients[n]}, sw, meta, prov_cache, now_ts, only=(n, it["id"]), notes=res["notes"])
+        rows += own_targets(n, it, prov_cache, res["notes"])
+        res["own_short"] = bool(look and look.pop("short", False))
         # the fix lanes (language, hdr, badfile), on or off: off ones are said below as off
         fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta,
                                   [x for x in FIX_LANES if not light or lanes.get(x) != 0], now_ts, only=(n, it["id"]))
@@ -1054,8 +1066,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
             raise
         out["search"] = {"error": True}
         print(f"  note: the upgrade search's part not read: {redact(str(e))[:120]}", file=sys.stderr)
-    if why:
-        secs["why"] = round(time.monotonic() - t, 2)
+    secs["why"] = round(time.monotonic() - t, 2)
     out["reads"] = secs                      # seconds each read took, for the page's slow-page log
     return out
 
