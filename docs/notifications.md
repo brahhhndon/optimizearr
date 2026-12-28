@@ -215,5 +215,9 @@ unreadable and state not writable always push and can't be muted.
 **Disk nearly full** has a mute of its own (`disk running out: nearly full`): a forecast that puts a disk within
 `disk_days` of full is still sent, without the nearly full disks in it. A mute of **Disk running out** covers both.
 
+**Disk kept steady by your clean-ups** (`disk running out: steady`) is the low notice that takes the place of the disk
+alert while regular clean-ups hold the free space ([trends.md](trends.md#disk-forecast)). It has a mute of its own; a mute of
+**Disk running out** covers it too.
+
 The same alerts feed dashboards: `/api/summary` and `/metrics` carry the open problems and the disk forecast
 ([dashboards.md](dashboards.md), [integrations.md](integrations.md#prometheus-and-grafana)).

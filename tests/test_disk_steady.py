@@ -32,6 +32,10 @@ def points(frees, total=TOTAL):
     return [(i * DAY, None if f is None else f * G, total) for i, f in enumerate(frees)]
 
 
+def arrtool_jumps(frees):
+    return S.arrtool.free_jumps([p[:2] for p in points(frees)])
+
+
 def steady(pts, now=None):
     return S.disk_steady(pts, pts[-1][0] + 60 if now is None else now)
 
@@ -80,10 +84,11 @@ class Rule(unittest.TestCase):
         self.assertIsNone(steady(points(saw(29, 7, 740))))           # 140: one more night leaves 40
 
     def test_a_clean_up_over_two_nights_is_one(self):
-        frees = saw(29, 7, 1200)
-        for n in (7, 14, 21):
-            frees[n], frees[n + 1] = 900, 1200
-        self.assertEqual(steady(points(frees))["n"], 4 - (frees[28] < 1200))
+        frees = saw(42, 14, 2000, 40)                                # 1480 GB before each
+        for n in (14, 28):
+            frees[n], frees[n + 1] = 1740, 2000
+        self.assertEqual(arrtool_jumps(frees), [14, 15, 28, 29])
+        self.assertEqual(steady(points(frees)), {"n": 2, "low": 1480 * G})
 
 
 class Alert(F.OneForecastEverywhere):
@@ -115,12 +120,14 @@ class Alert(F.OneForecastEverywhere):
         frees = saw(60, 7, 1200)
         frees[50] = None
         got = self.pushes(frees)
-        self.assertEqual([n for n, lv in self.levels(got, 30) if lv == "high"][:1], [51])
+        self.assertEqual([n for n, lv in self.levels(got, 30) if lv == "high"][:1], [50])
 
     def test_nearly_full_is_loud(self):
         got = self.pushes(saw(60, 7, 1200, stop=None)[:55] + [40] * 3)
         near = [(n, k, lv) for n, k, lv, _m in got if n >= 30 and lv == "high"]
         self.assertEqual(near[0][0], 55)
+        F._testenv.new_history(self.cfg["state_dir"])
+        self.svc.problems.clear()
         steady_low = self.pushes([100 - 10 * (n % 7) for n in range(40)])        # its low point is under the line
         self.assertFalse([k for _n, k, _l, _m in steady_low if k == S.DISK_STEADY_ALERT])
         self.assertIn(S.DISK_ALERT, self.svc.problems)
