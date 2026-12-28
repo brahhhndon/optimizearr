@@ -328,7 +328,7 @@ class Layout(unittest.TestCase):
     def test_pace_fields_are_one_width_and_no_limit_fits(self):
         h = sched({}, sweep={})
         names = re.findall(r"<input (?:type=number )?name=(sw_\w+)[^>]*class=pace", h)
-        self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day"])
+        self.assertEqual(names, ["sw_quiet", "sw_batch", "sw_pause_min", "sw_max_searches_per_day", "sw_root_free_margin_gb"])
         # 1.0.5 (owner's call, reversing 6.2): each default is the field's gray placeholder, said once
         self.assertIn("placeholder='no limit (default)'", h)
         self.assertNotIn("no daily limit", h)
