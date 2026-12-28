@@ -234,6 +234,21 @@ class Search(Base):
         self.assertIn("the audit's file-only list changed", str(cm.exception))
         self.assertEqual(getattr(self.sonarr, "release_grabs", []) + self.sonarr.commands, [])
 
+    def test_a_season_unmonitored_since_the_plan_is_not_searched(self):
+        r = self.row()
+        self.sonarr.episodes[1]["monitored"] = False             # episode 102: the search names only 103
+        self.sonarr.releases = []
+        self.search(r)
+        self.assertEqual(self.sonarr.commands, [{"name": "EpisodeSearch", "episodeIds": [103]}])
+        self.sonarr.commands.clear()
+        r, asked = self.row(), self.sonarr.release_calls
+        show = next(s for s in self.sonarr.items if s["id"] == 1)
+        next(s for s in show["seasons"] if s["seasonNumber"] == 1)["monitored"] = False
+        with self.assertRaises(T.PackFirstHeld) as cm:
+            self.search(r)
+        self.assertIn("its season is no longer monitored", str(cm.exception))
+        self.assertEqual((self.sonarr.release_calls, self.sonarr.commands), (asked, []))
+
     def test_recheck_right_before_the_grab(self):
         r = self.row()
         self.sonarr.releases = [rel(PACK, 2700)]

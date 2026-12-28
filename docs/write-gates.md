@@ -393,7 +393,8 @@ everywhere.
   before. Every other difference still fails, also beside such a movie: a move out of Lossless, into Keep or Efficient, a
   score, a format. The move itself is still only made by Apply.
   The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
-  (`lossless_now`). A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  (`lossless_now`). `left_alone_now` (1.2.8) asks the same way whether the title, its season and its episodes are still
+  monitored, and what its tags and a Keep profile say. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
   for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
@@ -2455,7 +2456,9 @@ it wrongly.
     within 60 minutes (a release grab of the run's own: 5 minutes), by an automatic search (`Search` /
     `UserInvokedSearch`; `InteractiveSearch` for the run's own release grab), with no other search of that title
     (another run, the page's buttons) in between. Then: imported (`downloadFolderImported`) → listed "already
-    imported: not touched"; not in the live queue → listed "not in the queue any more"; else a candidate. Anything
+    imported: not touched"; not in the live queue → listed "not in the queue any more"; finished (`search_undo_finished`,
+    1.2.8: the app says completed or an import state, nothing is left of a size above 0, or its torrent client has all of
+    it), or one of these can't be read → listed as left alone, and asked again right before each send; else a candidate. Anything
     else (RSS, a hand pick, another app's push, an unknown source, too late) is listed as not tied, with why, and
     left. A library whose history or queue can't be read, or whose queue is cut off, removes nothing.
   - **Dry run**: the GET runs `undo-search-run --journal=NAME` (reads only) behind Working… and shows a red confirm

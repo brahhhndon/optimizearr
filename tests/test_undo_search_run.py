@@ -91,7 +91,8 @@ def imported(movie, dl, at):
 
 def queued(movie, dl, proto="torrent", qid=7):
     return {"id": qid, "movieId": movie, "downloadId": dl, "protocol": proto, "title": "Parasite.2019.1080p.x265-GRP",
-            "downloadClient": "qb", "movie": {"title": "Parasite"}}
+            "downloadClient": "qb", "movie": {"title": "Parasite"}, "status": "downloading",
+            "trackedDownloadState": "downloading", "size": 8e9, "sizeleft": 3e9}
 
 
 class Base(unittest.TestCase):
@@ -196,6 +197,15 @@ class Gate(unittest.TestCase):
         with self.assertRaises(T.Abort):
             a.cli.delete(KEEP)
         self.assertEqual(a.writes(), [])
+
+    def test_a_finished_one_is_refused_in_the_gate_too(self):
+        for left in (KEEP, TOR):
+            a = self.client()
+            a.queue[0].update(status="completed", trackedDownloadState="importPending", sizeleft=0)
+            a.cli.search_undo = {"path": left, "downloadId": "ABC"}
+            with self.assertRaises(T.Abort):
+                a.cli.delete(left)
+            self.assertEqual(a.writes(), [])
 
     def test_a_protected_library_takes_it_only_through_queue_clean_protected_libraries(self):
         a = Arr(protect=True)                                   # allow_queue_delete: listed there
@@ -306,6 +316,57 @@ class Command(Base):
         for bad in ("../sweep-20261221-020000.jsonl", "sweep-repairs-20261221.jsonl", "actions-20261221.jsonl", ""):
             with self.assertRaises(T.Abort):
                 T._search_undo_args(types.SimpleNamespace(journal=bad, apply=False, only_ids=None, max=None))
+
+    FINISHED = ({"status": "completed"}, {"trackedDownloadState": "importPending"}, {"trackedDownloadState": "importBlocked"},
+                {"trackedDownloadState": "importing"}, {"status": "warning", "sizeleft": 0})
+    UNKNOWN = ({"status": None}, {"trackedDownloadState": None}, {"size": None}, {"sizeleft": "3"})
+
+    def test_a_finished_download_is_left_alone(self):
+        """the confirm says finished ones are skipped, and one that waited for its import went with its files"""
+        for proto in ("torrent", "usenet"):
+            for change in self.FINISHED + self.UNKNOWN:
+                with self.subTest(proto=proto, change=change):
+                    self.arr.sent = []
+                    self.arr.queue = [dict(queued(12, "ABC", proto), **change)]
+                    p = self.go()["preview"]
+                    self.assertEqual((p["remove"], len(p["finished"])), ([], 1))
+                    self.assertIn("it finished" if change in self.FINISHED else "doesn't say how far", p["finished"][0]["why"])
+                    how = "files" if proto == "torrent" else "queue"
+                    res = self.go(apply=True, ids=[f"films|abc|{how}"])
+                    self.assertEqual((res["removed"], self.arr.writes()), ([], []))
+                    self.assertIn("(finished, imported", res["skipped"][0]["why"])
+
+    def test_a_magnet_link_without_its_files_yet_is_not_finished(self):
+        self.arr.queue = [dict(queued(12, "ABC"), size=0, sizeleft=0)]
+        self.assertEqual(len(self.go()["preview"]["remove"]), 1)
+
+    def test_one_that_finishes_after_the_confirm_is_left_alone(self):
+        def details(m, p, d, real=self.arr.send):
+            if p.startswith("/queue/details"):                  # only the read right before the send sees it
+                self.arr.queue[0].update(status="completed", sizeleft=0)
+            return real(m, p, d)
+        self.arr.cli._send = details
+        res = self.go(apply=True, ids=["films|abc|files"])
+        self.assertEqual((res["removed"], self.arr.writes(), self.undo_journal()), ([], [], []))
+        self.assertIn("it finished", res["skipped"][0]["why"])
+
+    def test_the_torrent_client_is_asked_too(self):
+        def snap(torrents=None, ok=True):
+            return {"configured": True, "ok": ok, "label": "qBittorrent", "why": "HTTP 403", "torrents": torrents or {}}
+        for s, why in ((snap({"abc": {"progress": 1}}), "has all of it"), (snap({"abc": {}}), "doesn't say how far"),
+                       (snap(ok=False), "couldn't be read")):
+            with self.subTest(why=why), mock.patch.object(T, "qbit_snapshot", lambda *a, _s=s: _s):
+                p = self.go()["preview"]
+                self.assertEqual(p["remove"], [])
+                self.assertIn(why, p["finished"][0]["why"])
+                self.assertEqual(self.go(apply=True, ids=["films|abc|files"])["removed"], [])
+        with mock.patch.object(T, "qbit_snapshot", lambda *a: snap({"abc": {"progress": 0.99}})):
+            self.assertEqual(len(self.go()["preview"]["remove"]), 1)
+        self.assertEqual(self.arr.writes(), [])
+        answers = [snap({"abc": {"progress": 0.99}}), snap({"abc": {"progress": 1}})]     # done since the list was made
+        with mock.patch.object(T, "qbit_snapshot", lambda *a: answers.pop(0)):
+            res = self.go(apply=True, ids=["films|abc|files"])
+        self.assertEqual((res["removed"], self.arr.writes(), answers), ([], [], []))
 
     def test_journal_first_then_the_one_removal(self):
         res = self.go(apply=True, ids=["films|abc|files"])
