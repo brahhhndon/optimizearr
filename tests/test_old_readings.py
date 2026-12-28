@@ -6,6 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_container as C  # noqa: E402
 
@@ -140,6 +141,11 @@ class WhyItFailed(C.ServiceBase):
             for why in kept + [S.run_why(line)]:
                 self.assertLessEqual(len(why), S.RUN_WHY_MAX)
                 self.assertNotIn(self.KEY[:8], why)
+
+    def test_a_key_where_the_line_is_cut_goes_whole(self):
+        T.add_secret(self.KEY)
+        for at in (170, 180, 190, 199):
+            self.assertNotIn(self.KEY[:1], S.run_why("x" * at + self.KEY + "y" * 50))
 
     def test_a_run_from_before_has_none(self):
         self.assertEqual(S.run_why_words("audit", {"at": "2026-12-22T02:00:00", "rc": 2}), "")
