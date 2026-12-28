@@ -431,6 +431,20 @@ class QueueClassify(RV.Base):
         row, _, _ = self.nine(self.early(), self.named("x/web.mkv"), dict(self.cfg, content_blocker=False))
         self.assertEqual(row["category"], "early")
 
+    def test_an_indexer_that_was_renamed_keeps_its_torrent(self):
+        """1.2.11 (H3-2)"""
+        self.radarr.queue = [F.blocked(1, "No files found are eligible for import", downloadId="H1")]
+        qb = FakeQb([torrent("h1", progress=1, ratio=0.2)])
+        for names, want in ((["New name"], "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"),
+                            ([], "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"),
+                            (["New name", "PublicIdx"], None)):
+            self.radarr.indexers = [{"name": n} for n in names]
+            rows, _, _ = self.run_qc(qb, private_indexers={})
+            if want:
+                self.assertEqual(rows[1]["keep_in_client"], want)
+            else:
+                self.assertNotIn("seed target", rows[1].get("keep_in_client") or "")
+
     def test_a_pack_has_one_downloads_size(self):
         # Sonarr sends one record per episode, each with the whole download's size
         recs = [F.qrec(10 + e, "Show.S02.1080p.WEB.x264-G", downloadId="PACK", seriesId=5, movieId=None, movie=None,

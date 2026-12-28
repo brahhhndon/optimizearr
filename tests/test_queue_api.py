@@ -268,6 +268,24 @@ class SeedTargets(unittest.TestCase):
             self.assertEqual(T.torrent_keep_reason("Pub", self.done, self.snap, self.ctx, get),
                              "below the indexer's seed target")
 
+    def test_a_name_no_indexer_has_isnt_one_without_a_goal(self):
+        """1.2.11 (H3-2): the queue keeps the name of the grab"""
+        class Up:
+            def __init__(self, *ixs):
+                self.ixs = list(ixs) if ixs != (None,) else None
+
+            def get(self, path):
+                return self.ixs
+        goal, none = {"name": "Pub", "fields": [{"name": "seedCriteria.seedRatio", "value": 1.0}]}, {"name": "Plain", "fields": []}
+        why = lambda name, *ixs: T.torrent_keep_reason(name, self.done, self.snap, self.ctx, T.seed_targets_once(Up(*ixs)))  # noqa: E731
+        self.assertIn("renamed or deleted", why("Old", goal, none))
+        self.assertIn("renamed or deleted", why("Old"))                         # none left at all
+        for name in ("Plain", "", None):                                        # known, or no name: as before
+            self.assertNotIn("seed target", why(name, goal, none))
+        self.assertIn("not readable", why("Plain", None))                       # an answer that is no list
+        get = T.seed_targets_once(Up(goal, none))
+        self.assertEqual((get(), get.names), ({"Pub": (1.0, None)}, {"Pub", "Plain"}))    # the goals alone, as other callers read them
+
 
 class Addresses(unittest.TestCase):
     def test_api_path_added_once(self):

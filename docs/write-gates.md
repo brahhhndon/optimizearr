@@ -2384,6 +2384,7 @@ it wrongly.
     episode grabbed over 48 hours before it airs is `early`, and `fake` only with a second sign (`early_fake_proof`,
     `early_files_proof`; 1.2.11, the owner's yes of 2026-12-28). It never falls through to another rule. Not due, it isn't
     counted by the safety stop.
+  - A finished torrent whose indexer's name the arr no longer has stays: its seed target is unknown (1.2.11).
   - A library a run couldn't read keeps its strikes for 7 days (`strikes_kept`); the time unread counts as no strike and
     not toward `min_hours`. Nor does time the client was unreadable or this tool was off (`strikes_unseen`).
     A download gone from a queue that was read loses them.

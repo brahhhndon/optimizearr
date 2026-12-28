@@ -930,15 +930,18 @@ SEED_FIELDS = ("seedCriteria.seedRatio", "seedCriteria.seedTime", "seedCriteria.
 _RX_ONE_EPISODE = re.compile(r"\bS\d{1,4}[ ._-]?E\d|\b\d{1,2}x\d{2,3}\b|\b(19|20)\d\d[ ._-]\d\d[ ._-]\d\d\b", re.I)
 
 
-def _seed_targets(cli):
+def _seed_targets(cli, names=None):
     """{indexer name: (seed ratio, seed minutes)} from the arr's own indexer settings, or None when they can't be
     read (then no finished torrent leaves the client on this run: its seed target is unknown, not absent). An indexer
-    with Sonarr's own seed goal for season packs: (ratio, minutes, pack ratio, pack minutes) (seed_target_for)"""
+    with Sonarr's own seed goal for season packs: (ratio, minutes, pack ratio, pack minutes) (seed_target_for).
+    names: a set that gets every indexer's name, also of one without a goal"""
     out = {}
     try:
-        ixs = cli.get("/indexer") or []
+        ixs = get_list(cli, "/indexer")
     except Exception:
         return None
+    if names is not None:
+        names.update(ix.get("name") for ix in ixs)
     for ix in ixs:
         f = {x.get("name"): x.get("value") for x in ix.get("fields") or []
              if x.get("name") in SEED_FIELDS}
@@ -959,13 +962,14 @@ def seed_target_for(target, title):
 
 def seed_targets_once(cli):
     """a callable for torrent_keep_reason: reads the arr's seed targets on its first call and returns the same
-    answer (None included) on every later one"""
-    box = []
+    answer (None included) on every later one. Its .names: every indexer's name, by the same read"""
+    box, names = [], set()
 
     def get():
         if not box:
-            box.append(_seed_targets(cli))
+            box.append(_seed_targets(cli, names))
         return box[0]
+    get.names = names
     return get
 
 
@@ -1662,6 +1666,10 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         targets = seed_targets()
         if targets is None:
             return "Radarr/Sonarr's indexer settings not readable, so the seed target is unknown"
+        names = getattr(seed_targets, "names", None)
+        if indexer and names is not None and indexer not in names:
+            # 1.2.11 (H3-2): the queue keeps the name the indexer had at the grab. Not the same as one without a goal
+            return "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"
         sr, st = seed_target_for(targets.get(indexer), t.get("name"))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"

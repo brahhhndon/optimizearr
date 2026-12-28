@@ -84,8 +84,9 @@ in the client.
 ## Cross-seeds
 
 A torrent leaves the client (`queue-clean --apply`, `queue-review --apply`) only when all of these are known:
-the client says it is public, Prowlarr doesn't list its indexer as private, it met its seed target, and **its
-files are not shared with another torrent**. They count as shared when:
+the client says it is public, Prowlarr doesn't list its indexer as private, it met its seed target (not known when its
+indexer was renamed or deleted since, so a finished one stays), and **its files are not shared with another torrent**.
+They count as shared when:
 
 - another torrent has the same content path, or one torrent's path is inside the other's;
 - the same torrent is in two clients;

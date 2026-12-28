@@ -120,7 +120,8 @@ slow rules on, look at **Queue** once after updating: they work now.
   waits in the queue. Without a `path_map` no torrent can be checked, so there no stuck upgrade leaves by itself.
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
-  goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).
+  goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr). When its indexer
+  was renamed or deleted in the arr since the grab, its goal isn't known, and a finished torrent stays.
 - **Read only libraries and Lidarr**, unless you name one in `queue_clean.protected_libraries` (Settings → Libraries → Read only
   libraries, behind a red confirm; then only its queued downloads may go). Their rows say "only reports here".
   A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
