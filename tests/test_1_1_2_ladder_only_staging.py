@@ -299,7 +299,10 @@ class Conversion(CH.Base):
         L = self.ladder()
         self.assertEqual({"megusta", "qxr", "sev", "mid"} - set(L.staged_keys()), set())
         self.assertEqual([r.key for r in L.rows if r.staged != (S.LADDER_STAGED_WORDS in r.spoken)], [])     # said on each, only there
-        self.assertTrue(L.shown("lband"))                                  # ranks-6: the profiles' fold opens on a staged one
+        # ranks-6: a staged score is in view. 1.2.10: in the card over the table, with its pill; its form stays folded
+        stop = L.all(role="region")[0]
+        self.assertEqual(lacks(stop.text, "When upgrades stop", S.fmt_n(4321), "after the next Apply"), [])
+        self.assertTrue(any(n.tag == "h2" for p in stop.all(class_="pill p-run lstg") for n in p.over()))
         self.assertTrue(any(p["staged"] and p["until"] == 4321 for p in L.profiles.values()), L.profiles)
         other = self.ladder("radarr")                                      # another library's profiles: not staged
         self.assertEqual(([p["staged"] for p in other.profiles.values() if p["staged"]], other.shown("lband")), ([], False))

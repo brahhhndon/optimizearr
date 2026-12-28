@@ -521,6 +521,12 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         pool.close()
 
 
+def _stop_ours(cfg, prof):
+    """1.2.10: does this tool set where this quality profile's upgrades stop? (Apply does, for the ones a Managed library scores)"""
+    return cfg.get("mode") == "tiered" and not left_out_4k(cfg, prof) and (scored_by_name(str(prof.get("name") or ""), cfg.get(
+        "score_profiles")) or any(x.get("score") for x in prof.get("formatItems") or []))
+
+
 def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False, pool=None):
     """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
     write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
@@ -631,6 +637,8 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
+        prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
+        res["stop_ours"] = bool(prof.get("upgradeAllowed") and prof.get("cutoffFormatScore") and _stop_ours(cfg, prof))
         if app == "radarr":
             files = cli.get(f"/moviefile?movieId={it['id']}") or []
             if files and isinstance(files[0], dict):
@@ -1063,6 +1071,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
            "cutoff_score": prof.get("cutoffFormatScore") if _plain_int(prof.get("cutoffFormatScore")) else None,
            "upgrades": prof.get("upgradeAllowed") if isinstance(prof.get("upgradeAllowed"), bool) else None,
            "mode": cfg.get("mode"), "protected": model.protected(n), "seasons": seasons, "files": files,
+           "stop_ours": _stop_ours(cfg, prof),
            "files_total": len(raw), "history": hist}
     if app == "radarr":
         # when it comes out (digital, physical, in cinemas) and whether Radarr counts it as out: an announced film is

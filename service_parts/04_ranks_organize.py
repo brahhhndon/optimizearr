@@ -904,10 +904,10 @@ def staged_run_plan_html(back_words="Changes", state=None):
     waiting for Apply (a link to Changes, where Apply… has its own confirm); Run plan only when one is needed"""
     step, n = (state or {}).get("step"), _int((state or {}).get("n"))
     if step == "planning":
-        return ("<span class=mut role=status><b>Planning…</b> It only reads Radarr and Sonarr. This page shows the next "
-                "step when it is done.</span>")
+        return ("<span class=mut role=status><b>Planning…</b> <span class=lrx>It only reads Radarr and Sonarr. This page "
+                "shows the next step when it is done.</span></span>")
     if step == "applying":
-        return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes shows how far it is →</a></span>"
+        return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes <span class=lrx>shows how far it is </span>→</a></span>"
     if step == "apply":
         # PIC-17: what is staged and what the plan changes are two counts: said apart
         return ("<a class='btn pri' href='/changes'>Review and Apply →</a> <span class=mut>"
@@ -993,6 +993,16 @@ def prefs_ladder_summary(v):
     yours = (f"{_e(plural(mine, 'rank'))} {'has' if mine == 1 else 'have'} a place, a score or a rank of yours."
              if mine else "Every rank has its default place and score.")
     return f"<p class=prefsum><span class=ln>{best}</span> <span class=ln>{yours}</span></p>"
+
+
+def threshold_ladder_href(lib):
+    """ranks-15 (1.1.2): the Ladder's score thresholds form for one library (its When upgrades stop card, the form open)"""
+    return page_url(LADDER_PATH, lib=lib, th="1") + "#lband"
+
+
+def stop_score_link(lib):
+    """1.2.10: beside a line that says a file has reached its score: the way to that score on the Ladder"""
+    return f"<a href='{_e(threshold_ladder_href(lib))}'>See or change where upgrades stop →</a>"
 
 
 def prefs_until_html(v):

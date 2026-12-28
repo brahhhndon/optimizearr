@@ -904,6 +904,8 @@ def title_state(res, ctx=None):
         label = f"Needs you ({label[:1].lower() + label[1:]})"
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
             "held": base == "missing" and waits and not ro and not unmon,
+            # 1.2.10: at a target this tool sets: the way to the score where upgrades stop
+            "stop_lib": str(res.get("instance") or "") if base == "at_target" and cut and res.get("stop_ours") is True else "",
             "suggests": len(asks) - len(firm), "eps_missing": sum(episode_state(e)[0] == "missing" for e in s_eps)
             if not unmon else 0}
 
@@ -944,7 +946,8 @@ def title_state_tail(st, lib="", queue=None):
     return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
                                         "<a href='#seasons'>Seasons</a> below." if n else
                                         "See why on <a href='/search'>Upgrade search</a>."
-                                        if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else "Nothing to do.")
+                                        if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else
+                                        "Nothing to do." + (" " + stop_score_link(st["stop_lib"]) if st.get("stop_lib") else ""))
 
 
 def title_event_words(res):
@@ -2337,7 +2340,7 @@ def threshold_stage_form(lb, flash=""):
         rows.append(f"<tr><td>{_e(words)}</td><td>{threshold_live_html(lb, live_k)}</td>"
                     f"<td class=num>{_e(conf)}</td><td>{stg}</td></tr>")
     # a div, never a section: the library's card is the section (its end is the card's end). ranks-15 (1.1.2): this
-    # block only reads; the one form that stages them is the Ladder's, under its Profiles line (the same
+    # block only reads; the one form that stages them is the Ladder's, in its card When upgrades stop (the same
     # /changes/profile route, back to the Ladder)
     return (f"<div id='lib-{_e(n)}-th' class=pfth><h3>Score thresholds</h3>{flash}"
             "<p class=mut>One setting for every profile this library scores: Apply sets it in each of them. An "
@@ -2349,14 +2352,9 @@ def threshold_stage_form(lb, flash=""):
             "<a href='/changes'>Changes</a>)</span></p></div>")
 
 
-def threshold_ladder_href(lib):
-    """ranks-15 (1.1.2): the Ladder's score thresholds form for one library (its Profiles line, opened)"""
-    return page_url(LADDER_PATH, lib=lib, th="1") + "#lband"
-
-
 def threshold_quick_form(lib, can_reset=False):
     """1.1.2 (owner decision 3): the one place score thresholds are staged (ranks-15: Profiles only reads them), under
-    the Ladder's profile line: three blank fields and Stage (back to the Ladder); can_reset (the config or a staged
+    Change these scores in the Ladder's card When upgrades stop: three blank fields and Stage (back to the Ladder); can_reset (the config or a staged
     change sets them): a "back to the defaults" tick too. The current, config and staged values are on Profiles"""
     n = str(lib or "")
     if not n:

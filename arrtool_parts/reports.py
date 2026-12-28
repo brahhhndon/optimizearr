@@ -3086,6 +3086,9 @@ def explain_title(model, n, cli, app, title, file=True):
         if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
             out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
                                "can change the answer. Before it: " + out["file"]["words"])
+        elif prof and cfg["mode"] == "tiered" and out["file"]["why"] in ("goal", "score goal") and not left_out_4k(cfg, prof) and (
+                any(fi.get("score") for fi in prof.get("formatItems") or []) or scored_by_name(prof.get("name"), cfg.get("score_profiles"))):
+            out["file"]["stop"] = True                   # 1.2.10: kept by a score this tool sets: the page links to it
         # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the
         # library's scored profile, so the page can say what they add beside "expects" (read only: one GET, kept)
         own = [f for f in got if f not in managed]

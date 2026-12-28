@@ -1268,7 +1268,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
     every file) and its whole score. The **Files** column counts by rank, so its rows can add up to another number.
   - **Upgrades stop at** is the line across the table. With staged changes it says how many more files can be replaced
     and how many no longer, even when as many stand under it as before. **Move line** picks the rank to stop at, for every profile the
-    library scores; any number, the minimum and the step are under **Profiles** below the table. A staged number moves
+    library scores; any number, the minimum and the step are in **When upgrades stop** above the table. A staged number moves
     the line, with today's kept as a thin mark.
   - **Move** on a row (**More** where it can't move) has everything for that rank:
     - **▲** and **▼** pass one line. **Move to…** puts it just above or just below another rank, at the top, at its
@@ -1289,8 +1289,10 @@ back to the page it was opened from and its library (with a **disk use →** lin
     files of the one shown. Titles staged for another copy are counted on Changes, after Run plan. The message after a
     stage or an Unstage says it too for a rank. A score you type for a moved rank goes
     over its place: until you apply it, clear the box and the rank is back at that place.
-  - **Profiles** (below the table) lists where upgrades stop, the minimum score and the step for each profile, stages
-    new ones, and has **Show each rank's score per profile**.
+  - **When upgrades stop** (above the table) says the score at which a file is finished, for each profile: today's, and
+    the one after the next Apply when they differ. **Change these scores** lists the minimum score and the step too, stages
+    new ones, and has **Show each rank's score per profile**. A title's page, Why not and Explain link to it where a file has
+    reached its score.
 - **Ladder → Groups:** **Move a release group** (with What if beside it); **Release groups by rank**, every group with a
   search box; **Suggested ranks**, groups none of your ranks or lists place that TRaSH's or Dictionarry's lists rank,
   each with a Stage button (groups never grabbed, and names that look like a word, are folded at the end without one;

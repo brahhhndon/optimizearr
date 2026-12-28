@@ -2413,6 +2413,8 @@ def jump_index():
         add(f"Settings › {t}", f"/settings?tab={k}", "settings")
     for t, u, w in JUMP_SETTINGS + tuple(jump_cards()):
         add(f"Settings › {t}", u, w)
+    # 1.2.10: after the settings, so "stop" alone still opens Report only first
+    add("Ladder › Upgrade until score", LADDER_PATH + "?th=1#lband", "when upgrades stop upgrading cutoff minimum step profiles threshold")
     d = tiers_data()
     ranks = []
     for blk in ("x265_tiers", "streaming_tiers"):
