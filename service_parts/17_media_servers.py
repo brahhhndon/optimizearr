@@ -2673,8 +2673,8 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
 
 
 def sweep_cost_notes(svc, mutate=None):
-    """1.2.9 (M6-1): what the upgrade search will cost, said before it is turned on: searches a day, how much a full round
-    would download, what keeps the old files, and where a replaced file is gone. From stored numbers only; what isn't known
+    """1.2.9 (M6-1): what the upgrade search will cost, said before it is turned on: searches a day, how much its files
+    would be to download, what keeps the old files, and where a replaced file is gone. From stored numbers only; what isn't known
     is left out. mutate: the save being confirmed, so its own new numbers count"""
     cfg = copy.deepcopy(svc.cfg or {})
     if mutate is not None:
@@ -2689,22 +2689,30 @@ def sweep_cost_notes(svc, mutate=None):
     day = min(day, cap) if is_number(cap) and cap > 0 else day
     said = f"It sends up to {day:,} searches a day. Each better copy it finds is a new download."
     last = {r.get("instance"): r for r in load_history(svc.state_dir, 14, svc.clock())}       # oldest first: the newest stays
-    low = need = 0
-    for n in libs:
-        r = last.get(n) or {}
-        cut, files, size = r.get("cutoff_unmet"), r.get("files"), r.get("bytes")
-        if all(is_number(x) and x > 0 for x in (cut, files, size)):
-            low, need = low + cut, need + cut * size / files
-    if low:
-        said += (f" {plural(int(low), 'file')} {'is' if low == 1 else 'are'} below the wanted quality now. Replacing all of them "
-                 f"would be roughly {size_text(need)} to download, by the average size of your files. Other files it finds "
-                 "a better copy for come on top.")
+    lanes, finds = arrtool.sweep_lanes(sw if isinstance(sw.get("lanes") or {}, dict) else {}), []
+    # the two lists it works through, each with its own count: a file can be in both, so they are never added up
+    for lane, modes, count, words in (
+            ("x264", ("tiered",), lambda r: (r.get("codec") or {}).get("x264"), "{} as x264"),
+            ("cutoff", ("tiered", "addon"), lambda r: r.get("cutoff_unmet"), "{} below the wanted quality")):
+        low = need = 0
+        for n in libs if lanes.get(lane) != 0 else ():
+            r = last.get(n) or {} if cfg["instances"][n].get("mode") in modes else {}
+            files, size = r.get("files"), r.get("bytes")
+            if all(is_number(x) and x > 0 for x in (count(r), files, size)):
+                low, need = low + count(r), need + count(r) * size / files
+        if low:
+            finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)} at most)")
+    if finds:
+        said += (f" Now you have {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
+                 "replacing them all would download, by the average size of your files.")
     out, keep = [said], []
     if any(cfg.get(k) for k in ("qbit", "transmission", "deluge", "rtorrent")):
         keep.append("While a torrent still seeds the old file, that file stays on the disk too: at first more space is used, "
                     "not less.")
     inst = (svc.report("fleet") or {}).get("instances") or {}
-    bare = [n for n in libs if any(isinstance(x, dict) and x.get("check") == "recycle-bin" and x.get("sev") == "warn"
+    prot = sw.get("protected_libraries")         # Read only libraries it searches too: they aren't audited, so no size
+    prot = [n for n in prot if isinstance(n, str) and n in (cfg.get("instances") or {})] if isinstance(prot, list) else []
+    bare = [n for n in sorted({*libs, *prot}) if any(isinstance(x, dict) and x.get("check") == "recycle-bin" and x.get("sev") == "warn"
                                    for x in (inst.get(n) or {}).get("findings") or ())]
     if bare:
         keep.append(f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no Recycle Bin: a replaced file is gone for good.")
@@ -2861,7 +2869,8 @@ def sweep_pace_form(f, cfg):
             continue                            # a form drawn before 1.2.9: never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
-            if sw.get(k):                       # a saved 0 (no limit) is drawn blank
+            # a saved 0 (no limit) is drawn blank; for the space to keep free 0 is a number like any other
+            if sw.get(k) or k == "root_free_margin_gb" and k in sw:
                 out[k] = None
             continue
         if sent_back(raw, sw.get(k)):
