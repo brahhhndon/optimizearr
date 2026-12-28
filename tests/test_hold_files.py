@@ -311,6 +311,17 @@ class Form(unittest.TestCase):
         typed = S.schedule_typed_values({"hold_shown": "1", "hold_lossless_bravo": "on"})
         self.assertRegex(S.sweep_holds_field({"hold_hdr": {"bravo": True}}, ["bravo"], typed), r"name='hold_lossless_bravo' checked")
 
+    def test_a_hold_for_a_name_that_is_no_library_is_said(self):
+        """1.2.10: a library renamed by hand in the config file leaves its hold under the old name"""
+        sw = {"hold_hdr": {"old": True, "bravo": True, "off": False, "_why": "x"}, "hold_lossless": {"old": True}}
+        self.assertEqual(T.sweep_hold_strays(sw, {"bravo": {}}), ["old"])
+        self.assertEqual(T.sweep_hold_strays(sw, {"bravo": {}, "old": {"mode": "protect"}}), [])
+        for none in ({}, None, {"hold_hdr": True}):
+            self.assertEqual(T.sweep_hold_strays(none, {}), [])
+        h = S.sweep_pace_cell(sw, libs=["bravo"], strays=["old"])
+        self.assertIn("there is no library called old: it holds nothing", h)
+        self.assertNotIn("no library called", S.sweep_pace_cell(sw, libs=["bravo"]))
+
     def test_the_search_box_finds_it(self):
         for q in ("hdr", "hold files with HDR", "lossless sound", "truehd"):
             self.assertIn("/settings?tab=schedule&open=sweep#hold-files", [u for _t, u in S.jump_match(q)], q)

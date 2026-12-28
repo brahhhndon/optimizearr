@@ -800,6 +800,13 @@ def sweep_guards_on(sw):
     return {g: (sw or {}).get(k) is not False for g, k in SWEEP_GUARD_KEYS.items()}
 
 
+def sweep_hold_strays(sw, libs):
+    """1.2.10: the names a hold of SWEEP_HOLDS is on for that are no library of libs: one renamed by hand in the config file
+    (its files are searched again, so it is said), or one that was removed by 1.2.9"""
+    maps = [(sw or {}).get(k) for k in SWEEP_HOLDS.values()]
+    return sorted({n for v in maps if isinstance(v, dict) for n, x in v.items() if x is True and n not in (libs or {})})
+
+
 def sweep_holds_on(model, sw, n):
     """for hold_reasons' ctx: "keeps", the guards of SWEEP_HOLDS the owner turned on for library n, and what lossless is"""
     maps = {g: (sw or {}).get(k) for g, k in SWEEP_HOLDS.items()}
@@ -4647,6 +4654,9 @@ def _cmd_sweep(model, args):
     if sweep_priority(sw):
         print("  searched first in each turn (sweep.library_priority): " + ", ".join(
             f"{k} {v}" for k, v in sorted(sweep_priority(sw).items(), key=lambda x: (-x[1], x[0]))), flush=True)
+    for n in sweep_hold_strays(sw, model.inst):
+        print(f"  the hold on files with HDR or lossless sound is set for {n}, which is no library in the config: it holds nothing "
+              "(renamed? Tick the hold for its new name on Settings → Schedule)", flush=True)
     n_held = sum(1 for rs in plan.values() for r in rs if r.get("guard"))
     print(f"  {sum(1 for rs in plan.values() for r in rs if r['skip']) - n_held} target(s) skipped for now (recently "
           f"searched, snoozed, recently grabbed), {n_held} held by the guards (sweep --preview lists them); "

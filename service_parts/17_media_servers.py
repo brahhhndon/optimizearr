@@ -3189,8 +3189,9 @@ def sweep_holds_changed(a, b):
     return sorted(out.items())
 
 
-def sweep_holds_field(sw, libs, typed=None):
-    """a line per library with its two ticks, and what they do"""
+def sweep_holds_field(sw, libs, typed=None, strays=()):
+    """a line per library with its two ticks, and what they do. strays (arrtool.sweep_hold_strays): names with a hold that
+    are no library, in amber"""
     libs = [str(x) for x in libs or ()]
     if not libs:
         return ""
@@ -3201,6 +3202,8 @@ def sweep_holds_field(sw, libs, typed=None):
                 f"{CONFIG_KEY_WORDS[k + '_sweep']}</label>")
     return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
             + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
+            + "".join(f"<div class='warn small'>A hold is set for {_e(n)}, and there is no library called {_e(n)}: it holds nothing. "
+                      "If you renamed the library, tick the hold for its new name.</div>" for n in strays or ())
             + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
 
 
@@ -3527,7 +3530,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -3568,7 +3571,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
             + sweep_skip_file_only_field(sw, typed)
-            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed) + "</div><div class=pacecol>"
+            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed, strays) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 

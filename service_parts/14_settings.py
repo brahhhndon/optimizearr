@@ -3113,6 +3113,7 @@ def settings_view(svc):
             "sweep": cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {},
             # 1.1.2: the libraries Schedule's "searched first" may pick (sweep.library_priority)
             "sweep_libs": sweep_first_libraries(cfg),
+            "hold_strays": arrtool.sweep_hold_strays(cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}, cfg.get("instances")),
             # 1.1.2 (owner's decision 2026-12-21): the Schedule form carries the fingerprint of what it was drawn from
             "sched_seen": schedule_seen(cfg),
             "cloudflare": cfg.get("cloudflare") if isinstance(cfg.get("cloudflare"), dict) else {},
@@ -4308,7 +4309,7 @@ def _render_config_tab(tab, v, auth):
             cell = ("<span class=mut>continuous</span>" if n != "sweep" else
                     "<span class=mut>continuous, paced: <a href='#job-sweep-pace'>pace below ↓</a></span>")
             pace_row = ("" if n != "sweep" else
-                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'))}"
+                        f"<tr id='job-sweep-pace' class=pacerow><td colspan=2>{sweep_pace_cell(v.get('sweep'), typed, v.get('lanes'), v.get('sweep_libs'), v.get('hold_strays'))}"
                         f"{ferr}</td></tr>")
             if n != "sweep":
                 every = "every_hours" in spec

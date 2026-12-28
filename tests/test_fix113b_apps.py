@@ -281,7 +281,7 @@ NOT_BY_NAME = [(t, re.compile(rx, re.I), why) for t, rx, why in (
     ("import", r".*", "the import's own form"),
     ("keys", r".*", "key fields, each named after its app"),
     ("login", r".*", "the login's own forms: each card is found by its name"),
-    ("schedule", r"(?:on|off|at|every|cron|unit|min|hours?|minutes?|days?|weekly|daily|apply|remove|custom|.*: score under|time zone|quiet hours|"
+    ("schedule", r"(?:on|off|at|every|cron|unit|min|hours?|minutes?|days?|weekly|daily|apply|remove|custom|.*: score under|.*: hold files with (?:hdr|lossless sound)|time zone|quiet hours|"
                  r"searches a day)", "a row's time parts, or a word the pace card has already"),
 )]
 
