@@ -1913,7 +1913,7 @@ def sibling_drift(insts, baseline=None, model=None):
     return rows
 
 
-FLEET_AT_ONCE = 4                     # reads the Apps check has open at once, over all apps (1.2.9)
+FLEET_AT_ONCE = 4                     # reads the Apps check sends ahead at once, over all apps (1.2.9)
 # what it asks every library, whatever the answers: sent ahead, each once
 FLEET_READS = ("/health", "/config/mediamanagement", "/rootfolder", "/remotepathmapping", "/customformat",
                "/config/downloadclient", "/config/importlist", "/importlist", "/indexer", "/qualityprofile", "/config/naming",

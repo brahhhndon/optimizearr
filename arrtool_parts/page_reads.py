@@ -487,7 +487,7 @@ def title_looks(res):
                 r"not aired yet|file-only format check", str(x))][:60]}
 
 
-WHY_AT_ONCE = 8                       # reads one Why not has open at once, over all apps (1.2.9)
+WHY_AT_ONCE = 8                       # reads one Why not sends ahead at once, over all apps (1.2.9)
 
 
 def _why_ahead(model, found, sw, clients, pool):
