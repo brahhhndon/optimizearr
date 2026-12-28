@@ -954,7 +954,7 @@ class SkipWords(unittest.TestCase):
     the engine's code, so a new one with no words here fails"""
     ENGINE = ("ls_judge", "_ls_judge_own", "ls_more_refusal", "ls_prop_refusal", "ls_judge_seasons", "ls_season_data", "history_too_young")
     # a value in a reason, by the name the engine reads it from; every other one is a number
-    VALUE = {"where": "tmdb rating", "who": "Plex", "tagged": "a tag", "ts": "a tag", "t": "Some Film", "cur": "ended"}
+    VALUE = {"where": "tmdb rating", "srv": "Jellyfin", "dark": "Emby", "who": "Plex", "tagged": "a tag", "ts": "a tag", "t": "Some Film", "cur": "ended"}
 
     def texts(self, n):
         """every text an expression can be ([] when it holds none)"""
