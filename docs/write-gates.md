@@ -1562,7 +1562,8 @@ Every switch reuses the single fix's own gate, never a wider one, and:
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
   (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
-  baseline too), and what it set stays recorded.
+  baseline too), and what it set stays recorded. When that file can't be read, the run stops and leaves it as it is;
+  a journal that can't be read stops the switches that look in it (1.2.10).
 - **The two file switches fix what is there already too** (`fake_4k_labels`, `audio_language`): turned on, they work
   through the files the single fix's dry run lists now, oldest found first (`found` in `state/keep-fixed.json`, then
   the arr's file id), at most their cap a run, across runs until done, then new ones as they arrive. The switch's
