@@ -3508,6 +3508,21 @@ def sweep_day_ceiling(sw):
     return int(per_hour * (1440 - quiet) / 60)
 
 
+def sweep_pace(sw):
+    """1.2.10 (M5-2): what limits the upgrade search, for sweep_finish: "turns" (titles a day its batches and pauses
+    allow), "searches" (a day, by its two total limits; None: no limit), "limit" (the total limit that holds, in words),
+    "caps" ({kind: titles a day, None: no limit}) and "recheck" (days until a title comes up again)"""
+    sw = sw if isinstance(sw, dict) else {}
+    day, hour = (_int(sw.get(k)) for k in ("max_searches_per_day", "max_searches_per_hour"))
+    # its open hours x the hourly limit: the ceiling of a pace nothing else limits
+    by_hour = sweep_day_ceiling(dict(sw, batch=10 ** 6, pause=1)) if hour > 0 else None
+    said = [(n, w) for n, w in ((day if day > 0 else None, f"{plural(day, 'search', 'searches')} a day"),
+                                (by_hour, f"{plural(hour, 'search', 'searches')} an hour")) if n is not None]
+    n, w = min(said) if said else (None, "")
+    return {"turns": sweep_day_ceiling(dict(sw, max_searches_per_hour=None)), "searches": n, "limit": w,
+            "caps": arrtool.sweep_lanes(sw), "recheck": max(1, _int(sw.get("recheck_days", 30)))}
+
+
 def set_library_mode(c, n, mode, lad, pack=None):
     """a library's mode in a config: read only (protect), language guards only (addon: no ladder of its own),
     managed (tiered, with its ladder), or Managed (4K) / Managed (anime) (addon with the uhd or anime pack). A Settings

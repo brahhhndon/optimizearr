@@ -43,7 +43,11 @@ them for every library; it opens on the x265 share:
 - **Mis-scored files:** files whose names hide their codec or group ([why-not.md](why-not.md#the-naming-trap)); it
   should fall to near zero after the naming fix.
 - **Below your quality** (the arrs' Cutoff unmet), with a burn-down: "412 → 371 in 14 days, about 19 weeks at this pace". The ETA is the last 14
-  days' pace, so it moves as the search speeds up or a batch of new titles arrives.
+  days' pace, so it moves as the search speeds up or a batch of new titles arrives. No time is given while the fall is
+  slowing (under 90% of the 14 days before, 1.2.10): some of these files have nothing better, so the time would only grow.
+- **What is left** (1.2.10): each Managed library's files in three numbers that add up. *Nothing left to gain* in score, *can
+  still get better* (the Estimate's own numbers), and *left alone* (on profiles with upgrades off, not monitored, or specials
+  the search skips). It counts the files of the last audit with the scores of the last plan, so it needs a plan.
 - **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
 - **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
 

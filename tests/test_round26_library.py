@@ -237,8 +237,7 @@ class Search(unittest.TestCase):
 
     def test_time_left_once(self):
         sw = {"targets": 147, "done": 101, "remaining": 46}
-        self.assertIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}))
-        self.assertNotIn("left at this pace", S.sweep_progress_html(sw, {"searches": 24}, eta=False))
+        self.assertNotIn("at this pace", S.sweep_progress_html(sw))         # 1.2.10: only in the lead (sweep_finish_words)
 
 
 class CheckLibrary(unittest.TestCase):

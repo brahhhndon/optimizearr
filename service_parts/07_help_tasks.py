@@ -3785,21 +3785,95 @@ def sweep_pill(state, word=None):
     return f"<span class='pill {cls}'>{_e(word or state or '?')}</span>"
 
 
-def sweep_progress_html(sw, day=None, eta=True):
-    """N of M titles searched as a bar (the disk bars' look, not the browser's own meter), and at today's pace about
-    how long the rest takes (eta False: the page's lead says it already, in days: one place, one unit)"""
+def lane_rates(kinds, cap, cost, turns, searches):
+    """1.2.10 (M5-2): titles a day per kind: equal turns (arrtool's interleave), never over a kind's own limit, within the
+    day's titles (turns) and searches -> (rates, whether the day is used up)"""
+    r, live = dict.fromkeys(kinds, 0.0), {k for k in kinds if cap[k] > 0}
+    while live:
+        step = min([cap[k] - r[k] for k in live] + [turns / len(live), searches / sum(cost[k] for k in live)])
+        for k in live:
+            r[k] += step
+        turns -= step * len(live)
+        searches -= step * sum(cost[k] for k in live)
+        if turns < 1e-9 or searches < 1e-9:
+            return r, True
+        live = {k for k in live if cap[k] - r[k] > 1e-9}
+    return r, False
+
+
+def first_ask_days(never, total, cap, cost, turns, searches, recheck):
+    """({kind: days until its last title is searched a first time; None: it gets no turn}, the kinds whose own limit sets
+    that, whether the day was used up at the end). A kind that is through still searches its titles again"""
+    left = {k: float(v) for k, v in never.items() if v}
+    done, own, full, t = {k: 0.0 for k in never if not never[k]}, set(), False, 0.0
+    while left:
+        c = {k: min(cap[k], total[k] / recheck) if k in done else cap[k] for k in never}
+        r, full = lane_rates(never, c, cost, turns, searches)
+        go = [left[k] / r[k] for k in left if r[k] > 0]
+        if not go:
+            return dict(done, **dict.fromkeys(left)), own, full
+        dt = min(go)
+        t += dt
+        for k in list(left):
+            left[k] -= r[k] * dt
+            if left[k] < 1e-6:
+                done[k] = t
+                if cap[k] - r[k] < 1e-9:
+                    own.add(k)
+                del left[k]
+    return done, own, full
+
+
+def about_days(d):
+    """a time to go: "under a day", "about 40 days", past 60 days "about 5 months" """
+    return "under a day" if d < 1 else f"about {plural(round(d), 'day')}" if d <= 60 else \
+        f"about {round(d / 30.4)} months"
+
+
+def sweep_finish_words(sw):
+    """1.2.10 (M5-2): when each title will have been searched for once, a line a fact (escaped), from sweep_progress'
+    "kinds" and sweep_pace; each kind by its own daily limit. Not when the library is finished: a search isn't a find"""
+    left, kinds, p = _int(sw.get("remaining")), sw.get("kinds"), sw.get("pace")
+    if not isinstance(kinds, dict) or not kinds or not isinstance(p, dict):
+        return [f"{plural(left, 'title')} left"]
+    never = {k: _int(v.get("never")) for k, v in kinds.items()}
+    n = sum(never.values())
+    if not n:
+        return ["Every title has been searched for at least once" + (
+            f". {plural(left, 'title')} {'is' if left == 1 else 'are'} due again, {plural(p['recheck'], 'day')} or more after the "
+            "last search" if left else "")]
+    free = float("inf")
+    cap = {k: free if (c := p["caps"].get(k, 0)) is None else _num(c) for k in never}
+    days, own, full = first_ask_days(never, {k: _int(v.get("all")) for k, v in kinds.items()}, cap,
+                                     {k: max(1, _num(v.get("cost"))) for k, v in kinds.items()}, p["turns"],
+                                     free if p["searches"] is None else p["searches"], p["recheck"])
+    out = [f"{plural(n, 'title')} not searched for yet"]
+    shown = {k: days[k] for k in sorted(never, key=lambda k: arrtool.LANE_ORDER.index(k) if k in arrtool.LANE_ORDER else 99)
+             if never[k]}
+    if full and None not in shown.values():
+        # a total limit fills the day: turns aren't shared evenly then, so only the last kind's time is sure enough to say
+        return [f"{out[0]}: {about_days(max(shown.values()))} until each was searched for once",
+                f"Your limit of {p['limit']} sets the pace" if p["limit"] and p["searches"] <= p["turns"] else
+                "The batch size and the pause between batches set the pace"]
+    groups = collections.OrderedDict()
+    for k, d in shown.items():
+        groups.setdefault((None if d is None else about_days(d), cap[k] if k in own else None), []).append(sweep_lane_words(k))
+    for (w, c), names in groups.items():
+        out.append(_e(and_words(names)) + ": " + ("no turn within your limits" if w is None else w)
+                   + (f", at {c:g} a day{' each' if len(names) > 1 else ''}" if w and c else ""))
+    return out
+
+
+def sweep_progress_html(sw):
+    """N of M titles searched as a bar (the disk bars' look, not the browser's own meter). How long the rest takes is the
+    page's lead's (sweep_finish_words)"""
     # 1.1.3 (OPS-7): the bar is what this round searches; the titles it skips for now are a line of their own
     done, left = _int(sw.get("done")), _int(sw.get("remaining"))
     total = done + left
     pct = max(0, min(100, round(100 * done / total))) if total else 0
-    per_h = _int((day or {}).get("searches")) / 24
-    want_eta, eta = eta, ""
-    if want_eta and left and per_h >= 0.5:
-        h = left / per_h
-        eta = f" · about {'%d h' % round(h) if h >= 1.5 else '%d min' % max(1, round(h * 60))} left at this pace"
     return (f"<span class=dbar role=img aria-label='{pct}% searched'><span class=d-ok style='--w:{pct}'></span>"
             # live review mobile-11: titles in this round through the library, not the searches the lead counts
-            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining{eta}"
+            f"</span>{_int(done):,} of {_int(total):,} titles searched this round · {left:,} remaining"
             + "".join(f"<br><span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)))
 
 
@@ -3949,7 +4023,7 @@ def render_sweep_block(st, libs=None, lead_said=False, cap=None, anchor=True):
     # a check that can't be read holds it until the owner acts: no pace or estimate then either
     held_by_unset = shown == "waiting" and sweep_wait_unset(sw.get("reason")) and not sweep_report_only_now(sw)
     if sw.get("targets") is not None and not stopped_now(word) and not held_by_unset:
-        out.append(f"<p class=swprog>{sweep_progress_html(sw, st.get('sweep_day'), eta=not lead_said)}</p>")
+        out.append(f"<p class=swprog>{sweep_progress_html(sw)}</p>")
     elif sw.get("targets") is not None:
         out.append(f"<p class=mut>{_int(sw.get('done')):,} of {_int(sw.get('done')) + _int(sw.get('remaining')):,} titles searched so far."
                    + "".join(f" <span class=ln>{x}.</span>" for x in sweep_skipped_words(sw)) + "</p>")
@@ -4106,8 +4180,8 @@ def search_totals_words(activity):
 
 def search_summary_html(st, activity):
     """Upgrade search's plain answer: the state's own sentence (sweep_reason_words: the pill's word, said once), then,
-    only while it goes on by itself, how often a search finds a better copy (with "that's normal"), titles left and
-    about how long at today's pace. Held, an error, paused, off, stopping or stopped by you: no rate and no estimate"""
+    only while it goes on by itself, how often a search finds a better copy (with "that's normal"), the titles not
+    searched for yet and about how long until each was, by kind (sweep_finish_words). Held, an error, paused, off, stopping or stopped by you: no rate and no estimate"""
     sw = (st or {}).get("sweep") or {}
     state = "stopping" if sw.get("stop_requested") and sw.get("enabled") else str(sw.get("state") or "")
     word, plain = "", ""
@@ -4141,13 +4215,8 @@ def search_summary_html(st, activity):
                            ", no upgrade imported after them yet" if u_ is not None else ""))
         if s_ and found and found["judged"] < arrtool.FIND_RATE_MIN:
             bits.append(_e(found_rate_words(found)))
-        left = _int(sw.get("remaining"))
         if sw.get("targets") is not None:
-            per_h = _int(((st or {}).get("sweep_day") or {}).get("searches")) / 24
-            days = left / per_h / 24 if per_h >= 0.5 else None
-            eta = ("" if days is None or not left else ", under a day to go" if days < 1
-                   else f", about {round(days)} day{'s' if round(days) != 1 else ''} to go")
-            bits.append(f"{left:,} title{'' if left == 1 else 's'} left{eta}")
+            bits += sweep_finish_words(sw)
     if not head and not bits:
         return ""
     if not bits:

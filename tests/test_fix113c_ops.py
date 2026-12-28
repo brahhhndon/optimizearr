@@ -667,8 +667,9 @@ class SearchCounts(R.Base):
         with open(os.path.join(self.cfg["state_dir"], "sweep-state.json"), "w") as fh:
             json.dump({"radarr:1:": time.time()}, fh)
         p = self.svc.sweep_progress()
+        self.assertEqual(p.pop("kinds"), {"x264": {"never": 2, "all": 4, "cost": 1}})
         self.assertEqual(p, {"targets": 7, "done": 2, "remaining": 2, "met": 1, "held": 1, "resting": 1})
-        h = text(S.sweep_progress_html(p, {"searches": 48}))
+        h = text(S.sweep_progress_html(p))
         self.assertIn("2 of 4 titles searched this round · 2 remaining", h)
         self.assertIn("Not searched now: 3 more. 1 already score what their profile asks for, 1 held by its guards (see "
                       "why), 1 skipped for now.", h)

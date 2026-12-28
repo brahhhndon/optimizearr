@@ -417,10 +417,10 @@ class Sections(unittest.TestCase):
         self.assertIn("No audit yet", S.render_status_audit(None))
         self.assertIn("Run the audit now", S.render_status_audit(None, {"run_now": True}))
 
-    def test_sweep_progress_bar_and_pace(self):
-        h = S.sweep_progress_html({"targets": 147, "done": 101, "remaining": 46}, {"searches": 48})
+    def test_sweep_progress_bar(self):
+        h = S.sweep_progress_html({"targets": 147, "done": 101, "remaining": 46})
         self.assertIn("<span class=dbar role=img aria-label='69% searched'>", h)
-        self.assertIn("about 23 h left at this pace", h)
+        self.assertNotIn("at this pace", h)                    # 1.2.10: the lead says it, by kind (sweep_finish_words)
 
 
 class Labels(unittest.TestCase):
