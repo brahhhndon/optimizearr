@@ -392,7 +392,7 @@ class LastNightInFourLines(unittest.TestCase):
     def test_an_empty_night(self):
         night = S.overnight_events([], {}, [], NIGHT_NOW)
         h = self.page(night)
-        self.assertEqual(self.said(h), ["No file came in.", "The search looked for nothing.", "No job ran.",
+        self.assertEqual(self.said(h), ["No file came in.", "The search looked for no title.", "No job ran.",
                                         "No button pressed and no Apply."])
         self.assertIn("Nothing last night", h)
         # a filter that finds nothing never says that nothing happened

@@ -304,8 +304,8 @@ A few things work the same on every page:
 
 ## Status
 
-- **The verdict line:** *All good.* with last night in one sentence (1.2.9: the files that came in, the upgrade search and
-  the jobs that failed, each number a link to its lines), or how many things need you, counted in words on one
+- **The verdict line:** *All good.* with last night in one sentence (1.2.9: the files that came in, the upgrade search,
+  unless it is off, and the jobs that failed, each number a link to its lines), or how many things need you, counted in words on one
   line (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
@@ -1589,7 +1589,8 @@ button at all.
   The first line says "files as of" a time when the upgrade report is older than the night's end, and "at least" stands
   before a number whose list was cut at its limit. The upgrade report runs once more at 08:05, so files from the night's
   last hours are in it (1.2.9); not when it is off, or runs again that day anyway. After a night without a search the second
-  line says whether the search is held or off now. The hours and what the list holds are in a fold under them.
+  line says whether the search is held, paused or off now, and the first names a library the last upgrade report couldn't
+  read. The hours and what the list holds are in a fold under them.
   A run's **log** link goes to that run; when the log page no longer shows it, the row says so and names the file. Each **Apply** (and
   Restore) is one row read from the journal its backup folder keeps: when, how many changes in which libraries
   (counted as Undo an apply's heading counts them: apply.log's moved titles and unmonitors first), and how many of its
