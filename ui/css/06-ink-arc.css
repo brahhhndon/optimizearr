@@ -52,7 +52,7 @@ outline-offset:2px}
 nav :focus-visible,header.top :focus-visible{outline-color:var(--sidefocus)}
 /* three badge kinds. 1, a status pill: tinted, round, a dot */
 .pill:not(.zz){--c:var(--mut);display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border:1px solid transparent;
-border-radius:999px;font-size:12px;font-weight:600;line-height:1.35;letter-spacing:.01em;color:var(--c);
+border-radius:999px;font-size:12px;font-weight:600;line-height:1.35;letter-spacing:.01em;text-indent:0;color:var(--c);
 background:color-mix(in srgb,var(--c) 15%,transparent);vertical-align:1px}
 .pill.p-ok{--c:var(--ok)}.pill.p-find,.pill.p-warn{--c:var(--warn)}.pill.p-bad{--c:var(--bad)}.pill.p-run{--c:var(--sky)}
 .pill.p-mut{--c:var(--mut)}

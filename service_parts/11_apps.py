@@ -2397,9 +2397,9 @@ def why_words_html(text):
     return (f"<span title='Config file: {_e('; '.join(keys))}'>{semi_lines(t)}</span>" if keys else semi_lines(t))
 
 
-def why_off_list_words(t):
+def why_off_list_words(t, link=True):
     """a title with no upgrade-search target: why, in words, from arrtool's verdict (a protected library, a library
-    mode the search skips, or the first note)"""
+    mode the search skips, or the first note). link: with the way to the score where upgrades stop (1.2.10)"""
     v = str(t.get("verdict") or "")
     if v.startswith("a protected library in sweep.protected_libraries"):
         m = re.search(r"under your number \((-?[\d,]{1,12})\)", v)
@@ -2417,7 +2417,8 @@ def why_off_list_words(t):
         return (f"its library is {_e(MODE_WORDS['addon'])}, where the upgrade search looks only for missing titles and "
                 "ones under the quality cutoff, and it is neither. Radarr/Sonarr upgrades it on its own")
     if v == "not a sweep target: nothing to upgrade or fetch under the current rules":
-        return "its file already meets your rules and nothing is missing, so there is nothing to search for"
+        return ("its file already meets your rules and nothing is missing, so there is nothing to search for"
+                + (f" ({stop_score_link(t['instance'])})" if t.get("mode") == "tiered" and t.get("instance") and link else ""))
     if v.startswith("not a sweep target: "):
         return why_words_html(v[len("not a sweep target: "):])
     notes = _strs(t.get("notes"))
@@ -2453,7 +2454,7 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     unmon = ("It isn't monitored, so Radarr/Sonarr won't grab a better copy for it: press <b>Monitor…</b> to change that."
              if t.get("monitored") is False else "")
     if not tg:
-        why = why_off_list_words(t)
+        why = why_off_list_words(t, link=not (state or {}).get("stop_lib"))      # the title page's own words end with it
         return (f"<p class=pans><span class=ln>It isn't on the upgrade search's list: {why}.</span>"
                 + (f" <span class=ln>{unmon}</span>" if unmon else "") + (f" <span class=ln>{close}</span>" if close
                                                                         else "") + "</p>")

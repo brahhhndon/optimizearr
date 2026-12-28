@@ -4094,7 +4094,9 @@ def explain_file_line(r, again=""):
         return ""
     at = f.get("read_at")
     old = int((time.time() - at) // 60) if isinstance(at, int) and not isinstance(at, bool) else 0
-    return (f"<p class=yourfile><b>{_e(f['words'])}</b></p><p class=mut>{EXPLAIN_FILE_ONLY}" + (
+    # 1.2.10: the file is at a score this tool sets (explain_title): the way to it
+    stop = " " + stop_score_link(r["instance"]) if f.get("stop") and r.get("instance") else ""
+    return (f"<p class=yourfile><b>{_e(f['words'])}</b>{stop}</p><p class=mut>{EXPLAIN_FILE_ONLY}" + (
         f" Your file was read {old} min ago" + (f" (<a href='{_e(again)}'>read it again</a>)" if again else "") + "."
         if old > 0 else "") + "</p>")
 

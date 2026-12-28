@@ -1063,6 +1063,9 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
            "cutoff_score": prof.get("cutoffFormatScore") if _plain_int(prof.get("cutoffFormatScore")) else None,
            "upgrades": prof.get("upgradeAllowed") if isinstance(prof.get("upgradeAllowed"), bool) else None,
            "mode": cfg.get("mode"), "protected": model.protected(n), "seasons": seasons, "files": files,
+           # 1.2.10: this tool sets where its profile's upgrades stop (Apply does, for the profiles a Managed library scores)
+           "stop_ours": cfg.get("mode") == "tiered" and not left_out_4k(cfg, prof) and (scored_by_name(
+               name, cfg.get("score_profiles")) or any(x.get("score") for x in prof.get("formatItems") or [])),
            "files_total": len(raw), "history": hist}
     if app == "radarr":
         # when it comes out (digital, physical, in cinemas) and whether Radarr counts it as out: an announced film is

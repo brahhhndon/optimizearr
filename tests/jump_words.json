@@ -17,7 +17,9 @@
   ["rewatched", "/settings?tab=rules&open=watch_audit#watch_audit-rewatch_plays"],
   ["new posters", "/settings?tab=schedule&open=posters#job-posters"],
   ["change the categories", "/settings?tab=schedule&open=qbit-category#job-qbit-category"],
-  ["time between runs", "/settings?tab=schedule"]
+  ["time between runs", "/settings?tab=schedule"],
+  ["stop upgrading", "/ladder?th=1#lband"],
+  ["until", "/ladder?th=1#lband"]
  ],
  "p": [
   ["Storage", "/storage", "free up space saved hogs disk full 4k unplayed quarantine integrity copies duplicates twice recycle bin big files library"],
@@ -32,7 +34,8 @@
   ["Settings › Queue cleaning rules", "/settings?tab=rules&open=queue_clean#int-queue_clean", "strikes stalled remove stuck rules"],
   ["Settings › Leaving Soon rules", "/settings?tab=rules&open=leaving_soon#int-leaving_soon", "grace delete collection rules"],
   ["Settings › Integrity scan", "/settings?tab=rules&open=integrity_scan#int-integrity_scan", "corrupt ffprobe files and checks"],
-  ["Settings › Watch audit", "/settings?tab=rules&open=watch_audit#int-watch_audit", "unwatched rewatched files and checks"]
+  ["Settings › Watch audit", "/settings?tab=rules&open=watch_audit#int-watch_audit", "unwatched rewatched files and checks"],
+  ["Ladder › Upgrade until score", "/ladder?th=1#lband", "when upgrades stop upgrading cutoff minimum step profiles threshold"]
  ],
  "j": [
   ["posters", "Poster cache"],

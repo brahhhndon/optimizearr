@@ -904,6 +904,8 @@ def title_state(res, ctx=None):
         label = f"Needs you ({label[:1].lower() + label[1:]})"
     return {"key": key, "base": base, "label": label, "words": words, "needs": needs, "hint": hint,
             "held": base == "missing" and waits and not ro and not unmon,
+            # 1.2.10: at a target this tool sets: the way to the score where upgrades stop
+            "stop_lib": str(res.get("instance") or "") if base == "at_target" and cut and res.get("stop_ours") is True else "",
             "suggests": len(asks) - len(firm), "eps_missing": sum(episode_state(e)[0] == "missing" for e in s_eps)
             if not unmon else 0}
 
@@ -944,7 +946,8 @@ def title_state_tail(st, lib="", queue=None):
     return title_queue_words(queue) or (f"{plural(n, 'aired episode')} {'is' if n == 1 else 'are'} missing: see "
                                         "<a href='#seasons'>Seasons</a> below." if n else
                                         "See why on <a href='/search'>Upgrade search</a>."
-                                        if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else "Nothing to do.")
+                                        if any(SEARCH_STUCK_RX.search(w) for w in st["words"]) else
+                                        "Nothing to do." + (" " + stop_score_link(st["stop_lib"]) if st.get("stop_lib") else ""))
 
 
 def title_event_words(res):
@@ -2347,11 +2350,6 @@ def threshold_stage_form(lb, flash=""):
             f"<p class=pthl><a href='{_e(threshold_ladder_href(n))}'>Change them on the Ladder →</a> "
             "<span class=mut>(beside where upgrades stop: staged there, then plan and Apply on "
             "<a href='/changes'>Changes</a>)</span></p></div>")
-
-
-def threshold_ladder_href(lib):
-    """ranks-15 (1.1.2): the Ladder's score thresholds form for one library (its Profiles line, opened)"""
-    return page_url(LADDER_PATH, lib=lib, th="1") + "#lband"
 
 
 def threshold_quick_form(lib, can_reset=False):
