@@ -273,6 +273,15 @@ class SaveLibraries(unittest.TestCase):
         new, _ = self.save({"block": "jellyfin", "part": "sections", "sections~0": "Films"})
         self.assertIs(new["jellyfin"]["watch_history"], False)
 
+    def test_plexs_watch_history_is_saved_only_when_off(self):
+        """1.2.8: a version before it refuses the key, so on is saved as nothing"""
+        form = {"block": "plex", "url": PLEX["url"]}
+        off, _ = self.save(dict(form, watch_history="off"))
+        self.assertIs(off["plex"]["watch_history"], False)
+        for back in ("on", "default"):
+            new, _ = self.save(dict(form, watch_history=back), off)
+            self.assertEqual(new["plex"], self.CFG["plex"])
+
     def test_untick_all_takes_them_out(self):
         cfg = copy.deepcopy(self.CFG)
         cfg["plex"]["sections"] = ["Movies"]
