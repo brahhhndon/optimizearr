@@ -140,7 +140,7 @@ class Batch(_Sweep):
         self.assertEqual(self.calls, [])
 
     def test_an_unread_queue_searches_nothing(self):
-        def queued(clients, failed=None):
+        def queued(clients, failed=None, stuck=()):
             failed.add("radarr")
             return set()
         with mock.patch.object(T, "queued_targets", queued):
@@ -385,7 +385,7 @@ class CostlySearches(_Sweep):
             return p
         with mock.patch.object(T, "search_target", search), mock.patch.object(T, "sweep_plan", plan), \
                 mock.patch.object(T, "files_changed", lambda *a: ""), mock.patch.object(
-                    T, "queued_targets", lambda clients, failed: failed.update(unread) or set()), \
+                    T, "queued_targets", lambda clients, failed, stuck=(): failed.update(unread) or set()), \
                 mock.patch.object(T, "sweep_guards", self.only_caps), mock.patch.object(T, "nap", pause), \
                 mock.patch.object(time, "time", lambda: clock[0]):
             rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=5, pause=900, max_batches=max_batches or hours * 4)

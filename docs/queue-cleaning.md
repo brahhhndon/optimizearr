@@ -95,9 +95,11 @@ slow rules on, look at **Queue** once after updating: they work now.
   - An unfinished file in qBittorrent's folder for incomplete torrents goes with its torrent only while **Leave alone past**
     (`never_above_percent`) is set and the torrent is below it. Its part already downloaded is deleted. Without a limit
     such a torrent stays, a season's folder too.
-- **A stuck torrent that has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
+- **A stuck upgrade whose torrent has to stay in its client.** It stays in the queue too, marked "stays in the queue until it
   finishes", so Radarr or Sonarr still imports it when it does. It gets no more strikes than it needs, and once the reason
-  is gone it is removed. The upgrade search doesn't wait for it.
+  is gone it is removed. The upgrade search doesn't wait for it. A title with no file yet (or a pack with one such episode)
+  leaves the queue as before and its torrent stays in the client, because Radarr and Sonarr take no equal release while one
+  waits in the queue. Without a `path_map` no torrent can be checked, so there no stuck upgrade leaves by itself.
 - **Private torrents.** A torrent its client or Prowlarr marks private, one whose privacy can't be read, one from a
   tracker you list (`keep_in_client_indexers`, or the private trackers Setup asks about), and one still below its seed
   goal stay seeding. A season pack needs the larger of the indexer's normal and season-pack goals (Sonarr).

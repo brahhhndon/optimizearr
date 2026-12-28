@@ -18,6 +18,8 @@ import test_qbit_queue as Q  # noqa: E402
 
 NONE_SHARED = mock.patch.object(T, "removal_shared_reason", lambda t, snap, **kw: "")      # known to share its files with none
 
+HAS_FILE = {"title": "M", "runtime": 120, "hasFile": True}                      # an upgrade: only those stay in the queue
+
 
 class Base(RV.Base):
     def setUp(self):
@@ -35,7 +37,7 @@ class Base(RV.Base):
         self.radarr.download_clients = dcs
 
     def stalled(self, i, **kw):
-        return F.qrec(i, f"M.{i}.1080p.x264-G", **dict({"status": "warning", "downloadId": f"H{i}", "downloadClient": "c",
+        return F.qrec(i, f"M.{i}.1080p.x264-G", **dict({"status": "warning", "movie": HAS_FILE, "downloadId": f"H{i}", "downloadClient": "c",
                       "errorMessage": "The download is stalled with no connections", "size": 8e9, "sizeleft": 5e9}, **kw))
 
     def qb(self, **kw):
@@ -74,10 +76,10 @@ class StaysInTheQueue(Base):
               "metadata_stuck_hours": 0, "low_availability_hours": 0, "slow_days": 1}
         r, _ = self.row(cfg=on, state="metaDL", has_metadata=False, progress=0.0)
         self.assertEqual((r["category"], r["act"], r["held"]), ("metadata_stuck", False, T.QUEUE_STAYS_WORDS))
-        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", sizeleft=5e9)]
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", movie=HAS_FILE, sizeleft=5e9)]
         r, _ = self.row(cfg=on, state="downloading", availability=0.4)
         self.assertEqual((r["category"], r["act"], r["held"]), ("low_availability", False, T.QUEUE_STAYS_WORDS))
-        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", sizeleft=5e9,
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", movie=HAS_FILE, sizeleft=5e9,
                                     timeleft="9.00:00:00")]
         r, _ = self.row(runs=6, cfg=on, state="downloading")
         self.assertEqual((r["category"], r["act"], r["held"]), ("slow", False, T.QUEUE_STAYS_WORDS))
@@ -101,6 +103,30 @@ class StaysInTheQueue(Base):
                                        downloadClient="c")]
         r, _ = self.row()
         self.assertEqual((r["category"], r["act"], r.get("stays")), ("malware", True, None))
+
+    def test_only_an_upgrade_stays(self):
+        """while it waits in the queue the app takes no equal release: a title with no file goes, as before 1.2.6"""
+        for has, stays in ((True, True), (False, None), (None, None)):
+            m = {"title": "M", "runtime": 120} if has is None else dict(HAS_FILE, hasFile=has)
+            self.radarr.queue = [self.stalled(1, movie=m)]
+            r, _ = self.row()
+            self.assertEqual((r["category"], r["act"], r.get("stays"), r["keep_in_client"]),
+                             ("stalled", not stays, stays, "private torrent"), has)
+            if not stays:
+                self.assertIn("removeFromClient=false&blocklist=false", T.queue_delete_path(
+                    dict(r), T.queue_clean_settings(self.model), {"c": True}))
+        row = {"category": "stalled", "keep_in_client": "x", "indexer": "I", "instance": "sonarr", "client": "c"}
+        cfg, t = T.queue_clean_settings(self.model), {"progress": 0.5}
+        ep = lambda f: {"episode": {} if f is None else {"hasFile": f}}  # noqa: E731
+        for fs, stays in (((True,), True), ((True, True, True), True), ((True, False, True), False), ((False,), False),
+                          ((True, None), False), ((None,), False)):
+            kind = T.queue_upgrade_kind("sonarr", [ep(f) for f in fs])
+            self.assertIs(T.queue_stays_too(row, t, cfg, self.radarr, {}, kind), stays, fs)
+
+    def test_text_as_progress_does_not_end_the_run(self):
+        for v in ("0.5", None):
+            r, _ = self.row(progress=v, private=False)
+            self.assertEqual((r["keep_in_client"], r["act"], r["stays"]), ("its progress is unknown", False, True), v)
 
     def test_unknown_remove_failed_stays(self):
         with mock.patch.object(T, "_safe_get", lambda cli, path, default=None: default):
@@ -351,7 +377,7 @@ class NeverGotAByte(Folders):
 
     def test_a_number_that_is_missing_or_odd_stays(self):
         for k in ("completed", "downloaded", "uploaded", "progress"):
-            for v in (None, False, 1, -1) + (("0",) if k != "progress" else ()):
+            for v in (None, "0", False, 1, -1):
                 self.add(**{k: v})
                 why, used = self.ask()
                 self.assertTrue(why and used is None, (k, v))
@@ -453,9 +479,21 @@ class UnfinishedFolder(Folders):
                 self.assertIn("isn't in a known torrent download folder", why)
 
     def test_progress_that_is_not_known_stays(self):
-        for v in (None, True):
+        for v in (None, "0.2", True, float("nan")):
             self.part()["progress"] = v
-            self.assertIsNone(self.ask(limit=50)[1], v)
+            self.assertEqual(self.ask(limit=50), ("its progress is unknown", None), v)
+        del self.torrents["e1"]["progress"]
+        self.assertEqual(self.ask(limit=50), ("its progress is unknown", None))
+
+    def test_unknown_progress_stays_in_its_own_folder_too(self):
+        """before 1.2.6 it could go there, and its seed target wasn't asked"""
+        self.file("movies/Film.mkv")
+        for v in (None, "1", True):
+            self.add(at="movies", completed=5, downloaded=5)["progress"] = v
+            s = self.snap()
+            for clean in (None, {"limit": 0}, {"limit": 50}):
+                why = T.torrent_keep_reason("I", self.torrents["e1"], s, {"private_indexers": {}, "queue_owners": {}}, dict, clean=clean)
+                self.assertEqual(why, "its progress is unknown", (v, clean))
 
     def test_a_folder_that_is_off_unread_unmapped_or_usenet_stays(self):
         self.part(download_path="")
@@ -534,7 +572,7 @@ class Goes(Base):
 
     def test_the_limit_holds_in_every_stuck_category(self):
         on = {"categories": dict(T.QUEUE_CLEAN_DEFAULTS["categories"], low_availability=True), "low_availability_hours": 0}
-        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", sizeleft=5e9)]
+        self.radarr.queue = [F.qrec(1, "M.1.1080p.x264-G", downloadId="H1", downloadClient="c", movie=HAS_FILE, sizeleft=5e9)]
         kw = {"private": False, "state": "downloading", "availability": 0.4, "progress": 0.99}
         with NONE_SHARED:
             r, _ = self.row(cfg=dict(on, never_above_percent=50), **kw)
@@ -588,11 +626,40 @@ class AskedAgain(WholeRun):
                 mock.patch.object(self.radarr, "delete", side_effect=AssertionError("removed")):
             self.runs(4, qb=self.qb(private=False, progress=0))
         r = self.report()["rows"][0]
-        self.assertEqual((r["act"], r["stays"], r["held"], r["keep_in_client"], r.get("removed")),
-                         (False, True, T.QUEUE_STAYS_WORDS, "its files aren't readable here", None))
+        self.assertEqual((r["act"], r["keep_in_client"], r.get("removed")), (False, "its files aren't readable here", None))
+        self.assertIn("changed right before the removal", r["held"])
         with mock.patch.object(T, "queue_clean_shared_reason", why), mock.patch.object(T, "queue_still_goes", lambda *a: ""):
             self.go(qb=self.qb(private=False, progress=0))
         self.assertTrue(self.report()["rows"][0]["removed"])
+
+    def test_after_five_minutes_of_checks_the_rest_wait_for_the_next_run(self):
+        clock, asked = [0.0], []
+
+        def still(model, clients, r, cfg, ctx):
+            asked.append(r["downloadId"])
+            clock[0] += 130
+            return ""
+
+        def why(t, snap, limit=0, clean=None):
+            clean["exception"] = "empty"
+            return ""
+        self.radarr.queue = [self.stalled(i) for i in range(1, 6)]
+        qb = Q.FakeQb([Q.torrent(f"h{i}", state="stalledDL", private=False, progress=0) for i in range(1, 6)] + [Q.torrent("h99")])
+        with mock.patch.object(T, "queue_owners_ctx", lambda *a, **k: {"queue_owners": {}, "queue_why": []}), \
+                mock.patch.object(T, "queue_clean_shared_reason", why), mock.patch.object(T, "queue_still_goes", still), \
+                mock.patch.object(T.time, "monotonic", lambda: clock[0]):
+            out = self.runs(2, qb=qb)
+            rep = self.report()
+            self.assertEqual(asked, ["H1", "H2", "H3"])                      # 130, 260, 390 s
+            self.assertEqual([r.get("removed") for r in rep["rows"]], [True] * 3 + [None] * 2)
+            self.assertEqual({(r["act"], r["held"]) for r in rep["rows"][3:]}, {(False, T.QUEUE_LATER_WORDS)})
+            self.assertEqual(rep["later"], 2)
+            self.assertIn("2 not removed in this run", out)
+            self.assertIn("2 removals left for the next run", S.render_queue(rep, None, "cmd"))
+            self.radarr.queue = self.radarr.queue[-2:]
+            self.go(qb=qb)                                                   # a new run, a new five minutes
+        self.assertEqual(asked[3:], ["H4", "H5"])
+        self.assertEqual(self.report()["later"], 0)
 
 
 class FinishedSince(Base):

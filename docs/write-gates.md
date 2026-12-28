@@ -2315,14 +2315,17 @@ it wrongly.
     folder is, holds or lies in a Usenet folder, isn't mapped or can't be read. With 0, the default, or at or over the
     limit, every unfinished torrent in that folder stays, a season's folder and a file without `.!qB` too (before 1.2.6
     those could go), and so does one of which that folder can't be told.
-  - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed guard
-    still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search run, the category move and the torrent buttons never use them,
-    and right before the `DELETE` the client and the disk are read again (`queue_still_goes`). The request is the same
-    `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
-  - **A stuck, unfinished torrent that must stay in its client stays in the queue too** (`queue_stays_too`, 1.2.6: it
-    removes less): no `DELETE` goes out for it, nor its category move, unless the removal would still blocklist it (Remove
-    Failed known to be off) or the owner's own setting keeps it in the client. While queue cleaning removes, the upgrade
-    search doesn't count one whose strikes ran out (`queue_stuck_ids`), as when it was taken off.
+  - Both live in `queue_clean_shared_reason`, which only queue cleaning calls. Every other check of the cross-seed
+    guard still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search
+    run, the category move and the torrent buttons never use them, and right before the `DELETE` the client and the
+    disk are read again (`queue_still_goes`). A run spends at most `QUEUE_RECHECK_SECONDS` (5 minutes) on that and
+    leaves the rest for the next one. A torrent whose progress isn't known stays, for every caller. The request is
+    the same `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
+  - **A stuck, unfinished upgrade whose torrent must stay in its client stays in the queue too** (`queue_stays_too`,
+    1.2.6: it removes less; only when every title it covers is known to have a file): no `DELETE` goes out for it,
+    nor its category move, unless the removal would still blocklist it (Remove Failed known to be off) or the
+    owner's own setting keeps it in the client. While queue cleaning removes, the upgrade search doesn't count one
+    whose strikes ran out (`queue_stuck_ids`), as when it was taken off.
   - A torrent still fetching its metadata (`metaDL`/`forcedMetaDL` or no metadata, nothing downloaded, no size:
     `metadata_only_torrent`) is not kept for its unknown private flag or for the cross-seed file checks: it has no
     files. Owner-approved 2026-12-21. A private torrent or indexer, an unread Prowlarr, another library's queue or

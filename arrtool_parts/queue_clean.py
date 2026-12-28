@@ -307,13 +307,23 @@ QUEUE_NOT_UNMATCHED = QUEUE_SPEED_CATEGORIES + ("fake", "not_upgrade", "failed_i
 QUEUE_FREEZE_CATEGORIES = ("stalled", "slow", "missing_files", "metadata_stuck", "low_availability")
 
 
-def queue_stays_too(row, t, cfg, cli, ctx):
+def known_progress(t):
+    """how far along the client says this torrent is, 0 to 1, or None when it doesn't say (missing, text, true/false)"""
+    p = (t or {}).get("progress")
+    return p if isinstance(p, (int, float)) and not isinstance(p, bool) and p == p else None
+
+
+def queue_stays_too(row, t, cfg, cli, ctx, kind=""):
     """1.2.6: True when a stuck, unfinished torrent that must stay in its client (keep_in_client) stays in the app's queue
     too. Taken off, it isn't blocklisted (Remove Failed would delete it), so no other release is searched, and nobody
     imports it when it finishes. Not when the removal would still blocklist it (Remove Failed known off), nor where the
-    owner chose that torrents only leave the queue (remove_from_client off, keep_in_client_indexers)"""
+    owner chose that torrents only leave the queue (remove_from_client off, keep_in_client_indexers). And only for an
+    upgrade (kind: queue_upgrade_kind's answer): while it waits in the queue, the app takes no equal release, so a title
+    with no file yet, a pack with one such episode, or one it isn't known of is taken off as before"""
+    if kind != "upgrade":
+        return False
     if row["category"] not in QUEUE_SPEED_CATEGORIES or not row.get("keep_in_client") or t is None or \
-            (t.get("progress") or 0) >= 1 or cfg.get("remove_from_client") is not True or \
+            (known_progress(t) or 0) >= 1 or cfg.get("remove_from_client") is not True or \
             row["indexer"] in (cfg.get("keep_in_client_indexers") or []):
         return False
     if not queue_blocklists(row["category"], cfg):
@@ -431,7 +441,7 @@ def queue_torrent_rule(t, cat, cfg, r):
     """rules from what qBittorrent says: stuck fetching metadata (only when that category is on: otherwise
     it stays "stalled", as before) and availability below 1 (reported whether on or not). -> (category, detail)"""
     status = str(r.get("status") or "").lower()
-    if status in ("completed", "paused", "delay") or (t.get("progress") or 0) >= 1:
+    if status in ("completed", "paused", "delay") or (known_progress(t) or 0) >= 1:
         return None, ""
     state = str(t.get("state") or "")
     if cfg["categories"].get("metadata_stuck") and cat in (None, "stalled") and \
@@ -1394,7 +1404,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
             if why:
                 row["keep_in_client"] = why
             s.pop("stays", None)
-            if enabled and queue_stays_too(row, t, cfg, cli, ctx):
+            if enabled and queue_stays_too(row, t, cfg, cli, ctx, queue_upgrade_kind(app, rs)):
                 # queue_hold_staying holds it. stays_over: its strikes ran out, so the upgrade search doesn't wait for it
                 row.update(stays=True, stays_over=row["act"])
                 if row["act"]:
@@ -1514,6 +1524,8 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         return f"private indexer ({ctx['private_indexers'][indexer]} in Prowlarr)"
     if ctx.get("prowlarr_down") or "private_indexers" not in ctx:
         return "Prowlarr not readable, so the indexer's privacy is unknown"
+    if not meta_only and known_progress(t) is None:
+        return "its progress is unknown"            # so whether its seed target counts yet isn't either
     if (t.get("progress") or 0) >= 1:
         targets = seed_targets()
         if targets is None:
@@ -1910,6 +1922,11 @@ def none_aired(rs, now_ts):
     return bool(airs) and all(a is not None and a > utc_from_ts(now_ts) for a in airs)
 
 
+QUEUE_RECHECK_SECONDS = 300          # a run spends no more than this on queue_still_goes, one check over it at the most
+QUEUE_LATER_WORDS = ("waits for the next run: checking the torrent folders again before each such removal has taken "
+                     f"{QUEUE_RECHECK_SECONDS // 60} minutes in this one")
+
+
 def queue_still_goes(model, clients, r, cfg, ctx):
     """right before the removal of a torrent that goes by an exception (row["exception"]): the client and the disk are read
     once more. "" when the whole check still says that it may go, and by the same exception; else why it stays"""
@@ -2151,7 +2168,7 @@ def _cmd_queue_clean(model, args):
         slog = {}
     run_at = time.time()
     journal = None if preview or look else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
-    out, removed, stopped = [], 0, []
+    out, removed, stopped, checked, later = [], 0, [], 0, 0
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
     # Malware, fake, stalled and failed downloads don't depend on the formats and are still removed.
@@ -2243,9 +2260,15 @@ def _cmd_queue_clean(model, args):
                       + f"\n         {r['release'][:100]}")
             for r in todo:
                 if args.apply and r.get("exception"):
+                    if checked >= QUEUE_RECHECK_SECONDS:      # each check walks the torrent folders: the rest go next time
+                        r.update(act=False, held=QUEUE_LATER_WORDS)
+                        later += 1
+                        continue
+                    t0 = time.monotonic()
                     why = queue_still_goes(model, clients, r, cfg, ctx)
-                    if why:                          # something arrived since: it stays, in the queue too
-                        r.update(act=False, keep_in_client=why, held=QUEUE_STAYS_WORDS, stays=True)
+                    checked += time.monotonic() - t0
+                    if why:                          # something arrived since: the next run looks at it afresh
+                        r.update(act=False, keep_in_client=why, held=f"it changed right before the removal ({why})")
                         print(f"  {r['title']}: not removed: {why}")
                         continue
                 path = with_change_category(queue_delete_path(r, cfg, remove_failed), r, cats, ctx.get("snap"))
@@ -2308,8 +2331,10 @@ def _cmd_queue_clean(model, args):
                    isinstance(last, dict) and last.get("removes") is True,
                    # without the malware list: the owner's own patterns are compiled in it
                    "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                   "rows": out, "safety_stop": stopped, "not_upgrade_hold": nu_hold,
+                   "rows": out, "safety_stop": stopped, "later": later, "not_upgrade_hold": nu_hold,
                    "not_upgrade_held": nu_held}, **extra)
+    if later:
+        print(f"\n  {later} not removed in this run: {QUEUE_LATER_WORDS}")
     if look:
         rp = state_path(model, "queue-clean.json")
         prev, unread = read_json_quiet(rp), {*model.c["instances"], *missed} - set(clients) | set(failed)
@@ -2495,7 +2520,7 @@ def queue_clean_extras(model, ctx, args):
         qb_names = {d.get("name") for d in dcs.values()}
         if not getattr(args, "only", None):
             alone = {h: t for h, t in snap["torrents"].items()
-                     if t.get("category") in cats and (t.get("progress") or 0) < 1 and h not in seen}
+                     if t.get("category") in cats and (known_progress(t) or 0) < 1 and h not in seen}
             ours = torrents_we_left(model, alone)
             # took_off: the removal of this tool's that took it off the queue (OPS-4), null when none did
             out["qb_only"] = [{"name": t.get("name"), "category": t.get("category"), "state": t.get("state"),

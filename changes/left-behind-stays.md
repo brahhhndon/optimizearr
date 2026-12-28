@@ -1,4 +1,6 @@
 **Queue**
 
-- **A stuck torrent that has to stay in qBittorrent now stays in the queue too.** Before, it was only taken off the queue, so
-  Radarr/Sonarr never imported it when it finished. With `change_category` on it isn't moved to another category either.
+- **A stuck upgrade whose torrent has to stay in its client now stays in the queue too,** so Radarr/Sonarr still imports it when
+  it finishes. A title with no file yet leaves the queue as before, so another release can come.
+- **Without a `path_map`, no stuck upgrade leaves the queue by itself any more,** because its files can't be checked. Set it under
+  Settings → Integrations, at your torrent client ([how](docs/download-clients.md#cross-seeds)).
