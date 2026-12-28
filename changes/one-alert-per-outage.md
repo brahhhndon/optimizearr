@@ -1,8 +1,9 @@
 **Notifications**
 
 - **One message when Radarr or Sonarr stops answering, one when it is back.** Each job that failed on it sent its own. The
-  message names the library and what failed. After a short restart you hear only of a job that changes something and missed
-  its turn: the config check looks again after 10 minutes. Mute or move it as `app not answering`.
+  message names the library and what failed. Mute or move it as `app not answering`.
+- **A short restart sends almost nothing.** The config check looks again after 10 minutes. Only a job that changes something
+  and missed its turn is named.
 - **The checks that failed meanwhile run again by themselves** once the app answers. Only those that read; a job that changes
   something waits for its own time.
 
