@@ -1,0 +1,46 @@
+{
+  "trash_id": "cfcc30c3797ae838f01055d825700f2d",
+  "trash_scores": {
+    "default": -125
+  },
+  "name": "MP4 release",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "2160p",
+      "implementation": "ResolutionSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 2160
+      }
+    },
+    {
+      "name": "MP4 in the release name",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bMP4\\b(?!(?:\\.(?:mkv|mp4|m4v|avi|ts|webm|wmv))?$)"
+      }
+    },
+    {
+      "name": "HDR or Dolby Vision",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": "\\bHDR(\\b|10)|\\bPQ\\b|\\b(dv|dovi|dolby[ .]?v(ision)?)\\b"
+      }
+    },
+    {
+      "name": "Not HLG",
+      "implementation": "ReleaseTitleSpecification",
+      "negate": true,
+      "required": true,
+      "fields": {
+        "value": "\\bHLG\\b"
+      }
+    }
+  ]
+}

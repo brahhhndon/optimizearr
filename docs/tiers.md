@@ -434,6 +434,12 @@ profile's quality order, not by these scores), **then audio and repacks** as tie
   HDR10/HDR10+/PQ.
 - **SDR at 2160p.** `SDR (no WEBDL)` -10000 refuses SDR UHD Bluray encodes and remuxes but allows an SDR 2160p WEB-DL
   (TRaSH's alternative `SDR` would refuse those too).
+- **MP4.** `MP4 release` -125 on a 2160p HDR or Dolby Vision release with "MP4" in its name (1.2.6, not in TRaSH). An MKV
+  of the same kind wins, also one without HDR10+; Dolby Vision or a listed group still counts for more. An MP4 from a
+  first-tier WEB group ranks just under an MKV from the third tier. SDR and HLG-only releases don't get it: they would
+  fall under the minimum of 0 and be refused. The `.mp4` extension of a file doesn't count, only the release's name.
+  If the app doesn't rename files, and a release has no MP4 in its title but the file inside does, the imported file
+  scores 125 lower than its release, so the same release can look like an upgrade. Renaming on import avoids that.
 - **IMAX Enhanced** +800, plain **IMAX** +800 (Radarr only; TRaSH has no Sonarr version).
 - **Remux vs WEB-DL tiers.** TRaSH's Remux Tier 01-03 (Sonarr 01-02), UHD Bluray Tier 01-03 (Radarr only) and WEB
   Tier 01-03 (+ Sonarr `WEB Scene`), unchanged.
@@ -466,6 +472,7 @@ Scores:
 | DV Boost | 1000 | 1000 | 1000 | `dv-boost.json` | TRaSH default: DV (with an HDR10/HDR10+ layer) above plain HDR, crosses group tiers on purpose |
 | HDR | 500 | 500 | 500 | `hdr.json` | TRaSH default: any HDR (HDR10, HDR10+, DV with HDR10 fallback, HLG, PQ) |
 | HDR10+ Boost | 100 | 100 | 100 | `hdr10plus-boost.json` | TRaSH default: HDR10+ a little above HDR10 |
+| MP4 release | -125 | -125 | - | - | POLICY: not in TRaSH. The same release as MKV wins: 125 is HDR10+ Boost (100) plus the upgrade step (25) |
 | DV (w/o HDR fallback) | -10000 | -10000 | -10000 | `dv-wo-hdr-fallback.json` | TRaSH default: DV WEB releases with no HDR10 layer (profile 5) play with wrong colors on players without DV. Set 0 only if every player supports DV |
 | HLG | -500 | -500 | -10000 | `hlg.json` | POLICY: TRaSH -10000. Here -500 cancels the +500 HDR gives HLG, so an HLG-only release ranks like SDR instead of being refused (mostly BBC/broadcast 4K, often the only 4K there is) |
 | SDR (no WEBDL) | -10000 | -10000 | -10000 | `sdr-no-webdl.json` | TRaSH default (its 'SDR (no WEBDL)' variant, not 'SDR'): refuses 2160p SDR Bluray encodes and remuxes, still allows a 2160p SDR WEB-DL when that is all a title has |

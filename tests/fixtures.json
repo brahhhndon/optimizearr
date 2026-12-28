@@ -569,7 +569,13 @@
     {"t": "Movie.2019.IMAX.2160p.UHD.BluRay.x265.HDR.DTS-HD.MA.5.1-HiDt", "must": ["IMAX"], "not": ["IMAX Enhanced"]},
     {"t": "Movie.2019.NON-IMAX.2160p.UHD.BluRay.x265.HDR.DTS-HD.MA.5.1-HiDt", "must": [], "not": ["IMAX", "IMAX Enhanced"]},
     {"t": "Movie.2019.2160p.WEB-DL.DDP5.1.DV.HDR10+.H.265-VD0N", "must": ["Generated Dynamic HDR"], "not": []},
-    {"t": "Movie.2019.2160p.WEB-DL.DDP5.1.HDR10.H.265-VD0N", "must": [], "not": ["Generated Dynamic HDR"]}
+    {"t": "Movie.2019.2160p.WEB-DL.DDP5.1.HDR10.H.265-VD0N", "must": [], "not": ["Generated Dynamic HDR"]},
+    {"t": "Movie.2019.2160p.AMZN.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265.MP4-GRP", "must": ["MP4 release", "DV Boost", "HDR", "HDR10+ Boost"], "not": []},
+    {"t": "Movie.2019.2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.H265.MP4-GRP.mp4", "must": ["MP4 release"], "not": []},
+    {"t": "Movie.2019.2160p.WEB-DL.DV.HDR.DDP5.1.H.265-GRP.mp4", "must": ["DV Boost"], "not": ["MP4 release"]},
+    {"t": "Movie.2019.2160p.WEB-DL.DDP5.1.H.265.MP4-GRP", "must": [], "not": ["MP4 release"]},
+    {"t": "Movie.2019.2160p.WEB-DL.HLG.H.265.MP4-GRP", "must": ["HLG"], "not": ["MP4 release"]},
+    {"t": "Movie.2019.1080p.WEB-DL.DV.HDR.H.265.MP4-GRP", "must": [], "not": ["MP4 release"]}
    ],
    "sonarr": [
     {"t": "Show.S01E01.2160p.UHD.BluRay.REMUX.DV.HDR.HEVC.TrueHD.7.1.Atmos-FraMeSToR", "must": ["Remux Tier 01", "DV Boost", "HDR", "TrueHD ATMOS"], "not": ["DV (w/o HDR fallback)", "SDR (no WEBDL)", "WEB Tier 01", "TrueHD", "ATMOS (undefined)"]},
@@ -600,7 +606,13 @@
     {"t": "Show.S01E01.2160p.BluRay.x265.HDR.DDP5.1-QOQ", "must": [], "not": ["WEB Tier 01"]},
     {"t": "Show.S01E01.2160p.WEB.H265-DEFLATE", "must": ["WEB Scene"], "not": ["WEB Tier 01"]},
     {"t": "Show.S01E01.2160p.WEB.H265-DEFLATED", "must": [], "not": ["WEB Scene"]},
-    {"t": "Show.S01E01.2160p.WEB-DL.DDP5.1.HDR.H.265-SMURF", "must": ["WEB Tier 02"], "not": ["WEB Tier 01"]}
+    {"t": "Show.S01E01.2160p.WEB-DL.DDP5.1.HDR.H.265-SMURF", "must": ["WEB Tier 02"], "not": ["WEB Tier 01"]},
+    {"t": "Show.S01E01.2160p.AMZN.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265.MP4-GRP", "must": ["MP4 release", "DV Boost", "HDR", "HDR10+ Boost"], "not": []},
+    {"t": "Show.S01E01.2160p.AMZN.WEB-DL.DV.HDR.DDP5.1.H265.MP4-GRP.mp4", "must": ["MP4 release"], "not": []},
+    {"t": "Show.S01E01.2160p.WEB-DL.DV.HDR.DDP5.1.H.265-GRP.mp4", "must": ["DV Boost"], "not": ["MP4 release"]},
+    {"t": "Show.S01E01.2160p.WEB-DL.DDP5.1.H.265.MP4-GRP", "must": [], "not": ["MP4 release"]},
+    {"t": "Show.S01E01.2160p.WEB-DL.HLG.H.265.MP4-GRP", "must": ["HLG"], "not": ["MP4 release"]},
+    {"t": "Show.S01E01.1080p.WEB-DL.DV.HDR.H.265.MP4-GRP", "must": [], "not": ["MP4 release"]}
    ]
   },
   "anime": {
