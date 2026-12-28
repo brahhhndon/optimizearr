@@ -1544,6 +1544,7 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
 # 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
 APP_DOWN_ALERT = "app not answering"
+APP_DOWN_JOBS = 6                        # the jobs its words name: with a whole night's list the end was cut off
 ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
@@ -1579,8 +1580,9 @@ def disk_low_shown(v):
     return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
-# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
-EVERY_RUN_ALERTS = {"keep fixed"}
+# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes,
+# and Leaving Soon says each title once (1.2.7: a run a few seconds earlier than the last one lost its household message)
+EVERY_RUN_ALERTS = {"keep fixed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
@@ -1645,6 +1647,44 @@ def verify_empty(summary):
     (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
     m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def lossless_waits(summary):
+    """"2 movies wait", from a passing config check's line, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return f"{n:,} movie{' waits' if n == 1 else 's wait'}" if n else ""
+
+
+def verify_lossless_said(summary):
+    """1.2.7: the movies a passing config check found waiting to move to their Lossless copy, as a sentence, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
+                             f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
+                             "alone until then, and queue cleaning's own removals are paused.")
+
+
+LOSSLESS_HOLD = "removals paused: "
+
+
+def lossless_hold(summary, ver):
+    """1.2.7: why queue cleaning's removals stay paused after a config check that passed while movies wait to move to their
+    Lossless copy (the owner's yes, 2026-12-28, is for the upgrade search alone), or None. Read from the check's line and from
+    verified.json (ver): the line is cut at 200 characters"""
+    d = (ver or {}).get("to_lossless")
+    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    if not n and not verify_lossless_said(summary):
+        return None
+    m = re.search(r"\((\d+) movies? wait", str(summary or ""))
+    n = n or int(m.group(1))
+    return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
+            "and a removal can start a new search. Run plan on Changes, then press Apply. They start again once the config "
+            "check passes with no such movie")
+
+
+def is_lossless_hold(hold):
+    return str(hold or "").startswith(LOSSLESS_HOLD) and "Lossless copy, and a removal" in str(hold)
 
 
 def verify_empty_said(summary):
@@ -3428,13 +3468,13 @@ def verify_away(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "a move waits": "move", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|a move waits|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|update|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|update|move|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every
@@ -3488,7 +3528,7 @@ def launch_argv(args):
 # more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
 # without the heading would read as a failed job (code review 3, item 3)
 PROC_KEEP_LINES = 400
-PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY, "  note: configured but not reachable: ")
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
 

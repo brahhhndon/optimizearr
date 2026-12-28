@@ -4037,12 +4037,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(ACT_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "sel"}
-        sels = [v for k, v in got if k == "sel"]
+        f = {k: v for k, v in got if k not in ("sel", "seasons")}
+        sels, shown = ([v for k, v in got if k == want] for want in ("sel", "seasons"))
         try:
             if not svc.auth_on():
                 raise ValueError("Set a page password on Settings first: this button deletes files")
-            args = svc.ls_delete_args(f.get("op", ""), sels)
+            args = svc.ls_delete_args(f.get("op", ""), sels, shown)
             if f.get("confirmed") != "1":
                 p = svc.ls_delete_preview(args)
                 if not html_:

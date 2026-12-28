@@ -132,7 +132,7 @@ may change; as an object it also maps each library to your Radarr and Sonarr (ed
 the server itself, for all the users the key can see (an administrator's key sees every user; disabled users are
 left out; `"watch_history": false` turns it off for `watch-audit`, which then
 calls no title unwatched; Leaving Soon always reads it for a library on this
-server). The server keeps each user's last play of a title, not a log.
+server, and only for those). The server keeps each user's last play of a title, not a log.
 
 Everything Plex does works with Jellyfin and Emby, through their own fixed-shape gates
 ([write-gates.md](write-gates.md)): media-check, the date fix, Leaving Soon (its collection, delete after the grace

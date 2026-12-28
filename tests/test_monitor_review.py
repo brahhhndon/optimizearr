@@ -378,6 +378,7 @@ class Confirm(unittest.TestCase):
         self.assertIn("required> I checked the list: monitor these 2 titles or seasons; each may download a new "
                       "copy</label>", h)
         self.assertIn("At most 25 a press.", h)
+        self.assertIn("give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row", h)          # 1.2.7 (H4-2)
         self.assertIn("3 more are not in this press", h)
         self.assertIn("Unmonitor the ticked…", h)                  # the undo
         self.assertIn("What can't be undone:", h)

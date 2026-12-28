@@ -118,7 +118,8 @@ def resolved_text(key, lasted, why=""):
     check passed; it had been open for 2 h. The upgrade search may run.")"""
     w = str(why or "").strip().rstrip(".")
     took = "under a minute" if lasted == "0 min" else lasted
-    head = sentence(w) if w else f"{alert_noun(key)} is fixed"
+    # the libraries that answer again keep their own spelling: "radarr answers again", as in "radarr and sonarr answer again"
+    head = w if w and key == APP_DOWN_ALERT else sentence(w) if w else f"{alert_noun(key)} is fixed"
     after = ALERT_AFTER.get(str(key or ""), "")
     return f"{head}; it had been open for {took}." + (f" {after}" if after else "")
 
@@ -477,7 +478,8 @@ def problem_words(key, msg):
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
     if k == APP_DOWN_ALERT:
-        return ErrorWords("said", text.rstrip("."), ".", "Check that it is running.", "")
+        # "can't be read": it runs, and the text says what is wrong (a refused key, a login page)
+        return ErrorWords("said", text.rstrip("."), ".", "" if "can't be read" in text else "Check that it is running.", "")
     if k == EDITS_ALERT:
         return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):
@@ -2890,11 +2892,17 @@ UNTOLD_CLIENT_RX = re.compile(r"^(?:.+ reaches (?P<kind>.+) at .+, Optimizearr a
 # 1.2.6: the cross-seed check's own words for a folder or file it couldn't read (_hardlink_index, _payload_files)
 UNREAD_KEEPS_RX = re.compile(r"cross-seed check incomplete \(.+ (?:could not be read|is not readable here)\)|its files could not all be read")
 
+# 1.2.7: and for a torrent whose files are missing here, or whose file list there was no time for (_away_reason)
+AWAY_KEEPS_RX = re.compile(r"cross-seed check incomplete \(the files of .+ are missing here\)|.+ has a file in Deluge that isn't here,")
+LATE_KEEPS_RX = re.compile(r"cross-seed check incomplete \(\d+ file lists? not read yet\)")
+LIST_KEEPS_RX = re.compile(r"cross-seed check incomplete \(the file list of .+ couldn't be read just now\)")
 
-def untold_client_help(why):
+
+def untold_client_help(why, confirm=False):
     """1.2.1: ("why every torrent stays", what to do) when a torrent stays because Radarr or Sonarr names a torrent client
     at another address than Optimizearr does, or one that isn't set up here, or because it is in an app's root folder
-    (a root folder that is the whole share holds every torrent), or because a folder couldn't be read; else ("", "")"""
+    (a root folder that is the whole share holds every torrent), or because a folder couldn't be read; else ("", ""). confirm: said on a Remove… confirm, where
+    no next check follows the button"""
     if "it is in (or holds) an app's root folder" in str(why or ""):
         return "It is in an app's root folder, or around it", (
             "If that folder isn't your library but a shared one, such as /data or /downloads, correct the root folder in Radarr "
@@ -2902,6 +2910,19 @@ def untold_client_help(why):
     if UNREAD_KEEPS_RX.match(str(why or "")):
         return "A file or folder among the torrents couldn't be read", (
             "Let the container's user read it (the container's PUID and PGID), and check that its disk or mount is there.")
+    if AWAY_KEEPS_RX.match(str(why or "")):
+        return "The files of another torrent are missing here", (
+            "If their disk or mount is away, bring it back and restart this container. If the files are really gone, delete that "
+            "torrent in its client.")
+    if LATE_KEEPS_RX.match(str(why or "")):
+        return "Other torrents' files are missing here, and there was no time to read all their file lists", (
+            "Cancel and press Remove… again in a minute: the check goes on from there." if confirm else
+            "You don't have to do anything: the next check goes on from there.")
+    if LIST_KEEPS_RX.match(str(why or "")):
+        return "The file list of another torrent couldn't be read", (
+            ("Cancel and press Remove… again in a minute. If it says this again, " if confirm else
+             "The next check asks for it again. If this stays, ")
+            + "that torrent's client doesn't answer: restart the client, or delete that torrent in it.")
     m = UNTOLD_CLIENT_RX.match(str(why or ""))
     if not m:
         return "", ""
@@ -2957,8 +2978,9 @@ def delete_file_label(f):
 # upgrade search replace… confirm's Monitor this title…)
 MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching for it: missing episodes (or a missing film) "
                       "and new releases on RSS are grabbed from now on, and the upgrade search looks at its files "
-                      "again. If Leaving Soon unmonitored this title, monitoring it again counts as keeping it: "
-                      "Leaving Soon never deletes it after that.")
+                      "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
+                      "later. To keep it for good, give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row "
+                      "once the Leaving Soon page lists it again.")
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -3333,7 +3355,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
             no_bl = (f" It can't be blocklisted here: {_e(plan['not_blocklisted'].replace('not blocklisted (', '').rstrip(')'))}."
                      if bl and plan.get("not_blocklisted") else "")
             unpack = (f"<p><b>The torrent stays in the download client:</b> {_e(plan['keep'])}.{no_bl}</p>"
-                      + (f"<p>{_e(untold_client_help(plan['keep'])[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
+                      + (f"<p>{_e(untold_client_help(plan['keep'], True)[1])}</p>" if untold_client_help(plan["keep"])[1] else "") +
                       f"<p>To delete it and its files, remove it in {_e(plan.get('client') or 'the download client')} "
                       "itself.</p>")
         elif pv.get("unpacking"):
@@ -4483,7 +4505,9 @@ FIX_BULK_ACTS = collections.OrderedDict([
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
                          "looks at its files again. Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
-                          "Soon unmonitored a title, monitoring it again counts as keeping it.",
+                          "Soon unmonitored a title, it can offer it again later. To keep one for good, give it a "
+                          "keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row once the Leaving Soon page "
+                          "lists it again.",
                  "risk": "the downloads: each title or season listed may download a new copy, a whole season for a "
                          "season. A download that started stays until you remove it on Queue.",
                  "undo": "Unmonitor the ticked… (or Unmonitor… on each title's page). It stops further searching; it "
