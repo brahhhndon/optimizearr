@@ -83,6 +83,12 @@ class Words(unittest.TestCase):
                          ["x265 Prof", "x265 SEV", "x265 QxR", "x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "LQ"])
         self.assertEqual(T.ladder_key("(no rank)", 5, {"(no rank)": 9}), (1, 0, -5))
 
+    def test_the_space_cell_gives_each_side_a_line(self):
+        """1.2.10: the sum and both sides in one block stood on six lines of the narrow column"""
+        self.assertEqual(S.space_cell_html("about 2 GB smaller in all: about 3 GB smaller from x264 files, about 1 GB larger from <b>"),
+                         "about 2 GB smaller in all:<div>about 3 GB smaller from x264 files</div><div>about 1 GB larger from &lt;b&gt;</div>")
+        self.assertEqual(S.space_cell_html("about 3 GB smaller from x264 files"), "about 3 GB smaller from x264 files")
+
     def test_library_row(self):
         c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])
         self.assertEqual(c, ("7 new, 3 renamed, 30 updated", "Upgrades Allowed turns on for 1080p",

@@ -1928,6 +1928,12 @@ def apply_lib_cells(lib, est):
     return ", ".join(fm), pr, ", ".join(ot), up, search_space_words([est])
 
 
+def space_cell_html(words):
+    """search_space_words's sentence in a narrow table cell: the sum, then each side on a line of its own"""
+    net, both, sides = words.partition(" in all: ")
+    return _e(net + " in all:") + "".join(f"<div>{_e(s)}</div>" for s in sides.split(", ")) if both else _e(words)
+
+
 def search_space_words(ests):
     """1.1.3 (CHG-4): the space the upgrade search may save or add in these libraries, both ways: x264 files that
     become x265 (mostly smaller) and files that move to a better release (mostly larger). "" when neither is known.
@@ -2903,7 +2909,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             continue
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
-            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{_e(c)}</td>" if c else
+            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{space_cell_html(c) if i == 4 else _e(c)}</td>" if c else
             "<td class='mut nil'>–</td>" for i, c in enumerate(cells[:3] if part1 else cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
