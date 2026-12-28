@@ -359,6 +359,25 @@ class TheSearch(LosslessBase):
         self.assertIn("Run plan on <a href='/changes#plan'>Changes</a>, then press Apply.", h)
         self.assertNotIn("Search now", h)
 
+    def test_why_not_names_the_way_out_of_each_and_offers_no_search(self):
+        """1.2.8: a copy that is on the delete list, and one that nothing scores"""
+        libs = {"radarr": {"app": "radarr"}}
+        plan = "plan on <a href='/changes#plan'>Changes</a>, then press Apply."
+        for why, words in ((T.LOSSLESS_WAIT_SKIP, "Run " + plan),
+                           (T.LOSSLESS_GONE_SKIP.format(to=LOSSLESS), "Take that copy off <code>delete_profiles</code>"),
+                           (T.LOSSLESS_BARE_SKIP.format(to=LOSSLESS, base="1080p"), "Tick its profile under")):
+            t = {"id": 9, "instance": "radarr", "title": "Quiet Harbor 9", "year": 2020, "monitored": True,
+                 "targets": [{"lane": "x264", "skip": why}]}
+            h = S.why_not_card(t, libs, None, "/why-not")
+            with self.subTest(why=why):
+                self.assertIn(words, h)
+                self.assertIn(plan, h)
+                self.assertNotIn("Search now", h)
+                self.assertNotIn("Nothing to do", h)
+                self.assertIn("Interactive Search", h)
+        t["targets"][0]["skip"] = "searched in the last 7 days"
+        self.assertIn("Search now", S.why_not_card(t, libs, None, "/why-not"))
+
     def test_the_pages_say_it_in_amber(self):
         line = "VERIFY PASSED - sweep unlocked for this exact tool/data/config. (2 movies wait to move to their Lossless copy: plan, then Apply)"
         self.assertTrue(S.verify_lossless_said(line))

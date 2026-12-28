@@ -2830,6 +2830,13 @@ LOSSLESS_BARE_SKIP = ("nothing scores its Lossless copy '{to}' here, so it can't
                       "sound: add '{base}' to the library's score_profiles, or rename '{to}' in Radarr")
 
 
+def lossless_held(why):
+    """which of the reasons above a search's skip is: "wait", "gone", "bare", or "" """
+    why = str(why or "")
+    return "wait" if why == LOSSLESS_WAIT_SKIP else next((k for k, w in (("gone", LOSSLESS_GONE_SKIP), ("bare", LOSSLESS_BARE_SKIP))
+                                                          if why.startswith(w.split("{to}")[0])), "")
+
+
 def lossless_waiting(model, name, app, live, ops):
     """the plan's moves of a movie from a base profile to that profile's Lossless copy, in a Managed Radarr library, each
     proven again on what was read: the movie is in the list once, in that profile, with an x264 file that has a lossless
