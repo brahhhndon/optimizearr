@@ -2130,7 +2130,8 @@ it wrongly.
     right before; never created). Seed without limit is `stop_at_ratio: false` (Deluge has no per-torrent time limit; `remove_at_ratio`
     is never sent); Undo sets the old ratio back. A category move to a label refuses one whose label options move
     completed files or stop / remove at a ratio (`label_move_block`), and a move off a label with queue settings of its
-    own while Deluge's general stop at a ratio is on or can't be read (`deluge_ratio_comes_back`, 1.2.10). No tags.
+    own while Deluge's general stop at a ratio is on or can't be read (`deluge_rule_comes_back`, 1.2.10), or,
+    for an unfinished torrent, off one with a Move completed of its own while the general one is on or can't be read. No tags.
   - **rTorrent** (XML-RPC, upper-case hashes): `d.erase` (the torrent only: rTorrent can't delete files; right before
     each one the reader reads that torrent's `d.custom5` (ruTorrent's "delete data") and `method.get ""
     event.download.erased`, those two read shapes exactly, and refuses unless the flag is empty or 0 and every

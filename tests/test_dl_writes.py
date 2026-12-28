@@ -726,7 +726,7 @@ class Checks(unittest.TestCase):
         with open(os.path.join(tmp, "T aaaa"), "w") as fh:
             fh.write("x")
 
-        def move(old, rule, new=plain, category="radarr"):
+        def move(old, rule, new=plain, category="radarr", progress=1.0):
             fake = FakeDe(options={"radarr": old, "seeding": new})
             cl = de_client(fake)
             cl.all_files = lambda: {H1: (t["save_path"], [(t["name"], 1, 1)])}
@@ -739,7 +739,7 @@ class Checks(unittest.TestCase):
                     return rule
                 return real(m, *a)
             cl.call = call
-            why = T.label_move_block(dict(t, category=category), {"ok": True, "torrents": {H1: t}, "clients": {"deluge": cl},
+            why = T.label_move_block(dict(t, category=category, progress=progress), {"ok": True, "torrents": {H1: t}, "clients": {"deluge": cl},
                                                                   "path_maps": {"deluge": {"/data/torrents": tmp}}}, "seeding")
             self.assertEqual(fake.writes, [])
             return why
@@ -753,6 +753,16 @@ class Checks(unittest.TestCase):
         self.assertEqual(move(plain, on), "")
         self.assertEqual(move(own, on, category=""), "")         # no label to leave
         self.assertEqual(move(own, on, new=own), "")             # the new label's own settings say never
+        # its own Move completed: Deluge's general one comes back, and moves an unfinished torrent once it is done
+        moves = dict(plain, apply_move_completed=True, move_completed=True)
+        off_, on_ = dict(off, move_completed=False), dict(off, move_completed=True)
+        for rule in (on_, off, {}, None):                        # on, or not said
+            self.assertIn("general Move completed would move it", move(moves, rule, progress=0.4), rule)
+        self.assertIn("general Move completed", move(moves, on_, progress=None))
+        self.assertEqual(move(moves, on_), "")                   # finished: it stays where it is
+        self.assertEqual(move(moves, off_, progress=0.4), "")
+        self.assertEqual(move(plain, on_, progress=0.4), "")
+        self.assertEqual(move(moves, on_, progress=0.4, new=dict(plain, apply_move_completed=True)), "")     # the new one says never
 
 
 class ReaderSeedFields(unittest.TestCase):

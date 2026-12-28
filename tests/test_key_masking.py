@@ -446,6 +446,15 @@ class HiddenBeforeTheCut(unittest.TestCase):
                     self.assertLessEqual(len(detail), 200)
                     self.assertIsNone(self.left(T.app_words(detail)), (want, shape, pad, detail))
 
+    def test_the_names_of_archives(self):
+        for pad in range(1, 160):
+            r = {"title": "Quiet.Pines", "protocol": "usenet", "status": "completed", "trackedDownloadState": "importBlocked",
+                 "size": 8e9, "movie": {"runtime": 120}, "statusMessages": [{"title": x} for x in ("w" * pad + ".rar", self.HEX + ".rar")]}
+            cat, detail = T.classify_download(self.Model, "radarr", [r], dict(T.QUEUE_CLEAN_DEFAULTS))
+            self.assertEqual(cat, "unpacking")
+            self.assertIn("only archive files so far", detail)
+            self.assertIsNone(self.left(T.app_words(detail)), (pad, detail))
+
     def test_a_file_that_matches_a_malware_pattern(self):
         cfg = dict(T.QUEUE_CLEAN_DEFAULTS, malware_globs=["*.zipx"])
         for shape in self.SHAPES:

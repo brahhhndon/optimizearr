@@ -240,6 +240,13 @@ class QueueClean(RV.Base):
             self.model.connect_errors = down
             rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
             self.assertEqual(json.loads(out.strip().splitlines()[-1])["unread"], want)
+            self.assertEqual(json.loads(out.strip().splitlines()[-1])["cut"], [])
+        self.model.connect_errors = {}
+        real = T.queue_read
+        with mock.patch.object(T, "queue_read", lambda cli, *a, **k: dict(real(cli, *a, **k), **(
+                {"totalRecords": 9999} if cli is self.radarr else {}))):
+            rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+        self.assertEqual(json.loads(out.strip().splitlines()[-1])["cut"], ["radarr"])
 
     def test_dry_run_then_apply_with_strikes(self):
         self.radarr.queue = [blocked(1, "Caution: Found executable file with extension: '.exe'"),

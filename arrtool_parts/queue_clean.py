@@ -602,7 +602,7 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
         if unpack and not _RX_NOT_UPGRADE.search(msgs):
             why = unpack_wait(r)
             if why:
-                return "unpacking", why[:200]
+                return "unpacking", kept_words(why)
         if _RX_WILL_RESOLVE.search(msgs) and not _RX_NOT_UPGRADE.search(msgs):
             return "will_resolve", kept_words(msgs)
         if _RX_NEEDS_YOU.search(msgs):
@@ -1902,25 +1902,36 @@ def category_move_block(t, snap, target):
     return ""
 
 
-def deluge_ratio_comes_back(cl, label):
-    """1.2.10: "" unless taking a torrent off this Deluge label can stop or remove it. The Label plugin first undoes the old
-    label: one with queue settings of its own (Apply per torrent queue settings) gives the torrent Deluge's general stop
-    and remove at a ratio back. Anything unread refuses"""
+def deluge_rule_comes_back(cl, t, new):
+    """1.2.10: "" unless taking this torrent off its Deluge label can stop, remove or move it. The Label plugin first undoes
+    the old label: one with queue settings of its own (Apply per torrent queue settings) gives the torrent Deluge's general
+    stop and remove at a ratio back, one with its own Move completed the general one, which then moves an unfinished
+    torrent once it is done. new: the new label's options, already known to stop and move nothing; where it has its own,
+    they win. Anything unread refuses"""
+    label = str(t.get("category") or "")
     if not label:
         return ""
     o = cl.label_options(label)
     if not isinstance(o, dict):
         return f"Deluge's options for its label {label!r} now can't be read"
-    if o.get("apply_queue") is False:
+    done = t.get("progress")
+    done = isinstance(done, (int, float)) and not isinstance(done, bool) and done >= 1
+    ratio = new.get("apply_queue") is not True and o.get("apply_queue") is not False
+    move = not done and new.get("apply_move_completed") is not True and o.get("apply_move_completed") is not False
+    if not ratio and not move:
         return ""
     try:
-        c = cl.call("core.get_config_values", cl.CONFIG_KEYS)
+        c = cl.call("core.get_config_values", ["stop_seed_at_ratio", "move_completed"])
     except (QbitError, PermissionError) as e:
-        return f"Deluge's own stop at a ratio can't be read ({redact(str(e))[:60]})"
-    if isinstance(c, dict) and c.get("stop_seed_at_ratio") is False:
-        return ""
-    return (f"its label {label!r} has queue settings of its own: off that label, Deluge's general stop at a ratio would "
-            "apply to it")
+        return f"Deluge's general settings can't be read ({redact(str(e))[:60]})"
+    c = c if isinstance(c, dict) else {}
+    if ratio and c.get("stop_seed_at_ratio") is not False:
+        return (f"its label {label!r} has queue settings of its own: off that label, Deluge's general stop at a ratio would "
+                "apply to it")
+    if move and c.get("move_completed") is not False:
+        return (f"it isn't finished, and its label {label!r} has a Move completed of its own: off that label, Deluge's "
+                "general Move completed would move it once it is done")
+    return ""
 
 
 def label_move_block(t, snap, target, own_move=None):
@@ -1958,8 +1969,7 @@ def label_move_block(t, snap, target, own_move=None):
         if o.get("apply_queue") is not False and (o.get("stop_at_ratio") is not False or
                                                   o.get("remove_at_ratio") is not False):
             return f"Deluge's label {target!r} stops or removes torrents at a ratio"
-        if o.get("apply_queue") is not True:         # else the new label's own settings, read above, say never
-            return deluge_ratio_comes_back(cl, str(t.get("category") or ""))
+        return deluge_rule_comes_back(cl, t, o)
     return ""
 
 
@@ -2195,7 +2205,7 @@ def not_upgrade_libs(args):
     return out
 
 
-VERIFY_LEFT_OUT = "the last config check left it out, so its live formats weren't checked (run verify without --only)"
+VERIFY_LEFT_OUT = "the last config check left it out, so its live formats weren't checked (run a full config check)"
 
 
 def verify_left_out(model):
@@ -2347,11 +2357,13 @@ def _cmd_queue_clean(model, args):
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
                 if n in was_empty else VERIFY_LEFT_OUT if n in left_out else ""))
+            waiting = 0                            # held here, but as much a sign that something is wrong as the rest
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:
                     if r["act"] and r["category"] == "not_upgrade":
                         r["act"], r["held"] = False, lib_hold
+                        waiting += only is None    # the page's confirmed list is judged as it was
             if only is None and not preview and cfg.get("quiet_hours") and in_quiet_hours(cfg["quiet_hours"]):
                 for r in rows:                     # strikes still count; the owner's own Remove buttons still work
                     if r["act"]:
@@ -2376,9 +2388,10 @@ def _cmd_queue_clean(model, args):
                     if r["act"]:
                         r["act"], r["held"] = False, f"download client unhealthy: {why}"
                 todo = []
-            elif len(todo) > cfg["max_removals"]:
-                stopped.append(f"{n}: {len(todo)} downloads would go (limit {cfg['max_removals']})")
-                note = f" (SAFETY STOP: more than {cfg['max_removals']}, nothing removed here)"
+            elif todo and len(todo) + waiting > cfg["max_removals"]:
+                stopped.append(f"{n}: {len(todo) + waiting} downloads would go (limit {cfg['max_removals']})")
+                note = (f" (SAFETY STOP: more than {cfg['max_removals']}, nothing removed here"
+                        f"{f'; {waiting} of them held anyway' if waiting else ''})")
                 todo = []
             if not todo:
                 for r in rows:
@@ -2462,7 +2475,8 @@ def _cmd_queue_clean(model, args):
         rows = [queue_preview_row(r) for r in out if r["act"]]
         print(json.dumps({"ok": True, "preview": rows, "safety_stop": stopped, "not_upgrade_hold": nu_hold or None,
                           "not_upgrade_held": nu_held, "max": QUEUE_BULK_MAX,
-                          "unread": libs_not_read(model, ["Lidarr" if x == "?" else x for x in missed])}))
+                          "unread": libs_not_read(model, ["Lidarr" if x == "?" else x for x in missed]),
+                          "cut": sorted(set(clients) - ctx.get("read", set()) - set(failed))}))     # longer than it reads
         return 0
     if not look:
         # forget strikes for downloads that are gone or fine now
@@ -2972,7 +2986,7 @@ def search_undo_match(inst, app, searches, grabs, imports, others, queue):
             parse_utc(r.get("date")) is not None for r in recs) else None
         if g_at is None:
             continue
-        rel = str(recs[0].get("sourceTitle") or "")[:300]
+        rel = no_addresses(str(recs[0].get("sourceTitle") or ""))[:300]
 
         def hit(s):
             return any(search_hits(s, app, r.get("movieId"), r.get("seriesId"), _hist_season(r),

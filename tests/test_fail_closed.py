@@ -189,6 +189,29 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
             if len(gone) == 1:
                 self.assertEqual(self.held()[2], T.VERIFY_LEFT_OUT, names)
 
+    def test_held_downloads_count_toward_the_safety_stop(self):
+        """1.2.10: 26 due, 5 of them held: the 21 others went, where 26 at once stop the run"""
+        T.write_json_atomic(T.state_path(self.model, "verified.json"),
+                            dict(T.read_json_quiet(T.state_path(self.model, "verified.json")), instances=["sonarr"]))
+
+        def clean(bad, **kw):
+            self.radarr.writes.clear()
+            self.radarr.queue = [F.blocked(i, "Caution: Found executable file with extension: '.exe'") for i in range(1, bad + 1)] + [
+                F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 106)]
+            rc, out = self.run_clean(apply=True, **kw)
+            return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
+        rc, out, gone = clean(21)
+        self.assertEqual((rc, gone), (1, 0), out)
+        self.assertIn("radarr: 26 downloads would go (limit 25)", out)
+        self.assertIn("5 of them held anyway", out)
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+        res = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((res["preview"], res["safety_stop"]), ([], ["radarr: 26 downloads would go (limit 25)"]))
+        rc, out, gone = clean(20)                          # 25 in all: the limit itself
+        self.assertEqual((rc, gone), (0, 20), out)
+        rc, out, gone = clean(0)                           # nothing would go: nothing to stop
+        self.assertEqual((rc, gone), (0, 0), out)
+
     def test_a_library_no_check_reads_is_not_left_out(self):
         """a Read only library, and one with ranks of its own ("ladder"), are never in the check: as before 1.2.10"""
         T.write_json_atomic(T.state_path(self.model, "verified.json"), {"instances": []})
@@ -436,6 +459,11 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
             self.assertIn("Not all of it: &lt;i&gt;x didn&#x27;t answer, so what it has in the queue isn&#x27;t known.", h)
             svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [row], "unread": []}
             self.assertNotIn("Not all of it", S.render_queue_bulk_confirm(svc.queue_bulk_preview()))
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "unread": ["radarr"], "cut": ["sonarr"]}
+            with self.assertRaises(ValueError) as cm:
+                svc.queue_bulk_preview()
+            self.assertTrue(str(cm.exception).endswith("isn't known, and the queue of sonarr is longer than this tool reads, so "
+                                                       "nothing there is removed"), cm.exception)
 
     def test_an_empty_preview_names_the_hold(self):
         svc = self.queue_svc()

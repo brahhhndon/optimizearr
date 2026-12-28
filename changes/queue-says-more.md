@@ -4,8 +4,9 @@
   the name used to count as a sign that it was the episode. It removes nothing.
 - **A config check of one library no longer lifts the hold for the others.** After `verify --only sonarr`, "not an upgrade"
   downloads in Radarr stay held until a check that reads Radarr passes.
-- **Remove the N flagged downloads… names a library that didn't answer**, instead of saying that nothing is flagged.
+- **Remove the N flagged downloads… names a library that didn't answer**, or whose queue is too long, instead of saying that nothing is flagged.
 - **Queue shows Lidarr's stalled torrents** (Lidarr 3.1.2 and newer), with what the torrent client says. They are only
   listed.
-- **A Deluge torrent isn't moved off a label when that would make Deluge stop or remove it.** This is only so when the
-  label has queue settings of its own and Deluge's general stop at a ratio is on.
+- **A Deluge torrent isn't moved off a label when that would make Deluge stop, remove or move it.** This is only so when
+  the label has settings of its own for that and Deluge's general ones are on.
+- **Held downloads count toward the safety stop too.** 21 to remove and 5 held "not an upgrade" are 26, so nothing goes.

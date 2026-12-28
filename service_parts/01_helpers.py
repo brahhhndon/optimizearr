@@ -1703,10 +1703,15 @@ LOSSLESS_HOLD = "removals paused: "
 
 
 def queue_unread_words(res):
-    """1.2.10: which libraries queue-clean --preview couldn't read, "" when it read them all"""
+    """1.2.10: which libraries queue-clean --preview couldn't read, or not whole; "" when it read them all"""
+    cut = [str(x)[:60] for x in res.get("cut") or []] if isinstance(res.get("cut"), list) else []
     down = [str(x)[:60] for x in res.get("unread") or []] if isinstance(res.get("unread"), list) else []
-    return (f"{', '.join(down[:10])}{' and more' if len(down) > 10 else ''} didn't answer, so what "
-            f"{'they have' if len(down) > 1 else 'it has'} in the queue isn't known") if down else ""
+    out = [f"{', '.join(down[:10])}{' and more' if len(down) > 10 else ''} didn't answer, so what "
+           f"{'they have' if len(down) > 1 else 'it has'} in the queue isn't known"] if down else []
+    if cut:
+        out.append(f"the queue of {', '.join(cut[:10])}{' and more' if len(cut) > 10 else ''} is longer than this tool reads, "
+                   "so nothing there is removed")
+    return ", and ".join(out)
 
 
 def lossless_hold(summary, ver):
