@@ -26,6 +26,7 @@ import test_title_page as TP  # noqa: E402
 
 class Model:
     """what title_info asks of the config model for a read-only library"""
+    c = {}                               # a config with no upgrade search
 
     def inst(self, n):
         return {"app": "sonarr", "mode": "protect"}

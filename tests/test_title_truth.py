@@ -194,8 +194,7 @@ class SameAnswer(RV.Base, Quiet):
         it.update(hasFile=False, movieFile=None, isAvailable=True, status="released")
         self.radarr.files = [f for f in getattr(self.radarr, "files", []) or [] if f.get("movieId") != 1]
         r, v, w = self.look()
-        if r["files"]:
-            self.skipTest("this made-up Radarr keeps the file")
+        self.assertFalse(r["files"])
         self.assertIn("due in the missing lane", v)
         self.assertIn("Radarr and the upgrade search look for it", w)
         self.model.c["sweep"]["lanes"] = {"missing": 0}
