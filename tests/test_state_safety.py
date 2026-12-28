@@ -459,6 +459,7 @@ class WeeklyCatchUp(C.ServiceBase):
         self.assertGreater(a, self.clock())
         self.assertEqual((b - a).total_seconds(), S.UPDATE_STAGGER)
         self.assertEqual(svc.next["scorecard"], datetime.datetime(2026, 12, 13, 6, 30))      # its own time stays
+        self.clock.advance(minutes=5)
         for n in self.WEEKLY:
             svc.jobs[n]["last"] = S.iso(self.clock())
         svc.save()
