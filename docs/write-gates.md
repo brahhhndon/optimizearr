@@ -1967,6 +1967,8 @@ stored group, so these score as the wrong group.
   anything.
 - At most 200 files a confirm (`RELABEL_MAX`; arrtool caps `--max` at the same); the rest are counted, for another
   press.
+- Since 1.2.8 the page lists every file the press changes and sends their ids (`files=`, `RELABEL_SHOWN_RX`; `--files=`,
+  `RELABEL_FILES_RX`): a file that only matches later isn't touched. A press without the list is refused.
 - The write is `write_label`'s: the file record read again right before, only `releaseGroup` changed, only while it
   is still the stored group the dry run saw (else left alone), journaled first (`journals/labels-….jsonl`: id,
   `releaseGroup` before and after). Protect mode is refused (rename-only libraries too: `relabel-groups` stays the
@@ -1989,6 +1991,8 @@ file the arr labels Remux-1080p / Remux-2160p that is an encode.
 - `id` is a To fix row id; the service maps it to the library, the file id and the quality to set from the report it
   read itself (`Service.remuxlabel_rows`). `QUALITY` is one of `Bluray`, `WEBDL`, `WEBRip` at 1080p or 2160p
   (`REMUX_LABEL_FILE_RX`). A ticked row it can't fix is left out and counted.
+- Since 1.2.8 the confirm also carries the files it lists (`file=`, checked by `files_shown`), and the press sends only those,
+  and only while the report still offers them. A press without the list is refused.
 - **Library rule:** repair-quality's own (`quality_repair_writable`, in the service and in arrtool): managed
   libraries, a rename-only one only when `quality_repair.rename_only_libraries` lists it, never a Read only one. A row
   it excludes says why and how to allow it instead of the button.
@@ -2024,7 +2028,8 @@ it wrongly.
   and for a viewer.
 - `id` is a To fix row id. The service maps it to the library and each file's id, label (quality id) and measured
   frame from the hdr-audit report it read itself (`Service.reslabel_rows`); nothing else comes from the request. A
-  ticked row it can't set is left out and counted. A report from before 1.0.5 has no label per file: no button until
+  ticked row it can't set is left out and counted. The press sends only the files the confirm listed (1.2.8, as
+  Fix the label… above). A report from before 1.0.5 has no label per file: no button until
   the next check.
 - **Library rule:** repair-quality's (`quality_repair_writable`, called by the service and by arrtool): managed
   libraries; a rename-only library only when `quality_repair.rename_only_libraries` lists it (its client's
@@ -2192,7 +2197,8 @@ it wrongly.
     another torrent's file that isn't here and has the size of one of these, keeps the files. The same check
     stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
-    torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+    torrent only. A torrent whose files the confirm said stay keeps them, whatever the check at the press says (1.2.8:
+    `keep=`, `--keep-files=`, the first 12 characters of each hash). Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each
@@ -2441,8 +2447,9 @@ it wrongly.
   saved: no strikes, no report, no journal) and shows a danger confirm listing every download it would remove now,
   what the removal does to each (taken off the queue, removed with its files, kept seeding, blocklisted or not, a
   new search), at most `QUEUE_BULK_MAX` (25), the undo (none here; a blocklist entry can be taken off in the arr)
-  and a tick box. The confirm carries the listed ids (`library|downloadId|category`, `QUEUE_BULK_ID_RX`) and their
-  count. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
+  and a tick box. The confirm carries the listed ids (`library|downloadId|category` and, since 1.2.8, what the page
+  said the removal does: `|files` or `|queue`, then `|none`, `|block` or `|search`; `QUEUE_BULK_ID_RX`, `queue_does`) and their
+  count. A removal that would do anything else by then is skipped and named. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
   doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
   the job's own "not an upgrade" hold when the last drift didn't end clean: `--hold-not-upgrade REASON`, and when that
   drift said each library's result, `--not-upgrade-libs LIB=RESULT,…`, so a library it checked clean isn't held; the

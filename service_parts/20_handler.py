@@ -3129,6 +3129,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     f["key"] = import_preview_key(preview)
                     svc.act_args(f)
                 elif do in arrtool.PREVIEW_ACTIONS:
+                    if do in arrtool.CLIENT_ACTIONS:
+                        f.pop("keep", None)                  # only this confirm page's own check sets it
                     preview, rc = svc.act_preview(f)
                     if rc != 0:
                         raise ValueError(str(preview)[:300])
@@ -3154,7 +3156,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         f["key"] = str(preview.get("key") or "")
                         svc.act_args(f)                      # the preview's key passes the same check
                     if do in arrtool.CLIENT_ACTIONS:
-                        f["target"] = client_confirm_target(f, preview)
+                        f["target"], f["keep"] = client_confirm_target(f, preview), client_confirm_keep(f, preview)
                 elif do == "queue-remove":
                     f.pop("keep", None)                      # only the confirm page's own dry run sets it
                     proto_ = svc.queue_protocol(f.get("instance"), f.get("queue"))
@@ -3450,6 +3452,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RELABEL_UNDERSTOOD}\" first: nothing was changed")
+                if not RELABEL_SHOWN_RX.match(f.get("files", "")):
+                    raise ValueError(RELABEL_NOT_SHOWN)
                 job_f, fn = {"do": "relabel", "refs": fix_row_refs([row], svc.relabel_rows())}, \
                     (lambda: svc.relabel_apply(row, f))
             if not html_:
@@ -3476,8 +3480,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(RESLABEL_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "id"}
+        f = {k: v for k, v in got if k not in ("id", "file")}
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
         back = "/fix?area=mislabeled-remux"
         try:
             svc.remuxlabel_argv(ids)
@@ -3486,8 +3491,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
+                files_shown(shown, arrtool.REMUX_LABEL_FILE_RX, REMUX_LABEL_MAX)       # a list the confirm page didn't make: refused first
                 job_f, fn = {"do": "remuxlabel", "refs": fix_row_refs(ids, svc.remuxlabel_rows())}, \
-                    (lambda: svc.remuxlabel_apply(ids, f))
+                    (lambda: svc.remuxlabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "remuxlabel-preview"
                                                   else fn()), "application/json")
@@ -3512,8 +3518,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             got = self._form(RESLABEL_FORM_MAX, pairs=True)
         except ValueError as e:
             return self._send(400, f"{arrtool.redact(e)}\n")
-        f = {k: v for k, v in got if k != "id"}
+        f = {k: v for k, v in got if k not in ("id", "file")}
         ids = [v for k, v in got if k == "id"][:BULK_HIDE_MAX]
+        shown = [v for k, v in got if k == "file"]
         back = "/fix?area=hdr"
         try:
             if "all" in f:
@@ -3528,8 +3535,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 if f.get("understood") != "1":
                     raise ValueError(f"tick \"{RESLABEL_UNDERSTOOD}\" first: nothing was changed")
+                files_shown(shown, arrtool.RESLABEL_FILE_RX, RESLABEL_MAX)       # a list the confirm page didn't make: refused first
                 job_f, fn = {"do": "reslabel", "refs": fix_row_refs(ids, svc.reslabel_rows())}, \
-                    (lambda: svc.reslabel_apply(ids, f))
+                    (lambda: svc.reslabel_apply(ids, f, shown))
             if not html_:
                 return self._send(200, json.dumps(dict({"ok": True}, **fn()) if job_f["do"] == "reslabel-preview"
                                                   else fn()), "application/json")

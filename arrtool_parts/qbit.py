@@ -1621,6 +1621,23 @@ def qbit_targets(raw, cap, one=False):
     return parts
 
 
+QBIT_KEEP_ID = 12                    # characters of a hash the page sends for a torrent whose files stay: the form stays small
+QBIT_KEEP_RX = re.compile(r"[0-9a-f]{12}(?:,[0-9a-f]{12})*\Z")
+QBIT_KEPT_AS_SAID = "the confirm page said they stay"
+
+
+def qbit_keep_as_said(raw, do, hashes):
+    """1.2.8 (confirms-1): act --keep-files, the torrents whose files the confirm page said stay -> the starts of their hashes.
+    Refused for another button, and when one names no torrent of this press"""
+    if raw in (None, ""):
+        return ()
+    said = tuple(str(raw).split(","))
+    if do not in QBIT_DANGER_ACTIONS or not QBIT_KEEP_RX.match(str(raw)) or \
+            not all(any(h.startswith(k) for h in hashes) for k in said):
+        die("--keep-files: the first 12 characters of hashes in --target, with a Remove with files button: nothing was sent")
+    return said
+
+
 def qbit_plan(do, hashes, snap, ctx):
     """-> rows [qbit_summary + ok, why, and what the write needs], all read now: the confirm page and the write"""
     rows = []
@@ -1928,6 +1945,7 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     hashes = None if do == "qbit-undo" else qbit_targets(raw, cap, one=do == "qbit-recheck")
     if do == "qbit-undo" and not QBIT_BATCH_RX.match(str(raw or "")):
         die("--target: the id of a tag, skip-files or share-limit change (qb…)")
+    said = qbit_keep_as_said(getattr(args, "keep_files", None), do, hashes)
     if clients is None:
         clients = connect(model)
     if snap is None:
@@ -1963,6 +1981,9 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     to_q = do in QBIT_DANGER_ACTIONS and qbit_quarantine_mode(model)
     ctx["quarantine"] = to_q
     rows = qbit_plan(do, hashes, snap, ctx)
+    for r in rows:
+        if said and r.get("delete_files") and r["hash"].startswith(said):      # they could go now, but nobody said yes to that
+            r.update(delete_files=False, why=f"torrent only, files kept: {QBIT_KEPT_AS_SAID}")
     qbatch = f"qr{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
     if to_q:
         rows = qbit_quarantine_plan(model, clients, snap, rows, f"{now():%Y%m%d}")
@@ -2022,6 +2043,9 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     elif do.endswith("-files"):
         msg += f" ({with_files} with their files, {len(go) - with_files} torrent only: files shared, hardlinked or " \
                "not readable here)"
+    as_said = sum(1 for r in go if str(r.get("why") or "").endswith(QBIT_KEPT_AS_SAID))
+    if as_said:
+        msg += f"; {as_said} kept {'its' if as_said == 1 else 'their'} files because {QBIT_KEPT_AS_SAID}"
     if len(rows) > len(go):
         msg += f"; {len(rows) - len(go)} left alone (they no longer qualify)"
     if do in QBIT_UNDOABLE:

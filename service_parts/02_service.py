@@ -12880,27 +12880,32 @@ class Service(PushRetry):
             raise ValueError("That row is not on To fix any more (or its library is Read only): check again")
         return t
 
-    def _relabel_argv(self, t):
+    def _relabel_argv(self, t, files=None):
+        """files: the ids the confirm page listed, joined with "." (a confirmed press: only those)"""
         n, st, fd = t
         # "--x=value": a value can never be read as an option
         return ["relabel-files", f"--library={n}", f"--stored={st}", f"--found={fd}", "--page",
-                f"--max={RELABEL_MAX}"]
+                f"--max={RELABEL_MAX}"] + ([f"--files={files.replace('.', ',')}"] if files else [])
 
     def relabel_preview(self, row):
         """the confirm page's list: relabel-files --page without --apply (reads only, writes nothing)"""
         t = self.relabel_target(row)
         res = self._undo_exec(self._relabel_argv(t), RELABEL_TIMEOUT)
-        rows = [x for x in res.get("rows") or [] if isinstance(x, dict)]
+        rows = [x for x in res.get("rows") or [] if isinstance(x, dict) and _int(x.get("id")) > 0]
         if not rows:
             raise ValueError("nothing to relabel: a fresh read finds no file stored that way now")
         return {"row": str(row), "library": t[0], "stored": t[1], "found": t[2], "rows": rows,
                 "more": _int(res.get("more")), "summary": [str(x) for x in res.get("summary") or []][:4]}
 
     def relabel_apply(self, row, f):
-        """the confirmed button: relabel-files --page --apply --understood (each file read again before its write)"""
+        """the confirmed button: relabel-files --page --apply --understood, only the files the confirm page listed (each
+        read again before its write)"""
         if f.get("understood") != "1":
             raise ValueError(f"tick \"{RELABEL_UNDERSTOOD}\" first: nothing was changed")
         t = self.relabel_target(row)
+        files = str(f.get("files") or "")
+        if not RELABEL_SHOWN_RX.match(files) or files.count(".") >= RELABEL_MAX:
+            raise ValueError(RELABEL_NOT_SHOWN)
         now = self.clock()
         with self.lock:
             last = self.act_at.get(("relabel", row))
@@ -12909,7 +12914,7 @@ class Service(PushRetry):
             self.act_at[("relabel", row)] = now
         what = f"relabel-files {t[0]} {t[1] or '(nothing)'} -> {t[2]} --apply"
         try:
-            res = self._undo_exec(self._relabel_argv(t) + ["--apply", "--understood"], RELABEL_TIMEOUT)
+            res = self._undo_exec(self._relabel_argv(t, files) + ["--apply", "--understood"], RELABEL_TIMEOUT)
         except (ValueError, RuntimeError, BlockingIOError) as e:
             self.log("service").write(f"{now:%m-%d %H:%M} page command {what}: {arrtool.redact(e)}\n")
             raise
@@ -12956,10 +12961,11 @@ class Service(PushRetry):
                                                                "again first"}
         return out
 
-    def remuxlabel_argv(self, ids):
+    def remuxlabel_argv(self, ids, only=None):
         """the To fix row ids pressed (one row, or the ticked ones) -> (repair-quality's fixed argv, rows left out,
         files over the cap). Only rows remuxlabel_rows offers; at most REMUX_LABEL_MAX files (the rest counted, for
-        another press); ValueError when none is left"""
+        another press); ValueError when none is left.
+        only: the files the confirm page listed (files_shown): any other is left out"""
         if not self.auth_on():
             raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.remuxlabel_rows()
@@ -12973,10 +12979,15 @@ class Service(PushRetry):
                 if (r["library"], fid) in seen:
                     continue
                 seen.add((r["library"], fid))
+                if only is not None and f"{r['library']}:{fid}:{to}" not in only:
+                    over += 1                     # not on the confirm page: never written on this press
+                    continue
                 if len(picks) >= REMUX_LABEL_MAX:
                     over += 1
                     continue
                 picks.append(f"--file={r['library']}:{fid}:{to}")
+        if not picks and only is not None:
+            raise ValueError(FILES_SHOWN_GONE)
         if not picks:
             raise ValueError(left_out_refusal("remuxlabel", self._left_out("remuxlabel", ids, rows)))
         return ["repair-quality", "--page", f"--max={REMUX_LABEL_MAX}"] + picks, left, over
@@ -12991,15 +13002,17 @@ class Service(PushRetry):
             raise ValueError("nothing to fix: a fresh read finds none of these files as the audit saw them; press "
                              "Check again")
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
+                "files": files_listed(argv, rows),
                 "left": left, "left_why": self._left_why("remuxlabel", ids) if left else [], "more": over + _int(res.get("more")),
                 "summary": [str(x) for x in res.get("summary") or []][:4]}
 
-    def remuxlabel_apply(self, ids, f):
+    def remuxlabel_apply(self, ids, f, shown=None):
         """the confirmed button: repair-quality --page --apply --understood (each file read again before its write;
-        one changed since is left alone)"""
+        one changed since is left alone).
+        shown: the files the confirm page listed; only those"""
         if f.get("understood") != "1":
             raise ValueError(f"tick \"{REMUX_LABEL_UNDERSTOOD}\" first: nothing was changed")
-        argv, left, over = self.remuxlabel_argv(ids)
+        argv, left, over = self.remuxlabel_argv(ids, only=files_shown(shown, arrtool.REMUX_LABEL_FILE_RX, REMUX_LABEL_MAX))
         now = self.clock()
         with self.lock:
             last = self.act_at.get(("remuxlabel",))
@@ -13067,10 +13080,11 @@ class Service(PushRetry):
         order (at most BULK_HIDE_MAX rows; reslabel_argv caps the files at RESLABEL_MAX)"""
         return [k for k, r in self.reslabel_rows().items() if r["ok"] and r["res"] == res][:BULK_HIDE_MAX]
 
-    def reslabel_argv(self, ids):
+    def reslabel_argv(self, ids, only=None):
         """the To fix row ids pressed (one row, or the ticked ones) -> (fix-resolution-label's fixed argv, rows left
         out, files over the cap). Only rows reslabel_rows offers; at most RESLABEL_MAX files (the rest counted, for
-        another press); ValueError when none is left"""
+        another press); ValueError when none is left.
+        only: the files the confirm page listed (files_shown): any other is left out"""
         if not self.auth_on():
             raise ValueError("set a page password first (Settings → Login): this changes Radarr/Sonarr")
         rows = self.reslabel_rows()
@@ -13084,11 +13098,16 @@ class Service(PushRetry):
                 if (r["library"], fid) in seen:
                     continue
                 seen.add((r["library"], fid))
+                if only is not None and f"{r['library']}:{fid}:{qid}:{video}" not in only:
+                    over += 1                     # not on the confirm page: never written on this press
+                    continue
                 if len(picks) >= RESLABEL_MAX:
                     over += 1
                     continue
                 # "--x=value": a value can never be read as an option
                 picks.append(f"--file={r['library']}:{fid}:{qid}:{video}")
+        if not picks and only is not None:
+            raise ValueError(FILES_SHOWN_GONE)
         if not picks:
             raise ValueError(left_out_refusal("reslabel", self._left_out("reslabel", ids, rows)))
         return ["fix-resolution-label", "--page", f"--max={RESLABEL_MAX}"] + picks, left, over
@@ -13103,15 +13122,17 @@ class Service(PushRetry):
             raise ValueError("nothing to set: a fresh read finds none of these files as the 4K HDR check saw them; "
                              "press Check again")
         return {"ids": [str(i)[:600] for i in ids][:BULK_HIDE_MAX], "rows": rows, "refused": refused,
+                "files": files_listed(argv, rows),
                 "left": left, "left_why": self._left_why("reslabel", ids) if left else [], "more": over + _int(res.get("more")),
                 "summary": [str(x) for x in res.get("summary") or []][:4]}
 
-    def reslabel_apply(self, ids, f):
+    def reslabel_apply(self, ids, f, shown=None):
         """the confirmed button: fix-resolution-label --page --apply --understood (each file read again before its
-        write; one changed since is left alone)"""
+        write; one changed since is left alone).
+        shown: the files the confirm page listed; only those"""
         if f.get("understood") != "1":
             raise ValueError(f"tick \"{RESLABEL_UNDERSTOOD}\" first: nothing was changed")
-        argv, left, over = self.reslabel_argv(ids)
+        argv, left, over = self.reslabel_argv(ids, only=files_shown(shown, arrtool.RESLABEL_FILE_RX, RESLABEL_MAX))
         now = self.clock()
         with self.lock:
             last = self.act_at.get(("reslabel",))
@@ -13675,7 +13696,8 @@ class Service(PushRetry):
         msg = f"Removed {plural(len(done), 'download')} of the {n} you confirmed."
         if skipped:
             msg += f" Skipped {len(skipped)} (checked again first): " + "; ".join(
-                f"{str(x.get('id', '')).split('|')[0]}: {str(x.get('why') or '')[:80]}" for x in skipped[:3]) + \
+                f"{str(x.get('title') or '')[:60] or str(x.get('id', '')).split('|')[0]}: {str(x.get('why') or '')[:80]}"
+                for x in skipped[:3]) + \
                 ("…" if len(skipped) > 3 else "") + "."
         if errs:
             msg += f" Failed {len(errs)}: " + "; ".join(str(x.get("error") or "")[:80] for x in errs[:2]) + "."
@@ -13923,6 +13945,11 @@ class Service(PushRetry):
                 if not tgt or len(hs) > most or len(set(hs)) != len(hs) or \
                         not all(arrtool._QB_HASH.match(x) for x in hs):
                     raise ValueError(f"target: up to {most} torrent hashes, comma-separated")
+                keep = []
+                if do in arrtool.QBIT_DANGER_ACTIONS and f.get("keep"):
+                    if not arrtool.QBIT_KEEP_RX.match(f["keep"]):
+                        raise ValueError("keep: the torrents whose files stay, as the confirm page listed them")
+                    keep = [f"--keep-files={f['keep']}"]
                 # which server the press is for (several qBittorrents): a fixed field, one of the config's torrent
                 # servers whose writes are on; arrtool checks again that every torrent is in that server
                 cl = f.get("client")
@@ -13932,7 +13959,9 @@ class Service(PushRetry):
                         raise ValueError("client: not a torrent client in the config")
                     if cl not in qc["kinds"]:
                         raise ValueError(f"{arrtool.client_label(cl, qc.get('many_qbit'))}'s buttons are off")
-                    return ["act", f"--do={do}", f"--target={tgt}", f"--client={cl}"], (do, tgt, cl)
+                    return ["act", f"--do={do}", f"--target={tgt}", f"--client={cl}"] + keep, (do, tgt, cl)
+                if keep:
+                    return ["act", f"--do={do}", f"--target={tgt}"] + keep, (do, tgt)
         elif do == "quarantine-expire":
             # Empty expired…: its own switch; ids of expired files the Storage page listed,
             # never a path; arrtool finds each again in the quarantine and checks it again right before the delete

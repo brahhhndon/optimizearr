@@ -2412,7 +2412,8 @@ def render_remuxlabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be fixed here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
         "/fix?area=mislabeled-remux", tone="warn",
@@ -2455,7 +2456,8 @@ def render_reslabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be set here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
         "/fix?area=hdr", tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
@@ -2836,11 +2838,11 @@ def render_realow_confirm(p):
 
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
-    undo, and the danger confirm's tick box. Only the To fix row's id goes back; arrtool reads each file again."""
+    undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
                   f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
-    n = len(rows) + _int(p.get("more"))
+    n = len(rows)
     lib = _e(p.get("library"))
     body = (f"<h2>Fix the release group of {plural(n, 'file')} in {lib}: {_e(p.get('stored') or '(none)')} → "
             f"{_e(p.get('found'))}?</h2>"
@@ -2849,10 +2851,11 @@ def render_relabel_confirm(p):
             f"before each change the file is read again: one whose group changed since is left alone. At most "
             f"{RELABEL_MAX} files a confirm.</p>"
             "<table><tr><th>title and file</th><th>remembered now → after</th></tr>" + trs + "</table>"
-            + (f"<p class=mut>{_int(p['more'])} more are not listed here; this covers them too, up to the cap."
-               "</p>" if p.get("more") else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
             + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or []))
-    inputs = f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+    inputs = (f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+              f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
         "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
@@ -3548,6 +3551,16 @@ def client_confirm_target(f, p):
     rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
     ok = {str(r.get("id") or r.get("hash") or "").lower() for r in rows if isinstance(r, dict) and r.get("ok")}
     return ",".join(x.strip() for x in raw.split(",") if x.strip() and x.strip().lower() in ok)
+
+
+def client_confirm_keep(f, p):
+    """1.2.8 (confirms-1): the torrents a Remove with files… confirm says keep their files, each by the start of its hash.
+    arrtool then keeps them whatever its new check says"""
+    if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
+        return ""
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    return ",".join(str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
+                    if isinstance(r, dict) and r.get("ok") and not r.get("delete_files"))
 
 
 CLIENT_TARGET_NOT_ROWS = ("qbit-undo", "qbit-mover-resume", "qbit-space-resume", "quarantine-undo")

@@ -121,12 +121,18 @@ class BulkGate(F.QueueClean):
         rc, out = self.run_cmd(T.cmd_queue_clean, **a)
         return rc, json.loads(out.strip().splitlines()[-1]), out
 
+    def ids(self, *names):
+        """the ids the confirm page sends for these downloads: library|download|category and what the removal does"""
+        by = {x["id"].rsplit("|", 2)[0]: x["id"] for x in self.preview()["preview"]}
+        return [by[f"radarr|{n}|malware"] for n in names]
+
     def dels(self):
         return [p for m, p in self.radarr.writes if m == "DELETE"]
 
     def test_preview_reads_only_and_saves_nothing(self):
         p = self.preview()
-        self.assertEqual(sorted(x["id"] for x in p["preview"]), ["radarr|D1|malware", "radarr|D2|malware"])
+        self.assertEqual(sorted(x["id"].rsplit("|", 2)[0] for x in p["preview"]), ["radarr|D1|malware", "radarr|D2|malware"])
+        self.assertTrue(all(T.QUEUE_BULK_ID_RX.match(x["id"]) for x in p["preview"]))
         self.assertEqual(self.dels(), [])
         self.assertEqual(self.radarr.writes, [])
         for f in ("queue-clean.json", "queue-strikes.json"):
@@ -138,7 +144,7 @@ class BulkGate(F.QueueClean):
         self.assertFalse(usenet["from_client"])
 
     def test_removes_only_the_confirmed_ids_and_journals_each(self):
-        rc, res, out = self.bulk(["radarr|D1|malware"])
+        rc, res, out = self.bulk(self.ids("D1"))
         self.assertEqual(rc, 0, out)
         self.assertEqual(res["removed"], ["radarr|D1|malware"])
         self.assertEqual(len(self.dels()), 1)
@@ -150,12 +156,12 @@ class BulkGate(F.QueueClean):
         self.assertEqual(phases, ["attempt", "ok"])
 
     def test_usenet_is_never_blocklisted(self):
-        self.bulk(["radarr|D2|malware"])
+        self.bulk(self.ids("D2"))
         self.assertEqual(len(self.dels()), 1)
         self.assertIn("removeFromClient=false&blocklist=false", self.dels()[0])
 
     def test_an_id_not_on_the_confirm_or_changed_is_skipped(self):
-        rc, res, out = self.bulk(["radarr|D99|malware", "radarr|D1|stalled"])
+        rc, res, out = self.bulk(["radarr|D99|malware|queue|none", "radarr|D1|stalled|queue|none"])
         self.assertEqual(self.dels(), [])
         why = {x["id"]: x["why"] for x in res["skipped"]}
         self.assertEqual(why["radarr|D99|malware"], "no longer in the queue")
@@ -164,37 +170,58 @@ class BulkGate(F.QueueClean):
     def test_kept_in_client_stays_seeding(self):
         self.model.c["queue_clean"]["keep_in_client_indexers"] = ["PublicIdx"]
         p = self.preview()
-        row = next(x for x in p["preview"] if x["id"] == "radarr|D1|malware")
+        row = next(x for x in p["preview"] if x["id"].startswith("radarr|D1|malware|"))
         self.assertTrue(row["kept"])
         self.assertFalse(row["from_client"])
-        self.bulk(["radarr|D1|malware"])
+        self.bulk(self.ids("D1"))
         self.assertTrue(self.dels()[0].startswith("/queue/1?removeFromClient=false&"))
 
     def test_cross_seed_or_unknown_client_keeps_the_torrent(self):
         # no download client read: a torrent's sharing is unknown, so it stays in the client (fails safe)
-        self.bulk(["radarr|D1|malware"])
+        self.bulk(self.ids("D1"))
         self.assertIn("removeFromClient=false", self.dels()[0])
 
     def test_the_shape_is_refused_before_anything_is_read(self):
         for kw in ({"understood": False}, {"max": 2}, {"apply": False}):
             with self.assertRaises(T.Abort, msg=kw):
-                self.bulk(["radarr|D1|malware"], **kw)
+                self.bulk(["radarr|D1|malware|queue|none"], **kw)
         with self.assertRaises(T.Abort):
-            self.bulk([f"radarr|D{i}|malware" for i in range(26)])     # over the cap
+            self.bulk([f"radarr|D{i}|malware|queue|none" for i in range(26)])     # over the cap
         with self.assertRaises(T.Abort):
-            self.bulk(["radarr|D1|malware", "radarr|D1|malware"])       # twice
+            self.bulk(["radarr|D1|malware|queue|none", "radarr|D1|malware|files|none"])       # twice
         with self.assertRaises(T.Abort):
-            self.bulk(["radarr|D1|malware;rm"])                         # not an id
+            self.bulk(["radarr|D1|malware|queue|none;rm"])              # not an id
+        with self.assertRaises(T.Abort):
+            self.bulk(["radarr|D1|malware"])                            # it doesn't say what the page promised
         with self.assertRaises(T.Abort):
             self.run_cmd(T.cmd_queue_clean, apply=True, preview=True, only_ids=None, max=None, understood=False)
         with self.assertRaises(T.Abort):
             self.run_cmd(T.cmd_queue_clean, apply=True, preview=False, only_ids=None, max=1, understood=True)
         self.assertEqual(self.radarr.writes, [])
 
+    def test_a_removal_that_would_do_something_else_than_the_page_said_is_skipped(self):
+        """1.2.8 (confirms-2): the page showed the torrent staying in the client. By the press it would go with its files"""
+        ids = self.ids("D1")
+        self.assertEqual(ids[0].split("|")[3], "queue")
+        now = "/queue/1?removeFromClient=true&blocklist=%s&skipRedownload=%s&changeCategory=false"
+        for path, said, why in (
+                (now % ("true", "false"), ids[0], "its files would go now, the page said they stay"),
+                ("/queue/1?removeFromClient=false&blocklist=false&skipRedownload=true&changeCategory=false",
+                 "radarr|D1|malware|files|none", "it would stay in the client now, the page said it goes"),
+                (now % ("true", "false"), "radarr|D1|malware|files|none", "its blocklisting or new search isn't what the page said"),
+                (now % ("true", "false"), "radarr|D1|malware|files|block", "its blocklisting or new search isn't what the page said")):
+            with self.subTest(said), mock.patch.object(T, "queue_delete_path", lambda r, cfg, rf=None, p=path: p):
+                rc, res, out = self.bulk([said])
+                self.assertEqual((self.dels(), res["removed"]), ([], []), out)
+                self.assertEqual([(x["id"], x["why"]) for x in res["skipped"]], [("radarr|D1|malware", f"held: {why}")])
+                self.assertTrue(res["skipped"][0]["title"])
+        rc, res, out = self.bulk(ids)
+        self.assertEqual(len(self.dels()), 1, out)
+
 
 # ---------------------------------------------------------------- the bulk removal in the service
 def preview_out(n=2, more=0):
-    rows = [{"id": f"radarr|D{i}|malware", "instance": "radarr", "title": f"Movie {i}", "release": f"R{i}",
+    rows = [{"id": f"radarr|D{i}|malware|" + ("queue|none" if i == 2 else "files|search"), "instance": "radarr", "title": f"Movie {i}", "release": f"R{i}",
              "category": "malware", "detail": "exe", "protocol": "usenet" if i == 2 else "torrent",
              "indexer": "X", "from_client": i != 2, "blocklist": i != 2, "search": True, "kept": None,
              "not_blocklisted": None} for i in range(1, n + 1 + more)]
@@ -257,17 +284,43 @@ class BulkService(D.HttpBase):
         self.assertIn("Usenet: only off the queue", body)            # the Usenet row has its own group
         self.assertIn(">not blocklisted; a new search starts</div>", body)    # only what arrtool said
         ids = re.findall(r"name=id value='([^']+)'", body)
-        self.assertEqual(ids, ["radarr|D1|malware", "radarr|D2|malware"])
+        self.assertEqual(ids, ["radarr|D1|malware|files|search", "radarr|D2|malware|queue|none"])
         form = [("confirmed", "1"), ("n", "2"), ("understood", "1")] + [("id", i) for i in ids]
         code, _, h = self.req("POST", S.QUEUE_BULK_POST, self.html(ck), form)
         self.assertEqual(code, 303)
         self.assertTrue(h["Location"].startswith("/queue?msg="), h["Location"])
         args = self.ran[1]
-        self.assertEqual(args[-5:], ["queue-clean", "--apply", "--only-ids=radarr|D1|malware,radarr|D2|malware",
-                                     "--max=2", "--understood"])
+        self.assertEqual(args[-5:], ["queue-clean", "--apply", "--only-ids=radarr|D1|malware|files|search,"
+                                     "radarr|D2|malware|queue|none", "--max=2", "--understood"])
         msg = list(self.svc.flash.values())[-1]
         self.assertIn("Removed 1 download of the 2 you confirmed", msg)
         self.assertIn("Skipped 1", msg)
+
+    def test_from_the_page_to_the_removal(self):
+        """1.2.8 (confirms-9): the confirm's own fields, posted to the real queue-clean"""
+        self.start()
+        ck = self.login()
+        g = BulkGate("test_usenet_is_never_blocklisted")
+        g.setUp()
+        self.addCleanup(g.doCleanups)
+        self.addCleanup(g.tearDown)
+
+        def run(args, timeout):
+            o = T.cli_parser().parse_args(args[args.index("queue-clean"):])
+            rc, out = g.run_cmd(T.cmd_queue_clean, **vars(o))
+            return subprocess.CompletedProcess(args, rc, out, "")
+        self.svc.act_runner = run
+        body = self.req("POST", S.QUEUE_BULK_POST, self.html(ck), {})[1].decode()
+        form = [("id", i) for i in re.findall(r"name=id value='([^']+)'", body)]
+        self.assertEqual(len(form), 2, body)
+        real = T.queue_delete_path
+        with mock.patch.object(T, "queue_delete_path", lambda r, cfg, rf=None: real(r, cfg, rf).replace(
+                "removeFromClient=false", "removeFromClient=true") if r["downloadId"] == "D1" else real(r, cfg, rf)):
+            code, _, h = self.req("POST", S.QUEUE_BULK_POST, self.html(ck), form + [("n", "2"), ("confirmed", "1"),
+                                                                                    ("understood", "1")])
+        self.assertIn("msg=", h["Location"])
+        self.assertEqual([p.split("?")[0] for p in g.dels()], ["/queue/2"])
+        self.assertIn("held: its files would go now, the page said they stay", list(self.svc.flash.values())[-1])
 
     def test_the_confirm_says_when_no_new_search_starts(self):
         """1.1.9 (backlog 86): a slow one that is blocklisted, but was searched for often enough"""
@@ -279,15 +332,17 @@ class BulkService(D.HttpBase):
     def test_confirmed_needs_the_tick_box_and_the_listed_count(self):
         self.start()
         ck = self.login()
-        base = [("confirmed", "1"), ("id", "radarr|D1|malware")]
+        base = [("confirmed", "1"), ("id", "radarr|D1|malware|files|search")]
         for extra in ([("n", "1")], [("n", "2"), ("understood", "1")]):
             code, _, h = self.req("POST", S.QUEUE_BULK_POST, self.html(ck), base + extra)
             self.assertEqual(code, 303)
             self.assertIn("error=", h["Location"])
         too_many = [("confirmed", "1"), ("understood", "1"), ("n", "26")] + \
-            [("id", f"radarr|D{i}|malware") for i in range(26)]
+            [("id", f"radarr|D{i}|malware|files|search") for i in range(26)]
         self.assertIn("error=", self.req("POST", S.QUEUE_BULK_POST, self.html(ck), too_many)[2]["Location"])
-        bad = [("confirmed", "1"), ("understood", "1"), ("n", "1"), ("id", "radarr|D1|malware\nx")]
+        bad = [("confirmed", "1"), ("understood", "1"), ("n", "1"), ("id", "radarr|D1|malware|files|search\nx")]
+        old = [("confirmed", "1"), ("understood", "1"), ("n", "1"), ("id", "radarr|D1|malware")]    # it says no outcome
+        self.assertIn("error=", self.req("POST", S.QUEUE_BULK_POST, self.html(ck), old)[2]["Location"])
         self.assertIn("error=", self.req("POST", S.QUEUE_BULK_POST, self.html(ck), bad)[2]["Location"])
         self.assertEqual(self.ran, [])
 

@@ -535,6 +535,9 @@ RELABEL_POST = "/relabel/run"
 TRASH_ACK_POST = "/changes/ack"
 TRASH_ACK_RX = re.compile(r"^(?:[a-z][a-z0-9_]{0,30}:)?[a-z0-9][a-z0-9._+ -]{0,59}\Z")   # kind:group, or a group
 RELABEL_FORM_MAX = 4096
+RELABEL_SHOWN_RX = re.compile(r"[1-9]\d{0,9}(?:\.[1-9]\d{0,9})*\Z")     # 1.2.8: the file ids the confirm page listed
+RELABEL_NOT_SHOWN = ("this press didn't come from the confirm page's list: nothing was changed. Press the button again for a "
+                     "fresh list.")
 RELABEL_TIMEOUT = 900              # seconds: a Sonarr library is read series by series
 RELABEL_MAX = arrtool.RELABEL_MAX
 RELABEL_UNDERSTOOD = arrtool.RELABEL_UNDERSTOOD

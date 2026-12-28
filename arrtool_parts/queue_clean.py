@@ -1981,7 +1981,7 @@ def queue_preview_row(r):
     """one download the page's bulk confirm lists: what it is, why it goes, and what the removal does to it"""
     p = str(r.get("path") or "")
     q = dict(x.split("=", 1) for x in p.partition("?")[2].split("&") if "=" in x)
-    return {"id": queue_row_id(r), "instance": r.get("instance"), "title": str(r.get("title") or "")[:200],
+    return {"id": f"{queue_row_id(r)}|{queue_does(p)}", "instance": r.get("instance"), "title": str(r.get("title") or "")[:200],
             "release": str(r.get("release") or "")[:300], "category": r.get("category"),
             "detail": str(r.get("detail") or "")[:200], "protocol": r.get("protocol"),
             "indexer": str(r.get("indexer") or "")[:100], "from_client": q.get("removeFromClient") == "true",
@@ -2013,18 +2013,34 @@ def dl_unhealthy(cli):
 
 # the page's "Remove the N flagged downloads…" (docs/write-gates.md, "Queue removal: the page's bulk button"): a run
 # limited to the downloads its danger confirm listed, by id. Each id is library|downloadId|category: the same download,
-# flagged for the same reason
+# flagged for the same reason. 1.2.8: and what the page said its removal does (queue_does), so that can't change either
 QUEUE_BULK_MAX = 25
-QUEUE_BULK_ID_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|([a-z_]{1,30})\Z")
+QUEUE_BULK_ID_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})\|([A-Za-z0-9_.:-]{1,120})\|([a-z_]{1,30})"
+                              r"\|(files|queue)\|(none|block|search)\Z")
 
 
 def queue_row_id(r):
-    """one flagged download's id on the page's confirm: library|downloadId|category"""
+    """one flagged download: library|downloadId|category (the confirm page's id has queue_does after it)"""
     return f"{r.get('instance')}|{r.get('downloadId')}|{r.get('category')}"
 
 
+def queue_does(path):
+    """what a removal's DELETE does, for the confirm page's id: files (it leaves the download client with its files) or queue,
+    then none, block (blocklisted) or search (blocklisted, and searched again)"""
+    return ("files" if "removeFromClient=true" in path else "queue") + "|" + (
+        "none" if "&blocklist=true" not in path else "search" if "&skipRedownload=false" in path else "block")
+
+
+def queue_does_changed(said, does):
+    """why a removal that would do something else than the confirm page said isn't sent"""
+    if said.split("|")[0] != does.split("|")[0]:
+        return "its files would go now, the page said they stay" if does.startswith("files") else \
+            "it would stay in the client now, the page said it goes"
+    return "its blocklisting or new search isn't what the page said"
+
+
 def queue_bulk_ids(args):
-    """--only-ids for the page's bulk removal: None (a normal run), or the set of ids. Refused unless it is that exact
+    """--only-ids for the page's bulk removal: None (a normal run), or {queue_row_id: queue_does}. Refused unless it is that exact
     shape: --apply, --understood (the confirm's tick box), --max equal to the number of ids, at most QUEUE_BULK_MAX,
     every id well formed and none twice."""
     raw = getattr(args, "only_ids", None)
@@ -2039,9 +2055,10 @@ def queue_bulk_ids(args):
         die(f"--only-ids: 1 to {QUEUE_BULK_MAX} downloads, as the confirm page listed them: nothing was removed")
     if getattr(args, "max", None) != len(ids):
         die("--only-ids: --max must be the number of ids the confirm page listed: nothing was removed")
-    if len(set(ids)) != len(ids) or not all(QUEUE_BULK_ID_RX.match(x) for x in ids):
-        die("--only-ids: an id is not library|download id|category, or is listed twice: nothing was removed")
-    return set(ids)
+    if not all(QUEUE_BULK_ID_RX.match(x) for x in ids) or len({x.rsplit("|", 2)[0] for x in ids}) != len(ids):
+        die("--only-ids: an id is not library|download id|category|files or queue|none, block or search, or is listed "
+            "twice: nothing was removed")
+    return {x.rsplit("|", 2)[0]: x.split("|", 3)[3] for x in ids}
 
 
 # the last drift's result for one library -> why its "not an upgrade" removals are held (None: checked clean, not
@@ -2290,6 +2307,10 @@ def _cmd_queue_clean(model, args):
                         print(f"  {r['title']}: not removed: {why}")
                         continue
                 path = with_change_category(queue_delete_path(r, cfg, remove_failed), r, cats, ctx.get("snap"))
+                if only is not None and queue_does(path) != only[queue_row_id(r)]:
+                    r.update(act=False, held=queue_does_changed(only[queue_row_id(r)], queue_does(path)))
+                    print(f"  {r['title']}: not removed: {r['held']}")
+                    continue
                 r["path"] = path
                 if "changeCategory=true" in path:
                     r["moved_category"] = True
@@ -2375,13 +2396,13 @@ def _cmd_queue_clean(model, args):
         errs = {queue_row_id(r): r["error"] for r in out if r.get("error") and queue_row_id(r) in only}
         now_rows = {f"{r.get('instance')}|{r.get('downloadId')}": r for r in out}
         skipped = []
-        for i in sorted(only - done - set(errs)):
+        for i in sorted(set(only) - done - set(errs)):
             r = now_rows.get(i.rsplit("|", 1)[0])
             why = ("no longer in the queue" if r is None else
                    f"flagged as {r['category']} now, not {i.rsplit('|', 1)[1]}" if queue_row_id(r) != i else
                    f"held: {r['held']}" if r.get("held") else f"waiting: {r['waiting']}" if r.get("waiting") else
                    "not removable now (a guard held it)")
-            skipped.append({"id": i, "why": why})
+            skipped.append({"id": i, "title": str((r or {}).get("title") or "")[:200], "why": why})
             print(f"  SKIPPED {i}: {why}")
         print(f"\nQUEUE CLEAN (the page's {len(only)}): {len(done)} removed, {len(skipped)} skipped, {len(errs)} failed")
         print(json.dumps({"ok": True, "removed": sorted(done), "skipped": skipped,
