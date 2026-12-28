@@ -1840,7 +1840,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   Seerr…**): only from "Past the grace period", after a danger confirm with "I understand the
   files are deleted" (and "no recycle bin: this can't be undone" when an arr has no Recycle Bin), at most
   `leaving_soon.delete.max_per_batch` (10; the code caps it at 50). The confirm sends only the titles it lists for deletion, and for a `per_season` library
-  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Off until the owner sets
+  only the seasons it lists (`seasons`, checked again by `ls-delete --shown`): without them such a title is refused. Of a
+  whole title it sends the size: another size at the press, or right before the delete, refuses it (1.2.11). Off until the owner sets
   `leaving_soon.delete.enabled`. Never scheduled, never in Run now or a webhook; an agent runs `ls-delete` only with
   `--preview`.
   - **Turn delete on…** (`section=ls_delete`, `ls_delete_mutation`: only that one value, through the usual config
@@ -2675,7 +2676,8 @@ it wrongly.
     red). The search can't be taken back.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
-  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
+  RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. Never to a
+  Read only library: its titles are listed only, also when `detect_deletions.instances` names it (1.2.11). A refused
   Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). A library
   that lists no titles after it had some counts as not read, and its counts stay, until the third such run in a row
   (1.2.10). It never deletes, unmonitors or searches.

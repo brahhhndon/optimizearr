@@ -278,6 +278,35 @@ class Delete(F.LsBase):
         self.assertIn("FAILED 1", res["message"])
         self.assertIn("tagged keep", res["message"])
 
+    def test_a_new_file_while_the_confirm_page_is_open(self):
+        """1.2.11 (deletes-4): the page said 1 GB, Radarr imported a bigger file, and that one would have gone"""
+        _rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        html = S.render_ls_delete_confirm("delete", res["preview"], [], False)
+        shown = re.findall("name=seasons value='([^']*)'", html)
+        self.assertEqual(shown, ["radarr:tmdb:101=size:1000000000", "radarr:tmdb:102=size:2000000000"])
+        self.radarr.items[0].update(sizeOnDisk=40e9)
+        self.radarr.items[0].get("movieFile", {}).update(size=40e9)
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", shown=shown, understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (0, [("DELETE", "/movie/2?deleteFiles=true&addImportExclusion=false")]), res)
+        self.assertIn(f"Alpha ({T.LS_SIZE_CHANGED})", res["message"])
+
+    def test_a_new_file_between_the_check_and_the_delete(self):
+        self.radarr.on_get["/movie/1"] = lambda it: it.update(sizeOnDisk=40e9)
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []), res)
+        self.assertIn(T.LS_SIZE_CHANGED, res)
+
+    def test_a_press_without_the_size_is_refused(self):
+        for shown, why in (([], "didn't list what would be deleted"), (["radarr:tmdb:101=size:unknown"], T.LS_SIZE_CHANGED),
+                           (["radarr:tmdb:101=1"], "didn't list what would be deleted"), (["radarr:tmdb:101=size:1.5"], "--shown")):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", shown=shown, understood=True)
+            self.assertEqual((rc, self.deletes(self.radarr)), (2, []), shown)
+            self.assertIn(why, res)
+
+    def test_a_size_the_app_does_not_tell(self):
+        self.assertEqual([T.ls_size_shown(x) for x in (None, True, "5", 0, 5e9)],
+                         ["size:unknown"] * 3 + ["size:0", "size:5000000000"])
+
     def test_sonarr_whole_series(self):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
         self.assertEqual(rc, 0, res)
@@ -489,6 +518,17 @@ class PerSeason(F.LsBase):
         sync()
         self.assertEqual(entry()["deadline"], got["deadline"])                                      # once, not at each sync
 
+    def test_a_season_monitored_again_starts_new_days(self):
+        """1.2.11 (soon-5): Leaving Soon unmonitored season 1, somebody monitored it again. Unmonitored by hand later, it could
+        be deleted at once"""
+        for again in (True, False):
+            self.sonarr.items[0]["seasons"][0]["monitored"] = again
+            self.entry("sonarr", "tvdb:501", 1, "51", seasons=[1], unmonitored_at=NOW - DAY, unmonitored_seasons=[1])
+            self.save_state()
+            rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+            e = self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]
+            self.assertEqual((rc, e["deadline"] > NOW + DAY, "unmonitored_at" in e), (0, again, not again), out)
+
     def test_a_file_with_an_unclear_answer_is_looked_up(self):
         real = self.sonarr.handle
 
@@ -538,6 +578,7 @@ class PerSeason(F.LsBase):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True)
         self.assertEqual(rc, 0, res)
         self.assertEqual(self.deletes(self.sonarr), [("DELETE", "/episodefile/70"), ("DELETE", "/episodefile/71")])
+        self.assertTrue(res["message"].startswith("Deleted 1 season ("), res)              # 1.2.11: not "1 title(s)", the show stays
         self.assertEqual([f["seasonNumber"] for f in self.sonarr.files], [2])
         s = self.sonarr.items[0]
         self.assertTrue(s["monitored"])

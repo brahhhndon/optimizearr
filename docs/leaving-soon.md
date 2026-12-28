@@ -212,7 +212,8 @@ in Keep or tagged with a keep tag, not held, not one you added, and its folder u
 Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
 the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
 Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
-(`storage.path_map`) a renamed title folder isn't noticed. A title that fails is skipped with the reason; the
+(`storage.path_map`) a renamed title folder isn't noticed. A whole title whose size changed while the confirm page was open
+(a better copy came in) is skipped too: open the page again. A title that fails is skipped with the reason; the
 others go on.
 
 | Library | Call |
@@ -235,6 +236,7 @@ Optimizearr does not rely on it:
 
   The next run then goes ahead.
 - Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
+- A title monitored again after Leaving Soon unmonitored it gets a new grace period too, from the next run on (1.2.11).
 - Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
 - The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
 
