@@ -1270,7 +1270,7 @@ def write_sweep(sd, files):
     targets += extra
     with open(os.path.join(sd, "sweep-targets.csv"), "w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=["instance", "app", "id", "title", "season", "gbh", "lane", "gain", "reason",
-                                           "skip"])
+                                           "skip", "cls"], restval="")
         w.writeheader()
         w.writerows(targets)
     state = {}
