@@ -113,7 +113,8 @@ slow rules on, look at **Queue** once after updating: they work now.
   A stalled torrent of Lidarr 3.1.2 or newer is only listed, with what the torrent client says, also when you name Lidarr there.
   A stall that only the torrent client knows of isn't listed for Lidarr.
 - **More than `max_removals` (25) from one library in one run.** A run that would remove more removes nothing from
-  that library (the safety stop, a high alert). "Not an upgrade" downloads that a hold keeps count too (1.2.10).
+  that library (the safety stop, a high alert). "Not an upgrade" downloads that are held only because the
+  last config check left their library out count too; those another hold keeps don't.
 - **"Not an upgrade" in a library the last check for edits didn't check clean.** The hold is per library. Queue
   cleaning still lists that library's "not an upgrade" downloads but removes none of them while the last **Check for
   edits** (`drift`):
