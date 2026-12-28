@@ -1351,9 +1351,9 @@ def waiting_app_words(n):
 
 
 TASKS_SORTS = ("job", "result", "last", "took", "next")
-TASKS_SHOWS = ("findings", "failed", "ood", "overdue", "writers", "off")
+TASKS_SHOWS = ("findings", "failed", "ood", "overdue", "missed", "writers", "off")
 TASKS_SORT_RX = re.compile(r"(?:job|result|last|took|next)\Z")
-TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|overdue|writers|off|all)\Z")
+TASKS_SHOW_RX = re.compile(r"(?:findings|failed|ood|overdue|missed|writers|off|all)\Z")
 TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
 # 1.1.2 (F1-08): with no show=, Tasks opens on what needs a look (failed, needs a setting, findings, out of date,
 # running or queued); the jobs on with nothing to look at fold to one line under it, the off ones to another. All is
@@ -1361,6 +1361,7 @@ TASKS_DIR_RX = re.compile(r"(?:asc|desc)\Z")
 TASKS_SHOW_WORDS = (("", "Needs a look"), ("all", "All"), ("findings", "Findings"),
                     ("failed", "Failed or needs a setting"), ("ood", "Out of date"),
                     ("overdue", "Overdue: missed a run"),
+                    ("missed", "Missed for over 48 hours"),             # what Status counts, shown from its link only
                     ("writers", "Writers: they change things"), ("off", "Off"))
 TASKS_NEEDS_KINDS = ("failed", "setup", "findings", "running", "queued", "fixed", "old")
 
@@ -1448,20 +1449,20 @@ def job_missed(n, j, configured=None, now=None):
 
 
 def missed_runs(st):
-    """the jobs that missed their runs, by name: one count for Status' verdict, its Tasks tile and Tasks' Overdue"""
+    """the jobs that missed their runs, by name: one count for Status' verdict, its Tasks tile and the Tasks list they open"""
     st = st or {}
     return [n for n, j in (st.get("jobs") or {}).items() if job_missed(n, j, st.get("configured"), st.get("now"))]
 
 
 def missed_words(n):
-    """"5 checks missed their runs" """
-    return f"{plural(n, 'check')} missed {'its' if n == 1 else 'their'} runs"
+    """"5 jobs missed their runs" """
+    return f"{plural(n, 'job')} missed {'its' if n == 1 else 'their'} runs"
 
 
 def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     """does a job row (rank, index, name, job, kind, pill) belong to the Tasks filter show? configured: the apps set
     up (job_missing_app), so Writers counts the jobs its headings list (review 6, F1-5: a writer waiting for its app
-    sits under Needs an app first, as on Settings → Schedule). now: the page's time, for Overdue (job_missed)"""
+    sits under Needs an app first, as on Settings → Schedule). now: the page's time, for Overdue and Missed (job_overdue, job_missed)"""
     if not show or show == "all":
         return True
     if show == "needs":
@@ -1475,6 +1476,8 @@ def tasks_filter_ok(show, x, is_on, configured=None, now=None):
     if show == "ood":
         return bool(x[3].get("ood"))
     if show == "overdue":
+        return job_overdue(x[2], x[3], now)
+    if show == "missed":
         return job_missed(x[2], x[3], configured, now)
     if show == "writers":
         return schedule_group(x[2], job_missing_app(x[2], configured)) == SCHEDULE_WRITERS_GROUP
@@ -1785,7 +1788,7 @@ def _tasks_grouped(out, on, off, row, head, view, configured, counts, log_links,
           for k, _l in TASKS_SHOW_WORDS}
     # R2 S05-16: Overdue is a chip only while a job missed its runs (or it is the filter shown)
     out.append(quick_filters([(f"{lbl} {n_[k]}", page_url("/system/tasks", show=k, sort=sort, dir=d), k)
-                              for k, lbl in TASKS_SHOW_WORDS if k != "overdue" or n_[k] or show == k], show))
+                              for k, lbl in TASKS_SHOW_WORDS if show == k or k != "missed" and (k != "overdue" or n_[k])], show))
     needs_view = not show
     if needs_view:
         show = "needs"
@@ -2643,7 +2646,7 @@ def problems_age_words(st, probs=True):
 
 
 def missed_link(n):
-    return f"<a href='{_e(page_url('/system/tasks', show='overdue'))}'>see {'it' if n == 1 else 'them'} on Tasks</a>"
+    return f"<a href='{_e(page_url('/system/tasks', show='missed'))}'>see {'it' if n == 1 else 'them'} on Tasks</a>"
 
 
 def step_update_words(st):
@@ -2688,23 +2691,22 @@ def press_cut_html(rows):
 
 
 def sweep_held_long(st):
-    """1.2.10 (X1-1): how long there was no upgrade search ("30 hours"), when it is on and something holds it, both for over
-    SWEEP_STALL_H; "" else. Never for the owner's own stop, Report only, quiet hours, a day limit or nothing to search.
-    The age is the last search's, not the hold's: say "no upgrade search for", never "held for" """
+    """1.2.10 (X1-1): "there was no upgrade search for 30 hours", when it is on and something held it all that time
+    (held_since, Service._note_hold) for over SWEEP_STALL_H; "" else. Never for the owner's own stop, Report only, quiet
+    hours, a day limit or nothing to search. The age is the last search's: never "held for" """
     sw = st.get("sweep") or {}
-    if sw.get("enabled") is not True or sweep_report_only_now(sw) or \
+    now, since = local_dt(st.get("now")), local_dt(sw.get("held_since"))
+    if sw.get("enabled") is not True or sweep_report_only_now(sw) or not now or not since or \
+            (now - since).total_seconds() <= SWEEP_STALL_H * 3600 or \
             setup_waiting(((st.get("jobs") or {}).get("verify") or {}).get("summary")) == "none":
         return ""
     sn = sweep_now(st)
-    if not sn["stalled"] or not (sn["check_config"] or sn["word"] in ("held", "error", "waiting on a safety check")):
+    if not (sn["check_config"] or sn["word"] in ("held", "error", "waiting on a safety check")) or \
+            sn["age_h"] is not None and not sn["stalled"]:
         return ""
-    # where the hold's own start is known it must be as old: one from a minute ago held up nothing yet
-    since = local_dt(st.get("verify_stale_at") if sn["check_config"] else
-                     sw.get("waiting_since") if sn["word"] == "waiting on a safety check" else None)
-    now = local_dt(st.get("now"))
-    if since and now and (now - since).total_seconds() <= SWEEP_STALL_H * 3600:
-        return ""
-    return sn["age"]
+    # with no search in the history's tail: "yet" only when nothing else knows of one either
+    return "there was no upgrade search " + (f"for {sn['age']}" if sn["age"] else "for over a day" if sw.get("searches") or
+                                             _int(sw.get("done")) else "yet")
 
 
 def needs_you_html(st, hide=False):
@@ -2785,10 +2787,9 @@ def needs_you_html(st, hide=False):
         # its own card under the tiles, sweep_status_line)
         cls, said_late = "warn", True
         find = "<a class=nw href='/search'>Upgrade search</a>" if quiet else ""
-        no_search = f"no upgrade search for {_e(quiet)}"
-        verdict = "<b>Nothing is broken, but " + (missed_words(len(late)) if late else f"there was {no_search}") + (
+        verdict = "<b>Nothing is broken, but " + (missed_words(len(late)) if late else _e(quiet)) + (
             ".</b> <span class=vsub>" + (missed_link(len(late)).replace(">see ", ">See ") + "." if late else find)
-            + (f" And {no_search}: {find}" if late and quiet else "") + "</span>")
+            + (f" And {_e(quiet)}: {find}" if late and quiet else "") + "</span>")
     elif st.get("press_cut"):
         cls = "warn"
         verdict = "<b>Look at this.</b> <span class=vsub>Nothing else is waiting for you.</span>"
@@ -3166,7 +3167,7 @@ def status_tiles(st):
     whole = ("Failing: " if failing else "Need setup: " if setup else "Missed: " if late else "With findings: ") + ", ".join(named)
     plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed#jobs" if failing or setup
-         else "/system/tasks?show=overdue#jobs" if late
+         else "/system/tasks?show=missed#jobs" if late
          else "/system/tasks?show=findings#jobs" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else

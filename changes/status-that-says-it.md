@@ -1,6 +1,6 @@
 **Status**
 
-- **Status no longer says All good when checks missed their runs, or when something has held the upgrade search for over a
+- **Status no longer says All good when jobs missed their runs, or when something has held the upgrade search for over a
   day.** It turns amber and says which, with a link. It sends no alert.
 
 **Notifications and jobs**

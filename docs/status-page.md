@@ -316,10 +316,11 @@ A few things work the same on every page:
   upgrade search on), with **Hide** at its right (it comes back when a step is done or undone). A Setup banner under
   the tiles shows only when it says more than that line: the upgrade search's warning, or a library that is gone or
   can't be read. Counts never split from their words, even on a phone.
-  *All good* isn't said (1.2.10) while checks missed their runs, or while the upgrade search is on, something holds it and
-  there was no search for over 24 hours. The verdict is then an amber *Nothing is broken, but 5 checks missed their runs*,
-  with a link. A check counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
-  on or moved counts from that moment, and one on a cron line never counts. It sends no alert.
+  *All good* isn't said (1.2.10) while jobs missed their runs, or while the upgrade search is on, something has
+  held it for over 24 hours and there was no search in that time. The verdict is then an amber *Nothing is broken, but 5 jobs missed their runs*,
+  with a link to those. A job counts when its last run is older than twice its schedule and older than 48 hours. One you just turned
+  on or moved counts from that moment, and one that never ran, or is on a cron line, doesn't. Tasks'
+  *Overdue* also lists the ones past twice their schedule for less than 48 hours. It sends no alert.
 - On the first day (1.2.3), until something was applied, checks that never ran are one closed gray line, *14 checks run by
   themselves*, with the button to run them now inside. While the next step is the plan, the list doesn't name it again.
 - **The list:** one ordered list under the verdict: Broken now (its rows and their buttons), the amber stops that
@@ -330,7 +331,7 @@ A few things work the same on every page:
   **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
   (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
-  row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under any other verdict says so,
+  row's **Hide** buttons sit in its More menu. When a job missed its runs, a gray line under any other verdict says so,
   with a link to them on Tasks.
 - **Problems** are listed on To fix most important first (downloads waiting, files that won't play, replaced with worse
   or back and forth, mis-scored files, then the rest). A check whose last result an older version made is listed apart, gray, under

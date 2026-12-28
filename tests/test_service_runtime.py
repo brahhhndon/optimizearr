@@ -68,6 +68,53 @@ class ConfigReload(C.ServiceBase):
         with svc.lock:
             self.assertEqual(svc._job_view("drift")["sched_at"], S.iso(svc.clock()))
 
+    def test_how_long_the_search_is_held_outlasts_the_checks_that_take_turns(self):
+        """1.2.10 (X1-1, review T1): each check's own wait starts again with the next one and at the nightly stop"""
+        svc = self.service({"sweep": {"enabled": True}, "drift": {"enabled": False}, "verify": {"enabled": False}, "audit": {"enabled": False}})
+        svc._sweep_maybe_start = lambda now: None                   # the test plays the search's own process
+        found = "  12-01 01:00 searched [x264]: radarr Made Up 7"
+
+        def turn(line, **later):
+            if svc.sweep["proc"] is None:
+                svc.sweep["proc"] = C.FakeProc()
+            svc.on_sweep_line(line)
+            svc.tick()
+            self.clock.advance(**later)
+
+        def night(lines=()):
+            svc.sweep["proc"].rc, svc.sweep["proc"].lines = 0, list(lines)
+            svc.tick()
+            self.assertIsNone(svc.sweep["proc"])
+
+        turn(found, hours=1)
+        self.assertIsNone(svc.sweep["held_since"])
+        start = self.clock()
+        for _day in range(5):
+            turn("  12-01 02:00 waiting: mover is running", hours=9)
+            turn("  12-01 11:00 waiting: parity check is running", hours=9)
+            turn("  12-01 20:00 waiting: quiet hours (20:00-02:00)", hours=5)
+            night()
+            self.clock.advance(hours=1)
+        self.assertEqual(svc.sweep["held_since"], start)
+        turn("  12-06 02:00 waiting: mover is running", minutes=1)
+        self.assertLess(self.clock() - svc.sweep["wait_since"], datetime.timedelta(hours=1))
+        last = {"at": S.iso(start - datetime.timedelta(hours=1))}
+        st = {"now": S.iso(self.clock()), "jobs": {}, "recent_searches": [last],
+              "sweep": {"enabled": True, "state": "waiting", "reason": svc.sweep["reason"], "held_since": S.iso(svc.sweep["held_since"])}}
+        self.assertEqual(S.sweep_held_long(st), "there was no upgrade search for 5 days")
+        svc.save()
+        again = S.Service(self.cpath, runner=C.FakeRunner(), clock=self.clock, notifier=lambda t, m: None)
+        self.assertEqual(again.sweep["held_since"], start)                      # and a restart
+        for what, end in (("a search", lambda: turn(found)),
+                          ("a limit", lambda: turn("  12-06 03:00 waiting: 100 searches in the last 24 h (limit 100)")),
+                          ("nothing left", lambda: night([T.SWEEP_NOTHING_LEFT])),
+                          ("a Stop", lambda: (svc.sweep.update(user_stopped=True), svc.tick())),
+                          ("off", lambda: (svc.sweep.update(user_stopped=False, enabled=False), svc.tick()))):
+            with self.subTest(what):
+                svc.sweep.update(held_since=start)
+                end()
+                self.assertIsNone(svc.sweep["held_since"])
+
     def test_save_config_reloads_under_the_lock(self):
         svc = self.service({"drift": {"enabled": False}})
         held = []
