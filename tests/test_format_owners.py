@@ -1142,10 +1142,11 @@ class NextToTheRest(Case):
             self.assertEqual(rc, 0, out)
             self.assertIn(f"warn  radarr: '{name}' has the name of", out)
             next(fi for fi in p["formatItems"])["score"] = 40       # scored here: the check holds as before
-            if word != "Lossless":                                  # that check asks for no score of a Lossless copy
+            if word == "Lossless":                                  # no check asks for its scores: only the note goes
+                self.assertNotIn(f"'{name}' has the name of", self.once()[1])
+            else:
                 self.assertTrue([x for x in T.invariants(self.model, "radarr", T.Builder(self.model, "radarr").build(),
                                                          self.radarr.cfs, self.radarr.profiles) if name in x])
-            self.assertNotIn(f"'{name}' has the name of", self.once()[1])
             self.radarr.profiles[:] = [x for x in self.radarr.profiles if x["name"] != name]    # Apply wrote it anew
 
     def test_an_x264_name_of_yours_is_said_not_refused(self):
