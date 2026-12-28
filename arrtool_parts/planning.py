@@ -2527,6 +2527,25 @@ def resolve_overlay(model, name, series, app="sonarr"):
     return out, unresolved
 
 
+def overlay_gone(model, name, items, app):
+    """1.2.8 (M2-1): the entries of the per-title lists that name a deleted title: [{"list", "title", "year", "id"}]. Only
+    one with a TMDB / TVDB id (a number) no title of the library has, while no title there has its name and year: an
+    entry without an id may be a renamed title, and one whose name is there may only have a new id"""
+    idk = OVERLAY_ID_KEY.get(app, "tvdbId")
+    ids = {s.get(idk) for s in items}
+    named = collections.defaultdict(list)
+    for s in items:
+        named[str(s.get("title") or "").lower()].append(s.get("year"))
+    out = []
+    for v, lst in overlay_lists(model, name, idk):
+        for e in lst:
+            y = e.get("year")
+            if _cf_int(e.get(idk)) and e[idk] > 0 and e[idk] not in ids and not any(
+                    not _cf_int(y) or not _cf_int(x) or abs(x - y) <= 1 for x in named.get(str(e.get("title") or "").lower(), ())):
+                out.append({"list": v, "title": e.get("title"), "year": y, "id": e[idk]})
+    return out
+
+
 def audio_info(mi):
     """the audio as {codec, channels, languages, tracks}. Radarr 7 / Sonarr 5 list every track in audioStreams[]
     and keep the flat fields only as a copy of the first (primary) track, marked obsolete; read the streams first and
@@ -2619,6 +2638,9 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         # Standard" (with no list, nothing can be emptied by mistake any more).
         suppressed = set(hv) if unresolved else set()
         if unresolved:
+            # what the page's button may take off the lists. The block itself stays until they are off
+            ops["overlay_gone"] = {"entries": overlay_gone(model, name, items, app), "of": len(unresolved),
+                                   "titles": len(items)}
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:

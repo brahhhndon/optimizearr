@@ -1493,6 +1493,11 @@ def materialize_fmtkeep(ic, e):
             ic.pop(key, None)
 
 
+def gone_name(x):
+    """a deleted title on a list, as the pages name it"""
+    return (str(x["title"]) if x.get("title") else f"id {x['id']}") + (f" ({x['year']})" if x.get("year") else "")
+
+
 def describe_edit(e):
     """one staged edit in words; an edit with a missing or odd key (a hand edit, another version) is shown as its raw
     JSON, never a page error"""
@@ -1657,6 +1662,10 @@ def _describe_edit(e):
     if e["kind"] == "overlay":
         year = f" ({e['year']})" if e.get("year") else ""
         return f"{e['instance']}: {e['title']}{year} to {e['variant']} (overlay.json)"
+    if e["kind"] == "unlist":
+        names = list(dict.fromkeys(gone_name(x) for x in e["entries"]))
+        return (f"{e['instance']}: take {plural(len(names), 'deleted title')} off its Keep / Efficient lists: "
+                f"{', '.join(names)} (overlay.json)")
     if e["kind"] == "convert":
         return ("Use this tool's ranks plus your rank moves (rank-moves.json): the old full copy /config/tiers.json "
                 "is kept in state/config-backups on Apply and no longer read")
