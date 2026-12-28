@@ -230,8 +230,10 @@ class _ReadOnce:
         """asked once, with no retry wait; after one read that got no answer, the app isn't asked ahead again"""
         if self._silent:
             raise self._silent
-        cli = copy.copy(self._cli)
-        cli.retry_waits = []
+        cli = self._cli
+        if getattr(cli, "retry_waits", None):
+            cli = copy.copy(cli)
+            cli.retry_waits = []
         try:
             return cli.get(path)
         except NO_ANSWER_ERRORS as e:
