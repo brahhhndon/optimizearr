@@ -1142,6 +1142,12 @@ class OldButton(Act):
             with self.subTest(was=was, live=live):
                 self.assertTrue(self.refused(was, live))
 
+    def test_a_title_the_app_does_not_say_is_refused_as_that(self):
+        self.recs["/movie/12"]["title"] = ""
+        for was in ("Heat", "Heat (1995)"):
+            self.assertIn("The title under that number can't be read", self.press(fname="Heat.1995.mkv", title=was, preview=True)["preview"]["refused"])
+        self.assertIn("can't be read", T.not_that_title(None, "", "kr"))
+
     def test_the_same_title_goes_whatever_the_row_adds_to_it(self):
         long = "Heat " * 30 + "end"
         for was, live in (("Heat", "Heat"), ("Heat (1995)", "Heat"), ("Heat (1995) in kr", "Heat"), ("Heat in kr", "Heat"),
