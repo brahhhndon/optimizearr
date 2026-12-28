@@ -1644,6 +1644,15 @@ def verify_empty(summary):
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
 
 
+def verify_lossless_said(summary):
+    """1.2.7: the movies a passing config check found waiting to move to their Lossless copy, as a sentence, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
+                             f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
+                             "alone until then.")
+
+
 def verify_empty_said(summary):
     """verify_empty as a sentence ("" when there is none)"""
     names = verify_empty(summary)
@@ -3418,13 +3427,13 @@ def verify_away(rc, lines):
 
 
 # drift's line of each Managed library's result (arrtool DRIFT_BY_LIBRARY), as queue-clean's --not-upgrade-libs words
-DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "not reachable": "down", "key refused": "key"}
-DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|not reachable|key refused)\Z")
+DRIFT_LIB_RESULT = {"clean": "clean", "found edits": "edits", "waits for Apply": "update", "a move waits": "move", "not reachable": "down", "key refused": "key"}
+DRIFT_LIB_ITEM_RX = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}) (clean|found edits|waits for Apply|a move waits|not reachable|key refused)\Z")
 DRIFT_LIBS_MAX = 100
 
 
 def drift_libraries(rc, lines):
-    """each Managed library's result in a drift run's output, {library: clean|edits|update|down|key}, or None when it
+    """each Managed library's result in a drift run's output, {library: clean|edits|update|move|down|key}, or None when it
     can't be told (the service's runs keep this line however long the output is: Proc's PROC_PIN_STARTS): drift's one "  by library: radarr clean, sonarr found edits" line, read only on a run that ended
     with its own result (0 or 1), present exactly once, every item well formed, each library once, at most
     DRIFT_LIBS_MAX. None (an older drift, a crash, a line drift didn't print) holds "not an upgrade" in every

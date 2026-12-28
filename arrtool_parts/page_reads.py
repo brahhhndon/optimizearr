@@ -186,6 +186,7 @@ def fix_lane_report(model, sw, meta, now_ts=None):
     try:
         clients = connect(model)
         rows, listed = fix_lane_targets(model, clients, sw, meta, FIX_LANES, now_ts)
+        hold_lossless(model, clients, rows)
         blocked = naming_blocked(model, clients, sw)
     except (Abort, Exception) as e:            # noqa: BLE001  a report: say it, never stop the rest
         return {"error": redact(str(e))[:160]}
@@ -596,6 +597,7 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         fr, fl = fix_lane_targets(model, {n: clients[n]}, sw, meta,
                                   [x for x in FIX_LANES if not light or lanes.get(x) != 0], now_ts, only=(n, it["id"]))
         rows += fr
+        hold_lossless(model, {n: clients[n]}, rows, {n: [dict(it, movieFile=files[0])]} if app == "radarr" and files else None)
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
