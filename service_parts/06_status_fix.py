@@ -3559,7 +3559,7 @@ def client_confirm_keep(f, p):
     if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
         return ""
     rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
-    return ",".join([arrtool.QBIT_TO_QUARANTINE] * bool(p.get("quarantine")) + [
+    return ",".join([arrtool.QBIT_TO_QUARANTINE] * bool(rows and p.get("quarantine")) + [
         str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
         if isinstance(r, dict) and r.get("ok") and not r.get("delete_files")])
 
