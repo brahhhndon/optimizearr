@@ -80,8 +80,8 @@ def import_part_words(name, mapped, cap=20, effects=None):
     lines, count, eff = [], collections.OrderedDict(), effects or {}
 
     def does_to(to):
-        return "; ".join(w if p == to or to.startswith(p + ".") else f"{key_label(p[len(to) + 1:])}: {w}" for p, w in eff.items()
-                         if p == to or to.startswith(p + ".") or ("." in to and p.startswith(to + ".")))
+        return tuple(w if p == to or to.startswith(p + ".") else f"{key_label(p[len(to) + 1:])}: {w}" for p, w in eff.items()
+                     if p == to or to.startswith(p + ".") or ("." in to and p.startswith(to + ".")))
     mapped = sorted(mapped, key=lambda x: not does_to(str(x.get("to") or "")))
     for x in mapped:
         to = str(x.get("to") or "")
@@ -103,7 +103,7 @@ def import_part_words(name, mapped, cap=20, effects=None):
         lines.append(f"<li>{_e(label)}{': <b>' + _e(what) + '</b>' if what else ''}"
                      + (f" <span class=mut>(× {n})</span>" if n > 1 else "")
                      + (f" <small class=mut>from {wb_text(frm)}</small>" if frm else "")
-                     + (f"<br><b>{_e(does[:1].upper() + does[1:])}</b>" if does else "") + "</li>")
+                     + "".join(f"<br><b>{_e(w[:1].upper() + w[1:])}</b>" for w in does) + "</li>")
     if not lines:
         return ""
     return ("<ul class=help>" + "".join(lines[:cap]) + "</ul>"

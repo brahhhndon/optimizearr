@@ -1114,7 +1114,7 @@ class Stage(P3.Base):
 
 # each tool's file (a fixture, a made-up database or lines of its own) and what the config has already -> what each list
 # of what to leave alone holds after the import: the owner's names first, in their spelling, then the new ones
-LS_LIB = {"section": "Movies", "min_age_days": 30}
+LS_LIB = {"section": "Movies", "min_age_days": 30, "watched_more_than_days": 90}
 JOINS = (
     ("huntarr", "huntarr-radarr.json", {"sweep.exclude_tags": (["Mine", "NO-hunt"], ["Mine", "NO-hunt"])}),
     ("rangarr", "rangarr.yaml", {"sweep.exclude_tags": (["mine"], ["mine", "on-hold"])}),
@@ -1259,7 +1259,7 @@ class NeverTouchLists(P3.Base):
     def test_what_it_replaces_shows_one_level_up_or_down_too(self):
         def h(name, to, eff):
             return S.import_part_words(name, [{"to": to, "from": "x", "value": 1}], effects=eff)
-        self.assertIn("<b>Cf score: replaces yours: 5; cutoff: replaces yours: 9</b>", h("sweep", "sweep.lanes", {
+        self.assertIn("<br><b>Cf score: replaces yours: 5</b><br><b>Cutoff: replaces yours: 9</b>", h("sweep", "sweep.lanes", {
             "sweep.lanes.cf_score": "replaces yours: 5", "sweep.lanes.cutoff": "replaces yours: 9", "sweep.lanes_x": "no", "sweep.batch": "no"}))
         self.assertIn("<b>Replaces yours: 3</b>", h("queue_clean", "queue_clean.strikes.default", {"queue_clean.strikes": "replaces yours: 3"}))
         self.assertNotIn("<b>Batch", h("sweep", "sweep", {"sweep.batch": "replaces yours: 3"}))      # a whole block's line
