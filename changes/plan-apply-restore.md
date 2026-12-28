@@ -1,10 +1,11 @@
 **Changes**
 
-- **A renamed or deleted quality profile stops only its own library.** The others still plan and apply. The library that
-  waits says which profile is missing, what it is called now if that is known, and where to choose it.
+- **A renamed or deleted quality profile stops only its own library.** The others still plan and apply; the upgrade search
+  waits everywhere until it is fixed. Changes says which profile is missing, its new name if known, and where to choose it.
 - **A profile that is still in use no longer fails the Apply.** The plan names the titles that use it and leaves it. Once
   they have moved, a later plan deletes it. The Apply's result names it, and the upgrade search leaves those titles out.
-- **No title moves into a profile that no plan sets up.** The move is left out and the plan says why.
+- **No title moves into a profile that no plan sets up.** The move is left out and the plan says why. Until that is fixed, the
+  upgrade search leaves a title alone that belongs in Keep or Lossless, and a waiting Lossless movie pauses queue cleaning.
 - **An Apply that needs a second round says so.** Deleting the *File on disk* format by hand, or switching a feature off,
   ended in "check found something". Now it says part 1 of 2, and one more plan and Apply does the rest.
 - **Stop scoring it no longer leads to a delete.** With "Delete formats this tool didn't build" on, a format you chose to
