@@ -244,9 +244,19 @@ class MonitorNamesIt(SC.Act):
         self.assertIn("(that number is Made Up now)", self.journal()[-1]["what"])
 
     def test_a_longer_title_isnt_the_same_one(self):
-        same = T._same_row_title
+        same = lambda live, label: T._same_row_title(live, label, "radarr")  # noqa: E731
         self.assertTrue(same("It", "It (2017)") and same("Made Up", "Made Up · S02E03") and same("Foo (2005)", "Foo (2005)"))
         self.assertFalse(same("It", "Italian Film (2017)") or same("Made Up", "Made Up Too"))
+
+    def test_the_library_and_a_year_of_its_own(self):
+        """Unmonitor in radarr… and Delete this copy… add the library; a title can end in a year itself"""
+        same = lambda live, label: T._same_row_title(live, label, "radarr")  # noqa: E731
+        for live, label in (("Made Up", "Made Up (1986) in radarr"), ("Made Up", "Made Up in radarr"),
+                            ("Foo (2024)", "Foo (2024) S01"), ("Foo (2024)", "Foo (2024) S01 in radarr"),
+                            ("Foo (2024)", "Foo (2024) (2024) S01E02"), ("Lost in radarr", "Lost in radarr")):
+            self.assertTrue(same(live, label), label)
+        self.assertFalse(same("Made Up", "Made Ups (1986) in radarr"))
+        self.assertEqual(self.press("Made Up (2001) in kr"), "kr: Made Up (2001) in kr is now unmonitored")
 
 
 if __name__ == "__main__":

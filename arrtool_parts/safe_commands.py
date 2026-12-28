@@ -208,11 +208,13 @@ def release_row(r):
             "fullSeason": bool(r.get("fullSeason"))}
 
 
-def _same_row_title(live, label):
-    """the title a row wrote is this one: whole, less the year and the season or episode a row adds ("It" isn't in
-    "Italian"). A label is cut at 120 characters"""
-    was = re.sub(r"(?: \(\d{4}\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z", "", label.strip())
-    return live in (label.strip(), was) or len(label) >= 120 and live[:100] == label[:100]
+def _same_row_title(live, label, lib):
+    """the title a row wrote is this one: whole, less the library, the season or episode and the year a row adds ("It" isn't
+    in "Italian"). The year stays first, for a title can end in one itself. A label is cut at 120 characters"""
+    whole = label.strip().removesuffix(f" in {lib}")
+    less = re.sub(r" (?:(?:· )?S\d{1,4}(?:E\d{1,4})?|Specials)\Z", "", whole)
+    return live in (label.strip(), whole, less, re.sub(r" \(\d{4}\)\Z", "", less)) or \
+        len(label) >= 120 and live[:100] == label[:100]
 
 
 def set_monitored(cli, app, item, on, season, n, label):
@@ -235,7 +237,7 @@ def set_monitored(cli, app, item, on, season, n, label):
     # 1.2.10 (J5-2): the app can have another title under that number than the button's row had (it was rebuilt): the
     # answer and the journal name the one that was changed
     live = str(rec.get("title") or "").strip()[:120]
-    if live and not str(label).startswith("#") and not _same_row_title(live, str(label)):
+    if live and not str(label).startswith("#") and not _same_row_title(live, str(label), n):
         live = redact(live)
         label = f"{live} (the button said {label})"
         if isinstance(getattr(cli, "journal", None), _ActJournal):
