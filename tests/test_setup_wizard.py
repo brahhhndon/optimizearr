@@ -3,7 +3,7 @@ the Settings forms (so every check Settings makes applies), one config save behi
 Changes has staged edits, the auto-open on a first run with Not now, the static connection's add-by-hand, a re-run
 that shows only what changes, and no writer switch, ever. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
-import copy, json, os, sys, unittest
+import copy, json, os, re, sys, unittest
 from types import SimpleNamespace
 from unittest import mock
 

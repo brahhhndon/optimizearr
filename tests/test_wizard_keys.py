@@ -168,7 +168,7 @@ class PutRightInItsRow(KeysBase):
             with self.subTest(kind=kind):
                 self.answer(err)
                 box = self.box(self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})[2])
-                self.assertIn("the typed key wasn't kept", box)
+                self.assertIn(S._e("the typed key wasn't kept"), box)
                 self.assertIn(S._e(said), box)
                 self.assertIn(S._e(S.WIZ_ROW_FIX[kind]), box)
                 self.assertNotIn("/settings", box)
