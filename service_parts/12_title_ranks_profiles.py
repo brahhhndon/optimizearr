@@ -243,12 +243,14 @@ def title_queue_rows(qs, libs, marks, back):
     def cells(r):
         grab = r.get("queue_id") and not r.get("category") and str(r.get("status") or "") in arrtool.QUEUE_GRAB_STATES
         state = queue_mark(r, marks) or ("held by a delay profile" if grab else
+                                         "downloading" if queue_healthy(r) else
                                          "torrent in error" if r.get("category") == "client_error" else
                                          str(r.get("category") or r.get("status") or "").replace("_", " "))
+        why = queue_normal_words(r) if queue_healthy(r) and not queue_mark(r, marks) else str(r.get("detail") or "")[:200]
         return (f"{_e(r.get('release') or r.get('title'))}<div>{proto_pill(r.get('protocol'))}"
                 + (f" {tier_chip(r['tier'])}" if isinstance(r.get("tier"), str) and r["tier"] else "")
                 + (f" {score_pill(r.get('score'))}" if r.get("score") is not None else "") + "</div>", state,
-                f"<div class=mut>{_e(str(r.get('detail') or '')[:200])}</div>", "<div class=acts>"
+                f"<div class=mut>{_e(why)}</div>", "<div class=acts>"
                 + "".join(act_form(a, back, "pri" if a.get("pri") else "") for a in queue_acts(r, libs, marks))
                 + queue_explain_words(r) + "</div>")
 
@@ -911,6 +913,8 @@ def title_queue_words(queue):
     if stuck:
         return (f"<b class=warn>{plural(len(stuck), 'download')} stuck</b>: see "
                 "<a href='#queue'>In the queue</a> below.")
+    if all(queue_healthy(r) for r in rows):
+        return f"{plural(len(rows), 'download')} on {'its' if len(rows) == 1 else 'their'} way: see <a href='#queue'>In the queue</a> below."
     return f"{plural(len(rows), 'download')} in the queue: see <a href='#queue'>In the queue</a> below."
 
 
@@ -1575,7 +1579,9 @@ def render_title(res, ctx=None, links=(), libs=None, ov=None, why=None, why_err=
         marks = ctx.get("queue_marks") or {}
         # the download's tier, score and Explain (why it was grabbed starts here), and a delay profile's hold
         d.append("<h3 id=queue>In the queue</h3><table><tr><th>download</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>"
-                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>")
+                 + title_queue_rows(qs[:20], libs, marks, back) + "</table>"
+                 + (f"<p class=mut>{_e(age_[0].upper() + age_[1:])}. Check now on <a href='/queue'>Queue</a> reads it again.</p>"
+                    if (age_ := report_age_words([rat.get("queue")], "queue check")) else ""))
     sr, up = ctx.get("search") or [], ctx.get("upgrades") or []
     hd = [r for r in ctx.get("held") or [] if isinstance(r, dict)]
     if sr or up or hd:

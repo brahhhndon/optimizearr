@@ -9003,7 +9003,8 @@ class Service(PushRetry):
         except Exception:
             pass
         q = self.report("queue") or {}
-        for r in (q.get("rows") or []) + (q.get("delayed") or []):
+        out["report_at"]["queue"] = q.get("at")
+        for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
             if r.get("instance") == lib and queue_item(r) == item:
                 out["queue"].append(r)
         # 1.1.3 (LIB-2): when each area's own check made its rows: a size row is as old as its check, not as the upgrades
@@ -14235,7 +14236,7 @@ class Service(PushRetry):
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in (q.get("rows") or []) + (q.get("delayed") or []):
+            for r in (q.get("rows") or []) + (q.get("delayed") or []) + (q.get("normal") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     p = str(r.get("protocol") or "").lower()
                     return p if p in ("torrent", "usenet") else None
@@ -14249,7 +14250,7 @@ class Service(PushRetry):
         try:
             qid = int(str(queue_id))
             q = self.report("queue") or {}
-            for r in q.get("rows") or []:
+            for r in (q.get("rows") or []) + (q.get("normal") or []):
                 if isinstance(r, dict) and r.get("instance") == instance and r.get("queue_id") == qid:
                     qb = r.get("qb") if isinstance(r.get("qb"), dict) else {}
                     # a Needs you download: the plain why, and that it is probably fine (Import… keeps it)

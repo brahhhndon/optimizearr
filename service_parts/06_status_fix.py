@@ -3767,6 +3767,11 @@ def queue_item(r):
     return None
 
 
+def queue_healthy(r):
+    """1.2.8: a download the last queue check found nothing wrong with ("Downloading normally")"""
+    return not r.get("category") and str(r.get("status") or "").lower() == "downloading"
+
+
 def queue_name(r):
     """1.1.2 (overnight review 17): a queued download's name for the page: the title Radarr/Sonarr matched, else its
     release name (a download it couldn't match has no title), never a bare question mark"""
@@ -3826,9 +3831,9 @@ def queue_acts(r, libs, marks=None):
                         aria=f"Force import {said}…"))
     if isinstance(item, int) and not isinstance(item, bool) and item > 0 and isinstance(r.get("queue_id"), int):
         q = dict(base, do="queue-remove", item=str(item), queue=str(r["queue_id"]))
-        # a healthy download still unpacking or held by a delay profile: a plain Remove…, not a red one (its confirm
+        # a healthy download, one still unpacking or one held by a delay profile: a plain Remove…, not a red one (its confirm
         # says what removal costs)
-        calm = r.get("category") == "unpacking" or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
+        calm = r.get("category") == "unpacking" or queue_healthy(r) or str(r.get("status") or "").lower() in arrtool.QUEUE_GRAB_STATES
         out.append(dict(q, label="Remove…", aria=f"Remove {said} from the queue…",
                         **({"neutral": True} if calm else {})))
         if r.get("protocol") == "torrent":

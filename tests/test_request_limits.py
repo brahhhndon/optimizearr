@@ -306,6 +306,11 @@ class Words(unittest.TestCase):
         self.assertEqual(svc.queue_protocol("radarr", "7"), "torrent")
         self.assertEqual(svc.queue_protocol("sonarr", 9), "usenet")
         self.assertIsNone(svc.queue_protocol("radarr", "9"))
+        rep = svc.report("queue")                                    # 1.2.8: a healthy one too, so a Usenet one gets no red confirm
+        svc.report = lambda kind: dict(rep, normal=[{"instance": "radarr", "queue_id": 11, "protocol": "usenet", "qb": {"private": None}},
+                                                    {"instance": "radarr", "queue_id": 12, "protocol": "torrent", "qb": {"private": True}}])
+        self.assertEqual((svc.queue_protocol("radarr", 11), svc.queue_protocol("radarr", 12)), ("usenet", "torrent"))
+        self.assertEqual(svc.queue_row_context("radarr", 12), {"why": "", "private": True, "unpacking": False})
         self.assertIsNone(svc.queue_protocol("radarr", "x"))
 
     def test_more_rows(self):

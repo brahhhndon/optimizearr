@@ -352,6 +352,10 @@ class QueueClassify(RV.Base):
             return T.queue_clean(self.model, "sonarr", self.sonarr, "sonarr", self.cfg, {}, time.time(), c), c
         rows, c = run()
         self.assertEqual((rows, c["normal"][0]["size"]), ([], 8e9))
+        # 1.2.8: what the page's Remove… needs; a grouped Sonarr 5 record is removed nowhere, so it has no id
+        self.assertEqual((c["normal"][0]["queue_id"], c["normal"][0]["downloadId"], c["normal"][0]["status"]), (10, "PACK", "downloading"))
+        with mock.patch.object(T, "queue_grouped", lambda r: True):
+            self.assertIsNone(run()[1]["normal"][0]["queue_id"])
         rows, _ = run(status="warning", errorMessage="The download is stalled with no connections")
         self.assertEqual(rows[0]["size"], 8e9)
 

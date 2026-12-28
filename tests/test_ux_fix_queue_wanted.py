@@ -1,6 +1,7 @@
 """Round-2 review, batch 5: the To fix, Queue and Wanted flow. Offline; made-up titles only.
 Run: python3 -m unittest discover -s tests -v"""
-import os, sys, unittest
+import os, re, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -317,6 +318,42 @@ class Queue(unittest.TestCase):
                            libs=LIBS)
         self.assertIn("in no app queue. This check is from before", h)
         self.assertNotIn("Report only.", h)
+
+    def healthy(self, i=5, **kw):
+        return dict(qrow(i, None, detail=None, status="downloading", size=14e9, left=13e9, timeleft="05:00:00"), **kw)
+
+    @mock.patch.object(S, "PAGE_AUTH_FN", lambda: True)
+    def test_a_download_that_goes_fine_can_be_removed(self):
+        """1.2.8 (M1-1): the wrong pick, with the buttons, the confirm and the checks of every other row"""
+        rep = self.rep(normal=[self.healthy(), self.healthy(6, protocol="usenet"), self.healthy(7, queue_id=None)])
+        h = S.render_queue(rep, "report only", "cmd", libs=LIBS)
+        fold = h[h.index("id='q-normal'"):]
+        self.assertIn("Queue cleaning leaves them alone", fold)
+        one, two, old = re.findall(r"<tr id='r-qn-.*?</tr>", fold, re.S)
+        for w in ("Remove…", "Remove and blocklist…", "keep the torrent…", "value='queue-remove'", "open=normal"):
+            self.assertIn(w, one)
+        self.assertNotIn("class='bad", one)                          # nothing wrong with it: no red button
+        self.assertIn("Remove…", two)
+        self.assertNotIn("blocklist", two)                           # Usenet: never blocklisted
+        self.assertNotIn("Remove", old)                              # a report from before, or a grouped record
+        self.assertNotIn("Remove…</button>", S.render_queue(rep, "report only", "cmd", libs={}).split("id='q-normal'")[1])
+        # what the page did is said on the row and in its group
+        h = S.render_queue(rep, "report only", "cmd", libs=LIBS, marks={"radarr:5": "removed just now"}, note="gone from it",
+                           q={"open": "normal"})
+        fold = h[h.index("id='q-normal'"):]
+        self.assertIn("removed just now", re.search(r"<tr id='r-qn-.*?</tr>", fold, re.S).group(0))
+        self.assertEqual((h.count("gone from it"), "gone from it" in fold), (1, True))
+
+    @mock.patch.object(S, "PAGE_AUTH_FN", lambda: True)
+    def test_the_titles_page_says_it_is_on_its_way(self):
+        r = self.healthy()
+        h = S.title_queue_rows([r], LIBS, {}, "/title")
+        for w in ("downloading", "7% of 14.0", "about 5.0 h left", "Remove…", "Remove and blocklist…"):
+            self.assertIn(w, h)
+        self.assertNotIn("% of", S.title_queue_rows([r], LIBS, {"radarr:5": "removed just now"}, "/title"))
+        self.assertIn("1 download on its way", S.title_queue_words([r]))
+        self.assertIn("2 downloads on their way", S.title_queue_words([r, r]))
+        self.assertIn("1 download stuck", S.title_queue_words([r, qrow(2, "stalled")]))
 
     def test_footnote_and_setup(self):
         # QW23, QW24, PH-31: the client blocks fold at the end; the footnote names no config key
