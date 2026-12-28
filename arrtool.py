@@ -100,7 +100,7 @@ import signal
 
 import statedb  # noqa: E402  the state database (1.1.0): journals, Trends, snapshots, Find; files stay the record
 
-VERSION = "1.2.7"
+VERSION = "1.2.8"
 TOOL_PATH = os.path.abspath(__file__)
 TOOL_DIR = os.path.dirname(TOOL_PATH)
 SEP = " · "
@@ -134,7 +134,7 @@ PARTS = ("model", "formats", "gates", "connect", "owners", "planning", "executio
          "extras", "monitor_review", "config_review", "setup_preview", "cli")
 PARTS_DIR = os.path.join(TOOL_DIR, "arrtool_parts")
 PART_FILES = tuple(os.path.join(PARTS_DIR, p + ".py") for p in PARTS)
-PARTS_SHA256 = "f25e80d21d843d7ef579742015755f6ba5be57046ab2761f06bbab5a57c34342"
+PARTS_SHA256 = "c5c1dc732138d0a28dddc59d363451ac5e4c2e4ad89ff4877b470fc4e9938d77"
 
 
 def parts_sha256():
