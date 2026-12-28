@@ -1303,6 +1303,8 @@ def leaving_soon_off(cfg):
 
 
 OWN_LIBRARY_SETTINGS = (("sweep", "own_score_under", "its number for the Your own scores search"),
+                        ("sweep", "hold_hdr", "its hold on files with HDR"),
+                        ("sweep", "hold_lossless", "its hold on files with lossless sound"),
                         ("import_check", "library_language", "its language"))
 
 

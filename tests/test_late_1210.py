@@ -216,6 +216,22 @@ class OwnSettings(unittest.TestCase):
         c["instances"].pop("radarr-old")
         self.assertNotIn("Taken out first", S.instance_add_mutation(form, c)[1])
 
+    def test_the_two_holds_go_with_it_too(self):
+        def cfg():
+            return dict(LR.two_libs(), sweep={"hold_hdr": {"radarr-old": True, "radarr": True}, "hold_lossless": {"radarr-old": True}})
+        words = "its hold on files with HDR and its hold on files with lossless sound"
+        c = cfg()
+        m, what = S.instance_remove_mutation({"instance": "radarr-old"}, c)
+        self.assertIn(words, what)
+        m(c)
+        self.assertEqual(c["sweep"], {"hold_hdr": {"radarr": True}})
+        c = cfg()                                               # removed by an older version: both were left behind
+        c["instances"].pop("radarr-old")
+        m, what = S.instance_add_mutation({"new_name": "radarr-old", "new_app": "radarr", "new_url": "http://n:7878"}, c)
+        self.assertIn(words, what)
+        m(c)
+        self.assertEqual(c["sweep"], {"hold_hdr": {"radarr": True}})
+
     def test_stop_checking_takes_them_out_too(self):
         c = self.cfg()
         svc = S.Service.__new__(S.Service)

@@ -351,10 +351,11 @@ class NoWriterGainsAField(unittest.TestCase):
         extra = {x for x in names if not S._SCHED_TYPED_RX.match(x)} - {"section"}
         self.assertEqual(extra, set())
         # 1.1.2 (backlog 46, 50b5c6a4): "searched first" on the upgrade search's row saves sweep.library_priority, the
-        # order of the libraries only (no cap, lane share or guard, never a writer switch); nothing else joins
+        # order of the libraries only (no cap, lane share or guard, never a writer switch). 1.2.9: the two holds, which only
+        # keep files from being searched for; nothing else joins
         self.assertEqual(S.form_config_paths(h), ["service.jobs", "sweep.quiet_hours", "sweep.batch", "sweep.pause",
                                                   "sweep.max_searches_per_day", "sweep.skip_file_only",
-                                                  "sweep.library_priority"])
+                                                  "sweep.library_priority", "sweep.hold_hdr", "sweep.hold_lossless"])
 
 
 class BigDemo(unittest.TestCase):
