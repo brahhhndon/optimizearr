@@ -298,7 +298,7 @@ class Form(unittest.TestCase):
         self.assertEqual(S.schedule_save_tone(f, self.cfg()), "warn")
         self.assertIsNone(S.schedule_save_tone(f, self.cfg(hold_hdr={"bravo": True})))
         self.assertEqual(S.schedule_saved_words(self.cfg(), self.cfg(hold_hdr={"bravo": True}, hold_lossless={"bravo": True})),
-                         ["bravo: hold files with HDR on; hold files with lossless sound on"])
+                         ["bravo: hold files with HDR on and hold files with lossless sound on"])
         self.assertEqual(S.schedule_saved_words(self.cfg(hold_hdr={"bravo": True}), self.cfg()), ["bravo: hold files with HDR off"])
 
     def test_the_field_is_off_by_default_and_a_refused_save_keeps_the_ticks(self):
@@ -350,6 +350,10 @@ class Page(SC.Base):
         names = re.findall(r"name='(hold_(?:hdr|lossless)_[^']+)'( checked)?", tab)
         self.assertTrue(names)
         self.assertFalse([n for n, on in names if on])
+        # on a phone a label is a flex box: its words are one item, after the switch
+        field = re.search(r"<div id=hold-files>.*?</div>", tab, re.S).group(0)
+        self.assertEqual(len(re.findall(r"class=sw name='hold_[^>]*> <span>(?:(?!</label>).)*hold files with[^<]*</span></label>", field)), len(names))
+        self.assertIn("div.pacegrid label:has(>input.sw){flex-direction:row", S.CSS)
         name = next(n for n, _ in names if n.startswith("hold_hdr_"))
         lib, on = name[len("hold_hdr_"):], S.service_config(self.live())["jobs"]["sweep"].get("enabled")
         form = {"section": "schedule", "en_sweep": "on" if on else "", "hold_shown": "1", name: "on"}

@@ -3091,7 +3091,7 @@ SWEEP_HOLD_WORDS = (
     "upgrade search never looks for a better file for the library's files with it, nor for files whose picture or sound the app hasn't "
     "read yet. In a season, one such file is enough (if no episode is missing, Your own scores still looks for the others). Radarr and Sonarr can still "
     "take a release that comes by on its own. A search you start by hand and the fixes for a wrong language, poor 4K HDR and broken "
-    "files can still replace such a file; in a season, also the files beside it.")
+    "files can still replace such a file. In a season, that goes for the files beside it too.")
 
 
 def _sweep_holds_form(f, sw, cfg):
@@ -3131,8 +3131,8 @@ def sweep_holds_field(sw, libs, typed=None):
 
     def tick(k, n):
         on = f"{k}_{n}" in typed if typed else isinstance(sw.get(k), dict) and sw[k].get(n) is True
-        return (f"<label><input type=checkbox class=sw name='{k}_{_e(n)}'{' checked' if on else ''}> {_e(n)}: "
-                f"{CONFIG_KEY_WORDS[k + '_sweep']}</label>")
+        return (f"<label><input type=checkbox class=sw name='{k}_{_e(n)}'{' checked' if on else ''}> <span>{_e(n)}: "
+                f"{CONFIG_KEY_WORDS[k + '_sweep']}</span></label>")
     return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
             + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
             + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
@@ -3521,7 +3521,7 @@ def sweep_skip_file_only_field(sw, typed=None):
     sw = sw if isinstance(sw, dict) else {}
     on = ("sw_skip_file_only" in typed) if typed else sw.get("skip_file_only") is True
     return ("<input type=hidden name=sw_fo_shown value=1><label><input type=checkbox class=sw name=sw_skip_file_only"
-            f"{' checked' if on else ''}> skip titles a search can't fix (scored down by a file-only format)</label>"
+            f"{' checked' if on else ''}> <span>skip titles a search can't fix (scored down by a file-only format)</span></label>"
             + field_help(SKIP_FILE_ONLY_WORDS, block=True))
 
 

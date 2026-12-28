@@ -24,7 +24,9 @@ div.pacegrid label.off{color:var(--mut)}div.pacegrid label.off input{opacity:.55
 @media (min-width:761px){td.laddr code{white-space:nowrap;overflow-wrap:normal;word-break:normal}td.laddr>details>summary{white-space:nowrap}}/** S17: on a phone an Order select gets a line of its own ("Order: as synced" was cut beside the library
     select), and the header's Find field ends a placeholder too long for it with "…", not at its edge */
 @media (max-width:760px){form.filters>select#fsort{flex:1 1 100%}form.find input{text-overflow:ellipsis}}/** S20: the Indexers filter box a step under the lead; Tasks' Took (right-aligned) apart from Next */
-p.ixlead{margin-bottom:14px}td.took{white-space:nowrap;padding-right:22px}@media (max-width:760px){div.pacegrid label{display:flex;flex-direction:column-reverse;align-items:flex-start;gap:3px;font-weight:600;color:var(--hi)}}
+p.ixlead{margin-bottom:14px}td.took{white-space:nowrap;padding-right:22px}@media (max-width:760px){div.pacegrid label{display:flex;flex-direction:column-reverse;align-items:flex-start;gap:3px;font-weight:600;color:var(--hi)}
+/** 1.2.9: a switch stays before its words */
+div.pacegrid label:has(>input.sw){flex-direction:row;align-items:center;gap:10px}}
 @media (min-width:1200px){div.igrid.rgrid{grid-template-columns:minmax(0,1fr)}}
 details.icard:not(.hide):not(.pop):not(.intro):not(.more):not(.grp):not(.ssn)>summary::before{content:none;display:none}details.icard .iwhat,details.icard .ifound{padding-left:0}details.icard .iact.iclose{display:none}details.icard[open] .iact:not(.iclose){display:none}details.icard[open] .iact.iclose{display:inline-flex;align-items:center;visibility:visible}
 /** M29 (1.0.6): the weekly report: Needs you's To fix link beside its heading; the gauge centered over the tiles on a phone */
