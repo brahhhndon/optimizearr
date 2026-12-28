@@ -10284,12 +10284,13 @@ class Service(PushRetry):
         env = man["env"] if man else self.key_env_for("arr", name)
         if not (man or name in _wiz_insts(self.cfg)) or not env:
             raise ValueError(f"{str(name)[:60]}: not a library on this step with a key variable")
-        prev = None
+        prev, live = None, False
         if value:
             # a typed key is kept only if its test passes; a refused one puts back the key saved before (or
             # none), so a working key never goes because of a typo
             with self.secrets_lock:
                 prev = copy.deepcopy(((self._store().get("keys") or {}).get(env)))
+                live = arrtool.saved_key_state(self.cfg or {}, self._store(), env) == "saved"
             self.save_key(env, value, draft=urls, **({"manual": man} if man else {}))
         ok, lines = self.test_key(env, draft=urls, **({"manual": man} if man else {}))
         words = key_test_words(lines)
@@ -10304,11 +10305,13 @@ class Service(PushRetry):
                 self._save_store(d)
             self.log("service").write(f"{self.clock():%m-%d %H:%M} {env}: the typed key failed its test and was not "
                                       "kept\n")
-            # the library's name, what happened to the typed key, then the test's own sentence (its label left out:
-            # the name already says which)
-            said = _KEY_FAILED_LEAD_RX.sub("", words or "", count=1) or "Its test failed."
-            words = (f"{name}: the typed key wasn't kept" + (". The one saved before is unchanged. " if prev else
-                                                             ", and no key is saved for it yet. ") + said)
+        if not ok:
+            # the library's name, what happened to the typed key, then the test's own sentence and the row's fix
+            words = wiz_key_words(name, lines, bool(value), bool(prev))
+        elif live and name in urls:
+            # one key a library: the one the jobs used until now was for the config's address
+            words += (f" {name} isn't read until you save this setup: its key is now kept for the new address, and your "
+                      "settings still have the old one.")
         if ok and name not in urls and not man:
             self.after_key_ok()            # the config's own address: the jobs can use it now
         url = str((wizard_cfg(self.cfg or {}, urls, [man] if man else None).get("instances") or {}).get(name, {})

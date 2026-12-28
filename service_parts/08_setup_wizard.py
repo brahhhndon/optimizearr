@@ -1341,7 +1341,11 @@ WIZ_ROW_FIX = {"key": "Paste the key again in this row and press Save and test."
                "login": "Paste the key again in this row and press Save and test.",
                "down": "Correct the address in this row, then press Save and test.",
                "timeout": "Correct the address in this row, then press Save and test.",
-               "dns": "Correct the address in this row, then press Save and test."}
+               "dns": "Correct the address in this row, then press Save and test.",
+               "redirect": "Correct the address in this row, then press Save and test.",
+               "webpage": "Correct the address in this row, then press Save and test.",
+               "notfound": "Correct the address in this row, then press Save and test.",
+               "tls": "Correct the address in this row, then press Save and test."}
 
 
 def wiz_reach_kind(why):

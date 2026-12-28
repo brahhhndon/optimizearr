@@ -145,6 +145,66 @@ class WizardKeys(KeysBase):
         self.assertIn("class=warnst", page)
 
 
+class PutRightInItsRow(KeysBase):
+    """a key or an address step 2 refused is put right in its row: Settings → Keys would test the address the config
+    still has, where the right key fails too"""
+    ERRORS = (("HTTP 401 (wrong API key, or a proxy in front wants its own login)", "refused the key", "key"),
+              ("<urlopen error [Errno 111] Connection refused>", "Nothing answered", "down"),
+              ("timed out", "didn't answer in time", "timeout"),
+              ("<urlopen error [Errno -2] Name or service not known>", "wasn't found", "dns"))
+
+    def answer(self, err):
+        words = T.conn_words("Radarr", err, TYPED, "radarr")
+        self.svc.key_runner = lambda args, *a, **k: subprocess.CompletedProcess(
+            args, 1, f"  FAILED Radarr API key (library: radarr): {words}\nTEST KEY: FAILED RADARR_API_KEY\n", "")
+
+    def box(self, h):
+        page = self.req("GET", h["Location"], self.ck)[1].decode()
+        return re.search(r"<section class=bad id=msg.*?</section>", page, re.S).group(0)
+
+    def test_the_answer_names_the_row_and_links_nowhere(self):
+        for err, said, kind in self.ERRORS:
+            with self.subTest(kind=kind):
+                self.answer(err)
+                box = self.box(self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})[2])
+                self.assertIn("the typed key wasn't kept", box)
+                self.assertIn(S._e(said), box)
+                self.assertIn(S._e(S.WIZ_ROW_FIX[kind]), box)
+                self.assertNotIn("/settings", box)
+                self.assertNotIn(S.KEYS_PAGE_WORDS, box)
+
+    def test_two_refused_keys_keep_their_sentences_apart_from_the_exact_errors(self):
+        plain, exact = S.split_said(S.said_join([S.said_with("radarr: no.", "HTTP 401"), "sonarr: paste it.",
+                                                 S.said_with("r2: no.", "timed out")]))
+        self.assertEqual((plain, exact), ("radarr: no. sonarr: paste it. r2: no.", "HTTP 401 · timed out"))
+
+    def test_settings_keys_says_the_keys_name_whole(self):
+        """the name's own brackets ("library: radarr") were read as the lead of the error"""
+        self.answer(self.ERRORS[3][0])
+        _, _, h = self.post("/settings/key", {"env": "RADARR_API_KEY", "value": "k" * 32})
+        t = self.svc.flash[re.search(r"error=([0-9a-f]+)", h["Location"]).group(1)]
+        plain, fix, exact = S.flash_err_parts(t)
+        self.assertRegex(plain, r"\A[^:]*(?:\(library: radarr\))? saved, but it failed its test\. The host name")
+        self.assertIn("tab=libraries", fix)                       # there the address is on another tab
+        self.assertIn("Name or service not known", exact)
+
+    def test_a_key_in_use_says_that_the_library_waits_for_the_save(self):
+        self.svc.save_key("RADARR_API_KEY", "o" * 32)                                   # the one the jobs use now
+        _, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "k" * 32})
+        page = self.req("GET", h["Location"], self.ck)[1].decode()
+        self.assertIn(S._e("radarr isn't read until you save this setup"), page)
+        self.assertEqual(T.saved_key_state(self.svc.cfg, self.store(), "RADARR_API_KEY"), "moved")
+        # the second time nothing new stops, and a first key never stopped anything
+        _, _, h = self.go(go="key~radarr", **{"url~radarr": TYPED, "key~radarr": "n" * 32})
+        self.assertNotIn("until you save this setup", self.req("GET", h["Location"], self.ck)[1].decode())
+
+    def test_the_configs_own_address_says_nothing_of_waiting(self):
+        self.svc.save_key("RADARR_API_KEY", "o" * 32)
+        _, _, h = self.go(go="key~radarr", **{"url~radarr": self.svc.cfg["instances"]["radarr"]["url"],
+                                              "key~radarr": "k" * 32})
+        self.assertNotIn("until you save this setup", self.req("GET", h["Location"], self.ck)[1].decode())
+
+
 class HandAddedKey(KeysBase):
     """step 2's Add one by hand: the new library's row is in the table above at once, with the same key field, and
     its key goes through the same Save and test (saved for its own address, tested there in a run-only config)"""

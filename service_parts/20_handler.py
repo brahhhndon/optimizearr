@@ -4228,10 +4228,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         go = f.get("go", "")
         i = int(f["step"]) if _WIZ_STEP_RX.match(f.get("step", "")) else 1
 
-        def to(step, msg=None, err=None):
+        def to(step, msg=None, err=None, here=False):       # here: what to do is on that step, so no link elsewhere
             if not html_:
                 return self._send(400 if err else 200, f"{arrtool.redact(err or msg or 'ok')}\n")
-            say = f"error={svc.flash_error(arrtool.redact(err))}" if err else f"msg={svc.flash_error(msg)}" if msg else ""
+            say = f"error={svc.flash_error(arrtool.redact(err), FLASH_HERE if here else '')}" if err else \
+                f"msg={svc.flash_error(msg)}" if msg else ""
             at = f"step={step}" if step else ""              # none: where the wizard opens (wizard_open_step)
             loc = "/wizard" + ("?" if at or say else "") + "&".join(x for x in (at, say) if x)
             return self._send(303, "ok", extra={"Location": loc})
@@ -4360,7 +4361,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     (good if ok else bad).append(words or f"{n}: {'the key works' if ok else 'the test failed'}.")
                 svc.wizard_store(dict(state, keytest=tests))
                 if bad:
-                    return to(2, err=" ".join(bad + good))
+                    return to(2, err=said_join(bad + good), here=True)
                 if go == "next":
                     svc.wizard_store(dict(svc.wizard_load(), step=3))
                     svc.wizard_read_profiles(draft)
@@ -4996,6 +4997,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                                   if row.get("state") in ("saved", "env") else ""))
                 ok, lines, kept_old, tested = svc.save_and_test_key(env, f.get("value", ""))
                 msg = key_save_words(row or {"env": env}, ok, lines, kept_old, tested)
+                at_ = FLASH_HERE if not ok and KEYS_PAGE_WORDS in msg else ""      # its field is where the answer shows
                 if not tested:
                     fix_key = "notify_test"
                 if ok and tested:
@@ -5005,14 +5007,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     # the red box
                     return self._send(303, "ok", extra={"Location": f"/wizard?step={int(f['step'])}&"
                                                                     f"{'msg' if ok else 'error'}="
-                                                                    + svc.flash_error(msg)})
+                                                                    + svc.flash_error(msg, at_)})
                 if card and html_:
                     # 3.F8: back to the card it was typed on, open, the answer naming the service
                     return self._send(303, "ok" if ok else "refused", extra=dict(extra, Location=(
                         f"/settings?tab=integrations&open={card}&{'msg' if ok else 'error'}="
-                        + svc.flash_error(msg) + f"#int-{card}")))
+                        + svc.flash_error(msg, at_) + f"#int-{card}")))
                 if not ok and html_:
-                    return self._send(303, "ok", extra=dict(extra, Location="/settings?error=" + svc.flash_error(msg)
+                    return self._send(303, "ok", extra=dict(extra, Location="/settings?error=" + svc.flash_error(msg, at_)
                                                             + "#key-" + urllib.parse.quote(env, safe="")))
                 extra["_anchor"] = "#key-" + urllib.parse.quote(env, safe="")      # back to its row (a name save_key accepted)
             elif path == "/settings/remove":

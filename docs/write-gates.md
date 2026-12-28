@@ -790,7 +790,8 @@ everywhere.
   or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
   such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
   saved there, so a blank login never reaches the config.
-  On step 2 (static connection) each library's row holds a `key~NAME` field, saved by its **Save and test** or by
+  On step 2 (static connection) a refused key is put right in its row (`wiz_key_words`): the answer has no link to
+  Keys, which would test the config's old address. Each library's row holds a `key~NAME` field, saved by its **Save and test** or by
   Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
   `test-key --url NAME=URL`; a typed key whose test fails is not kept). A library added by hand on that step (in the
   draft, not yet in the config) has the same row and the same path: its variable counts as the config's only for
