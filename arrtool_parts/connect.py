@@ -209,13 +209,8 @@ class _ReadOnce:
     def __getattr__(self, name):
         return getattr(self._cli, name)
 
-    @property
-    def timeout(self):
-        return self._cli.timeout
-
-    @timeout.setter
-    def timeout(self, secs):                     # queue_read gives a long queue more time: the client sends, so it is told
-        self._cli.timeout = secs
+    # queue_read gives a long queue more time: the client sends, so it is told
+    timeout = property(lambda self: self._cli.timeout, lambda self, secs: setattr(self._cli, "timeout", secs))
 
     def keep(self, path, value):
         self._got[path] = value
