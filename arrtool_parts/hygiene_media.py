@@ -1755,14 +1755,18 @@ def cmd_media_check(model, args):
         conf = model.c[kind]
         wpath = state_path(model, f"{kind}-watched.json")
         prev = (read_json_quiet(wpath) or {}).get("watched") or []
+        old = was.get(kind) if isinstance(was, dict) and isinstance(was.get(kind), dict) else None
+        if old and old.get("error"):        # it failed last time: what the last good check found
+            old = old["last"] if isinstance(old.get("last"), dict) else None
         try:
             mc = MediaServerClient(kind, conf)
-            old = was.get(kind) if isinstance(was, dict) else None
-            rep, watched = plex_check(model, clients, mc, conf, prev, old=old if isinstance(old, dict) else None,
+            rep, watched = plex_check(model, clients, mc, conf, prev, old=old,
                                       down=libs_not_read(model))
         except RuntimeError as e:
             errors += 1
             out["servers"][kind] = {"label": MS_LABEL[kind], "error": redact(str(e))[:300]}
+            if old:
+                out["servers"][kind]["last"] = old
             print(f"\n{MS_LABEL[kind]}: NOT READ ({redact(e)})")
             continue
         rep["label"] = mc.label

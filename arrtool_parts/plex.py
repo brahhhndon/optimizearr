@@ -324,15 +324,18 @@ def version_titles(files, own):
     return [{k: t[k] for k in ("instance", "id", "title", "year")} for t in out.values()], loose
 
 
-def arr_library_read(cli, app, pfiles):
+MS_EMPTY_RUNS = 3              # empty answers in a row before a library that had files counts as empty
+
+
+def arr_library_read(cli, app):
     """1.2.10 (S10-4): one library's (root folders, titles, [(title, file)]) for a media server check, or None when they
-    didn't all come: no root folder for a library with titles, or no title where the server has files (pfiles)"""
+    didn't all come, as no root folder for a library with titles. No title at all: plex_check decides"""
     try:
         roots, lib = cli.get("/rootfolder"), cli.get("/movie" if app == "radarr" else "/series")
         if not isinstance(roots, list) or not isinstance(lib, list):
             return None
         roots = [r["path"] for r in roots if isinstance(r, dict) and r.get("path")]
-        if lib and not roots or not lib and any(_under(p, roots) for p in pfiles):
+        if lib and not roots:
             return None
         return roots, lib, list(iter_files(cli, app, lib))
     except (RuntimeError, OSError, ValueError):
@@ -366,7 +369,8 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None, old=None, do
     secs, pfiles, items = plex_library(pc, pmap)
     plex_roots = [r for s_ in secs for r in s_["roots"]]
     rep = {"at": now().isoformat(timespec="seconds"), "sections": secs, "instances": {}, "missing": [], "stale": [], "unmanaged": [],
-           "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}}
+           "duplicates": [], "unmatched": [], "watched_lost": [], "durations": {}, "empty_runs": {}}
+    was = old["instances"] if isinstance((old or {}).get("instances"), dict) else {}
     try:                                     # the server's own id: the page's Open in Plex needs it (no secret)
         rep["machine"] = str(pc.get("/identity").get("machineIdentifier") or "")[:80] \
             if isinstance(pc, PlexClient) else ""
@@ -376,7 +380,12 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None, old=None, do
     for n, (cli, app, ver) in clients.items():
         if app not in ("radarr", "sonarr"):
             continue
-        got = arr_library_read(cli, app, pfiles)
+        got = arr_library_read(cli, app)
+        if got and not got[1] and _int0((was.get(n) or {}).get("files")):
+            # it had files at the last check: "no titles" may be a start-up, until it says so MS_EMPTY_RUNS times
+            empty = _int0(((old or {}).get("empty_runs") or {}).get(n)) + 1
+            if empty < MS_EMPTY_RUNS:
+                rep["empty_runs"][n], got = empty, None
         if got is None:
             unread.add(n)
             continue
@@ -475,6 +484,10 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None, old=None, do
             now_ids.setdefault(i, it)
             if it["viewed"] is None:             # its played state wasn't read: neither watched nor lost
                 unsure.add(i)
+    # a played state that was wanted and didn't come: the marks it had lost stay listed, and nothing is "clean"
+    wanted = conf.get("watch_history") is not False
+    rep["watch_unread"] = bool(unsure) and wanted
+    had_lost = {str(r.get("rk")) for r in (old or {}).get("watched_lost") or [] if isinstance(r, dict)} if wanted else set()
     # 1.2.10 (F12-1): a lost mark stays in the snapshot, and on the list, until the title is watched again or gone
     marks = set(watched)
     for i in prev_watched or []:
@@ -482,7 +495,7 @@ def plex_check(model, clients, pc, conf, prev_watched, now_ts=None, old=None, do
         if it is None or seen_ids & set(it.get("ids") or [it["id"]]):
             continue
         marks.add(i)
-        if it["rk"] in lost or i in unsure:
+        if it["rk"] in lost or i in unsure and str(it["rk"]) not in had_lost:
             continue
         lost.add(it["rk"])
         total["watched_lost"] += 1
@@ -509,12 +522,14 @@ NOTHING_COMPARED = "nothing compared: no {s} library covers your libraries' fold
 
 
 def nothing_found_words(reps, label):
-    """a media server check's headline when it found nothing: "clean" only when every library was read and compared"""
+    """a media server check's headline when it found nothing: "clean" only when every library was read and compared, and
+    the played state when it was wanted"""
     ins = [v for r in reps for v in r["instances"].values()]
     if ins and not any(v.get("in_plex_roots") for v in ins):
         return NOTHING_COMPARED.format(s=label)
     if not any(r.get("not_read") for r in reps):
-        return "clean"
+        return "nothing found in what it read (the watched state wasn't)" if any(r.get("watch_unread") for r in reps) else \
+            "clean"
     return "nothing found in what it read" if any(not v.get("not_read") for v in ins) else "nothing checked"
 
 

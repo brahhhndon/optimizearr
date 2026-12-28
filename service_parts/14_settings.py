@@ -1371,7 +1371,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
 
     def found_words(pc):
         found = ms_disagree_n(pc)
-        return ("nothing in what it read" if not found and pc.get("not_read") else
+        return ("nothing in what it read" if not found and (pc.get("not_read") or pc.get("watch_unread")) else
                 "they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
 
     if failed:
@@ -1465,14 +1465,17 @@ def ms_check_result(pc, found, sv):
     said = ("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and ms_none_compared(pc) else
             ms_counts_line(found, sv) if found else
             "<p class=mut>Nothing found in the libraries it read.</p>" if unread else
+            "<p class=mut>Nothing found in what it read. The watched state couldn't be read.</p>" if pc.get("watch_unread") else
             f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>")
     return said + (f"<p class=warn>Not read by this check: {_e(', '.join(unread))}. What an earlier check found there "
                    "is kept.</p>" if unread else "")
 
 
 def ms_agree_words(pc, sv):
-    """a media server page's lead when the check found nothing: "agree" only when it read every library"""
-    return "Nothing found in the libraries the last check read" if ((pc or {}).get("not_read")) else \
+    """a media server page's lead when the check found nothing: "agree" only when it read every library, and the
+    watched state when it was wanted"""
+    return "Nothing found in the libraries the last check read" if (pc or {}).get("not_read") else \
+        "Nothing found in what the last check read" if (pc or {}).get("watch_unread") else \
         f"{_e(sv)}, Radarr and Sonarr agree"
 
 

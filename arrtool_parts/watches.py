@@ -2090,7 +2090,7 @@ def cmd_fleet(model, args):
                                                                "Give each app its own folder: Settings → Media "
                                                                "Management → Recycling Bin"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
-    out["instances"].update(other_arrs(model, disc, args.only, skip))
+    out["instances"].update(other_arrs(model, disc, args.only, skip, missed=missed))
     keep_unread(out["instances"], prev_rep, missed)
     out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
     out["coverage"] = []
@@ -2265,7 +2265,7 @@ def seen_unread(key, out, missed, has_prowlarr):
         rep = out.get(n)
         return isinstance(rep, dict) and bool(rep.get("error")) and (n == "qbit" or has_prowlarr)
     if check == "health":
-        return any(f["check"] == "health" for f in (out["instances"].get(n) or {}).get("findings") or [])
+        return any(f["check"] in ("health", "unreachable") for f in (out["instances"].get(n) or {}).get("findings") or [])
     return bool({check, f"{check}:danger"} & {c for v in (missed.get(n) or {}).values() for c in v})
 
 

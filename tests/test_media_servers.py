@@ -468,6 +468,40 @@ class LibraryCheck(Base):
             self.assertEqual(run(), (False, [], marks))
         self.ms.played.clear()
         self.assertEqual(run(), (True, ["Alpha"], marks))
+        with mock.patch.object(T, "ms_played", side_effect=RuntimeError("timed out")):
+            self.assertEqual(run(), (False, ["Alpha"], marks))         # listed before: it stays
+
+    def test_clean_only_with_the_played_state_it_wanted(self):
+        rep = {"instances": {"radarr": {"in_plex_roots": True}}, "not_read": [], "counts": {}}
+        self.assertEqual(T.nothing_found_words([rep], "X"), "clean")           # read, or watch_history is off
+        self.assertIn("Clean", S.ms_check_result(rep, {}, "X"))
+        gap = dict(rep, watch_unread=True)
+        self.assertNotIn("clean", T.nothing_found_words([gap], "X"))
+        self.assertNotIn("Clean", S.ms_check_result(gap, {}, "X"))
+        self.assertNotIn("agree", S.ms_agree_words(gap, "X"))
+        self.assertIn("agree", S.ms_agree_words(rep, "X"))
+
+    def test_a_run_the_server_failed_keeps_the_last_good_check(self):
+        """1.2.10: one failed run forgot what the check had found, on To fix and for the next run"""
+        path = os.path.join(self.cfg["state_dir"], T.MS_CHECK_REPORT)
+
+        def run():
+            self.run_cmd("media-check")
+            with open(path) as fh:
+                return json.load(fh)["servers"][self.KIND]
+        good = run()
+        with mock.patch.object(T, "plex_check", side_effect=RuntimeError("down")):
+            for _ in range(2):
+                bad = run()
+                self.assertIn("down", bad["error"])
+                self.assertEqual(bad["last"], good)
+        svc = S.Service(self.cpath, runner=CT.FakeRunner(None), clock=CT.Clock(), notifier=lambda t, m: None)
+        self.assertTrue([i for i in svc.fix_items() if i["area"] == "plex"])
+        seen = []
+        real = T.plex_check
+        with mock.patch.object(T, "plex_check", side_effect=lambda *a, **kw: seen.append(kw["old"]) or real(*a, **kw)):
+            self.assertNotIn("last", run())
+        self.assertEqual(seen, [good])
 
     def test_server_down_is_reported_not_raised(self):
         self.srv.close()

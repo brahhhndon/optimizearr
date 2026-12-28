@@ -1,6 +1,6 @@
 """The fleet doctor (read-only on every instance), the sweep's health/command/queue
 guards, the history rollup and the first-run checklist. Offline. Run: python3 -m unittest discover -s tests -v"""
-import io, json, os, shutil, sys, tempfile, time, unittest
+import io, json, os, shutil, sys, tempfile, time, types, unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
@@ -417,6 +417,41 @@ class Fleet(RV.Base):
         self.assertNotIn("NOT CHECKED", out)
         run(lambda *a: ([], {"apps": 0}))
         self.assertNotIn("NOT CHECKED", run(down)[1])                          # solved before: nothing is held
+
+    def test_an_alert_on_another_app_is_held_while_it_is_not_read(self):
+        """1.2.10 (S10-3): Lidarr restarting, or one settings block of it, closed its open alert as solved"""
+        answers = {"/system/status": {"appName": "Lidarr", "version": "2.0"}, "/health": [],
+                   "/config/naming": {"id": 1, "renameTracks": True},
+                   "/config/mediamanagement": {"id": 1, "recycleBin": "/data/usenet/bin"}}      # serious: it alerts
+        broken = set()
+
+        def get(p):
+            if p in broken:
+                raise RuntimeError("HTTP 503")
+            return answers[p]
+        disc = {"lidarr": ("http://lidarr:8686/api/v3", "k")}
+        real = T.other_arrs
+
+        def bins(rep):
+            return [f for f in rep["instances"]["lidarr"]["findings"] if f["check"] == "recycle-bin"]
+        with mock.patch.object(T, "discover", lambda m: disc), mock.patch.object(
+                T, "other_arrs", lambda *a, **kw: real(*a, make_client=lambda *b: types.SimpleNamespace(get=get), **kw)):
+            rc, out, first = self.fleet()
+            self.assertEqual((rc, len(bins(first))), (1, 1), out)
+            for gone in ("/system/status", "/config/mediamanagement"):
+                with self.subTest(gone=gone):
+                    broken.add(gone)
+                    rc, out, rep = self.fleet()
+                    self.assertEqual((rc, bins(rep)), (0, bins(first)), out)
+                    self.assertIn("not-checked", [f["check"] for f in rep["instances"]["lidarr"]["findings"]])
+                    self.assertGreater(S.fleet_open_count(out.splitlines()[-1]), 0)      # the open alert stays open
+                    broken.clear()
+                    rc, out, rep = self.fleet()
+                    self.assertEqual((rc, rep["new"]), (0, []), out)
+            answers["/config/mediamanagement"]["recycleBin"] = "/data/recycle/lidarr"
+            self.assertEqual(bins(self.fleet()[2]), [])                                  # read, and fine: gone
+            answers["/config/mediamanagement"] = {}
+            self.assertEqual(bins(self.fleet()[2]), [])                                  # no answer is not "no bin"
 
     def test_fleet_writes_nothing_and_reads_protected_ones(self):
         self.sonarr.health = [DL_DOWN]

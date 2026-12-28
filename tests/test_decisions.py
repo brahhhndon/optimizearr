@@ -763,11 +763,25 @@ class PlexCheck(unittest.TestCase):
             self.assertEqual((rep["missing"], rep["stale"]), (old["missing"], old["stale"]), name)
             self.assertEqual(rep["counts"], old["counts"], name)
             self.assertTrue(rep["instances"]["radarr"]["not_read"], name)
+            if name == "no titles":
+                continue
             rep, _ = self.check(arr, plex)                                       # no earlier report: nothing claimed
             self.assertEqual((rep["not_read"], rep["stale"], rep["instances"]), (["radarr"], [], {}), name)
             self.assertEqual(T.nothing_found_words([rep], "Plex"), "nothing checked", name)
         rep, _ = self.check(FakeRadarr([]), FakePlex([]))                        # really empty, on both sides
         self.assertEqual((rep["not_read"], T.nothing_found_words([rep], "Plex")), ([], "clean"))
+
+    def test_an_empty_library_counts_after_three_checks(self):
+        """1.2.10 (S10-4): an empty library that shares its folder was "not read" for good"""
+        plex = FakePlex([pm("A", ["/media/movies/A/a.mkv"], rk=1)])
+        old = self.check(FakeRadarr([self.movie(1, self.A)]), plex)[0]
+        seen = []
+        for _ in range(4):
+            old = self.check(FakeRadarr([]), plex, old=old)[0]
+            seen.append((old["not_read"], old["instances"]["radarr"]["files"]))
+        self.assertEqual(seen, [(["radarr"], 1), (["radarr"], 1), ([], 0), ([], 0)])
+        back = self.check(FakeRadarr([]), plex)[0]                               # it never had a file: empty at once
+        self.assertEqual(back["not_read"], [])
 
     def test_a_lost_watched_mark_stays_until_it_is_watched_again_or_gone(self):
         """1.2.10 (F12-1)"""

@@ -12466,6 +12466,7 @@ class Service(PushRetry):
             out["check"] = {
                 "at": str(pc.get("at") or mc.get("at") or "") or None, "error": None,
                 "watch_read": bool(pc.get("watch_read")), "not_read": _strs(pc.get("not_read")),
+                "watch_unread": pc.get("watch_unread") is True,
                 "counts": {str(k): _int(v) for k, v in (pc.get("counts") or {}).items()}
                 if isinstance(pc.get("counts"), dict) else {},
                 "instances": {str(n): {"files": _int(v.get("files")), "missing": _int(v.get("missing")),
@@ -16499,7 +16500,9 @@ class Service(PushRetry):
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
             r = ((mc or {}).get("servers") or {}).get(kind) if isinstance(mc, dict) and \
                 isinstance(mc.get("servers"), dict) else None
-            if isinstance(r, dict) and not r.get("error"):
+            if isinstance(r, dict) and r.get("error"):
+                r = r.get("last")                # 1.2.10: the server didn't answer: what the last good check found stays
+            if isinstance(r, dict):
                 srcs.append((kind, arrtool.MS_LABEL[kind], r))
         sec_lib = {}                     # (server, its library's name) -> the one arr library it holds
         lib_sec = {}                     # (server, arr library) -> the names of its libraries there
