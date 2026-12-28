@@ -2640,7 +2640,7 @@ def plan_moves(model, name, app, R, profiles, items, files, ops):
         if unresolved:
             # what the page's button may take off the lists. The block itself stays until they are off
             ops["overlay_gone"] = {"entries": overlay_gone(model, name, items, app), "of": len(unresolved),
-                                   "titles": len(items)}
+                                   "titles": sum(1 for it in items if _has_copy(app, it))}    # as the audit counts: with a file
             ops["notes"].append(f"{len(unresolved)} overlay titles not found live (deleted or renamed): "
                                 f"{', '.join(repr(t) for t in unresolved[:8])}{' ...' if len(unresolved) > 8 else ''}")
         if suppressed:

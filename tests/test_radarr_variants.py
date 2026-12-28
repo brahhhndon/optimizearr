@@ -192,6 +192,9 @@ class OnlyAdds(RadarrVariants):
         got = ops["overlay_gone"]
         self.assertEqual(got["entries"], [{"list": "Keep", "title": gone["title"], "year": 1980, "id": 999999}])
         self.assertEqual((got["of"], got["titles"]), (4, len(self.radarr.items)))
+        # 1.2.8 (L5-2): a rebuilt app lists its titles before their files: only those with a file count, as in the audit
+        self.radarr.files = [f for f in self.radarr.files if f["movieId"] != FAST]
+        self.assertEqual(self.radarr_plan()[1]["overlay_gone"]["titles"], len(self.radarr.items) - 1)
 
 
 class LosslessPrecedence(RadarrVariants):

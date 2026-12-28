@@ -3291,7 +3291,7 @@ class Service(PushRetry):
     def overlay_gone(self, instance, ops):
         """1.2.8 (M2-1): the deleted titles a plan found on this library's per-title lists that are still on them, staged
         changes included -> [{"list", "title", "year", "id"}]. None at all unless the plan's answer held about as many
-        titles as the last audit's: after an empty or much shorter answer a title that is missing says nothing"""
+        titles with a file as the last audit's: after an empty or much shorter answer a title that is missing says nothing"""
         got = ops.get("overlay_gone") if isinstance(ops, dict) else None
         rows = [r for r in (got.get("entries") if isinstance(got, dict) else None) or [] if isinstance(r, dict) and _int(r.get("id")) > 0]
         if not rows:
@@ -3317,10 +3317,14 @@ class Service(PushRetry):
             ops = self._read_json(pr.get("file") or "")["instances"][n]["ops"]
         except (OSError, ValueError, KeyError, TypeError):
             raise ValueError("That plan can't be read any more: run plan again. Nothing was staged.")
-        rows = self.overlay_gone(n, ops)
+        staged = [e for e in self.pending_edits() if e.get("instance") == n]
+        i = next((i for i, e in enumerate(staged) if e["kind"] == "unlist"), len(staged))
+        # one that came back and was put on a list after an earlier press keeps that newer choice (L5-3)
+        back = {e.get("id") for e in staged[i:] if e["kind"] == "overlay"}
+        rows = [r for r in self.overlay_gone(n, ops) if r["id"] not in back]
         if not rows:
             raise ValueError("No deleted title is left on that library's lists. Nothing was staged.")
-        old = next((e["entries"] for e in self.pending_edits() if e["kind"] == "unlist" and e.get("instance") == n), [])
+        old = [x for e in staged[i:i + 1] for x in e["entries"] if x.get("id") not in back]
         return {"kind": "unlist", "instance": n, "key": "gone", "id_key": OVERLAY_ID[ops["app"]],
                 "entries": old + [{k: r.get(k) for k in ("title", "year", "id")} for r in rows]}
 
@@ -3970,7 +3974,8 @@ class Service(PushRetry):
         ent = self.resolve_overlay_title(n, app, edit.get("item"), edit.get("title"), edit.get("year"), snap)
         idk = OVERLAY_ID[app]
         live = ((self.live_overlay()["instances"].get(n) or {}).get("variants") or {}).get(v) or []
-        if any(isinstance(x, dict) and x.get(idk) == ent[idk] for x in live):
+        off = {x.get("id") for e in self.pending_edits() if e["kind"] == "unlist" and e.get("instance") == n for x in e["entries"]}
+        if ent[idk] not in off and any(isinstance(x, dict) and x.get(idk) == ent[idk] for x in live):
             raise ValueError(f"{ent['title']} is already in {n}'s {v} list")
         return {"kind": "overlay", "instance": n, "variant": v, "title": str(ent["title"]), "year": ent["year"],
                 "id_key": idk, "id": ent[idk], "key": f"{idk}:{ent[idk]}"}

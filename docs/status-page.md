@@ -798,7 +798,8 @@ Settings' Save buttons are off, with links to review or discard them.
    Keep or Efficient) and why (a title on the lists that the library no longer has, named), then what to do (correct
    the Keep / Efficient lists, then run plan again). A title with a TMDB or TVDB id that its library doesn't have any
    more was deleted: **Take the N deleted titles off the lists** (1.2.8) stages that, and the lists change at Apply. The
-   button isn't there when the library answered with far fewer titles than the last audit saw. An entry without an id
+   button isn't there when the library has far fewer titles with a file than the last audit saw. After you rebuilt Radarr or
+   Sonarr, wait until all titles are back. An entry without an id
    may be a renamed title, so it stays and still holds the moves back. Where the lists are kept (`overlay.json`) and the `overlay-pin`
    command are in a fold under it. Each library's fold in step 2 names what its plan held back beside its counts
    ("no changes · held back: moves out of Keep or Efficient"), and inside it each of the plan's `note:` lines is a

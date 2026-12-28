@@ -1454,7 +1454,7 @@ def gone_titles_html(lib):
             + post_form(UNLIST_POST, {"instance": lib.get("instance") or "", "plan": lib.get("plan_at") or ""},
                         f"Take the {plural(len(names), 'deleted title')} off the lists", "small",
                         aria=f"Take the {plural(len(names), 'deleted title')} off the lists of {lib.get('instance')}")
-            + "<p class=mut>Only stages it: the lists change when you Apply."
+            + "<p class=mut>Only stages it: the lists change when you Apply. Just rebuilt this library's app? Wait until all titles are back."
             + (f" {plural(left, 'other entry', 'other entries')} may be a renamed title, so "
                f"{'it stays' if left == 1 else 'they stay'} and moves are still held back." if left > 0 else "") + "</p>")
 
