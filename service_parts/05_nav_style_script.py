@@ -2342,7 +2342,7 @@ JUMP_FIELDS = {
     "/settings?tab=notifications#when-how": ("Status page address, for links in notifications", "Daily digest at",
                                              "Quiet hours for notifications"),
     "/settings?tab=notifications#notify-targets": ("Chat id", "Include titles and details", "Leaving Soon only, for the household",
-                                                   "For one requester only", "Discord: as an embed colored by severity"),
+                                                   "For one requester only", "Discord: as an embed colored by severity", "Send"),
     "/settings?tab=general#general-card": ("Look for a new release once a day", "Other host names"),
     "/settings?tab=general#connection": ("Method", "Your Unraid server's IP", "Appdata folder"),
     "/settings?tab=general#folders": ("Folder paths",),
