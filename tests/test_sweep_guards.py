@@ -598,6 +598,9 @@ class HeldSeason(MissingSeasonGuarded):
     def test_a_protected_library_whole_runs(self):
         """sweep --apply behind the real protected rule (test_integration.Guarded): not listed, then listed, three days"""
         self.show(history=[imported(1, 1, None, app="sonarr", episode=11)])
+        # as in a real Sonarr, the missing episodes exist and are monitored: 1.2.8 reads them right before the search
+        self.sonarr.episodes = [{"id": i, "seriesId": 1, "seasonNumber": 1, "episodeNumber": i - 100, "monitored": True}
+                                for i in range(104, 108)]
         self.model.inst("sonarr")["mode"] = "protect"
         t0, sent = time.time(), []
 
