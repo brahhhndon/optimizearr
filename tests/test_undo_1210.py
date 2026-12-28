@@ -58,6 +58,16 @@ class PriorityPutBack(KF.Priorities):
         self.assertEqual((r["state"], self.prowlarr.records["/indexer/5"]["priority"]), ("left", 25))
         self.assertIn("put back or set from this page", r["why"])
         self.assertEqual(self.prowlarr.records["/indexer/6"]["priority"], 22)            # the other one goes on
+        # and after the journals were cleared by age
+        jd = os.path.join(self.tmp, "journals")
+        for f in os.listdir(jd):
+            os.remove(os.path.join(jd, f))
+        st = T.kf_load(self.model)
+        st["switches"]["indexer_priorities"]["last_write"] = ""
+        T.kf_save(self.model, st)
+        r = self.slow()
+        self.assertEqual((r["state"], r["why"]), ("left", "put back or set from this page: left alone"))
+        self.assertEqual(st["switches"]["indexer_priorities"]["reverts"], {})
 
     def test_the_buttons_and_the_switchs_own_steps_go_on(self):
         for via in ("indexer-suggested", "keep-fixed"):
@@ -122,6 +132,21 @@ class LabelRunStops(RL.Command):
         self.assertNotIn("may or may not", " ".join(res["summary"]))
         self.assertTrue(res["journal"])
 
+    def test_no_answer_and_then_a_library_that_cant_be_read(self):
+        """nothing confirmed as set, but something was sent: the report stays"""
+        real = T.connect
+
+        def two(model, only=None, **kw):
+            got = real(model, ["radarr"], **kw)
+            return dict(got, zz=got["radarr"])
+        self.model.c["instances"]["zz"] = dict(self.model.c["instances"]["radarr"])
+        with mock.patch.object(T, "connect", two), failing_read(3), mock.patch.object(
+                T, "journaled_write", side_effect=TimeoutError("no answer")):
+            rc, out = self.run_cmd(T.cmd_fix_resolution_label, **self.args(
+                apply=True, understood=True, file=["radarr:12:19:1920x800", "zz:12:19:1920x800"]))
+        res = self.last(out)
+        self.assertEqual((rc, res["ok"], [r.get("result") for r in res["rows"]]), (1, False, ["error"]))
+
 
 @only_own
 class RealGroupRunStops(LR.Command):
@@ -167,12 +192,14 @@ class UndoByName(unittest.TestCase):
 
     def test_another_name_is_refused(self):
         self.row(name="A")
-        ask = lambda name: T.fix_journaled_before(self.dir, "indexer-disable", "rad", 3, name)  # noqa: E731
-        self.assertEqual(ask("A"), (True, True))
-        with self.assertRaisesRegex(T.Abort, "the change was made to A, and that number is B now"):
-            ask("B")
+        ask = lambda name, v=True: T.fix_undo_refusal(self.dir, "indexer-disable", "rad", 3, v, "rad", name, "Enabled")  # noqa: E731
+        self.assertEqual(ask("A"), ("", False))
+        why, everything = ask("B")
+        self.assertIn("This was changed on A. rad now calls it B, so it was renamed or it is another one. Nothing was sent.", why)
+        self.assertFalse(everything)
+        self.assertTrue(ask("A", False)[1])                          # not the old value: the whole press stops, as before
         self.row()                                                    # a row that holds no name: as before
-        self.assertEqual(ask("B"), (True, True))
+        self.assertEqual(ask("B"), ("", False))
 
 
 @only_own
@@ -181,9 +208,25 @@ class UndoOfAnApp(AB.ActFixBase):
         self.run_act(do="indexer-priority", target="5", value="50")
         self.prowlarr.records["/indexer/5"]["name"] = "Another"
         self.prowlarr.sent.clear()
-        with self.assertRaisesRegex(T.Abort, "that number is Another now"):
+        with self.assertRaisesRegex(T.Abort, "Prowlarr now calls it Another, .* set Priority back to 25 in Prowlarr"):
             self.run_act(do="indexer-priority", target="5", value="25")
         self.assertEqual(self.prowlarr.sent, [])
+
+    def test_an_undo_to_the_buttons_own_value_checks_too(self):
+        with self.assertRaisesRegex(T.Abort, "not the old value"):
+            self.run_act(do="indexer-priority", target="5", value="50")
+        self.assertEqual(self.prowlarr.sent, [])
+
+    def test_one_renamed_indexer_doesnt_refuse_the_others(self):
+        do = "indexer-reject-blocklisted"
+        self.run_act(do=do, instance="rad", target="3,4")
+        self.rad.records["/indexer/3"]["name"] = "Another"
+        self.assertIn("Not changed: Another", self.run_act(do=do, instance="rad", target="3,4", value="false", preview=True)[
+            "preview"]["note"])
+        res = self.run_act(do=do, instance="rad", target="3,4", value="false")
+        self.assertEqual([r["name"] for r in res["refused"]], ["Another"])
+        on = [T.fix_get(self.rad.records[f"/indexer/{i}"], "fields." + T.REJECT_BLOCKLISTED_FIELD)[1] for i in (3, 4)]
+        self.assertEqual(on, [True, False])
 
 
 @only_own
@@ -198,6 +241,11 @@ class MonitorNamesIt(SC.Act):
         self.assertEqual(self.press("Made Up (2001)"), "kr: Made Up (2001) is now unmonitored")
         self.assertIn("Made Up (the button said Other Film) is now unmonitored", self.press("Other Film"))
         self.assertIn("(that number is Made Up now)", self.journal()[-1]["what"])
+
+    def test_a_longer_title_isnt_the_same_one(self):
+        same = T._same_row_title
+        self.assertTrue(same("It", "It (2017)") and same("Made Up", "Made Up · S02E03") and same("Foo (2005)", "Foo (2005)"))
+        self.assertFalse(same("It", "Italian Film (2017)") or same("Made Up", "Made Up Too"))
 
 
 if __name__ == "__main__":

@@ -208,6 +208,13 @@ def release_row(r):
             "fullSeason": bool(r.get("fullSeason"))}
 
 
+def _same_row_title(live, label):
+    """the title a row wrote is this one: whole, less the year and the season or episode a row adds ("It" isn't in
+    "Italian"). A label is cut at 120 characters"""
+    was = re.sub(r"(?: \(\d{4}\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z", "", label.strip())
+    return live in (label.strip(), was) or len(label) >= 120 and live[:100] == label[:100]
+
+
 def set_monitored(cli, app, item, on, season, n, label):
     """monitor or unmonitor one movie, one series, or one season of a series: the arr's own record with only the
     monitored flag changed (the client checks that nothing else differs)"""
@@ -227,8 +234,9 @@ def set_monitored(cli, app, item, on, season, n, label):
     rec.pop("statistics", None)
     # 1.2.10 (J5-2): the app can have another title under that number than the button's row had (it was rebuilt): the
     # answer and the journal name the one that was changed
-    live = redact(str(rec.get("title") or "").strip())[:120]
-    if live and not str(label).startswith((live, "#")):
+    live = str(rec.get("title") or "").strip()[:120]
+    if live and not str(label).startswith("#") and not _same_row_title(live, str(label)):
+        live = redact(live)
         label = f"{live} (the button said {label})"
         if isinstance(getattr(cli, "journal", None), _ActJournal):
             cli.journal.what += f" (that number is {live} now)"
@@ -876,14 +884,34 @@ def fix_value(do, raw):
     return v
 
 
-def fix_journaled_before(jdir, do, inst, target, name=None):
+def fix_undo_refusal(jdir, do, inst, target, value, where, name, words):
+    """(why, True) when an Undo that puts value back on this record is refused, else ("", False). 1.2.10 (J5-3): also when the
+    app has another name for it than the journal, for a number can be another record's after the app was rebuilt or moved;
+    then True is False: it is this record's alone, and the others of the press go on"""
+    fx = fix_latest(jdir, do, inst, target)
+    if not fx or not _same_typed(fx["before"], value):
+        return (f"--value {_fix_value_words(value)}: not the old value of {name}'s {words} in this tool's journal (an Undo "
+                "puts back only what the latest change from the page replaced)"), True
+    was = str(fx.get("name") or "")
+    if was and was[:100] != str(name)[:100]:
+        return (f"This was changed on {was}. {where} now calls it {name}, so it was renamed or it is another one. Nothing was "
+                f"sent. If it is the same one, set {words} back to {_fix_value_words(value)} in {where}."), False
+    return "", False
+
+
+def fix_journaled_before(jdir, do, inst, target):
     """the "before" of the latest page change (phase ok) of this action on this record in the actions journals ->
-    (True, value), or (False, None) when there is none. name: what the app calls the record now. 1.2.10 (J5-3): another
-    name than the journal's stops the Undo, for a number can be another record's after the app was rebuilt or moved"""
+    (True, value), or (False, None) when there is none"""
+    fx = fix_latest(jdir, do, inst, target)
+    return (True, fx["before"]) if fx else (False, None)
+
+
+def fix_latest(jdir, do, inst, target):
+    """that latest change itself: the journal row's fix ({"name", "before", "after", ...}), or None"""
     try:
         names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
     except OSError:
-        return False, None
+        return None
     for f in names[:60]:
         best = None
         try:
@@ -901,12 +929,8 @@ def fix_journaled_before(jdir, do, inst, target, name=None):
         except OSError:
             continue
         if best is not None:
-            was = str(best["fix"].get("name") or "")
-            if name is not None and was and was[:100] != str(name)[:100]:
-                die(f"the change was made to {was}, and that number is {name} now: renamed since, or another one. Nothing "
-                    "was sent. Set it back in the app itself")
-            return True, best["fix"]["before"]
-    return False, None
+            return best["fix"]
+    return None
 
 
 def scorecard_stamp(at):
@@ -1260,10 +1284,10 @@ def act_fix_computed(model, args, jpath, out, cli, where, inst, raw_target):
             if _host_key(before) in {_host_key(h) for h in candidates}:
                 die(f"{nm} already sends to this container's Cloudflare cache: nothing to change")
     if undo_v is not None:
-        had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target, nm)
-        if not had or not _same_typed(old, undo_v):
-            die(f"--value {undo_v}: not the old value of {nm}'s {words} in this tool's journal (an Undo puts back only "
-                "what the latest change from the page replaced)")
+        why, _all = fix_undo_refusal(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, target, undo_v,
+                                     where, nm, words)
+        if why:
+            die(why)
         value = undo_v
     tried = []
     if candidates:
@@ -1341,10 +1365,9 @@ def act_prowlarr_app(model, args, jpath, out):
         die("Prowlarr has no such app now")
     if value is False:
         # an Undo: only what this button turned on for this library, the newest change of it
-        had, old = fix_journaled_before(os.path.dirname(jpath), do, n, target, _fix_name(rec, target))
-        if not had or not _same_typed(old, value):
-            die(f"--value {_fix_value_words(value)}: not the old value of {_fix_name(rec, target)}'s {words} in this tool's "
-                "journal (an Undo puts back only what the latest change from the page replaced)")
+        why, _all = fix_undo_refusal(os.path.dirname(jpath), do, n, target, value, "Prowlarr", _fix_name(rec, target), words)
+        if why:
+            die(why)
     else:
         arr = connect(model, only=[n])[n][0]
         base = getattr(arr, "base", "")
@@ -1609,15 +1632,22 @@ def act_fix(model, args, jpath, out):
             die(f"{where}: download clients not readable ({redact(str(e))[:120]})")
         undo = value not in protos
     else:
-        undo = not _same_typed(value, FIX_FIELD_ACTIONS[do][2])
+        # an indexer button sends no value of its own, so one that is given is an Undo's, also when it is the button's (50)
+        undo = not _same_typed(value, FIX_FIELD_ACTIONS[do][2]) or do.startswith("indexer-") and str(
+            getattr(args, "value", None) or "") != ""
+    refused = []
     if undo:
         # an Undo: only the old value this tool journaled for this record and action, the latest change of it
         for r in rows:
-            had, old = fix_journaled_before(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst,
-                                            r["id"], r["name"])
-            if not had or not _same_typed(old, value):
-                die(f"--value {_fix_value_words(value)}: not the old value of {r['name']}'s {words} in this tool's "
-                    "journal (an Undo puts back only what the latest change from the page replaced)")
+            why, everything = fix_undo_refusal(os.path.dirname(jpath), do, "" if do in FIX_PROWLARR_ACTIONS else inst, r["id"],
+                                               value, where, r["name"], words)
+            if why and (everything or len(rows) == 1):
+                die(why)
+            if why:                                     # renamed since: this one only, and the rest go on
+                refused.append({"id": r["id"], "name": r["name"], "why": why})
+        rows = [r for r in rows if r["id"] not in {x["id"] for x in refused}]
+        if not rows:
+            die(refused_words(refused))
     todo = [r for r in rows if not _same_typed(r["before"], value)]
     if preview:
         return out(ok=True, preview={"title": f"Change {words} in {where}?", "field": field,
@@ -1625,10 +1655,11 @@ def act_fix(model, args, jpath, out):
                                               for r in rows],
                                      "note": "Only this setting changes; everything else stays as the app has it."
                                              + (" Already set where before and after match." if len(todo) < len(rows)
-                                                else "")})
+                                                else "") + (f" {refused_words(refused)}" if refused else "")})
     if not todo:
-        die(f"{words} is already {_fix_value_words(value)}: nothing to change")
-    done, refused = [], []
+        die(f"{words} is already {_fix_value_words(value)}: nothing to change" + (
+            f". {refused_words(refused)}" if refused else ""))
+    done = []
     for r in todo:
         fix = {"do": do, "instance": "" if do in FIX_PROWLARR_ACTIONS else inst, "target": r["id"],
                "name": r["name"], "field": field, "before": r["before"], "after": value}
@@ -1766,17 +1797,16 @@ def kf_changed(sst, lib, ikey, value_now, t):
     return True
 
 
-def kf_undone_from_page(jdir, do, inst, target, value):
-    """the latest page change of this action on this record (the actions journals) set another value than the
-    switch's: an Undo or a press by the owner, so the record keeps it. A journal that can't be read stops the switch
-    (Abort): it may hold that Undo"""
+def kf_latest_from_page(jdir, do, inst, target):
+    """the latest page change (phase ok) of this action on this record in the actions journals: its fix, or None. A
+    journal that can't be read stops the switch (Abort): it may hold the owner's own Undo"""
     def unread(name, e):
         die(f"the actions journal {name} can't be read ({e.strerror or e}), and it may hold your own Undo: nothing set. "
             "Make it readable, or move it aside")
     try:
         names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
     except FileNotFoundError:
-        return False
+        return None
     except OSError as e:
         unread(jdir, e)
     for f in names[:60]:
@@ -1798,8 +1828,14 @@ def kf_undone_from_page(jdir, do, inst, target, value):
         except OSError as e:
             unread(f, e)
         if best is not None:
-            return not _same_typed(best["fix"]["after"], value)
-    return False
+            return best["fix"]
+    return None
+
+
+def kf_undone_from_page(jdir, do, inst, target, value):
+    """that latest change set another value than the switch's: an Undo or a press by the owner, so the record keeps it"""
+    fx = kf_latest_from_page(jdir, do, inst, target)
+    return fx is not None and not _same_typed(fx["after"], value)
 
 
 def kf_libraries(model):
@@ -1959,35 +1995,9 @@ def kf_prefer_apply(model, clients, rows, sst, t, jpath):
 
 def kf_priority_yours(jdir, target, cur):
     """1.2.10 (H2-2): the priority Prowlarr has now is the one the owner's own press set last (an Undo, or Set priority
-    to 50): the latest ok row of this indexer has no "via", which this switch's steps and Set the suggested priorities…
-    have. A journal that can't be read may hold that press: it stops the switch (Abort)"""
-    best = None
-    try:
-        names = sorted((f for f in os.listdir(jdir) if re.fullmatch(r"actions-\d{8}\.jsonl", f)), reverse=True)
-    except FileNotFoundError:
-        return False
-    except OSError as e:
-        die(f"the actions journals can't be read ({e.strerror or e}), and one may hold your own Undo: nothing set")
-    for f in names[:60]:
-        try:
-            with open(os.path.join(jdir, f), errors="replace") as fh:
-                lines = [x for x in fh if '"indexer-priority"' in x]
-        except FileNotFoundError:
-            continue                         # cleared by age since the list was read
-        except OSError as e:
-            die(f"the actions journal {f} can't be read ({e.strerror or e}), and it may hold your own Undo: nothing set")
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                continue
-            fx = r.get("fix") if isinstance(r, dict) and r.get("phase") == "ok" else None
-            if isinstance(fx, dict) and fx.get("do") == "indexer-priority" and str(fx.get("target")) == str(target) and \
-                    "after" in fx and (best is None or str(r.get("at") or "") >= str(best.get("at") or "")):
-                best = r
-        if best is not None:
-            return not best["fix"].get("via") and _same_typed(best["fix"]["after"], cur)
-    return False
+    to 50): that change has no "via", which this switch's steps and Set the suggested priorities… have"""
+    fx = kf_latest_from_page(jdir, "indexer-priority", "", target)
+    return fx is not None and not fx.get("via") and _same_typed(fx["after"], cur)
 
 
 def kf_priorities(model, pcli, sst, t):
@@ -2010,13 +2020,17 @@ def kf_priorities(model, pcli, sst, t):
         row = _kf_row("indexer_priorities", "Prowlarr", m["id"], m["name"], cur, cur + step)
         mine = (sst["items"].get(ikey) or {}).get("value")
         if kf_changed(sst, "Prowlarr", ikey, cur, t):
-            row.update(state="left", why="set by hand since this switch last set it: left alone")
+            row.update(state="left", why="put back or set from this page: left alone" if (sst["items"].get(ikey) or {}).get(
+                "yours") else "set by hand since this switch last set it: left alone")
         elif cur != m["before"] and not _same_typed(mine, cur):
             row.update(state="left", why="changed in Prowlarr since the scorecard read it: left alone")
         elif step == 0 or str(rec.get("name") or "") != m["name"]:
             continue
         elif kf_priority_yours(jdir, m["id"], cur):
             row.update(state="left", why="put back or set from this page: left alone")
+            # kept in this switch's own record: the journals are cleared by age, and this isn't
+            at = t.isoformat(timespec="seconds")
+            sst["items"][ikey] = {"value": cur, "at": at, "library": "Prowlarr", "reverted": at, "yours": True}
         rows.append(row)
     return stamp, rows
 

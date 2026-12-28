@@ -2741,7 +2741,8 @@ def _mover_send(w, path, hashes, label, rows, batch, client=None, unsure=None):
             w.write(path, {"hashes": "|".join(part)}, summ)
             sent += part
         except TorrentPartialError as e:         # some of the chunk changed (rTorrent sends a call a torrent)
-            sent += [h for h in part if h.lower() in e.hashes]
+            sent += [h for h in part if h.lower() in e.hashes - e.unsure]
+            (sent if unsure is None else unsure).extend(h for h in part if h.lower() in e.unsure)
             failed += [h for h in part if h.lower() not in e.hashes]
         except QbitError as e:
             if write_outcome(e) == "unknown":
@@ -2769,7 +2770,7 @@ def mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why, unread=No
     go, dropped, _waiting = held_split(held, rows, held_unread(held, unread) | held_moved(held, rows, cls),
                                        MOVER_PAUSE_STOPPED, MOVER_PAUSE_INCOMPLETE)
     if only is not None:
-        go, dropped = [h for h in go if h in only], []
+        go, dropped = [h for h in go if h in only], [h for h in dropped if h in only]
     if not go:
         for h in dropped:
             held.pop(h, None)
@@ -2893,9 +2894,12 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             wstart = None
         done = mstate == "idle" and (wstart is None or when >= wstart + datetime.timedelta(
             minutes=MOVER_PAUSE_GRACE_MIN)) and not (in_lead and nxt != wstart)
-        overdue = held_overdue(held, when, conf["max_pause_hours"])
-        early, why = ([], "") if done or overdue else mover_pause_idle_soon(rows, held, cls, _when_ts(when),
+        # judged one by one: a torrent left from another night (its client moved, or gave no answer) is past the limit long
+        # before the ones stopped tonight, which must stay stopped while the mover runs
+        late = {h for h, v in held.items() if held_overdue({h: v}, when, conf["max_pause_hours"])}
+        early, why = ([], "") if done else mover_pause_idle_soon(rows, held, cls, _when_ts(when),
                                                                             st.get("limits"))
+        early = [h for h in early if h not in late]
         if early and _removed_when_done(model, early, rows, remove_completed) is not False:
             if not apply:
                 lines.append(f"would start {plural_n(len(early), 'torrent')} early ({why})")
@@ -2907,10 +2911,11 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     lines.append(f"MOVER PAUSE RESUME FAILED: {pause_clients_words(failed, rows, held)} refused to start "
                                  f"{plural_n(len(failed), 'torrent')} this job stopped, and {why}; start them there")
                     rc = 1
-        if done or overdue:
+        if done or late:
             why = "the mover is done" if done else f"held for more than max_pause_hours, {conf['max_pause_hours']:g} h"
             if not apply:
-                lines.append(f"would start {plural_n(len(held_ours(held)), 'torrent')} again ({why})")
+                again = [h for h in held_ours(held) if done or h in late]
+                lines.append(f"would start {plural_n(len(again), 'torrent')} again ({why})")
             elif not qw["any"] and held_ours(held):
                 lines.append(f"MOVER PAUSE RESUME HELD: every torrent client's buttons are off (qbit_writes.enabled, and the "
                              f"writes of Transmission, Deluge and rTorrent), so {plural_n(len(held_ours(held)), 'torrent')} "
@@ -2919,10 +2924,11 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
             else:
                 unsure = []
                 sent, failed, dropped, off = mover_pause_resume(model, st, rows, cls, paths, jpath, batch, why,
-                                                                unread, unsure=unsure)
+                                                                unread, None if done else late, unsure=unsure)
                 if unsure:
                     lines.append(f"  no answer to starting {plural_n(len(unsure), 'torrent')}: the next run looks again")
-                waiting = held_split(held, rows, stuck | moved, MOVER_PAUSE_STOPPED, MOVER_PAUSE_INCOMPLETE)[2]
+                waiting = [h for h in held_split(held, rows, stuck | moved, MOVER_PAUSE_STOPPED, MOVER_PAUSE_INCOMPLETE)[2]
+                           if done or h in late]
                 line, alert = waiting_words(waiting, rows, held, when, conf["max_pause_hours"], "MOVER PAUSE")
                 if line:
                     lines.append(line)
@@ -2948,7 +2954,7 @@ def mover_pause_run(model, apply, qb=None, when=None, sched=None, mover=None, on
                     rc = 1
                 if not held:
                     st["window"] = None
-        elif overdue is False and mstate == "unknown" and held_ours(held):
+        elif mstate == "unknown" and held_ours(held):
             lines.append(f"holding {plural_n(len(held_ours(held)), 'torrent')}: the mover can't be checked ({mwhy}); started "
                          f"again after {conf['max_pause_hours']} h at the latest")
     # 2. stop the seeding torrents on the cache, once per mover start, inside the lead time

@@ -1391,7 +1391,8 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             rep = {"instance": n, "section": isec["title"], "added": [], "removed": [], "kept": [], "waiting": 0,
                    "failed": [], "outside": [], "new_lines": [], "due_lines": []}
             # 1.2.10 (L3-10): another Plex library than at the last run has a collection of its own. The old one isn't
-            # read or written any more, so nobody took its titles out: none is held, and one that still matches enters anew
+            # read or written any more, so nobody took its titles out: none of this tool's is held, and one that still
+            # matches enters anew
             other_lib = not isinstance(pc, MediaServerClient) and old.get("section") and str(old["section"]) != str(isec["key"])
             left_there = 0
             # titles in the collection that left it by hand (or the collection was deleted): held, not re-added
@@ -1420,9 +1421,9 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if {e.get("rk"), cur} & members:
                     rep["owner"].append(e.get("title"))
                 else:
-                    entries.pop(k)
-                    if not other_lib:
-                        held[k] = {"at": int(now_ts), "rules": rh, "why": f"the owner's title, taken out in {srv}"}
+                    entries.pop(k)             # after a change of library too: the owner's own, not the tool's to add there
+                    held[k] = {"at": int(now_ts), "rules": rh, "why": "the owner's title, in the old library's collection"
+                               if other_lib else f"the owner's title, taken out in {srv}"}
             if left_there:
                 c.setdefault("notes", []).append(
                     f"The Plex library is {isec['title']} now, not {old.get('section_title') or 'the one before'}. The collection "

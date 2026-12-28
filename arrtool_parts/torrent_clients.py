@@ -20,11 +20,11 @@ class TorrentUnprovenError(TorrentClientError, QbitUnsure):
 
 class TorrentPartialError(TorrentClientError):
     """a write of several calls of which some landed: journaled ok for those, so it is never invisible to Undo.
-    hashes: the torrents a landed (or unanswered) call touched"""
+    hashes: the torrents a landed (or unanswered) call touched; unsure: those of the call that got no answer"""
 
-    def __init__(self, msg, hashes=()):
+    def __init__(self, msg, hashes=(), unsure=()):
         super().__init__(msg)
-        self.hashes = frozenset(hashes)
+        self.hashes, self.unsure = frozenset(hashes), frozenset(unsure)
 
 
 DL_CLIENT_LABELS = {"qbit": "qBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "rTorrent",
@@ -1291,7 +1291,8 @@ class _DlWriterMixin:
                                    error=f"partly sent: {len(landed)} of {len(calls)} calls, then {err}", qbit=part)
                 self.sent.append((path, dict(params)))
                 raise TorrentPartialError(f"{self.what} {path}: partly sent ({len(landed)} of {len(calls)} calls), "
-                                          f"then {err}", hashes=self._landed_hashes(landed)) from None
+                                          f"then {err}", hashes=self._landed_hashes(landed),
+                                          unsure=self._landed_hashes(landed[done:])) from None
             self.journal.write(app, "POST", path, body, phase=write_outcome(e), error=err, qbit=summary)
             if lost:
                 raise TorrentUnprovenError(f"{self.what} {path}: no answer ({err[:80]})") from None

@@ -46,6 +46,20 @@ class AnotherLibrary(L.Base):
         _rc, out = self.run_ls(apply=True)                      # said once
         self.assertNotIn("The Plex library is", out)
 
+    def test_the_owners_own_title_there_keeps_its_hold(self):
+        self.plex.collections["890"] = {"title": "Leaving Soon", "section": "1", "smart": False, "members": ["12"]}
+        self.cfg["plex"]["sections"] = ["Movies", "TV Shows", "Other"]
+        self.write_cfg()
+        self.run_ls(apply=True)
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:102"]["status"], "owner")
+        self.plex.movie(31, "m31", 101, NOW - 800 * DAY, section="3")
+        self.plex.movie(32, "m32", 102, None, section="3")
+        self.cfg["leaving_soon"]["libraries"]["radarr"]["section"] = "Other"
+        self.write_cfg()
+        self.run_ls(apply=True)
+        self.assertEqual(list(self.state()["instances"]["radarr"]["held"]), ["tmdb:102"])
+        self.assertEqual(self.plex.members("Leaving Soon", "3"), {"31"})
+
     def test_a_title_starts_with_new_days(self):
         self.switch()
         for e in self.state()["instances"]["radarr"]["entries"].values():

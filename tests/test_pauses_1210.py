@@ -199,6 +199,61 @@ class Mover(unittest.TestCase):
         self.assertIn("MOVER PAUSE RESUME HELD: 2 torrents", out)
 
 
+    def test_one_left_from_another_night_doesnt_start_tonights(self):
+        """the oldest one is past max_pause_hours for good: only itself, never the ones stopped tonight"""
+        self.run_(2, 50)
+        p = os.path.join(self.tmp, T.MOVER_PAUSE_STATE)
+        with open(p, encoding="utf-8") as fh:
+            st = json.load(fh)
+        st["paused"][H3] = {"at": "2026-12-08T02:50:00", "name": "Old", "sent": True, "server": "0123456789ab"}
+        T.write_json_atomic(p, st)
+        self.fake.posts.clear()
+        rc, out = self.run_(3, 5, "running")
+        self.assertEqual((rc, sent(self.fake, "start"), sorted(self.held())), (1, [], sorted([H1, H2, H3])))
+        self.assertIn("MOVER PAUSE RESUME HELD: 1 torrent", out)
+        self.run_(4, 0)
+        self.assertEqual((sent(self.fake, "start"), list(self.held())), (sorted([H1, H2]), [H3]))
+
+    def test_past_the_limit_only_the_late_ones_start(self):
+        self.run_(2, 50)
+        p = os.path.join(self.tmp, T.MOVER_PAUSE_STATE)
+        with open(p, encoding="utf-8") as fh:
+            st = json.load(fh)
+        st["paused"][H1]["at"] = "2026-12-08T02:50:00"
+        T.write_json_atomic(p, st)
+        self.fake.posts.clear()
+        self.run_(3, 5, "running")
+        self.assertEqual((sent(self.fake, "start"), list(self.held())), ([H1], [H2]))
+
+
+class NoAnswerInABatch(unittest.TestCase):
+    """one call a torrent: the one without an answer is unsure, not sent"""
+    def test_it_is_named(self):
+        class W:
+            def write(self, path, params, summ):
+                raise T.TorrentPartialError("partly sent", hashes=[H1, H2], unsure=[H2])
+        rows, unsure = {h: {"name": h[:4]} for h in (H1, H2, H3)}, []
+        got = T._mover_send(W(), "torrents/start", [H1, H2, H3], "mover-resume", rows, "b", unsure=unsure)
+        self.assertEqual((got, unsure), (([H1], [H3]), [H2]))
+        self.assertEqual(T._mover_send(W(), "torrents/start", [H1, H2, H3], "x", rows, "b"), ([H1, H2], [H3]))
+
+    def test_the_writer_names_it(self):
+        t = DW._Tmp()
+        t.setUp()
+        self.addCleanup(t.doCleanups)
+        w = T.DelugeWriter(DW.de_client(DW.FakeDe()), DW.journal(t.tmp), 20, pause_ok=True)
+        real, calls = w.send, []
+
+        def send(m, a):
+            calls.append(m)
+            if len(calls) == 2:
+                raise T.TorrentUnprovenError("no answer")
+            return real(m, a)
+        with mock.patch.object(w, "send", send), self.assertRaises(T.TorrentPartialError) as e:
+            w.write("torrents/start", {"hashes": f"{H1}|{H2}|{H3}"}, {"hashes": [H1, H2, H3]})
+        self.assertEqual((e.exception.hashes, e.exception.unsure), ({H1, H2}, {H2}))
+
+
 class OrderlyDe(DW.FakeDe):
     """Deluge 2: pauses one after the other, and an error at a hash it doesn't have ends the call"""
     def __init__(self, rows):

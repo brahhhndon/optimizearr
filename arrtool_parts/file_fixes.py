@@ -1681,9 +1681,9 @@ def repair_quality_page(model, args):
             try:
                 f = _reslabel_read(cli, app, fid)
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                if not (args.apply and done):
-                    raise                            # nothing set yet: the error as it is
-                stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                if not (args.apply and (done or stopped)):
+                    raise                            # nothing sent yet: the error as it is
+                stopped = stopped or read_stopped(e)     # an earlier library's files stay in the report
                 break
             if f is None:
                 refused.append({"library": n, "file": fid, "title": "?", "name": "",
@@ -1994,9 +1994,9 @@ def cmd_fix_resolution_label(model, args):
                 try:
                     f = _reslabel_read(cli, app, fid)
                 except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                    if not (args.apply and done):
-                        raise                            # nothing set yet: the error as it is
-                    stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                    if not (args.apply and (done or stopped)):
+                        raise                            # nothing sent yet: the error as it is
+                    stopped = stopped or read_stopped(e)     # an earlier library's files stay in the report
                     break
                 if f is None:
                     gone += 1
@@ -2476,9 +2476,9 @@ def cmd_relabel_replace(model, args):
                 try:
                     f = _reslabel_read(cli, app, fid)
                 except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                    if not (args.apply and done):
-                        raise                            # nothing set yet: the error as it is
-                    stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                    if not (args.apply and (done or stopped)):
+                        raise                            # nothing sent yet: the error as it is
+                    stopped = stopped or read_stopped(e)     # an earlier library's files stay in the report
                     break
                 if f is None:
                     gone += 1
@@ -2941,9 +2941,9 @@ def cmd_relabel_real(model, args):
             try:
                 f = _reslabel_read(cli, app, fid)
             except (RuntimeError, *NO_ANSWER_ERRORS) as e:
-                if not (args.apply and done):
-                    raise                            # nothing set yet: the error as it is
-                stopped = stopped or read_stopped(e)     # an earlier library's files were set: they stay in the report
+                if not (args.apply and (done or stopped)):
+                    raise                            # nothing sent yet: the error as it is
+                stopped = stopped or read_stopped(e)     # an earlier library's files stay in the report
                 break
             if f is None:
                 gone += 1
