@@ -187,9 +187,11 @@ sound** (`sweep.hold_lossless`).
   HDR, or with lossless sound, alone: also files it took before 1.2.9. A file whose picture or sound Radarr or Sonarr
   hasn't read yet is left alone too.
 - In a season, one such file is enough. Its missing episodes are then searched one by one. Your own scores still looks for
-  the season's other episodes, a few at a time and by episode.
-- What remains: Radarr and Sonarr can still take a release that comes by on its own, and a search you start by hand
-  can replace the file. The fix searches (wrong audio language, 4K HDR fix, broken files) still look for theirs.
+  the season's other episodes, a few at a time and by episode. A release found for one episode can hold more than one, so
+  it can still replace such a file of an episode beside it.
+- What remains: Radarr and Sonarr can still take a release that comes by on its own. A search you start by hand and the
+  fixes for a wrong language, poor 4K HDR and broken files can still replace such a file; in a season, also the files
+  beside it.
 - To fix → **Held by the upgrade search's guards** lists what they hold. **Let the upgrade search replace this…** doesn't
   lift them: untick the library, and the next run searches its files again.
 

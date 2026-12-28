@@ -3550,8 +3550,8 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
                file_only=None):
     """-> {lane: [rows]} in rank order, each row with "skip" (why it isn't searched now) or "". A title is in one
     lane only (the first of LANE_ORDER: x264, cf_score, cutoff, missing, own_score, then the fix lanes language, hdr,
-    badfile; but until_gives_way); one that own_score's own rules hold doesn't keep its place from the fix lanes. But a
-    season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
+    badfile; but until_gives_way); one that own_score's own rules hold doesn't keep its place from the fix lanes, nor does one the owner's
+    holds keep (SWEEP_HOLDS: listed once, and the fix lanes still see its file). But a season a guard holds keeps its row in the missing lane, for its missing episodes alone (search_by_episode).
     include_off (the preview): a fix lane (or own_score with a number set) that is off (0) is still listed, every row
     skipped with LANE_OFF_WORDS, so
     the owner sees what it would search; never searched. listed: a list that gets the fix lanes' files a search
@@ -3579,7 +3579,7 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
     if blocked:
         print(f"  TV upgrade lanes skipped until the naming fix is applied on: {', '.join(sorted(blocked))}")
     rows, held = until_gives_way(rows, lanes)
-    seen, plan, ep_cache = set(), collections.OrderedDict(), {}
+    seen, kept, plan, ep_cache = set(), set(), collections.OrderedDict(), {}
     watch = watch_data(model, now_ts)
     recent_days = float((model.c.get("tautulli") or {}).get("recent_days", 90))
     req = seerr_approved(model, now_ts) if sw.get("seerr_first") and any(r["lane"] == "missing" for r in rows) \
@@ -3599,12 +3599,13 @@ def sweep_plan(model, clients, sw, meta, state, recent=None, now_ts=None, includ
             ordered = requested_first(ordered, req)
         for r in ordered:
             k = season_key(r)
-            if k in seen and not (k in held and r.get("by_episode")):
+            if (k in seen or k in kept and (lane in UPGRADE_LANES or r.get("guard") in SWEEP_HOLDS)) and \
+                    not (k in held and r.get("by_episode")):
                 continue
             r["skip"] = LANE_OFF_WORDS.format(lane=lane) if off else \
                 plan_skip(r, meta, state, recent, blocked, sw, now_ts)
             if not off and not (lane == OWN_SCORE and r.get("guard")):
-                seen.add(k)            # an off lane's rows (the preview's) never hide a later lane's
+                (kept if r.get("guard") in SWEEP_HOLDS else seen).add(k)    # an off lane's rows (the preview's) never hide a later lane's
             if r.get("guard") and not off:
                 held.add(k)
             if not r["skip"] and file_only:

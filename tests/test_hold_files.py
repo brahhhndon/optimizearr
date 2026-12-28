@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_fix113c_chg as C  # noqa: E402
+import test_fix_lanes as F  # noqa: E402
 import test_own_score as O  # noqa: E402
 import test_results_129 as R  # noqa: E402
 import test_safety_confirms_settings as SC  # noqa: E402
@@ -52,6 +54,10 @@ class Movie(R.UntilGivesWay):
         self.assertEqual((self.got(HDR, **ON_HDR), self.got(LOSSLESS, **ON_SOUND)), ("hdr", "lossless"))
         self.assertEqual((self.got(HDR, **ON_SOUND), self.got(LOSSLESS, **ON_HDR), self.got(SDR, **BOTH)), (None,) * 3)
         self.assertIsNone(self.got(dict(SDR, videoDynamicRangeType="SDR"), **ON_HDR))
+
+    def test_a_held_file_two_searches_would_take_is_listed_once(self):
+        self.f.update(customFormatScore=600, mediaInfo={"videoCodec": "x265", **HDR})
+        self.assertEqual([(lane, g) for lane, _s, g in self.plan(**ON_HDR)], [("cf_score", "hdr")])
 
     def test_what_was_not_read_is_held_where_its_choice_is_on(self):
         self.assertEqual((self.got({}, **ON_HDR), self.got({}, **ON_SOUND)), ("hdr", "lossless"))
@@ -113,6 +119,57 @@ class OtherLanes(G._Radarr):
         for sw in ({}, BOTH):
             (r,) = T.wanted_targets(self.model, {"radarr": self.clients["radarr"]}, dict(R.SW, **sw), "missing")
             self.assertIsNone(r.get("guard"))
+
+
+class FixLanes(F.FixBase):
+    """a hold keeps a file from the searches for a better one, never from the fix of what is wrong with it"""
+    test_a_lookup_of_one_title_never_reads_the_whole_library = None
+
+    def setUp(self):
+        super().setUp()
+        self.arr = F.FixArr("radarr", [F.movie(1, "Tagged Dub")], [F.mfile(11, 1, ["Not original language"], -9000, mediaInfo={
+            "videoCodec": "x265", **HDR})], [F.profile(self.model, "radarr")])
+
+    def both(self, **sw):
+        """the plan's rows and Why not's, which say the same: [(lane, held)]"""
+        off = {k: False for k in T.SWEEP_GUARD_KEYS.values()}
+        self.model.c["sweep"] = sw = dict(R.SW, **{**off, "lanes": {"language": 3}, **sw})
+        clients = {"radarr": (self.arr, "radarr", "6")}
+        with redirect_stdout(io.StringIO()):
+            p = T.sweep_plan(self.model, clients, sw, {}, {}, recent=set())
+            res = T.why_not(self.model, clients, "Tagged Dub")
+        plan = [(lane, r["skip"].startswith("held: ")) for lane, rs in p.items() for r in rs]
+        self.assertEqual([(t["lane"], t["skip"].startswith("held: ")) for t in res["titles"][0]["targets"]], plan)
+        return plan
+
+    def test_a_held_file_keeps_its_fix(self):
+        self.assertEqual(self.both(), [("cf_score", False)])                    # one lane, as before
+        self.assertEqual(self.both(**ON_HDR), [("cf_score", True), ("language", False)])
+
+    def test_an_older_guard_keeps_the_title_as_before(self):
+        self.assertEqual(self.both(respect_blocked=True), [("cf_score", True)])
+        self.assertEqual(self.both(respect_blocked=True, **ON_HDR), [("cf_score", True)])
+
+    def test_a_held_file_is_listed_once_among_the_searches_for_a_better_one(self):
+        base = {"instance": "radarr", "app": "radarr", "id": 1, "season": ""}
+        rows = [dict(base, lane=x, guard="hdr") for x in ("x264", "cutoff", "own_score")] + [dict(base, lane="badfile")]
+        self.assertEqual([lane for lane, _r, _o in T._plan_rows(rows, {})], ["x264", "badfile"])
+        rows[2].pop("guard")                                                    # own_score's other episodes of a season
+        self.assertEqual([lane for lane, _r, _o in T._plan_rows(rows, {})], ["x264", "own_score"])
+
+
+class Lowered(C.HeldDemotions):
+    def test_the_plans_list_of_lowered_files_knows_both(self):
+        for g, k, words in (("hdr", "hold_hdr", "held for HDR"), ("lossless", "hold_lossless", "held for lossless sound")):
+            self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, **{k: {C.TD.RADARR: True}})
+            d, out = self.dem(guard=g)
+            self.assertIn(words, S.render_demotions(d))
+            self.assertIn(words, out)
+            self.model.c["sweep"].pop(k)
+            self.assertEqual({k: v for k, v in T.demotion_holds(self.model).items() if k}, {})
+
+
+only_its_own(Lowered, C.HeldDemotions)
 
 
 class OwnNumber(O.OwnBase):
@@ -261,6 +318,9 @@ class Form(unittest.TestCase):
         r = {"instance": "radarr", "id": 3, "title": "Barbershop", "guard": "hdr", "files_fp": "0" * 12, "files_n": 1,
              "files_names": ["a.mkv"], "why": "it has HDR, which you hold for this library (sweep.hold_hdr)"}
         kw = S.held_fix_row("radarr", {"radarr": {"app": "radarr", "mode": "tiered"}}, r)
+        both = S.held_fix_row("radarr", {"radarr": {"app": "radarr", "mode": "tiered"}}, dict(
+            r, guard="handpicked", holds=[["handpicked", "its file was picked by hand"], ["hdr", r["why"]]]))
+        self.assertEqual((both["acts"], both["fix"]), ([], S.HELD_FIX_CHOICE_MORE))
         self.assertEqual((kw["acts"], kw["fix"], kw["detail"]), ([], S.HELD_FIX_CHOICE, "Held: it has HDR, which you hold for this library"))
 
     def test_the_versions_that_refuse_the_keys_are_told(self):

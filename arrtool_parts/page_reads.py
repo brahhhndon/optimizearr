@@ -419,21 +419,22 @@ def _last_plan(model):
 
 def _plan_rows(rows, lanes):
     """these rows as sweep_plan takes them, one lane after the other -> (lane, row, whether its lane is off). A title
-    (a season) is in its first lane only, whether or not a guard holds it there. The caller sets each row's skip
+    (a season) is in its first lane only, whether or not a guard holds it there (but SWEEP_HOLDS, as sweep_plan). The caller sets each row's skip
     (plan_skip: an allow can lift its guard) before it asks for the next"""
     rows, held = until_gives_way(rows, lanes)
-    seen = set()
+    seen, kept = set(), set()
     for lane in LANE_ORDER:
         for r in (x for x in rows if x["lane"] == lane):
             if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
                 search_by_episode(r)             # as sweep_plan: a held season keeps its missing episodes' row
             k = season_key(r)
-            if k in seen and not (k in held and r.get("by_episode")):
+            if (k in seen or k in kept and (lane not in (OWN_SCORE, *FIX_LANES) or r.get("guard") in SWEEP_HOLDS)) and \
+                    not (k in held and r.get("by_episode")):
                 continue
             off = lanes.get(lane) == 0
             yield lane, r, off
             if not off and not (lane == OWN_SCORE and r.get("guard")):       # as sweep_plan: a held one hides no fix lane
-                seen.add(k)
+                (kept if r.get("guard") in SWEEP_HOLDS else seen).add(k)
             if r.get("guard") and not off:
                 held.add(k)
 
