@@ -96,6 +96,15 @@ class DiskWhileAway(D.Alert):
         got = self.away({50, 51, 52})
         self.assertFalse({50, 51, 52} & set(got), got)
 
+    def test_one_missed_night_is_no_alert(self):
+        for n in (50, 49):                                           # in the middle, and the night of a clean-up
+            with self.subTest(n):
+                self.fresh_start()
+                self.assertEqual(self.away({n}), [])
+
+    def test_two_missed_nights_are_loud_once_it_is_back(self):
+        self.assertEqual(self.away({50, 51})[:1], [52])
+
     def test_a_nearly_full_disk_is_loud_all_the_same(self):
         frees = D.saw(60, 7, 1300)
         frees[49] = 40
