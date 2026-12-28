@@ -2935,6 +2935,12 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
 # takes them along, so no subtitle is left behind without its video (Bazarr writes them next to the file)
 QUARANTINE_SIDECAR_EXT = (".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".smi")
 QUARANTINE_SIDECARS_MAX = 30            # per video
+QUARANTINE_SUB_ID = 10                  # 1.2.8: characters of quarantine_id for each subtitle a confirm says goes along
+QUARANTINE_SUBS_MAX = 500               # and how many of them one confirm takes: its form stays small
+QUARANTINE_SUBS_RX = re.compile(r"s(?:[0-9a-f]{%d}){0,%d}\Z" % (QUARANTINE_SUB_ID, QUARANTINE_SUBS_MAX))
+QUARANTINE_NO_WORD = ("that confirm page doesn't say which subtitles go along (it is from before an update): nothing was moved. "
+                      "Reload the page it came from and press the button again")
+QUARANTINE_SUB_UNSAID = "the confirm page didn't say it goes along"
 
 
 def quarantine_sidecars(src):
@@ -2973,12 +2979,14 @@ def quarantine_sidecars(src):
     return out
 
 
-def quarantine_with_sidecars(rows, roots, refs, day, forbid=()):
+def quarantine_with_sidecars(rows, roots, refs, day, forbid=(), said=None):
     """each video row that may move, followed by its subtitle sidecars (quarantine_sidecars), each checked by
     quarantine_row like any file (a sidecar an arr or a torrent still uses stays). A sidecar already in the list is
-    not added twice; a video that may not move takes none along."""
+    not added twice; a video that may not move takes none along. said (1.2.8): act --subs, the subtitles the confirm page said
+    go along ("s", then each one's "sub"): any other stays. None: no page was shown (the preview, the command line)"""
     seen = {r.get("src") for r in rows}
-    out = []
+    out, n = [], 0
+    ids = None if said is None else {said[i:i + QUARANTINE_SUB_ID] for i in range(1, len(said), QUARANTINE_SUB_ID)}
     for r in rows:
         out.append(r)
         if not r.get("ok"):
@@ -2990,6 +2998,12 @@ def quarantine_with_sidecars(rows, roots, refs, day, forbid=()):
             if sr.get("src") in seen:
                 continue
             seen.add(sr.get("src"))
+            sr["sub"] = quarantine_id(p)[:QUARANTINE_SUB_ID]
+            n += bool(sr.get("ok"))
+            if sr.get("ok") and ids is not None and sr["sub"] not in ids:
+                sr.update(ok=False, why=QUARANTINE_SUB_UNSAID)
+            elif sr.get("ok") and n > QUARANTINE_SUBS_MAX:
+                sr.update(ok=False, why=f"one press takes at most {QUARANTINE_SUBS_MAX} subtitles")
             out.append(sr)
     return out
 
@@ -3017,6 +3031,9 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
         return _quarantine_undo(model, jpath, raw, preview, out, batch, conf["roots"], forbid)
     if not preview and not getattr(args, "understood", False):
         die("tick \"I understand these files leave the library folders\" first: nothing was moved")
+    said = getattr(args, "subs", None)
+    if said is not None and (preview or not QUARANTINE_SUBS_RX.match(str(said))):
+        die("--subs: s, then the subtitles the confirm page listed, with a Quarantine press: nothing was moved")
     ids = [x.strip() for x in raw.split(",") if x.strip()]
     if not ids or len(set(ids)) != len(ids) or not all(QUARANTINE_ID_RX.match(x) for x in ids):
         die("--target: the ids of files from the last storage-audit or torrent-audit")
@@ -3048,7 +3065,7 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
             if doubt:
                 r.update(ok=False, why=doubt)
         rows.append(r)
-    rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid)
+    rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid, said)
     if preview:
         return out(ok=True, preview={"do": do, "rows": rows, "cap": conf["max_per_confirm"]})
     go = [r for r in rows if r["ok"]]

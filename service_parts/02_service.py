@@ -12979,9 +12979,9 @@ class Service(PushRetry):
         p = self._search_undo_exec([f"--journal={name}"]).get("preview")
         if not isinstance(p, dict):
             raise ValueError("undo-search-run answered without its list: nothing was removed")
-        rows = [x for x in p.get("remove") or [] if isinstance(x, dict)
-                and arrtool.SEARCH_UNDO_ID_RX.match(str(x.get("id") or ""))][:SEARCH_UNDO_MAX]
-        return dict(p, remove=rows, journal=name)
+        all_ = [x for x in p.get("remove") or [] if isinstance(x, dict)]
+        rows = [x for x in all_ if arrtool.SEARCH_UNDO_ID_RX.match(str(x.get("id") or ""))]
+        return dict(p, remove=rows[:SEARCH_UNDO_MAX], unlisted=len(all_) - len(rows), journal=name)
 
     def search_undo_args(self, name, ids, f):
         """the confirmed form -> undo-search-run's arguments. Refused unless the tick box is ticked, the ids are well
@@ -14246,6 +14246,10 @@ class Service(PushRetry):
                 if not tgt or len(ids) > qc["max_per_confirm"] or len(set(ids)) != len(ids) or \
                         not all(arrtool.QUARANTINE_ID_RX.match(x) for x in ids):
                     raise ValueError(f"target: up to {qc['max_per_confirm']} file ids from the last report")
+                if f.get("keep"):
+                    if not arrtool.QUARANTINE_SUBS_RX.match(f["keep"]):
+                        raise ValueError("keep: the subtitles that go along, as the confirm page listed them")
+                    return ["act", f"--do={do}", f"--target={tgt}", f"--subs={f['keep']}"], (do, tgt)
         return ["act", f"--do={do}", f"--target={tgt}"], (do, tgt)
 
     def _fix_act_args(self, f, do):
@@ -14526,6 +14530,8 @@ class Service(PushRetry):
                                  "first: nothing was changed")
             if do in arrtool.QBIT_DANGER_ACTIONS and not f.get("keep"):
                 raise ValueError(arrtool.QBIT_NO_WORD[:1].upper() + arrtool.QBIT_NO_WORD[1:] + ".")
+            if do == "quarantine" and not f.get("keep"):
+                raise ValueError(arrtool.QUARANTINE_NO_WORD[:1].upper() + arrtool.QUARANTINE_NO_WORD[1:] + ".")
             args = args + ["--understood"]
         if do == "queue-remove" and f.get("keep") == "1":
             pass    # 1.1.3 (B-07): --keep-torrent, so no file is deleted: no tick, and never --understood

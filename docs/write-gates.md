@@ -2609,6 +2609,10 @@ it wrongly.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
     go with it in the same batch, each checked by the same mover rules (one an arr or a torrent uses stays); a video
     that doesn't move takes none. Two videos of one name (`Movie.mkv`, `Movie.mp4`) keep them. Undo moves them back with it.
+    The press takes only the subtitles its confirm said go along (1.2.8: `keep=`, `--subs=`: `s`, then 10 characters for
+    each, at most 500); one that came later, or that the confirm showed as left alone, stays. On the page a press without it
+    is refused (a confirm page of an older version). The command line works without it as before: all of a video's subtitles
+    go along.
   - Journaled (source, destination, size, mtime) before the move. At most `quarantine.max_per_confirm` (20, hard max
     100) a confirm; the sidecars come on top.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,

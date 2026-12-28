@@ -2696,7 +2696,7 @@ def schedule_saved_words(before, after, cap=4):
         out.append("upgrade search: skip titles a search can't fix " + ("on" if sb.get("skip_file_only") is True
                                                                        else "off"))
     for n, on in sweep_holds_changed(sa, sb):
-        out.append(f"{n}: " + "; ".join(on))
+        out.append(f"{n}: " + " and ".join(on))
     na, nb = arrtool.own_score_numbers(sa), arrtool.own_score_numbers(sb)
     for n in sorted({*na, *nb}):
         if na.get(n) != nb.get(n):

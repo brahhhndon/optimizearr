@@ -312,6 +312,26 @@ class Command(Base):
         self.assertEqual(self.arr.writes(), [])
         self.assertEqual(self.undo_journal(), [])
 
+    def test_an_nzbget_download_keeps_its_id(self):
+        """1.2.8 (removes-1): Radarr and Sonarr give one an id of 32 hex characters (NzbgetProxy.cs, its "drone" parameter), as long as
+        an API key, so it was hidden and the page dropped the row"""
+        dl, key = "0f3c" * 8, "ab12" * 8
+        for r in self.arr.history:
+            if r.get("downloadId") in ("abc", "ABC"):
+                r["downloadId"] = dl
+        self.arr.queue = [dict(queued(12, dl, "usenet"), title=f"Parasite.2019.{key}")]
+        p = self.go()["preview"]
+        want = f"films|{dl}|queue"
+        self.assertEqual([x["id"] for x in p["remove"]], [want])
+        self.assertNotIn(key, json.dumps(p))                                    # everything else is still redacted
+        self.assertEqual(self.go(apply=True, ids=[want])["removed"], [want])
+        self.assertEqual([x[1] for x in self.arr.writes()], [KEEP])
+        gone = f"films|{'dead' * 8}|queue"
+        self.assertEqual([x["id"] for x in self.go(apply=True, ids=[gone])["skipped"]], [gone])
+        T.add_secret(dl)
+        self.addCleanup(T._KNOWN_SECRETS.discard, dl)
+        self.assertNotIn(dl, json.dumps(self.go()))                             # a key this run knows never goes out
+
     def test_apply_needs_the_tick_and_the_cap_before_anything_is_read(self):
         for kw in ({"ids": ["films|abc|files"], "understood": False},
                    {"ids": [f"films|d{i}|files" for i in range(26)]},

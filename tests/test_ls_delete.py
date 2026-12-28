@@ -758,6 +758,19 @@ class SecondServer(F.LsBase):
         self.assertEqual((e["tmdb:101"]["status"], e["tmdb:102"]["status"]), ("removed", "in"))
         self.assertIn(self.OTHER, e["tmdb:101"]["left_why"])
 
+    def test_a_play_there_keeps_the_other_movies_of_its_collection(self):
+        """1.2.8 (deletes-1): keep_franchise_watched_days saw the library's own server and Tautulli only"""
+        for it in self.radarr.items[:2]:                                   # Alpha and Bravo
+            it["collection"] = {"tmdbId": 9}
+        self.play("movie")
+        self.assertEqual(self.ls_delete("radarr:tmdb:102", preview=True)[1]["preview"]["refused"], [])       # the rule is off
+        self.cfg["leaving_soon"]["libraries"]["radarr"]["keep_franchise_watched_days"] = 90
+        self.write_cfg()
+        self.refused("radarr:tmdb:102", "Alpha, in the same collection, was played 1 d ago")
+        rc, res, _ = self.ls_delete("radarr:tmdb:103", understood=True)            # not of that collection
+        self.assertIsInstance(res, dict, res)
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
+
     def test_a_play_there_never_picks_a_title(self):
         """watched only there, 400 days ago: not "never played", and no "watched over 365 days ago" on its own server"""
         lib = self.cfg["leaving_soon"]["libraries"]["radarr"]

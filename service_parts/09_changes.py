@@ -6269,9 +6269,14 @@ def render_search_undo_confirm(p):
     name = str(p.get("journal") or "")
     left = _search_undo_left(p)
     when = journal_words(name)
+    lost = _int(p.get("unlisted"))           # 1.2.8 (removes-1): said, never left out without a word
+    if lost:
+        left = (f"<p class=warn>{plural(lost, 'download')} of this run {'is' if lost == 1 else 'are'} still downloading, but "
+                f"{'its id' if lost == 1 else 'their ids'} can't be used here, so {'it stays' if lost == 1 else 'they stay'}. "
+                "Remove… on Queue takes a download out.</p>") + left
     if not rows:
-        body = (f"<h2>Nothing to take out of the queue</h2><p>None of the downloads this upgrade search run "
-                f"({_e(when)}) started is still downloading, or none could be tied to it with certainty. Nothing was "
+        body = ("<h2>Nothing to take out of the queue</h2><p>" + ("" if lost else "None of the downloads this upgrade search run "
+                f"({_e(when)}) started is still downloading, or none could be tied to it with certainty. ") + "Nothing was "
                 "changed.</p>" + left)
         return render_confirm("Undo this search run", body, SEARCH_UNDO_PATH, {}, None, UNDO_LIST_PATH,
                               detail=f"<p>Run: <code>{_e(name)}</code></p>")

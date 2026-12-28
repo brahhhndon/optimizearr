@@ -138,6 +138,8 @@ def cli_parser():
                     help="qbit-remove-*-files: the torrents whose files stay whatever a fresh check says (the first 12 "
                          "characters of each hash; the confirm page said they stay). Needed without --preview. First d "
                          "(the others are deleted) or q (they go to the quarantine: refused when they wouldn't any more)")
+    sp.add_argument("--subs", metavar="IDS", help="quarantine: the subtitles that go along with their videos, as the confirm "
+                                                  "page listed them (s, then 10 characters each); any other stays")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
     sp.add_argument("--fname", help="delete-file: the file's name as the button's row had it. Another file under that number "
                                     "now: refused")
