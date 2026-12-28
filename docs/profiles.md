@@ -72,6 +72,7 @@ list holds nothing back: with no list, no title leaves its copy, and a title you
 
 A new movie with lossless sound waits in its base profile until your next Apply. The config check still passes, and says how
 many wait. The upgrade search leaves those movies alone until then, so none loses its lossless sound.
+Queue cleaning removes nothing by itself meanwhile.
 
 ## Styles of your own (1.1.1)
 

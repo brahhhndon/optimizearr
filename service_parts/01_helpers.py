@@ -1650,7 +1650,29 @@ def verify_lossless_said(summary):
     n = int(m.group(1)) if m else 0
     return "" if not n else (f"{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless "
                              f"copy: Changes, Run plan, then Apply. The upgrade search leaves {'it' if n == 1 else 'them'} "
-                             "alone until then.")
+                             "alone until then, and queue cleaning's own removals are paused.")
+
+
+LOSSLESS_HOLD = "removals paused: "
+
+
+def lossless_hold(summary, ver):
+    """1.2.7: why queue cleaning's removals stay paused after a config check that passed while movies wait to move to their
+    Lossless copy (the owner's yes, 2026-12-28, is for the upgrade search alone), or None. Read from the check's line and from
+    verified.json (ver): the line is cut at 200 characters"""
+    d = (ver or {}).get("to_lossless")
+    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    if not n and not verify_lossless_said(summary):
+        return None
+    m = re.search(r"\((\d+) movies? wait", str(summary or ""))
+    n = n or int(m.group(1))
+    return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
+            "and a removal can start a new search. Run plan on Changes, then press Apply. They start again once the config "
+            "check passes with no such movie")
+
+
+def is_lossless_hold(hold):
+    return str(hold or "").startswith(LOSSLESS_HOLD) and "Lossless copy, and a removal" in str(hold)
 
 
 def verify_empty_said(summary):

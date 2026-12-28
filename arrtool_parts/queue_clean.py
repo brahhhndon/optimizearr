@@ -2188,7 +2188,10 @@ def _cmd_queue_clean(model, args):
     except (OSError, ValueError, AttributeError, TypeError):
         vh, was_empty, to_move = None, set(), set()
     verify_hold = ("the live formats aren't verified for the current config (run verify)"
-                   if vh != desired_hash(model) else "")
+                   if vh != desired_hash(model) else
+                   # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
+                   f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
+                   "held in every library until you apply it" if to_move else "")
     nu_hold = drift_hold or verify_hold
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
@@ -2207,7 +2210,7 @@ def _cmd_queue_clean(model, args):
                 continue
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
-                if n in was_empty else NOT_UPGRADE_LIB_WHY["move"].format(lib=n) if n in to_move else ""))
+                if n in was_empty else ""))
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:

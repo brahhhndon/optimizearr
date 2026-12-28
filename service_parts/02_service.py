@@ -992,7 +992,7 @@ class Service(PushRetry):
         if self.sweep.get("blocked"):
             # "not an upgrade" is the arr's verdict; with the live formats wrong it would blocklist good releases
             return "removals paused: the last config check failed, so the live formats may be wrong"
-        return None
+        return lossless_hold(last.get("summary"), self.read_verified())
 
     def qbit_tag_apply_hold(self):
         """None when qbit-tag may add tags this run; else why it runs report-only"""
@@ -7590,6 +7590,9 @@ class Service(PushRetry):
         if d_at is not None and drift.get("rc") not in (0, None) and (p_at is None or d_at > p_at):
             return None
         if ver.get("rc") not in (0, None):
+            return None
+        # 1.2.7: nor while a movie waits for its Lossless copy: both checks pass then, and the plan has to show its move
+        if lossless_hold(ver.get("summary"), self.read_verified()) or "move" in (drift.get("libraries") or {}).values():
             return None
         clean = pr.get("others_clean")
         insts = (self.cfg or {}).get("instances") if isinstance((self.cfg or {}).get("instances"), dict) else {}

@@ -393,8 +393,10 @@ everywhere.
   before. Every other difference still fails, also beside such a movie: a move out of Lossless, into Keep or Efficient, a
   score, a format. The move itself is still only made by Apply.
   The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
-  (`lossless_now`). A library or a movie that can't be read for it isn't searched. Queue cleaning's "not an upgrade" stays
-  held in that library (`verified.json` `to_lossless`, drift's `a move waits`). Never widen it to another kind of move.
+  (`lossless_now`). A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
+  waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
+  for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
 - **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
   a title that isn't in the plan, a copy only that title needs, and how many changes a held part counts are left out of the
   compare and of the check after. Such a title isn't moved: the next plan has it.

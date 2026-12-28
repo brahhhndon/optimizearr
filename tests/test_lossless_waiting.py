@@ -11,6 +11,7 @@ import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_adversarial as RV  # noqa: E402
+import test_container as C  # noqa: E402
 import test_file_marker_gate as FM  # noqa: E402
 
 LOSSLESS = "1080p" + T.SEP + "Lossless"
@@ -168,6 +169,73 @@ class TheCheck(LosslessBase):
         self.assertIn("waits to move to its Lossless copy", T.not_upgrade_lib_hold("radarr", args[1], per, ""))
         svc.jobs = {"drift": {"rc": 0, "libraries": {"radarr": "clean"}}}
         self.assertEqual(svc.not_upgrade_args(), [])
+
+
+class QueueCleaning(C.ServiceBase):
+    """the owner's yes is for the upgrade search alone: what the failed check paused before stays paused"""
+    WAITS = "VERIFY PASSED - sweep unlocked for this exact tool/data/config (1 movie waits to move to its Lossless copy: plan, then Apply)"
+    CLEAN = "VERIFY PASSED - sweep unlocked for this exact tool/data/config"
+
+    def passed(self, line, **ver):
+        svc = self.svc = self.service(jobs={"queue-clean": {"every_hours": 0.5, "apply": True}, "verify": {"at": "03:30"}})
+        self.runner.rcs, self.runner.lines = {}, {"verify": [line]}
+        svc.config_unedited = lambda: False
+        RV.I.wjson(os.path.join(svc.state_dir, "verified.json"), dict({"at": "2026-12-28T03:30:00", "desired_hash": "x"}, **ver))
+        svc.run_job("verify")
+        self.assertEqual((svc.jobs["verify"]["rc"], svc.sweep["blocked"]), (0, None))
+        return svc
+
+    def applied(self, svc):
+        seen, run = [], self.runner.run
+
+        def spy(name, args, log, should_abort=lambda: False):
+            seen.append(list(args))
+            return run(name, args, log, should_abort)
+        with mock.patch.object(self.runner, "run", spy):
+            svc.run_job("queue-clean")
+        return "--apply" in seen[-1]
+
+    def test_removals_stay_paused_while_a_movie_waits(self):
+        # the check's line is cut at 200 characters: verified.json alone holds too, and so does the line alone
+        for line, ver in ((self.WAITS, {"to_lossless": {"radarr": 1}}), (self.WAITS, {}), (self.CLEAN, {"to_lossless": {"radarr": 1}}),
+                          (self.CLEAN, {"to_lossless": ["odd"]})):
+            with self.subTest(line=line[-30:], ver=ver):
+                svc = self.passed(line, **ver)
+                self.assertTrue(svc.queue_apply_hold().startswith("removals paused: 1 movie waits to move to its Lossless copy"))
+                self.assertFalse(self.applied(svc))
+        svc = self.passed(self.CLEAN, to_lossless={"radarr": 2, "kids": 1})
+        self.assertIn("3 movies wait to move to their Lossless copy", svc.queue_apply_hold())
+
+    def test_without_one_they_run(self):
+        svc = self.passed(self.CLEAN)
+        self.assertIsNone(svc.queue_apply_hold())
+        self.assertTrue(self.applied(svc))
+
+    def test_the_queue_page_says_why_and_what_to_do(self):
+        svc = self.passed(self.WAITS, to_lossless={"radarr": 1})
+        rep = {"at": "2026-12-28T04:00:00", "rows": [], "applied": False}
+        h = S.render_queue(rep, svc.queue_apply_hold(), "x")
+        self.assertIn("<section class=warn><p>Removals paused: 1 movie waits to move to its Lossless copy", h)
+        self.assertIn("href='/changes'>Changes to apply", h)
+        self.assertNotIn("Config backups →", h)
+
+    def test_the_config_checks_line_says_it(self):
+        self.assertIn("queue cleaning's own removals are paused", S.summary_text(self.WAITS))
+        self.assertNotIn("queue cleaning", S.summary_text(self.CLEAN))
+
+    def test_a_plan_still_reads_every_library(self):
+        """a plan of one library alone would leave the waiting move of another out"""
+        ed = [{"kind": "score", "instance": "radarr", "key": "av1", "value": -750}]
+        for line, ver, drift, want in ((self.CLEAN, {}, {}, ["radarr"]), (self.WAITS, {}, {}, None),
+                                       (self.CLEAN, {"to_lossless": {"kids": 1}}, {}, None),
+                                       (self.CLEAN, {}, {"rc": 0, "libraries": {"radarr": "move"}}, None)):
+            with self.subTest(line=line[-30:], ver=ver, drift=drift):
+                svc = self.passed(line, **ver)
+                svc.jobs["drift"] = drift
+                managed = [n for n, c in svc.cfg["instances"].items() if c.get("mode") != "protect"]
+                svc.plan_result = {"at": "2026-12-20T10:00:00", "rc": 0, "edits": [], "live_sig": svc._live_sig(),
+                                   "others_clean": [n for n in managed if n != "radarr"]}
+                self.assertEqual(svc.plan_scope(ed), want)
 
 
 class TheSearch(LosslessBase):

@@ -5532,7 +5532,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # the way out, right here: the check to run, or the config backups when the config can't be read
         if "no passing config check" in hold:
             way = post_form("/jobs/run", {"job": "verify", "back": "/queue"}, "Check config now", "small pri")
-        elif UPDATE_WAITING_RX.search(hold):              # 1.1.6: this version's own changes
+        elif UPDATE_WAITING_RX.search(hold) or is_lossless_hold(hold):      # 1.1.6: this version's own changes; 1.2.7: a move
             way = (("" if PLAN_READY_FN() else post_form("/changes/plan", {}, "Run plan", "small pri") + " ")
                    + "<a class='btn small' href='/changes'>Changes to apply →</a>")
         elif hold == CHECK_STALE_HOLD:
@@ -5541,7 +5541,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             way = "<a class='btn small' href='/system/logs?job=verify&amp;level=error'>Config check log →</a>"
         else:
             way = "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
-        amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold)      # a wait: nothing failed
+        amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold) or is_lossless_hold(hold)     # a wait: nothing failed
         out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
