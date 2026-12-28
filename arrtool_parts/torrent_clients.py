@@ -2490,6 +2490,14 @@ def _had_data(x):
         hours_since_finished(x, time.time()) is not None
 
 
+def _started_over(x):
+    """1.2.10: is this torrent below 100% though its client says that it finished or seeded before, or at 0% though it had data?
+    Then what lies at its path may be new pieces in the bare folder of a disk that is away: it says nothing of its old files"""
+    p = known_progress(x)
+    return (p is None or p < 1) and (_had_data({"seeding_time": x.get("seeding_time"), "completion_on": x.get("completion_on")}) or
+                                     p == 0 and _had_data(x))
+
+
 def _own_sizes(t, snap, st):
     """1.2.10: (the sizes of the files this torrent's own client lists, ""): an unfinished file is smaller here than the file it
     will be, and another torrent lists that one. (None, why it stays) when they can't be read now. Asked once a snapshot"""
@@ -2525,7 +2533,7 @@ def _away_rows(snap):
             continue
         dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
                                               if isinstance(x.get(k), str) and x[k]) if p]
-        gone = _payload_gone(lp)
+        gone = _payload_gone(lp) or _started_over(x)          # no name or size here speaks for one that started over
         if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None

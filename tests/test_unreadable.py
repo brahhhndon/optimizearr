@@ -323,6 +323,29 @@ class GoneMount(_Callers):
         with mock.patch.dict(self.torrents["o1"], uploaded=9, progress=0, state="stalledDL"):
             self.goes()                                                  # no file of this one's size: it keeps nothing
 
+    def test_one_that_started_over_and_has_something_here(self):
+        """1.2.10: the old files are under the mount that is away. New pieces under their names, or an .nfo, are no sign of them"""
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(size=1000, state="downloading")
+        nfo = self.write("Theirs/info.nfo", 20)
+        for piece in (None, "Theirs/b.mkv.!qB", "Theirs/b.mkv"):
+            p = self.write(piece, 1) if piece else None
+            for progress, left in ((0, 1000), (0.3, 700), (None, None)):
+                for said in ({"seeding_time": 60}, {"completion_on": time.time() - 9999}):
+                    with mock.patch.dict(o, dict(said, progress=progress, amount_left=left)):
+                        self.all_keep(self.MISSING)
+            with mock.patch.dict(o, progress=0, amount_left=1000, uploaded=9):
+                self.all_keep(self.MISSING)
+            if p:
+                os.remove(p)
+        self.write("Theirs/b.mkv", 1)
+        with mock.patch.dict(o, progress=0.02, amount_left=980, downloaded=20, uploaded=9):
+            self.goes()                                                  # never finished: an ordinary download, and it is here
+        o.update(progress=1, amount_left=0, size=21, seeding_time=60)    # finished again: its files here are its files
+        self.goes()
+        os.remove(nfo)
+
     def test_an_unfinished_one_counts_with_its_full_size(self):
         """1.2.10: 1 of its 1,000 bytes is here, and the other torrent lists the file of 1,000"""
         self.gone()
