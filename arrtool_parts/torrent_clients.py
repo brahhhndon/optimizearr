@@ -1908,8 +1908,10 @@ def _hardlink_index(roots, max_files=CROSS_SEED_MAX_FILES):
                 p = os.path.join(d, f)
                 try:
                     s = os.lstat(p)
-                except OSError:
+                except FileNotFoundError:
                     continue                    # gone mid-walk (a .!qB renamed on completion)
+                except OSError:                 # 1.2.6: there, and what it links to can't be told
+                    return None, f"{p} could not be read"
                 if (s.st_mode & 0o170000) == 0o120000:
                     try:
                         os.readlink(p)
@@ -1956,8 +1958,10 @@ def _payload_files(lp, max_files=CROSS_SEED_MAX_FILES):
             p = os.path.join(d, f)
             try:
                 s = os.lstat(p)
-            except OSError:
+            except FileNotFoundError:           # gone mid-walk
                 continue
+            except OSError:
+                return None
             if (s.st_mode & 0o170000) == 0o100000:
                 out.append((p, s))
             if len(out) > max_files:
@@ -2198,13 +2202,21 @@ def _map_entry(p, pm):
 def _map_proven(t, snap, folders):
     """1.2.6: is path_map known to be right for this torrent's folders (the client's own paths, its save path first)? An empty
     folder says nothing when it is the wrong one. The proof is another finished torrent of the same client, with the very
-    same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry"""
+    same save path, that is found through path_map with all its bytes; each other folder must be mapped by that entry, and
+    not lack what the client has there: the bare folder under a mount that is gone looks empty too"""
     pm = (snap.get("path_maps") or {}).get(tid(t)) or {}
     norm = lambda p: os.path.normpath(str(p or ""))  # noqa: E731
     save, h = norm(folders[0]), str(t.get("hash") or "").lower()
     entry = _map_entry(save, pm)
     if entry is None or any(_map_entry(norm(p), pm) != entry for p in folders):
         return False
+    for o, x in torrent_rows_all(snap):
+        at = norm(x.get("content_path"))
+        if o != h and tid(x) == tid(t) and x.get("completed") != 0 and any(
+                _path_under(at, norm(p)) and at != norm(p) for p in folders[1:]):
+            lp = _local_payload(x, pm)
+            if not lp or not (os.path.lexists(lp) or os.path.lexists(lp + PARTIAL_EXT)):
+                return False
     for o, x in torrent_rows_all(snap):
         size = x.get("size")
         if o == h or tid(x) != tid(t) or x.get("progress") != 1 or norm(x.get("save_path")) != save or \
