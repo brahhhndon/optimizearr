@@ -12541,7 +12541,8 @@ class Service(PushRetry):
                         r[k] = sys.intern(r[k])
                 storage_gbh(r)
             d["files"] = KeptRows(d["files"])
-        self._storage_files_cache = (key, d)
+        if d is not None:                           # a list that couldn't be read is tried again by the next page, not kept as none
+            self._storage_files_cache = (key, d)
         return d
 
     def storage_files_held(self):

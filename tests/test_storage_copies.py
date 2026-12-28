@@ -490,6 +490,17 @@ class GonePage(VR.Base):
         self.assertTrue(S.STORAGE_GONE_LOCK.acquire(timeout=0))
         S.STORAGE_GONE_LOCK.release()
 
+    def test_a_list_that_could_not_be_read_once_is_read_again(self):
+        """1.2.11 (saved-3)"""
+        self.go()
+        self.lists([movie(1)], [movie(1)])
+        self.svc._storage_files_cache = None
+        with mock.patch.object(T, "read_storage_files", return_value=None):
+            self.assertIsNone(self.svc.storage_files())
+        got = self.svc.storage_files()
+        self.assertEqual(len(got["files"]), 1)
+        self.assertIs(self.svc.storage_files(), got)                                 # a good read is kept
+
     def test_the_comparison_never_holds_a_whole_list_twice(self):
         """1.2.8 (gone-1): the lists are read with only the fields it needs, and the Storage page's own list is used while it is held"""
         self.go()
