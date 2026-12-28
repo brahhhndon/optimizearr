@@ -357,6 +357,29 @@ class LsDelete(F.LsBase):
 
 
 class LsDeleteSeasons(LD.PerSeason):
+    def test_an_odd_answer_about_the_files_is_no_deleted_season(self):
+        """1.2.7: null, {} or a message in place of the file list, from any of the reads on: no file goes, none is recorded"""
+        real = self.sonarr.handle
+        for odd in (None, {}, {"message": "x"}):
+            for k in range(1, 5):
+                self.save_state()
+                asked = []
+
+                def handle(method, path, body, odd=odd, k=k, asked=asked):
+                    if method == "GET" and path.startswith("/episodefile?"):
+                        asked.append(path)
+                        if len(asked) >= k:
+                            return odd
+                    return real(method, path, body)
+                self.sonarr.handle = handle
+                gone = len(self.deletes(self.sonarr))
+                self.ls_delete("sonarr:tvdb:501", understood=True)
+                e = self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]
+                if len(self.deletes(self.sonarr)) == gone:
+                    self.assertFalse(e.get("deleted_seasons"), (odd, k))
+                else:
+                    return                                           # every read before the delete was tried
+
     def test_a_failed_episode_delete_still_unmonitors_and_records(self):
         real = self.sonarr.handle
 

@@ -611,6 +611,25 @@ def _storage_slim(rec, drop, mi_drop=()):
     return out
 
 
+def _search_ends(it, plist):
+    """1.2.7 (M5-3): what storage_search_out needs of a title before it is slimmed: "off" (not monitored), "seasons" (those that
+    aren't), "stays" (its profile never upgrades), "until" (the score where that profile's upgrades stop, None: not known)"""
+    p = next((p for p in plist if isinstance(p, dict) and p.get("id") == it.get("qualityProfileId")), {})
+    return {"off": it.get("monitored") is False, "stays": p.get("upgradeAllowed") is False,
+            "seasons": [s.get("seasonNumber") for s in it.get("seasons") or [] if isinstance(s, dict) and s.get("monitored") is False],
+            "until": p.get("cutoffFormatScore") if _cf_int(p.get("cutoffFormatScore")) else None}
+
+
+def storage_search_out(it, f):
+    """why the upgrade search leaves this x264 file alone, by the Estimate's rule: "off" (not monitored) or "stays" (its
+    profile doesn't upgrade, or its score is where upgrades stop); "" when it takes it, or when that isn't known"""
+    e = it.get("search_ends") if isinstance(it, dict) and isinstance(it.get("search_ends"), dict) else {}
+    if e.get("off") or f.get("seasonNumber") is not None and f.get("seasonNumber") in (e.get("seasons") or ()):
+        return "off"
+    sc = f.get("customFormatScore")
+    return "stays" if e.get("stays") or _cf_int(sc) and _cf_int(e.get("until")) and sc >= e["until"] else ""
+
+
 def storage_read(cli, app, chunk=200):
     """-> (items, [(item, file)], {profileId: name}, root folder paths, recycle bin or None). GET only. Records are
     slimmed as they are read (_storage_slim). An answer that is no list raises (get_list): a library that reads as empty
@@ -619,8 +638,12 @@ def storage_read(cli, app, chunk=200):
     # which movies have a file, before movieFile is dropped
     with_file = {it.get("id") for it in raw if isinstance(it, dict) and (it.get("hasFile") or it.get("movieFile"))}
     items = [_storage_slim(it, STORAGE_ITEM_DROP) for it in raw]
+    plist = cli.get("/qualityprofile") or []
+    profs = {p.get("id"): p.get("name") or "" for p in plist}
+    for it, full in zip(items, raw):
+        if isinstance(it, dict):
+            it["search_ends"] = _search_ends(full, plist)
     raw = None
-    profs = {p.get("id"): p.get("name") or "" for p in cli.get("/qualityprofile") or []}
     by_id = {it.get("id"): it for it in items}
     files = []
     if app == "radarr":
@@ -1611,6 +1634,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
         rt = _num(it.get("runtime")) or 0
         hours = rt / 60 if rt > 0 else 0
     ac, ch = str(mi.get("audioCodec") or ""), _num(mi.get("audioChannels"))
+    out = storage_search_out(it, f) if file_codec(f) == "x264" else ""
     res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
     return {"lib": n, "app": app, "item": it.get("id") if _plain_int(it.get("id")) else None,
             "file": f.get("id") if _plain_int(f.get("id")) else None,
@@ -1625,6 +1649,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             "score": f.get("customFormatScore") if isinstance(f.get("customFormatScore"), int) and
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
+            **({"no_search": out} if out else {}),
             **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)

@@ -876,6 +876,10 @@ class Hygiene(_Folders):
         self.assertIs(has("def"), False)
         self.assertIsNone(T.arr_history_lookup({"r": (Arr(set()), "radarr", "6"),
                                                 "s": (Arr(set(), True), "sonarr", "4")})("def"))
+        for odd in ({}, None, "", {"message": "x"}, {"records": None}):          # 1.2.7: no answer about its history
+            cli = types.SimpleNamespace(get=lambda _p, odd=odd: odd)
+            self.assertIsNone(T.arr_history_lookup({"r": (cli, "radarr", "6")})("def"), odd)
+            self.assertTrue(T.arr_history_lookup({"r": (cli, "radarr", "6"), "s": (a, "sonarr", "4")})("abc"), odd)
 
     def test_audit_sections_and_share_limits(self):
         self.put("x1", "movies/X")
