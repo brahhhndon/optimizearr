@@ -3,8 +3,8 @@
 - **An early episode is no longer called a fake by its date alone.** Grabbed over two days before it airs, it is listed as Early
   and stays, unless a second sign says it is a fake: far too small, no video in it, or a file name that doesn't fit. One without
   seeders waits for your **Remove…**.
-- **A finished torrent stays when its indexer was renamed or deleted** in Radarr or Sonarr since the grab. Its seed goal isn't
-  known then.
+- **A finished torrent now stays in the client when Radarr or Sonarr has no indexer of its name**: it was renamed or deleted since
+  the grab, or another tool pushed the release. Its seed goal isn't known then.
 - **Remove and blocklist… never blocklists when its page said it can't.** A confirm page left open during this update has to be
   opened again.
 

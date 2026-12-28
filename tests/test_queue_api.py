@@ -278,8 +278,8 @@ class SeedTargets(unittest.TestCase):
                 return self.ixs
         goal, none = {"name": "Pub", "fields": [{"name": "seedCriteria.seedRatio", "value": 1.0}]}, {"name": "Plain", "fields": []}
         why = lambda name, *ixs: T.torrent_keep_reason(name, self.done, self.snap, self.ctx, T.seed_targets_once(Up(*ixs)))  # noqa: E731
-        self.assertIn("renamed or deleted", why("Old", goal, none))
-        self.assertIn("renamed or deleted", why("Old"))                         # none left at all
+        self.assertIn("no indexer called that now", why("Old", goal, none))
+        self.assertIn("no indexer called that now", why("Old"))                         # none left at all
         for name in ("Plain", "", None):                                        # known, or no name: as before
             self.assertNotIn("seed target", why(name, goal, none))
         self.assertIn("not readable", why("Plain", None))                       # an answer that is no list

@@ -602,7 +602,8 @@ def early_fake_proof(model, app, rs):
     if small and small[3]:
         return f"{small[0]:.0f} MB for {len(rs)} x {small[2]} min"
     if (r.get("trackedDownloadState") or "").lower() in ("importblocked", "importpending", "importfailed", "failedpending", "failed") \
-            and _all_junk(r) and not unpack_wait(r):
+            and _all_junk(r) and not unpack_wait(r) and not _RX_WILL_RESOLVE.search(queue_messages(r)) \
+            and not _RX_NEEDS_YOU.search(queue_messages(r)):        # "Unable to determine if file is a sample": not sure
         return "nothing in it can be imported"
     # Sonarr names the files it has something to say about, not all of them: a sample or a packed one says nothing
     names = [str(sm.get("title") or "").strip() for sm in r.get("statusMessages") or []]
@@ -611,15 +612,20 @@ def early_fake_proof(model, app, rs):
     return early_names_proof(rs, [x for x in names if _RX_VIDEO_NAME.search(x) and not re.search(r"\bsample\b", x, re.I)])
 
 
-def early_files_proof(rs, files, video):
-    """the same by the torrent client's file list (video: the content rules' extensions), or "": no video at all, or only
-    unrelated ones. Files the client is set to skip don't count, and an empty list says nothing"""
-    names = [re.sub(r"\.(?:!qB|part)\Z", "", str(f.get("name") or ""), flags=re.I) for f in files or []
-             if isinstance(f, dict) and f.get("priority") != 0]
-    if not names or any(_RX_ARCHIVE_NAME.search(x) for x in names):
+def early_files_proof(rs, files, rules):
+    """the same by the torrent client's file list and the content rules, or "": no video at all, or only unrelated ones.
+    An empty list says nothing, nor does one with an archive, a file the rules don't know (.rmvb, no extension), or a
+    video only among the files the client is set to skip"""
+    video, known = {x.lower() for x in rules["video"]}, {x.lower() for k in ("subtitle", "extra") for x in rules[k]}
+    names = [(re.sub(r"\.(?:!qB|part)\Z", "", str(f.get("name") or ""), flags=re.I), f.get("priority") != 0)
+             for f in files or [] if isinstance(f, dict)]
+    ext = {x: os.path.splitext(x)[1][1:].lower() for x, _ in names}
+    if not any(on for _, on in names) or any(_RX_ARCHIVE_NAME.search(x) or e not in video | known for x, e in ext.items()):
         return ""
-    vids = [x for x in names if x.rsplit(".", 1)[-1].lower() in video]
-    return early_names_proof(rs, vids) if vids else "no video file in the torrent"
+    vids = [x for x, _ in names if ext[x] in video]
+    if not vids:
+        return "no video file in the torrent"
+    return early_names_proof(rs, vids) if any(on and ext[x] in video for x, on in names) else ""
 
 
 def classify_download(model, app, rs, cfg, when=None, unpack=True):
@@ -1296,7 +1302,7 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
                 cat, detail = "malware", v[1]
             elif v and v[0] == "junk":
                 extra["junk_files"] = v[1]
-            proof = early_files_proof(rs, files, set(rules["video"])) if look and cat == "early" else ""
+            proof = early_files_proof(rs, files, rules) if look and cat == "early" else ""
             if proof:
                 cat, detail = "fake", f"{detail}; {proof}"
         # structured import verdicts
@@ -1669,7 +1675,8 @@ def torrent_keep_reason(indexer, t, snap, ctx, seed_targets, instance=None, dc_n
         names = getattr(seed_targets, "names", None)
         if indexer and names is not None and indexer not in names:
             # 1.2.11 (H3-2): the queue keeps the name the indexer had at the grab. Not the same as one without a goal
-            return "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"
+            return "Radarr/Sonarr has no indexer called that now (renamed, deleted, or pushed by another tool), so the seed " \
+                   "target is unknown"
         sr, st = seed_target_for(targets.get(indexer), t.get("name"))
         if (sr and (t.get("ratio") or 0) < sr) or (st and (t.get("seeding_time") or 0) < st * 60):
             return "below the indexer's seed target"

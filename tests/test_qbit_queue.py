@@ -382,6 +382,18 @@ class QueueClassify(RV.Base):
             "still packed": (self.early(), self.named("x/show.r00", "x/show.rar", "x/sample.mkv")),
             "a disc": (self.early(), self.named("x/BDMV/STREAM/00055.m2ts")),
             "a file it skips": (self.early(), self.named("web.mkv", priority=0)),
+            "the right one is skipped": (self.early(), self.named("web.mkv") + self.named(right, priority=0)),
+            "video skipped, .nfo left": (self.early(), self.named("x/a.nfo") + self.named("web.mkv", priority=0)),
+            "video skipped, .srt left": (self.early(), self.named("x/a.srt") + self.named("web.mkv", priority=0)),
+            "no extension": (self.early(), self.named("x/a.nfo", "x/show night s01e07")),
+            "rmvb": (self.early(), self.named("x/a.nfo", "x/show.night.s01e07.rmvb")),
+            "ogm beside a video": (self.early(), self.named("x/web.mkv", "x/show.night.s01e07.ogm")),
+            "sample not known": (self.early(**dict(done, trackedDownloadState="importBlocked"), statusMessages=said(
+                (right.split("/")[1], "Unable to determine if file is a sample"))), None),
+            "sample not known, pending": (self.early(**done, statusMessages=said(
+                (right.split("/")[1], "Unable to determine if file is a sample"))), None),
+            "title to come": (self.early(**done, statusMessages=said(
+                (right.split("/")[1], "Sample. Episode has a TBA title and recently aired"))), None),
             "one of two fits": (self.early(), self.named("web.mkv", right)),
             "no files yet": (self.early(), []),
             "small, length unknown": (self.early(size=5e7, series={"title": "Show Night"}), self.named(right)),
@@ -435,8 +447,10 @@ class QueueClassify(RV.Base):
         """1.2.11 (H3-2)"""
         self.radarr.queue = [F.blocked(1, "No files found are eligible for import", downloadId="H1")]
         qb = FakeQb([torrent("h1", progress=1, ratio=0.2)])
-        for names, want in ((["New name"], "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"),
-                            ([], "its indexer was renamed or deleted in Radarr/Sonarr, so the seed target is unknown"),
+        gone = ("Radarr/Sonarr has no indexer called that now (renamed, deleted, or pushed by another tool), so the seed "
+                "target is unknown")
+        for names, want in ((["New name"], gone),
+                            ([], gone),
                             (["New name", "PublicIdx"], None)):
             self.radarr.indexers = [{"name": n} for n in names]
             rows, _, _ = self.run_qc(qb, private_indexers={})
