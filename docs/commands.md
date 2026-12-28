@@ -296,7 +296,7 @@ in [write-gates.md](write-gates.md), "Undo this search run…".
 
 - **What it flags:** every stuck download, sorted into
   - malware (an executable inside, from the arr's own warning),
-  - fake (grabbed before the episode or film was out, or far too small),
+  - fake (far too small, or grabbed over two days before the episode airs with a second sign that it isn't real),
   - not an upgrade,
   - failed import (sample, no video, archive),
   - stalled torrent,
