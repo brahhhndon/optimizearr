@@ -3047,10 +3047,13 @@ def settings_view(svc):
             modes[e["instance"]]["small_files"]["staged"] = e.get("value")
     live = live_quality_profiles(svc)
     targets = []
+    tid_health = svc.notify_health() if hasattr(svc, "notify_health") else {}
     nt = cfg.get("notify") if isinstance(cfg.get("notify"), dict) else {}
     for t in nt.get("targets") or [] if isinstance(nt.get("targets"), list) else []:
         if isinstance(t, dict):
             targets.append({k: bool(target_secret(t.get(k))) for k, _ in TARGET_VARS if t.get(k)})
+            if tid_health.get(push_id(t)):
+                targets[-1]["health"] = tid_health[push_id(t)]
     return {"jobs": sv["jobs"], "allowed_hosts": sv["allowed_hosts"], "notify": cfg.get("notify") or {},
             "ui_theme": sv.get("ui_theme", "dark"), "update_check": bool(sv.get("update_check")),
             "instances": insts, "static": static, "backups": svc.config_backups()[:10],
@@ -3596,6 +3599,8 @@ def what_sent_html(nt):
                                         "during those hours") + "."),
         ("Resolved", "one short message when a problem's check passes again: it is fixed. It goes only to the "
                      "targets that got the problem."),
+        ("Sent again", "a message a target didn't take because it gave no answer or had an error of its own is sent to it "
+                       "again for up to 24 hours, unless the problem is fixed by then."),
         ("Daily digest", f"one message a day at {dig} with what waited for it: low alerts held by quiet hours, "
                          "the news that is never sent at once, and any open problem past its 72 hour reminder. A time "
                          "inside quiet hours is sent when they end."),
@@ -3668,6 +3673,23 @@ def render_notify_preview(pv, targets=None):
             out.append(f"<p><b>{_e(m.get('title'))}</b></p><pre class=pv>{_e(preview_body_lines(m.get('body'), m.get('open')))}</pre>")
     out.append("<p class=mut>The weekly report's own page: <a href='/report/weekly'>open the weekly report</a>.</p>")
     out.append("</details></section>" if targets == 0 else "</section>")
+    return "".join(out)
+
+
+def target_health_html(h):
+    """a target's own row: when it last took a message, or that its last ones failed, and how many wait (1.2.7)"""
+    if not h:
+        return ""
+    now = datetime.datetime.now()
+    out = []
+    if h.get("failed"):
+        n = h["failed"]
+        out.append(f"<div><span class=bad>{'Last message' if n == 1 else f'Last {n} messages'} failed</span></div>")
+    if h.get("ok"):
+        out.append(f"<div class=mut>Last delivered {when_rel_html(h['ok'], now)}</div>")
+    if h.get("waits"):
+        out.append(f"<div class=mut>{plural(h['waits'], 'message')} {'waits' if h['waits'] == 1 else 'wait'} to be sent "
+                   "again</div>")
     return "".join(out)
 
 
@@ -4496,6 +4518,7 @@ def _render_config_tab(tab, v, auth):
                                                       "<span class='pill p-find'>not saved yet</span> <a "
                                                       f"href='/settings?tab=keys#key-{_e(t.get(k))}'>Keys →</a>") + "</div>"
                 for k, lbl in TARGET_VARS if t.get(k))
+            badges += target_health_html(have.get("health"))
             tname = NOTIFY_TYPE_WORDS.get(str(t.get("type") or "ntfy").lower(), str(t.get("type") or "ntfy"))
             sends = target_sends_words(t)
             rows.append(f"<tr><td>{_e(tname)}</td><td><code>{_e(src)}</code>{badges}</td>"

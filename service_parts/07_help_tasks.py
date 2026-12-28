@@ -2424,7 +2424,7 @@ def todo_row_widths(rows):
 
 # Status' Problems and To fix's Problems tab, most important first: downloads stuck, files that won't play, loops,
 # then the rest
-PROBLEM_ORDER = ("problem", "health", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
+PROBLEM_ORDER = ("problem", "health", "notify", "queue", "decode", "loops", "misscored", "drift", "usenet", "safety", "import",
                  "language", "mislabeled-remux")
 PROBLEM_ONE_CHECK_MIN = 10
 

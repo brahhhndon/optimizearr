@@ -817,10 +817,13 @@ everywhere.
   `state/notify-mutes.json`: an alert key the delivery log lists, for 1, 7 or 30 days or until unmuted, after a confirm
   page. Never through a GET. A muted push is logged as `muted` and not sent. The keys in `ALWAYS_PUSH` (verify failed,
   queue clean safety stop, config unreadable, state not writable) can't be muted. The delivery log (`state/notify-log.jsonl`, the last
-  200) holds the time, the target's kind, the key, the level and an HTTP status or error kind: never a URL, topic or
-  error text.
+  200) holds the time, the target's kind and id (a hash of its type and its variables' names), the key, the level and an HTTP
+  status or error kind: never a URL, topic or error text. A push that got no answer, 429 or 5xx waits in
+  `state/service.json` with its text for up to 24 hours and goes again to that target only, by the settings of that moment
+  (removed, muted, high only): never a new kind of write, and nothing reaches an app.
 - **Notifications → Send test** (`POST /settings/notify-test`, `index` only) sends one test push to the one target the
-  config lists at that index, now; it writes nothing but the delivery log. Undo: none needed.
+  config lists at that index, now; it writes nothing but the delivery log. A To fix row for a
+  target that takes no messages has the same button. Undo: none needed.
 - **Keys → Save and test** (`POST /settings/key`, `env` and `value`; from an Integrations card also `card`) is the
   Keys gate: `save_key` saves one variable the config uses, for the addresses that use it, in `secrets.json` (0600),
   then `Service.save_and_test_key` tests it once (`arrtool.py test-key`, one read). If that test fails and a key for

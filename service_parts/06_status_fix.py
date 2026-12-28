@@ -5157,6 +5157,8 @@ def fix_actions(i, ov=None, arrs=None, back=None, hide="", flat=False, see=""):
         at = len(run) + 1 if g.get("after") and len(out) > len(run) else 0
         out.insert(at, gate_form(g["action"], g["fields"], g.get("label") or "Go on…",
                                  g["cls"] if g.get("cls") in ("pri", "del", "") else "del"))
+    if isinstance(i.get("notify_test"), int):          # 1.2.7: a notification target that takes no messages
+        out.append(post_form("/settings/notify-test", {"index": i["notify_test"]}, "Send test", "pri rowpri"))
     if isinstance(i.get("rename"), list) and i["rename"]:
         out.insert(0, fix_rename_form(i["rename"], back, bool(i.get("rename_more"))))
     # a Stage is the row's own fix (nothing reaches the arrs until Apply): before a link to another page, and the

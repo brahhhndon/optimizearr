@@ -243,7 +243,7 @@ def wanted_keep(new, old):
     return dict(new, kept=kept) if kept else new
 
 
-class Service:
+class Service(PushRetry):
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
         self.config_path = os.path.abspath(config_path)
@@ -348,6 +348,7 @@ class Service:
         self.alert_said = {k: v for k, v in (st.get("alert_said") or {}).items() if k in self.alerts} \
             if isinstance(st.get("alert_said"), dict) else {}
         self.problems = dict(st.get("problems") or {})
+        self._push_init(st)
         # the version that wrote the state: a different one (or none, from before 1.0.4) over results that exist is
         # an update. Its time is kept, so results without this version's "ver" stamp show as from before the update
         prev_ver = st.get("tool_version") if isinstance(st.get("tool_version"), str) else None
@@ -1319,12 +1320,22 @@ class Service:
         """the legacy notify.ntfy_url: a private topic, so it gets the details (as before). A target with "only" (a
         household target: ["leaving soon"]) gets only alerts whose kind starts with one of them, and level
         "household" (_alert's push of a digest-level one) goes to those targets only. A resolved message goes to
-        the targets its problem was sent to."""
-        sent_to = None
-        if level == "resolved":
+        the targets that took its problem; level "held" is one of quiet hours (_push_hold_fixed)."""
+        sent_to, keeps = None, isinstance(self, PushRetry)           # stand-in services in tests keep nothing
+        if level in ("resolved", "held"):
             sent_to = (getattr(self, "_resolved_to", None) or {}).pop(key, None)
-        for _tid, t, u, lvl in Service._recipients(self, level, key, sent_to):   # stand-in services in tests too
-            self._post_target(t, u, title, msg, lvl, key)
+            if keeps:
+                with self.lock:
+                    self._push_forget({key})
+                    if sent_to is not None:                          # and one its problem is on its way to right now
+                        sent_to = sent_to + [tid for tid, k in self._push_busy if k == key]
+            if level == "held":
+                return self._push_hold_fixed(title, msg, key, sent_to)
+        for tid, t, u, lvl in Service._recipients(self, level, key, sent_to):
+            fixed = self._push_start(tid, key) if keeps else 0
+            res = self._post_target(t, u, title, msg, lvl, key)
+            if keeps:
+                self._push_done(tid, key, lvl, title, msg, res, fixed)
 
     def _recipients(self, level, key, sent_to=None):
         """(target id, target, url, level to post) for every target a push of this level and key goes to. A
@@ -1333,7 +1344,7 @@ class Service:
         out = []
         url = (self.cfg.get("notify") or {}).get("ntfy_url")
         if url and level != "household" and (level != "resolved" or sent_to is None or LEGACY_TARGET_ID in sent_to):
-            out.append((LEGACY_TARGET_ID, {"type": "ntfy", "details": True}, url, level))
+            out.append((LEGACY_TARGET_ID, LEGACY_TARGET, url, level))
         for t in (self.cfg.get("notify") or {}).get("targets") or []:
             if not isinstance(t, dict):
                 continue
@@ -1358,28 +1369,27 @@ class Service:
                     out.append((target_id(t), t, u, level))
         return out
 
-    def _high_sent_to(self, key, before=()):
-        """the targets a high push of key reaches now, added to before: kept on the problem so its resolved message
-        goes to exactly those. Nothing while the key is muted or a custom notifier sends"""
-        if self.muted(key) or getattr(self.notifier, "__func__", None) is not Service._ntfy:
-            return list(before)
-        return sorted(set(before) | {tid for tid, _t, _u, _l in self._recipients("high", key)})
-
-    def _post_target(self, t, url, title, msg, level, key):
+    def _post_target(self, t, url, title, msg, level, key, late=""):
+        """one push to one target -> delivery_result's words. late: the line that says when a push sent again is from"""
         n = self.cfg.get("notify") or {}
         base = arrtool.link_base(n.get("base_url"))
         body = msg if t.get("details") else public_body(title, msg, level, key, base)
         kind = str(t.get("type") or "ntfy").lower()
+        tid = push_id(t)
         if kind in LINKLESS_TARGETS and base.startswith(("http://", "https://")) and key != "weekly" \
                 and level in ("high", "low", "resolved"):
             body += f"\nOpen: {base}{alert_page(t, key)}"
+        body = f"{late}\n{body}" if late else body
         try:
             r = notify_open(target_request(t, url, title, body, level, key, n.get("base_url")))
-            self.note_delivery(kind, key, level, delivery_result(r, kind=kind))
+            res = delivery_result(r, kind=kind)
+            self.note_delivery(kind, key, level, res, tid)
         except Exception as e:     # the error text can carry the URL, whose path is the secret topic
-            self.note_delivery(kind, key, level, delivery_result(None, e))
+            res = delivery_result(None, e)
+            self.note_delivery(kind, key, level, res, tid)
             self.log("service").write(f"{datetime.datetime.now():%m-%d %H:%M} {t.get('type') or 'ntfy'} failed: "
                                       f"{arrtool.redact(e)}\n")
+        return res
 
     @contextlib.contextmanager
     def _quiet_lock(self):
@@ -1484,8 +1494,6 @@ class Service:
                 due = sum(1 for s in REMIND_AFTER if (now - since).total_seconds() >= s)
                 if again and due <= p.get("reminders", 0):
                     p["msg"] = msg[:400]
-                    if "sent_to" in p:
-                        p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                     self.alerts[key] = iso(now)
                     self.log("service").write(f"{now:%m-%d %H:%M} ALERT {key}: {msg}\n")
                     self._send(f"Optimizearr: {alert_title(part)}", alert_push_text(part, said), "high", part)
@@ -1498,15 +1506,15 @@ class Service:
                         self.save()
                     return False
                 p["reminders"], p["msg"] = due, msg[:400]
-                if "sent_to" in p:
-                    p["sent_to"] = self._high_sent_to(part, p["sent_to"])
                 self.alerts[key] = iso(now)
                 self.log("service").write(f"{now:%m-%d %H:%M} ALERT (reminder {due}) {key}: {msg}\n")
                 self._send(f"Optimizearr: still open: {alert_title(part)}", alert_push_text(part, said), "high", part)
                 self.save()
                 return True
-            self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400],
-                                  "sent_to": self._high_sent_to(part)}
+            # sent_to: the targets that took a push of it (_push_done), so its resolved message goes to exactly those
+            self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400], "sent_to": []}
+            # an older "fixed" that still waits would be wrong now, under any of its names
+            self._push_forget(problem_parts(key, self.problems[key]) | {part}, "resolved")
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
@@ -1534,6 +1542,21 @@ class Service:
             self._send(f"Optimizearr: {alert_title(part)}", alert_push_text(part, said), level, part)
         self.save()
         return True
+
+    def leaving_soon_notices(self, lines):
+        """what a run of Leaving Soon says, whatever its exit code: a title the media server refused is a failed run, and
+        the others have entered or leave soon all the same (1.2.7). The run marks a line as said once it is printed"""
+        # digest lines: titles that entered the collection, and titles near their grace deadline
+        for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
+                         ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
+            found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
+            if found:
+                self.alert(key, cut_message(SECRET_RX.sub("[redacted]", "\n".join(found)), 400, page=False), "digest")
+        # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
+        for x in lines:
+            m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,4000})\Z", x.strip())
+            if m:
+                self.requester_notice(m.group(1), cut_message(SECRET_RX.sub("[redacted]", m.group(2)), 400, page=False))
 
     def requester_notice(self, h, msg):
         """one Seerr requester's Leaving Soon notice (titles and counts only): to the targets whose requester hashes
@@ -1647,19 +1670,24 @@ class Service:
             return False
         now = self.clock()
         name = key if p.get("days_told", True) else p.get("part") or key       # what its pushes were muted under
+        parts = problem_parts(key, p) | {name}
+        self._push_forget(parts)
+        for k in parts:
+            self._push_fixed[k] = self._push_fixed.get(k, 0) + 1
         self.alerts.pop(key, None)
         lasted = fmt_duration((now - (parse_iso(p.get("since")) or now)).total_seconds())
         self.log("service").write(f"{now:%m-%d %H:%M} RESOLVED {key}: resolved after {lasted}"
                                   + (f" ({why})" if why else "") + "\n")
         body = resolved_text(name, lasted, why)
-        if self.quiet(now):
+        ours, quiet = getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(name), self.quiet(now)
+        if "sent_to" in p and ours:
+            if not hasattr(self, "_resolved_to"):
+                self._resolved_to = {}
+            self._resolved_to[name] = _strs(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
+        if quiet:
             self._to_digest(now, f"resolved: {name}", body)
-        else:
-            if "sent_to" in p and getattr(self.notifier, "__func__", None) is Service._ntfy and not self.muted(name):
-                if not hasattr(self, "_resolved_to"):
-                    self._resolved_to = {}
-                self._resolved_to[name] = list(p["sent_to"])      # read (and dropped) by _ntfy when it goes out
-            self._send(f"Optimizearr: fixed: {alert_noun(name)}", body, "resolved", name)
+        if ours or not quiet:
+            self._send(f"Optimizearr: fixed: {alert_noun(name)}", body, "held" if quiet else "resolved", name)
         self.save()
         return True
 
@@ -1948,6 +1976,7 @@ class Service:
             ifor = getattr(self, "ignored_for", None) or {}
             self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
+                    "push_wait": self.push_wait,
                     "alert_said": self.alert_said,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
@@ -2284,6 +2313,8 @@ class Service:
             # a Run now keeps the schedule: one that ran across the nightly time doesn't take the nightly run's place
             self.next[name] = next_run(self.job_spec(name), end, start)
         failed = False
+        if name == "leaving-soon":
+            self.leaving_soon_notices(lines)
         if name == "verify":
             self.sweep["stopping_for_verify"] = False
             if rc == 0:
@@ -2350,18 +2381,6 @@ class Service:
             pass                                        # findings are on the To fix page; not a failed job
         elif rc == 1 and name in AUDIT_HEADLINES and summ.startswith(AUDIT_HEADLINES[name]):
             pass                                        # the read-only audits: findings go to To fix, not alerts
-        elif name == "leaving-soon" and rc == 0:
-            # digest lines: titles that entered the collection, and titles near their grace deadline
-            for tag, key in (("LEAVING SOON NEW:", "leaving soon: new"), ("LEAVING SOON DUE:", "leaving soon: due"),
-                             ("LEAVING SOON SHRINK:", "leaving soon: shrink")):
-                found = [x.strip()[len(tag):].strip() for x in lines if x.strip().startswith(tag)]
-                if found:
-                    self.alert(key, SECRET_RX.sub("[redacted]", "\n".join(found))[:400], "digest")
-            # the per-requester notice: pushed now, only to the target set for that requester (never the digest)
-            for x in lines:
-                m = re.match(r"^LEAVING SOON FOR ([0-9a-f]{16}): (.{1,600})\Z", x.strip())
-                if m:
-                    self.requester_notice(m.group(1), SECRET_RX.sub("[redacted]", m.group(2))[:400])
         elif name == "dict-watch" and rc == 1 and summ.startswith("DICT WATCH:"):
             self.alert("Dictionarry lists changed", summ)
         elif name == "queue-clean" and rc == 1 and any(x.startswith("SAFETY STOP") for x in lines):
@@ -2577,6 +2596,7 @@ class Service:
                 t = parse_iso(getattr(self, attr, None))
                 if t is not None and t > now:
                     setattr(self, attr, iso(now))
+            self._push_clock_back(now, back)
             self.side_retry.clear()
         self._update_stamps_back(now, back)
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
@@ -2624,6 +2644,8 @@ class Service:
             self._clock_jumped_back(prev, now)
         elif prev is None and (parse_iso(self.ver_changed_at) or now) - now > CLOCK_BACK_SLACK:
             self._update_stamps_back(now, datetime.timedelta(0))
+        if self.shutdown_at is None:
+            self._side("waiting pushes", self._push_tick, now)       # before the lock: a send can take 20 s
         with self._quiet_lock():          # pushes wait until the lock is released (they can take 20 s a target)
             self._state_writes()
             self._state_damage_said()
@@ -5471,10 +5493,10 @@ class Service:
             r = notify_open(target_request(t, u, "Optimizearr test", "A test from Settings → Notifications.",
                                            "low", "test", (self.cfg.get("notify") or {}).get("base_url")))
             res = delivery_result(r, kind=kind)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
         except Exception as e:
             res = delivery_result(None, e)
-            self.note_delivery(kind, "test", "low", res)
+            self.note_delivery(kind, "test", "low", res, target_id(t))
             # the words first (built from the status alone, never the URL), then the exact error, redacted
             words = delivery_words(res, kind)
             raise ValueError((f"The test didn't arrive. {words + ' ' if words else ''}"
@@ -5954,12 +5976,12 @@ class Service:
     def mutes_path(self):
         return os.path.join(self.state_dir, "notify-mutes.json")
 
-    def note_delivery(self, target, key, level, result):
-        """one row in the bounded delivery log: when, the target's kind (never its URL or topic), the alert key, the
-        level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
+    def note_delivery(self, target, key, level, result, tid=""):
+        """one row in the bounded delivery log: when, the target's kind (never its URL or topic) and its id (target_id's
+        hash), the alert key, the level and the HTTP status, error kind or "muted". Kept to NOTIFY_LOG_KEEP rows."""
         rec = {"at": iso(self.clock()), "target": target if target in NOTIFY_LOG_TARGETS else "other",
                "key": arrtool.redact(str(key or ""))[:NOTIFY_KEY_MAX], "level": str(level or "")[:12],
-               "result": arrtool.redact(str(result or ""))[:120]}
+               "result": arrtool.redact(str(result or ""))[:120], **({"id": str(tid)} if tid else {})}
         lock = self.__dict__.setdefault("_notify_log_lock", threading.Lock())
         with lock:
             try:
@@ -5990,7 +6012,7 @@ class Service:
             except ValueError:
                 continue
             if isinstance(r, dict):
-                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result")})
+                out.append({k: str(r.get(k) or "") for k in ("at", "target", "key", "level", "result", "id")})
         return out
 
     def _read_mutes(self):
@@ -17988,6 +18010,7 @@ class Service:
                     + quarantine_expire_words(qr.get("expire_days"), qr.get("cleanup_enabled")),
                     kind="in the quarantine", acts=[{"do": "quarantine-undo", "target": b, "label": "Move back…"}],
                     files=[short_path(str(q.get("src"))) for q in rs][:200])
+        self.notify_fix_rows(add)
         # integrity-scan: files ffprobe can't decode
         ig = self.report("integrity") or {}
         fails = [r for r in ig.get("failures") or [] if isinstance(r, dict)] \
