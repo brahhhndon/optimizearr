@@ -1854,6 +1854,27 @@ def category_move_block(t, snap, target):
     return ""
 
 
+def deluge_ratio_comes_back(cl, label):
+    """1.2.10: "" unless taking a torrent off this Deluge label can stop or remove it. The Label plugin first undoes the old
+    label: one with queue settings of its own (Apply per torrent queue settings) gives the torrent Deluge's general stop
+    and remove at a ratio back. Anything unread refuses"""
+    if not label:
+        return ""
+    o = cl.label_options(label)
+    if not isinstance(o, dict):
+        return f"Deluge's options for its label {label!r} now can't be read"
+    if o.get("apply_queue") is False:
+        return ""
+    try:
+        c = cl.call("core.get_config_values", cl.CONFIG_KEYS)
+    except (QbitError, PermissionError) as e:
+        return f"Deluge's own stop at a ratio can't be read ({redact(str(e))[:60]})"
+    if isinstance(c, dict) and c.get("stop_seed_at_ratio") is False:
+        return ""
+    return (f"its label {label!r} has queue settings of its own: off that label, Deluge's general stop at a ratio would "
+            "apply to it")
+
+
 def label_move_block(t, snap, target, own_move=None):
     """Deluge and rTorrent (qbit-category and its Undo): "" when giving this torrent the label `target` can't move,
     stop or remove it; else why. Fails closed: the client or its labels not read, a label it doesn't have (never
@@ -1889,6 +1910,8 @@ def label_move_block(t, snap, target, own_move=None):
         if o.get("apply_queue") is not False and (o.get("stop_at_ratio") is not False or
                                                   o.get("remove_at_ratio") is not False):
             return f"Deluge's label {target!r} stops or removes torrents at a ratio"
+        if o.get("apply_queue") is not True:         # else the new label's own settings, read above, say never
+            return deluge_ratio_comes_back(cl, str(t.get("category") or ""))
     return ""
 
 
