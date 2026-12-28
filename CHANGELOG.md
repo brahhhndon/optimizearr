@@ -5,10 +5,10 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Version 1.2.6 (2026-12-27)
 
-Queue cleaning and deletes with fewer surprises, and an Undo that also turns monitoring back on. **Read the first line below
-if you use category moves on Deluge or rTorrent.** After the update one plan runs by itself, and it only reads. This version
-doesn't change the scoring data: the plan finds only what waits from an older version. The reports run again by themselves, and
-only read. Nothing new is on.
+Queue cleaning and deletes with fewer surprises, an Undo that also turns monitoring back on, and two small score changes. After
+the update one plan runs by itself, and it only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and
+Radarr and Sonarr score as before. Nothing is applied by itself. **Read the first line below if you use category moves on Deluge
+or rTorrent.** The reports run again by themselves, and only read. Nothing new is on.
 
 - **Category moves now work on Deluge and rTorrent.** If you have them on, finished torrents there really move to the
   rule's category from the first run after this update. Before, the tool didn't read when a torrent finished, so none
@@ -106,6 +106,11 @@ only read. Nothing new is on.
 - **Below cutoff says what the file is and what it should be:** "WEBDL-720p, wants Bluray-1080p".
 - **Find a title** on one library's Missing or Below cutoff list. It says how many titles it looked through.
 - **"In the queue" on titles that are there,** so you don't search them again. It says when the queue was checked.
+
+**Scores**
+
+- **4K: an MP4 release ranks below the same one in MKV.** Managed (4K) libraries get one more format, "MP4 release" at -125; Dolby Vision, HDR or a listed group still counts for more. It needs an Apply. A 4K file you have from an MP4 release can be replaced by the MKV.
+- **More Usenet re-posts keep their encoder's rank.** This is for encoders whose name counts only at the end: `-Scrambled`, `-RePACKPOST`, and two such tags in a row, such as `-xpost-Obfuscated`. It needs an Apply.
 
 ## Version 1.2.5 (2026-12-27)
 
