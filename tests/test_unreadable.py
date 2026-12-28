@@ -176,6 +176,7 @@ class EveryOtherCaller(_Callers):
         super().setUp()
         with open(os.path.join(self.t, "other/Theirs/own.mkv"), "w") as fh:
             fh.write("its own")
+        self.torrents["o1"].update(size=7, amount_left=0)          # 1.2.8: all it has is here, so its file list isn't asked for
 
     def test_alone_it_may_go(self):
         self.assertEqual(set(self.every().values()), {""})
