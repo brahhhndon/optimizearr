@@ -1569,6 +1569,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                  "own_libs": own_score_libraries(svc.cfg), "counts": svc.report("search")}
             if qtab == "import":
                 view["import"], view["import_libs"] = svc.import_last(), svc.import_options()
+                view["import_on"] = import_writers_on(svc.cfg)
                 view["import_error"] = bool(err)
                 # 1.F26: this proposal already waits on Changes
                 view["import_staged"] = bool(view["import"]) and any(
@@ -2718,7 +2719,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                           RELABEL_POST,
                                                           RESLABEL_POST, REPLABEL_POST, REMUX_POST, REALLOW_POST,
                                                           FIX_BULK_ACT_POST, WIDTH_POST, THEME_POST,
-                                                          SEARCH_FIRST_POST) + BULK_SETUP_POSTS
+                                                          PROBLEM_RECHECK_POST, SEARCH_FIRST_POST) + BULK_SETUP_POSTS
                                                          + SETTINGS_POSTS + OPS_POSTS + IMPORT_POSTS + CHANGE_POSTS
                                             and self._bearer_ok()):
             return self._send(403, "cross-origin request refused: this button was sent from a page at another "

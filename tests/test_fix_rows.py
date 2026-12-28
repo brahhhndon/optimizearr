@@ -836,7 +836,7 @@ class CheckAgain(Base):
         allow = re.search(r"if path not in \(\"/api/stop-sweep\".*?\):", src, re.S).group(0)
         self.assertIn("PROBLEM_RECHECK_POST", allow)
         bearer = re.search(r"if not self\._same_origin\(\) and not \(path not in \((.*?)\) \+", src, re.S).group(1)
-        self.assertNotIn("PROBLEM_RECHECK_POST", bearer)
+        self.assertIn("PROBLEM_RECHECK_POST", bearer)            # 1.2.10: named among those a bearer token never opens
 
 
 class SlowPageLog(Base):

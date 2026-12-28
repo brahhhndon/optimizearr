@@ -428,6 +428,12 @@ class UsenetAudit(unittest.TestCase):
         self.assertIn("resumes in 15 min", found[0]["text"])
         self.assertIn("2 failed download(s)", next(f["text"] for f in found if f["kind"] == "failed"))
 
+    def test_a_failed_download_s_address_is_masked_before_its_digits_go(self):
+        hist = [{"status": "Failed", "fail_message": "Fetching https://ix.example/get/made9up8key failed"}]
+        text = next(f["text"] for f in T.usenet_findings(self.snap(history=hist), [], set(), now_ts=NOW) if f["kind"] == "failed")
+        self.assertIn("ix.example/[address hidden]", text)
+        self.assertNotIn("made", text)
+
     def test_completed_but_not_imported(self):
         h = [{"status": "Completed", "nzo_id": "SABnzbd_nzo_a", "name": "A", "category": "tv",
               "completed": NOW - 10 * 3600, "storage": "/downloads/complete/tv/A"},

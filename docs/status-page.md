@@ -2043,8 +2043,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
 Other places on the page:
 
 - **Support bundle** (System → Tasks and logs → About and support, once the page has a login): a .zip for an issue report with
-  the config (keys, passwords, host names and IPs replaced), versions, job results, the output of the last config check and of Edits in Radarr or Sonarr
-  and the end of each log, all redacted. No library titles unless you tick the box, and never `secrets.json` or a key.
+  the config (keys, passwords, host names, listed trackers and IPs replaced), versions, job results, the output of the last config check and of Edits in Radarr or Sonarr
+  and the end of each log, all redacted. Library titles are taken out as far as the tool knows them, unless you tick the box; never `secrets.json` or a key.
   Read it before sharing.
 - **For dashboards:** `/api/summary` (JSON) and `/metrics` (Prometheus); pages send an ETag, so a dashboard polling
   `/api/summary` gets a 304 when nothing changed. See [integrations.md](integrations.md).
@@ -2328,6 +2328,9 @@ a login, with a new setup code.
 4. Open the page: it is locked and asks for the setup code. It is in the container log (`docker logs optimizearr`, or the
    Unraid Docker tab → the container's **Logs**) and in `state/setup-code.txt`.
 5. Enter the code and a new password.
+
+After you lose `secrets.json` or put an older one back, press **Log out everywhere** (Settings → Login) once more, or
+change the token: a login from before can count again.
 
 The login page (**Lost your password?**), Settings → Login (**Forgot it?**) and System → Tasks and logs → About and support give these steps
 with the full Unraid path. A viewer who lost the viewer password asks the owner, who sets a new one on Settings →

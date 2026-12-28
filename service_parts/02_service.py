@@ -8794,7 +8794,7 @@ class Service(PushRetry):
             vjob = self._job_view("verify")
         if vjob.get("rc") not in (0, None):
             vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
-        return {"edits": edits, "files": sorted(self.pending_files()),
+        return {"edits": edits, "files": sorted(self.pending_files()), "import_on": import_writers_on(self.cfg),
                 "describe": [describe_edit(e) for e in edits],
                 "plan": dict(pr, tool_moved=moved,
                              stale=bool(pr) and (pr.get("edits") != edits or bool(pr.get("config_moved")) or bool(moved)),
@@ -14609,7 +14609,8 @@ class Service(PushRetry):
             self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: "
                                       f"{split_said(why)[1] or why}\n")
             raise RuntimeError(why)
-        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: ok\n")
+        part = act_part_words(do, r.stdout)                 # 1.2.10: it ended, and says it did none or only a part of it
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(split_said(part)[0]) if part else 'ok'}\n")
         if do not in ACT_READS:
             # round 3: a button that changed a title drops its remembered title page answer (and every Why not), so
             # the next look reads it again; a library not in the config forgets every title's
@@ -14620,6 +14621,10 @@ class Service(PushRetry):
             self.mark_queue_acted(f, "import sent")
             self.recheck_after("act", do, scope=f.get("instance"), back=f.get("back"))
             return {"ok": True, "message": arrtool.redact(last.strip())[:300]}
+        if part:
+            # what it did do is checked again; refs=[]: no row says "Fixed just now"
+            self.recheck_after("act", do, scope=f.get("instance"), item=f.get("item") or f.get("target"), back=f.get("back"), refs=[])
+            raise RuntimeError(part)
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
@@ -14948,7 +14953,7 @@ class Service(PushRetry):
                         collect_titles(json.load(fh), titles)
                 except (OSError, ValueError):
                     pass
-            sc = Scrubber(config_hosts(self.cfg), titles, include_titles)
+            sc = Scrubber(config_hosts(self.cfg), titles, include_titles, trackers=config_trackers(self.cfg))
             files = collections.OrderedDict()
             files["config.json"] = json.dumps(sc.config(self.cfg), indent=1)
             ti = None
@@ -14999,9 +15004,10 @@ class Service(PushRetry):
                     pass
             files["README.txt"] = (
                 "Optimizearr support bundle\n\nWhat is inside: config.json (keys, tokens, passwords, user names and "
-                "webhook paths replaced; every host name and IP address replaced by host-N / ip-N; URL paths "
-                "dropped), versions.json, jobs.json (each job's last result), last-verify.txt and last-drift.txt, "
-                f"and the last {BUNDLE_LOG_LINES} lines of each log, passed through the same redaction.\n"
+                "webhook paths replaced; the host names of its addresses and every IP address replaced by host-N / ip-N, the "
+                "trackers and indexers it lists by tracker-N; URL paths dropped), versions.json, jobs.json (each job's last result), last-verify.txt and last-drift.txt, "
+                f"and the last {BUNDLE_LOG_LINES} lines of each log, passed through the same redaction. A tracker or an indexer that "
+                "isn't named in your settings can still be named in a log.\n"
                 "Never inside: secrets.json, any API key, the page token or password.\n" +
                 ("Library titles are INCLUDED (the box was ticked), with overlay.json.\n" if include_titles else
                  "Library titles were removed as far as the tool knows them ([title] / [release]); read the files "
@@ -18780,16 +18786,24 @@ class Service(PushRetry):
                 + ("it" if n_ == 1 else "them") + "), so files left behind and dangerous names there aren't listed.",
                 UNREAD_FIX, files=[short_path(x) for x in shut])
             it_["info"], it_["files_noun"] = True, "folder"
+        if isinstance(ta.get("orphans_untold"), str) and ta["orphans_untold"]:
+            add("storage", None, "orphans-untold", "Files left behind in torrent folders weren't checked",
+                ta["orphans_untold"][:300] + ".", ("Look at that torrent in Deluge: check its files, or remove it there if you don't need it. Then run"
+                                                    if ta.get("orphans_untold_torrent") else "Check that Deluge answers, then run") +
+                " the torrent check again.")["info"] = True
+        doubt = ta["orphans_doubt"][:300] if isinstance(ta.get("orphans_doubt"), str) else ""
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
+            own = o.get("file") and not o.get("hardlinked") and not doubt       # with a client not asked, the press is refused
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
-                f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent has it" +
+                f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent in the clients set up here has it" +
                 (" (hardlinked: the library may still use it)" if o.get("hardlinked") else "") +
-                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else ""),
-                "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",
+                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else "") + (f" · {doubt}" if doubt else ""),
+                "It may be left behind by a removed torrent. Check your torrent clients first" + (
+                    ", then quarantine it: that can be undone." if own else "."),
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
-                acts=self._quarantine_acts([o["path"]]) if o.get("file") and not o.get("hardlinked") else None)
+                acts=self._quarantine_acts([o["path"]]) if own else None)
         if qr["enabled"]:
             ro = [r for r in qr["roots"] if not arrtool.quarantine_writable(r)]
             if ro:

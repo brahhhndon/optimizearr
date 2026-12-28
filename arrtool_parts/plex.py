@@ -842,7 +842,8 @@ def delete_lock(model):
 def plex_snapshot(pc, conf, prev=None, now_ts=None):
     """-> (snapshot, sections). Each key keeps the earliest addedAt seen while Plex keeps listing it, so a snapshot
     taken after an upgrade never overwrites the original date. A key Plex hasn't listed for ADDEDAT_FORGET_DAYS is
-    dropped: a title deleted and added again months later is a new title, not an upgrade."""
+    dropped while the nightly snapshot runs: a title deleted and added again months later is then a new title, not an upgrade.
+    After a gap in the snapshots, a key that is listed again keeps its old date."""
     now_ts = now_ts or time.time()
     secs, missing = plex_resolve_sections(pc, conf)
     if missing:
