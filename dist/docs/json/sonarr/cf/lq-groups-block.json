@@ -45,15 +45,6 @@
       }
     },
     {
-      "name": "NoGroup",
-      "implementation": "ReleaseGroupSpecification",
-      "negate": false,
-      "required": false,
-      "fields": {
-        "value": "^(?:10bit-|8bit-)?(NoGr(ou)?p)$"
-      }
-    },
-    {
       "name": "STUTTERSHIT",
       "implementation": "ReleaseGroupSpecification",
       "negate": false,

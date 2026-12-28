@@ -1111,6 +1111,21 @@ class Stage(P3.Base):
         self.assertNotIn("<form", S.render_import_tab({}, None))
         self.assertIn(("import", "Import settings"), S.SETTINGS_TABS)
 
+    def test_a_part_whose_writer_is_on_says_it_acts_at_once(self):
+        """1.2.10 (J1-4): "queue cleaning only reports" isn't so for someone whose removals are on already"""
+        off = {"service": {"jobs": {"sweep": {"enabled": False}}}}
+        on = {"service": {"jobs": {"queue-clean": {"enabled": True, "apply": True}, "sweep": {"enabled": True}}}}
+        self.assertEqual([S.import_writers_on(c) for c in (off, on)], [[], ["queue_clean", "sweep"]])
+        rec = {"id": "a" * 16, "at": "2026-12-10T10:00:00", "source": "decluttarr", "result": {
+            "proposal": {"blocks": {"sweep": {"max_queue": 4}, "queue_clean": {"strikes": 4}}, "instances": {}},
+            "mapped": [], "unmapped": [], "dropped": [], "warnings": [], "blockers": []}}
+        said = ("removals are on, so these rules act whenever it runs after Apply", "search is on, so these settings act at its next run")
+        for staged in (False, True):
+            for c, n in ((off, 0), (on, 1)):
+                h = S.render_import_tab({"import": rec, "import_staged": staged, "import_on": S.import_writers_on(c)}, "password")
+                self.assertEqual([h.count(w) for w in said], [n, n])
+                self.assertEqual(h.count("the search itself stays off"), 1 - n)
+
 
 # each tool's file (a fixture, a made-up database or lines of its own) and what the config has already -> what each list
 # of what to leave alone holds after the import: the owner's names first, in their spelling, then the new ones

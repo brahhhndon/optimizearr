@@ -695,12 +695,12 @@ def config_mutation(f, cfg):
                 sv.pop("jobs")
         return mutate, "schedule"
     if sec == "notify":
-        base, dig, qh = f.get("base_url", "").strip(), f.get("digest_at", "").strip(), f.get("quiet_hours", "").strip()
+        base, dig, qh = f.get("base_url", "").strip(), typed_hhmm(f.get("digest_at", "")), f.get("quiet_hours", "").strip()
         typed_url_check("status page address", base, (cfg.get("notify") or {}).get("base_url"))
         if base and not _url_ok(base):
             raise ValueError("status page address: an http(s) address such as http://192.168.1.10:8484")
         if dig and not _HHMM.match(dig):
-            raise ValueError("digest: a time as HH:MM")
+            raise ValueError("digest: a time like 0800 or 08:00 (24-hour clock)")
         if qh and not re.match(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z", qh):
             raise ValueError("quiet hours: two times, as 22:00-07:00")
 
@@ -1106,8 +1106,14 @@ def import_part_title(name):
                                            else name)
 
 
-def import_part_note(name):
-    return f"<p class=mut>{_e(IMPORT_BLOCK_NOTES[name])}</p>" if name in IMPORT_BLOCK_NOTES else ""
+def import_writers_on(cfg):
+    """the imported blocks whose own writer is on already (1.2.10): what is imported acts when it runs"""
+    return [k for k, on in (("queue_clean", queue_removals_on(cfg)), ("sweep", not sweep_on_turning_on(cfg or {}))) if on]
+
+
+def import_part_note(name, on=()):
+    said = (IMPORT_ON_NOTES if name in on else IMPORT_BLOCK_NOTES).get(name)
+    return f"<p class=mut>{_e(said)}</p>" if said else ""
 
 
 def import_to_words(to):
@@ -1125,6 +1131,8 @@ def import_intro_lead():
 # 6.6: a part's one line, said under it (a part that turns nothing on is still only settings)
 IMPORT_BLOCK_NOTES = {"sweep": "These are the upgrade search's settings only: the search itself stays off until you "
                                "turn it on yourself on Settings → Schedule."}
+IMPORT_ON_NOTES = {"sweep": "The upgrade search is on, so these settings act at its next run after Apply.",
+                   "queue_clean": "Queue cleaning's removals are on, so these rules act whenever it runs after Apply."}
 
 
 def staged_import_effects(svc, edits=None, new=None, names=False):
@@ -1241,7 +1249,7 @@ def render_import_tab(v, auth):
         # 1.F26: the parts as a list, no tick boxes and no second Stage these: it is on Changes already
         out.append("<ul>" + "".join(
             f"<li><span title='{_e(name)}'>{_e(import_part_title(name))}</span>"
-            f"{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name)}</li>"
+            f"{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name, v.get('import_on') or ())}</li>"
             for name in list(blocks) + [f"instances.{k}" for k in insts]) + "</ul>"
             "<p class=mut>To import it again with other parts, take it out on Changes first, then Read the file "
             "again.</p>")
@@ -1250,7 +1258,7 @@ def render_import_tab(v, auth):
         rows = "".join(
             f"<tr><td><label><input type=checkbox name=part value='{_e(pid)}' checked> "
             f"<span title='{_e(name)}'>{_e(import_part_title(name))}</span></label></td>"
-            f"<td>{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name)}"
+            f"<td>{import_part_words(name, r.get('mapped') or [], effects=eff)}{import_part_note(name, v.get('import_on') or ())}"
             f"<details class=hmore><summary>As config (JSON)</summary><pre>{_e(_import_json(val))}</pre></details>"
             "</td></tr>"
             for pid, name, val in parts)
@@ -5411,7 +5419,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         if stop_checking_ok(n, libs, down_):
             # Stop checking… is offered only when its press passes: a library another block still names (config_refs,
             # the rule stop_checking_check holds) gets the place that names it instead of the button
-            where = config_refs_where(cfg, n)
+            where = config_refs_where(cfg, n, removing=True)
             btn = (" " + post_form(CONFIG_POST, {"section": "stop_checking", "instance": n}, "Stop checking…", "small")
                    if not where else
                    " <span class=mut>· still named in " + ", ".join(
@@ -6090,11 +6098,11 @@ def plain_protocol(r):
     """a queue row with its protocol as "torrent" or "usenet": some Lidarr versions name it by its class
     ("TorrentDownloadProtocol"). arrtool treats such a download as not known to be a torrent (it only ever leaves the
     queue), so the row says that its torrent stays in the client"""
-    m = re.match(r"(torrent|usenet)downloadprotocol\Z", str(r.get("protocol") or ""), re.I)
-    if not m:
+    word = arrtool.plain_protocol_word(r.get("protocol"))
+    if word == str(r.get("protocol") or "").lower():
         return r
-    r = dict(r, protocol=m.group(1).lower())
-    if r["protocol"] == "torrent" and r.get("category") and not r.get("keep_in_client"):
+    r = dict(r, protocol=word)
+    if word == "torrent" and r.get("category") and not r.get("keep_in_client") and not r.get("listed_only"):
         r["keep_in_client"] = "Lidarr's downloads only leave its queue"
     return r
 

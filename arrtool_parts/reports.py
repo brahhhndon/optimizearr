@@ -671,6 +671,9 @@ def own_scored_formats(live, foreign):
 
 def snapshot_file(it, f, profiles):
     q = (f.get("quality") or {}).get("quality") or {}
+    # 1.2.10 (M2-2): a file of a season that isn't monitored isn't searched for, though its show is monitored
+    off = any(isinstance(s, dict) and s.get("monitored") is False and s.get("seasonNumber") == f.get("seasonNumber")
+              for s in it.get("seasons") or [])
     # tvdbId/tmdbId: the page stages overlay Keep/Efficient entries from these (ids only, nothing secret)
     row = {"item": it.get("id"), "title": it.get("title"), "year": it.get("year"), "season": f.get("seasonNumber"),
             "tvdbId": it.get("tvdbId"), "tmdbId": it.get("tmdbId"),
@@ -678,7 +681,7 @@ def snapshot_file(it, f, profiles):
             # the file name with its extension: offline scoring scores a file as the arr does (File on disk)
             "file": _base_name(f.get("relativePath") or f.get("path") or ""),
             "scene": bool(f.get("sceneName")), "group": f.get("releaseGroup") or "", "size": f.get("size") or 0,
-            "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": it.get("monitored"),
+            "res": q.get("resolution") or 1080, "codec": file_codec(f), "monitored": False if off else it.get("monitored"),
             "profile": profiles.get(it.get("qualityProfileId"), ""), "src": file_source(f)}
     if f.get("dateAdded"):
         # which import it is (file_provenance): was it picked by hand? (the plan's FILES DEMOTED, what-if)
@@ -2774,7 +2777,8 @@ def _explain_side(quality, score, group):
 
 def _explain_part(s, app, title, info, size):
     """does one condition of a format hold for a release, by what the app's /parse answer says of it (info): True, False,
-    or None when that can't be told here (a language, an indexer flag, a pattern Python can't read)"""
+    or None when that can't be told here (an indexer flag, a pattern Python can't read). 1.2.10 (120): a language by the
+    app's own list for the matched title (info "match_languages", its original "match_original"), by id"""
     impl, v = s.get("implementation"), sval(s)
     q = info.get("quality") if isinstance(info.get("quality"), dict) else {}
     q = q.get("quality") if isinstance(q.get("quality"), dict) else {}
@@ -2796,6 +2800,13 @@ def _explain_part(s, app, title, info, size):
     elif impl == "ReleaseTypeSpecification":
         ctx["release_type"] = {"singleepisode": 1, "multiepisode": 2, "seasonpack": 3}.get(str(info.get("releaseType") or "").lower())
         known = ctx["release_type"] is not None
+    elif impl == "LanguageSpecification":
+        langs, own = info.get("match_languages"), info.get("match_original")
+        ids = [x.get("id") if isinstance(x, dict) else None for x in (langs if isinstance(langs, list) else [])]
+        own = own.get("id") if isinstance(own, dict) else None
+        ctx["languages"], ctx["original"] = [LANG_IDS.get(x, str(x)) for x in ids], LANG_IDS.get(own, str(own))
+        # 0 is the app's "Unknown": an original like that says nothing
+        known = _cf_int(v) and bool(ids) and all(_cf_int(x) for x in ids) and (v != -2 or _cf_int(own) and own != 0)
     else:
         known = impl == "SizeSpecification"
     return spec_matches(s, ctx, app) if known else None
@@ -2832,6 +2843,9 @@ def explain_size_span(cli, app, prof, live, info, title):
         return None
     title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
     had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
+    # the top-level list is the one it scored with; the one in the parsed info is from before the app's own corrections
+    who = live.get("movie" if app == "radarr" else "series")
+    info = dict(info, match_languages=live.get("languages"), match_original=who.get("originalLanguage") if isinstance(who, dict) else None)
     sized, edges = [], {0}
     for c in cfs:
         pts = points.get(c.get("name")) if isinstance(c, dict) else None
@@ -3072,6 +3086,9 @@ def explain_title(model, n, cli, app, title, file=True):
         if prof and prof.get("name") and prof.get("items") and out["file"]["why"] != "unread" and explain_waits(b, R, prof, out["file"]["why"]):
             out["file"].update(waits=True, words="It depends on the Apply: this library has changes that wait for one, and they "
                                "can change the answer. Before it: " + out["file"]["words"])
+        elif prof and cfg["mode"] == "tiered" and out["file"]["why"] in ("goal", "score goal") and not left_out_4k(cfg, prof) and (
+                any(fi.get("score") for fi in prof.get("formatItems") or []) or scored_by_name(prof.get("name"), cfg.get("score_profiles"))):
+            out["file"]["stop"] = True                   # 1.2.10: kept by a score this tool sets: the page links to it
         # 1.1.2 (R06-3): the owner's own formats the arr matched (kept, not this tool's), with their score in the
         # library's scored profile, so the page can say what they add beside "expects" (read only: one GET, kept)
         own = [f for f in got if f not in managed]
@@ -3191,8 +3208,8 @@ def grab_history(cli, since_iso, max_pages=50):
 
 
 # words the arrs (or a release title's last dash) hand over as a "release group" that are codec, audio, source,
-# resolution or language tags, or the site that posted it (eztv, TGx), never
-# a group: the groups report leaves them out, and the page doesn't list them
+# resolution or language tags, the site that posted it (eztv, TGx), or a word for "no group known" (NoGroup, NOGRP),
+# never a group: the groups report leaves them out, and the page doesn't list them
 NOT_GROUP_TOKENS = frozenset("""
 aac ac3 eac3 dd ddp dd5 ddp5 dd2 ddp2 dts dtshd dts-hd dtsx truehd atmos flac mp3 lpcm pcm
 x264 x265 h264 h265 h.264 h.265 hevc avc av1 vp9 xvid divx 10bit 8bit 12bit hdr hdr10 hdr10plus dovi sdr hlg
@@ -3204,6 +3221,7 @@ portuguese ptbr dut dutch swe swedish norwegian danish finnish tur turkish ara a
 cze czech hun hungarian gre greek vie thai tha
 proper repack rerip extended uncut unrated imax nf amzn dsnp hmax atvp hulu pcok pmtp
 eztv eztvx eztvx.to eztv.re tgx
+nogroup nogrp
 """.split())
 # left out on purpose: names real release groups use (OPUS is on the shipped x264 lists) and short words a group
 # could be called (pl, nl, pt, dv, fin, dan, nor, lat, sub, complete, hybrid, internal). A test keeps every name in
@@ -3212,7 +3230,7 @@ eztv eztvx eztvx.to eztv.re tgx
 
 def not_a_group(g):
     """True when a "release group" is really a codec, audio, source, resolution or language tag (AC3, BR, ENG),
-    or the site that posted it (eztv, TGx)"""
+    the site that posted it (eztv, TGx), or a word for "no group known" (NoGroup, NOGRP)"""
     gl = str(g or "").strip().lower()
     return gl in NOT_GROUP_TOKENS or bool(re.match(r"^(?:e?ac3|ddp?|dts|aac|truehd|flac)[\d.]+\Z", gl))
 

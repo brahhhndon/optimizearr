@@ -114,8 +114,9 @@ hash instead):
 - any `http:`, `https:` or `//` address: script talks only to its own page;
 - `postMessage`, `WebSocket`, `sendBeacon`, `XMLHttpRequest`, and `fetch` anywhere but `lib/net.mjs`.
 
-**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...` and
-`/ui/api/pulse` (the live updates' poll); `openStream` opens the one stream, `/ui/api/log-stream` (a log's new lines,
+**Sending something.** `lib/net.mjs` is the only module that fetches. `getJSON` reads `/api/...`,
+`/ui/api/pulse` (the live updates' poll), and the search box's two files, `/ui/api/jump` (pages and places) and
+`/ui/api/jump-fields` (the settings' names); `openStream` opens the one stream, `/ui/api/log-stream` (a log's new lines,
 with its own caps: `SSE_MAX`, `SSE_PER_ADDRESS`, `SSE_LIFETIME`). `postForm` posts
 only to a route in its `JS_POSTS`, which must equal `JS_POSTS` in `service_parts/19_ui_extras.py` (a test compares them), and sends the
 `X-Optimizearr-Fetch` header. The server refuses any script request to another route, and any script request that
@@ -373,13 +374,17 @@ Changes merged without a bump ship in the next version.
 **Before the release's last commit**, once `VERSION` has the new number, finish the files:
 
 ```bash
-python3 tools/release.py --rules changed   # or same; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
+# --rules changed or same, --apply needed or none; sets PARTS_SHA256, moves the notes in changes/ into CHANGELOG.md
+python3 tools/release.py --rules changed --apply needed
 python3 tools/release.py --check   # changes nothing; exit 1 and a list while a step is missing
 ```
 
 `--rules` answers one question a release must not forget: did a check's rules change (what a check finds, or how it words
 a row)? `changed` makes every report from before the update run again after it. Without an answer the script stops, and
 so does `--check`.
+
+`--apply` answers the other one: must the owner read the plan and press Apply after the update? It writes that as one
+fixed line under the opening paragraph. `none` is refused when `data/tiers.json` changed since the last version's tag.
 
 Write `changes/_intro.md`, the release's opening paragraph, first. A later fix before the release is out brings its own
 note as usual: run `python3 tools/release.py --again`, which adds the notes to the same section. CI's `release-check` job fails a pull request that changes

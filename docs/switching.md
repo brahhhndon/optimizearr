@@ -5,7 +5,7 @@ Every switch goes in the same order, one job at a time:
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
 
 1. **Import** the old tool's settings on Settings → Import settings (or copy them by hand where there is no importer), stage
-   them and apply them on **Changes to apply**. An import never turns a writer on, so nothing changes in your arrs yet.
+   them and apply them on **Changes to apply**. An import never turns a writer on, so nothing changes in your arrs yet, unless that job is on here already.
 2. **Check** what Optimizearr would do, before it does anything, next to what the old tool does: the Queue page for queue
    cleaning, **Upgrade search** for searching, **Leaving Soon** for clean-up, the plan on **Changes to apply** for formats.
 3. **Turn the old tool's job off.**
@@ -25,7 +25,8 @@ are never imported.
 1. **Import:** Settings → Import settings → Recyclarr (`recyclarr.yml` or a file from `configs/`) or Configarr
    (`config.yml`); on the command line `arrtool.py import --from recyclarr FILE`. It maps `quality_profiles`,
    `quality_sizes` and `keep_formats`; scores, naming and format groups are listed as not mapped.
-2. **Check:** the import's warnings about `delete_old_custom_formats` and `reset_unmatched_scores`, then the plan:
+2. **Check:** the import's warnings about `delete_old_custom_formats` and `reset_unmatched_scores`. Then set one library to
+   Managed on Settings → Libraries and run the plan (a Read only library is never in one). Nothing changes until you apply it:
    **Whose formats** names each of your formats that goes to 0 because Optimizearr has one for the same job. None is
    renamed, rewritten or deleted.
 3. **Turn off its scores** for the profiles you put in `score_profiles`: take the `assign_scores_to` of those profiles
@@ -33,8 +34,7 @@ are never imported.
    scores left on, each sync puts back what the plan set to 0, and both count. Recyclarr 9 syncs on its own schedule, each
    midnight unless you change it, and no longer reads `CRON_SCHEDULE`. To stop it: `enabled: false` on the instance (9.1
    or newer), or `enabled: false` under `server` → `schedule` in its `settings.yml`.
-4. **Turn on:** make one library Managed first and leave the rest Read only, apply the plan, and wait for the
-   config check to pass.
+4. **Turn on:** apply the plan for that one library, leave the rest Read only, and wait for the config check to pass.
 5. **Keep it?** Yes, if you want it for formats Optimizearr doesn't manage (HDR, audio, streaming): press **Keep it
    scored as it is** for those on **Changes to apply** (`keep_formats`). The longer walk-through is in the
    [FAQ](FAQ.md), "I use TRaSH Guides with Recyclarr".
@@ -42,7 +42,7 @@ are never imported.
 ## Profilarr
 
 1. **Import:** none. Profilarr keeps its profiles in its own database. Start from the shipped ladder.
-2. **Check:** the plan on **Changes to apply**.
+2. **Check:** set one library to Managed on Settings → Libraries, then run the plan on **Changes to apply**.
 3. **Turn off:** Profilarr syncing the profiles you put in `score_profiles`.
 4. **Turn on:** apply the plan and wait for the config check to pass.
 5. **Keep it** for the formats Optimizearr doesn't manage: press **Keep it scored as it is** for those on **Changes to apply** (`keep_formats`). To keep Profilarr for
@@ -214,8 +214,8 @@ save the new keys on Settings → Keys ([FAQ](FAQ.md), "Migrating from Huntarr?"
 2. **Check:** the import's warnings, and the **Leaving Soon** page (it lists who would enter and why, with `enabled`
    still false), next to Maintainerr's collection.
    A rule group that uses OR is mapped as if each rule stood alone. A rule inside an AND group that couldn't be mapped
-   is listed under COULDN'T MAP and simply left out, so Leaving Soon would pick **more** titles than Maintainerr did:
-   add a matching property by hand, or leave that rule group out.
+   leaves the **whole group** out, listed under COULDN'T MAP: the rest of the group alone would pick **more** titles than
+   Maintainerr did. Add a matching property by hand if you want the group.
 3. **Turn off:** the rule group's action (delete or unmonitor) in Maintainerr.
 4. **Turn on:** Leaving Soon (`leaving_soon.enabled` and its job on Settings → Schedule). Deleting stays a separate
    button, off until you turn it on.

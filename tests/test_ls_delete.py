@@ -205,6 +205,13 @@ class Delete(F.LsBase):
         self.assertIn("held out", why)
         self.assertEqual(self.deletes(self.radarr), [])
 
+    def test_a_title_in_efficient_and_keep_is_kept(self):
+        """1.2.10: Efficient first in the file, still in its base profile: the plan says Keep, so the delete does too"""
+        F.I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {
+            "Efficient": [{"title": "Alpha", "year": 2001, "tmdbId": 101}], "Keep": [{"title": "Alpha"}]}}}})
+        _, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual((res["preview"]["rows"], [("in Keep" in x["why"]) for x in res["preview"]["refused"]]), ([], [True]))
+
     def test_keep_overlay_tag_and_plays_are_no_longer_matching(self):
         I = F.I
         I.wjson(self.overlay, {"schema": 1, "instances": {"radarr": {"variants": {

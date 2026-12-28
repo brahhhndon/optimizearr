@@ -60,7 +60,7 @@ class Staging(CH.Base):
                       "4,200, Min upgrade step 100 (instances.json)", words)
         # the flash names the change against the default the config leaves out (the step is the default already)
         self.assertEqual(S.profile_stage_words(e, base, self.svc.threshold_defaults("radarr")),
-                         "Staged: radarr · score thresholds · Min score -1000 → -900, Upgrade until score 3700 → 4200")
+                         "Staged: radarr · score thresholds · Min score -1000 → -900, Upgrade until score 4100 → 4200")
 
     def test_a_blank_field_keeps_the_staged_one_and_the_config_keeps_other_keys(self):
         set_live(self.svc, "radarr", thresholds={"_comment": "mine", "minFormatScore": -500})
@@ -79,7 +79,7 @@ class Staging(CH.Base):
                form(until_score="abc"), form(min_upgrade="0"), form(min_upgrade="-5"),
                form(until_score="1.5"), form(min_score="999999999"),
                form(min_score="5000", until_score="4000"),        # the minimum over the until score
-               form(min_score="4000"),                            # over the default until score (3700)
+               form(min_score="4150"),                            # over the default until score (4100, radarr)
                form(instance="nope", until_score="4000"),
                form(min_upgrade="150")]                           # over a gap the ladder keeps: its own check
         for f in bad:
@@ -140,7 +140,7 @@ class PageData(CH.Base):
         lb = next(x for x in d["libraries"] if x["instance"] == "radarr")
         self.assertEqual(lb["th_config"], {"cutoffFormatScore": 4000})
         self.assertEqual(lb["th_staged"], {"cutoffFormatScore": 4200})
-        self.assertEqual(lb["th_default"]["cutoffFormatScore"], 3700)
+        self.assertEqual(lb["th_default"]["cutoffFormatScore"], 4100)
         h = S.render_profiles(dict(d, lib="radarr"))
         blk = h.split("id='lib-radarr-th'")[1].split("<details>")[0]
         self.assertIn(">Upgrade until score<", blk)
@@ -195,7 +195,7 @@ class Posts(CH.Base):
         self.assertEqual(pending_inst(self.svc)["radarr"]["thresholds"], {"cutoffFormatScore": 4200})
         h = self.req("GET", loc.split("#")[0])[1].decode()
         blk = h.split("id='lib-radarr-th'")[1].split("</form>")[0]
-        self.assertIn("Staged: radarr · score thresholds · Upgrade until score 3700 → 4200", blk)
+        self.assertIn("Staged: radarr · score thresholds · Upgrade until score 4100 → 4200", blk)
 
     def said(self, **kw):
         loc = self.post(form(back="ladder", **kw))[2].getheader("Location")
@@ -204,26 +204,26 @@ class Posts(CH.Base):
     def test_todays_score_leaves_nothing_staged(self):
         """CODE-5: the default typed into a library with no score of its own said "Nothing staged" and staged a line; so
         did the line moved and moved back"""
-        self.assertIn("Nothing staged: those are its values already", self.said(until_score="3700"))
+        self.assertIn("Nothing staged: those are its values already", self.said(until_score="4100"))
         self.assertEqual(self.svc.pending_edits(), [])
         self.svc.stage({"kind": "decision", "key": sorted(self.svc.change_choices()["decisions"])[0], "enabled": "on"})
         keep = self.svc.pending_edits()
         self.assertEqual(len(keep), 1)
-        self.said(until_score="3700")
+        self.said(until_score="4100")
         self.assertEqual(self.svc.pending_edits(), keep)
         self.assertTrue(self.said(until_score="3000").startswith("Staged: radarr"))
         self.assertEqual(len(self.svc.pending_edits()), 2)
-        w = self.said(until_score="3700")
-        self.assertTrue(w.startswith("Unstaged: radarr · score thresholds · Upgrade until score 3000 → 3700, as it is now."), w)
+        w = self.said(until_score="4100")
+        self.assertTrue(w.startswith("Unstaged: radarr · score thresholds · Upgrade until score 3000 → 4100, as it is now."), w)
         self.assertEqual(self.svc.pending_edits(), keep)
         # another field staged stays; a score of its own in the config is compared with that, not the default
         self.said(until_score="3000", min_score="-900")
-        self.said(until_score="3700")
+        self.said(until_score="4100")
         self.assertEqual(pending_inst(self.svc)["radarr"]["thresholds"], {"minFormatScore": -900})
         self.svc.discard()
         set_live(self.svc, "radarr", thresholds={"cutoffFormatScore": 4000})
-        self.said(until_score="3700")
-        self.assertEqual(pending_inst(self.svc)["radarr"]["thresholds"], {"cutoffFormatScore": 3700})
+        self.said(until_score="4100")
+        self.assertEqual(pending_inst(self.svc)["radarr"]["thresholds"], {"cutoffFormatScore": 4100})
         self.said(until_score="4000")
         self.assertEqual(self.svc.pending_edits(), [])
 

@@ -1709,7 +1709,7 @@ def ms_watch_cache(model, kind, days, now_ts=None):
     p = state_path(model, f"{kind}-watch-stats.json")
     c = read_json_quiet(p)
     if isinstance(c, dict) and c.get("kv") == WATCH_KEY_VERSION and isinstance(c.get("at"), (int, float)) and \
-            c.get("days") == days and now_ts - c["at"] < WATCH_TTL and isinstance(c.get("stats"), dict):
+            c.get("days") == days and 0 <= now_ts - c["at"] < WATCH_TTL and isinstance(c.get("stats"), dict):
         return c
     mc = MediaServerClient(kind, model.c[kind])
     stats = ms_watch_stats(mc, days, now_ts)
@@ -1777,18 +1777,26 @@ def cmd_media_check(model, args):
         print('no "jellyfin" or "emby" block in the config: nothing to check (see config/examples/media-servers.json)')
         return 0
     clients = connect(model, args.only)
+    need_an_answer(model, clients)
+    was = last_report(model, MS_CHECK_REPORT).get("servers")
     out = {"at": now().isoformat(timespec="seconds"), "servers": {}}
     found, errors = {}, 0
     for kind in kinds:
         conf = model.c[kind]
         wpath = state_path(model, f"{kind}-watched.json")
         prev = (read_json_quiet(wpath) or {}).get("watched") or []
+        old = was.get(kind) if isinstance(was, dict) and isinstance(was.get(kind), dict) else None
+        if old and old.get("error"):        # it failed last time: what the last good check found
+            old = old["last"] if isinstance(old.get("last"), dict) else None
         try:
             mc = MediaServerClient(kind, conf)
-            rep, watched = plex_check(model, clients, mc, conf, prev)
+            rep, watched = plex_check(model, clients, mc, conf, prev, old=old,
+                                      down=libs_not_read(model))
         except RuntimeError as e:
             errors += 1
             out["servers"][kind] = {"label": MS_LABEL[kind], "error": redact(str(e))[:300]}
+            if old:
+                out["servers"][kind]["last"] = old
             print(f"\n{MS_LABEL[kind]}: NOT READ ({redact(e)})")
             continue
         rep["label"] = mc.label
@@ -1800,7 +1808,8 @@ def cmd_media_check(model, args):
         out["servers"][kind] = rep
         print(f"\n===== {mc.label}")
         for n, v in rep["instances"].items():
-            print(f"  {n:30} {v['files']} file(s), {v['missing']} not in {mc.label}"
+            print(f"  {n:30} " + ("not read: as the last check found it: " if v.get("not_read") else "")
+                  + f"{v['files']} file(s), {v['missing']} not in {mc.label}"
                   + ("" if v["in_plex_roots"] else f" (no {mc.label} library covers its root folders: check "
                                                     f"{kind}.path_map)"))
         for k, what in (("missing", f"in an app, not in {mc.label}"),
@@ -1824,12 +1833,12 @@ def cmd_media_check(model, args):
                 found[f"{kind} {k.replace('_', ' ')}"] = v
     write_json_atomic(state_path(model, MS_CHECK_REPORT), out)
     read = [r for r in out["servers"].values() if not r.get("error")]
-    # every server read, and none of their libraries covers any library's folders: it compared nothing
-    none = bool(read) and not errors and all(r.get("instances") and not any(v["in_plex_roots"] for v in
-                                                                            r["instances"].values()) for r in read)
-    print("\nMEDIA CHECK: " + (", ".join(f"{k} {v}" for k, v in found.items()) if found else
-                               NOTHING_COMPARED.format(s=" or ".join(r.get("label") or "" for r in read)) if none
-                               else "clean")
+    unread = sorted({n for r in read for n in r.get("not_read") or []})
+    nothing = nothing_found_words(read, " or ".join(r.get("label") or "" for r in read)) if read else ""
+    if errors and nothing == "clean" or not read:
+        nothing = "nothing found in what it read" if read else "nothing checked"
+    print("\nMEDIA CHECK: " + (", ".join(f"{k} {v}" for k, v in found.items()) if found else nothing)
+          + not_read_words(unread, [n for r in read for n in unread if n in r["instances"]])
           + (f"; {errors} server(s) not read" if errors else ""))
     return 1 if found or errors else 0
 

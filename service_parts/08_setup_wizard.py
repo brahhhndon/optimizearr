@@ -72,7 +72,7 @@ KIND_CAVEAT_SONARR_ANIME = ("In Sonarr, set each anime series' type to Anime (Se
 WIZ_MODES = ("protect", "tiered", "addon", "uhd", "anime")      # LIB_KINDS: Managed (4K) and (anime) are packs
 # a step's fields that are kept and shown again when the server refuses the step (addresses, picks, profile and
 # tracker names). Never a key: step 2's key~ fields and step 5's key forms are not among them
-WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|pk|ptext|pshown|mode|lib|job|sm|smshown)~[A-Za-z0-9_.~-]{1,130}\Z|"
+WIZ_TYPED_RX = re.compile(r"(?:url|appurl|app|appk|bzlib|trk|trkn|pk|ptext|pshown|mode|lib|job|sm|smshown)~[A-Za-z0-9_.~-]{1,130}\Z|"
                           r"(?:host|files|originals|lossless|llshown|trackers|tracker_list)\Z")
 # the apps step 5 offers a login for (user name and password slots, under these default variable names): a login is
 # written to the config only once one is saved there
@@ -94,6 +94,48 @@ def _wiz_env_ok(e):
     return isinstance(e, str) and bool(arrtool._ENV_NAME.match(e)) and not arrtool._ENV_DENY.match(e)
 
 
+def wiz_plain_address(v):
+    """an address as the wizard's file may hold it: nothing from the first ? or # on, and no login in front of the host.
+    "" when it can't be told where a login ends, or a key is still in it. What isn't an address at all stays as typed"""
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*:/{2,})?(.*)\Z", str(v or "").strip(), re.S)
+    scheme, rest = m.group(1) or "", m.group(2)
+    host = re.split(r"[/\\?#]", rest, maxsplit=1)[0]
+    if "@" in rest[len(host):]:
+        return ""                    # a password with a / ? or # in it, or an @ in the path: can't be told apart
+    out = scheme + re.split(r"[?#]", host.rpartition("@")[2] + rest[len(host):], maxsplit=1)[0]
+    # a word where the port goes may be a password whose @ was left out
+    return "" if arrtool.redact(out) != out or arrtool._CUT_LOGIN_RX.search(out) else out
+
+
+def wiz_address_check(label, u):
+    """an address the draft can't hold (wiz_plain_address gives "") is refused in words, never dropped without one"""
+    if u and not wiz_plain_address(u):
+        raise ValueError(f"{label}: it can't be told from a login or a key (an @ or a long code in it), so it isn't kept. Use "
+                         "one without it, such as http://192.168.1.10:7878")
+
+
+def wiz_lost_keys(f, but=""):
+    """what a button of one row says of the keys typed in step 2's other rows: they weren't saved. "" for none"""
+    ns = sorted(k[4:] for k, v in f.items() if k.startswith("key~") and k[4:] != but and _wiz_name_ok(k[4:]) and str(v).strip())
+    return "" if not ns else (f"The key you typed for {ns[0]} wasn't saved: paste it again." if len(ns) == 1 else
+                              f"The keys you typed for {', '.join(ns)} weren't saved: paste them again.")
+
+
+def _wiz_typed_value(k, v):
+    """a typed field as the draft file may hold it: an address loses its ? or # part and its login"""
+    return wiz_plain_address(v) if k == "host" or k.startswith(("url~", "appurl~")) else v
+
+
+WIZ_SHORTENED = ("A login in an address and what follows a ? or # aren't kept, so the field below doesn't show them. A key "
+                 "has its own field.")
+
+
+def wiz_shortened_words(f):
+    """what a refused step says when an address typed on it isn't shown back whole (_wiz_typed_value), or \"\""""
+    return " " + WIZ_SHORTENED if any(isinstance(v, str) and WIZ_TYPED_RX.match(k) and
+                                      _wiz_typed_value(k, v).strip() != v.strip() for k, v in f.items()) else ""
+
+
 def wizard_clean(raw, cfg=None):
     """the wizard's state with only what it may hold: the step, Not now, when it was last saved, and the draft's
     library names, apps, modes, profile names, choices, addresses, variable NAMES, tracker names and job ids. Any
@@ -110,18 +152,26 @@ def wizard_clean(raw, cfg=None):
            if isinstance(raw.get("started"), list) else []}
     # step 2's last key test per library: passed or not, and the address it was tested at; never the key
     kt = raw.get("keytest") if isinstance(raw.get("keytest"), dict) else {}
-    out["keytest"] = {n: dict({"ok": v["ok"], "url": v["url"]},
+    out["keytest"] = {n: dict({"ok": v["ok"], "url": wiz_plain_address(v["url"])},
                               **({"at": v["at"]} if isinstance(v.get("at"), str) and len(v["at"]) <= 40 else {}))
                       for n, v in list(kt.items())[:WIZARD_LIBS_MAX]
                       if _wiz_name_ok(n) and isinstance(v, dict) and isinstance(v.get("ok"), bool)
                       and isinstance(v.get("url"), str) and len(v["url"]) <= 200}
+    # the address an app named itself, with its URL Base, for the address it was asked at: a button in its row
+    bs = raw.get("bases") if isinstance(raw.get("bases"), dict) else {}
+    bs = {n: {"from": wiz_plain_address(v.get("from")).rstrip("/"), "to": wiz_plain_address(v.get("to"))}
+          for n, v in list(bs.items())[:WIZARD_LIBS_MAX] if _wiz_name_ok(n) and isinstance(v, dict)}
+    bs = {n: v for n, v in bs.items() if all(_url_ok(u) and len(u) <= 200 for u in v.values())
+          and urllib.parse.urlsplit(v["from"])[:2] == urllib.parse.urlsplit(v["to"])[:2]}
+    if bs:
+        out["bases"] = bs
     # the variables a key was saved under on step 5 (names only): Save removes the ones its config doesn't use
     ak = list(dict.fromkeys(e for e in raw.get("appkeys") or [] if _wiz_env_ok(e)))[:30] \
         if isinstance(raw.get("appkeys"), list) else []
     if ak:
         out["appkeys"] = ak
     # step 2's addresses that didn't answer /ping and were said once (Next again goes on)
-    wn = [u for u in raw.get("warned") or [] if isinstance(u, str) and _url_ok(u) and len(u) <= 200][:40] \
+    wn = [u for u in map(wiz_plain_address, raw.get("warned") or []) if _url_ok(u) and len(u) <= 200][:40] \
         if isinstance(raw.get("warned"), list) else []
     if wn:
         out["warned"] = wn
@@ -130,7 +180,7 @@ def wizard_clean(raw, cfg=None):
     tf = ty.get("fields") if isinstance(ty.get("fields"), dict) else {}
     if isinstance(ty.get("step"), int) and 2 <= ty["step"] <= 6 and tf:
         out["typed"] = {"step": ty["step"], "fields": {
-            k: v for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
+            k: _wiz_typed_value(k, v) for k, v in list(tf.items())[:400] if isinstance(k, str) and WIZ_TYPED_RX.match(k)
             and isinstance(v, str) and len(v) <= 5000 and not any(ord(c) < 32 and c not in "\r\n" for c in v)}}
     if isinstance(raw.get("cfgfp"), str) and re.match(r"^[0-9a-f]{16}\Z", raw["cfgfp"]):
         out["cfgfp"] = raw["cfgfp"]                   # the config the draft's answers were given over
@@ -148,7 +198,7 @@ def wizard_clean(raw, cfg=None):
                    "mode": v["mode"] if v.get("mode") in WIZ_MODES else None,
                    "profiles": list(dict.fromkeys(profs)), "profiles_set": v.get("profiles_set") is True}
         if isinstance(v.get("url"), str) and _url_ok(v["url"]) and len(v["url"]) <= 200:
-            libs[n]["url"] = v["url"].rstrip("/")
+            libs[n]["url"] = wiz_plain_address(v["url"]).rstrip("/")
         if isinstance(v.get("small"), bool):
             libs[n]["small"] = v["small"]             # Smallest files' tick for this library (step 3)
     if libs:
@@ -156,7 +206,7 @@ def wizard_clean(raw, cfg=None):
     manual, dropped = [], []
     for m in d.get("manual") or [] if isinstance(d.get("manual"), list) else ():
         if not (isinstance(m, dict) and _wiz_name_ok(m.get("name")) and m.get("app") in INSTANCE_APPS and
-                isinstance(m.get("url"), str) and _url_ok(m["url"]) and _wiz_env_ok(m.get("env")) and
+                isinstance(m.get("url"), str) and _url_ok(wiz_plain_address(m["url"])) and _wiz_env_ok(m.get("env")) and
                 m["name"] not in {x["name"] for x in manual}):
             continue
         # a key variable another row or the config already reads: dropped, and said on step 2 (names only: the
@@ -165,9 +215,12 @@ def wizard_clean(raw, cfg=None):
         if by or (cfg is not None and arrtool.key_env_user(cfg, m["env"]) not in (None, m["name"])):
             dropped.append({"name": m["name"], "env": m["env"], "by": by})
             continue
-        manual.append({"name": m["name"], "app": m["app"], "url": m["url"].rstrip("/")[:200], "env": m["env"]})
+        manual.append({"name": m["name"], "app": m["app"], "url": wiz_plain_address(m["url"]).rstrip("/")[:200], "env": m["env"]})
     if manual:
         dr["manual"] = manual[:WIZARD_MANUAL_MAX]
+    un = [n for n in d.get("unused") or [] if _wiz_name_ok(n)] if isinstance(d.get("unused"), list) else []
+    if un:
+        dr["unused"] = list(dict.fromkeys(un))[:WIZARD_LIBS_MAX]          # step 2's "I don't use this one"
     # the rows dropped for a clash stay said on step 2 until the wizard moves past it (or the name is added again)
     for x in d.get("dropped") or [] if isinstance(d.get("dropped"), list) else ():
         if isinstance(x, dict) and _wiz_name_ok(x.get("name")) and _wiz_env_ok(x.get("env")) and \
@@ -193,20 +246,22 @@ def wizard_clean(raw, cfg=None):
         if b not in WIZARD_APP_BLOCKS:
             continue
         if isinstance(u, str) and (block_url_ok(b, u) or b == "rtorrent" and _scgi_url_ok(u, need_port=False)):
-            apps[b] = u.rstrip("/")[:200]
+            apps[b] = wiz_plain_address(u).rstrip("/")[:200]
         elif isinstance(u, list) and b in WIZARD_MANY:
-            xs = list(dict.fromkeys(x.rstrip("/")[:200] for x in u if isinstance(x, str) and _url_ok(x)))
+            xs = list(dict.fromkeys(wiz_plain_address(x).rstrip("/")[:200] for x in u if isinstance(x, str) and _url_ok(x)))
             xs = xs[:INTEGRATION_MANY_MAX]
             if xs:
                 apps[b] = xs if len(xs) > 1 else xs[0]
+    apps = {b: u for b, u in apps.items() if u}
     if apps:
         dr["apps"] = apps
     # step 5's new addresses for apps already in the config (1.0.5, J3): checked again against the config when the
     # forms are built (wizard_forms), so one for an app the config no longer has changes nothing
-    ad = {b: u.rstrip("/")[:200] for b, u in (d.get("appaddr") or {}).items()
+    ad = {b: wiz_plain_address(u).rstrip("/")[:200] for b, u in (d.get("appaddr") or {}).items()
           if b in WIZARD_APP_BLOCKS and b not in apps and isinstance(u, str) and len(u) <= 200
           and (block_url_ok(b, u) or b == "rtorrent" and _scgi_url_ok(u, need_port=False))} \
         if isinstance(d.get("appaddr"), dict) else {}
+    ad = {b: u for b, u in ad.items() if u}
     if ad:
         dr["appaddr"] = ad
     if d.get("trackers") in ("none", "list"):
@@ -231,7 +286,7 @@ def wizard_clean(raw, cfg=None):
     if isinstance(d.get("host"), str) and _HOST_RX.match(d["host"]):
         dr["host"] = d["host"]
     bl = d.get("bazarr_libs") if isinstance(d.get("bazarr_libs"), dict) else {}
-    bl = {u[:200]: list(dict.fromkeys(n for n in v if _wiz_name_ok(n)))[:WIZARD_LIBS_MAX]
+    bl = {wiz_plain_address(u)[:200]: list(dict.fromkeys(n for n in v if _wiz_name_ok(n)))[:WIZARD_LIBS_MAX]
           for u, v in list(bl.items())[:INTEGRATION_MANY_MAX] if isinstance(u, str) and _url_ok(u) and isinstance(v, list)}
     if bl:
         dr["bazarr_libs"] = bl
@@ -355,11 +410,57 @@ def _wiz_ladder(app, cfg):
     return lads[0] if lads else None
 
 
+def wiz_may_unuse(cfg, name):
+    """step 2's "I don't use this one" is only for the first start's own example library, while its address is still the
+    example: any other one is taken out on Settings → Libraries, which asks first"""
+    i = _wiz_insts(cfg).get(name)
+    return bool(i and _wiz_static(cfg) and (cfg or {}).get("_seeded_by") and wiz_example_url(i.get("url")))
+
+
+def wiz_unused(draft, cfg):
+    """the config's libraries Save takes out: marked on step 2, and still ones that may be (wiz_may_unuse)"""
+    return [n for n in (draft or {}).get("unused") or [] if wiz_may_unuse(cfg, n)]
+
+
+WIZ_LAST_LIBRARY = "{name} is the only library left: Optimizearr needs one Radarr or Sonarr"
+
+
+def wizard_drop(name, draft, cfg):
+    """step 2's Take out of a library added by hand. Refused when every other one is marked unused"""
+    d = dict(draft, manual=[m for m in draft.get("manual") or [] if m["name"] != name])
+    if wiz_unused(d, cfg) and not wizard_libraries(d, cfg):
+        raise ValueError(WIZ_LAST_LIBRARY.format(name=str(name)[:60]))
+    return d
+
+
+def wizard_unuse(name, on, f, draft, ctx):
+    """step 2's "I don't use this one" (on) or "Use it after all": the mark in the draft, nothing else. Refused in
+    instance_remove_mutation's words when the config still names it, or nothing would be left"""
+    cfg = ctx.get("cfg") or {}
+    d = wizard_update(2, f, draft, ctx)
+    un = [n for n in d.get("unused") or [] if n != name]
+    if on:
+        if not wiz_may_unuse(cfg, name):
+            raise ValueError("only a library that still has the first start's example address can be left out here. Use "
+                             "Remove… on Settings → Libraries")
+        left = wizard_cfg(cfg, None, d.get("manual")) if d.get("manual") else copy.deepcopy(cfg)
+        for n in wiz_unused(dict(d, unused=un), cfg):
+            left["instances"].pop(n, None)
+        if len(_wiz_insts(left)) <= 1:
+            raise ValueError(WIZ_LAST_LIBRARY.format(name=name))
+        config_mutation({"section": "instance_remove", "instance": name}, left)
+        un.append(name)
+        (d["libs"].get(name) or {}).pop("url", None)
+    d["unused"] = un
+    return d
+
+
 def wizard_libraries(draft, cfg):
-    """[(name, app, in the config now)] of the libraries the saved config will hold: the config's Radarr/Sonarr,
-    then the ticked ones Find libraries found, then the ones added by hand"""
+    """[(name, app, in the config now)] of the libraries the saved config will hold: the config's Radarr/Sonarr (not
+    the ones marked unused), then the ticked ones Find libraries found, then the ones added by hand"""
     insts = _wiz_insts(cfg)
-    out = [(n, i["app"], True) for n, i in sorted(insts.items())]
+    gone = wiz_unused(draft, cfg)
+    out = [(n, i["app"], True) for n, i in sorted(insts.items()) if n not in gone]
     for n, v in sorted((draft.get("libs") or {}).items()):
         if v.get("add") and n not in insts:
             out.append((n, v["app"], False))
@@ -400,11 +501,13 @@ def wizard_forms(draft, cfg):
         if m:
             f.update(new_url=m["url"], new_key_env=m["env"])
         forms.append(f)
+    gone = wiz_unused(draft, cfg)
+    forms += [{"section": "instance_remove", "instance": n} for n in gone]        # after the new ones: one always stays
     final = wizard_libraries(draft, cfg)
     modes = {"section": "general", "tab": "libraries"}
     if _wiz_static(cfg):
         for n, i in sorted(insts.items()):
-            u = (libs.get(n) or {}).get("url")
+            u = (libs.get(n) or {}).get("url") if n not in gone else None
             if u and u != str(i.get("url") or "").rstrip("/"):
                 modes[f"url_{n}"] = u
     want_mode = {}
@@ -498,8 +601,8 @@ def wizard_forms(draft, cfg):
                 f = {"section": "integration_many", "block": b}
                 for k, x in enumerate(xs):
                     f[f"url~{k}"] = x
-                    if bl.get(x):
-                        f[f"libs~{k}"] = ",".join(bl[x])
+                    if [n for n in bl.get(x) or () if n not in gone]:
+                        f[f"libs~{k}"] = ",".join(n for n in bl[x] if n not in gone)
                 forms.append(f)
             else:
                 login = WIZ_LOGIN_ENVS.get(b, {}) if b in (draft.get("logins") or ()) else {}
@@ -589,7 +692,7 @@ def wizard_form_step(f):
     """the wizard step a form (wizard_forms) was built from: a new library or an address 2, modes and language
     guards 3, quality profiles 4, an app or the private trackers 5, a report 6"""
     s = f.get("section")
-    if s == "instance_add":
+    if s in ("instance_add", "instance_remove"):
         return 2
     if s in ("integration", "integration_many"):
         return 5
@@ -630,6 +733,8 @@ def wizard_word_items(draft, cfg, noted=False):
             add("lib", f"Add the {f['new_app'].capitalize()} library {f['new_name']}, Read only to start"
                        + (f", at {f['new_url']} (its key goes in {f['new_key_env']}, saved on Settings → Keys)"
                           if f.get("new_url") else "") + ".")
+        elif s == "instance_remove":
+            add("lib", f"{f['instance']}, the first start's example, is left out: you don't use it.")
         elif s == "general":
             for k, v in sorted(f.items()):
                 if k.startswith("url_"):
@@ -1051,6 +1156,7 @@ def wizard_update(step, f, draft, ctx):
                     libs[n].pop("url", None)
                     continue
                 typed_url_check(f"{n}'s address", u)
+                wiz_address_check(f"{n}'s address", u)
                 if not _url_ok(u) or len(u) > 200:
                     raise ValueError(f"{n}: an http(s) address such as http://192.168.1.10:7878")
                 libs[n]["url"] = u
@@ -1183,9 +1289,14 @@ def wizard_update(step, f, draft, ctx):
         for k in f:
             if k.startswith("trk~") and f[k] == "on":
                 i_ = k[4:]
-                if not re.fullmatch(r"\d{1,2}", i_) or int(i_) >= len(known):
+                # the name shown beside the box: the list is read again here, and one more or one less moves the numbers
+                shown = f.get(f"trkn~{i_}")
+                if shown is not None and shown not in known:
+                    raise ValueError("private trackers: one you ticked isn't among your indexers any more. The list below "
+                                     "is new: check the ticks, then press Next")
+                if shown is None and (not re.fullmatch(r"\d{1,2}", i_) or int(i_) >= len(known)):
                     raise ValueError("private trackers: tick one of the indexers listed")
-                names.insert(0, known[int(i_)])
+                names.insert(0, known[int(i_)] if shown is None else shown)
         if names and t != "none":
             t = "list"                    # something ticked or typed: that's "Yes, these"
         if t == "list":
@@ -1222,6 +1333,7 @@ def wiz_app_url_check(b, typed):
     validator (integration_mutation)"""
     name = INTEGRATION_EDITORS[b][0]
     typed_url_check(f"{name}'s address", typed)
+    wiz_address_check(f"{name}'s address", typed)
     if not (block_url_ok(b, typed) or b == "rtorrent" and _scgi_url_ok(typed, need_port=False)) or \
             len(typed) > 200 or not (arrtool.WIZARD_URL_RX.match(typed) or
                                      b == "rtorrent" and typed.lower().startswith("scgi://")):
@@ -1242,6 +1354,7 @@ def wizard_add_hand(f, draft, cfg):
     work = copy.deepcopy(cfg or {})
     for m in (draft or {}).get("manual") or []:
         work.setdefault("instances", {})[m["name"]] = {"app": m["app"], "mode": "protect", "api_key_env": m.get("env")}
+    wiz_address_check(f"{name}'s address", url)
     instance_add_mutation({"new_name": name, "new_app": app, "new_url": url, "new_key_env": env}, work)
     # one key variable per library: a key typed for this one would replace the one another library or app uses,
     # including an app this draft sets up on step 5 (its block's variable, SAB_API_KEY for SABnzbd)
@@ -1285,7 +1398,7 @@ def wiz_unreached(draft, ctx):
     if not reach or (not _wiz_static(cfg) and (draft or {}).get("host")
                      and (draft or {}).get("host") != str(((cfg.get("connection") or {}).get("host")) or "")):
         return {}
-    insts = _wiz_insts(cfg)
+    insts = {n: i for n, i in _wiz_insts(cfg).items() if n not in wiz_unused(draft, cfg)}
     typed = wizard_draft_urls(draft, cfg)
     lk = ctx.get("lib_keys") or {}
     at = parse_iso(ctx.get("reach_at"))
@@ -1307,11 +1420,16 @@ WIZ_REACH_PILL = {"down": "not reachable", "timeout": "not reachable", "dns": "n
 
 # J4: on a static connection's step 2 the fix is in the library's own row (its address field and Save and test),
 # not on another page
-WIZ_ROW_FIX = {"key": "Paste the key again in this row and press Save and test.",
+WIZ_ROW_FIX = {"base": "Press the button under its address to use that one, then paste the key and press Save and test.",
+               "key": "Paste the key again in this row and press Save and test.",
                "login": "Paste the key again in this row and press Save and test.",
                "down": "Correct the address in this row, then press Save and test.",
                "timeout": "Correct the address in this row, then press Save and test.",
-               "dns": "Correct the address in this row, then press Save and test."}
+               "dns": "Correct the address in this row, then press Save and test.",
+               "redirect": "Correct the address in this row, then press Save and test.",
+               "webpage": "Correct the address in this row, then press Save and test.",
+               "notfound": "Correct the address in this row, then press Save and test.",
+               "tls": "Correct the address in this row, then press Save and test."}
 
 
 def wiz_reach_kind(why):
@@ -1515,6 +1633,11 @@ def _wiz_libraries(draft, ctx):
 
         unreached = wiz_unreached(draft, ctx)
 
+        def base_btn(n, u):
+            b = (lk.get(n) or {}).get("base") or {}
+            return (f"<div><button class=small name=go value='base~{_e(n)}'>Use {_e(b['to'])}</button></div>"
+                    if b and b["from"] == u.strip().rstrip("/") else "")
+
         def key_cell(n):
             k = lk.get(n) or {}
             if k.get("env"):
@@ -1536,7 +1659,14 @@ def _wiz_libraries(draft, ctx):
                         + (f"<div class=wkpill>{pill}</div>" if pill else ""))
             return ("<span class=mut>no key slot: this library's block in /config/instances.json names no key "
                     "variable (<code>api_key_env</code>), so the page can't hold its key</span>")
+        gone = wiz_unused(draft, cfg)
         for n, i in insts.items():                       # the config's order
+            if n in gone:
+                rows.append(f"<tr><td class=nw>{_e(n)}</td><td data-label=App>{_e(APP_NAMES.get(i['app'], i['app']))}</td>"
+                            "<td data-label=Address><span class=mut>left out: you don't use it</span></td>"
+                            f"<td data-label='API key'><button class=small name=go value='reuse~{_e(n)}'>Use it after all"
+                            "</button></td></tr>")
+                continue
             u = _wt(ctx, f"url~{n}", (libs.get(n) or {}).get("url") or str(i.get("url") or ""))
             ex = wiz_example_url(u)
             key = key_cell(n)
@@ -1546,11 +1676,14 @@ def _wiz_libraries(draft, ctx):
                         + ("" if u else f"<span class=fhelp>e.g. http://192.168.1.10:"
                                         f"{WIZ_APP_PORT.get(i['app'], 7878)}</span>")
                         + (" <span class='pill p-find'>same as the example: check it</span>" if ex else "")
+                        + base_btn(n, u)
+                        + (f"<div><button class=small name=go value='unuse~{_e(n)}' aria-label='I don&#39;t use {_e(n)}'>"
+                           "I don't use this one</button></div>" if ex and wiz_may_unuse(cfg, n) else "")
                         + (wiz_reach_html(n, unreached[n], row=True) if n in unreached else "")
                         + f"</td><td class=wkey data-label='API key'>{key}</td></tr>")
         for m in man_:                                   # added by hand: its address is the one typed below
             rows.append(f"<tr><td>{_e(m['name'])} <span class='pill p-find'>added here</span></td><td data-label=App>"
-                        f"{_e(APP_NAMES.get(m['app'], m['app']))}</td><td data-label=Address>{_e(m['url'])}</td>"
+                        f"{_e(APP_NAMES.get(m['app'], m['app']))}</td><td data-label=Address>{_e(m['url'])}{base_btn(m['name'], m['url'])}</td>"
                         f"<td class=wkey data-label='API key'>{key_cell(m['name'])}</td></tr>")
         addr_rows = ("<table class='wlibs cards'><tr><th>Library</th><th>App</th><th>Address</th>"
                      "<th>API key</th></tr>" + "".join(rows) + "</table>" + wiz_reach_summary(unreached, True)
@@ -1563,9 +1696,11 @@ def _wiz_libraries(draft, ctx):
                           Html("A key is saved in this page's <span title='secrets.json, next to the config'>key "
                                "store</span> for that address and never shown again. The address itself is saved "
                                "with the rest on the last step."),
-                          Html("Only have one of these apps? Every check waits for the other's key, so take the one you "
-                               "don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
-                               "Libraries</a> (it asks first).")]))
+                          Html("Only have one of these apps? Every check waits for the other's key, so "
+                               + ("press <b>I don't use this one</b> in its row. Save then leaves it out."
+                                  if any(wiz_may_unuse(cfg, n) for n in insts) else
+                                  "take the one you don't use out: Remove… on <a href='/settings?tab=libraries'>Settings → "
+                                  "Libraries</a> (it asks first)."))]))
     elif insts:
         # the last Apps check's reach per library: an amber note with the reason, beside its type
         unreached = wiz_unreached(draft, ctx)
@@ -1711,6 +1846,19 @@ def wizard_cfg(cfg, urls, manual=None):
     return c
 
 
+def wizard_use_base(name, f, draft, ctx, bases):
+    """step 2's "Use http://…/radarr": the address the app named (bases, never the form), put in its row in the draft.
+    Pressed by the owner only; the other rows' typed addresses are kept as Next keeps them"""
+    b = (bases or {}).get(name)
+    man = wizard_manual(draft, ctx.get("cfg") or {}, name)
+    if not b or not (man or name in _wiz_insts(ctx.get("cfg") or {})):
+        raise ValueError("no address to use for that library: press Save and test in its row")
+    d = wizard_update(2, dict(f, **({} if man else {f"url~{name}": b["to"]})), draft, ctx)
+    if man:
+        d["manual"] = [dict(m, url=b["to"]) if m["name"] == name else m for m in d.get("manual") or []]
+    return d
+
+
 def wizard_manual(draft, cfg, name):
     """step 2's hand-added library by that name (the draft's own entry), when the config doesn't have it yet"""
     if name in _wiz_insts(cfg):
@@ -1809,7 +1957,8 @@ WIZ_LANG_YES = ("I want dubs or dual-audio (anime, K\u2011drama…)",     # \u20
 # choices, and nothing is saved until Review's Save (its confirm page stays). (key, name, what it sets: lines)
 WIZ_PRESETS = (
     ("small", "Best encoders, still small", (
-        "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points): a file there or above is never "
+        "The best encoders' x265 files win. Upgrades stop at x265 QxR (3,700 points) for TV, and at 4,100 for "
+        "movies, so a QxR movie can still be replaced by its Bluray, Sartre, SEV or Prof. A file there or above is never "
         "replaced.",
         "Movies whose x264 file has lossless audio keep it until one of " + lossless_top_words() + " turns up (their "
         "Lossless copy).",
@@ -2426,9 +2575,15 @@ def _wiz_apps(draft, ctx):
         tl = _wt(ctx, "tracker_list", "\n".join(x for x in draft.get("tracker_list") or [] if x not in sugg))
         pub = set(ctx.get("public_indexers") or ()) - priv
 
+        ty = ctx.get("typed") if isinstance(ctx.get("typed"), dict) else {}
+        # a refused step: the ticks by the names they were beside (the numbers may have moved since)
+        was = {v: f"trk~{k[5:]}" in ty for k, v in ty.items() if k.startswith("trkn~")}
+
         def tick(k, x):
-            return (f"<label class=nw><input type=checkbox name='trk~{k}'"
-                    f"{' checked' if _wc(ctx, f'trk~{k}', x in picked or (fresh and x in priv)) else ''}> {_e(x)}"
+            on = x in picked or (fresh and x in priv)
+            on = was.get(x, on) if was else _wc(ctx, f"trk~{k}", on)
+            return (f"<input type=hidden name='trkn~{k}' value='{_e(x)}'><label class=nw><input type=checkbox "
+                    f"name='trk~{k}'{' checked' if on else ''}> {_e(x)}"
                     + (" <span class='pill p-warn'>private</span>" if x in priv else "") + "</label> ")
         # the private ones first (ticked for you), then those whose privacy isn't known (unticked); the public ones,
         # with no ratio to keep, folded away. Each keeps its number, so the step reads the same ticks
@@ -3952,7 +4107,7 @@ def support_bundle_html(on):
         return ("<section id=support><h2>Support bundle</h2><p class=mut>Offered once the page has a login: set a "
                 "password on <a href='/settings?tab=login'>Settings → Login</a>.</p></section>")
     return ("<section id=support><h2>Support bundle</h2>" + help_list(
-        ["The config, with keys, passwords, host names and IP addresses replaced.",
+        ["The config, with keys, passwords, host names, tracker names and IP addresses replaced.",
          "Versions, each job's last result, the output of the last config check and of Edits in Radarr or Sonarr, "
          "and the end of each log, redacted.",
          # L9 (1.0.6): no file names in the words (the names stay on hover)

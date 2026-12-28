@@ -170,7 +170,7 @@ class Queue(unittest.TestCase):
 
 class UpgradeSearch(unittest.TestCase):
     def test_the_bar_counts_titles_this_round(self):
-        h = S.sweep_progress_html({"targets": 5025, "done": 396, "remaining": 4629}, eta=False)
+        h = S.sweep_progress_html({"targets": 5025, "done": 396, "remaining": 4629})
         self.assertIn("396 of 5,025 titles searched this round · 4,629 remaining", h)
 
     def test_a_check_that_isnt_waiting_is_marked_for_a_short_line(self):

@@ -191,11 +191,88 @@ class Move(unittest.TestCase):
         with self.assertRaises(T.Abort):
             self.act("quarantine-undo", batch)                         # once
 
+    def test_move_back_says_which_files_stayed(self):
+        """1.2.10 (J2-5): a file that fails the check at the press was in neither count, and none moved read as done"""
+        self.act("quarantine", self.ids(self.stray), understood=True)
+        batch = self.out[-1]["batch"]
+        touch(self.stray, "new")
+        self.act("quarantine-undo", batch)
+        self.assertIs(self.out[-1]["ok"], False)
+        self.assertIn("Nothing was moved back from the quarantine; not moved: " + os.path.basename(self.stray) + ": a file is at",
+                      self.out[-1]["message"])
+
+    CLIENT = {"configured": True, "ok": True, "path_maps": {}, "torrents": {}}
+
+    def test_an_orphan_needs_every_torrent_client(self):
+        """1.2.10 (J1-2): a client that isn't set up here may have it. A second copy in the library has nothing to do with that"""
+        lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
+        I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": lone, "gb": 1}]})
+        named = "Radarr also sends torrents to Deluge, which isn't set up here"
+        for snap, why in (({"configured": False}, "no torrent client is set up here"), (dict(self.CLIENT, untold=lambda: [named]), named),
+                          (dict(self.CLIENT, untold=lambda: None), "couldn't be read")):
+            self.act("quarantine", self.ids(lone, self.stray), preview=True, snap=snap)
+            a, b = self.out[-1]["preview"]["rows"]
+            self.assertEqual((a["ok"], b["ok"]), (False, True))
+            self.assertIn(why, a["why"])
+            self.assertIn("a torrent that uses it can't be ruled out", a["why"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=dict(self.CLIENT, untold=lambda: []))
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+
+    def test_a_deluge_torrent_with_a_name_set_by_hand(self):
+        """1.2.10 (H6-3): its path is built from that name; the files are where Deluge's own list says"""
+        lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
+        I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": lone, "gb": 1}]})
+        row = {"hash": "h", "name": "My own name", "save_path": "/data/torrents", "client_kind": "deluge"}
+
+        def snap(lists, **kw):
+            return dict(self.CLIENT, path_maps={"deluge": {"/data": self.root}}, torrents={"h": dict(row, **kw)},
+                        clients={"deluge": type("De", (), {"all_files": staticmethod(lists)})()})
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {"h": ("/data/torrents", [("Rare.1999.mkv", 64, 1)])}))
+        self.assertIn("torrent", self.out[-1]["preview"]["rows"][0]["why"])
+        self.assertFalse(self.out[-1]["preview"]["rows"][0]["ok"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {"h": ("/data/torrents", [("Other.mkv", 64, 1)])}))
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+        self.act("quarantine", self.ids(lone), preview=True, snap=snap(lambda: {}, has_metadata=False))      # a magnet link: no files yet
+        self.assertTrue(self.out[-1]["preview"]["rows"][0]["ok"])
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists in (down, lambda: {}, lambda: {"h": ("/elsewhere", [("Rare.1999.mkv", 64, 1)])}, lambda: {"h": ("/data/torrents", [(None, 1, 1)])}):
+            with self.assertRaisesRegex(T.Abort, "Deluge.*a file it uses can't be ruled out: nothing was moved"):
+                self.act("quarantine", self.ids(lone), understood=True, snap=snap(lists))
+        self.assertTrue(os.path.exists(lone))
+
+    def test_the_torrent_check_goes_by_deluges_own_lists_too(self):
+        """1.2.10 (K1): a torrent renamed by hand in Deluge: its files and their folders are not left behind"""
+        d = os.path.join(self.root, "torrents")
+        for p in ("Rare.1999.mkv", "Pack/a.mkv", "Left.mkv"):
+            touch(os.path.join(d, p))
+        row = {"hash": "h", "name": "My own name", "save_path": "/data/torrents", "client_kind": "deluge"}
+        magnet = dict(row, hash="m", has_metadata=False)
+
+        def audit(lists):
+            snap = dict(self.CLIENT, arr_clients={}, torrents={"h": row, "m": magnet},
+                        clients={"deluge": type("De", (), {"all_files": staticmethod(lists)})()})
+            return T.torrent_audit(snap, {"/data": self.root}, [d], min_age_days=0, max_orphan_share=1, check_links=False)
+        rep = audit(lambda: {"h": ("/data/torrents", [("Rare.1999.mkv", 64, 1), ("Pack/a.mkv", 64, 1)])})
+        self.assertEqual(([os.path.basename(o["path"]) for o in rep["orphans"]], rep.get("orphans_untold")), (["Left.mkv"], None))
+        rep = audit(lambda: {"h": ("/elsewhere", [("x.mkv", 64, 1)])})                   # not in these folders: as before
+        self.assertEqual(len(rep["orphans"]), 3)
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists, why, which in ((down, "file lists couldn't be read", ""), (lambda: {}, "no file list for My own name", "My own name")):
+            rep = audit(lists)
+            self.assertEqual(rep["orphans"], [])
+            self.assertIn(why, rep["orphans_untold"])
+            self.assertEqual(rep["orphans_untold_torrent"], which)
+
     def test_a_file_only_the_torrent_check_lists_says_that_no_other_copy_is_known(self):
         """1.2.6 (S3-3): nothing looked for another copy of an orphan in a torrent folder"""
         lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))
         touch(os.path.join(self.root, "torrents", "Rare.1999.srt"))
         I.wjson(T.state_path(self.m, "torrent-audit.json"), {"orphans": [{"path": p, "gb": 1} for p in (lone, self.kept)]})
+        self.snap = self.CLIENT
         self.act("quarantine", self.ids(lone, self.stray), preview=True)
         pv = self.out[-1]["preview"]
         self.assertEqual([(r["ok"], r.get("no_kept")) for r in pv["rows"]], [(True, True), (True, None), (True, None)])

@@ -906,6 +906,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
             "Apply the plan?")
     first = [str(x.get("instance")) for x in libs if x.get("setup")]
     made = _when(plan_at or f.get('plan', ''))
+    # 1.2.10: the ones that do more than the list says elsewhere come first, never in "and N more"
+    staged.sort(key=lambda es: not any(e.get("kind") in ("import", "unlist") for e in es))
     # 1.0.10 (17): one staged change a line, never joined into one sentence
     lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(
         f"<li>{_e(describe_row(es))}{(import_lines or {}).get(es[0].get('key'), '')}</li>" for es in staged[:10])
@@ -1926,6 +1928,12 @@ def apply_lib_cells(lib, est):
     return ", ".join(fm), pr, ", ".join(ot), up, search_space_words([est])
 
 
+def space_cell_html(words):
+    """search_space_words's sentence in a narrow table cell: the sum, then each side on a line of its own"""
+    net, both, sides = words.partition(" in all: ")
+    return _e(net + " in all:") + "".join(f"<div>{_e(s)}</div>" for s in sides.split(", ")) if both else _e(words)
+
+
 def search_space_words(ests):
     """1.1.3 (CHG-4): the space the upgrade search may save or add in these libraries, both ways: x264 files that
     become x265 (mostly smaller) and files that move to a better release (mostly larger). "" when neither is known.
@@ -2901,7 +2909,7 @@ def render_apply_summary(cs, pd, pl, fresh, flash="", fmt_flash=None, plan_moved
             continue
         ups += bool(cells[3])
         rows.append(f"<tr><td><b>{_e(n)}</b></td>" + "".join(
-            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{_e(c)}</td>" if c else
+            f"<td{' class=long' if i in (1, 2) and len(c) > 20 else ''}>{space_cell_html(c) if i == 4 else _e(c)}</td>" if c else
             "<td class='mut nil'>–</td>" for i, c in enumerate(cells[:3] if part1 else cells)) + "</tr>")
         note = apply_unusual_note(n, est, cs.get("setup_done")) if lib.get("mode") == "tiered" else ""
         if note:
@@ -3098,6 +3106,12 @@ def plan_demotions_of(plan):
            "digest": str(dm.get("digest") or ""), "snapshot_at": str(dm.get("snapshot_at") or ""),
            "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
                          for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
+    for n, rows in dm["labels"].items() if isinstance(dm.get("labels"), dict) else ():
+        got = [{"name": str(x.get("name") or ""), "score": _int(x.get("score")), "was": _int(x.get("was")), "until": _int(x.get("until")),
+                "profiles": _strs(x.get("profiles"))}
+               for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
+        if got:
+            out.setdefault("labels", {})[str(n)] = got
     for n, r in (dm.get("instances") or {}).items() if isinstance(dm.get("instances"), dict) else ():
         if isinstance(r, dict) and _int(r.get("first_line")):
             out.setdefault("first_line", {})[str(n)] = _int(r["first_line"])
@@ -3143,9 +3157,15 @@ def first_line_html(pd):
     """a library's first Apply sets the score where upgrades stop: how many of its files stand under it, said once per
     library ("" for none). No tick: on a first Apply that is most of them, by design. 1.1.8 (the owner's decision of
     2026-12-24): the same for the files a profile holds that the plan turns Upgrades Allowed on for, and for those of the titles it
-    moves out of a profile with that off"""
+    moves out of a profile with that off. 1.2.10: first, each legacy label or own rank that is never replaced today and
+    can be after Apply, by its name (arrtool.labels_unkept)"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
-    out = "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
+    out = "".join(
+        f"<p class=warn data-unkept><b>{_e(n)}: {_e(x['name'])} is no longer kept in {quoted_names(x['profiles'])}.</b> Its {fmt_n(x['score'])} points are at or "
+        f"over the line where upgrades stop today ({fmt_n(x['was'])}), so its files are never replaced. After Apply that line is "
+        f"{fmt_n(x['until'])}, and better releases can replace them. To keep them, place it as never replaced on the "
+        f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Ladder</a>, then plan again.</p>"
+        for n, rows in ((dm or {}).get("labels") or {}).items() for x in rows) + "".join(f"<p class=warn>{_e(n)}: {plural(k, 'file')} {'scores' if k == 1 else 'score'} under the line where "
                   "upgrades stop that this first Apply sets, so better releases can replace "
                   f"{'it' if k == 1 else 'them'}.</p>"
                   for n, k in ((dm or {}).get("first_line") or {}).items()) + "".join(
@@ -3728,8 +3748,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
             d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
+            on = "".join(import_part_note(k, cs["import_on"]) for k in cs.get("import_on") or ()
+                         if e.get("kind") == "import" and k in (e.get("blocks") or {}))
             does = (cs.get("import_lines") or {}).get(e.get("key"), "") if isinstance(e, dict) else ""
-            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{does}</span>"
+            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{on}{does}</span>"
                   f"{post_form('/changes/remove', unstage_fields(i, e), 'Unstage', 'small')}</li>")
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")
@@ -3799,7 +3821,7 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
         ovs = choices.get("overrides") or {}
         out.append("<form class=frow method=post action='/changes/score'><b>Score override</b><span class=ctl>"
                    f"<select name=instance aria-label=library>{lib_opts}</select><select name=key required "
-                   f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value inputmode=numeric "
+                   f"aria-label=format>{key_opts}</select><span class=mut>=</span><input name=value "
                    "placeholder='score' aria-label=score class=w140" + (" autofocus" if ov_key else "")
                    + "></span><button aria-label='Stage the score override'>Stage score"
                    "</button><span class=hint>Sets one format's score in one library. Leave it blank to remove your "
@@ -4090,7 +4112,9 @@ def explain_file_line(r, again=""):
         return ""
     at = f.get("read_at")
     old = int((time.time() - at) // 60) if isinstance(at, int) and not isinstance(at, bool) else 0
-    return (f"<p class=yourfile><b>{_e(f['words'])}</b></p><p class=mut>{EXPLAIN_FILE_ONLY}" + (
+    # 1.2.10: the file is at a score this tool sets (explain_title): the way to it
+    stop = " " + stop_score_link(r["instance"]) if f.get("stop") and r.get("instance") else ""
+    return (f"<p class=yourfile><b>{_e(f['words'])}</b>{stop}</p><p class=mut>{EXPLAIN_FILE_ONLY}" + (
         f" Your file was read {old} min ago" + (f" (<a href='{_e(again)}'>read it again</a>)" if again else "") + "."
         if old > 0 else "") + "</p>")
 
@@ -5566,9 +5590,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
 
-    def href(k, nd):
+    def group_href(i, k, nd):
+        """a group's fold (?open=) at its place, the filters kept: its chip, and its own headings (1.2.10)"""
         return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"), sort=k,
-                        dir=nd)
+                        dir=nd, open=i[2:]) + f"#{i}"
     rep = clean_report("queue", rep) if rep else None
     if not rep:
         return page("Queue", queue_trackers_banner(trackers) + empty_state(
@@ -5765,11 +5790,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         jumps.append(("q-blrep", "Blocklist", bl_n, False))
     if len(jumps) > 1:
         # a chip opens its group's fold (?open=), the filters kept
-        def jhref(i):
-            return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"),
-                            sort=srt, dir=d if srt else None, open=i[2:]) + f"#{i}"
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
-            f"<a href='{_e(jhref(i))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
+            f"<a href='{_e(group_href(i, srt, d if srt else None))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
     biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
@@ -5825,6 +5847,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
                       f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
+        def href(k, nd, i=f"q-{cat}"):
+            return group_href(i, k, nd)
         thead = (QUEUE_COLS + "<tr>" + sort_th("download", "download", srt, d, href) +
                  sort_th("library", "library", srt, d, href)
                  + "<th>why</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>")
@@ -5847,7 +5871,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 kept_w = (f"{'still' if r.get('removed') else 'kept'} in {where[:60]}: "
                           f"{stays}")
             tail = []
-            if r.get("report_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
+            if r.get("report_only") and not r.get("listed_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
                     cat, (0, 0, 0))[2]:
                 tail.append(REPORT_ONLY_WORDS)
                 kept_w = ""
@@ -5860,9 +5884,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if qbs.get("state"):
                 # several qBittorrents, or another client: the server the torrent is in ("qBittorrent (qbit2)", "Deluge")
                 srv = qbs.get("client") if isinstance(qbs.get("client"), str) else "qBittorrent"
-                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
-                             "availability "
-                             f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
+                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}"
+                             + (f", availability {availability_text(qbs['availability'])}"        # not every client says it
+                                if qbs.get("availability") is not None else "") + (", private" if qbs.get("private") else ""))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
             notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
             # the command line only where the row has no Import… button doing the same job, and never where Import…

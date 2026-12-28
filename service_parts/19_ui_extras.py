@@ -287,7 +287,7 @@ JOB_WORDS = {
                      "grabbed]]).",
     "detect-deletions": "Changes things: when a library has fewer files than at the last run (they were deleted "
                         "outside Radarr/Sonarr), tells that app to refresh the title so it notices. A refresh only, at "
-                        "most 20 a run. It never deletes anything.",
+                        "most 20 a run, in Read only libraries too. It never deletes anything.",
     "mover-pause": "Changes things in your torrent clients: shortly before the Unraid mover starts, stops the seeding "
                    "torrents whose files are on the cache (the mover can't move files a running torrent holds open), "
                    "and starts exactly those again when it is done. If one stays stopped, start it from [[fix:"
@@ -505,6 +505,7 @@ CHECK_WORDS = {
     "prowlarr-extra": "Indexers Prowlarr no longer syncs", "prowlarr-local": "Indexers added by hand",
     "app": "Not the app it is named after", "naming": "Renaming off", "settings": "Settings not read",
     "profiles": "Profiles", "matrix": "Settings differ between siblings", "lint": "Config lint",
+    "not-checked": "Not checked this time",
     "cloudflare-backoff": "Cloudflare cache backing off", "cloudflare-bypass": "Cloudflare cache bypassed",
     "cloudflare-solve-failures": "Cloudflare solves failing", "cloudflare-unreachable": "Cloudflare cache unreachable",
     "qbit-category": "qBittorrent category", "qbit-connection": "qBittorrent connection",
@@ -3127,16 +3128,18 @@ def template_qualities_text(v):
     return out
 
 
-def template_targets(profiles, app):
+def template_targets(profiles, app, only_4k=()):
     """[(value, label)] for the Stage form: each base profile of each library of this app that may be staged (never
-    a protected one), from the Apps check's last read; [] when it hasn't read any"""
+    a protected one, of one in only_4k just its 4K profiles: template_fit), from the Apps check's last
+    read; [] when it hasn't read any"""
     out = []
     for lb in (profiles or {}).get("libraries") or []:
         if lb.get("app") != app or lb.get("protected"):
             continue
         bases = sorted({arrtool.base_of(str(p["name"])) for p in ((lb.get("live") or {}).get("quality") or [])
                         if isinstance(p, dict) and p.get("name")})
-        out += [(f"{lb['instance']}|{b}", f"{lb['instance']} · {b}") for b in bases]
+        out += [(f"{lb['instance']}|{b}", f"{lb['instance']} · {b}") for b in bases
+                if lb["instance"] not in only_4k or arrtool.is_4k_profile({"name": b})]
     return out
 
 
@@ -3152,9 +3155,11 @@ TEMPLATE_NOTE = help_list(
          "Radarr, the language.")
 
 
-def render_templates(rep, profiles, q=None, note="", err=""):
-    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form"""
+def render_templates(rep, profiles, q=None, note="", err="", insts=None):
+    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form for the
+    libraries it fits (template_fit; insts: the config's libraries)"""
     q = q or {}
+    insts = insts if isinstance(insts, dict) else {}
     rep = clean_templates(rep)
     if not rep:
         return page("Templates", templates_tabs("") + flash_html(note, err) + empty_state(
@@ -3179,7 +3184,6 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                                                             ("Sonarr", "sonarr"))) + "</div></div>")
     qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app)) if v)
     back = "/templates" + ("?" + qs if qs else "")
-    targets = {a: template_targets(profiles, a) for a in ("radarr", "sonarr")}
     libs = {a: [lb["instance"] for lb in (profiles or {}).get("libraries") or []
                 if lb.get("app") == a and not lb.get("protected")] for a in ("radarr", "sonarr")}
     sel = [t for t in rep["templates"] if (not src or t["source"] == src) and (not app or t["app"] == app)]
@@ -3205,20 +3209,27 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                 kept.append(f"its scores (min {_e(sc.get('min', '-'))}, until {_e(sc.get('until', '-'))}, "
                             f"{_e(sc.get('formats', 0))} formats)")
             kept += [_e(x) for x in t["left_out"]]
+            why = {n: template_fit(t, n, insts.get(n)) for n in libs[a]}
+            fits, held = [n for n in libs[a] if not why[n]], [n for n in libs[a] if why[n]]
             if t["unusable"]:
                 stage = "<span class=warn>can't be staged: " + _e("; ".join(t["unusable"])) + "</span>"
             elif not libs[a]:
                 stage = f"<span class=mut>no {_e(APP_NAMES.get(a, a))} library that may be staged</span>"
+            elif not fits and not template_targets(profiles, a, held):
+                stage = f"<span class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</span>"
             else:
                 hid = (f"<input type=hidden name=template value='{_e(t['id'])}'>"
                        f"<input type=hidden name=back value='{_e(back)}'>")
-                if targets[a]:
-                    pick = _sel("target", targets[a], "library and profile")
+                targets = template_targets(profiles, a, held)
+                if targets:
+                    pick = _sel("target", targets, "library and profile")
                 else:
-                    pick = (_sel("instance", [(n, n) for n in libs[a]], "library") +
+                    pick = (_sel("instance", [(n, n) for n in fits], "library") +
                             "<input name=profile required maxlength=120 placeholder='base profile name' "
                             "aria-label='base profile'>")
                 stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
+                if held:
+                    stage += f"<div class=mut>Not for the 1080p profiles of {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
             out.append(f"<tr><td><span class=t>{name}</span>{flag}"
                        f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"
@@ -3407,7 +3418,7 @@ def render_trash_formats(cat, libs, have, q=None, note="", err="", room=None, pe
             else:
                 stage = (f"<form class=ctl method=post action='{TRASH_FORMAT_POST}'>{hid}"
                          f"<input type=hidden name=format value='{_e(f['id'])}'>{pick}"
-                         "<input name=score inputmode=numeric maxlength=6 size=6 value='0' "
+                         "<input name=score maxlength=6 size=6 value='0' "
                          f"aria-label='score for {_e(f['name'])}' title='{_e(rng)}'><button class=stg>Stage</button>"
                          f"<span class=hint>{_e(rng)}</span></form>")
             body.append(f"<tr><td><span class=t>{_e(f['name'])}</span>"
@@ -4199,6 +4210,17 @@ def update_when_words(total, due):
     return f"{'It runs' if total == 1 else 'Each one runs'} at its next time on Tasks."
 
 
+def update_fold_words(total, due, plan):
+    """1.2.10 (backlog 115): the closed notice's line: how many checks run again, by themselves only when every one of
+    them is queued (due), and the plan that comes by itself"""
+    if not total:
+        return "A plan runs by itself soon. Nothing to press here."
+    when = (("runs again by itself" if total == 1 else "run again by themselves") if due >= total else
+            ("runs again at its" if total == 1 else "run again at their") + " next time on Tasks" if not due else
+            "run again, some at their next time on Tasks")
+    return f"{plural(total, 'check')} {when}{', then a plan' if plan else ''}. Nothing to press here."
+
+
 UPDATE_LINE_MAX = 2                   # this many checks to run again are a plain line each, not a card
 
 
@@ -4225,14 +4247,16 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
     or a settings change, the checks that only read are out of date: the notice still shows, its button reruns them).
     1.1.3 (B1): planned: Status' Plan and apply step says the update's plan already, so its line is left out. main:
     nothing above holds the page's green button, so the first step here does. quiet: nothing was ever applied (1.2.3, FIRST-5): checks that never ran run by
-    themselves, so they are one closed line, never an amber card. reader: a visitor who can only look (1.2.4) gets no
+    themselves, so they are one closed line, never an amber card. 1.2.10: so is every notice with nothing to press (checks
+    to run again, a plan that comes by itself): the amber card is for a plan or an Apply that waits. reader: a visitor who can only look (1.2.4) gets no
     steps and no words about a button that isn't there"""
     if not au:
         return ""
     new = [n for n in (au.get("new") or []) if isinstance(n, str)]
     olds = [x for x in (au.get("old_jobs") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
     updated = bool(au.get("plan")) or any(r == "update" for _, r in olds) or (bool(au.get("old")) and not olds)
-    out = [f"<h3>Updated to {_e(au.get('version'))}</h3>" if updated else f"<h3>{AFTER_UPDATE_RERUN_TITLE}</h3>"]
+    title = f"Updated to {_e(au.get('version'))}" if updated else AFTER_UPDATE_RERUN_TITLE
+    out = [f"<h3>{title}</h3>"]
     plan = bool(au.get("plan")) and not planned
     if jobs is not None and not plan and 0 < len(set(new) | {n for n, _ in olds}) <= UPDATE_LINE_MAX:
         return update_lines_html(new, olds, au.get("due") or [], jobs, now, back)
@@ -4241,7 +4265,8 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         said = (["The owner still has to plan and apply its changes."] if plan else []) + \
             (["The checks run again by themselves."] if au.get("old") or new else [])
         return f"<section class=info id=after-update>{out[0]}<p>{' '.join(said)}</p></section>" if said else ""
-    main = main and not quiet
+    closed = not plan or (bool(au.get("coming")) and not _int(au.get("planned")))    # nothing here waits for a press
+    main, total = main and not closed, 0
     if plan and _int(au.get("planned")):
         out.append(f"<p>The plan made since this update holds {plural(_int(au['planned']), 'change')}"
                    + (", with the ones you staged" if au.get("staged") else "") + ". Read the plan, then Apply. "
@@ -4254,8 +4279,7 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
                    f"<a class='{'btn pri nw' if main else 'nw'}' href='/changes'>Changes to apply →</a></p>")
     if au.get("old") or new:
         total = len(set(new) | {n for n, _ in olds}) if olds else len(new) + _int(au.get("old"))
-        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total,
-                           "small pri" if main and not plan else "small")
+        btn = run_all_form(RUN_ALL_UPDATE, UPDATE_RUN_LABEL, back, total, "small")
         lines = update_jobs_html(new, olds)
         out.append("<p class=mut>These checks only read.</p><p class=mut>Each one is new or out of date"
                    + (": its line says why" if lines else "") + ".</p><p class=mut>"
@@ -4267,9 +4291,10 @@ def after_update_html(au, back="/", planned=False, main=True, jobs=None, now=Non
         out.append("<p class=mut>Not run by this button, because they change things: "
                    + ", ".join(f"<a href='{schedule_href(n)}'>{_e(job_label(n)[0])}</a>" for n in wr) + ".</p>"
                    "<p class=mut>They run on their own schedule. Nothing here needs you to run them.</p>")
-    if quiet:
-        return (f"<details class='sc oldfold' id=after-update><summary><b>{plural(len(new), 'check')}</b> <span class=mut>run by "
-                f"themselves. Nothing to press.</span></summary>{''.join(out[1:])}</details>")
+    if closed and len(out) > 1:
+        head = (f"<b>{plural(len(new), 'check')}</b> <span class=mut>run by themselves. Nothing to press.</span>" if quiet else
+                f"<b>{title}</b> <span class=mut>{update_fold_words(total, len(au.get('due') or []), plan)}</span>")
+        return f"<details class='sc oldfold' id=after-update><summary>{head}</summary>{''.join(out[1:])}</details>"
     return f"<section class='warn afterup' id=after-update>{''.join(out)}</section>" if len(out) > 1 else ""
 
 

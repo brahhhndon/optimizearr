@@ -3,6 +3,7 @@ counts with its last run (and reads MissingFromDisk from the arr's history) and 
 RefreshMovie / RefreshSeries, at most max_per_run a run, journaled. It never deletes anything. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -12,6 +13,7 @@ from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import ls_fakes as F  # noqa: E402
+import test_container as C  # noqa: E402
 
 ONLY = ["radarr", "sonarr"]
 
@@ -104,11 +106,47 @@ class Detect(F.LsBase):
         self.write_cfg()
         self.assertEqual(T.detect_deletions_conf(self.model())["max_per_run"], 20)
 
+    def test_one_empty_list_keeps_the_counts(self):
+        """1.2.10 (S10-6)"""
+        self.run_dd()
+        had, self.radarr.items = self.radarr.items, []
+        _, _, out = self.run_dd()
+        self.assertIn(f"radarr: not read: it lists no titles, and had {len(had)}", out)
+        self.radarr.items = had
+        had[1]["hasFile"] = False                                                # Bravo's file went meanwhile
+        self.run_dd()
+        self.assertEqual(self.radarr.commands, [{"name": "RefreshMovie", "movieIds": [2]}])
+
+    def test_a_library_that_stays_empty_is_empty(self):
+        self.run_dd()
+        self.radarr.items = []
+        outs = [self.run_dd()[2] for _ in range(4)]
+        self.assertEqual(["it lists no titles" in o for o in outs], [True, True, False, False])
+        with open(os.path.join(self.cfg["state_dir"], T.DETECT_DELETIONS_STATE)) as fh:
+            self.assertEqual(json.load(fh)["instances"]["radarr"]["files"], {})
+        self.assertEqual(self.writes(), [])
+
     def test_unmonitored_titles_are_left_alone(self):
         self.run_dd()
         self.radarr.items[0].update(hasFile=False, monitored=False)
         self.run_dd()
         self.assertEqual(self.radarr.commands, [])
+
+
+class ReportOnly(C.ServiceBase):
+    def test_it_runs_as_a_report(self):
+        """1.2.10 (W1-1): its --refresh stayed, so the first title to refresh ended the run as a failure"""
+        for on in (False, True):
+            self.cfg["report_only"] = {"enabled": on}
+            svc, args = self.service({"detect-deletions": {"enabled": True}}), []
+
+            def run(name, a, log, should_abort=lambda: False):
+                args.extend(a)
+                return 0, []
+            with mock.patch.object(self.runner, "run", run):
+                svc.run_job("detect-deletions")
+            self.assertIn("detect-deletions", args)
+            self.assertEqual("--refresh" in args, not on)
 
 
 class Service(unittest.TestCase):

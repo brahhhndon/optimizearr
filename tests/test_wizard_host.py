@@ -666,7 +666,7 @@ class EndToEndEveryApp(W.Page):
         review = self.req("GET", "/wizard?step=7", self.h)[1].decode()
         self.assertIn("Apps to connect", review)
         self.assertNotIn("can't be saved yet", review)
-        c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        c, _, h = self.confirm_save()
         self.assertEqual(h["Location"], "/wizard?done=1", self.svc.flash.get(h["Location"].split("=")[-1]))
         with open(self.svc.config_path) as fh:
             saved = json.load(fh)
@@ -877,7 +877,7 @@ class Step5KeySlots(W.Page):
         self.assertTrue(h["Location"].startswith("/wizard?step=5&msg="), h["Location"])
         self.assertIn("QBIT_PASSWORD", self.svc._store()["keys"])
         self.post({"step": "5", "go": "update", "app~qbit": "skip", "app~plex": "0"})   # Not now for qBittorrent
-        c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1"})
+        c, _, h = self.confirm_save()
         self.assertEqual(h["Location"], "/wizard?done=1")
         with open(self.svc.config_path) as fh:
             saved = json.load(fh)

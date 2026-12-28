@@ -438,7 +438,8 @@ class NewGroups(unittest.TestCase):
             [n for v in d["x264_groups"].values() for n in v] + d["lq_groups"] + d["lq_soft"] + \
             list(d.get("group_aliases") or {})
         self.assertGreater(len(names), 100)
-        self.assertEqual([n for n in names if T.not_a_group(n)], [])
+        # but the names for "no group known" (NoGroup, NOGRP: 1.2.10), which the data lists on their own
+        self.assertEqual({n for n in names if T.not_a_group(n)}, set(d["no_group_names"]))
 
     def test_pick_offers_its_codecs_ranks_and_leave_unranked(self):
         st = S.new_group_pick("Kxz", {"example": "Film.2001.1080p.WEB-DL.H.264-Kxz"})

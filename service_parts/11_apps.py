@@ -122,6 +122,7 @@ CHECK_MEANS = {
     "file-loss": "The app deleted files it could no longer find on disk. Many at once means a disk or mount went "
                  "missing.",
     "health": "The app's health could not be read.",
+    "not-checked": "The app didn't answer a part of the check. That says nothing about those settings, good or bad.",
     "unreachable": "This app could not be read at all.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",
@@ -1033,9 +1034,16 @@ def notify_declined(svc):
     return isinstance(it, dict) and it.get("state") == "declined"
 
 
+PRIORITIES_ID = "indexers:suggested"
+PRIORITY_DEFAULT = 25           # Prowlarr's own for a new indexer
+
+
 def decision_open(led, rid, fp):
-    """is a recommendation offered? Not when the owner declined it, or set their own value, for the same inputs"""
+    """is a recommendation offered? Not when the owner declined it, or set their own value, for the same inputs. The
+    indexer priorities stay declined whatever the numbers are now (1.2.10): each scorecard has others"""
     it = ((led or {}).get("items") or {}).get(rid)
+    if rid == PRIORITIES_ID and isinstance(it, dict) and it.get("state") == "declined":
+        return False
     return not (isinstance(it, dict) and it.get("state") in ("declined", "custom") and it.get("fp") == fp)
 
 
@@ -1656,6 +1664,23 @@ def fixes_set_back(svc):
     return back
 
 
+def priorities_note(sc, moves):
+    """why the indexer priorities row doesn't start ticked, or "" (1.2.10, F15-1): moves is [(name, priority, suggest)].
+    A priority that isn't Prowlarr's default may be the owner's own choice, and a private indexer is often first or last
+    on purpose. What the scorecard couldn't read counts as either"""
+    ih = sc.get("indexer_health") if isinstance(sc.get("indexer_health"), dict) else {}
+    kind = {str(x.get("name")): x.get("privacy") for x in ih.get("rows") or [] if isinstance(x, dict)}
+    own = [n for n, p, _s in moves if p != PRIORITY_DEFAULT]
+    private = [n for n, _p, _s in moves if kind.get(n) != "public"]
+
+    def some(names):
+        return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    return " ".join(x for x in (
+        f"Not ticked for you: these no longer have Prowlarr's own {PRIORITY_DEFAULT}, so you may have chosen their "
+        f"priority: {some(own)}." if own else "",
+        f"{'Also not' if own else 'Not'} known to be public: {some(private)}." if private else "") if x)
+
+
 def recommendations(svc):
     """every recommendation the page can make today, from what the jobs already read (no app call here). Each:
     {"id", "group", "title", "reason", "fp", "kind" (apps, indexers, lane, datefix, link), "ticked", "changes"
@@ -1708,9 +1733,11 @@ def recommendations(svc):
     if names and stamp:
         by = {str(r.get("indexer")): r for r in sc.get("indexers") or [] if isinstance(r, dict)}
         moves = [(n, by.get(n, {}).get("priority"), by.get(n, {}).get("suggest")) for n in names]
-        out.append({"id": "indexers:suggested", "group": "indexers", "kind": "indexers", "stamp": stamp,
+        why_not = priorities_note(sc, moves)
+        out.append({"id": PRIORITIES_ID, "group": "indexers", "kind": "indexers", "stamp": stamp,
                     "checked": sc.get("at"),
-                    "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": True, "writer": False,
+                    "fp": decision_fp([(n, s) for n, _, s in moves]), "ticked": not why_not, "note": why_not,
+                    "writer": False,
                     "title": f"Set the suggested priorities for {plural(len(names), 'indexer')} in Prowlarr",
                     "reason": "When two releases score the same, Radarr and Sonarr take the one from the indexer with "
                               "the lower number. This gives the indexers whose grabs most often import the lower ones.",
@@ -1820,7 +1847,8 @@ def render_recommended(recs, led, new_only=False, note="", err="", now=None):
     out = [flash_html(note, err)]
     intro = ("<p class=mut>What Optimizearr would change, worked out from what it last read. Tick what you want, "
              "untick what you don't, then Apply: it asks first and lists every change. A ticked row you untick is "
-             "remembered as declined and isn't offered again unless what it depends on changes. A row that starts "
+             "remembered as declined and isn't offered again unless what it depends on changes (indexer priorities: "
+             "until you press Offer it again). A row that starts "
              "unticked stays offered until you tick its <b>Don't suggest this again</b>. Nothing here runs on its "
              "own.</p>")
     when = (led or {}).get("checked_at")
@@ -1884,7 +1912,7 @@ def render_recommend_declined(recs, led, now=None):
     since is offered above already, so it isn't listed"""
     cur = {r["id"]: r["fp"] for r in recs}
     rows = [(k, v) for k, v in ((led or {}).get("items") or {}).items() if v.get("state") == "declined"
-            and DECISION_ID_RX.match(k) and cur.get(k, v.get("fp")) == v.get("fp")]
+            and DECISION_ID_RX.match(k) and not decision_open(led, k, cur.get(k, v.get("fp")))]
     if not rows:
         return ""
     rows.sort(key=lambda kv: str(kv[1].get("at") or ""), reverse=True)
@@ -1937,7 +1965,9 @@ def recommend_confirm(tick, dec, left):
                 + "</ul>" + (f"<div class=warn>{_e(r['note'])}</div>" if r.get("note") else "") + "</li>" for r in rows) + "</ul>")
     if dec:
         parts.append("<h3>Declined: not offered again unless what they depend on changes</h3><ul class=alist>"
-                     + "".join(f"<li>{_e(r['title'])}</li>" for r in dec) + "</ul>")
+                     + "".join(f"<li>{_e(r['title'])}"
+                               + (" (until you press Offer it again)" if r["id"] == PRIORITIES_ID else "") + "</li>"
+                               for r in dec) + "</ul>")
     if left:
         parts.append(f"<p class=mut>Left out: {plural(len(left), 'row')} changed since the page was drawn (done, or "
                      "no longer flagged).</p>")
@@ -1946,7 +1976,7 @@ def recommend_confirm(tick, dec, left):
         does="Each change in turn, through the same check as its own button: an app setting through the Apps fix "
              "(each library read again right before it is changed), the indexer priorities through Set the "
              "suggested priorities, fix searches and date fix libraries through a Settings save.",
-        keeps="Everything not listed, and any value you set yourself.",
+        keeps="Everything not listed, and anything that changed since the page read it.",
         undo=f"Apps → {FIX_CHANGED_LINK} for Radarr/Sonarr settings and indexer priorities. A Settings save is rolled back on "
              f"{CONFIG_BACKUPS_LINK}.",
         detail="Every change is recorded in the Activity log first. Each Settings save keeps the old config file. "
@@ -2367,9 +2397,9 @@ def why_words_html(text):
     return (f"<span title='Config file: {_e('; '.join(keys))}'>{semi_lines(t)}</span>" if keys else semi_lines(t))
 
 
-def why_off_list_words(t):
+def why_off_list_words(t, link=True):
     """a title with no upgrade-search target: why, in words, from arrtool's verdict (a protected library, a library
-    mode the search skips, or the first note)"""
+    mode the search skips, or the first note). link: with the way to the score where upgrades stop (1.2.10)"""
     v = str(t.get("verdict") or "")
     if v.startswith("a protected library in sweep.protected_libraries"):
         m = re.search(r"under your number \((-?[\d,]{1,12})\)", v)
@@ -2387,7 +2417,8 @@ def why_off_list_words(t):
         return (f"its library is {_e(MODE_WORDS['addon'])}, where the upgrade search looks only for missing titles and "
                 "ones under the quality cutoff, and it is neither. Radarr/Sonarr upgrades it on its own")
     if v == "not a sweep target: nothing to upgrade or fetch under the current rules":
-        return "its file already meets your rules and nothing is missing, so there is nothing to search for"
+        return ("its file already meets your rules and nothing is missing, so there is nothing to search for"
+                + (f" ({stop_score_link(t['instance'])})" if t.get("stop_ours") is True and t.get("instance") and link else ""))
     if v.startswith("not a sweep target: "):
         return why_words_html(v[len("not a sweep target: "):])
     notes = _strs(t.get("notes"))
@@ -2423,7 +2454,7 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     unmon = ("It isn't monitored, so Radarr/Sonarr won't grab a better copy for it: press <b>Monitor…</b> to change that."
              if t.get("monitored") is False else "")
     if not tg:
-        why = why_off_list_words(t)
+        why = why_off_list_words(t, link=not (state or {}).get("stop_lib"))      # the title page's own words end with it
         return (f"<p class=pans><span class=ln>It isn't on the upgrade search's list: {why}.</span>"
                 + (f" <span class=ln>{unmon}</span>" if unmon else "") + (f" <span class=ln>{close}</span>" if close
                                                                         else "") + "</p>")

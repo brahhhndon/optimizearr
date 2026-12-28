@@ -54,6 +54,16 @@ def page(**kw):
     return S.render_changes(cs, CHOICES)
 
 
+class ImportThatActsAtOnce(unittest.TestCase):
+    def test_the_staged_import_says_so_while_its_writer_is_on(self):
+        """1.2.10 (J1-4)"""
+        e = {"kind": "import", "id": "a" * 16, "source": "decluttarr", "blocks": {"queue_clean": {"strikes": 4}}, "instances": {}}
+        said = "removals are on, so these rules act whenever it runs after Apply"
+        for on, n in (([], 0), (["sweep"], 0), (["queue_clean", "sweep"], 1)):
+            h = page(edits=[e], describe=[S.describe_edit(e)], files=["instances.json"], import_on=on)
+            self.assertEqual(h.count(said), n, on)
+
+
 class Words(unittest.TestCase):
     def test_estimate_size_words(self):
         self.assertEqual(S.est_saved_words(5912.4, 19840.0), "about 5.9 TB smaller")
@@ -72,6 +82,12 @@ class Words(unittest.TestCase):
         self.assertEqual([r["tier"] for r in rows],
                          ["x265 Prof", "x265 SEV", "x265 QxR", "x264 Tier 1", "x264 Tier 2", "x264 Tier 3", "LQ"])
         self.assertEqual(T.ladder_key("(no rank)", 5, {"(no rank)": 9}), (1, 0, -5))
+
+    def test_the_space_cell_gives_each_side_a_line(self):
+        """1.2.10: the sum and both sides in one block stood on six lines of the narrow column"""
+        self.assertEqual(S.space_cell_html("about 2 GB smaller in all: about 3 GB smaller from x264 files, about 1 GB larger from <b>"),
+                         "about 2 GB smaller in all:<div>about 3 GB smaller from x264 files</div><div>about 1 GB larger from &lt;b&gt;</div>")
+        self.assertEqual(S.space_cell_html("about 3 GB smaller from x264 files"), "about 3 GB smaller from x264 files")
 
     def test_library_row(self):
         c = S.apply_lib_cells(lib("binhex-radarr"), SIM["instances"]["binhex-radarr"])

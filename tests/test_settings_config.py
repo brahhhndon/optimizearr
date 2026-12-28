@@ -1,7 +1,7 @@
 """Settings tabs that write Optimizearr's own config: schedule, notifications, general. The password is asked
 again, the result is checked before it is written, the old file is kept, and the service picks it up at once.
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import copy, json, os, shutil, sys, tempfile, unittest
+import copy, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -474,6 +474,17 @@ class Mutations(unittest.TestCase):
         mut, _ = S.config_mutation({"section": "general", "url_sonarr": ""}, cfg)
         mut(cfg)
         self.assertNotIn("discovery_url", cfg["instances"]["sonarr"])
+
+    def test_the_digests_time_without_its_colon(self):
+        """1.2.10 (X5-1)"""
+        for saved, typed, want in (("08:00", "0800", "08:00"), ("08:00", "0900", "09:00"), ("08:00", "930", "09:30")):
+            cfg = {"notify": {"digest_at": saved}}
+            S.config_mutation({"section": "notify", "digest_at": typed}, cfg)[0](cfg)
+            self.assertEqual(cfg["notify"], {"digest_at": want})
+        for bad in ("2400", "100", "230", "033", "999"):       # 100: 1:00, or a 10:0_ cut short
+            with self.assertRaises(ValueError, msg=bad):
+                S.config_mutation({"section": "notify", "digest_at": bad}, {})
+            self.assertIsNone(re.fullmatch(S.HHMM_TYPED, bad))
 
     def test_unknown_form(self):
         with self.assertRaises(ValueError):

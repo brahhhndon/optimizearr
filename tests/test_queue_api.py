@@ -214,7 +214,8 @@ class CutQueue(RV.Base):
     def setUp(self):
         RV.Base.setUp(self)
         self.model.c["queue_clean"] = {"min_hours": 0}
-        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"desired_hash": T.desired_hash(self.model)})
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {
+            "desired_hash": T.desired_hash(self.model), "instances": sorted(self.model.c["instances"])})
 
     run_clean = F.QueueClean.run_clean
     report = F.QueueClean.report

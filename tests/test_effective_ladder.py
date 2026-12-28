@@ -296,8 +296,8 @@ class RankNotes(Base):
             self.assertEqual(len(n), 1, n)
 
     def test_a_rank_half_under_the_until_score(self):
-        for lib in ("radarr", "sonarr"):
-            n = self.one(lib, "upgrades stop at 3,700 points", "(x265 QxR) has 3,550", score_overrides={"qxr": 3550})
+        for lib, until, qxr in (("radarr", 4100, 3950), ("sonarr", 3700, 3550)):
+            n = self.one(lib, f"upgrades stop at {until:,} points", f"(x265 QxR) has {qxr:,}", score_overrides={"qxr": qxr})
             self.assertEqual(len(n), 1, n)
 
     def test_an_until_score_no_release_reaches(self):

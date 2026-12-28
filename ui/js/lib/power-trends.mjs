@@ -1,8 +1,9 @@
 // @ts-check
 // Trends: each small chart (the server draws it, with its numbers in data-vals and data-days) shows the value and
 // day under the pointer, or under the arrow keys once focused. Above the table, one larger chart: pick what it shows
-// (x265 share, mis-scored, cutoff unmet, free space) and which libraries, each a toggle button. Everything is drawn from the
-// numbers the page already has; with script off the page is as the server drew it.
+// (x265 share, mis-scored, cutoff unmet, free space) and which libraries, each a toggle button; a tap, a slide or the
+// arrow keys pick its day (1.2.10: a slider to a screen reader, so VoiceOver's swipe sends the arrow keys).
+// Everything is drawn from the numbers the page already has; with script off the page is as the server drew it.
 
 import { setText } from "./dom.mjs";
 import {
@@ -202,8 +203,10 @@ function bigChart(table, lines, pageLibs) {
       viewBox: `0 0 ${W} ${H}`,
       preserveAspectRatio: "none",
       class: "tcsvg",
-      role: "img",
+      role: "slider",
+      tabindex: "0",
       "aria-label": "",
+      "aria-valuemin": "0",
     })
   );
   // the axes' words: the top and bottom values left of the plot, the first and last day under it
@@ -227,7 +230,6 @@ function bigChart(table, lines, pageLibs) {
   cap.className = "tccap";
   const read = document.createElement("p");
   read.className = "mut tcread";
-  read.setAttribute("aria-live", "polite");
   // the libraries with no line for this series: named, never drawn as a 0 line (B1, review 2)
   const none = document.createElement("p");
   none.className = "mut tcnone";
@@ -240,7 +242,50 @@ function bigChart(table, lines, pageLibs) {
   let from = 0;
   let to = 0;
   const cross = svgEl("line", { class: "tccross", y1: "0", y2: String(H), x1: "0", x2: "0" });
-  const REST = "Point at the chart for each day's values.";
+  const REST = "Tap or point at the chart for each day's values. The arrow keys work too.";
+  /** the day picked: its place from the chart's first day */
+  let at = 0;
+
+  /** @returns {number} the last day's place; 0 with one day or no line */
+  const lastDay = () => (shown.length ? to - from : 0);
+
+  /** @returns {string} the picked day and each library's value on it */
+  function say() {
+    const parts = [];
+    for (const l of shown) {
+      const j = l.at.indexOf(from + at); // a library with no audit that day is left out
+      if (j >= 0) {
+        parts.push(`${l.lib} ${valueText(l.vals[j], kind)}`);
+      }
+    }
+    return `${dayText(dayOf(from + at))}: ${parts.join(" · ") || "no audit that day"}`;
+  }
+
+  /** @param {number} i the day to pick, kept inside the chart; what a screen reader is told goes with it */
+  function pickDay(i) {
+    at = Math.min(lastDay(), Math.max(0, i));
+    svg.setAttribute("aria-valuemax", String(lastDay()));
+    svg.setAttribute("aria-valuenow", String(at));
+    svg.setAttribute("aria-valuetext", shown.length ? say() : "No library picked");
+  }
+
+  /** @param {number} i pick the day, and show it: the cross line and its values under the chart */
+  function mark(i) {
+    if (!shown.length) {
+      return;
+    }
+    pickDay(i);
+    const x = String(lastDay() ? (at / lastDay()) * W : W / 2);
+    cross.setAttribute("x1", x);
+    cross.setAttribute("x2", x);
+    cross.setAttribute("visibility", "visible");
+    setText(read, say());
+  }
+
+  function rest() {
+    cross.setAttribute("visibility", "hidden");
+    setText(read, shown.length ? REST : "");
+  }
 
   function draw() {
     const key = chartKey(lines, kind, pageLibs);
@@ -263,7 +308,6 @@ function bigChart(table, lines, pageLibs) {
       }
     }
     svg.append(g);
-    cross.setAttribute("visibility", "hidden");
     svg.append(cross);
     const first = shown.length ? dayText(dayOf(from)) : "";
     const last = shown.length ? dayText(dayOf(to)) : "";
@@ -285,7 +329,8 @@ function bigChart(table, lines, pageLibs) {
     }
     setText(cap, said.join(" "));
     svg.setAttribute("aria-label", said.join(" "));
-    setText(read, shown.length ? REST : "");
+    rest();
+    pickDay(lastDay());
     for (const b of bar.querySelectorAll("button")) {
       b.setAttribute("aria-pressed", b.getAttribute("data-k") === kind ? "true" : "false");
     }
@@ -333,28 +378,34 @@ function bigChart(table, lines, pageLibs) {
     legend.append(b);
   });
 
-  svg.addEventListener("pointermove", (ev) => {
-    if (!shown.length) {
+  /** @param {PointerEvent} ev */
+  const point = (ev) => {
+    const r = svg.getBoundingClientRect();
+    mark(nearestIndex(lastDay() + 1, r.width, ev.clientX - r.left));
+  };
+  svg.addEventListener("pointerdown", point);
+  svg.addEventListener("pointermove", point);
+  svg.addEventListener("pointerleave", (ev) => {
+    if (ev.pointerType !== "touch") {
+      rest(); // a finger lifted: its day stays, to be read
+    }
+  });
+  svg.addEventListener("focus", () => mark(at));
+  svg.addEventListener("blur", rest);
+  svg.addEventListener("keydown", (ev) => {
+    const to_ = /** @type {Record<string, number>} */ ({
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      Home: 0,
+      End: lastDay(),
+    })[ev.key];
+    if (to_ === undefined || ev.altKey || ev.ctrlKey || ev.metaKey || !shown.length) {
       return;
     }
-    const r = svg.getBoundingClientRect();
-    const i = nearestIndex(to - from + 1, r.width, ev.clientX - r.left);
-    const x = to > from ? (i / (to - from)) * W : W / 2;
-    cross.setAttribute("x1", String(x));
-    cross.setAttribute("x2", String(x));
-    cross.setAttribute("visibility", "visible");
-    const parts = [];
-    for (const l of shown) {
-      const j = l.at.indexOf(from + i); // a library with no audit that day is left out
-      if (j >= 0) {
-        parts.push(`${l.lib} ${valueText(l.vals[j], kind)}`);
-      }
-    }
-    setText(read, `${dayText(dayOf(from + i))}: ${parts.join(" · ") || "no audit that day"}`);
-  });
-  svg.addEventListener("pointerleave", () => {
-    cross.setAttribute("visibility", "hidden");
-    setText(read, shown.length ? REST : "");
+    ev.preventDefault();
+    mark(to_);
   });
   draw();
 }

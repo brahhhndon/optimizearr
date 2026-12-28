@@ -177,6 +177,76 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
         dels = [p for m, p in self.radarr.writes if m == "DELETE"]
         self.assertEqual([d[:9] for d in dels], ["/queue/1?"], out)
 
+    def test_a_check_of_one_library_holds_the_others(self):
+        """1.2.10: verify --only sonarr writes the whole config's hash, but it read no format of radarr"""
+        p = T.state_path(self.model, "verified.json")
+        with open(p) as fh:
+            v = json.load(fh)
+        for names, gone in ((["sonarr"], ["/queue/1?"]), (None, ["/queue/1?"]), ("radarr", ["/queue/1?"]),
+                            (["radarr"], ["/queue/1?", "/queue/2?"])):
+            self.radarr.writes.clear()
+            self.queue()
+            T.write_json_atomic(p, dict(v, instances=names))
+            rc, out = self.run_clean(apply=True)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.dels(), gone, (names, out))
+            if len(gone) == 1:
+                self.assertEqual(self.held()[2], T.VERIFY_LEFT_OUT, names)
+
+    MANY = "Caution: Found executable file with extension: '.exe'"
+
+    def clean_many(self, bad, held, msg=MANY, ver=None, **kw):
+        """bad downloads that go and held "not an upgrade" ones, under verified.json's ver -> (rc, output, DELETEs)"""
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), dict(self.passed, **(ver or {})))
+        self.radarr.writes.clear()
+        self.radarr.queue = [F.blocked(i, msg) for i in range(1, bad + 1)] + [
+            F.blocked(i, "Not a Custom Format upgrade for existing movie file(s)") for i in range(101, 101 + held)]
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=True, **kw)
+        return rc, out, len([w for w in self.radarr.writes if w[0] == "DELETE"])
+
+    def passed_check(self):
+        self.passed = dict(T.read_json_quiet(T.state_path(self.model, "verified.json")), instances=sorted(self.model.c["instances"]))
+
+    def test_the_new_hold_never_lets_a_stopped_run_go(self):
+        """1.2.10: 26 due stopped the run. With 5 of them held, because the check left the library out, the 21 others went"""
+        self.passed_check()
+        ver = {"instances": ["sonarr"]}
+        line = "radarr: 26 downloads would go, 5 of them held as not an upgrade (limit 25)"
+        rc, out, gone = self.clean_many(21, 5, ver=ver)
+        self.assertEqual((rc, gone), (1, 0), out)
+        self.assertIn(line, out)
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+        res = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((res["preview"], res["safety_stop"]), ([], [line]))
+        for bad, held, want in ((20, 5, (0, 20)),          # 25 in all: the limit itself
+                                (1, 25, (1, 0)),           # as before this hold: 26 due
+                                (0, 30, (0, 0))):          # nothing would go: nothing to stop
+            rc, out, gone = self.clean_many(bad, held, ver=ver)
+            self.assertEqual((rc, gone), want, (bad, held, out))
+
+    def test_an_older_hold_never_keeps_malware_from_going(self):
+        """the downloads these keep never counted: a long hold would keep the safety stop on, and the malware in the queue"""
+        self.passed_check()
+        for why, ver, kw in (("aren't verified", {"desired_hash": "other"}, {}), ("was empty", {"empty": ["radarr"]}, {}),
+                             ("Lossless copy", {"to_lossless": {"sonarr": 1}}, {}), ("can't move to Keep", {"to_keep": {"sonarr": 1}}, {}),
+                             ("general", {}, {"hold_not_upgrade": "general"}),
+                             ("found formats edited", {}, {"hold_not_upgrade": "general", "not_upgrade_libs": "radarr=edits"}),
+                             # held by both: the older one alone would have kept them
+                             ("general", {"instances": ["sonarr"]}, {"hold_not_upgrade": "general"})):
+            with self.subTest(why):
+                for bad, held, want in ((1, 25, (0, 1)), (21, 5, (0, 21)), (25, 30, (0, 25)), (0, 30, (0, 0)), (26, 0, (1, 0)), (26, 5, (1, 0))):
+                    rc, out, gone = self.clean_many(bad, held, ver=ver, **kw)
+                    self.assertEqual((rc, gone), want, (bad, held, out))
+                    self.assertIn(why, self.report()["not_upgrade_held"]["radarr"])
+                self.assertIn("radarr: 26 downloads would go (limit 25)", out)          # the held ones aren't in its count
+
+    def test_a_library_no_check_reads_is_not_left_out(self):
+        """a Read only library, and one with ranks of its own ("ladder"), are never in the check: as before 1.2.10"""
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"instances": []})
+        mode = {n: i["mode"] for n, i in self.model.c["instances"].items()}
+        self.assertTrue({"protect", "ladder"} <= set(mode.values()))
+        self.assertEqual(T.verify_left_out(self.model), {n for n, m in mode.items() if m in ("tiered", "addon")})
+
     def test_config_changed_since_verify_holds_not_upgrade_only(self):
         self.queue()
         self.model.c["decisions"]["naming"] = {"changed": True}      # a hand edit after the passing verify
@@ -401,6 +471,27 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
             args = self.queue_args(svc)
         self.assertNotIn("--apply", args)
         self.assertEqual(self.libs_arg(args), "radarr=clean,sonarr=edits")
+
+    def test_the_preview_names_a_library_that_did_not_answer(self):
+        """1.2.10: "a fresh check flags no download" was said also when nothing had been read"""
+        svc = self.queue_svc()
+        with mock.patch.object(svc, "queue_bulk_off", return_value=None):
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "unread": ["radarr", "<i>x"]}
+            with self.assertRaises(ValueError) as cm:
+                svc.queue_bulk_preview()
+            self.assertEqual(str(cm.exception), "no download to remove was found, but radarr, <i>x didn't answer, so what they have "
+                                                "in the queue isn't known")
+            row = {"id": "radarr|abc|stalled|files|none", "instance": "sonarr", "title": "x"}
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [row], "unread": ["<i>x"]}
+            h = S.render_queue_bulk_confirm(svc.queue_bulk_preview())
+            self.assertIn("Not all of it: &lt;i&gt;x didn&#x27;t answer, so what it has in the queue isn&#x27;t known.", h)
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [row], "unread": []}
+            self.assertNotIn("Not all of it", S.render_queue_bulk_confirm(svc.queue_bulk_preview()))
+            svc._queue_bulk_exec = lambda extra: {"ok": True, "preview": [], "unread": ["radarr"], "cut": ["sonarr"]}
+            with self.assertRaises(ValueError) as cm:
+                svc.queue_bulk_preview()
+            self.assertTrue(str(cm.exception).endswith("isn't known, and the queue of sonarr is longer than this tool reads, so "
+                                                       "nothing there is removed"), cm.exception)
 
     def test_an_empty_preview_names_the_hold(self):
         svc = self.queue_svc()

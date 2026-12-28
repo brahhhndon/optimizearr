@@ -190,6 +190,48 @@ class Stage(P3.Base):
                 self.svc.stage_template(f)
         self.assertEqual(self.svc.pending_files(), {})
 
+    def test_a_4k_only_template_is_not_for_a_managed_1080p_library(self):
+        """1.2.10 (F11-1): it stops every 1080p release there. A 4K library and a Language guards only one take it, and
+        so does any library a template that allows 1080p too"""
+        def tpl(n, qs):
+            return {"id": f"trash:radarr:{n}", "source": "TRaSH", "app": "radarr", "name": n, "about": "", "url": "",
+                    "value": {"qualities": qs, "cutoff": "Bluray-2160p", "upgrade_allowed": True}, "scores": {},
+                    "unusable": [], "left_out": [], "changed": False, "new": False}
+        only = ["Bluray-2160p", {"name": "WEB 2160p", "qualities": ["WEBRip-2160p", "WEBDL-2160p"]}]
+        U.wj(os.path.join(self.sd, T.TEMPLATES_REPORT), {"at": "2026-12-08T05:40:00", "notes": [], "templates": [
+            tpl("only4k", only), tpl("both", only + ["Bluray-1080p"])]})
+        ic = self.svc.cfg["instances"]["radarr"]
+
+        def stage(n):
+            return self.svc.stage_template({"template": f"trash:radarr:{n}", "target": "radarr|1080p"})
+
+        def row(n):
+            h = S.render_templates(self.svc.report("templates"), self.svc.profiles_page(), insts=self.svc.cfg["instances"])
+            return next(r for r in h.split("<tr>") if f"<span class=t>{n}</span>" in r)
+        with self.assertRaisesRegex(ValueError, "2160p and no 1080p.*Nothing was staged for radarr"):
+            stage("only4k")
+        self.assertEqual(self.svc.pending_files(), {})
+        self.assertRegex(row("only4k"), "Not for the 1080p profiles of radarr[^:<]*: it allows 2160p and no 1080p")
+        self.assertNotRegex(row("only4k"), r"value='radarr['|]")           # another library may still take it
+        self.assertIn("value='radarr|1080p'", row("both"))
+        self.assertIn("both", stage("both"))
+        # a 4K profile by its name in that library (Radarr's own Ultra-HD) takes it; its 1080p one still doesn't
+        fleet = json.loads(json.dumps(P3.FLEET))
+        qp = fleet["instances"]["radarr"]["profiles"]["quality"]
+        qp.append(dict(qp[0], id=9, name="Ultra-HD"))
+        U.wj(os.path.join(self.sd, "fleet.json"), fleet)
+        self.assertIn("value='radarr|Ultra-HD'", row("only4k"))
+        self.assertNotIn("value='radarr|1080p'", row("only4k"))
+        self.assertIn("only4k", self.svc.stage_template({"template": "trash:radarr:only4k", "target": "radarr|Ultra-HD"}))
+        with self.assertRaisesRegex(ValueError, "Nothing was staged for radarr · 1080p"):
+            stage("only4k")
+        for change in ({"uhd": True}, {"mode": "addon"}):
+            with self.subTest(change=change), unittest.mock.patch.dict(ic, change):
+                self.assertEqual(S.template_fit(tpl("only4k", only), "radarr", ic), "")
+                self.assertIn("value='radarr|1080p'", row("only4k"))
+        with unittest.mock.patch.dict(ic, {"uhd": True}):
+            self.assertIn("only4k", stage("only4k"))
+
     def test_page(self):
         html = S.render_templates(self.svc.report("templates"), self.svc.profiles_page())
         self.assertIn("action='/changes/template'", html)

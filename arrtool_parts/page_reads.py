@@ -521,6 +521,12 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         pool.close()
 
 
+def _stop_ours(cfg, prof):
+    """1.2.10: does this tool set where this quality profile's upgrades stop? (Apply does, for the ones a Managed library scores)"""
+    return cfg.get("mode") == "tiered" and not left_out_4k(cfg, prof) and (scored_by_name(str(prof.get("name") or ""), cfg.get(
+        "score_profiles")) or any(x.get("score") for x in prof.get("formatItems") or []))
+
+
 def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=False, pool=None):
     """for each title the query names: what the sweep would do with it and why it hasn't (read-only: no search, no
     write; the same rules as sweep_plan). picks: [(instance, item)] to explain instead of matching a title
@@ -631,6 +637,8 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
+        prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
+        res["stop_ours"] = bool(prof.get("upgradeAllowed") and prof.get("cutoffFormatScore") and _stop_ours(cfg, prof))
         if app == "radarr":
             files = cli.get(f"/moviefile?movieId={it['id']}") or []
             if files and isinstance(files[0], dict):
@@ -1063,6 +1071,7 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
            "cutoff_score": prof.get("cutoffFormatScore") if _plain_int(prof.get("cutoffFormatScore")) else None,
            "upgrades": prof.get("upgradeAllowed") if isinstance(prof.get("upgradeAllowed"), bool) else None,
            "mode": cfg.get("mode"), "protected": model.protected(n), "seasons": seasons, "files": files,
+           "stop_ours": _stop_ours(cfg, prof),
            "files_total": len(raw), "history": hist}
     if app == "radarr":
         # when it comes out (digital, physical, in cinemas) and whether Radarr counts it as out: an announced film is
@@ -2525,6 +2534,8 @@ def cmd_overlay_pin(model, args):
             continue
         items = cli.get("/series" if app == "sonarr" else "/movie") or []
         find = overlay_finder(items, idk)       # as resolve_overlay finds them: each entry pins its own title only
+        twice = {}
+        resolve_overlay(model, n, items, app, twice)
         k, unresolved = 0, []
         for v, lst in overlay_lists(model, n, idk):
             for e in lst:
@@ -2533,11 +2544,15 @@ def cmd_overlay_pin(model, args):
                 s = find(e)
                 if s is None:
                     unresolved.append(overlay_entry_words(e, idk))
+                elif overlay_entry_words(s, idk) in twice:
+                    continue                            # in two lists: with an id on both, the file's order would decide
                 elif s.get(idk):                        # a title with no TVDB/TMDB id pins nothing
                     e[idk] = s[idk]
                     k += 1
         changed += k
         print(f"  {n}: {k} titles pinned; unresolved: {unresolved[:10]}")
+        if twice:
+            print(f"  {n}: in more than one list, not pinned: {', '.join(sorted(twice)[:10])}. Keep each in one list")
     if args.apply and changed:
         write_json_atomic(os.path.realpath(model.overlay_path), model.o, indent=2, ensure_ascii=False)
         print(f"wrote {model.overlay_path}")
@@ -2654,6 +2669,10 @@ def backup_diff(a, b):
     out["delay"], out["release"] = (_rows_diff(a, b, k)[:DIFF_CAP] for k in ("delayprofile", "releaseprofile"))
     ma = a.get("profile_map") if isinstance(a.get("profile_map"), dict) else {}
     mb = b.get("profile_map") if isinstance(b.get("profile_map"), dict) else {}
+    ia, ib = a.get("title_ids"), b.get("title_ids")
+    if isinstance(ia, dict) and isinstance(ib, dict):         # 1.2.10: a library set up again gives its titles new ids
+        ma, mb = ({(f"x{t[k][0]}" if isinstance(t.get(k), list) and t[k] and t[k][0] else k): v for k, v in m.items()}
+                  for m, t in ((ma, ia), (mb, ib)))
     out["titles"] = {"moved": sum(1 for k in set(ma) & set(mb) if ma[k] != mb[k]), "added": len(set(mb) - set(ma)),
                      "removed": len(set(ma) - set(mb))}
     out["changes"] = (out["formats_total"] + len(out["profiles"]["added"]) +
@@ -3325,7 +3344,7 @@ def cmd_restore(model, args):
         if on and not why:
             print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
         print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"
-                                    + ("; see above for what was left alone" if alone else "")))
+                                    + ("; left alone: " + "; ".join(re.split(r" \(|, |: ", x)[0] for x in alone) if alone else "")))
         if why:
             return 1
     if not args.apply:

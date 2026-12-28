@@ -1092,16 +1092,44 @@ def file_demotions(model, n, app, live, cfs_after, profiles_after, ops, R, files
     return out
 
 
+def labels_unkept(model, live, cfs_after, profiles_after, R):
+    """1.2.10: the legacy labels and the owner's own ranks that sit at or over the score where upgrades stop today (never
+    replaced) and under it after the plan, because that score goes up over them. Their score says the same as before and
+    no longer means it, so the plan names each one. Needs no file list. None on a library's first Apply -> [{name, score, was, until, profiles}]"""
+    d = model.d if isinstance(getattr(model, "d", None), dict) else {}
+    names = {str(v[0]) for v in (d.get("legacy_labels") or {}).values() if isinstance(v, (list, tuple)) and v} | \
+        {str(x) for x in R.get("custom_cf") or ()}
+    ids = {c.get("id"): c.get("name") for c in cfs_after or [] if isinstance(c, dict) and c.get("name") in names}
+    before = {p.get("id"): p for p in live.get("profiles") or [] if isinstance(p, dict)}
+    out = collections.OrderedDict()
+    for p1 in profiles_after or []:
+        p0 = before.get(p1.get("id")) if isinstance(p1, dict) else None
+        if not p0 or False in (p0.get("upgradeAllowed"), p1.get("upgradeAllowed")):
+            continue                                     # a Keep copy never upgrades
+        was, until = p0.get("cutoffFormatScore") or 0, p1.get("cutoffFormatScore") or 0
+        old = {fi.get("format"): fi.get("score") or 0 for fi in p0.get("formatItems") or [] if isinstance(fi, dict)}
+        for fi in p1.get("formatItems") or []:
+            sc = (fi.get("score") or 0) if isinstance(fi, dict) and fi.get("format") in ids else 0
+            # a stop score that isn't set, or a label with no score there, kept nothing
+            if 0 < was <= min(sc, old.get(fi.get("format"), 0)) and sc < until:
+                out.setdefault((str(ids[fi["format"]]), sc, was, until), []).append(str(p1.get("name") or ""))
+    return [{"name": k[0], "score": k[1], "was": k[2], "until": k[3], "profiles": ps} for k, ps in sorted(out.items())]
+
+
 def demotions_report(model, rows, snap=None, snap_err="", effect=False):
     """rows: {library: (app, live, ops, R, cfs after, profiles after)} for the libraries planned (protected ones
     never). -> the plan's "demotions": per library what file_demotions found, the libraries it couldn't check, and
-    whether apply needs --confirm-demotions. digest: what apply compares with its own check. effect: file_demotions's"""
+    whether apply needs --confirm-demotions. digest: what apply compares with its own check. effect: file_demotions's.
+    labels: labels_unkept by library, where it has any (said, not in the digest: their files are counted as demoted)"""
     out = {"snapshot_at": (snap or {}).get("at") if isinstance(snap, dict) else None, "instances": {},
            "unchecked": []}
     holds, drift = (demotion_holds(model), demotion_drift(model)) if snap is not None else ({}, None)
     for n, (app, live, ops, R, cfs1, profs1) in rows.items():
         if not demotion_ops(ops):
             continue
+        lost = [] if never_set_up(model, n, R, live) else labels_unkept(model, live, cfs1, profs1, R)
+        if lost:
+            out.setdefault("labels", {})[n] = lost
         if snap is None:
             out["unchecked"].append({"instance": n, "why": snap_err})
             continue
@@ -1136,6 +1164,11 @@ def describe_demotions(dem):
                  f"against the audit of {dem.get('snapshot_at') or '?'})")
     for u in dem.get("unchecked") or []:
         L.append(f"  !! {u['instance']:30} NOT CHECKED: {u['why']}")
+    for n, rows in (dem.get("labels") or {}).items():
+        for x in rows:
+            L.append(f"  !! {n:30} '{x['name']}' ({x['score']}) is no longer kept in {', '.join(x['profiles'])}: upgrades stop at {x['until']} after this Apply, "
+                     f"{x['was']} today, so better releases can replace its files. To keep them, place it as never replaced "
+                     "on the Ladder, then plan again")
     for n, r in dem.get("instances", {}).items():
         if r.get("first_line"):
             L.append(f"  {n:33} {r['first_line']} file(s) score under the until score this first Apply sets: better "

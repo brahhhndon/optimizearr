@@ -466,7 +466,8 @@ secret in the path is its only login. The service refuses webhook calls that car
 port forwarded from the internet when Docker shows its own address instead of the caller's: there only the secret
 protects the URL.
 
-1. Set a page password on **Settings** (webhooks are made only on a page that has a login).
+1. Set a page password on **Settings** (webhooks are made only on a page that has a login). When the login is taken away
+   later, a webhook's address keeps working. It can be removed only once a password is set again (1.2.10).
 2. On **Settings → Integrations → Webhooks**, press **Create** for a source. The page shows its URL once, for example `http://192.168.1.10:8484/api/webhooks/radarr/<secret>`; copy it then. Only a hash of the secret is saved (in `secrets.json`), so it can't be shown again: **Rotate…** makes a new one and the old URL stops working, **Remove…** turns it off. Settings shows each source's last call and count; the **Activity log** lists recent calls and what each queued.
 3. Add it in the app, with the server's LAN IP (or a name listed in `service.allowed_hosts`; others get a 421):
    - **Radarr / Sonarr:** Settings › Connect › + › Webhook. URL: the one above, Method: POST, no user name or password. Tick On Grab, On File Import, On File Upgrade, On Rename, On Health Issue, On Health Restored, On Manual Interaction Required (Sonarr: also On Import Complete). Press Test: the call shows on the Activity log as `Test`.

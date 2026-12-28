@@ -90,7 +90,7 @@ def alert_fix(key):
     m = _NEW_TO_FIX_RX.match(k)
     if m and (m.group(1) in JOB_ORDER or m.group(1) == "scan"):
         src = "" if m.group(1) == "scan" else f" (from the {job_label(m.group(1))[0]})"
-        return (f"New on To fix{src}", "/fix", "To fix")
+        return (f"New on To fix{src}", f"/fix?tab={FIX_NEW_TAB}", "To fix")
     return (k, "", "")
 
 
@@ -172,7 +172,8 @@ def fleet_alert_words(summ):
 
 
 _QSTOP_RX = re.compile(r"^SAFETY STOP(?: \(nothing removed there\))?:\s*(.*)\Z")
-_QSTOP_ONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+) downloads would go \(limit (\d+)\)\Z")
+_QSTOP_ONE_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100}): (\d+) downloads would go"
+                           r"(, \d+ of them held as not an upgrade)? \(limit (\d+)\)\Z")
 
 
 def queue_stop_words(line):
@@ -186,7 +187,7 @@ def queue_stop_words(line):
     for part in [x.strip() for x in m.group(1).split(";") if x.strip()]:
         o = _QSTOP_ONE_RX.match(part)
         if o:
-            said.append(f"{o.group(2)} of {o.group(1)}'s downloads at once (the limit is {o.group(3)})")
+            said.append(f"{o.group(2)} of {o.group(1)}'s downloads at once{o.group(3) or ''} (the limit is {o.group(4)})")
         else:
             raw.append(part)
     what = "; ".join(said) if said else "more downloads than the limit allows"
@@ -2335,6 +2336,7 @@ def render_queue_bulk_confirm(p):
                       "too many downloads looked bad at once (its safety stop); nothing was removed. Check why "
                       "so many downloads look bad before removing them.</p></section>"
                       for s in p.get("safety_stop") or []) +
+            (f"<p class=warn>Not all of it: {_e(p['unread'])}.</p>" if p.get("unread") else "") +
             "<p>A fresh check of the queue just now flags each of them. Right before each removal it is checked "
             "again: a download that finished, moved on or is flagged for another reason by then is skipped, not "
             "removed. Blocklisted means Radarr/Sonarr won't grab that same release again.</p>"
@@ -6486,7 +6488,9 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             # 1.1.3 (A-02): folders not looked in are no all-clear
             none_ = "No storage ideas from what was checked." if tab == "storage" and folders_note("/fix", True) else \
                 fix_empty_words(tab, lib)
-            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}</section>")
+            out.append(f"<section class={'empty' if none_.endswith('what was checked.') else 'ok'}>{_e(none_)}"
+                       # a "New on To fix" message opens this tab: its rows may have left it since
+                       + (" <a href='/fix'>See all of To fix →</a>" if tab == FIX_NEW_TAB else "") + "</section>")
     # 1.0.8: a group row's members sit in its own fold, not as rows of their own; a member of a hidden group (not
     # shown) goes with it; a member whose group row a filter left out is a row of its own
     grp_rows = {i["id"] for i in in_tab if i.get("members")}

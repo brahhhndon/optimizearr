@@ -253,6 +253,14 @@ class SmallerWords(unittest.TestCase):
         self.assertNotIn("Queue cleaning stopped itself", ew.said)
         self.assertNotIn("max_removals", ew.said)
         self.assertEqual(ew.detail, line)
+        # 1.2.10: held downloads count, and a long hold can keep the stop on: the alert, To fix and Queue say how many
+        part = "radarr: 26 downloads would go, 24 of them held as not an upgrade (limit 25)"
+        line = f"SAFETY STOP (nothing removed there): {part}; sonarr: 14 downloads would go (limit 5)"
+        for said in (S.queue_stop_words(line), S.last_run_words("queue-clean", {"summary": line}).said):
+            self.assertIn("anted to remove 26 of radarr's downloads at once, 24 of them held as not an upgrade (the limit is 25); "
+                          "14 of sonarr's downloads at once (the limit is 5). Nothing was removed there.", said)
+        rep = {"at": "x", "applied": False, "settings": {}, "rows": [], "safety_stop": [part]}
+        self.assertIn(part, S.render_queue(rep, "", "cmd"))
 
     def test_the_setup_line_names_no_cause(self):
         st = {"jobs": {}, "sweep": {"enabled": True, "state": "running", "reason": "", "searches": [],

@@ -269,6 +269,62 @@ class _Heads(HTMLParser):
             self.cap[1].append(data)
 
 
+# 1.2.10 (X4-1): fields that aren't looked for by their label, each with its reason: (tab or None for any, the label, why)
+NOT_BY_NAME = [(t, re.compile(rx, re.I), why) for t, rx, why in (
+    (None, r"Name for its .*|.*\bvariable\b.*", "a variable's name: every app card has them"),
+    (None, r"(?:An? )?(?:address|url|.* address)\b.*", "an address: every app card has one"),
+    (None, r".*\b(?:password|token|key|user name|login)\b.*", "a secret or a login: the card's own name finds it"),
+    ("integrations", r".* · no Radarr or Sonarr folder in it.*", "one tick for each Plex library, by the library's name"),
+    ("notifications", r"Type", "a part of a target: Notification targets"),
+    ("general", r"Check it, reading|This server has none", "an answer to a safety check: Safety checks finds its card"),
+    ("libraries", r".*", "named after a library, a style or a folder: Settings › Libraries is one table"),
+    ("import", r".*", "the import's own form"),
+    ("keys", r".*", "key fields, each named after its app"),
+    ("login", r".*", "the login's own forms: each card is found by its name"),
+    ("schedule", r"(?:on|off|at|every|cron|unit|min|hours?|minutes?|days?|weekly|daily|apply|remove|custom|.*: score under|.*: hold files with (?:hdr|lossless sound)|time zone|quiet hours|"
+                 r"searches a day)", "a row's time parts, or a word the pace card has already"),
+)]
+
+
+class _Labels(HTMLParser):
+    """the words of each label that holds a field, up to its help or its first line break"""
+    def __init__(self):
+        super().__init__()
+        self.got, self.lab, self.skip = [], None, []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "label":
+            self.lab, self.skip = {"t": [], "field": False, "end": False}, []
+        elif self.lab is not None:
+            if tag in ("input", "select", "textarea"):
+                self.lab["field"] = self.lab["field"] or a.get("type") != "hidden"
+            if tag == "br" and "".join(self.lab["t"]).strip():
+                self.lab["end"] = True
+            if tag in ("select", "textarea", "details") or tag == "span" and {"fhelp", "sr", "pill"} & set((a.get("class") or "").split()):
+                self.skip.append(tag)
+            elif self.skip and tag == self.skip[-1]:
+                self.skip.append(tag)
+
+    def handle_endtag(self, tag):
+        if self.skip and tag == self.skip[-1]:
+            self.skip.pop()
+        elif tag == "label" and self.lab is not None:
+            if self.lab["field"]:
+                self.got.append(" ".join("".join(self.lab["t"]).split()))
+            self.lab = None
+
+    def handle_data(self, data):
+        if self.lab is not None and not self.skip and not self.lab["end"]:
+            self.lab["t"].append(data)
+
+
+def typed(label):
+    """a label as someone types it: up to its bracket, whole words, no more than the box takes"""
+    t = re.sub(r"\s+\(.*", "", label).strip(" .:")
+    return t if len(t) <= 60 else t[:61].rsplit(" ", 1)[0]
+
+
 class Findable(unittest.TestCase):
     """APPS-4: every Settings card and named fold is found by typing its name"""
     def test_every_card_of_every_tab(self):
@@ -291,6 +347,47 @@ class Findable(unittest.TestCase):
                     missing.append((tab, name, ids[-1:]))
         self.assertGreater(seen, 40)
         self.assertEqual(missing, [], "add the card to JUMP_SETTINGS (05_nav_style_script.py)")
+
+    def test_every_field_of_every_tab(self):
+        """1.2.10 (X4-1): a setting is found by its own name, on the tab it is on"""
+        missing, seen, drawn = [], 0, {}
+        for tab, _t in S.SETTINGS_TABS:
+            p = _Labels()
+            p.feed(get(DEMO.port, f"/settings?tab={tab}")[1])
+            drawn[tab] = p.got
+            for label in dict.fromkeys(p.got):
+                name = typed(label)
+                if not name or any(t in (None, tab) and rx.fullmatch(name) for t, rx, _why in NOT_BY_NAME):
+                    continue
+                seen += 1
+                if not any(u.startswith(f"/settings?tab={tab}") for _n, u in S.jump_match(name, 50)):
+                    missing.append((tab, label))
+        self.assertGreater(seen, 60)
+        self.assertGreater(sum(len(set(x)) for x in drawn.values()), 150)
+        self.assertEqual(missing, [], "add the label to JUMP_FIELDS (05_nav_style_script.py)")
+        for u, labels in S.JUMP_FIELDS.items():                    # and no name of a field that was renamed or taken away
+            tab = re.search(r"tab=(\w+)", u).group(1)
+            for label in labels:
+                self.assertTrue(any(x.startswith(label) for x in drawn[tab]), (tab, label))
+
+    def test_every_field_anchor_is_on_its_tab_once(self):
+        """1.2.10 (X4-1)"""
+        pages, n = {}, 0
+        for u, fields in S.jump_fields():
+            tab = re.search(r"tab=(\w+)", u).group(1)
+            pages[tab] = pages.get(tab) or get(DEMO.port, f"/settings?tab={tab}")[1]
+            for anchor, _label in fields:
+                if anchor:
+                    n += 1
+                    self.assertEqual(len(re.findall(rf"\bid=['\"]?{re.escape(anchor)}(?=['\"\s>])", pages[tab])), 1, anchor)
+        self.assertGreater(n, 30)
+
+    def test_strikes_set_for_each_kind_of_problem_have_their_place_too(self):
+        """1.2.10 (X4-1): that card shows a line of text where the field would be"""
+        for strikes in (3, {"default": 3, "stalled": 5}):
+            h = S._integration_card("queue_clean", {"strikes": strikes}, None, None)
+            self.assertEqual(h.count("id='queue_clean-strikes'"), 1, strikes)
+        self.assertIn("set for each kind of problem in the config file (default 3, stalled 5)", h)
 
     def test_every_card_list_joins_on_its_own(self):
         hrefs = {h for _l, h, _w in S.jump_index()["p"]}

@@ -33,7 +33,7 @@
 #   (today's, when it differs), data-min, data-step, data-copy, data-never (it never upgrades), data-staged.
 # - The tabs (LADDER_TABS, tab=), the first of the Ladder's row of tabs (HUB_TABS, which page() draws): each tool below is on one of them (LADDER_TAB_OF); on the Ladder tab an old link's id
 #   for a tool of another tab is a line with a link there, which the script follows.
-# - The tools, by id, which old links use too: lband (Profiles), lprev (a move's preview), lgroup (the group move),
+# - The tools, by id, which old links use too: lband (the fold in the card When upgrades stop), lprev (a move's preview), lgroup (the group move),
 #   lmove (Move a release group), lgroups (Release groups by rank), suggested-ranks, ranks-in-use, own, ladd (your
 #   formats), legacy (Legacy labels), lpreset, convert; lscores (each rank's score per profile) is there only with
 #   scores=1. With no id:
@@ -41,7 +41,7 @@
 #   data-ladder=files (what the file counts are).
 # - The preview: a rank data-key, data-score, data-now, data-moved; a library data-lib with data-ranks (how many take a
 #   new place) or data-skip.
-# - The result of a press at its row: data-flash=<the row's id> (lband: at Profiles), around flash_html's id=msg.
+# - The result of a press at its row: data-flash=<the row's id> (lband: in that card's fold), around flash_html's id=msg.
 LADDER_PATH = "/ladder"
 LADDER_TITLE = "Ladder"
 # the token a Ladder form sends so its press lands back on the Ladder (back=ladder; from=ladder on RANK_PLACE_POST,
@@ -584,9 +584,11 @@ def _ladder_cut_merge(cuts, profiles):
     (organizer_cutoffs) at one score and with one score after Apply join, and a profile the summary lists that no line
     names (one the Apps check hasn't read: from the config) gets the line at its until score (a new one when none is
     there). Best first"""
-    by = collections.OrderedDict()
+    by, unread = collections.OrderedDict(), {}
     for c in cuts or ():
         k = (c.get("arr"), c.get("apply"))
+        if not c.get("read") and not c.get("stale"):      # 1.2.10: whose score is the config's, for the card's words
+            unread.setdefault(k, []).extend(c.get("profiles") or ())
         if k in by:
             x = by[k]
             x["profiles"] = list(x["profiles"]) + [n for n in c.get("profiles") or () if n not in x["profiles"]]
@@ -605,7 +607,10 @@ def _ladder_cut_merge(cuts, profiles):
             x = by[(u, u)] = {"arr": u, "apply": u, "read": False, "differs": False, "after": u, "stale": False,
                               "profiles": [], "config": True}
         x["profiles"].append(p["name"])
+        unread.setdefault((u, u), []).append(p["name"])
         named.add(p["name"])
+    for k, ns in unread.items():
+        by[k]["unread"] = ns
     return sorted(by.values(), key=lambda c: -c["arr"])
 
 
@@ -678,6 +683,7 @@ def _ladder_profiles_staged(after, now):
     for p in after:
         if now is not None and was.get(p["name"], (None, None, None)) != (p.get("until"), p.get("min"), p.get("step")):
             p["staged"] = True
+            p["until_staged"] = was.get(p["name"], (None,))[0] != p.get("until")
     return after
 
 
@@ -1193,21 +1199,50 @@ def _ladder_profile_hooks(p, until_now):
                         staged=bool(p.get("staged")))
 
 
+LADDER_STOP_WORDS = "When upgrades stop"
+
+
+def _ladder_stop_lines(stops, never):
+    """1.2.10: the card's sentences. stops: {(today's score, the score, conf): [profiles]}, today's None when it is the same and
+    "" when it wasn't read and a change is staged; conf: nobody read today's, it is the config's; never: the profiles that
+    keep their file"""
+    def pts(now, u, conf):
+        src = " <span class=mut>(from your config)</span>" if conf else ""
+        return (f"<b>{_e(fmt_n(u))}</b> points" + (" after the next Apply" if now == "" else src) if not isinstance(now, int) else
+                f"<b>{_e(fmt_n(now))}</b> points today{src}, <b>{_e(fmt_n(u))}</b> after the next Apply")
+
+    def who(ns):
+        return "every profile it scores" if ns == ["every profile it scores"] else _e(quoted_names(ns, 3))
+    keep = f"{who(never)} never upgrade{'s' if len(never) == 1 else ''}: the file you have stays." if never else ""
+    if not stops:
+        return f"<p>{keep}</p>" if keep else ""
+    if len(stops) == 1:
+        k, ns = next(iter(stops.items()))
+        named = f" In {who(ns)}." if never or len(ns) > 1 else ""
+        return (f"<p>Upgrades stop once a file has {pts(*k)}, and the quality its profile asks for.{named}"
+                + (f" {keep}" if keep else "") + "</p>")
+    return ("<p>Upgrades stop once a file has the quality its profile asks for, and this score:</p><ul>"
+            + "".join(f"<li>{pts(*k)} <span class=mut>in {who(ns)}</span></li>" for k, ns in stops.items())
+            + (f"<li>{keep}</li>" if keep else "") + "</ul>")
+
+
 def _ladder_band(v):
-    """the profiles' thresholds (ranks-3, 1.1.2): a small table, one row a profile: its name in Radarr/Sonarr in quotes,
-    the copy in its own column, where upgrades stop, the minimum and the step; and the form that stages them. Folded
-    to one line under the table, open while a profile has a staged change (th=1 opens it too); the lines in the table
-    say where upgrades stop"""
+    """1.2.10 (the owner's ask of 2026-12-28): When upgrades stop, a card of its own over the table: today's scores in
+    plain words, and under Change these scores (th=1 opens it) the profiles' thresholds (ranks-3, 1.1.2): a small table,
+    one row a profile: its name in Radarr/Sonarr in quotes, the copy in its own column, where upgrades stop, the minimum
+    and the step; and the form that stages them (a viewer gets the table only). Until 1.2.9 all of it was one folded line
+    under the table"""
     profs = list(v.get("profiles") or ())
     if not profs:
         return ""
-    rows, stops = [], collections.OrderedDict()
+    rows, stops, never = [], collections.OrderedDict(), []
     for p in profs:
         until_now = None
         cp = (f"<span class='pill p-mut'>{_e(p['copy'])} copy</span>" if p.get("copy") else
               "<span class=mut>its own</span>")
         if p.get("never") or p.get("keep"):
             stop = "<span class=mut>never upgrades: keeps the file</span>"
+            never.append(p["name"])
         else:
             # round 2 (S04-R2-09): the number the arr has today beside the one the next Apply sets, when they differ
             today = next((c["arr"] for c in v.get("cutoffs") or () if p["name"] in (c.get("profiles") or ())
@@ -1216,9 +1251,13 @@ def _ladder_band(v):
             stop = (f"<b>{_e(fmt_n(today))}</b> today → <b>{_e(fmt_n(p['until']))}</b> after Apply"
                     if today is not None and isinstance(p.get("until"), int) else
                     f"<b>{_e(fmt_n(p['until']))}</b>" if isinstance(p.get("until"), int) else "")
-            if isinstance(p.get("until"), int):
-                stops[p["until"]] = stops.get(p["until"], 0) + 1
             until_now = today if today is not None and isinstance(p.get("until"), int) else None
+            if isinstance(p.get("until"), int):
+                line = next((c for c in v.get("cutoffs") or () if p["name"] in (c.get("profiles") or ())), None)
+                conf = p["name"] == "every profile it scores" if line is None else p["name"] in line["unread"] if \
+                    line.get("unread") else not line.get("read") and not line.get("stale")
+                was = "" if until_now is None and p.get("until_staged") and (line is None or conf) else until_now
+                stops.setdefault((was, p["until"], conf and was != ""), []).append(p["name"])
         rows.append(f"<tr><td>“{_e(p['name'])}”"
                     + (" " + ladder_staged_pill() if p.get("staged") else "") + f"</td><td>{cp}</td>"
                     f"<td class=num data-label='upgrades stop at'>{stop}</td>"
@@ -1226,21 +1265,18 @@ def _ladder_band(v):
                     f"<td class=num data-label=step>{_e(fmt_n(p['step'])) if isinstance(p.get('step'), int) else ''}"
                     "</td></tr>")
     staged = any(p.get("staged") for p in profs)
-    never = sum(1 for p in profs if p.get("never") or p.get("keep"))
-    summ = ", ".join(f"{fmt_n(u)} ({plural(n, 'profile')})" for u, n in stops.items())
-    head = (f"{plural(len(profs), 'profile')}" + (f" · upgrades stop at {summ}" if summ else "")
-            + (f" · {never} {'keeps' if never == 1 else 'keep'} the file: never upgrade{'s' if never == 1 else ''}"
-               if never else ""))
     # ranks-15 (1.1.2): the one place score thresholds are staged; Profiles' and Preferences' links open it (th=1)
-    return (f"<details id=lband class=lband{' open' if staged or v.get('th_open') else ''}><summary><b>Profiles</b> "
-            "<span class=mut>"
-            f"{_e(head)}</span>" + (" " + ladder_staged_pill() if staged else "") + "</summary>"
-            + (f"<div{_ladder_hook(flash='lband')}>{v['flash_band']}</div>" if v.get("flash_band") else "") +
+    return (f"<div class='lcard lstopc' role=region aria-labelledby=lstoph><h2 id=lstoph>{LADDER_STOP_WORDS}"
+            + (" " + ladder_staged_pill() if staged else "") + f"</h2>{_ladder_stop_lines(stops, never)}"
+            f"<details id=lband class=lband{' open' if v.get('th_open') else ''}><summary>"
+            + ("Each profile's scores" if v.get("viewer") else "Change these scores") + "</summary>"
+            + (f"<div{_ladder_hook(flash='lband')}>{v['flash_band']}</div>" if v.get("flash_band") else "")
+            + ("" if v.get("viewer") else threshold_quick_form(v.get("library"), bool(v.get("th_set")))) +
             "<div class=lprofw><table class=lprof><thead><tr><th>profile in " + _e(arr_word(v.get("library") or "")) + "</th><th>copy</th>"
             "<th class=num>upgrades stop at</th><th class=num>min score</th><th class=num>min upgrade step</th></tr>"
-            f"</thead><tbody>{''.join(rows)}</tbody></table></div>{threshold_quick_form(v.get('library'), bool(v.get('th_set')))}"
+            f"</thead><tbody>{''.join(rows)}</tbody></table></div>"
             f"<p><a href='{_e(page_url(LADDER_PATH, lib=v.get('library'), scores=1))}#{LADDER_SCORES_ID}'>Show each rank's score "
-            "per profile →</a></p></details>")
+            "per profile →</a></p></details></div>")
 
 
 # round 2 (S03-05): a whole number from -20000 to 20000 (stage()'s range), or blank
@@ -1257,7 +1293,7 @@ def _ladder_score_form(r, v, sc):
     hint = "Blank: back to its place" if mine else "Type a score of your own"
     return (f"<form class='inline lscore' method=post action='/changes/score'><input type=hidden name='instance' "
             f"value='{_e(lib)}'><input type=hidden name='key' value='{_e(k)}'><input type=hidden name='back' "
-            f"value='{LADDER_BACK}'><input name=value inputmode=numeric pattern='{LADDER_SCORE_PATTERN}' maxlength=6 size=6 "
+            f"value='{LADDER_BACK}'><input name=value pattern='{LADDER_SCORE_PATTERN}' maxlength=6 size=6 "
             f"value='{_int(sc) if isinstance(sc, int) else ''}' aria-label='Score of {_e(r['name'])}' title='{hint}'>"
             f"<button class=small aria-label='Stage this score for {_e(r['name'])}'>Set</button></form>")
 
@@ -2540,7 +2576,7 @@ LADDER_SCORES_ID = "lscores"
 
 def _ladder_scores(v):
     """scores=1 (1.1.5, from Ranks): each rank's score in the library's own profiles and in each per-title copy, side by
-    side, with what each copy changes. It only reads; the link is in the Profiles fold, and nothing of it is on the
+    side, with what each copy changes. It only reads; the link is in the When upgrades stop card, and nothing of it is on the
     page without scores=1"""
     d = v.get("scores")
     if not d or not d.get("rows"):
@@ -2584,8 +2620,8 @@ def _ladder_tab_html(v, flash_move="", flash_legacy=None):
     lib = v["library"]
     return "".join([
         _ladder_preview_html(v), f"<div class=lcard><p class=llead>{_ladder_sentence(v)}</p>{_ladder_files_line(v)}</div>",
-        _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_old_anchors(v),
-        "<div class=ltools>", _ladder_group_bar(v), _ladder_band(v), help_list([], more=[
+        _ladder_band(v), _ladder_careful(v), _ladder_table(v), _ladder_scores(v), _ladder_old_anchors(v),
+        "<div class=ltools>", _ladder_group_bar(v), help_list([], more=[
             f"A release of the same quality replaces a file only when it scores at least {fmt_n(v.get('gap'))} more, and "
             "only below the line where upgrades stop.",
             "Quality comes before score: a better quality (1080p over 720p) replaces a file under the quality its profile "
@@ -2599,7 +2635,7 @@ def _ladder_tab_html(v, flash_move="", flash_legacy=None):
             "and rename-only libraries are skipped).",
             "A score of your own takes a rank's place off. Leave it blank to put the rank back in its place.",
             "“Your files only” marks a label for files you already have: no release on offer gets it.",
-            "Move line sets the until score at a rank. Any number, the minimum and the step are under Profiles.",
+            "Move line sets the until score at a rank. Any number, the minimum and the step are in " + LADDER_STOP_WORDS + ", over the ladder.",
             f"Each press waits in the Staged list. Nothing reaches {arr_word(lib)} until you plan and Apply on Changes."]), "</div>"])
 
 
@@ -2655,7 +2691,7 @@ def render_ladder(v, note="", err="", row=None, at=None):
     at_conv = at == LADDER_CONVERT_ID and bool((v or {}).get("conversion") and (note or err)) and not at_row
     # at=legacy (Ranks' own link, 1.1.5): the Legacy labels fold open, a press's result in it
     at_legacy = v["tab"] == "own" and at == "legacy" and bool((v.get("legacy") or {}).get("labels"))
-    # 1.1.5: a press of the thresholds' form (th=1#lband): its result in the Profiles fold the address goes to
+    # 1.1.5: a press of the thresholds' form (th=1#lband): its result in the When upgrades stop card the address goes to
     at_band = bool(first and lib and v.get("th_open") and v.get("profiles") and (note or err)) and not (at_row or at_conv)
     out = [] if at_row or at_move or at_conv or at_band or at_legacy else [flash_html(note, err)]
     conv = _ladder_conversion(v or {}, flash_html(note, err) if at_conv else "")
@@ -2705,7 +2741,7 @@ def ladder_get(handler, q):
         # k= alone (Move the whole level) only ticks: the preview comes once a place is picked
         if v.get("library") and ("to" in q or q.get("every") == "1"):
             v = dict(v, preview=ladder_preview(svc, v["library"], ticked, to_, q.get("every") == "1"))
-        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1")
+        v = dict(v, open=str(q.get("open") or "")[:40], th_open=q.get("th") == "1", viewer=handler._viewer)
         if v.get("library"):
             # 1.1.2: Move a release group, the suggested ranks and the rank moves in use (the one place a
             # rank change is staged); group=, tier=, library= fill the form in, a GET that stages nothing

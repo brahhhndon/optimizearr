@@ -236,7 +236,8 @@ class QueueCleanNoAnswer(RV.Base):
     def setUp(self):
         super().setUp()
         self.model.c["queue_clean"] = {"min_hours": 0}
-        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"desired_hash": T.desired_hash(self.model)})
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {
+            "desired_hash": T.desired_hash(self.model), "instances": sorted(self.model.c["instances"])})
 
     def journal_rows(self):
         jdir = os.path.join(self.model.state_dir, "journals")

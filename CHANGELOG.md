@@ -3,6 +3,244 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.10 (2026-12-28)
+
+Movies now stop upgrading at 4,100 instead of 3,700, and releases named NOGRP are no longer blocked. **Run the plan and press Apply
+after the update.** Until then the upgrade search waits, for TV too, and NOGRP releases are still refused. After Apply, expect more
+searches, downloads and disk use for movies. To keep 3,700, set it on the Ladder before you Apply (see "Ranks and scores").
+The rest is fixes and clearer words, and nothing new is turned on.
+
+After the update: read the plan, then press Apply. Until you do, the upgrade search waits, and Radarr and Sonarr score as before.
+
+**Ranks and scores**
+
+- **Movies stop upgrading at 4,100, not 3,700.** This is the new default in every Managed Radarr library. A QxR movie can
+  now be replaced by its Bluray, a repack, Sartre, SEV or Prof. A Sartre, SEV or Prof file is finished. TV stays at 3,700.
+- **Expect more searches, downloads and disk use for movies.** Every QxR movie is open again, and better groups make
+  bigger files. Expect one more download for a QxR Bluray, up to two for a web file, and one for a repack. The plan
+  lists these files under FILES DEMOTED, and Apply asks for a tick.
+- **To keep 3,700, or pick another number,** set Upgrade until score for that library on the Ladder before you Apply. A
+  library with its own number keeps it.
+- **A movie label placed as "never replaced" may still sit at 3,700,** and can be replaced after Apply. The plan and the
+  confirm page name each one. To keep its files, place it as never replaced again on the Ladder first.
+- **A movie label or rank of your own placed just above QxR** now gets one point under the score where upgrades stop
+  (4,099 by default). Sartre, SEV and Prof can replace a plain file there. A file with any bonus reaches the line and
+  is kept. One placed there before keeps its score.
+- **Lossless copies, and styles without their own stop score, go to 4,100 too.** Efficient copies stay at 2,200.
+- **After the update, the upgrade search waits until you Apply the plan,** for TV too.
+- **A release named NOGRP or NoGroup is no longer blocked: run plan and Apply after the update.** The name only says that
+  nobody knows the group, so it scores like any unknown one. The cost: a poor one can come in when nothing better is
+  offered. Until then Radarr and Sonarr still refuse these names.
+
+**Deletes and quarantine**
+
+- **A torrent stays when another one on a missing disk may share its files.** Also when the other one finished or seeded
+  before and started over because its disk was away, and when the torrent to remove isn't finished, so its file is smaller
+  than the one the other torrent lists.
+
+**Storage**
+
+- **Copies names the library whose files weren't found,** and asks whether its folder is mounted when none was.
+- **Quarantine refuses a file left behind in a torrent folder when it can't ask every torrent client** that Radarr or Sonarr
+  names. To fix goes by Deluge's own file lists too, and no longer says to delete such a
+  file by hand.
+- **The storage check's log no longer counts a file twice** that two libraries share.
+- **A button that did only a part says what it did,** such as a corrupt file deleted without a new search. The page called that
+  an answer it couldn't read.
+- **Move back… says which files stayed and why,** and no longer calls it done when none moved.
+- **Beside a damaged copy it says when the other copy hasn't been scanned yet,** on To fix, on Copies and before a delete.
+
+**Settings**
+
+- **An import says when its rules act right away:** queue cleaning's removals, or the upgrade search, are on already.
+- **Remove… and Stop checking also take out what is that library's own:** its number for the Your own scores search, its
+  language, and its holds on files with HDR or lossless sound. A library you add later under the same name used to get
+  them. The confirm names what goes, and Undo puts it back.
+- **A hold on HDR or lossless files that is set for a name that is no library is said on Schedule and in the upgrade
+  search's log.** That happens when you change a library's name in the config file. Tick the hold for the new name.
+- **A time you type on Schedule is no longer lost.** Typing in a time, hours or cron field now picks its button. Without
+  the page script, the save says which field was changed beside a button that isn't picked. The path fields under Safety
+  checks work the same way.
+- **A time typed with three digits is refused when it can mean two times,** such as 100. Type 0100 or 1000. 930 is still 09:30.
+
+**Security**
+
+- **The support bundle hides the trackers and indexers your settings name,** in its logs too, and a Telegram chat id.
+- **An app's health line is kept without the rest of an address.** A health row you hid that has an address in it comes back once.
+
+**Docs**
+
+- **How to move to another server,** and corrected words about logging out, imports and quarantine.
+- **The security guide says that Safari can't pass `fetch_metadata_gate: "enforce"`.** Every confirm opened in Safari over
+  HTTPS is refused then. The default, `"report"`, works.
+- **The FAQ's steps for coming from TRaSH, Recyclarr or Profilarr show a real plan** before anything is applied, and how to go
+  back. A Read only library is never in a plan.
+
+**Trends**
+
+- **The large chart on Trends answers a tap, a slide and the arrow keys.** It shows each library's value for the day, also to a
+  screen reader.
+- **What is left:** for each Managed library, how many files have nothing left to gain in score, can still get better, or are
+  left alone. The three add up to its files.
+- **No time to clear while the fall is slowing.** It only grew from week to week.
+- **The Estimate no longer counts files of a season that isn't monitored** as ones the search would upgrade.
+
+**Pages**
+
+- **Sorting or paging Storage and Queue keeps you at the table.** The page no longer jumps back to its top.
+- **The search box finds a setting by its own name.** Type "grace period" and it opens the Leaving Soon rules
+  at that field. Where a field has no place of its own, it opens the card.
+
+**Keep it fixed and Undo**
+
+- **An indexer priority you put back stays put back.** Keep it fixed moved it again when you had undone Set the suggested
+  priorities….
+- **A label run that stops half way says what it did set.** When Radarr or Sonarr didn't answer in the middle, the report was
+  lost, and Keep it fixed set a label again that you had undone.
+- **Undo of an Apps fix checks the name.** After an app was rebuilt or moved, the same number can be another indexer. The Undo
+  of that one is refused then, also after a rename, and says how to set it back yourself. The others of the press go back.
+- **Monitor and Unmonitor name the title they changed**, also when that number is another title now than on the page.
+
+**Apps**
+
+- **Keep it fixed stops when its own record can't be read.** It used to start a new one, and could then set again what you
+  had changed back. It now leaves the file alone and says how to go on: restore it, or move it aside.
+
+**Upgrade search**
+
+- **After a long pause it leaves old imports alone.** The repair of imports that lost their release group looks at most 30
+  days back. `repair-imports --days N` lists older ones.
+- **It doesn't start when an app no longer holds Optimizearr's formats,** such as after you put Radarr or Sonarr back from
+  its own backup. One such library holds the search for every Managed library. It asks for the config check, then plan and
+  apply.
+- **A clock that ran ahead no longer ends your skips.** A title you skipped for 90 days is skipped again once the time is right.
+- **How long until each title was searched for once, for each kind by its own daily limit:** "x264 files: about 7 days",
+  "Cutoff unmet and Missing: about 5 months, at 2 a day each". One number for all of them was far too short for the slow
+  kinds.
+
+**Changes**
+
+- **Apply's confirm lists imports and list clean-ups first,** not under "and N more".
+- **Restore's last line names what was left alone.**
+
+**Leaving Soon**
+
+- **Another Plex library chosen: its titles no longer count as taken out by hand.** They were held out for 30 days. Now those
+  that still match start again with new days, and the run says that the old library's collection stays.
+- **Titles it doesn't know in its collection** are no longer called yours for certain: after an older /config folder came
+  back, they can be its own.
+
+**Checks**
+
+- **A setting the Apps check couldn't read is "not checked".** It used to drop the warning, and could say "fixed". Now it
+  names what it couldn't read and keeps what the last check found there. Lidarr, Readarr and Whisparr too.
+- **The Plex, Jellyfin and Emby checks no longer say "Clean" when a library couldn't be read.** They name it and keep its
+  last results. A library that had files and suddenly lists none counts as empty after three checks.
+- **Lost watched marks stay on To fix** until the title is watched again, is gone, or you hide it. They were listed once,
+  then forgotten. If you marked something unwatched on purpose, hide its row.
+- **Jellyfin and Emby:** when the played state can't be read, watched titles are no longer all listed as lost, and
+  the check doesn't say "Clean". A server that doesn't answer keeps its last results on To fix.
+- **Home videos in Plex are no longer listed as "unmatched".** Only movie libraries that share a folder with Radarr count.
+- **The deleted file check no longer loses its memory** when an app lists no titles once.
+
+**Torrent pauses**
+
+- **A torrent you started and then stopped yourself stays stopped.** The pauses for low space and for the mover no longer
+  start it again, once one of their runs has seen it running.
+- **Deluge: a torrent that vanished in the middle of a pause no longer leaves others stopped for good.** Those that were
+  stopped are remembered and started again.
+- **The mover pause counts its longest hold for each torrent by itself.** A torrent starts again after 8 hours at most, or
+  after the hours you set, whatever the mover says.
+- **When a torrent client's address changed, the torrents stopped at the old one aren't forgotten.** An alert says so, and
+  the Start button takes them off the list.
+
+**Queue cleaning**
+
+- **An early episode from a file such as `readme1.mkv` or `web.mkv` gets a To fix row too.** A number or a common word in
+  the name is no sign that it is the episode. It removes nothing.
+- **A config check of one library no longer lifts the hold for the others.** After `verify --only sonarr`, "not an upgrade"
+  downloads in Radarr stay held until a check that reads Radarr passes.
+- **Remove the N flagged downloads… names a library that didn't answer**, or whose queue is too long, instead of saying that nothing is flagged.
+- **Queue shows Lidarr's stalled torrents** (Lidarr 3.1.2 and newer), with what the torrent client says. They are only
+  listed.
+- **A Deluge torrent isn't moved off a label when that would make Deluge stop, remove or move it.** This is only so when
+  the label has settings of its own for that and Deluge's general ones are on.
+- **Downloads held because their library was left out of the config check still count toward the safety stop.** 21 to remove
+  and 5 held that way are 26, so nothing goes.
+
+**Setup and the first day**
+
+- **A wrong key is put right in its own row.** When a key or an address fails its test on the setup wizard's step 2, the
+  answer says what to do in that row. It used to send you to Settings → Keys, where the right key failed too.
+- **An address without its URL Base is named.** Radarr and Sonarr answered such a read, but every change would have failed.
+  The test now says which address to use, with a button that fills it in. Test on Settings → Keys says it too.
+- **Only have Radarr, or only Sonarr?** Press I don't use this one on step 2 of a new setup, and Save leaves the other
+  example library out.
+- **Save saves what its confirm page listed.** When another tab changed an answer since, nothing is saved and you check
+  again. A private tracker you tick is saved by its name, also when the list changed meanwhile.
+- **An address that was refused is kept without its login or key.** What followed a ? or # in it is no longer kept in the
+  setup's draft file.
+- **A /config folder that can't lock files is named as the reason** when Optimizearr doesn't start. It used to say that
+  another copy was running.
+
+**Notifications and jobs**
+
+- **Messages that wait for a target go out about a minute after it works again,** also after a Send test that arrives.
+- **With Report only on, the Deleted file check runs as a report.** It ended as failed.
+- **A "New on To fix" message opens the New tab.** It opened the first tab with rows, often old ones.
+- **Weekly checks missed during a stop now run after the start.** A server that is off on Sunday morning never ran them,
+  and nothing said so. They only read, and start a minute apart. The storage and torrent checks may wake sleeping disks.
+  A job on a cron line still waits for its next time.
+
+**Safety**
+
+- **A key right after the host (`https://host;jsessionid=…`) is hidden** in an app's own error text too.
+- **Removing a webhook needs a page with a login,** as making one does. With "No login on this network" anyone at home could.
+- **A title in two lists of `overlay.json` (a hand edit):** the page's own Keep or Efficient now wins over an entry by name,
+  except one in a later Keep list, as before. The plan says which list is used. Leaving Soon leaves a title alone that any
+  Keep entry names.
+
+**Pages and guides**
+
+- **Explain knows a release's language** for a format that asks for a size and a language, so it can answer more often.
+- **The docs say that the Deleted file check also refreshes titles in Read only libraries.**
+
+**Status, Ladder and Templates**
+
+- **The notice after an update is one closed line when there is nothing to press.** It says how many checks run again; the
+  list and its button are inside. It stays an open amber card while a plan or an Apply waits for you.
+- **Hide staged on Titles by style no longer leaves a page empty.** The pages now hold only the titles that are left, and
+  the page says how many staged ones are hidden.
+- **A legacy label lands where the Ladder says.** With a rank change staged, its places and the preset for low ranks could
+  stage another score than the one shown.
+- **A 4K-only template can't be staged for a Managed 1080p library.** It would have stopped every 1080p release there.
+  A profile named as a 4K one still takes it.
+
+**Status**
+
+- **Status no longer says All good when jobs missed their runs, or when something has held the upgrade search for over a
+  day.** It turns amber and says which, with a link. It sends no alert.
+
+**On a phone**
+
+- **Scores below zero and times can be typed on an iPhone.** A time may be typed without its colon, as 0330.
+
+**Ladder**
+
+- **When upgrades stop has its own card near the top.** It says in plain words at which score a file is finished, for each
+  profile, and **Change these scores** opens the form. It was a folded line called Profiles under the table.
+- **A file that has reached its score links to that card**, on its title page, in Why not and in Explain. The search box
+  finds it too: type "stop upgrading", "until" or "cutoff".
+- **The Staged bar's two halves stand on one line**, also while a plan runs, and the dot of a Staged mark no longer
+  covers its first letter.
+
+**Recommended setup**
+
+- **Indexer priorities you set yourself are no longer ticked for you.** The row starts unticked when one of its indexers
+  has another priority than Prowlarr's own 25, or is private, and says which.
+- **Declined indexer priorities stay declined.** They came back each time the suggested numbers changed. **Offer it
+  again** brings them back.
+
 ## Version 1.2.9 (2026-12-28)
 
 Pages open faster with a large library, and a stop of the container no longer cuts off a button's work at once. Status says what

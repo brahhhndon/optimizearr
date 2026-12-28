@@ -391,14 +391,17 @@ _FLASH_JOB_RX = re.compile(r"^schedule:([a-z0-9-]{1,40})\Z")
 _FLASH_KEY_RX = re.compile(r"^key:([A-Z][A-Z0-9_]{1,63})\Z")
 
 
+FLASH_HERE = "here"         # a flash whose way out is on the page it is shown on: no link is guessed for it
+
+
 def flash_text(msg, fix="", undo=None):
-    """FlashText for msg: fix kept only when it is a known key or schedule:<job> (else guessed from the words), undo
+    """FlashText for msg: fix kept only when it is a known key, FLASH_HERE or schedule:<job> (else guessed from the words), undo
     only in its one shape: ("hide", row id, a To fix back that hide_back accepts)"""
     plain, detail = split_said(msg)
     t = FlashText(plain)
     t.detail = detail[:ERR_DETAIL_MAX]
     m = _FLASH_JOB_RX.match(str(fix or ""))
-    if fix in FLASH_FIXES or fix in FLASH_FIX_BUTTONS or (m and m.group(1) in JOB_ORDER) \
+    if fix in FLASH_FIXES or fix in FLASH_FIX_BUTTONS or fix == FLASH_HERE or (m and m.group(1) in JOB_ORDER) \
             or _FLASH_KEY_RX.match(str(fix or "")):
         t.fix = fix
     else:
@@ -438,7 +441,8 @@ def flash_err_parts(err):
     if not detail:
         plain, detail = said_parts(plain)
     ew = error_words(detail) if detail else None
-    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" else ""
+    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" and \
+        getattr(err, "fix", "") != FLASH_HERE else ""
     return plain, fix, detail
 
 
@@ -692,7 +696,7 @@ def _storage_hogs(d, q):
                 per=per_key if per_key != str(STORAGE_PAGE) else None)
 
     def href(k, nd, pg=None):
-        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg))
+        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg)) + "#files"        # 1.2.10: back at the table
     unit = {"file": "file", "season": "season", "title": "title"}[by]
     if by == "season":
         # a movie has no seasons: "Each season" lists a film as one row, counted as a movie, not as a season
@@ -833,8 +837,8 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
-    out.append("<section>" + storage_per_links(per_key, len(rows), lambda k: page_url(
-        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))),
+    out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
+        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
         pager(lambda n: href(sort, dd, n), p, pages)) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
     return "".join(out)
@@ -1100,8 +1104,22 @@ def copies_left_out_words(files):
     n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
     if not n:
         return ""
-    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
-    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
+    # 1.2.10 (102): whose files weren't found, of its files of the titles that two libraries list
+    of, lost, libs = collections.Counter(), collections.Counter(), collections.defaultdict(set)
+    keyed = [(r["lib"], (r.get("app"), r.get("tmdb") if r.get("app") == "radarr" else r.get("tvdb")), r.get("gone"))
+             for r in files if isinstance(r.get("lib"), str) and r["lib"]]
+    for lib, k, _gone in keyed:
+        libs[k].add(lib)
+    for lib, k, gone in keyed:
+        if gone or k[1] and len(libs[k]) > 1:
+            of[lib] += 1
+            lost[lib] += bool(gone) and (gone == "gone" or gone not in arrtool.LEFT_OUT_WORDS)
+    whose = [f"{x} {lost[x]:,} of {of[x]:,}" for x in sorted(of) if lost[x]]
+    all_ = [x for x in sorted(of) if lost[x] == of[x]]
+    why = ", ".join(f"{_int(n[k])} {w}" + (f" ({', '.join(whose[:10])})" if k == "gone" and whose else "")
+                    for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}." + (
+        f" Is the storage folder of {and_words(all_[:10])} mounted, or was the file deleted? Check, then run the Storage check again." if all_ else "")
 
 
 def copies_bytes(g, n):
@@ -1406,7 +1424,9 @@ def _storage_copies(d, q):
             + (f"<div><span class='pill p-note'>{goes_words(n)}: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
                if n in smaller else "")
             + (f"<div><span class='pill p-warn'>damaged: {_e(rule['replace'][n][0])}. Replace it first</span></div>"
-               if n in rule["replace"] else "") + "</th>" for n in names) + "</tr>"
+               if n in rule["replace"] else "")
+            + ("<div><span class='pill p-warn'>not scanned yet: play it first</span></div>"       # 1.2.10: beside a damaged one
+               if smaller and n not in smaller and any(r.get("unscanned") for r in g["copies"][n]) else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
 

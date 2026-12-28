@@ -204,7 +204,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
 | **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
-| **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
+| **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it (the Deleted file check, off by default, only asks the app to refresh a title there). The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
 | **My indexers?** | 5 searches every 15 minutes by default, at most 150 a day; it waits in quiet hours and near Prowlarr's query limit. Caps are yours to set |
 | **Undo?** | An apply restores from its backup. Tags, categories, date fixes, Apps fixes and quarantine moves have **Undo**; deletes, renames and searches don't, and say so |
 | **Phone home?** | No telemetry. Two daily jobs read TRaSH Guides' and Dictionarry's public files from GitHub; the update check and the weekly Templates download are off |
@@ -217,8 +217,8 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 - **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
   afterwards that nothing is left to change. If the upgrade search is running, Apply pauses it first and it starts
   again after the check passes.
-- **One write to know about.** Once on, the upgrade search also restores the release group on fresh imports that lost
-  it and renames them (`sweep.repair_imports`).
+- **One write to know about.** Once on, the upgrade search also restores the release group on imports that lost it
+  since its last run, up to 30 days back, and renames them (`sweep.repair_imports`).
 
 > [!WARNING]
 > One container holding every key is a bigger target: never publish the page, its webhooks or port 8191 through a
@@ -294,7 +294,7 @@ source) only break ties.
 
 | Score | What lands here |
 |---:|:---|
-| 5200–&#8288;3200 | **Top and very good x265 encoders**; upgrades stop at QxR (3700): a file there or higher is kept once it has the wanted quality |
+| 5200–&#8288;3200 | **Top and very good x265 encoders**; upgrades stop at QxR (3700) for TV and at 4100, between QxR and Sartre, for movies: a file there or higher is kept once it has the wanted quality |
 | 2950–&#8288;2200 | **Good and decent x265**, big x264 files you already own from unknown groups (2450) |
 | 1800–&#8288;1700 | **x264**, ranked by group quality (a new big x264 Bluray from an unknown group scores about 1300) |
 | 650–&#8288;600 | **Small x265 files**, when nothing better exists |

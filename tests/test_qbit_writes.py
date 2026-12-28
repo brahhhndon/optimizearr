@@ -673,6 +673,46 @@ class ToFix(SC.Page):
         self.assertEqual([a["do"] for a in next(i for k, i in items.items() if k.endswith(f":unreg:{H3}"))["acts"]],
                          ["qbit-recheck", "qbit-remove-unreg"])
 
+    def test_a_file_left_behind_is_never_to_be_deleted_by_hand(self):
+        """1.2.10 (K1): the button refuses what the row used to send to a delete by hand"""
+        self.start()
+        self.svc.cfg["quarantine"] = {"enabled": True}
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        path = os.path.join(self.svc.state_dir, "torrent-audit.json")
+        one = {"path": "/m/torrents/Rare.1999.mkv", "gb": 1, "age_days": 9, "file": True}
+        named = "Radarr also sends torrents to Deluge, which isn't set up here"
+        for more, doubt, end, acts in (({}, "", "first, then quarantine it: that can be undone.", True), ({"file": False}, "", "first.", False),
+                                       ({"hardlinked": True}, "", "first.", False), ({}, named, "first.", False)):
+            I.wjson(path, {"orphans": [dict(one, **more)], "orphans_doubt": doubt})
+            row = next(i for i in self.svc.fix_items() if ":orphan:" in i["id"])
+            self.assertEqual(row["fix"], "It may be left behind by a removed torrent. Check your torrent clients " + end)
+            self.assertEqual((bool(row.get("acts")), named in row["detail"]), (acts, bool(doubt)))
+        I.wjson(path, {"orphans": [], "orphans_untold": "Deluge's file lists couldn't be read"})
+        row = next(i for i in self.svc.fix_items() if i["id"].endswith("orphans-untold"))
+        self.assertTrue(row["info"])
+        self.assertIn("Check that Deluge answers", row["fix"])
+        self.assertIn("Deluge's file lists couldn't be read", row["detail"])
+        I.wjson(path, {"orphans": [], "orphans_untold": "Deluge has no file list for Quarry Lane", "orphans_untold_torrent": "Quarry Lane"})
+        row = next(i for i in self.svc.fix_items() if i["id"].endswith("orphans-untold"))
+        self.assertIn("Look at that torrent in Deluge", row["fix"])
+
+    def test_a_button_that_did_only_a_part_says_what_it_did(self):
+        """1.2.10 (M1): "ok": false with a message is the tool's own answer, not a broken one. The owner has to know that a file
+        was deleted, and which torrents were changed"""
+        self.start()
+        for f, said in (({"do": "quarantine-undo", "target": "q20261201120000ab12"}, "Nothing was moved back from the quarantine; not moved: a.mkv"),
+                        ({"do": "qbit-recheck", "target": H3}, "qBittorrent: stopped at Quarry Lane (timed out): 1 torrent done before it. Undo id: qa1")):
+            for answer, garbled in (({"ok": False, "message": said}, False), ({"ok": False}, True), ({"ok": False, "message": 5}, True), ([], True)):
+                self.svc.act_at.clear()
+                self.svc.act_runner = lambda args, t, a=answer, **kw: subprocess.CompletedProcess(args, 0, json.dumps(a) + "\n", "")
+                with mock.patch.object(self.svc, "act_args", lambda f: (["act", f["do"]], f["do"])), \
+                        mock.patch.object(self.svc, "recheck_after") as again, self.assertRaises(RuntimeError) as e:
+                    self.svc.act(dict(f, understood="1", keep="files"))
+                self.assertEqual([c.kwargs["refs"] for c in again.call_args_list], [] if garbled else [[]])  # checked, never "Fixed"
+                shown = S.act_error_words(f, e.exception)
+                self.assertEqual("couldn't read from its own tool" in shown, garbled, shown)
+                self.assertEqual(said in shown, not garbled, shown)
+
 
 if __name__ == "__main__":
     unittest.main()

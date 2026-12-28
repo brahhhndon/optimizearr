@@ -63,6 +63,10 @@ elsewhere, and the `Standard` list is the way back out. An entry that no longer 
 of one name) stops every move out of Keep and Efficient that run (`OUTBOUND MOVES SUPPRESSED`). A missing or empty
 list holds nothing back: with no list, no title leaves its copy, and a title you name under `Standard` leaves it.
 
+A title belongs in one list. When a file edited by hand has it in two, an entry with its id wins over one by name (1.2.10; the
+page always writes the id), else the later list does; a later `Keep` list always wins. The plan says which one is used, and
+Leaving Soon leaves a title alone that any `Keep` entry names. `overlay-pin` leaves such a title alone.
+
 **Radarr with Lossless as well.** Lossless goes by the file; Keep and Efficient go by your lists, and the lists win:
 
 1. A movie named in Keep or Efficient goes there even when its file is lossless x264, and out of `· Lossless` too.
@@ -171,7 +175,7 @@ The minimum score, the upgrade-until score and the upgrade step are **one settin
 `thresholds` in the library's entry in `config/instances.json`. Apply sets them in every profile the library scores
 (its `score_profiles`, their Lossless copies and its styles; an Efficient copy keeps its own until score, a style its
 own `until`, and a Keep copy never upgrades). A key you leave out keeps the default: the tier data's for a Managed
-library (`minFormatScore` -1000, `cutoffFormatScore` 3700, `minUpgradeFormatScore` 100, see
+library (`minFormatScore` -1000, `cutoffFormatScore` 3700, or 4100 in Radarr, `minUpgradeFormatScore` 100, see
 [tiers.md](tiers.md#profile-thresholds)), the pack's for a Language guards only library with a pack, and Radarr/Sonarr's
 own for a Ladder library.
 

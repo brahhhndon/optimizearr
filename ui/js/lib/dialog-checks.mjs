@@ -2,12 +2,13 @@
 // Live checks while a form is being filled in (1.1.0 PR 7). They read and advise; they never save or send a form:
 //   - Settings → Schedule: a job's When, as the save would read it, and when it would run next (GET
 //     /ui/api/schedule-preview, the server's own checks and words, service.py schedule_preview).
+//     Typing in one of its fields picks that field's button (1.2.10), as in Settings → Safety checks.
 //   - a quality size (Profiles → Quality size): min ≤ preferred ≤ max as typed (sizeProblem). The browser holds the
 //     form until it is right; the server checks it again when it is staged.
 //   - a number field with limits (Settings, the setup wizard): the browser's own message under the field as it is typed.
 // "Save and test" stays the form it is: it saves a key, and script never saves.
 
-import { sizeProblem } from "./dialog-rules.mjs";
+import { pickTyped, sizeProblem } from "./dialog-rules.mjs";
 import { setText } from "./dom.mjs";
 import { getJSON } from "./net.mjs";
 
@@ -31,6 +32,38 @@ function noteAfter(after, cls) {
   p.setAttribute("aria-live", "polite");
   after.after(p);
   return p;
+}
+
+// ---------------------------------------------------------------- a field picks its own button
+/** @type {{[k: string]: string}} */
+const WHEN_BUTTON = { at: "at", wd: "at", every: "every", unit: "every", cron: "cron" };
+
+/**
+ * @param {Element} box holds the buttons and their fields
+ * @param {(name: string) => string | undefined} buttonOf
+ */
+function typingPicks(box, buttonOf) {
+  box.addEventListener("input", (ev) => {
+    const el = ev.target;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) {
+      return;
+    }
+    const fields = [...box.querySelectorAll("input, select")].filter(
+      (x) => x instanceof HTMLInputElement || x instanceof HTMLSelectElement,
+    );
+    for (const f of pickTyped(fields, buttonOf, el)) {
+      const note = f.nextElementSibling;
+      if (note instanceof HTMLElement && note.classList.contains("num-check")) {
+        setText(note, ""); // it was about the value just taken back
+      }
+    }
+  });
+}
+
+function setUpGuards() {
+  for (const box of document.querySelectorAll("fieldset.hguard")) {
+    typingPicks(box, (name) => (name.startsWith("p_") ? "read" : undefined));
+  }
 }
 
 // ---------------------------------------------------------------- Settings → Schedule
@@ -104,6 +137,7 @@ function setUpSchedule() {
     const radio = box.querySelector('input[type="radio"][name^="kind_"]');
     const job = radio instanceof HTMLInputElement ? radio.name.slice(5) : "";
     if (box instanceof HTMLDetailsElement && /^[a-z][a-z0-9-]{0,40}$/.test(job)) {
+      typingPicks(box, (name) => (name.endsWith(`_${job}`) ? WHEN_BUTTON[name.slice(0, -job.length - 1)] : undefined));
       schedulePreview(box, job);
     }
   }
@@ -162,6 +196,7 @@ function setUpNumbers() {
 }
 
 if (typeof document !== "undefined") {
+  setUpGuards();
   setUpSchedule();
   setUpSizes();
   setUpNumbers();

@@ -284,7 +284,7 @@ Notifications, Login, General with the Connection and Config backups, Import set
 
 ## The image
 
-The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.9`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
+The image is `ghcr.io/brahhhndon/optimizearr`. `:latest` follows `main`, every push also gets a `:<short sha>` tag, and each version gets `:v<VERSION>` (pin that one, e.g. `:v1.2.10`, if you'd rather update on purpose). Each tag is built for linux/amd64 and linux/arm64 (64-bit: a Raspberry Pi with a 64-bit system, ARM NAS boxes, Apple Silicon). A fork's own build goes to `ghcr.io/<your account>/optimizearr`, private until you change the package's visibility.
 
 ## Only the formats: Recyclarr, Configarr or Profilarr
 
@@ -336,6 +336,17 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 | 1.0.10 | all of those, `service.fetch_metadata_gate`, `service.confirm_dialog`, and a library's `lo_label_cap` |
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
+
+## Moving to another server
+
+Never run two containers with a copy of the same `/config`, also not to try the new one: both would search, remove and
+pause, and neither knows of the other.
+
+1. On the old one, turn off space pause and mover pause by their own switches (**Settings → Rules → Torrent jobs**), not
+   only their jobs on Schedule. Wait until **To fix** lists no torrent they hold (mover pause: after the mover is done).
+2. Stop the old container, and leave it stopped.
+3. Copy the whole `/config` folder now, not before.
+4. Start the new container with that copy.
 
 ## Undoing and uninstalling
 

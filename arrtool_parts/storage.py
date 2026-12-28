@@ -444,7 +444,7 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
     mine, folders = _both_paths(sc, ap) if ap else set(), {_disk_name(x) for x in re.split(r"[\\/]", str(ap or ""))[:-1] if x}
     eps = {(e.get("seasonNumber"), e.get("episodeNumber")) for e in _file_episodes(cli, it.get("id"), f.get("id"))} \
         if copy and app == "sonarr" else set()
-    found, kept, unchecked = collections.defaultdict(list), [], []
+    found, kept, unchecked, unscanned = collections.defaultdict(list), [], [], []      # unscanned: 1.2.10, of a damaged movie
     scan = read_json_quiet(state_path(model, INTEGRITY_CACHE)) if copy and sc else None
     for x, (c, _a, items) in others.items():
         try:
@@ -481,6 +481,9 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                 kept.append([x, str(q.get("name") or "")[:60], sum(g.get("size") or 0 for g in own.values())])
                 if blind:
                     unchecked.append(x)
+                if app == "radarr" and sc and integrity_failed(scan, _map_path(ap, sc["path_map"]) or "") and integrity_not_scanned(
+                        scan, _map_path(str(next((p for p, g in fs if g is big), "")), sc["path_map"]) or ""):
+                    unscanned.append(x)
         except Exception:                        # noqa: BLE001  half read: not read
             unread.append(x)
     maps = sc["path_map"] if sc else {}
@@ -521,7 +524,14 @@ def file_delete_check(model, cli, n, app, it, f, copy=False):
                "the title there.")
     elif copy and not kept:
         why = "No other library has a copy of it now, so this may be your only copy."
-    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": copies_unchecked_words(unchecked)}
+    return {"refused": why, "kept": kept, "unchecked": unchecked, "unchecked_words": " ".join(
+        x for x in (copies_unchecked_words(unchecked), copies_unscanned_words(unscanned)) if x)}
+
+
+def copies_unscanned_words(libs):
+    """a damaged movie's other copy that the integrity scan hasn't read yet (libs: where it is), or "" """
+    return (f"The other copy ({', '.join(libs)}) hasn't been scanned yet, so it may be damaged too: play it first."
+            if libs else "")
 
 
 def copies_unchecked_words(unchecked):
@@ -829,6 +839,12 @@ def storage_damaged(per, model):
             if isinstance(f, dict) and key(d, it)[1] and len(libs[key(d, it)]) > 1 and \
                     integrity_failed(cache, _map_path(_arr_file_path(it, f) or "", pm) or ""):
                 f["bad"] = True
+    hurt = {key(d, it) for d in per.values() for it, f in d["files"] if isinstance(f, dict) and f.get("bad")}
+    for d in per.values():
+        for it, f in d["files"] if d["app"] == "radarr" else ():       # 1.2.10: the movie's other copy may be no better
+            if isinstance(f, dict) and key(d, it) in hurt and not f.get("bad") and \
+                    integrity_not_scanned(cache, _map_path(_arr_file_path(it, f) or "", pm) or ""):
+                f["unscanned"] = True
 
 
 def _named_file(r):
@@ -1123,6 +1139,16 @@ def copies_doubt_words(doubt):
             "uhd": "one is 4K and the other isn't: often kept on purpose"}.get(doubt, "")
 
 
+def _gb_once(side, shared):
+    """GB of these copies with each file once (1.2.10): a file that two of the libraries list was added for both. By file, as
+    a series can share only some"""
+    seen, twice = set(), 0
+    for r in side:
+        twice += sum(f.get("size") or 0 for _it, f in r["raw"] if seen & set(shared.get((r["instance"], f.get("id"))) or ()))
+        seen.add(r["instance"])
+    return round(sum(r["gb"] for r in side) - twice / 1e9, 2)
+
+
 def storage_duplicates(per, model=None, shared=None, disk=None):
     """per: {instance: {"app", "items", "files"}} -> (duplicates, 4K copies). The same tmdbId (Radarr) or tvdbId
     (Sonarr) with files in two instances. Two non-4K (or two 4K) instances: a duplicate, unless it is a series whose
@@ -1177,7 +1203,7 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 r["replace"] = rule["replace"][r["instance"]]
             if app == "radarr":
                 one_ = max(by[r["instance"]], key=lambda x: x["size"])
-                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"], **({"bad": True} if one_.get("bad") else {}))
+                r.update(quality=one_["quality"], codec=one_["codec"], score=one_["score"], **{k: True for k in ("bad", "unscanned") if one_.get(k)})
         for side in (hd, uhd):
             split = {}
             if app == "sonarr" and len(side) >= 2:
@@ -1200,11 +1226,11 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
                 kinds = {storage_rows_uhd(by[n]) for n in libs}
                 doubt = "uhd" if len(kinds) > 1 and len(side) == 2 else rule["doubt"]
                 dups.append(dict(base, copies=side, kept=[n for n in rule["kept"] if n in libs],
-                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side) if one else
-                                                             sum(r["gb"] for r in side), 2), **split,
+                                 **({"doubt": doubt} if doubt else {}), gb=round(max(r["gb"] for r in side), 2) if one else
+                                 _gb_once(side, shared), **split,
                                  **({"one_file": True} if one else {})))
         if hd and uhd:
-            copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
+            copies.append(dict(base, copies=hd + uhd, gb_4k=_gb_once(uhd, shared)))
         for r in rows:
             if app == "radarr" and r["file"] is not None:
                 r["name"] = r["names"][0][1]            # 1.2.8: Delete this copy… names the file it is about (path is the folder)
@@ -1815,7 +1841,7 @@ def storage_file_row(n, app, it, f, durations=None, pm=None):
             not isinstance(f.get("customFormatScore"), bool) else None,
             "quality": str(q.get("name") or "")[:60], "path": path[:600],
             **({"no_search": out} if out else {}), **({"eps": f["eps"]} if isinstance(f.get("eps"), list) else {}),
-            **({"bad": True} if f.get("bad") is True else {}),
+            **({"bad": True} if f.get("bad") is True else {}), **({"unscanned": True} if f.get("unscanned") is True else {}),
             **({"points": it["points"]} if app == "radarr" and isinstance(it.get("points"), str) else {}),
             # a series' page in Sonarr (/series/<slug>): Storage → Copies links it
             **({"slug": str(it["titleSlug"])} if app == "sonarr" and isinstance(it.get("titleSlug"), str)
@@ -2785,34 +2811,20 @@ def quarantine_references(model, clients, snap, per=None):
             refs.add(os.path.normpath(lp))
             refs.add(os.path.realpath(lp))
             refs.update(os.path.normpath(lp) + x for x in UNFINISHED_EXTS)
-        got, why = _deluge_file_paths(snap)
+        why = _deluge_references(snap, refs)
         if why:
             return None, why
-        refs |= got
     return refs, ""
 
 
-def _deluge_file_paths(snap):
-    """1.2.8 (H6-3): where Deluge's own file lists say its files are -> (paths, "") or (set(), why not known). A name set by
-    hand there names no file, so the path built from it protects nothing"""
-    rows = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"]
-    if not rows:
-        return set(), ""
-    try:
-        lists = _snap_client(snap, rows[0][1]).all_files()
-    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
-        return set(), "Deluge's file lists couldn't be read, so a torrent using it can't be ruled out"
-    pm, out = (snap.get("path_maps") or {}).get("deluge"), set()
-    for h, t in rows:
-        save, files = lists.get(str(h).lower(), ("", []))
-        if not files and t.get("has_metadata") is False:
-            continue                                    # a magnet link with no file list yet: no files
-        paths = [_map_path(f"{save.rstrip('/')}/{f[0]}", pm) if save and f[0] and isinstance(f[0], str) else None for f in files]
-        if not paths or not all(paths):
-            return set(), f"Deluge gives no path here for the files of {_xs_names({h}, snap)}, so it can't be ruled out"
-        for p in paths:
-            out |= {os.path.normpath(p), os.path.realpath(p)}
-    return out, ""
+def _deluge_references(snap, refs):
+    """1.2.10 (H6-3): adds every file Deluge lists for its torrents to refs -> "" or why it can't be told"""
+    paths, why, _which = _deluge_paths(snap, (snap.get("path_maps") or {}).get("deluge"))
+    for name, p in paths:
+        if not p:
+            return f"Deluge's torrent {name} has a file with no path here, so a file it uses can't be ruled out"
+        refs.update((os.path.normpath(p), os.path.realpath(p)))
+    return why
 
 
 def _move_no_replace(src, dst):
@@ -2893,7 +2905,7 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
         return out(ok=True, preview={"do": "quarantine-undo", "rows": rows, "batch": b})
     report_only_gate("a quarantine move back")
     j = _ActJournal(jpath, f"Quarantine undo {b}: {plural_n(sum(r['ok'] for r in rows), 'file')}")
-    moved, failed = 0, []
+    moved, failed = 0, [f"{os.path.basename(r['dst'])}: {r['why']}" for r in rows if not r["ok"]]   # 1.2.10: said too
     for r in [x for x in rows if x["ok"]]:
         if os.path.lexists(r["dst"]):
             failed.append(f"{os.path.basename(r['dst'])}: a file is at its old place again")
@@ -2913,8 +2925,10 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
             continue
         j.write("quarantine", "MOVE", "rename", None, phase="ok", quarantine=summ)
         moved += 1
-    return out(ok=True, message=f"Moved {plural_n(moved, 'file')} back from the quarantine" +
-               (f"; not moved: {'; '.join(failed[:3])}" if failed else ""))
+    return out(ok=moved > 0, message=(f"Moved {plural_n(moved, 'file')} back from the quarantine" if moved else
+                                      "Nothing was moved back from the quarantine") +
+               (f"; not moved: {'; '.join(failed[:3])}" + (f"; and {len(failed) - 3} more" if len(failed) > 3 else "")
+                if failed else ""))
 
 
 # subtitle files that belong to a video beside it (Movie.srt, Movie.en.srt, Movie.en.forced.srt): a quarantined video
@@ -3039,7 +3053,7 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
     if refs is None:
         die(f"{why}: nothing was moved")
     day = day or f"{now():%Y%m%d}"
-    rows = []
+    rows, doubt = [], _orphan_doubt(snap) if any(cands[x]["source"] == "torrent-audit" for x in ids) else ""
     for x in ids:
         r = dict(quarantine_row(cands[x]["path"], conf["roots"], refs, day, forbid), id=x, source=cands[x]["source"])
         if r["source"] == "storage-audit":             # only a second copy leaves the library, and never on an old word
@@ -3048,6 +3062,8 @@ def act_quarantine(model, args, jpath, out, clients=None, snap=None, day=None):
                 r.update(ok=False, why=why)
         elif r["ok"]:                                  # an orphan in a torrent folder: nothing looked for another copy
             r["no_kept"] = True
+            if doubt:
+                r.update(ok=False, why=doubt)
         rows.append(r)
     rows = quarantine_with_sidecars(rows, conf["roots"], refs, day, forbid, said)
     if preview:
@@ -3392,6 +3408,23 @@ def integrity_failed(cache, path):
             if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
                 return True
     return False
+
+
+def integrity_not_scanned(cache, path):
+    """1.2.10 (L4-3): this very file (path: here on the disk) has no answer from the integrity scan yet: not scanned, changed
+    since, or it couldn't be checked"""
+    for p in dict.fromkeys((os.path.normpath(path), os.path.realpath(path))):
+        c = cache.get(p) if isinstance(cache, dict) else None
+        if isinstance(c, dict) and (c.get("ok") or c.get("kind") in INTEGRITY_FAIL_KINDS):
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            if c.get("key") == f"{st.st_size}:{int(st.st_mtime)}":
+                return False
+    return True
+
+
 INTEGRITY_SAVE_SECS = 60               # the cache is written this often while it probes, so a killed run keeps its work
 INTEGRITY_JOB_SHARE = 0.8              # a run stops by itself at this share of the service's job timeout
 INTEGRITY_CACHE = "integrity-scan-cache.json"
@@ -4151,7 +4184,7 @@ def watch_stats(model, days, now_ts=None, fresh=False):
             cache = json.load(fh)
         if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
                 isinstance(cache.get("at"), (int, float)) and cache.get("days") == days and \
-                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict) and not fresh:
+                0 <= now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("stats"), dict) and not fresh:
             return cache["stats"]
     except (OSError, ValueError):
         pass
@@ -4262,8 +4295,16 @@ def _watch_by_title(stats, app, title, year):
     return w
 
 
-def _overlay_variant(model, name, app, it):
-    """the Keep/Efficient list overlay.json puts this title in (None: neither)"""
+def _overlay_variant(model, name, app, it, any_keep=False):
+    """the Keep/Efficient list overlay.json puts this title in (None: neither), the first in the file. any_keep (1.2.10):
+    "Keep" when any Keep entry names it: a hand edit can have it in Efficient first, and what asks before a delete or an
+    unmonitor must not read only that"""
+    lists = list(_overlay_lists_of(model, name, app, it))
+    return "Keep" if any_keep and "Keep" in lists else lists[0] if lists else None
+
+
+def _overlay_lists_of(model, name, app, it):
+    """each list of overlay.json with an entry that names this title, in the file's order"""
     block = ((model.o.get("instances") or {}).get(name) or {}).get("variants") or {}
     idk = WATCH_ID[app]
     for v, lst in block.items() if isinstance(block, dict) else []:
@@ -4272,12 +4313,11 @@ def _overlay_variant(model, name, app, it):
                 continue
             if e.get(idk) and it.get(idk):
                 if e[idk] == it[idk]:
-                    return v
+                    yield v
                 continue
             if str(e.get("title") or "").lower() == str(it.get("title") or "").lower() and \
                     (e.get("year") is None or e.get("year") == it.get("year")):
-                return v
-    return None
+                yield v
 
 
 def _has_copy(app, it):
@@ -4422,7 +4462,7 @@ def watch_audit(model, clients, stats, now_ts=None, since=None, who="Tautulli's 
                 hrs = sum(runtime_hours(f.get("mediaInfo"), it.get("runtime")) for f in fs)
             profile = profiles.get(it.get("qualityProfileId"), "")
             variant = variant_of(profile)
-            listed = _overlay_variant(model, n, app, it)
+            listed = _overlay_variant(model, n, app, it, any_keep=True)
             w = _watch_seen(stats, app, it.get("title"), it.get("year"), items_of(app, it))
             unknown = bool(plays["why"]) or not plays["names"] and _plays_unknown(items_of(app, it))
             gbh = gb / hrs if hrs else 0

@@ -18,7 +18,8 @@ import test_safe_commands as SC  # noqa: E402
 NOW = datetime.datetime(2026, 12, 15, 12, 0)
 SCORECARD = {"at": "2026-12-15T10:00:00", "indexers": [
     {"indexer": "Alpha", "priority": 25, "suggest": 10}, {"indexer": "Beta", "priority": 25, "suggest": 25}],
-    "indexer_health": {"rows": [{"name": "Alpha", "id": 5}, {"name": "Beta", "id": 6}]}}
+    "indexer_health": {"rows": [{"name": "Alpha", "id": 5, "privacy": "public"},
+                                 {"name": "Beta", "id": 6, "privacy": "public"}]}}
 SEARCH = {"fix_lanes": {"language": {"targets": 110}, "badfile": {"targets": 26}, "hdr": {"targets": 0}}}
 PLEX_CHECK = {"sections": [{"title": "Movies", "type": "movie", "key": "1", "roots": ["/media/movies"]},
                            {"title": "TV <Shows>", "type": "show", "key": "2", "roots": ["/media/tv"]}],
@@ -155,6 +156,35 @@ class Gather(unittest.TestCase):
         self.assertFalse(rs["apps:mm-episode-title"]["ticked"])
         self.assertTrue(rs["lanes:badfile"]["custom"])                    # the owner's 3 a day: never "corrected"
         self.assertNotIn("lanes:badfile", [r["id"] for r in S.recommend_open(self.svc)])
+
+    def test_priorities_you_may_have_set_are_not_ticked(self):
+        """1.2.10 (F15-1): the row was ticked over priorities set by hand"""
+        r = self.recs()["indexers:suggested"]
+        self.assertEqual((r["ticked"], r["note"]), (True, ""))
+        rep = self.svc.reports["scorecard"] = copy.deepcopy(SCORECARD)
+        rep["indexers"][0].update(priority=12)
+        r = self.recs()["indexers:suggested"]
+        self.assertFalse(r["ticked"])
+        self.assertIn("you may have chosen their priority: Alpha.", r["note"])
+        rep["indexers"][0].update(priority=25)
+        for v in ("private", "semiPrivate", None):                              # None: not read is not public
+            rep["indexer_health"]["rows"][0]["privacy"] = v
+            r = self.recs()["indexers:suggested"]
+            self.assertFalse(r["ticked"], v)
+            self.assertIn("Not known to be public: Alpha.", r["note"])
+        h = S.render_recommended(S.recommendations(self.svc), {}, now=NOW)
+        self.assertIn("name=rec value='indexers:suggested'>", h)                 # not checked
+        self.assertIn("Not known to be public: Alpha.", h)
+
+    def test_declined_priorities_stay_declined_when_the_numbers_change(self):
+        r = self.recs()["indexers:suggested"]
+        S.decisions_record(self.tmp, [{"id": r["id"], "state": "declined", "fp": r["fp"], "what": r["title"]}], NOW)
+        rep = self.svc.reports["scorecard"] = copy.deepcopy(SCORECARD)
+        rep["indexers"][0].update(suggest=14)
+        self.assertNotEqual(self.recs()[r["id"]]["fp"], r["fp"])
+        self.assertNotIn(r["id"], [x["id"] for x in S.recommend_open(self.svc)])
+        led, _ = S.decisions_read(self.tmp)
+        self.assertIn(f"name=id value='{r['id']}'", S.render_recommend_declined(S.recommendations(self.svc), led, NOW))
 
     def test_no_fix_searches_while_the_upgrade_search_is_off(self):
         self.svc.svc = {"jobs": {"sweep": {"enabled": False}}}

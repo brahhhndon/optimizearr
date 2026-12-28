@@ -320,8 +320,12 @@ def legacy_place_score(levels, place, cutoff, gap):
     1.1.1: the cutoff (3700, QxR) sits inside the ladder, so a place over it is kept as its own score, not pulled
     down to the cutoff: a file there is never replaced either way, and a rank of the owner's there still outranks the
     ranks under it when a release is grabbed. Where the cutoff is over every rank (5600 before 1.1.1) nothing changes.
+    1.2.10: between a rank under the cutoff and one over it, the place stays a point under the cutoff (movies stop at
+    4100: above QxR is 4099), or the rank above could never replace the file, as the place says it does. A file there
+    with any bonus reaches the cutoff and is kept (legacy_where_words says so).
 
-    The default ladder (gap 100, cutoff 3700): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100, Tier 5
+    The default ladder (gap 100, cutoff 3700; 4100 in Radarr): above Tier 1 5500, Tier 2 5100, Tier 3 4600, Tier 4 4100
+    (4099 in Radarr), Tier 5
     3600, Tier 6 3100, Large x264 2600, Tier 7 2350, x264 Tier 1 2100, x264 Tier 2 1700, x264 Tier 3 1650, MeGusta /
     Tier 8 1600; below each is the score above the next rank down (below Tier 7 2100), below the last 500."""
     if place == "default":
@@ -335,15 +339,19 @@ def legacy_place_score(levels, place, cutoff, gap):
     if i is None:
         raise ValueError("that rank isn't on this library's ladder: pick another")
     lv = levels[i]
+
+    def under_line(score, below):
+        # `below`: the rank right under the place (None: there is none)
+        return int(cutoff) - 1 if below and below["hi"] < int(cutoff) <= score else score
     if m.group(1) == "below":
-        return lv["lo"] - gap
+        return under_line(lv["lo"] - gap, levels[i + 1] if i + 1 < len(levels) else None)
     # over the top rank: the cutoff, or where the cutoff sat before 1.1.1 (four steps over the top rank: above Prof
     # stays 5,500) when it is lower now
     up = levels[i - 1]["lo"] if i > 0 else max(int(cutoff), lv["hi"] + 4 * gap)
     if i > 0 and lv["hi"] > up - gap and set(lv["keys"]) & LEGACY_OWN_LEVEL_KEYS and \
             set(levels[i - 1]["keys"]) & LEGACY_OWN_LEVEL_KEYS:
         return up - gap                            # two x264 tiers closer than gap: under K, K still doesn't replace it
-    return max(lv["hi"], up - gap)
+    return under_line(max(lv["hi"], up - gap), lv if i > 0 else None)
 
 
 def legacy_where_words(score, levels, cutoff, gap):
@@ -361,8 +369,11 @@ def legacy_where_words(score, levels, cutoff, gap):
         return f"below every rank: a release ranked {rep[-1]['name']} or higher replaces it"
     # as the Ladder draws it (PIC-19): a peer may have its very score, or up to a step more
     at = "sits above" if score > peer[0]["hi"] else "has the same score as" if score == peer[0]["hi"] else "sits just below"
+    # 1.2.10: a point under the line (legacy_place_score): any bonus takes such a file to it
+    kept = (f". A file with a bonus (service, edition, repack, lossless sound) reaches {fmt_n(cutoff)}, where upgrades "
+            "stop, and is kept" if isinstance(cutoff, int) and score == cutoff - 1 else "")
     return (f"{at} {peer[0]['name']}: a release ranked {rep[-1]['name']} or higher replaces it; "
-            f"{peer[0]['name']} doesn't")
+            f"{peer[0]['name']} doesn't{kept}")
 
 
 def legacy_place_words(d, place):
@@ -388,7 +399,7 @@ def legacy_ladder(model, lib):
     R = b.build()
     S, d = R["scores"], model.d
     th = R.get("thresholds") or {}
-    cutoff = th.get("cutoffFormatScore", (d.get("thresholds") or {}).get("cutoffFormatScore", 3700))
+    cutoff = th.get("cutoffFormatScore", arrtool.shipped_thresholds(d, b.app).get("cutoffFormatScore", 3700))
     gap = th.get("minUpgradeFormatScore", 1)
     gap = gap if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0 else 1
     raw = [(S[cf], t, rank_level_name(d, t, cf)) for t, cf in R["tier_cf"].items() if cf in S]
@@ -904,10 +915,10 @@ def staged_run_plan_html(back_words="Changes", state=None):
     waiting for Apply (a link to Changes, where Apply… has its own confirm); Run plan only when one is needed"""
     step, n = (state or {}).get("step"), _int((state or {}).get("n"))
     if step == "planning":
-        return ("<span class=mut role=status><b>Planning…</b> It only reads Radarr and Sonarr. This page shows the next "
-                "step when it is done.</span>")
+        return ("<span class=mut role=status><b>Planning…</b> <span class=lrx>It only reads Radarr and Sonarr. This page "
+                "shows the next step when it is done.</span></span>")
     if step == "applying":
-        return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes shows how far it is →</a></span>"
+        return "<span class=mut role=status><b>Applying…</b> <a href='/changes'>Changes <span class=lrx>shows how far it is </span>→</a></span>"
     if step == "apply":
         # PIC-17: what is staged and what the plan changes are two counts: said apart
         return ("<a class='btn pri' href='/changes'>Review and Apply →</a> <span class=mut>"
@@ -993,6 +1004,16 @@ def prefs_ladder_summary(v):
     yours = (f"{_e(plural(mine, 'rank'))} {'has' if mine == 1 else 'have'} a place, a score or a rank of yours."
              if mine else "Every rank has its default place and score.")
     return f"<p class=prefsum><span class=ln>{best}</span> <span class=ln>{yours}</span></p>"
+
+
+def threshold_ladder_href(lib):
+    """ranks-15 (1.1.2): the Ladder's score thresholds form for one library (its When upgrades stop card, the form open)"""
+    return page_url(LADDER_PATH, lib=lib, th="1") + "#lband"
+
+
+def stop_score_link(lib):
+    """1.2.10: beside a line that says a file has reached its score: the way to that score on the Ladder"""
+    return f"<a href='{_e(threshold_ladder_href(lib))}'>See or change where upgrades stop →</a>"
 
 
 def prefs_until_html(v):
@@ -1160,7 +1181,8 @@ def styles_source_words(r, app):
 
 def render_styles(v, note="", err="", select_all=False, hide_staged=False):
     """/styles: one Managed library's titles in one list, filtered, each with a tick box for Stage selected.
-    select_all: every row not staged yet starts ticked; hide_staged: rows already staged are left out (1.1.2)"""
+    select_all: every row not staged yet starts ticked; hide_staged: styles_view left out the
+    titles staged already (1.1.2)"""
     lib = v.get("library")
     out = [flash_html(note, err)]
     if lib is None:
@@ -1224,11 +1246,8 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                     page=v.get("page") if _int(v.get("page")) > 1 else "")
     fid = "bulk-styles"
     ov = {lib: list(v.get("stage") or [])} if v.get("stageable") else {}       # bulk_cb: this library takes one
-    rows = v.get("rows") or []
-    hidden = 0
-    if hide_staged:
-        hidden = sum(1 for r in rows if r.get("staged"))
-        rows = [r for r in rows if not r.get("staged")]
+    rows, hidden = v.get("rows") or [], _int(v.get("hidden"))
+    hid = f"{plural(hidden, 'staged title')} hidden" if hidden else ""
     # 1.1.2 (R08-5): the bulk bar comes after the table, so its sticky foot follows the ticked rows
     bar = bulk_bar(fid, BULK_POST, here, [styles_move_button(x) for x in v["stage"]],
                    "<span class=mut><span class=tkoff>Tick titles first.</span> Nothing changes in Radarr and "
@@ -1237,7 +1256,10 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                    + f"<span class=bsall>{select_all_links(here, select_all)}</span>") \
         if v.get("stage") and rows else ""
     if not rows:
-        out.append(nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
+        shown = page_url(STYLES_PATH, lib=lib, style=style, q=v.get("q"), src=v.get("src"), mostly=v.get("mostly"))
+        out.append(f"<p class='mut emptyl'>Every title listed here is staged already: {_e(hid)}. "
+                   f"<a href='{_e(shown)}'>Show staged titles</a></p>" if hidden else
+                   nothing_matches(v.get("q"), page_url(STYLES_PATH, **keep), f" in {style}") if
                    (v.get("q") or v.get("src") or v.get("mostly")) else
                    f"<p class='mut emptyl'>No title of {_e(lib)} is in {_e(style)}.</p>")
     else:
@@ -1259,8 +1281,7 @@ def render_styles(v, note="", err="", select_all=False, hide_staged=False):
                    "<th class=num>x264 / x265</th><th>main groups</th><th>where the choice comes from</th></tr>"
                    + "".join(body) + "</table>" + bar)
         n_, pg, pages = _int(v.get("total")), _int(v.get("page")) or 1, _int(v.get("pages")) or 1
-        nav = [f"{_e(plural(n_, 'title'))}"] + ([f"{_e(plural(hidden, 'staged title'))} hidden on this page"]
-                                                 if hidden else [])
+        nav = [f"{_e(plural(n_, 'title'))}"] + ([_e(hid)] if hid else [])
         if pages > 1:
             nav.append(f"page {pg} of {pages}")
 

@@ -205,9 +205,10 @@ class SizeSum(unittest.TestCase):
 
     def test_demo(self):
         h = page("/changes")
-        rows = [float(x) for x in re.findall(r"data-label='Space'><div class=v>about ([\d.]+) GB smaller<", h)]
-        head = re.search(r"<div class=applystrip><p>[^<]*<b>about ([\d.]+) GB smaller</b>", h)
-        self.assertTrue(rows and head)
+        rows = [float(x) for x in re.findall(r"data-label='Space'(?: data-stk)?><div class=v>about ([\d.]+) GB smaller(?:<| in all:)", h)]
+        head = re.search(r"<div class=applystrip><p>[^<]*<b>about ([\d.]+) GB smaller(?:</b>| in all:)", h)
+        self.assertEqual(len(rows), 2)                      # 1.2.10: radarr's own total has two parts (x264, better releases)
+        self.assertTrue(head)
         self.assertEqual(float(head.group(1)), sum(rows))
 
 

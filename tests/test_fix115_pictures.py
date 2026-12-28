@@ -41,8 +41,9 @@ def words(h):
 class Ladder(unittest.TestCase):
     def test_today_s_rule_and_the_next_apply_s_are_said_apart(self):
         for lib in LIBS:
+            first = "Sartre" if lib.startswith("radarr") else "QxR"         # 1.2.10: movies stop at 4,100, TV at 3,700
             h = words(page("/ladder?lib=" + lib))
-            self.assertRegex(h, r"After the next Apply it stops replacing a file once it is x265 QxR or better "
+            self.assertRegex(h, rf"After the next Apply it stops replacing a file once it is x265 {first} or better "
                                 r"\(today: 5,600 points\) and has the quality its profile asks for\.", lib)
             self.assertIn("Kept " + S.LADDER_KEPT_THEN, h, lib)
             self.assertNotIn("It stops replacing a file", h, lib)
@@ -100,7 +101,7 @@ class Ladder(unittest.TestCase):
         self.assertNotIn("<b class=lph>Move</b>", row)
 
     def test_what_is_counted_is_said(self):
-        self.assertRegex(words(page("/ladder?lib=radarr&tab=groups")), r"611 groups in 17 lists of radarr \(each rank, and LQ\)")
+        self.assertRegex(words(page("/ladder?lib=radarr&tab=groups")), r"610 groups in 17 lists of radarr \(each rank, and LQ\)")
         self.assertRegex(words(page("/styles/about?lib=radarr")), r"\d+ rows on its ladder \(ranks, legacy labels, no rank and LQ\)")
 
     def test_what_if_beside_the_move_form(self):
@@ -113,7 +114,7 @@ class Ladder(unittest.TestCase):
 
     def test_styles_says_today_and_after_apply(self):
         h = words(page("/styles/about?lib=radarr"))
-        self.assertIn("5,600 today, 3,700 after Apply", h)
+        self.assertIn("5,600 today, 4,100 after Apply", h)
         self.assertIn("4,800 today, 2,200 after Apply", h)
         self.assertNotRegex(words(page("/styles/about?lib=radarr", APPLIED)), r"today, [\d,]+ after Apply")
 

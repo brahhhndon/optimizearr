@@ -452,7 +452,8 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # writes it so): shown, with no field, so a save leaves it as it is
             out_rows.append(help_line(f"{label}: set for each kind of problem in the config file ("
                                       + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in val.items()
-                                                  if not str(k).startswith("_")) + "); change it there."))
+                                                  if not str(k).startswith("_")) + "); change it there.").replace(
+                                "<span ", f"<span id='{_e(fid)}' ", 1))        # 1.2.10: the search box opens the card here
         else:
             env = kind == "env"
             # 6.2: no gray example that reads as a value: the example is the line under the field. A number's
@@ -464,7 +465,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # a variable field asks for a NAME, said in the label; the secret itself goes on Settings → Keys
             shown_lbl = ("Name for its " + label[len("Variable with its "):]) if env and \
                 label.startswith("Variable with its ") else label
-            out_rows.append(f"<label>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
+            out_rows.append(f"<label id='{_e(fid)}'>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
                         + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
@@ -1301,6 +1302,46 @@ def leaving_soon_off(cfg):
     return isinstance(ls, dict) and ls.get("enabled") is not True
 
 
+OWN_LIBRARY_SETTINGS = (("sweep", "own_score_under", "its number for the Your own scores search"),
+                        ("sweep", "hold_hdr", "its hold on files with HDR"),
+                        ("sweep", "hold_lossless", "its hold on files with lossless sound"),
+                        ("import_check", "library_language", "its language"))
+
+
+def own_library_settings(cfg, name, drop=False):
+    """1.2.10 (K3-2): the settings that are one library's own (OWN_LIBRARY_SETTINGS), in words, as the config has them for
+    library name. drop: they are taken out of cfg too: a library added later under that name would take them on"""
+    out = []
+    for top, key, words in OWN_LIBRARY_SETTINGS:
+        b = cfg.get(top) if isinstance(cfg, dict) else None
+        d = b.get(key) if isinstance(b, dict) else None
+        if isinstance(d, dict) and name in d and not str(name).startswith("_"):
+            out.append(words)
+            if drop:
+                d.pop(name)
+                if not d:
+                    b.pop(key)
+    return out
+
+
+def library_goes_with(cfg, name):
+    """what config_library_out takes out beside the library itself, in words for the confirm: " with its language and ...", or "" """
+    ls = cfg.get("leaving_soon") if isinstance(cfg, dict) else None
+    own = own_library_settings(cfg, name)
+    if leaving_soon_off(cfg) and isinstance(ls.get("libraries"), dict) and name in ls["libraries"]:
+        own.append("its Leaving Soon rules (Leaving Soon is off)")
+    return (", with " + ", ".join(own[:-1]) + (" and " if len(own) > 1 else "") + own[-1]) if own else ""
+
+
+def config_library_out(c, name):
+    """library name out of the config c, as Remove… and Stop checking both do it: with its own number and language, and its
+    entry in a Leaving Soon that is off"""
+    (c.get("instances") or {}).pop(name, None)
+    if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
+        c["leaving_soon"]["libraries"].pop(name, None)
+    own_library_settings(c, name, drop=True)
+
+
 def config_refs(cfg, name):
     """where the config names library name outside its own instances entry: ["queue_clean.protected_libraries",
     "leaving_soon.libraries.radarr", ...]. Only the fields that hold library names (the config check reads each one
@@ -1309,7 +1350,8 @@ def config_refs(cfg, name):
     and skip_instances, detect_deletions.instances, fleet.skip and fleet.pairs (both sides), and the instances a
     plex / jellyfin / emby sections object lists under each section. A free string that happens to equal the name
     (a qBittorrent category in a category move, a Plex section called the same, fleet.baseline's app keys) is not a
-    reference"""
+    reference. Nor is a library's own number or language (own_library_settings): they go with it, and Add a library takes out
+    what an older version left behind"""
     cfg = cfg if isinstance(cfg, dict) else {}
     out = []
 
@@ -1355,7 +1397,7 @@ def config_refs(cfg, name):
 
 def config_refs_where(cfg, name, removing=False):
     """config_refs as [(words, link or None)], one per block, in config_refs' order. removing: what still stands in
-    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
+    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… and Stop checking take its entry out too)"""
     out = []
     for r_ in config_refs(cfg, name):
         top = re.split(r"[.\[]", r_, maxsplit=1)[0]
@@ -1424,11 +1466,14 @@ def instance_add_mutation(f, cfg):
         entry["discovery_url"] = url
 
     def mutate(c):
+        own_library_settings(c, name, drop=True)
         c.setdefault("instances", collections.OrderedDict())[name] = copy.deepcopy(entry)
+    left = own_library_settings(cfg, name)
     how = (f"its key is kept under {env} (paste it below, or later on Settings → Keys)" if static else
            "the name must be its folder in the appdata share, which is where its key is read")
     return mutate, (f"add the {app} library {name} at {url or 'its discovered address'}, Read only "
-                    f"until you make it managed; {how}")
+                    f"until you make it managed; {how}" + (f". Taken out first, from an earlier library of that name: {' and '.join(left)}"
+                                                           if left else ""))
 
 
 def default_key_env(name):
@@ -1584,7 +1629,8 @@ def instance_add_many_mutation(f, cfg):
         m, _what = instance_add_mutation({"new_name": n, "new_app": app}, work)   # the same checks, in turn
         m(work)
         muts.append(m)
-        said.append(f"{n} ({app})")
+        left = own_library_settings(cfg, n)
+        said.append(f"{n} ({app}" + (f"; taken out first, from an earlier library of that name: {' and '.join(left)}" if left else "") + ")")
 
     def mutate(c):
         for m in muts:
@@ -1609,11 +1655,9 @@ def instance_remove_mutation(f, cfg):
     i = insts[name]
 
     def mutate(c):
-        c["instances"].pop(name, None)
-        if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
-            c["leaving_soon"]["libraries"].pop(name, None)
+        config_library_out(c, name)
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
-                    "Optimizearr's config. Every "
+                    f"Optimizearr's config{library_goes_with(cfg, name)}. Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
                     "Radarr/Sonarr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
                     "(unused) so adding it back picks them up")
@@ -1634,7 +1678,7 @@ SCHEDULE_WRITER_DOES = {
     "plex-addedat": "changes Plex: puts original added dates back after upgrades",
     "leaving-soon": "changes the Leaving Soon collection in your media server",
     "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
-    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
+    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run), in Read only libraries too",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
     # both its switches: on, it looks; its own tick (indexer_retest_apply) lets it send. Turned on with that tick on
@@ -2762,11 +2806,33 @@ def every_drawn(spec):
     return ("minutes", format(round(h * 60, 2), "g")) if 0 < h < 1 else ("hours", format(h, "g"))
 
 
+def schedule_unpicked(n, f, spec):
+    """1.2.10 (F17-1): refuses, in words, a When field of job n typed beside a button that isn't picked: it was dropped
+    without a word. spec: the job as saved, which the untouched fields still say. An emptied field loses nothing"""
+    unit, every = every_drawn(spec)
+    said = {k: re.sub(r"\s+", " ", str(f.get(f"{k}_{n}") or "").strip()) for k in ("at", "wd", "every", "unit", "cron")}
+    said["at"] = typed_hhmm(said["at"])
+    was = {"at": str(spec.get("at") or "04:00"), "wd": str(spec.get("weekday") or "")[:3].lower(), "every": every,
+           "unit": unit, "cron": re.sub(r"\s+", " ", str(spec.get("cron") or "").strip())}
+    for kind, button, keys in (("at", "at", ("at", "wd")), ("every", "time between runs", ("every", "unit")),
+                               ("cron", "cron", ("cron",))):
+        if kind == f[f"kind_{n}"]:
+            continue
+        for k in keys:
+            if f"{k}_{n}" not in f or said[k] == was[k] or not (said[k] or k == "wd"):
+                continue
+            raise ScheduleFieldError(
+                f"{job_label(n)[0]}: you changed \u201c{button}\u201d to {said[k] or 'every day'}, but its button isn't "
+                f"picked. Pick it, or put the field back to {was[k] or ('every day' if k == 'wd' else 'empty')}.", n)
+
+
 def schedule_timing(n, f, spec=None):
     """a Schedule form's When for job n (kind_<n> and its fields) -> its timing ({"cron"}, {"every_hours"} or {"at"},
     with "weekday"); ScheduleFieldError in words for a value the save refuses. The save and the page's live preview
     (/ui/api/schedule-preview) both use it. spec: the job as saved: its time between runs, sent back as the field drew
-    it, stays as it is"""
+    it, stays as it is, and a field typed beside a button that isn't picked is refused (schedule_unpicked)"""
+    if spec is not None:
+        schedule_unpicked(n, f, spec)
     if f[f"kind_{n}"] == "cron":
         line = re.sub(r"\s+", " ", f.get(f"cron_{n}", "").strip())
         try:
@@ -2799,9 +2865,9 @@ def schedule_timing(n, f, spec=None):
                                      "15 minutes).", n)
         timing = {"every_hours": h}
     else:
-        at = f.get(f"at_{n}", "")
+        at = typed_hhmm(f.get(f"at_{n}", ""))
         if not _HHMM.match(at):
-            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 03:30 (24-hour clock).", n)
+            raise ScheduleFieldError(f"{job_label(n)[0]}: a time like 0330 or 03:30 (24-hour clock).", n)
         timing = {"at": at}
         if f.get(f"wd_{n}"):
             if f[f"wd_{n}"] not in WEEKDAYS:
@@ -3123,8 +3189,9 @@ def sweep_holds_changed(a, b):
     return sorted(out.items())
 
 
-def sweep_holds_field(sw, libs, typed=None):
-    """a line per library with its two ticks, and what they do"""
+def sweep_holds_field(sw, libs, typed=None, strays=()):
+    """a line per library with its two ticks, and what they do. strays (arrtool.sweep_hold_strays): names with a hold that
+    are no library, in amber"""
     libs = [str(x) for x in libs or ()]
     if not libs:
         return ""
@@ -3135,6 +3202,9 @@ def sweep_holds_field(sw, libs, typed=None):
                 f"{CONFIG_KEY_WORDS[k + '_sweep']}</span></label>")
     return ("<div id=hold-files><input type=hidden name=hold_shown value=1><b class=pacehd>Hold files with HDR or lossless sound</b>"
             + "".join(tick(k, n) for n in libs for k in arrtool.SWEEP_HOLDS.values())
+            + "".join(f"<div class='warn small'>A hold is set for {_e(n)}, and there is no library called {_e(n)}: it holds nothing. "
+                      "If you renamed the library, tick the hold for its new name. To end this message, take the old name out of "
+                      "<code>sweep.hold_hdr</code> and <code>sweep.hold_lossless</code> in the config file.</div>" for n in strays or ())
             + field_help(SWEEP_HOLD_WORDS, block=True) + "</div>")
 
 
@@ -3461,7 +3531,7 @@ def _minutes(sec):
     return format(round(sec / 60, 2), "g") if isinstance(sec, (int, float)) and not isinstance(sec, bool) else ""
 
 
-def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
+def sweep_pace_cell(sw, typed=None, lanes=None, libs=None, strays=()):
     """Schedule's upgrade-search row: its quiet hours and pace, in the normal schedule save. typed: a refused save's
     values (6.F3), shown instead of the saved ones. Every field one width (class pace), the field first, so they line
     up on a phone too (6.F12)"""
@@ -3502,7 +3572,7 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
                                          "Not used now: the config file turns this check off "
                                          "(<code>sweep.root_free_guard</code>).") + "</div>"
             + sweep_skip_file_only_field(sw, typed)
-            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed) + "</div><div class=pacecol>"
+            + sweep_first_field(sw, libs, typed) + sweep_holds_field(sw, libs, typed, strays) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")
 
@@ -3543,6 +3613,21 @@ def sweep_day_ceiling(sw):
         a, b = int(m.group(1)) * 60 + int(m.group(2)), int(m.group(3)) * 60 + int(m.group(4))
         quiet = (b - a) if a <= b else (1440 - a + b)
     return int(per_hour * (1440 - quiet) / 60)
+
+
+def sweep_pace(sw):
+    """1.2.10 (M5-2): what limits the upgrade search, for sweep_finish: "turns" (titles a day its batches and pauses
+    allow), "searches" (a day, by its two total limits; None: no limit), "limit" (the total limit that holds, in words),
+    "caps" ({kind: titles a day, None: no limit}) and "recheck" (days until a title comes up again)"""
+    sw = sw if isinstance(sw, dict) else {}
+    day, hour = (_int(sw.get(k)) for k in ("max_searches_per_day", "max_searches_per_hour"))
+    # its open hours x the hourly limit: the ceiling of a pace nothing else limits
+    by_hour = sweep_day_ceiling(dict(sw, batch=10 ** 6, pause=1)) if hour > 0 else None
+    said = [(n, w) for n, w in ((day if day > 0 else None, f"{plural(day, 'search', 'searches')} a day"),
+                                (by_hour, f"{plural(hour, 'search', 'searches')} an hour")) if n is not None]
+    n, w = min(said) if said else (None, "")
+    return {"turns": sweep_day_ceiling(dict(sw, max_searches_per_hour=None)), "searches": n, "limit": w,
+            "caps": arrtool.sweep_lanes(sw), "recheck": max(1, _int(sw.get("recheck_days", 30)))}
 
 
 def set_library_mode(c, n, mode, lad, pack=None):

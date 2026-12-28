@@ -7,14 +7,17 @@
 // tab, Settings tab and Settings place, each job's Schedule row, the ranks and release groups), read once from GET
 // /ui/api/jump?v=<the hash the header box names> and cached; the sidebar's own links stay as a fallback. When the one
 // match is a page, it is picked, so Enter opens it.
+// 1.2.10 (X4-1): the settings' own names are a second small file, GET /ui/api/jump-fields?v=<the hash the index names>:
+// a setting typed by its name opens its card at that field.
 
 import { setText } from "./dom.mjs";
 import { markLeaving } from "./live-pulse.mjs";
 import { getJSON, urlBase } from "./net.mjs";
 import { oneTimer, selectedFlags, stepPick, words } from "./power-calc.mjs";
 
-/** @typedef {{ label: string, href: string, words: string, sub?: string }} JumpEntry */
-/** @typedef {{ p?: [string, string, string][], j?: [string, string][], g?: string, r?: string[] }} JumpIndex */
+/** @typedef {[string, string]} JumpField a field's id on its page ("" for its card's own place), and its label */
+/** @typedef {{ label: string, href: string, words: string, sub?: string, fields?: JumpField[] }} JumpEntry */
+/** @typedef {{ p?: [string, string, string][], j?: [string, string][], g?: string, r?: string[], x?: string }} JumpIndex */
 /** @typedef {{ title: string, year: number | null, lib: string, href: string }} TitleHit */
 /** @typedef {{ q: string, release: string | null, titles: TitleHit[], total: number }} FindAnswer */
 
@@ -66,30 +69,58 @@ function sidebarPages() {
 
 const SCHEDULE_JOB_RX = /^[a-z][a-z0-9-]{0,40}$/;
 const GROUP_RX = /^[\w.&+-]{1,40}$/u;
+const HASH_RX = /^[0-9a-f]{12}$/;
+const ANCHOR_RX = /^[\w-]{0,80}$/;
+
+/**
+ * The settings' names by their card's address; anything of another shape is left out.
+ * @param {unknown} raw
+ * @returns {Map<string, JumpField[]>}
+ */
+function fieldsByCard(raw) {
+  /** @type {Map<string, JumpField[]>} */
+  const out = new Map();
+  for (const c of Array.isArray(raw) ? raw : []) {
+    if (Array.isArray(c) && typeof c[0] === "string" && SAME_SITE.test(c[0]) && Array.isArray(c[1])) {
+      out.set(
+        c[0],
+        c[1].filter(
+          (f) =>
+            Array.isArray(f) && typeof f[0] === "string" && ANCHOR_RX.test(f[0]) && f[1] && typeof f[1] === "string",
+        ),
+      );
+    }
+  }
+  return out;
+}
 
 /**
  * The server's index as jump entries: its pages and Settings places, each job's Schedule row, each rank and
  * release group (the Ladder's Groups with it typed in). Anything that isn't one of this site's own paths is left out.
  * @param {JumpIndex | null | undefined} ix
+ * @param {unknown} [fields] the settings' names, as /ui/api/jump-fields gives them
  * @returns {JumpEntry[]}
  */
-export function indexEntries(ix) {
+export function indexEntries(ix, fields) {
   /** @type {JumpEntry[]} */
   const out = [];
   if (!ix || typeof ix !== "object") {
     return out;
   }
+  const names = fieldsByCard(fields);
   for (const p of Array.isArray(ix.p) ? ix.p : []) {
     if (Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && SAME_SITE.test(p[1])) {
-      out.push({ label: p[0], href: p[1], words: typeof p[2] === "string" ? p[2] : "" });
+      out.push({ label: p[0], href: p[1], words: typeof p[2] === "string" ? p[2] : "", fields: names.get(p[1]) });
     }
   }
   for (const j of Array.isArray(ix.j) ? ix.j : []) {
     if (Array.isArray(j) && SCHEDULE_JOB_RX.test(String(j[0])) && typeof j[1] === "string") {
+      const href = `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`;
       out.push({
         label: `Settings › Schedule › ${j[1]}`,
-        href: `/settings?tab=schedule&open=${j[0]}#job-${j[0]}`,
+        href,
         words: `${j[0]} job when runs`,
+        fields: names.get(href),
       });
     }
   }
@@ -120,7 +151,8 @@ export function indexEntries(ix) {
  * The entries that match what is typed, best first, at most max: a label (or its last part, the tab's own name)
  * that starts with it, then a label with a
  * word for each typed word, then the same over the label and its keywords ("undo" finds Undo an apply, "cap" the
- * upgrade search's searches a day), then a label that holds it. The same page once.
+ * upgrade search's searches a day), then a card with a setting of that name, then a label that holds it. The same page once.
+ * An entry found by its keywords or by a setting's name shows that setting and opens there (as jump_match, service.py).
  * @param {JumpEntry[]} entries
  * @param {string} q
  * @param {number} max
@@ -134,7 +166,8 @@ export function matchEntries(entries, q, max) {
   const joined = w.join(" ");
   /** @type {[number, number, JumpEntry][]} */
   const hits = [];
-  entries.forEach((e, i) => {
+  entries.forEach((entry, i) => {
+    let e = entry;
     const name = words(e.label);
     const tail = words(e.label.split("›").pop() || "").join(" ");
     const all = name.concat(words(e.words));
@@ -145,8 +178,20 @@ export function matchEntries(entries, q, max) {
       rank = 1;
     } else if (w.every((x) => all.some((n) => n.startsWith(x)))) {
       rank = 2;
-    } else if (w.every((x) => name.join(" ").includes(x))) {
-      rank = 3;
+    }
+    const field =
+      rank === 0 || rank === 1
+        ? undefined
+        : e.fields?.find((f) => {
+            const own = rank === 2 ? words(f[1]) : words(f[1]).concat(name);
+            return w.every((x) => own.some((n) => n.startsWith(x)));
+          });
+    if (field) {
+      rank = rank === 2 ? 2 : 3;
+      const href = field[0] ? `${e.href.split("#")[0]}#${field[0]}` : e.href;
+      e = { ...e, label: `${e.label} · ${field[1]}`, href };
+    } else if (rank < 0 && w.every((x) => name.join(" ").includes(x))) {
+      rank = 4;
     }
     if (rank >= 0) {
       hits.push([rank, i, e]);
@@ -217,12 +262,17 @@ function jump(form, box) {
   const ixHash = form.dataset.jump || "";
   /** @type {Promise<void> | null} */
   let loading = null;
-  /** the server's index, read once (the first time the box is used); the sidebar's links until it is in */
+  /** the server's index, then the settings' names, read once (the first time the box is used); the sidebar's links until
+   * both are in, so no setting joins a list that already picked its only page */
   function loadIndex() {
-    if (!loading && /^[0-9a-f]{12}$/.test(ixHash)) {
+    if (!loading && HASH_RX.test(ixHash)) {
       loading = getJSON("/ui/api/jump", { v: ixHash })
-        .then((ix) => {
-          const all = indexEntries(/** @type {JumpIndex} */ (ix));
+        .then(async (got) => {
+          const ix = /** @type {JumpIndex} */ (got);
+          const v = String(ix?.x || "");
+          // without the names the box finds pages and cards, as before
+          const names = HASH_RX.test(v) ? await getJSON("/ui/api/jump-fields", { v }).catch(() => null) : null;
+          const all = indexEntries(ix, names);
           if (all.length) {
             pages = all.concat(pages); // the index first: its labels name the hub ("Ladder › Groups")
           }

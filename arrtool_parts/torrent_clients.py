@@ -20,11 +20,11 @@ class TorrentUnprovenError(TorrentClientError, QbitUnsure):
 
 class TorrentPartialError(TorrentClientError):
     """a write of several calls of which some landed: journaled ok for those, so it is never invisible to Undo.
-    hashes: the torrents a landed (or unanswered) call touched"""
+    hashes: the torrents a landed (or unanswered) call touched; unsure: those of the call that got no answer"""
 
-    def __init__(self, msg, hashes=()):
+    def __init__(self, msg, hashes=(), unsure=()):
         super().__init__(msg)
-        self.hashes = frozenset(hashes)
+        self.hashes, self.unsure = frozenset(hashes), frozenset(unsure)
 
 
 DL_CLIENT_LABELS = {"qbit": "qBittorrent", "transmission": "Transmission", "deluge": "Deluge", "rtorrent": "rTorrent",
@@ -1291,7 +1291,8 @@ class _DlWriterMixin:
                                    error=f"partly sent: {len(landed)} of {len(calls)} calls, then {err}", qbit=part)
                 self.sent.append((path, dict(params)))
                 raise TorrentPartialError(f"{self.what} {path}: partly sent ({len(landed)} of {len(calls)} calls), "
-                                          f"then {err}", hashes=self._landed_hashes(landed)) from None
+                                          f"then {err}", hashes=self._landed_hashes(landed),
+                                          unsure=self._landed_hashes(landed[done:])) from None
             self.journal.write(app, "POST", path, body, phase=write_outcome(e), error=err, qbit=summary)
             if lost:
                 raise TorrentUnprovenError(f"{self.what} {path}: no answer ({err[:80]})") from None
@@ -1477,8 +1478,10 @@ class DelugeWriter(_DlWriterMixin, DelugeClient):
             return [("core.remove_torrent", [h, p["deleteFiles"] == "true"]) for h in self._hashes(p)]
         if path in TORRENT_PAUSE_OPS:
             self._keys(path, p, ("hashes",))
-            return [("core.pause_torrent" if path in ("torrents/stop", "torrents/pause") else "core.resume_torrent",
-                     [self._hashes(p)])]
+            # 1.2.10 (H6-2): a call a torrent. Deluge 2 walks a list and ends at one that is gone: those before it were
+            # paused, and nobody knew
+            m = "core.pause_torrent" if path in ("torrents/stop", "torrents/pause") else "core.resume_torrent"
+            return [(m, [[h]]) for h in self._hashes(p)]
         if path == "torrents/recheck":
             self._keys(path, p, ("hashes",))
             return [("core.force_recheck", [[self._one(p)]])]
@@ -2391,7 +2394,7 @@ def shared_payload_reason(t, snap, partial=None, empty=False):
         if any(_path_under(target, real) or _path_under(real, target) for real in reals):
             owner = _owner_of(link, st)
             return "cross-seeded: symlinked from " + (_xs_names({owner}, snap) if owner and owner != h else link)
-    return _away_reason(h, snap, st, files) or _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
+    return _away_reason(t, snap, st, files) or _deluge_files_reason(t, snap, st, partial or lp, files) or _untold_client_reason(snap, st)
 
 
 def _untold_client_reason(snap, st):
@@ -2482,9 +2485,44 @@ def _listed_files(listed, names):
         return False
 
 
+def _had_data(x):
+    """1.2.10: does the client say that this torrent ever had data? One checked again while its disk was away starts over at
+    0%, and says 0 completed like one that never got a byte: what it moved and seeded over its whole life is left"""
+    return any(isinstance(x.get(k), (int, float)) and not isinstance(x[k], bool) and x[k] > 0
+               for k in ("completed", "downloaded", "uploaded", "seeding_time")) or \
+        hours_since_finished(x, time.time()) is not None
+
+
+def _started_over(x):
+    """1.2.10: is this torrent below 100% though its client says that it finished or seeded before, or at 0% though it had data?
+    Then what lies at its path may be new pieces in the bare folder of a disk that is away: it says nothing of its old files"""
+    p = known_progress(x)
+    return (p is None or p < 1) and (_had_data({"seeding_time": x.get("seeding_time"), "completion_on": x.get("completion_on")}) or
+                                     p == 0 and _had_data(x))
+
+
+def _own_sizes(t, snap, st):
+    """1.2.10: (the sizes of the files this torrent's own client lists, ""): an unfinished file is smaller here than the file it
+    will be, and another torrent lists that one. (None, why it stays) when they can't be read now. Asked once a snapshot"""
+    h = str(t.get("hash") or "").lower()
+    own = st.setdefault("away_own", {})
+    if h not in own:
+        if st["away_left"] <= 0:
+            return None, f"cross-seed check incomplete ({plural_n(1, 'file list')} {KEEP_LATE}"
+        t0 = time.monotonic()
+        try:
+            own[h] = _listed_files(_snap_client(snap, t).get("torrents/files", hash=h), False)
+        except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+            own[h] = None
+        st["away_left"] -= time.monotonic() - t0
+    if own[h] is None:
+        return None, f"cross-seed check incomplete (the file list of {_xs_names({h}, snap)} {KEEP_UNREAD}"
+    return (own[h], "") if own[h] else (None, "cross-seed check incomplete (its own file list gives no sizes)")
+
+
 def _away_rows(snap):
     """[[hash, row, what is known of its files or None, where they could be or None]] of every torrent whose files are missing
-    here and that may have some: it isn't a magnet link without metadata, nor one that waits at 0%. What an earlier
+    here and that may have some: it isn't a magnet link without metadata, nor one that waits at 0% and never had any. What an earlier
     snapshot read is filled in: a hash stands for one list of files. Known of one with nothing here: its files' sizes.
     1.2.8: something is there, but not all of it (_payload_short): their names and sizes, and the fourth is set. Deluge's
     own are left to _deluge_files_reason: it has every list in one answer, and asks the same of each file"""
@@ -2494,11 +2532,11 @@ def _away_rows(snap):
         pm = (snap.get("path_maps") or {}).get(tid(x))
         lp = _local_payload(x, pm)
         if not lp or x.get("has_metadata") is False or (x.get("state") in MAGNET_STATES and not known_progress(x)) or \
-                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES):
+                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES and not _had_data(x)):
             continue
         dirs = [os.path.normpath(p) for p in (_map_path(x[k], pm) for k in ("save_path", "download_path")
                                               if isinstance(x.get(k), str) and x[k]) if p]
-        gone = _payload_gone(lp)
+        gone = _payload_gone(lp) or _started_over(x)          # no name or size here speaks for one that started over
         if not gone and not _payload_short(x, lp, dirs):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
@@ -2522,20 +2560,27 @@ def _away_keep(snap, rows):
         pass                                    # then the next snapshot reads them again
 
 
-def _away_reason(h, snap, st, files):
+def _away_reason(t, snap, st, files):
     """1.2.7: "" when no torrent whose files are missing here (_away_rows) can use these files (1.2.8: of one that has only
     some of them here, the files that aren't, by their own names); else why the torrent stays:
     its links to them would be out of sight. Two torrents that use one file have a file of one size, so only a torrent
     with such a file keeps this one: files that were cleaned up while their torrents stayed don't keep the rest. A list
     without usable sizes: can't tell. Nor when the client didn't give one, or AWAY_SECONDS are over: the next snapshot asks
     again or goes on from there, and these two have endings of their own (KEEP_UNREAD, KEEP_LATE), so that queue cleaning
-    holds the row until then. files: _payload_files of this one"""
+    holds the row until then. files: _payload_files of this one; one that isn't known to be finished counts with the sizes
+    its client lists too (_own_sizes)"""
+    h, done = str(t.get("hash") or "").lower(), (known_progress(t) or 0) >= 1
     sizes = {s.st_size for _, s in files if s.st_size}
-    if not sizes:
+    if not files or done and not sizes:
         return ""
     if "away" not in st:
         st["away"], st["away_left"], st["away_asked"] = _away_rows(snap), AWAY_SECONDS, set()
     rows, news, why, late, unread = [r for r in st["away"] if r[0] != h], False, "", 0, ""
+    if rows and not done:
+        more, why = _own_sizes(t, snap, st)
+        if why:
+            return why
+        sizes |= more - {0}
     for row in sorted(rows, key=lambda r: r[2] is None):           # what is known first
         o, x, got, at = row
         if at and got and o not in st["away_asked"] and _listed_gone(got, at, sizes):
@@ -3064,9 +3109,73 @@ _EPISODE_NO = re.compile(r"s\d{1,4}\W{0,2}e\d|(?<!\d)\d{1,2}x\d{2}(?!\d)|(?<![a-
                          r"|(?<!\d)\d{1,4}(?!\d)", re.I)
 
 
+# 1.2.10: what a release name holds besides its title, episode and group. It says nothing about which episode a file is
+_NAME_TAG_RX = re.compile(r"(?<![a-z0-9])(?:" + "|".join((
+    r"\d{3,4}[pi]", r"(?:2160|1440|1080|720|576|540|480|360)", r"[48]k", r"u?hd", r"fhd", r"sd", r"blu[ ._-]?ray", r"b[dr]",
+    r"remux", r"web", r"dl", r"rip", r"(?:web|b[dr]|dvd|hd|tv)[ ._-]?rip", r"web[ ._-]?dl", r"hd[ ._-]?tv", r"[ps]dtv", r"dvd",
+    r"[xh][ ._-]?26[456]", r"26[456]", r"hevc", r"avc", r"av1", r"vp9", r"xvid", r"divx", r"(?:8|10|12)?[ ._-]?bits?",
+    r"hi10p?", r"hdr(?:10)?(?:\+|plus)?", r"dv", r"dovi", r"sdr", r"hlg", r"atmos",
+    r"(?:dts(?:[ ._-]?(?:hd|x))?(?:[ ._-]?ma)?|true[ ._-]?hd|e?[ ._-]?ac[ ._-]?3|ddp?a?|dd\+|aac|flac|opus|mp3)(?:[ ._-]?\d[ .]\d)?",
+    r"\d\.\d(?:ch)?", r"amzn", r"nf", r"dsnp", r"hmax", r"hulu", r"atvp", r"pcok", r"pmtp", r"itunes",
+    r"proper", r"repack", r"rerip", r"internal", r"hybrid", r"complete", r"season", r"episode", r"multi", r"dual", r"audio",
+    r"dub(?:bed)?", r"subs?", r"english", r"real", r"uncensored", r"uncut", r"extended", r"video", r"movie", r"film", r"file",
+    r"new", r"the", r"and", r"for", r"with", r"from")) + r")(?![a-z0-9])", re.I)
+_EPISODE_MARK_RX = re.compile(r"s\d{1,4}\W{0,2}e\d|(?<!\d)\d{1,2}x\d{2}(?!\d)|(?<![a-z])e(?:p|pisode)?\W?\d|(?<!\d)\d{4}\W\d{2}\W\d{2}"
+                              r"|(?<![a-z0-9])s\d{1,2}(?![a-z0-9])", re.I)
+_NO_TITLE_RX = re.compile(r"(?<![a-z])(?:read ?me|sample|setup|install(?:er)?|instructions?|password|codec|player|trailer)(?![a-z])", re.I)
+_CODED_RX = re.compile(r"(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{16,}\Z", re.I)
+_COMMON_WORDS = frozenset(("the", "and", "a", "of", "for", "with", "from", "to", "in"))
+
+
+def _name_words(x):
+    return re.findall(r"[^\W_]+", str(x or "").lower())
+
+
+def episode_numbers(e):
+    """the numbers a file of this episode (Sonarr's record) may be called: its own, the absolute or a scene number, season
+    and episode together (606), and its air date (20261230, 261230, 1230)"""
+    out = {e.get(k) for k in ("episodeNumber", "absoluteEpisodeNumber", "sceneEpisodeNumber", "sceneAbsoluteEpisodeNumber")}
+    for a, b in (("seasonNumber", "episodeNumber"), ("sceneSeasonNumber", "sceneEpisodeNumber")):
+        if _plain_int(e.get(a)) and _plain_int(e.get(b)):
+            out.add(e[a] * 100 + e[b])
+    for d in (e.get("airDate"), str(e.get("airDateUtc") or "")[:10]):
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})\Z", str(d or ""))
+        if m:
+            y, mo, da = m.groups()
+            out |= {int(y + mo + da), int(y[2:] + mo + da), int(mo + da)}
+    return out - {None}
+
+
+def name_fits(name, release, series, eps):
+    """1.2.10: is a video called this one of the episodes eps (Sonarr's records) of series, grabbed as release? "fits";
+    "unrelated"; or "coded" (a scrambled Usenet name: it says nothing). Any episode mark fits, also another number: scene
+    and TVDB numbers differ. Only a report asks this: it decides no removal"""
+    stem = os.path.splitext(re.split(r"[\\/]", str(name or ""))[-1])[0].lower()
+    title, said = _name_words(series.get("title")), _name_words(stem)
+    whole = "".join(title)
+    own = [_name_words(_NAME_TAG_RX.sub(" ", str(e.get("title") or "").lower())) for e in eps]     # the episode's own title
+    if any(len("".join(w)) > 3 and "".join(w) in "".join(said) for w in own):
+        return "fits"
+    mine = set(title) - _COMMON_WORDS or set(title)
+    if _EPISODE_MARK_RX.search(stem) or set(said) & mine or whole and (whole in said or len(whole) > 3 and whole in "".join(said)):
+        return "fits"
+    left, rel = (_name_words(_NAME_TAG_RX.sub(" ", str(x or "").lower())) for x in (stem, release))
+    words = lambda xs: {w for x in xs for w in re.findall(r"[^\W\d_]{3,}", x)}  # noqa: E731
+    if words(left) & (words(rel) | words(mine) | words(w for t in own for w in t) - _COMMON_WORDS):
+        return "fits"
+    if _CODED_RX.match(stem):
+        return "coded"
+    if _NO_TITLE_RX.search(stem):
+        return "unrelated"
+    nums = {int(x) for x in (re.sub(r"\A(\d+)v\d\Z", r"\1", w) for w in left) if re.match(r"[0-9]{1,8}\Z", x)}     # 17v2: a version
+    good = {int(x) for x in rel if re.match(r"[0-9]{1,8}\Z", x)} - set(range(1900, 2100))       # a year says nothing
+    good |= {int(x) for x in title + [w for t in own for w in t] if re.match(r"[0-9]{1,8}\Z", x)}.union(*(episode_numbers(e) for e in eps))
+    return "fits" if nums & good else "unrelated"
+
+
 def early_import(r, release):
-    """1.2.6: what the page says of an episode imported over EARLY_IMPORT_HOURS before it airs, from a file whose name has no
-    episode number and no word in common with the release it was grabbed as or the series (a fake: "readme.mkv"); None
+    """1.2.6: what the page says of an episode imported over EARLY_IMPORT_HOURS before it airs, from a file whose name doesn't
+    fit the release it was grabbed as, the series or the episode (name_fits; a fake: "readme.mkv", "web.mkv"); None
     for any other. Many real releases are early: the date alone says nothing. r: the import's history record, with its
     episode; release: the grab's name, "" when it isn't known (then nothing is said)"""
     ep, data = r.get("episode"), r.get("data")
@@ -3079,7 +3188,9 @@ def early_import(r, release):
     stem = os.path.splitext(name)[0]
     words = lambda x: set(re.findall(r"[^\W\d_]{3,}", str(x).lower()))  # noqa: E731
     series = r.get("series") if isinstance(r.get("series"), dict) else {}
-    if _EPISODE_NO.search(stem) or words(stem) & (words(release) | words(series.get("title") or "")):
+    fit = name_fits(name, release, series, [ep])
+    if fit == "fits" or fit == "coded" and (
+            _EPISODE_NO.search(stem) or words(stem) & (words(release) | words(series.get("title") or ""))):
         return None
     return {"title": str(series.get("title") or "?")[:200], "seriesId": r.get("seriesId"), "episodeId": r.get("episodeId"),
             "season": ep.get("seasonNumber"), "episode": ep.get("episodeNumber"), "file": name[:200],
@@ -3141,7 +3252,11 @@ def grab_loops(cli, app, days=7, queued=(), now_ts=None, min_count=3, ours=None,
     for r in recs if early is not None and app == "sonarr" else ():
         # the file that is there now: an import of the same episode since then replaced it
         if et(r) == "downloadFolderImported" and str(r.get("date") or "") == got.get(r.get("episodeId")):
-            x = early_import(r, (by_dl.get(str(r.get("downloadId") or "").upper()) or {}).get("src"))
+            try:
+                x = early_import(r, (by_dl.get(str(r.get("downloadId") or "").upper()) or {}).get("src"))
+            except Exception as e:            # noqa: BLE001  only a report: the count of failed grabs below goes on without it
+                print(f"  one early import couldn't be judged ({type(e).__name__})")
+                continue
             if x:
                 early.append(x)
     if early:                                 # a file that was deleted since needs nobody

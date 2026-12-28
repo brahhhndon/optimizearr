@@ -128,6 +128,22 @@ class LaneSaves(TC.Base):
         self.assertIn("error=", h.get("Location", ""))
         self.assertEqual(self.lanes(), {"x264": 10, "cutoff": 1})
 
+    def test_a_roll_back_brings_the_holds_back(self):
+        """1.2.10: Undo of a Schedule save that took out a hold for HDR or lossless sound"""
+        n = S.sweep_first_libraries(self.file())[0]
+        both = {"hold_hdr": {n: True}, "hold_lossless": {n: True}}
+        got = lambda: {k: v for k, v in (self.file().get("sweep") or {}).items() if k in both}  # noqa: E731
+        form = self.schedule_form(hold_shown="1")
+        self.save(dict(form, **{f"hold_hdr_{n}": "on", f"hold_lossless_{n}": "on"}))
+        self.assertEqual(got(), both)
+        self.clock.advance(seconds=5)
+        self.save(form)
+        self.assertEqual(got(), {})
+        keys = [r["key"] for r in self.svc.config_backup_diff(self.svc.last_config_backup)]
+        self.assertEqual(keys, [f"sweep.hold_hdr.{n}", f"sweep.hold_lossless.{n}"])
+        self.svc.config_rollback(self.svc.last_config_backup)
+        self.assertEqual(got(), both)
+
     def test_confirm_lists_the_change_in_words(self):
         form = self.schedule_form(ln_shown="1", ln_language="", ln_hdr="", ln_badfile="2")
         page = self.save(form, confirmed=False)[1].decode()
