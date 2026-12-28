@@ -2536,12 +2536,12 @@ def load_meta(model, lenient=False):
     for v in m.values():          # the owner's snooze has passed: the title is the sweep's again, backoff included
         if isinstance(v, dict) and v.get("manual") and (v.get("next") or 0) <= now_ts:
             v["was_skipped"] = [v.pop("manual"), v.get("next") or 0]
-            v.update(streak=0, next=0)
+            v["streak"], v["next"] = v.pop("own_rest", None) or (0, 0)       # own_rest: this skip had ended once already
         elif isinstance(v, dict) and v.get("was_skipped"):
             # 1.2.10: a clock that ran ahead ended this skip early. It holds again until its own date
             was = v["was_skipped"]
             if not v.get("manual") and isinstance(was, list) and len(was) == 2 and isinstance(was[1], (int, float)) and was[1] > now_ts:
-                v.update(manual=was[0], next=was[1])
+                v.update(own_rest=[v.get("streak") or 0, v.get("next") or 0], manual=was[0], next=was[1])
                 del v["was_skipped"]
     sha = model.tool_info().get("data_sha")
     if m.get("_data_sha") != sha:

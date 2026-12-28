@@ -455,11 +455,11 @@ def sweep_snooze(model, n, app, item, season, days, label, jpath):
             if not any((x.get("next") or 0) > time.time() for x in (m, own, rounds) if isinstance(x, dict)):
                 die(f"{label} is not snoozed")
             # its loop_at stays: the same loop never puts it back to sleep
-            return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest", "was_skipped"],
+            return ({"key": key, "set": {"next": 0, "streak": 0, "pending": None}, "drop": ["manual", "loop_rest", "was_skipped", "own_rest"],
                      "wake": True, "wake_own": True},
                     f"Unsnooze: {label}", f"{label} is back in the upgrade search: it may pick it again")
         nxt = SNOOZE_FOREVER if days == "forever" else int(time.time() + int(days) * 86400)
-        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}, "drop": ["was_skipped"]},
+        return ({"key": key, "set": {"next": nxt, "manual": days, "pending": None}, "drop": ["was_skipped", "own_rest"]},
                 f"Snooze {days}{'' if days == 'forever' else ' days'}: {label}",
                 f"{label} is skipped in the upgrade search " + ("until you press Stop skipping" if days == "forever"
                                                                  else f"for {days} days"))

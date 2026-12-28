@@ -5738,6 +5738,15 @@ class Service(PushRetry):
         except (ValueError, OSError):
             return []
 
+    @staticmethod
+    def _stop_left(old, n):
+        """what Stop checking n leaves of the config old: without the library and what goes with it, and as it was before
+        1.2.10, without the library alone"""
+        now_, before = copy.deepcopy(old), copy.deepcopy(old)
+        config_library_out(now_, n)
+        before["instances"].pop(n, None)
+        return now_, before
+
     def _stop_backup(self, n, backup):
         """(the backup's config, the config now) for Stop checking's undo, checked: the journal's own backup for n,
         and nothing else in the config changed since"""
@@ -5756,9 +5765,7 @@ class Service(PushRetry):
             raise ValueError(f"{backup} can't be read any more (backups are rotated): put {n} back by hand")
         if not isinstance(old, dict) or n not in (old.get("instances") or {}):
             raise ValueError(f"{backup} has no {n}")
-        want = copy.deepcopy(old)
-        del want["instances"][n]
-        if want != cur:
+        if cur not in self._stop_left(old, n):
             raise ValueError(f"the config changed since {n} was taken out: put it back by hand from "
                              f"state/config-backups/{backup}")
         return old
@@ -5770,9 +5777,7 @@ class Service(PushRetry):
         self._fix_journal(what, fix, "attempt")
 
         def mutate(c):
-            want = copy.deepcopy(old)
-            del want["instances"][n]
-            if want != c:                      # checked again under the write lock: a Settings save in between
+            if c not in self._stop_left(old, n):                      # checked again under the write lock: a Settings save in between
                 raise ValueError(f"the config changed since {n} was taken out: put it back by hand from "
                                  f"state/config-backups/{backup}")
             c.clear()

@@ -4225,7 +4225,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     going = svc.stop_checking_keys(n)
                     body = (f"<h2>Stop checking {_e(n)}?</h2><div class='banner bad' role=alert><b>{_e(n)} is taken "
                             "out of Optimizearr's settings.</b> No job reads it again and it leaves this page.</div>")
-                    slots = {"does": f"Optimizearr stops reading {_e(n)}: it is taken out of its own settings." + (
+                    slots = {"does": f"Optimizearr stops reading {_e(n)}: it is taken out of its own settings{_e(library_goes_with(svc.cfg, n))}." + (
                                  " Its saved " + ("key is" if len(going) == 1 else "keys are") + " removed from "
                                  "Settings → Keys too: " + _e(", ".join(going)) + "." if going else ""),
                              "keeps": "The app itself: nothing in it is touched. Every other library.",

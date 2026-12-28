@@ -124,9 +124,22 @@ class ClockAhead(unittest.TestCase):
         self.assertNotIn("manual", self.load(till + 1))                 # its own date: over, and it stays over
         self.assertNotIn("manual", self.load(till + 2))
 
+    def test_a_skip_that_ends_twice_leaves_the_searchs_own_rest(self):
+        """the clock is right, the skip is over and the search has set its own rest; then the clock starts far too far back"""
+        till, rest = NOW + 90 * DAY, NOW + 100 * DAY
+        T.save_meta(self.model, {"_data_sha": "a", "radarr:1:": {"next": till, "manual": "90", "streak": 0}})
+        self.load(till + 1)
+        meta = T.load_json(T.state_path(self.model, "sweep-meta.json"), "x")
+        meta["radarr:1:"].update(streak=2, next=rest)
+        T.save_meta(self.model, meta)
+        self.assertEqual(self.load(NOW)["manual"], "90")
+        m = self.load(till + 2)
+        self.assertEqual((m.get("manual"), m["streak"], m["next"]), (None, 2, rest))
+        self.assertNotIn("own_rest", m)
+
     def test_what_you_pressed_since_stands(self):
-        for ch in ({"key": "radarr:1:", "set": {"next": 0}, "drop": ["manual", "loop_rest", "was_skipped"]},
-                   {"key": "radarr:1:", "set": {"next": NOW + DAY, "manual": "7"}, "drop": ["was_skipped"]}):
+        for ch in ({"key": "radarr:1:", "set": {"next": 0}, "drop": ["manual", "loop_rest", "was_skipped", "own_rest"]},
+                   {"key": "radarr:1:", "set": {"next": NOW + DAY, "manual": "7"}, "drop": ["was_skipped", "own_rest"]}):
             meta = {"_data_sha": "a", "radarr:1:": {"next": 0, "was_skipped": ["90", NOW + 90 * DAY]}}
             T.sweep_change_apply(meta, ch)
             T.save_meta(self.model, meta)
@@ -169,25 +182,32 @@ class OwnSettings(unittest.TestCase):
 
     def cfg(self):
         return dict(LR.two_libs(), sweep={"own_score_under": {"radarr-old": 1600, "radarr": 5}},
-                    import_check={"library_language": {"radarr-old": "German"}})
+                    import_check={"library_language": {"radarr-old": "German"}},
+                    leaving_soon={"enabled": False, "libraries": {"radarr-old": {"section": "Movies"}}})
 
     def test_remove_takes_them_out_and_says_so(self):
         c = self.cfg()
         m, what = S.instance_remove_mutation({"instance": "radarr-old"}, c)
-        self.assertIn("with its number for the Your own scores search and its language", what)
+        self.assertIn(", with its number for the Your own scores search, its language and its Leaving Soon rules (Leaving Soon is "
+                      "off). Every job", what)
         m(c)
         self.assertNotIn("radarr-old", json.dumps(c))
         self.assertEqual(c["sweep"], {"own_score_under": {"radarr": 5}})
         _m, what = S.instance_remove_mutation({"instance": "radarr-old"}, LR.two_libs())
         self.assertNotIn(", with", what)
 
-    def test_a_name_that_still_has_one_isn_t_added(self):
-        for block in ("sweep", "import_check"):
-            c = self.cfg()
-            c["instances"].pop("radarr-old")
-            c.pop({"sweep": "import_check", "import_check": "sweep"}[block])
-            with self.assertRaisesRegex(ValueError, "still named in .*" + block):
-                S.instance_add_mutation({"new_name": "radarr-old", "new_app": "radarr", "new_url": "http://n:7878"}, c)
+    def test_a_name_that_still_has_them_starts_without(self):
+        """a library that an older version removed left both behind"""
+        c, form = self.cfg(), {"new_name": "radarr-old", "new_app": "radarr", "new_url": "http://n:7878"}
+        for k in ("instances", ("leaving_soon", "libraries")):
+            (c[k] if isinstance(k, str) else c[k[0]][k[1]]).pop("radarr-old")
+        m, what = S.instance_add_mutation(form, c)
+        self.assertIn("from an earlier library of that name: its number for the Your own scores search and its language", what)
+        m(c)
+        self.assertEqual(c["instances"]["radarr-old"]["mode"], "protect")
+        self.assertEqual((c["sweep"], c["import_check"]), ({"own_score_under": {"radarr": 5}}, {}))
+        c["instances"].pop("radarr-old")
+        self.assertNotIn("Taken out first", S.instance_add_mutation(form, c)[1])
 
     def test_stop_checking_takes_them_out_too(self):
         c = self.cfg()

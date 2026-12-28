@@ -763,6 +763,38 @@ class StopChecking(SCF.Base):
         self.assertIn("msg=", h["Location"])
         self.assertEqual(self.file(), before)
 
+    def test_what_goes_with_the_library_is_named_and_comes_back(self):
+        """1.2.10: its number, its language and its entry in a Leaving Soon that is off"""
+        n = "old-radarr"
+        for before_1210 in (False, True):
+            cfg = self.add_archive()
+            cfg["instances"][n] = dict(cfg["instances"].pop("_archive-radarr"), archived=True)
+            cfg.setdefault("sweep", {})["own_score_under"] = {n: 1600}
+            cfg["import_check"] = {"library_language": {n: "German"}}
+            cfg["leaving_soon"] = {"enabled": False, "libraries": {n: {"section": "Movies"}}}
+            with open(self.svc.config_path, "w") as fh:
+                json.dump(cfg, fh)
+            self.svc.cfg = before = cfg
+            with open(os.path.join(self.svc.state_dir, "fleet.json"), "w") as fh:
+                json.dump({"at": "x", "instances": {}, "unreachable": [n]}, fh)
+            form = {"section": "stop_checking", "instance": n}
+            page = S.html.unescape(self.req("POST", "/settings/config", self.html(self.ck), form)[1].decode())
+            self.assertIn("its number for the Your own scores search, its language and its Leaving Soon rules", page)
+            code, _, h = self.save(dict(form, understood="1"))
+            self.assertIn("msg=", h["Location"])
+            if before_1210:                                  # stopped by an older version: only the library itself went
+                cur = json.loads(json.dumps(before))
+                cur["instances"].pop(n)
+                with open(self.svc.config_path, "w") as fh:
+                    json.dump(cur, fh)
+                self.svc.cfg = cur
+            else:
+                self.assertNotIn(n, json.dumps(self.file()))
+            u = self.svc.fix_recent()[0]["undo"]
+            code, _, h = self.save({"section": "stop_checking_undo", "instance": n, "backup": u["backup"]})
+            self.assertIn("msg=", h["Location"])
+            self.assertEqual(self.file(), before)
+
     def test_only_unreachable_archive(self):
         self.add_archive()
         for n in ("radarr", "nope"):
