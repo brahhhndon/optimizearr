@@ -597,16 +597,36 @@ def cmd_act_send(model, args):
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
 
 
+def not_that_file(f, fname):
+    """1.2.8: why the live file record f isn't the file a button was made for (fname, its name in that row), or "". The
+    numbers alone don't tell: a library that points to another app, or an app that was set up again, gives the same
+    numbers to other titles' files. Only the name is compared: a row may have its folder cut or mapped"""
+    now, was = _base_name(f.get("relativePath") or f.get("path")), _base_name(fname)
+    if not now or not was:
+        return "The name of the file under that number can't be read, so it may be another title's."
+    return "" if now == was else (f"That number is another file now ({now[:200]}), not {was[:200]}: the app or its files changed "
+                                  "since this row was made. Press Check again.")
+
+
 def act_delete_file(model, args, cli, app, n, label, jpath, out):
-    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted"""
+    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted. args.fname
+    (the page always sends it): the file's name in the button's row, compared on the confirm and again here"""
     if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
         die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
     fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
     f = cli.get(fpath) or {}
     if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
         die("that file is not this title's any more; check again")
+    other = not_that_file(f, args.fname) if getattr(args, "fname", None) is not None else ""
+    if other and getattr(args, "preview", False):
+        return out(ok=True, preview={"refused": other})
+    if other:
+        die(f"{other} Nothing was deleted")
     copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    live = str(it.get("title") or "").strip()[:200]
+    if live and live.casefold() not in label.casefold():
+        label = live                            # the journal and the message name the title it is, not the row's
     check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
     if getattr(args, "preview", False):
         # read-only, for the confirm page: whether "also blocklist the release" may be offered
@@ -615,6 +635,8 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
         mm0 = cli.get("/config/mediamanagement") or {}
         sc = f.get("customFormatScore")
         pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+              "title": live + (f" ({it['year']})" if live and _plain_int(it.get("year")) and it["year"] > 0 else ""),
+              "path": str(f.get("relativePath") or f.get("path") or "")[-400:],
               "size": f.get("size") if _plain_int(f.get("size")) else None,
               # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
               "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}

@@ -629,6 +629,7 @@ class Page(SC.Page):
         self.assertIn("DV HDR10", page)
         self.assertIn("3840x2160", page)
         self.assertEqual(page.count("value='delete-file'"), 2)                     # not for a library outside config
+        self.assertEqual(len(re.findall(r"name='fname' value='[^'/]+[.]mkv'", page)), 2)      # 1.2.8: each names its file
         self.assertIn("name='do' value='delete-file'", page)
         self.assertIn("name='after' value='unmonitor'", page)
         # one HD and one 4K library: a pair, hidden by default (1.0.4): no headline, no Delete this copy…, one link

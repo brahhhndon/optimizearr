@@ -1020,12 +1020,92 @@ class ActConfirmed(Act):
             self.run_act({"kr": (c, "radarr", "5.0")}, do="queue-remove", queue=3, item=13)
 
 
+class OldButton(Act):
+    """1.2.8: a row from before its library pointed to another app, or before that app was set up again: the same numbers,
+    another title's file"""
+
+    def setUp(self):
+        super().setUp()
+        self.recs = {"/moviefile/7": {"id": 7, "movieId": 12, "relativePath": "Heat.1995.mkv", "path": "D:\\films\\Heat.1995.mkv", "size": 8},
+                     "/movie/12": {"id": 12, "title": "Heat", "year": 1995, "monitored": True, "tmdbId": 1, "path": "/kr/Heat"},
+                     "/config/mediamanagement": {"recycleBin": "/data/.recycle"}}
+        self.c = client(safe=False)
+        self.c._send = lambda m, p, d: self.c.sent.append((m, p)) or (json.loads(json.dumps(self.recs.get(p))) if m == "GET" else {})
+
+    def press(self, **kw):
+        self.c.sent.clear()
+        return self.run_act({"kr": (self.c, "radarr", "5.0")}, do="delete-file", file=7, **dict({"after": "search"}, **kw))
+
+    def writes(self):
+        return [x for x in self.c.sent if x[0] != "GET"]
+
+    def test_another_file_under_the_number_is_refused(self):
+        for after in ("search", "unmonitor"):
+            for was in ("Parasite.2019.mkv", "heat.1995.mkv", "Heat.1995.mkv.bak", "", " "):
+                with self.assertRaises(T.Abort) as e:
+                    self.press(fname=was, after=after)
+                self.assertIn("Nothing was deleted", str(e.exception))
+                self.assertEqual(self.writes(), [])
+                pv = self.press(fname=was, after=after, preview=True)["preview"]
+                self.assertEqual((list(pv), self.writes()), (["refused"], []))
+        self.assertIn("is another file now (Heat.1995.mkv), not Parasite.2019.mkv", self.press(fname="Parasite.2019.mkv", preview=True)["preview"]["refused"])
+
+    def test_a_file_without_a_name_is_refused(self):
+        self.recs["/moviefile/7"].update(relativePath="", path=None)
+        with self.assertRaises(T.Abort) as e:
+            self.press(fname="Heat.1995.mkv")
+        self.assertIn("can't be read", str(e.exception))
+        self.assertEqual(self.writes(), [])
+
+    def test_the_file_the_row_named_goes(self):
+        """whatever its folder is called and whichever slash the app writes"""
+        for rel in ("Heat.1995.mkv", "Old folder/Heat.1995.mkv", "Old\\folder\\Heat.1995.mkv", None):
+            self.recs["/moviefile/7"]["relativePath"] = rel
+            self.press(fname="Heat.1995.mkv")
+            self.assertEqual(self.writes(), [("DELETE", "/moviefile/7"), ("POST", "/command")], rel)
+
+    def test_the_confirm_the_journal_and_the_message_name_the_live_title(self):
+        pv = self.press(fname="Heat.1995.mkv", preview=True)["preview"]
+        self.assertEqual((pv["title"], pv["path"]), ("Heat (1995)", "Heat.1995.mkv"))
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "title": "Parasite", "path": "old/Parasite.mkv", "after": "search"}
+        h = str(S.act_confirm_text(form, dict(pv, title="Heat <1995>")))
+        self.assertIn("<b>Heat &lt;1995&gt;</b>, <code>Heat.1995.mkv</code>", h)
+        self.assertNotIn("old/Parasite.mkv", h)
+        self.assertIn("<code>old/Parasite.mkv</code>", str(S.act_confirm_text(form, None)))      # nothing read: the row's own
+        self.assertIn("deleted the file of Heat ", self.press(fname="Heat.1995.mkv", title="Parasite")["message"])
+        self.assertIn("then search: Heat: Heat.1995.mkv", json.dumps(self.journal()))
+        self.assertIn("deleted the file of Heat (1995) in kr ", self.press(fname="Heat.1995.mkv", title="Heat (1995) in kr")["message"])
+
+    def test_by_hand_without_a_name_the_numbers_count(self):
+        self.press()                                                       # what every old button did
+        self.assertEqual(self.writes()[0], ("DELETE", "/moviefile/7"))
+
+
 class PageConfirm(Page):
+    def test_a_button_for_another_file_shows_no_confirm(self):
+        """1.2.8: refused on the confirm; a button that names no file never gets there"""
+        self.start()
+        ck = self.set_password()
+        form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search", "title": "Parasite",
+                "path": "Parasite.mkv", "back": "/fix"}
+        for kw in ({}, {"confirmed": "1"}, {"fname": "x" * 401}):
+            _, _, h = self.req("POST", "/act", self.html(ck), dict(form, **kw))
+            self.assertIn("error=", h["Location"])
+            self.assertEqual(self.ran, [])
+        self.fake_runner({"ok": True, "preview": {"refused": "That number is another file now (Heat.mkv), not Parasite.mkv."}})
+        code, page, h = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))
+        self.assertEqual(code, 303)
+        self.assertNotIn(b"name=confirmed", page)
+        self.assertEqual([a[-2:] for a in self.ran], [["--fname=Parasite.mkv", "--preview"]])
+        self.fake_runner({"ok": True, "preview": {"recycle": "/bin"}})
+        page = self.req("POST", "/act", self.html(ck), dict(form, fname="Parasite.mkv"))[1].decode()
+        self.assertRegex(page, r"name=['\"]?fname['\"]? value=['\"]?Parasite.mkv")               # the send carries it too
+
     def test_confirm_page_first_then_the_command(self):
         self.start()
         ck = self.set_password()
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "Parasite", "path": "Parasite.mkv", "back": "/fix?area=import"}
+                "title": "Parasite", "path": "Parasite.mkv", "fname": "Parasite.mkv", "back": "/fix?area=import"}
         code, body, _ = self.req("POST", "/act", self.html(ck), form)
         page = body.decode()
         self.assertEqual(code, 200)
@@ -1039,8 +1119,8 @@ class PageConfirm(Page):
         self.ran.clear()
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1"))
         self.assertEqual(code, 303)
-        self.assertEqual(self.ran[-1][-7:], ["act", "--do=delete-file", "--instance=kr", "--item=12",
-                                            "--title=Parasite", "--file=7", "--after=search"])
+        self.assertEqual(self.ran[-1][-8:], ["act", "--do=delete-file", "--instance=kr", "--item=12",
+                                            "--title=Parasite", "--file=7", "--after=search", "--fname=Parasite.mkv"])
         self.assertEqual(self.req("POST", "/act", self.origin | ck, dict(form, after="everything"))[0], 400)
 
     def test_delete_file_confirm_with_the_blocklist_box_and_no_recycle_bin(self):
@@ -1049,7 +1129,7 @@ class PageConfirm(Page):
         self.fake_runner({"ok": True, "preview": {"blocklist": {"ok": True, "release": "CleanTree.2020.1080p", "indexer":
                                                                 "idx"}, "recycle": "", "freed_words": "Frees 1.0 GB."}})
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
+                "title": "CleanTree", "path": "CleanTree.mkv", "fname": "CleanTree.mkv", "back": "/fix?area=import", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=blocklist", page)                              # the preview found the torrent grab
         self.assertIn("CleanTree.2020.1080p", page.replace("<wbr>", ""))
@@ -1116,7 +1196,7 @@ class PageConfirm(Page):
         ck = self.set_password()
         self.fake_runner({"ok": True, "preview": {"recycle": "/bin", "freed_words": "Frees 1.0 GB."}})
         form = {"do": "delete-file", "instance": "kr", "item": "12", "file": "7", "after": "search",
-                "title": "CleanTree", "path": "CleanTree.mkv", "back": "/fix", "blocklist": "1"}
+                "title": "CleanTree", "path": "CleanTree.mkv", "fname": "CleanTree.mkv", "back": "/fix", "blocklist": "1"}
         page = self.req("POST", "/act", self.html(ck), form)[1].decode()
         self.assertIn("name=confirmed", page)
         self.assertNotRegex(page, r"name=['\"]?blocklist")

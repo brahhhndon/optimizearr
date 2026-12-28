@@ -1167,6 +1167,10 @@ These may act on any library in the config, protect mode included, unless noted.
   since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be
   that series' and that file's (`file_search_plan`); the ids never come from the request. One episode goes as
   **episode search** above.
+  - **The file the button was made for** (1.2.8, `not_that_file`): the button sends the file's name (`--fname`), and arrtool
+    compares it with the app's record on the confirm and again before the delete. Another name, or none: refused. The
+    numbers alone fit another title's file once a library points to another app, or its app was set up again. The confirm
+    shows the title and file as the app has them now. By hand, without `--fname`, only the numbers count.
   - **A file of several episodes** (approved by the owner on 2026-12-22): one `EpisodeSearch` with exactly the ids that
     file held, 2 to `FILE_SEARCH_MAX` (10). Its own gate, `Client._file_search_write`: the one body `bind_file_search`
     bound, whole ids above 0 and none twice, once, and only after the arr answered that same file's

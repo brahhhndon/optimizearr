@@ -66,6 +66,7 @@ class Rule(FH.Hub):
             S.PAGE_AUTH_FN = auth
 
     def deletes(self, row):
+        self.assertTrue(all(a["fname"].endswith(".mkv") for a in row.get("acts") or [] if a["do"] == "delete-file"), row)
         return [a["instance"] for a in row.get("acts") or [] if a["do"] == "delete-file"]
 
     def named(self, page):

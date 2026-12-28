@@ -255,6 +255,7 @@ class TitleRender(unittest.TestCase):
         self.assertIn(f"name=back value='{back}'", html)
         for do in ("refresh", "search", "releases", "unmonitor", "delete-file", "rename"):
             self.assertIn(f"name='do' value='{do}'", html, do)
+        self.assertRegex(html, r"name='fname' value='[^'/]+[.]mkv'")             # 1.2.8: Replace file… names its file
         self.assertIn("class='pill lab c264'>x264</span>", html)                # x264: an amber-edged label
         self.assertIn("class='pill p-ok'>Efficient: smaller files</span>", html)               # the variant badge
         self.assertIn("/explain?title=Heat.1995.1080p.BluRay.x264-GRP.mkv&amp;instance=radarr", html)

@@ -1361,7 +1361,8 @@ def _storage_copies(d, q):
                 return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
                                  "file": str(_int(r["file"])), "after": "unmonitor",
                                  "title": f"{_row_title(r)} in {n}"[:200],
-                                 "path": short_path(r.get("path"))[:400], "label": "Delete this copy…"}, back, "small")
+                                 "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
+                                 "label": "Delete this copy…"}, back, "small")
             body = (line("quality", lambda r: _e(r.get("quality") or "-")) +
                     line("codec", lambda r: codec_pill(r.get("codec")) + (f" <span class=mut>{_e(r.get('video'))}</span>"
                                                                      if codec_detail(r.get("codec"), r.get("video"))
