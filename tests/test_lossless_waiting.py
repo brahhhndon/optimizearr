@@ -451,7 +451,8 @@ class TheApply(LosslessBase):
 
         def put_back(*a, **k):
             real(*a, **k)
-            self.radarr.profiles[0]["cutoffFormatScore"] += 5
+            if k.get("readback", True):                    # the Apply itself, not the plan's rehearsal in memory
+                self.radarr.profiles[0]["cutoffFormatScore"] += 5
         with mock.patch.object(T, "execute", put_back):
             rc, out, _ = self.go(self.arrives)
         self.assertEqual(rc, 1, out)
