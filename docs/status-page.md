@@ -1420,11 +1420,13 @@ button at all.
   isn't ticked), folder mappings and notifications (links). Each row is pre-ticked with a one-line reason; a preference
   (Episode Title Required) is not. Also not pre-ticked: Reject Blocklisted Torrent Hashes once Prowlarr's sync has set it
   back, and a delay profile whose wait isn't known; one with no wait isn't listed. Indexer priorities are suggested only
-  for indexers with 50 finished grabs and a difference that is more than chance (1.1.3). **Apply the ticked…** asks
+  for indexers with 50 finished grabs and a difference that is more than chance (1.1.3), and are not pre-ticked when one
+  of them has another priority than Prowlarr's own 25 or isn't known to be public; the row says which. **Apply the ticked…** asks
   first on one confirm page that lists every change (red, with a tick box, when it turns a fix search on), then runs
   each through its own button's check or a Settings save; the result lists each row's outcome. A row that started ticked
   and that you untick, or one you mark **Don't suggest this again**, is recorded as declined in `state/decisions.json`
-  and isn't offered again unless what it depends on changes. A row that starts unticked stays offered. The folded
+  and isn't offered again unless what it depends on changes (indexer priorities: not until you press **Offer it
+  again**, whatever the numbers are). A row that starts unticked stays offered. The folded
   **Declined** list has **Offer it again** for each; a value you set yourself is never "corrected". An applied row shows
   as applied until the check behind it runs again, a day at most; a fix that check still finds is offered again, not
   ticked, with who set it back. **Check my setup again** reads it all again and shows only what's new since. Status
@@ -1687,9 +1689,11 @@ The jobs in detail:
   to Why not for a title in an arr), and SABnzbd or NZBGet findings. **storage-audit** (Sundays 07:15) and
   **watch-audit** (Sundays 07:30) fill To fix → Storage ideas. The weekly report counts each.
 - **Missed runs:** verify, drift, fleet, audit, groups-report, upgrade-report, import-check, trash-watch,
-  backup-check, hygiene-audit and arr-settings run once when the container starts again if their time passed while
-  it was down.
-  - The other reports (scorecard, hdr-audit, storage-audit and the like) wait for their next time.
+  backup-check, hygiene-audit, arr-settings, hdr-audit, group-audit, scorecard, plex-check, sub-audit, media-check,
+  storage-audit, watch-audit, torrent-audit, lidarr-report, load-report, blocklist-report and
+  removal-regret run once when the container starts again if their time passed while it was down.
+  - The weekly ones start a minute apart. storage-audit and torrent-audit walk your folders, so sleeping disks may wake.
+  - A job on a cron line waits for its next time, and so do a backup, detect-deletions and profile-templates.
   - A check the stop itself cut short (or one asked for after a fix or an update that still waited) runs again after
     the start, whichever it is. It counts as no failure and sends no alert.
   - Writers never catch up on their own: one the stop cut short waits for its next time.

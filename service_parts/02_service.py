@@ -494,8 +494,11 @@ class Service(PushRetry):
         self.running = None
         self.apply_live = False           # Apply has put its files in place and its config check runs (run_apply)
         now = self.clock()
-        self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS)
-                     for n in JOB_ORDER}
+        # this install's first start (1.2.10; for an older one, its first start on that version)
+        self.first_start = st.get("first_start") if parse_iso(st.get("first_start")) else iso(now)
+        # a weekly report missed while it was down has its own way in (catch_up_weekly)
+        self.next = {n: next_run(self.job_spec(n), now, parse_iso(self.jobs[n].get("last")), n in CATCH_UP_JOBS
+                                 and not self.job_spec(n).get("weekday"), parse_iso(self.first_start)) for n in JOB_ORDER}
         sw = dict(self.cfg.get("sweep") or {})
         self.sweep_pause = int(sw.get("pause") or 900)
         self.config_error = None
@@ -573,6 +576,7 @@ class Service(PushRetry):
             self.settle_after_update(prev_ver)
         if not self.safe_mode:
             self.queue_after_update(now)
+            self.catch_up_weekly(now)
 
     def _state_read(self):
         """service.json as the last run left it -> (state, None). A file that can't be used (cut short by a bad disk,
@@ -2262,6 +2266,7 @@ class Service(PushRetry):
                     "push_wait": self.push_wait,
                     "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
+                    "first_start": getattr(self, "first_start", None),
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
                     "results_rev": RESULTS_REV,
@@ -7121,7 +7126,7 @@ class Service(PushRetry):
             self.recheck_wait[n] = iso(due)
             self.queue.append(n)
             self.manual.add(n)                   # keeps the job's own schedule, like Run now
-            self.queue_src[n] = "a re-check after a fix, a save, an update or an app that was away"
+            self.queue_src[n] = "a re-check after a fix, a save, an update, a stop or an app that was away"
         vw = self.verify_wanted
         if vw is not None and (now - vw).total_seconds() >= RECHECK_DEBOUNCE and self.running != "verify":
             if not self.pending_edits():         # staged changes first: the check runs on the config as it will be
@@ -7395,6 +7400,21 @@ class Service(PushRetry):
             self.save()
             self.log("service").write(f"{now:%m-%d %H:%M} updated: {', '.join(olds)} run again, a minute apart\n")
         return olds
+
+    def catch_up_weekly(self, now):
+        """1.2.10 (C12-1): the weekly reports (CATCH_UP_JOBS: they only read) whose day passed while it was down run
+        once, a minute apart, after what an update queued. One that is due again already isn't asked twice"""
+        with self.lock:
+            missed = [n for n in RUN_NOW if n in CATCH_UP_JOBS and self.job_spec(n).get("weekday") and self._recheck_on(n)
+                      and n not in self.recheck_due and next_run(self.job_spec(n), now, parse_iso(
+                          self.jobs[n].get("last")), True, parse_iso(self.first_start)) == now]
+            start = max([now, *self.recheck_due.values()])
+            for i, n in enumerate(missed):
+                self.recheck_due[n] = start + datetime.timedelta(seconds=UPDATE_STAGGER * (i + 1))
+        if missed:
+            self._recheck_save()
+            self.log("service").write(f"{now:%m-%d %H:%M} missed while it was down: {', '.join(missed)} run now, a "
+                                      "minute apart\n")
 
     def _managed_library(self):
         insts = (self.cfg or {}).get("instances")

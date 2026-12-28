@@ -287,6 +287,27 @@ class RejectBlocklisted(KFBase):
         rep = self.run_kf()
         self.assertEqual(rep["switches"]["reject_blocklisted"]["stood_down"], [])
 
+    def test_a_record_that_cant_be_read_stops_the_run(self):
+        """1.2.10 (C15-1): taken as empty, it set again what the owner changed back, and wrote over the file"""
+        path = os.path.join(self.tmp, T.KEEP_FIXED_STATE)
+        for text in ('{"broken', "[]"):
+            with open(path, "w") as fh:
+                fh.write(text)
+            with self.assertRaises(T.Abort) as cm:
+                self.run_kf()
+            self.assertIn("move it aside to start fresh", str(cm.exception))
+            self.assertEqual((self.rad.sent, _testenv.read(path)), ([], text))
+        os.remove(path)                                                         # none yet: a first run
+        self.run_kf()
+        self.assertTrue(self.rad.sent)
+
+    def test_a_journal_that_cant_be_read_stops_the_switch(self):
+        jd = os.path.join(self.tmp, "journals")
+        os.makedirs(os.path.join(jd, "actions-20261210.jsonl"))                 # a folder: opening it fails
+        rep = self.run_kf()
+        self.assertEqual(self.rad.sent, [])
+        self.assertIn("actions-20261210.jsonl can't be read", rep["switches"]["reject_blocklisted"]["note"])
+
     def test_an_undo_from_the_page_is_left_alone(self):
         jd = os.path.join(self.tmp, "journals")
         os.makedirs(jd)
