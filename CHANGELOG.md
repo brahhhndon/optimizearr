@@ -5,10 +5,11 @@ minor, and 2.0.0 is kept for a major update.
 
 ## Version 1.2.6 (2026-12-27)
 
-Queue cleaning and deletes with fewer surprises, an Undo that also turns monitoring back on, and two small score changes. After
-the update one plan runs by itself, and it only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and
-Radarr and Sonarr score as before. Nothing is applied by itself. **Read the first line below if you use category moves on Deluge
-or rTorrent.** The reports run again by themselves, and only read. Nothing new is on.
+Queue cleaning and deletes with fewer surprises, finished downloads that nothing imported, and two small score changes. After the
+update one plan runs by itself and only reads. Read it, then press Apply. **Until you do, the upgrade search waits**, and Radarr
+and Sonarr score as before. **If queue cleaning removes downloads for you, read "Queue" first:** it now also removes torrents that
+never got any data and, only with "Leave alone past" set, stuck ones in the incomplete folder. Category moves on Deluge or
+rTorrent: read the first line below. No job or option is turned on for you.
 
 - **Category moves now work on Deluge and rTorrent.** If you have them on, finished torrents there really move to the
   rule's category from the first run after this update. Before, the tool didn't read when a torrent finished, so none
@@ -92,6 +93,21 @@ or rTorrent.** The reports run again by themselves, and only read. Nothing new i
   only looks: nothing is removed, no search starts and no strike is given, also when queue cleaning removes on its own.
 - **`queue-clean --look` renews the report and does nothing else:** no removal, no strike, no search. Queue and Strikes say
   so, and how old the downloads of a library are that didn't answer.
+- **Queue cleaning now removes and blocklists a torrent that never downloaded anything** (qBittorrent only). qBittorrent and
+  the disk must both say so, and `path_map` must be shown right by another torrent. No new search before the episode airs.
+- **Downloads that finished after they were taken off the queue are listed,** with their folder, under In qBittorrent only,
+  and as one row on To fix. Fakes left in qBittorrent have their own list there.
+- **Your limit "Leave alone past" now also decides about unfinished torrents in qBittorrent's incomplete folder.** With no
+  limit they all stay: a stuck season pack there could be removed before, and isn't now. With one, stuck ones below it are
+  deleted with the part they have.
+- **If you already set `never_above_percent`, that deleting starts with this update.** Set it to 0 (Settings → Rules → Queue
+  cleaning rules → Leave alone past) if you don't want it.
+- **A stuck upgrade whose torrent has to stay in its client now stays in the queue too,** so Radarr/Sonarr still imports it when
+  it finishes. This is only so when every title in it is known to have a file.
+- **Any other stuck torrent that must stay in its client leaves the queue as before,** so another release can come. If it
+  finishes later, nothing imports it by itself: To fix lists it, and you import it by hand.
+- **Without a `path_map`, no stuck upgrade leaves the queue by itself any more,** because its files can't be checked. Set it under
+  Settings → Integrations, at your torrent client ([how](docs/download-clients.md#cross-seeds)).
 
 **Changes to apply**
 
@@ -111,6 +127,11 @@ or rTorrent.** The reports run again by themselves, and only read. Nothing new i
 
 - **4K: an MP4 release ranks below the same one in MKV.** Managed (4K) libraries get one more format, "MP4 release" at -125; Dolby Vision, HDR or a listed group still counts for more. It needs an Apply. A 4K file you have from an MP4 release can be replaced by the MKV.
 - **More Usenet re-posts keep their encoder's rank.** This is for encoders whose name counts only at the end: `-Scrambled`, `-RePACKPOST`, and two such tags in a row, such as `-xpost-Obfuscated`. It needs an Apply.
+
+**To fix**
+
+- **An episode imported days before it airs, from a file with an unrelated name,** gets a row: it may be a fake, so play it
+  first. Early files with a fitting name are left out.
 
 ## Version 1.2.5 (2026-12-27)
 

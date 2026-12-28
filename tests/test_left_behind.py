@@ -661,6 +661,43 @@ class AskedAgain(WholeRun):
         self.assertEqual(asked[3:], ["H4", "H5"])
         self.assertEqual(self.report()["later"], 0)
 
+    def test_after_five_minutes_the_pages_own_removal_says_what_to_press(self):
+        """no run comes that removes the rest: Check now flags them again, and the button is back"""
+        clock = [0.0]
+
+        def still(*a):
+            clock[0] += 400
+            return ""
+
+        def why(t, snap, limit=0, clean=None):
+            clean["exception"] = "empty"
+            return ""
+        self.radarr.queue = [self.stalled(i) for i in (1, 2)]
+        qb = Q.FakeQb([Q.torrent(f"h{i}", state="stalledDL", private=False, progress=0) for i in (1, 2)] + [Q.torrent("h99")])
+        with mock.patch.object(T, "queue_owners_ctx", lambda *a, **k: {"queue_owners": {}, "queue_why": []}), \
+                mock.patch.object(T, "queue_clean_shared_reason", why), mock.patch.object(T, "queue_still_goes", still), \
+                mock.patch.object(T.time, "monotonic", lambda: clock[0]):
+            self.runs(3, qb=qb, apply=False)
+            rows = self.report()["rows"]
+            self.assertEqual([r["act"] for r in rows], [True, True])
+            ids = [T.queue_row_id(r) for r in rows]
+            out = str(self.go(qb=qb, only_ids=",".join(ids), max=2, understood=True))
+            rep = self.report()
+            self.assertEqual([r.get("removed") for r in rep["rows"]], [True, None])
+            self.assertEqual(rep["later"], 1)
+            html = S.render_queue(rep, "report only", "cmd", bulk_off=None)
+            for said in (out, rep["rows"][1]["held"], html):
+                self.assertNotIn("next run: checking", said)
+                self.assertNotIn("left for the next run", said)
+                self.assertIn("Press Check now, then remove the rest", said)
+            self.assertIn("Press Check now, then remove the rest", f"held: {rep['rows'][1]['held']}"[:80])   # what the page shows
+            self.assertNotIn("id=remove-flagged", html)
+            self.radarr.queue = self.radarr.queue[-1:]
+            self.go(qb=qb, apply=False, look=True)                          # Check now
+            rep = self.report()
+            self.assertEqual(([r["act"] for r in rep["rows"]], rep["later"]), ([True], 0))
+            self.assertIn("id=remove-flagged", S.render_queue(rep, "report only", "cmd", bulk_off=None))
+
 
 class FinishedSince(Base):
     """A"""

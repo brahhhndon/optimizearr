@@ -2319,7 +2319,8 @@ it wrongly.
     guard still runs first and wins, the library check looks at the save folder too, `Remove…`, Undo this search
     run, the category move and the torrent buttons never use them, and right before the `DELETE` the client and the
     disk are read again (`queue_still_goes`). A run spends at most `QUEUE_RECHECK_SECONDS` (5 minutes) on that and
-    leaves the rest for the next one. A torrent whose progress isn't known stays, for every caller. The request is
+    leaves the rest for the next one (the page's own removal says to press Check now, then remove the rest). A torrent
+    whose progress isn't known stays, for every caller. The request is
     the same `DELETE /queue/<id>`; `skipRedownload=true` while no episode of a never-started download has aired.
   - **A stuck, unfinished upgrade whose torrent must stay in its client stays in the queue too** (`queue_stays_too`,
     1.2.6: it removes less; only when every title it covers is known to have a file): no `DELETE` goes out for it,

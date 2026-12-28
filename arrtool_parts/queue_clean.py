@@ -1925,6 +1925,9 @@ def none_aired(rs, now_ts):
 QUEUE_RECHECK_SECONDS = 300          # a run spends no more than this on queue_still_goes, one check over it at the most
 QUEUE_LATER_WORDS = ("waits for the next run: checking the torrent folders again before each such removal has taken "
                      f"{QUEUE_RECHECK_SECONDS // 60} minutes in this one")
+# the page's own removal (--only-ids): no run comes that removes the rest. The page shows 80 characters of a reason
+QUEUE_LATER_BY_HAND = ("not reached. Press Check now, then remove the rest: checking the torrent folders again before each "
+                       f"such removal has taken {QUEUE_RECHECK_SECONDS // 60} minutes")
 
 
 def queue_still_goes(model, clients, r, cfg, ctx):
@@ -2169,6 +2172,7 @@ def _cmd_queue_clean(model, args):
     run_at = time.time()
     journal = None if preview or look else Journal(state_path(model, "journals", f"queue-clean-{now():%Y%m%d-%H%M%S}.jsonl"))
     out, removed, stopped, checked, later = [], 0, [], 0, 0
+    later_words = QUEUE_LATER_WORDS if only is None else QUEUE_LATER_BY_HAND
     # "not an upgrade" is the arr's verdict from its live formats. Unless verify passed on exactly this config,
     # data and tool (and the last drift was clean), those formats may be wrong and would blocklist good releases.
     # Malware, fake, stalled and failed downloads don't depend on the formats and are still removed.
@@ -2261,7 +2265,7 @@ def _cmd_queue_clean(model, args):
             for r in todo:
                 if args.apply and r.get("exception"):
                     if checked >= QUEUE_RECHECK_SECONDS:      # each check walks the torrent folders: the rest go next time
-                        r.update(act=False, held=QUEUE_LATER_WORDS)
+                        r.update(act=False, held=later_words)
                         later += 1
                         continue
                     t0 = time.monotonic()
@@ -2331,10 +2335,11 @@ def _cmd_queue_clean(model, args):
                    isinstance(last, dict) and last.get("removes") is True,
                    # without the malware list: the owner's own patterns are compiled in it
                    "settings": {k: v for k, v in cfg.items() if k != "malware_globs"},
-                   "rows": out, "safety_stop": stopped, "later": later, "not_upgrade_hold": nu_hold,
+                   "rows": out, "safety_stop": stopped, "later": later, "by_hand": only is not None,
+                   "not_upgrade_hold": nu_hold,
                    "not_upgrade_held": nu_held}, **extra)
     if later:
-        print(f"\n  {later} not removed in this run: {QUEUE_LATER_WORDS}")
+        print(f"\n  {later} not removed in this run: {later_words}")
     if look:
         rp = state_path(model, "queue-clean.json")
         prev, unread = read_json_quiet(rp), {*model.c["instances"], *missed} - set(clients) | set(failed)

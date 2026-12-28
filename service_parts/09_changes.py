@@ -5592,7 +5592,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside else
                                  "<a class='btn small' href='/settings?tab=integrations'>Integrations →</a>")))
     if _int(rep.get("later")):
-        notes.append(("warn", f"<b>{plural(_int(rep['later']), 'removal')} left for the next run.</b> Before each of these, the "
+        # after the page's own removal no run takes the rest: its button is back once a check flags them again
+        left = "not reached.</b> Press Check now, then remove the rest." if rep.get("by_hand") is True else "left for the next run.</b>"
+        notes.append(("warn", f"<b>{plural(_int(rep['later']), 'removal')} {left} Before each of these, the "
                               "torrent folders are checked again, and a run stops after 5 minutes of that."))
     for x in _lst(rep.get("safety_stop")):
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
