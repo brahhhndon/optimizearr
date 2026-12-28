@@ -2,8 +2,10 @@
 Run: python3 -m unittest discover -s tests -v"""
 import datetime, json, os, subprocess, sys, threading, time, unittest
 from unittest import mock
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, ROOT)
 import _testenv  # noqa: E402,F401
 import arrtool  # noqa: E402
 import service as S  # noqa: E402

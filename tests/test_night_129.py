@@ -42,7 +42,13 @@ class TheReportAfterTheNight(C.ServiceBase):
         self.assertEqual(self.svc.next["upgrade-report"], datetime.datetime(2026, 12, 6, 5, 0))     # its own time stays
 
     def test_not_a_report_that_is_off(self):
-        self.assertEqual(self.ran((8, 5), (9, 0), spec={"enabled": False, "at": "05:00"}), [])
+        self.assertEqual(self.ran((5, 0), (6, 0)), ["05:00"])                       # it ran in the night, its next is tomorrow
+        self.svc.svc["jobs"]["upgrade-report"] = dict(self.svc.job_spec("upgrade-report"), enabled=False)
+        before = len(self.runner.calls)
+        for m in (5, 6):
+            self.clock.t = datetime.datetime(2026, 12, 5, 8, m)
+            self.svc.tick()
+        self.assertNotIn("upgrade-report", self.runner.calls[before:])
 
     def test_not_one_that_already_ran_after_the_night(self):
         self.assertEqual(self.ran((8, 30), (9, 0), (10, 0), spec={"at": "08:30"}, at=(8, 30)), ["08:30"])

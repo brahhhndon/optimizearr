@@ -116,7 +116,9 @@ class ActLinesKeepTheirWords(unittest.TestCase):
             self.assertEqual(detail, code)
             self.assertEqual(plain.count("("), plain.count(")"), plain)
             self.assertNotIn("That button", plain)
-            self.assertTrue(plain.startswith("Dune: "), plain)
+            self.assertTrue(plain.startswith("Remove of Dune: "), plain)             # 1.2.9: this button has a name now
+            msg = S.act_error_words({"do": "x", "instance": "radarr", "title": "Dune"}, RuntimeError(S.stop_words(line, rc=2)))
+            self.assertTrue(msg.startswith("Dune: "), msg)                           # one without: the title alone
         self.assertIn("removed in the app since", S.act_said_parts("radarr refused it (DELETE /queue/5: HTTP 404)")[0])
 
     def test_a_named_button_still_leads(self):
