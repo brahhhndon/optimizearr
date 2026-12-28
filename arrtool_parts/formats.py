@@ -1824,7 +1824,7 @@ def pattern_parts(v):
                 pos += 1
             q = v[pos:pos + 1]
             if q and q in "?*+{":
-                m = re.compile(r"(?:[?*+]|\{[\d,]*\})[?+]?").match(v, pos)
+                m = re.compile(r"(?:[?*+]|\{(?:[0-9]+(?:,[0-9]*)?|,[0-9]*)\})[?+]?").match(v, pos)
                 if not m:
                     raise ValueError
                 pos = m.end()

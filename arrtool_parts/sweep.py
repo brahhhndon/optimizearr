@@ -896,7 +896,8 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
             continue
         c = caches.get(n) if isinstance(caches.get(n), dict) and caches[n].get("app") == app else None
         # a cache from before 1.1.3 has no file ids: the history is read from the start once, over it
-        since_ts = (_iso_ts(c.get("read_to")) or 0) - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
+        was = _iso_ts(c.get("read_to")) or 0 if c else 0
+        since_ts = was - PROV_OVERLAP if c and c.get("read") == PROV_READ else 0
         since = utc_from_ts(max(0, since_ts)).strftime("%Y-%m-%dT%H:%M:%SZ")
         stamp = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
@@ -910,7 +911,9 @@ def read_provenance(model, clients, sw, now_ts=None, always=False):
         c = c or {"app": app}
         had = (dict(c.get("grabs") or {}), dict(c.get("imports") or {}), c.get("read"))
         provenance_update(c, recs, app, now_ts)
-        changed = changed or n not in caches or had != (c["grabs"], c["imports"], PROV_READ)
+        # was > now_ts: the clock ran ahead at the last read. That date must go from the big file too, or it wins over the
+        # right one at each load, and what is imported until then is never learned
+        changed = changed or n not in caches or had != (c["grabs"], c["imports"], PROV_READ) or was > now_ts
         c["read_to"], c["read"], read = stamp, PROV_READ, True
         caches[n] = c
         out[n] = provenance_index(c)

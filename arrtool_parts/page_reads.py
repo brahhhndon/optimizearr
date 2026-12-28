@@ -1506,6 +1506,7 @@ def wanted_whole(model, n, which):
 
 WANTED_ALL_MAX = 60                   # libraries one `wanted --all` reads at most
 WANTED_AT_ONCE = 8                    # libraries it reads side by side, each with two reads at most (1.2.9)
+WANTED_AT_ONCE_SSH = 2                # over ssh-discovery: each library searches the server's folders in a session of its own
 
 
 def cmd_wanted(model, args):
@@ -1534,7 +1535,8 @@ def cmd_wanted(model, args):
                 return {"instance": n, "error": redact(str(e))[:400]}
             except Exception as e:           # noqa: BLE001
                 return {"instance": n, "error": redact(f"{type(e).__name__}: {e}")[:400]}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=WANTED_AT_ONCE) as ex:
+        most = WANTED_AT_ONCE_SSH if (model.c.get("connection") or {}).get("method") == "ssh-discovery" else WANTED_AT_ONCE
+        with concurrent.futures.ThreadPoolExecutor(max_workers=most) as ex:
             libs = dict(zip(names, ex.map(one, names)))
         print(json.dumps({"libraries": libs, "at": now().isoformat(timespec="seconds")}), flush=True)
         return 0
