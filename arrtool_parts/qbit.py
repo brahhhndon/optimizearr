@@ -772,17 +772,6 @@ def _tracker_message(msg):
     return app_words(_MSG_URL_RX.sub("[link]", redact(str(msg or ""))))[:150]
 
 
-def no_addresses(v):
-    """a report's value (JSON-able) as it may be shown or saved: each address in a text down to its host, and what stands under
-    "tracker" the host alone. A report from before 1.2.6 holds a torrent's tracker address whole. Without redact: an id of
-    32 signs is no key here"""
-    if isinstance(v, str):
-        return _announce_bare(_ADDRESS_REST_RX.sub(r"\1/[address hidden]", v) if ":" in v else v)
-    if isinstance(v, dict):
-        return {k: _tracker_host(x) if k == "tracker" and isinstance(x, str) else no_addresses(x) for k, x in v.items()}
-    return [no_addresses(x) for x in v] if isinstance(v, list) else v
-
-
 def _qb_tags(t):
     return {x.strip() for x in str(t.get("tags") or "").split(",") if x.strip()}
 

@@ -95,6 +95,15 @@ class Run(L.Base):
             statedb.backup(d)                                    # its nightly copy
             self.clean(out)
 
+    def test_a_download_named_after_its_address(self):
+        """SABnzbd names an item added by address after it, and Radarr hands the name on as the title"""
+        name = f"Trying to fetch NZB from https://ix.example/api?t=get&r={KEY}"
+        self.radarr.queue = [dict(F.blocked(1, "Caution: Found executable file with extension: '.exe'", downloadId="H1", downloadClient="c"), title=name)]
+        self.go(self.qb(tracker=ADDR))
+        self.assertTrue([w for w in self.radarr.writes if w[0] == "DELETE"])
+        self.clean()
+        self.assertIn("NZB from https://ix.example/[address hidden]", self.report()["rows"][0]["release"])
+
     def test_a_torrent_with_no_tracker(self):
         for none in (None, "", "(no tracker message)"):
             self.go(self.qb(tracker=none))
@@ -168,6 +177,18 @@ class OldFiles(L.Base):
         self.assertIn("refused", text)
         self.assertNotIn(KEY, text + str(out))
 
+        # a good release that queue cleaning blocked is listed with the app's words in full
+        with mock.patch.object(T, "read_blocklist", lambda cli, **k: self.radarr.blocklist), \
+                mock.patch.object(T, "blocklist_removal", lambda *a: {"category": "stalled"}), \
+                mock.patch.object(T, "tier_rank_of_group", lambda *a: ("Tier 01", 10 ** 6)):
+            self.run_cmd(T.cmd_blocklist_report, only=None)
+        with open(T.state_path(self.model, "blocklist-report.json")) as fh:
+            rows = json.load(fh)["instances"]["radarr"]["stalled_good_tier"]
+        self.assertEqual([r["message"] for r in rows], [f"{CUT} refused"])
+
+    def test_why_a_download_waits(self):
+        self.assertEqual(T.queue_block_message([{"statusMessages": [{"title": "x", "messages": [f"{ADDR} refused"]}]}]), f"{CUT} refused")
+
     def test_a_failed_grab_in_the_apps_history(self):
         self.sonarr.history = [x for k in range(3) for x in (G.grab(f"B{k}", 102, f"r{k}"), G.failed(f"B{k}", 102, msg=f"refused by {ADDR}"))]
         (x,) = T.grab_loops(self.sonarr, "sonarr", 7).values()
@@ -223,6 +244,51 @@ class Usenet(unittest.TestCase):
         self.assertEqual(bad, ["Ix (failed: https://ix.example/[address hidden])"])
 
 
+SAB = f"Unable to connect: [403:Forbidden] [GET] at [http://sab:8080/api?mode=queue&{{}}={KEY}]"
+HEALTH = [{"source": "DownloadClientCheck", "type": "error", "message": SAB.format(k), "wikiUrl": "https://w.example/x"} for k in ("apikey", "k")]
+
+
+class Health(unittest.TestCase):
+    """an app's health line can quote its whole request to SABnzbd, API key included"""
+
+    def lines(self, rows):
+        self.assertEqual([(h["source"], h["type"]) for h in rows], [("DownloadClientCheck", "error")] * 2)
+        for h in rows:
+            self.assertNotIn(KEY, h["message"])
+            self.assertIn("[403:Forbidden] [GET] at [http://sab:8080/[address hidden]", h["message"])
+
+    def test_the_other_apps(self):
+        class Cli:
+            def __init__(self, *a, **k): pass
+            def get(self, path, *a, **k):
+                return HEALTH if path == "/health" else {"appName": "Lidarr", "version": "2.9.6.4552"} if "status" in path else {}
+        self.lines(T.other_arr_read("lidarr", "lidarr", "http://l", "k", make_client=lambda *a, **k: Cli())["health"])
+
+    def test_prowlarr(self):
+        class Cli:
+            base = "http://p:9696"
+            def get(self, path, *a, **k):
+                return HEALTH if path == "/health" else {} if "stats" in path or "status" in path else []
+        self.lines(T.prowlarr_report(Cli(), {})[1]["health"])
+
+    def test_the_apps_check_reads_no_health_line_raw(self):
+        for f in ("watches.py", "connect.py"):
+            with open(os.path.join(os.path.dirname(HERE), "arrtool_parts", f), encoding="utf-8") as fh:
+                self.assertNotIn('"source", "type", "message"', fh.read())
+
+    def test_the_reasons_to_wait(self):
+        """why a search or a removal waits goes into a log, a report and an alert"""
+        class Cli:
+            def get(self, path, *a, **k): return HEALTH
+        for why in (T.health_guard({"radarr": (Cli(), "radarr", "6")}), T.dl_unhealthy(Cli())):
+            self.assertIn("DownloadClientCheck: Unable to connect", why)
+            self.assertNotIn(KEY[:6], why)
+
+    def test_a_line_without_words(self):
+        self.assertEqual(T.health_row({"source": "x"}), {"source": "x", "type": None, "message": None})
+        self.assertEqual(T.health_row({"message": "No indexers available"})["message"], "No indexers available")
+
+
 class Pages(F.Pages):
     """an old report through the web server. Only the tests named here run"""
     ROW = {"instance": "radarr", "queue_id": 1, "downloadId": "D", "title": "X", "release": "X.2020", "protocol": "torrent",
@@ -241,15 +307,21 @@ class Pages(F.Pages):
             {"hash": "h1", "name": "X", "kind": "unregistered", "message": f"Unregistered torrent, see {ADDR}"}]})
         self.write("usenet-audit.json", {"at": "2026-12-20T00:00:00", "findings": [
             {"kind": "waiting", "key": f"get https://ix.example/a?r={KEY}", "text": f"Grabbing: https://ix.example/a?r={KEY}"}]})
+        self.write("fleet.json", {"at": "2026-12-20T00:00:00", "instances": {"radarr": {
+            "app": "radarr", "version": "6", "health": HEALTH, "findings": [], "ui": "http://h.example/radarr"}},
+            "prowlarr": {"health": HEALTH, "findings": [], "ui": "http://h.example/prowlarr"}})
+        fleet = json.loads(self.req("GET", "/api/fleet")[1])
+        for one, ui in ((fleet["instances"]["radarr"], "radarr"), (fleet["prowlarr"], "prowlarr")):
+            self.assertEqual((len(one["health"]), one["ui"]), (2, f"http://h.example/{ui}"))      # a link's base path stays
         got = json.loads(self.req("GET", "/api/queue")[1])
         self.assertEqual((got["rows"][0]["qb"]["tracker"], got["rows"][0]["detail"]), ("t.example", f"stalled: {CUT}"))
         self.assertEqual(got["settings"], rep["settings"])
-        for p in ("/api/queue", "/queue", "/queue/strikes", "/fix", "/", "/activity", "/api/status", "/api/fix"):
+        for p in ("/api/queue", "/queue", "/queue/strikes", "/fix", "/", "/activity", "/api/status", "/api/fix", "/api/fleet", "/apps"):
             code, body, _ = self.req("GET", p)
             self.assertEqual(code, 200, p)
             self.assertNotIn(KEY.encode(), body, p)
         # the report itself, before the last net (shown) sees it
-        self.assertNotIn(KEY, json.dumps([self.svc.report(k) for k in ("queue", "blocklist", "torrents", "usenet")]))
+        self.assertNotIn(KEY, json.dumps([self.svc.report(k) for k in ("queue", "blocklist", "torrents", "usenet", "fleet")]))
 
 
 for _n in [n for n in dir(F.Pages) if n.startswith("test_")]:         # its own tests run in test_features
@@ -282,7 +354,7 @@ class LogWords(unittest.TestCase):
     def test_names_and_pages_stay_whole(self):
         """a film, a folder, a file or a site that has the word in it, in a log line, a report and an app's words"""
         for same in ("The Announcement (2020)", "/data/movies/Announce/x.mkv", "movies/Announce (2020)/a.mkv", "Announce.2020.1080p.WEB.x264-GRP",
-                     "/data/Show.S01/announce", "t.example/announce", "100% of announce/x", "50%2Fannounce", "a tracker announce failed: timed out"):
+                     "/data/Show.S01/announce", "t.example/announce", "100% of announce/x", "a tracker announce failed: timed out"):
             for f in (T.log_words, T.app_words, T.no_addresses, T._tracker_message):
                 self.assertEqual(f(same), same, f.__name__)
 

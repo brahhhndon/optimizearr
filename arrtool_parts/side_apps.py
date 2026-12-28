@@ -1198,7 +1198,7 @@ def bazarr_report(bc):
             out.setdefault("errors", []).append(str(e))
     try:
         h = bc.get("/api/system/health") or {}
-        out["health"] = [f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else str(x)
+        out["health"] = [app_words(f"{x.get('object')}: {x.get('issue')}" if isinstance(x, dict) else x)
                          for x in (h.get("data") if isinstance(h, dict) else h) or []][:20]
         out["notes"] = [x for x in out["health"] if bazarr_note(x)]
         out["health"] = [x for x in out["health"] if not bazarr_note(x)]
