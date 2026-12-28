@@ -2173,6 +2173,7 @@ def verify_run(model, args, fails, at):
                             "parts": desired_hash_parts(model)},
                            **({"rollout_pending": sorted(rollout_pending)} if rollout_pending else {}),
                            **({"to_lossless": to_lossless} if to_lossless else {}),
+                           **({"to_keep": to_keep} if to_keep else {}),
                            **({"empty": sorted(empty)} if empty else {})))
     setup_done_mark(model, [n for n in checked if n not in rollout_pending])
     # an empty library's formats and scores matched too: its next update can be said as an update
@@ -2375,7 +2376,7 @@ def cmd_drift(model, args):
                        or back and x == said}
         if by_lib[n] == "clean":
             matched[n] = live
-            if n in to_lossless:        # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
+            if n in to_lossless or (ops.get("held_kinds") or {}).get("Keep"):       # queue cleaning's "not an upgrade" stays held there, as it was before 1.2.7
                 by_lib[n] = "a move waits"
     errs = getattr(model, "connect_errors", None) or {}
     for n in getattr(model, "unreachable", None) or []:

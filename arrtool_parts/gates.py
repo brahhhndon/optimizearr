@@ -410,6 +410,44 @@ class _NoWriteRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def redirected_base(url, newurl, tail):
+    """the app's address with its URL Base, when url (which ends in tail, one of its own paths) was redirected to the
+    same path under one: http://host:7878/ping -> http://host:7878/radarr/ping is http://host:7878/radarr. "" for any
+    other redirect: another scheme, host or port, a login page, a login or a query in it"""
+    try:
+        old, new = urllib.parse.urlsplit(str(url)), urllib.parse.urlsplit(str(newurl))
+    except ValueError:
+        return ""
+    if (old.scheme.lower(), old.netloc.lower()) != (new.scheme.lower(), new.netloc.lower()) or "@" in new.netloc or \
+            new.query or new.fragment or not old.path.endswith(tail):
+        return ""
+    end = old.path if new.path.endswith(old.path) else tail
+    base = new.path[:-len(end)] if new.path.endswith(end) else ""
+    if not re.fullmatch(r"(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,59}){1,4}", base) or new.path == old.path:
+        return ""
+    return f"{old.scheme.lower()}://{old.netloc}{base}"
+
+
+class UrlBaseMissing(RuntimeError):
+    """an app sent a request on to the same path under its URL Base: address is where it answers"""
+    def __init__(self, address, code):
+        super().__init__(f"HTTP {code} to {redact(address)}")
+        self.address, self.code = address, code
+
+
+class _BaseRedirect(_NoWriteRedirect):
+    """for a connection test: a redirect to the app's own URL Base isn't followed, it is named (a read would pass
+    there and every write would fail). Any other redirect goes as _NoWriteRedirect says"""
+    TAILS = ("/api/v3/system/status", "/api/v1/system/status", "/ping")
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        for tail in self.TAILS:
+            base = redirected_base(req.full_url, newurl, tail)
+            if base:
+                raise UrlBaseMissing(base, code)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class UrlLoginError(http.client.InvalidURL):
     """an address with a login in it: nothing was sent, and trying again changes nothing"""
 
@@ -434,6 +472,7 @@ def named_opener(*handlers):
 
 
 _OPENER = named_opener(_NoWriteRedirect)
+_TEST_OPENER = named_opener(_BaseRedirect)
 
 
 HOST_REFUSED_RX = re.compile(r"allowed[ _-]?hosts?|host.*not allowed|invalid host|host ?name verification failed", re.I)
@@ -981,6 +1020,7 @@ class Client:
     RETRY_WAITS = [15, 30, 60, 120, 300] + [600] * 16
     _sleep = staticmethod(time.sleep)
     stop_path = None           # the sweep sets its stop file here so a stop lands during a long retry wait
+    opener = None              # a connection test's own (_TEST_OPENER); None: _OPENER
     write_block = None         # version_gate: why no write may go to this instance
     blocked_paths = {}         # version_gate: write paths refused on this version
     version = None             # the app's /system/status version, set by connect (read_live: Sonarr 5 sizes)
@@ -1491,7 +1531,7 @@ class Client:
             req = urllib.request.Request(self.base + path, data=data, method=method,
                                          headers={"X-Api-Key": self.key, "Content-Type": "application/json"})
             try:
-                with _OPENER.open(req, timeout=self.timeout) as r:
+                with (self.opener or _OPENER).open(req, timeout=self.timeout) as r:
                     raw = r.read()
                     if method != "GET":
                         return write_answer(method, path, raw, answer_type(r), json_only=True,

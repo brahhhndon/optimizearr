@@ -62,6 +62,8 @@ def main(argv=None):
         sd = os.path.expanduser(safe_mode_config(a.config)["state_dir"])
     try:
         one = take_service_lock(sd)
+    except NoFileLocks as e:
+        return _no_file_locks(sd, e)
     except OSError:                    # the folder can't be made: the Service's own build says why
         one, sd = None, None
     if sd is not None and one is None:
@@ -83,7 +85,10 @@ def main(argv=None):
     if not isinstance(svc.safe_mode, str):
         svc.page_cache = True          # To fix, the sidebar and early ETags once per change (PAGE_CACHE_MAX_AGE)
     if sd != svc.state_dir:            # the file changed in between: lock the folder it names now
-        one = take_service_lock(svc.state_dir)
+        try:
+            one = take_service_lock(svc.state_dir)
+        except NoFileLocks as e:
+            return _no_file_locks(svc.state_dir, e)
         if one is None:
             return _second_service(svc.state_dir)
     # an earlier 1.1.0 build's snapshots table: emptied (with its one VACUUM) before the page and the scheduler start,

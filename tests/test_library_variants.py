@@ -370,9 +370,17 @@ class ScoreProfiles(RV.Base):
         self.assertTrue(any(p["id"] == self.sonarr.profiles[0]["id"] for p in ops["profile_update"]))
 
     def test_unknown_profile_name_stops(self):
+        """1.2.8: only its own library: nothing is planned there and the plan says why, the others go on, and the config
+        check fails, so nothing searches or removes. Before, the whole plan stopped"""
         self.model.c["instances"][SONARR]["score_profiles"] = ["No Such Profile"]
-        with self.assertRaises(T.Abort):
-            self.run_cmd(T.cmd_plan)
+        path, plan, out = self.plan()
+        self.assertIn(f"!! {SONARR}: nothing planned. score_profiles names a profile Sonarr doesn't have: 'No Such Profile'", out)
+        self.assertEqual(T.count_ops(plan["instances"][SONARR]["ops"]), 0)
+        self.assertGreater(T.count_ops(plan["instances"][RADARR]["ops"]), 0)
+        rc, out = self.run_cmd(T.cmd_verify)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("score_profiles names a profile Sonarr doesn't have", out)
+        self.assertEqual(self.sonarr.writes, [])
 
 
 S4K = "sonarr-4k"

@@ -206,6 +206,19 @@ class QueueCleaning(C.ServiceBase):
         svc = self.passed(self.CLEAN, to_lossless={"radarr": 2, "kids": 1})
         self.assertIn("3 movies wait to move to their Lossless copy", svc.queue_apply_hold())
 
+    def test_and_while_a_title_cannot_move_to_keep(self):
+        """1.2.8: its move is held, so it stays where a removal could have it searched. 1.2.7 paused through the failed check"""
+        said = self.CLEAN + ". (1 title can't move to Keep: run plan)"
+        for line, ver in ((said, {"to_keep": {"radarr": 1}}), (said, {}), (self.CLEAN, {"to_keep": {"kids": 1}}), (self.CLEAN, {"to_keep": ["odd"]})):
+            with self.subTest(line=line[-30:], ver=ver):
+                svc = self.passed(line, **ver)
+                hold = svc.queue_apply_hold()
+                self.assertTrue(hold.startswith("removals paused: 1 title on your Keep list can't move to Keep"))
+                self.assertFalse(self.applied(svc))
+        h = S.render_queue({"at": "2026-12-28T04:00:00", "rows": [], "applied": False}, hold, "x")
+        self.assertIn("<section class=warn><p>Removals paused: 1 title on your Keep list can&#x27;t move to Keep", h)
+        self.assertIn("href='/changes'>Changes to apply", h)
+
     def test_without_one_they_run(self):
         svc = self.passed(self.CLEAN)
         self.assertIsNone(svc.queue_apply_hold())
@@ -220,7 +233,8 @@ class QueueCleaning(C.ServiceBase):
         self.assertNotIn("Config backups →", h)
 
     def test_the_config_checks_line_says_it(self):
-        self.assertIn("queue cleaning's own removals are paused", S.summary_text(self.WAITS))
+        for line in (self.WAITS, self.CLEAN + ". (1 title can't move to Keep: run plan)"):
+            self.assertIn("queue cleaning's own removals are paused", S.summary_text(line))
         self.assertNotIn("queue cleaning", S.summary_text(self.CLEAN))
 
     def test_a_plan_still_reads_every_library(self):

@@ -449,5 +449,54 @@ class OnThePage(A.PageBase):
         self.assertNotIn(KEY, log)
 
 
+class HiddenBeforeTheCut(unittest.TestCase):
+    """1.2.9: queue cleaning cut an app's message first and hid the keys after. A cut through a tracker's address without
+    a scheme, or through a bare key, left up to 31 of its 32 characters in the report, on Queue and in the journal"""
+    HEX = "9f3a71c4e8b25d60a7f41c93e6d80b52"
+    SHAPES = (f"tracker.example/{HEX}/announce", f"tracker.example:2710/{HEX}/announce.php", HEX, f"passkey={HEX}",
+              f"https://ix.example/get/{HEX}/file", f"udp://tracker.example:80/{HEX}/announce")
+    BLOCKED = dict(status="completed", trackedDownloadState="importBlocked", trackedDownloadStatus="warning")
+    REASONS = (("malware", "Caution: Found executable file with extension: '.exe'", BLOCKED),
+               ("unpacking", "Found archive file, might need to be extracted", BLOCKED),
+               ("will_resolve", "Episode has a TBA title and recently aired", BLOCKED),
+               ("needs_you", "Failed to import movie", BLOCKED), ("needs_you", "Nothing this tool knows", BLOCKED),
+               ("not_upgrade", "Not an upgrade for existing movie file(s)", BLOCKED),
+               ("failed_import", "No files found are eligible for import", BLOCKED), ("stalled", "The download is stalled", {}))
+
+    class Model:
+        d = {"size_floor": {"min": 1}}
+
+    def left(self, text):
+        """a piece of the key, 4 characters or more, that still stands in text"""
+        return next((self.HEX[i:i + 4] for i in range(29) if self.HEX[i:i + 4] in text), None)
+
+    def said(self, words, shape, pad):
+        return f"{words} {'w' * pad} {shape} and more"
+
+    def test_every_reason_at_every_place_of_the_cut(self):
+        cfg = dict(T.QUEUE_CLEAN_DEFAULTS)
+        for want, words, state in self.REASONS:
+            for shape in self.SHAPES:
+                for pad in range(0, 200 - len(words)):
+                    r = dict({"title": "Quiet.Pines.2020.1080p.BluRay.x264-GRP", "protocol": "torrent", "status": "warning", "size": 8e9,
+                              "movie": {"runtime": 120}, "statusMessages": [{"title": "", "messages": [self.said(words, shape, pad)]}]}, **state)
+                    cat, detail = T.classify_download(self.Model, "radarr", [r], cfg)
+                    self.assertEqual(cat, want, words)              # hiding changes no verdict
+                    self.assertIn(words[:20], detail)
+                    self.assertLessEqual(len(detail), 200)
+                    self.assertIsNone(self.left(T.app_words(detail)), (want, shape, pad, detail))
+
+    def test_a_file_that_matches_a_malware_pattern(self):
+        cfg = dict(T.QUEUE_CLEAN_DEFAULTS, malware_globs=["*.zipx"])
+        for shape in self.SHAPES:
+            for pad in range(0, 150):
+                r = {"title": "Quiet.Pines.2020.1080p.BluRay.x264-GRP", "status": "completed",
+                     "statusMessages": [{"title": "a.zipx", "messages": [self.said("x", shape, pad)]}]}
+                cat, detail = T.classify_download(self.Model, "radarr", [r], cfg)
+                self.assertEqual(cat, "malware")
+                self.assertIn("matches the malware pattern *.zipx", detail)
+                self.assertIsNone(self.left(T.app_words(detail)), (shape, pad, detail))
+
+
 if __name__ == "__main__":
     unittest.main()

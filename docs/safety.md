@@ -196,7 +196,8 @@ Trends history and Find's title index in a form that is quicker to read.
   Back up `/config` as you do now: the copies there are safe to restore, which a plain copy of a running database is not.
 - **Local storage.** Keep `/config` on a local disk. The database uses WAL mode, which does not work on a network share
   (NFS, SMB) or a Kubernetes volume shared between nodes (RWX). There it falls back to a slower mode and the page says
-  "Local storage is recommended". Nothing is lost.
+  "Local storage is recommended". Nothing is lost. A share that can't lock files at all stops the start, in words:
+  without the lock, two copies could run on one folder.
 - **Turning it off.** Set the environment variable `OPTIMIZEARR_STATE_DB=0` and restart. The tool then reads only the
   files, as 1.0.10 did.
 

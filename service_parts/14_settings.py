@@ -1990,6 +1990,24 @@ def key_reason(lines):
     return words[:1].upper() + words[1:] if words else ""
 
 
+# a connection test's exact error: the brackets that close arrtool's conn_words sentence (one level of brackets
+# inside it, as in "HTTP 401 (wrong API key, or a proxy …)")
+_CONN_DETAIL_RX = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)[.]?\s*\Z")
+KEYS_PAGE_WORDS = "Settings → Keys"
+
+
+def conn_said(text):
+    """(the plain sentence, the exact error) of a connection test's words: the closing brackets are the exact error,
+    shown under the sentence"""
+    t = str(text or "").strip()
+    m = _CONN_DETAIL_RX.search(t)
+    if not m or not m.start():
+        return t, ""
+    plain = t[:m.start()].rstrip()
+    plain += "" if plain.endswith((".", "?")) else "."
+    return re.sub(r"\b(is|are) in the brackets\.", r"\1 below.", plain), m.group(1).strip()
+
+
 def key_save_words(r, ok, lines, kept_old, tested=True):
     """Save and test's answer, led by the service's name (7.F7): saved and tested; not saved because the new key
     failed and the old one stays (4.F1); saved but failing; or, for a notification secret, saved and where Send
@@ -2002,10 +2020,11 @@ def key_save_words(r, ok, lines, kept_old, tested=True):
         return f"{name} saved and tested. {reason or 'It works.'}"
     app = arrtool.slot_app({"kind": r.get("kind"), "app": r.get("app"),
                             "label": (r.get("labels") or [""])[0]})[0] if r.get("kind") else "the app"
+    reason, exact = conn_said(reason)            # two parts, or the page would read the name's own brackets as the lead
     if kept_old:
-        return (f"Not saved: the new {name} failed its test, so your old one is still in use. If {app} was just down, "
-                f"try again when it's up. {reason}").strip()
-    return f"{name} saved, but it failed its test. {reason}".strip()
+        return said_with(f"Not saved: the new {name} failed its test, so your old one is still in use. If {app} was just "
+                         f"down, try again when it's up. {reason}", exact)
+    return said_with(f"{name} saved, but it failed its test. {reason}", exact)
 
 
 def key_is_notify(r):
