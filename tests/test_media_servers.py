@@ -105,6 +105,8 @@ class FakeMS:
         types = set((q.get("IncludeItemTypes") or "").split(",")) - {""}
         pid = q.get("ParentId")
         rows = []
+        if q.get("Ids") and not uid and q.get("Recursive") != "true":
+            return {"Items": [], "TotalRecordCount": 0}      # ids alone, without a user or Recursive, may find nothing
         for x in self.items.values():
             if pid and pid in self.items and self.items[pid]["Type"] == "BoxSet":
                 # a collection's members are linked children: listed only in a user's view (as Jellyfin does)

@@ -999,7 +999,13 @@ class SecondServerJellyfin(SecondServer):
         self.box(self.show)
         self.ms.series(51, "Another", 777)
         self.play("show")
+        series = {"IncludeItemTypes": "Series", "ParentId": M.LIB_T, "Recursive": "true", "CollapseBoxSetItems": "false"}
+        self.assertNotIn(self.show, [x["Id"] for x in self.ms.query(series)["Items"]])      # missing from the library's list
+        self.ms.requests.clear()
         self.refused("sonarr:tvdb:501", "last played 1 d ago on Jellyfin")                 # asked for by its item id: found
+        asked = [r for r in self.ms.requests if f"Ids={self.show}" in r and "userId" not in r]
+        self.assertTrue(asked)
+        self.assertTrue(all("Recursive=true" in r for r in asked), asked)
         self.ms.items[self.show]["ProviderIds"] = {}                                         # found, and no id there
         _rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
         self.assertEqual(res["preview"]["uncounted"], ["1 series with no tvdb id in Jellyfin: a play of one there can't keep a title "

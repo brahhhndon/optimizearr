@@ -1471,10 +1471,10 @@ def ms_library(mc, pmap):
 
 def ms_by_id(mc, ids):
     """the items with these ids, asked for once: shows somebody played that the library's own list doesn't hold. One the server
-    doesn't know is left out; a read that fails raises"""
+    doesn't know is left out; a read that fails raises. Recursive: without it a server may answer an empty list"""
     ids, out = sorted(ids), []
     for i in range(0, len(ids), 50):
-        out += [x for x in mc.items("/Items", Ids=",".join(ids[i:i + 50]), Fields="ProviderIds,DateCreated")
+        out += [x for x in mc.items("/Items", Ids=",".join(ids[i:i + 50]), Recursive="true", Fields="ProviderIds,DateCreated")
                 if str(x.get("Id")) in ids]
     return out
 
