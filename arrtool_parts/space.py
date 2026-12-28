@@ -93,6 +93,8 @@ def uhd_unplayed(model, clients, stats, days, now_ts=None, since=None, who="Taut
                 per[n]["files"] += [(its[n], f) for f in files[(n, k)]]
         rows = [dict(storage_file_row(n, app, it, f), lib_4k=is_4k(n, model)) for n, d in per.items() for it, f in d["files"]]
         shared, disk = storage_shared(per, _storage_conf(model)), storage_disk(per, _storage_conf(model))
+        storage_episodes(per, clients)
+        storage_damaged(per, model)
         for p in storage_4k_pairs(rows):
             uhd, hd = p["uhd"], next(n for n in p["copies"] if n != p["uhd"])
             its, mine, other = by[p["id"]], files[(uhd, p["id"])], files[(hd, p["id"])]
@@ -133,14 +135,13 @@ def _uhd_doubt(app, uhd, hd, mine, other, shared, cut, there=()):
     an episode the HD copy may lack, or a file that isn't proven to be a whole one on the disk (there: storage_disk's word on each)"""
     if not other or any(not _plain_int(f.get("id")) or not (_num(f.get("size")) or 0) > 0 for f in mine):
         return "unread"
-    if any(there) or not all(_uhd_hd_res(f) for f in other):
+    if any(there) or not all(_uhd_hd_res(f) and not f.get("bad") for f in other):
         return "poor"
     if any((_iso_ts(f.get("dateAdded")) or cut) >= cut for f in mine):
         return "new"
     if any(shared.get((uhd, f.get("id"))) for f in mine):
         return "one_file"
-    name = lambda f: (f.get("seasonNumber"), os.path.basename(str(f.get("relativePath") or f.get("path") or "")))   # noqa: E731
-    if app == "sonarr" and not all(files_kept_twice([name(f) for f in mine], [name(f) for f in other])):
+    if app == "sonarr" and not all(files_kept_twice(list(map(_named_file, mine)), list(map(_named_file, other)))):
         return "episodes"
     return ""
 

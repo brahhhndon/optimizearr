@@ -23,6 +23,22 @@ out, the import picks your only library of that app, or the one marked `primary`
 `--tv-section NAME` give the media-server library names a Leaving Soon import needs, when your config doesn't
 have them yet.
 
+## What it adds to, and what it replaces
+
+- **Added to yours:** the lists of what to leave alone. Leaving Soon's `keep_tags`, `genres_not_in` and `labels_not_in`;
+  queue cleaning's `ignore` lists (tags, trackers, categories) and `ignore_clients`; the upgrade search's
+  `exclude_tags`; `nohl_exclude_tags`; and `favorites_users`, since a favorite keeps a title. A name you have already
+  isn't added twice, in capitals or not. Without `keep_tags` of your own, the default `keep` still counts; an empty list
+  (you turned it off) gets only the imported tags.
+- **Replaces yours:** everything else, also the lists that say what to pick (`include_tags`, `genres_in`, `labels_in`,
+  `strike_rules`, `nohl_categories`, category moves). Added to, they would pick more than either tool did. With
+  `skip_favorites` on and no `favorites_users`, everybody's favorites count now; an imported list takes the place of that.
+- Import settings, **Changes to apply** and Apply's confirm say it for each setting that has a value now: "Added to yours,
+  together: keep, mine" or "Replaces yours: 30". Where the setting names people, it says how many, not who; for anyone but the
+  owner's own login, Changes says how many of every list.
+- Several files (one Maintainerr rule group after another) can be staged only one per tool: Apply the first before the next.
+  The leave-alone lists add up; the other settings are the last file's.
+
 ## What is never imported
 
 - **Keys, passwords, user names, tokens and addresses.** Fields with those names, `!secret` / `!env_var` values and

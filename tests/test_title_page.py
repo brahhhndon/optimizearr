@@ -255,6 +255,7 @@ class TitleRender(unittest.TestCase):
         self.assertIn(f"name=back value='{back}'", html)
         for do in ("refresh", "search", "releases", "unmonitor", "delete-file", "rename"):
             self.assertIn(f"name='do' value='{do}'", html, do)
+        self.assertRegex(html, r"name='fname' value='[^'/]+[.]mkv'")             # 1.2.8: Replace file… names its file
         self.assertIn("class='pill lab c264'>x264</span>", html)                # x264: an amber-edged label
         self.assertIn("class='pill p-ok'>Efficient: smaller files</span>", html)               # the variant badge
         self.assertIn("/explain?title=Heat.1995.1080p.BluRay.x264-GRP.mkv&amp;instance=radarr", html)
@@ -693,7 +694,7 @@ class Http(D.HttpBase):
         self.assertIn("1 of 2", page)
         self.assertIn("Replace file…", page)
         self.assertIn("href='/fix/review?area=import&amp;i=1&amp;after=", page)
-        self.assertIn("name=back value='/fix/review?area=import&amp;i=0'", page)
+        self.assertRegex(page, r"name=back value='/fix/review\?area=import&amp;i=0&amp;row=[0-9a-f]{12}'")    # 1.2.8: which card
         self.assertIn("href='/title?lib=radarr&amp;id=", page)
         # two rows: no "Review one by one" link (it starts at three); the card route works all the same
         self.assertNotIn("Review one by one", self.req("GET", "/fix?area=import", ck)[1].decode())

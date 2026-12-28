@@ -1365,7 +1365,8 @@ def _storage_copies(d, q):
                 "three libraries with two HD copies counts, for its HD copies).",
                 "Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. When a "
                 "score or a resolution isn't known, or the best score has the lower resolution, no copy is named. "
-                "Of a series, the biggest copy is the one to keep. To fix → Storage ideas uses the same rule.",
+                "Of a series, the biggest copy is the one to keep; a damaged episode in it is named, to replace first. A "
+                "movie's copy that failed the last integrity scan goes before all that. To fix → Storage ideas uses the same rule.",
                 Html("<b>Delete this copy…</b> asks first: Radarr/Sonarr deletes the one file (into its Recycle Bin if "
                      "it has one) and unmonitors the title in that library, so it isn't downloaded again.")]) +
            "</details>"]
@@ -1409,13 +1410,17 @@ def _storage_copies(d, q):
         smaller, best = set(rule["goes"]), {n: [r.get("score") for r in g["copies"][n]] for n in rule["kept"]}
 
         def goes_words(n, g=g, best=best):
+            if any(r.get("bad") for r in g["copies"][n]):
+                return "damaged" if g["app"] == "radarr" else "has damaged files"
             low = g["app"] == "radarr" and not any(g["copies"][n][0].get("score") in v for v in best.values())
             return "lower score" if low else "smaller"
         head = "<tr><th><span class=sr>Select</span></th>" + "".join(
             f"<th>{title_link(n, n, g['copies'][n][0].get('item'), libs)}"
             # G7: a suggestion, so the blue finding pill p-note (amber means "needs you")
             + (f"<div><span class='pill p-note'>{goes_words(n)}: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
-               if n in smaller else "") + "</th>" for n in names) + "</tr>"
+               if n in smaller else "")
+            + (f"<div><span class='pill p-warn'>damaged: {_e(rule['replace'][n][0])}. Replace it first</span></div>"
+               if n in rule["replace"] else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
 
@@ -1435,7 +1440,8 @@ def _storage_copies(d, q):
                 return act_form({"do": "delete-file", "instance": n, "item": str(_int(r["item"])),
                                  "file": str(_int(r["file"])), "after": "unmonitor",
                                  "title": f"{_row_title(r)} in {n}"[:200],
-                                 "path": short_path(r.get("path"))[:400], "label": "Delete this copy…"}, back, "small")
+                                 "path": short_path(r.get("path"))[:400], "fname": arrtool._base_name(r.get("path")),
+                                 "label": "Delete this copy…"}, back, "small")
             body = (line("quality", lambda r: _e(r.get("quality") or "-")) +
                     line("codec", lambda r: codec_pill(r.get("codec")) + (f" <span class=mut>{_e(r.get('video'))}</span>"
                                                                      if codec_detail(r.get("codec"), r.get("video"))

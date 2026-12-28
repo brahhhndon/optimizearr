@@ -76,7 +76,7 @@ already makes.
     - Pairs that are left out are counted under the list, with the reason.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
     those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
-    monitored, and files whose profile doesn't upgrade them any more. The step says how many. (A storage check from before
+    monitored, and files whose profile upgrades no further by score. The step says how many. (A storage check from before
     1.2.7 doesn't know them yet.)
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
@@ -84,16 +84,22 @@ already makes.
   resolution isn't known, when the copy with the best score has the lower resolution, or when the libraries don't give the same points:
   scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
   rule and the same GB, and its first button is for that copy.
+  Since 1.2.8 a copy that failed the last **integrity scan** is the one to go, whatever its score (this needs the storage folders). When
+  every copy failed, none is named. Of a series one damaged episode doesn't change which library stays: the page names that episode, to
+  replace first. Every check before a delete stays the same.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays. It is
+  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays (unless none of its files plays). It is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
   its own in the title ("S01E01 und 02", "S02E01 - Chapter 9") may be one more episode: such a file counts only when the
   other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
+  Since 1.2.8 the storage check also asks each Sonarr which episodes a file holds, for series kept in more than one library. The names
+  and Sonarr's own episodes must both say that the other copy has them. When Sonarr doesn't answer, nothing of that series is named.
+  A damaged file is no second copy of a good one.
   A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
   gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
   file system, such as `/mnt/user` and `/mnt/disk1`), or when only one of the libraries has a storage folder. Copies and
@@ -164,8 +170,20 @@ library, path, size and quality of every file. It is a list only, not a backup o
 - A check of some libraries only (`--only`) makes no copy, and a full disk never stops the check itself.
 - On a large server (56,000 files) a copy is about 2 MB, so 8 are about 16 MB.
 
-A copy opens with any tool that reads `.json.gz`. **Download** needs the owner's login (a viewer login can't), and the
-support bundle never has one.
+**Compare with now** (1.2.7) lists the titles and seasons that have fewer files in the current list than in that copy, the
+title that lost most first, with the files and sizes then and now, and as CSV or JSON.
+
+- It counts files per title and season, so an upgraded file is no loss. Two files that became one double episode are none
+  either, when the names say so. A new episode can hide a lost one of the same season.
+- A title is found by its id in the app. When Radarr or Sonarr was built new, it is found by its TMDB or TVDB id.
+- A library that wasn't read in one of the two lists is named as not compared, never as gone.
+- It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
+  one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
+- The count for a library adds up only what is missing. Files added elsewhere don't lower it.
+- It only reads, and it offers no search.
+
+A copy opens with any tool that reads `.json.gz`. **Download** and **Compare with now** need the owner's login (a viewer login
+can't), and the support bundle never has a copy.
 
 ## Files stored twice
 
@@ -203,7 +221,7 @@ and the turn-on confirm say the same.
 - A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
   must still be there, be a file of its own and not be empty. The confirm names it.
 - A video's subtitle files beside it go with it, each checked the same way. They stay when another video there has the same
-  name (`Film.mkv` beside `Film.mp4`): they may be that one's (1.2.10).
+  name but for its ending (`Film.mkv` beside `Film.mp4`): they may belong to that one.
 - A file left behind in a torrent folder goes only when every torrent client your apps name is set up here, and Deluge's own
   file lists don't have it (1.2.10).
 - At most `quarantine.max_per_confirm` (20) files a press, and up to 30 subtitle files beside each video on top, each journaled before it moves.

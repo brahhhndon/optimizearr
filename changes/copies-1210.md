@@ -1,7 +1,6 @@
 **Storage**
 
 - **Copies names the library whose files weren't found,** and asks whether its folder is mounted when none was.
-- **Quarantine leaves the kept copy's subtitles** when both videos have the same name (`Film.mkv` and `Film.mp4`).
 - **Quarantine refuses a file left behind in a torrent folder when it can't ask every torrent client** that Radarr or Sonarr
   names, and a file that Deluge lists under a name set by hand. To fix no longer lists such a file, and no longer says to delete
   one by hand.

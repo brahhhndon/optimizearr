@@ -95,6 +95,8 @@ class ProtectedSweep(RV.Base):
         super().setUp()
         self.disney.wanted_missing_records = [movie(7), movie(8, isAvailable=False)]
         self.disney.items.append(movie(7))
+        # as in a real app, the title's profile exists: 1.2.8 reads it right before the search (left_alone_now)
+        self.disney.profiles.append({"id": 1, "name": "Archive 1080p"})
 
     def rows(self, listed):
         sw = {"protected_libraries": ["radarr-archive"]} if listed else {}
@@ -124,6 +126,13 @@ class ProtectedSweep(RV.Base):
         self.assertIn({"name": "MoviesSearch", "movieIds": [7]}, self.disney.commands)
         self.assertEqual([w for w in self.disney.writes if w != ("POST", "/command")], [])
         self.assertIn("protected libraries searched", out)
+
+    def test_a_title_whose_profile_cannot_be_read_is_not_searched(self):
+        self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, protected_libraries=["radarr-archive"])
+        self.disney.profiles.clear()
+        _rc, out = self.run_cmd(T.cmd_sweep, apply=True, batch=None, pause=None, max_batches=1, only=["radarr-archive"])
+        self.assertEqual(self.disney.commands, [])
+        self.assertIn("its quality profile isn't there", out)
 
     def test_managed_libraries_still_need_verify(self):
         self.model.c["sweep"] = dict(self.model.c.get("sweep") or {}, protected_libraries=["radarr-archive"])

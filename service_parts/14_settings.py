@@ -4981,6 +4981,8 @@ INTEGRATION_FIELD_HELP = {
     ("plex", "min_age_hours"): _MS_AGE_HELP.format(s="Plex"),
     ("jellyfin", "min_age_hours"): _MS_AGE_HELP.format(s="Jellyfin"),
     ("emby", "min_age_hours"): _MS_AGE_HELP.format(s="Emby"),
+    **{(k, "watch_history"): f"Leaving Soon asks {s} too, so a play there keeps a title. Turned off, a title watched only "
+                             "there can be deleted." for k, s in (("jellyfin", "Jellyfin"), ("emby", "Emby"))},
     ("tautulli", "days"): "How far back the watch history is read.",
     ("tautulli", "recent_days"): "Sets the upgrade search's order: titles played within this many days are searched "
                                  "first, then ones played longer ago, then never played ones.",

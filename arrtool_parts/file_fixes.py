@@ -1113,7 +1113,7 @@ RELABEL_MAX = 200                     # files one confirm may relabel (the page 
 RELABEL_UNDERSTOOD = "I read the list: change the stored release group of these files"
 RELABEL_GROUP_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}\Z")          # the group it becomes (a known group)
 RELABEL_STORED_RX = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9._+ -]{0,59})?\Z")   # what is stored now ("" = nothing)
-RELABEL_LIST = 100                    # rows the dry run lists; the rest are counted
+RELABEL_FILES_RX = re.compile(r"[1-9]\d{0,9}(?:,[1-9]\d{0,9})*\Z")               # --files: the ids the confirm page listed
 
 
 def relabel_found(f):
@@ -1132,6 +1132,7 @@ def cmd_relabel_files(model, args):
     Without --apply: a dry run (reads only). --apply needs --understood (the confirm's tick box) and stops at --max.
     Each file is read again right before its write (write_label: left alone if its group changed since) and
     journaled first (journals/labels-*.jsonl; undo: undo-labels JOURNAL --apply). Never on a protected library.
+    --files: only these (1.2.8: the ones the confirm page listed), however many match now.
     With --page the last line is {"ok", "rows", "more", "summary", "journal"} for the page."""
     n, stored, found = args.library, args.stored, args.found
     if args.apply and not args.understood:
@@ -1147,6 +1148,11 @@ def cmd_relabel_files(model, args):
         die(f"relabel-files: {replace_label(model)[1]} is the low score this tool set on purpose ({TOOL_LABEL_WHY}); "
             "Relabel… never changes it")
     cap = max(1, min(int(args.max or RELABEL_MAX), RELABEL_MAX))
+    only = getattr(args, "files", None)
+    if only is not None:
+        only = {int(x) for x in only.split(",")} if RELABEL_FILES_RX.match(only) else set()
+        if not 0 < len(only) <= cap:
+            die(f"relabel-files: --files is 1 to {cap} file ids, comma-separated; nothing changed")
     cfg = model.inst(n)
     if cfg is None or cfg.get("app") not in ("radarr", "sonarr"):
         die(f"relabel-files: {n} is not a Radarr or Sonarr library in the config")
@@ -1158,7 +1164,7 @@ def cmd_relabel_files(model, args):
     cli, app, ver = connect(model, [n])[n]
     files = [(it, f) for it, f in iter_files(cli, app, cli.get("/movie" if app == "radarr" else "/series"))
              if (f.get("releaseGroup") or "").strip() == stored and relabel_found(f).lower() == found.lower()
-             and not tool_set_label(model, f.get("releaseGroup"))]
+             and not tool_set_label(model, f.get("releaseGroup")) and (only is None or f.get("id") in only)]
     risk = relabel_score_risk(cli.get("/customformat") or [], stored, found, app)
     rows, done, gone, missing, stopped = [], 0, 0, 0, None
     journal = Journal(state_path(model, "journals", f"labels-{now():%Y%m%d-%H%M%S}.jsonl")) if args.apply else None
@@ -1179,7 +1185,7 @@ def cmd_relabel_files(model, args):
             else:
                 gone += 1
                 continue
-        rows.append({"title": title[:200], "file": name[:200], "from": stored, "to": found})
+        rows.append({"id": f.get("id"), "title": title[:200], "file": name[:200], "from": stored, "to": found})
     more = max(0, len(files) - cap)
     summary = [f"{n}: {len(files)} file(s) stored as '{stored or '(nothing)'}', named …-{found}"]
     if risk:
@@ -1189,12 +1195,14 @@ def cmd_relabel_files(model, args):
     if args.apply:
         summary.append(f"{done} relabeled" + (f"; {gone} left alone (their group changed since the dry run)"
                                               if gone else "")
-                       + (f"; {missing} no longer exist" if missing else ""))
+                       + (f"; {missing} no longer exist" if missing else "")
+                       + (f"; {len(only) - len(files)} left out (changed or gone since the list)" if len(files) < len(only or ())
+                          else ""))
         if stopped:
             summary.append(f"stopped: {stopped}; the files before it stay relabeled")
     jname = os.path.basename(journal.path) if journal else None
     if args.page:
-        print(json.dumps({"ok": stopped is None, "rows": rows[:RELABEL_LIST], "more": more + max(0, len(rows) - RELABEL_LIST),
+        print(json.dumps({"ok": stopped is None, "rows": rows, "more": more,
                           "summary": summary, "journal": jname}))
     else:
         for r in rows:

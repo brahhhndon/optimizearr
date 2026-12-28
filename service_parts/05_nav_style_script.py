@@ -1975,10 +1975,13 @@ WRITERS_ON_FN = lambda: ()    # noqa: E731  the running Service's writers_on(): 
 
 def footer_changes_html():
     """1.2.7 (U6-1): what changes things here, true with and without a job that does so on its own"""
-    on = [str(x) for x in WRITERS_ON_FN() or ()]
+    try:
+        on = [str(x) for x in WRITERS_ON_FN() or ()]
+    except Exception:                       # noqa: BLE001  it is on every page, the error page too: the line without names
+        on = []
     names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
     return ("Jobs that change things are off until you turn them on"
-            + (f" (<a href='/settings?tab=schedule'>on now</a>: {_e(names)})" if on else "")
+            + (f" (<a href='/system/tasks'>on now</a>: {_e(names)})" if on else "")
             + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
             "its own. An upgrade replaces the old file.")
 
@@ -3846,6 +3849,9 @@ SUMMARY_PREFIXES = (
     (re.compile(r"QUEUE CLEAN \(the page's (\d+)\): (\d+) removed, (\d+) skipped, (\d+) failed"),
      _queue_clean_page_words),
     (re.compile(r"APPLY OK \(part 1 of 2\b.*", re.S), f"{PART1_DONE}. {PART1_NEXT}"),
+    (re.compile(r"APPLY OK: invariants hold, and a re-plan only deletes (.+), which the app kept\..*", re.S),
+     lambda m: f"Applied, but the app didn't delete {m.group(1)}. Until you take it off the library's delete_profiles, or "
+               "change what uses it, the config check fails."),
     (re.compile(r"APPLY OK\b.*", re.S), "Applied: every change is in place and nothing is left to apply."),
     (re.compile(r"POST-APPLY CHECKS FAILED:?\s*"), "After Apply, a check failed: "),
     (re.compile(r"INVARIANTS FAIL on the planned state[^:]*:?\s*"),
@@ -3910,7 +3916,8 @@ def summary_text(text, semis=True):
     if mv and t[mv.end():].strip():
         if mv.group(1) == "PASSED":
             return VERIFY_CHANGED_WORDS if VERIFY_STALE_FN() else \
-                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_empty_said(t)) if x)
+                " ".join(x for x in ("Config check passed: the upgrade search may run.", verify_lossless_said(t),
+                                     verify_keep_said(t), verify_empty_said(t)) if x)
         why = re.sub(r"^the sweep is locked\.?\s*", "", t[mv.end():].strip())
         why = re.sub(r"^Why:\s*", "", why)
         return f"{head}: the upgrade search waits." + (f" Why: {plural_fix(why)}" if why else "")

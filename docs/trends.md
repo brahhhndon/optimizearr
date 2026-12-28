@@ -105,7 +105,8 @@ or more ("nearly full, about 3 weeks left"). "Nearly full" has [a mute of its ow
 **Clean-ups that keep a disk steady.** The forecast starts again after each clean-up, so it sees what is used and not what
 comes back. When the last 30 days show at least two clean-ups, and the free space before each one is no lower than
 before, the disk isn't filling. Every page then says "about 9 days left without your next clean-up", and in place of the
-high alert you get one low notice, again after 30 days. This needs 14 nights with no night missing, the disk's own size,
+high alert you get one low notice, again after 30 days. This needs 14 nights with at most one night missing (what was used
+over it counts as one night, and may be no more than two nights like the worst one), the disk's own size,
 unchanged, and at the lowest point enough room for three more nights like the worst one before "nearly full". When any
 of that is missing, or a clean-up is late or frees less than the ones before, you get the high alert as before. "Nearly
 full" is always the high alert.
