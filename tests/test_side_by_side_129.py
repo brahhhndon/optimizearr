@@ -132,6 +132,13 @@ class WhyNot(RV.Base):
         r = T.why_not(self.model, {n: (Waits(c[0], []), *c[1:]) for n, c in self.clients.items()}, "Fast Five")
         self.assertEqual((r["errors"], len(r["titles"])), ([], 1))
 
+    def test_a_list_with_no_match_is_let_go(self):
+        made, real = [], T._ReadOnce
+        with mock.patch.object(T, "_ReadOnce", lambda c: made.append(real(c)) or made[-1]):
+            r = T.why_not(self.model, self.clients, "Fast Five")
+        self.assertEqual([t["instance"] for t in r["titles"]], ["radarr"])
+        self.assertEqual([p for c in made for p in c._got if p in ("/movie", "/series")], ["/movie"])
+
     def test_the_same_as_one_after_another(self):
         now = 1_800_000_000
         with mock.patch.object(T, "WHY_NOT_MAX", 99):

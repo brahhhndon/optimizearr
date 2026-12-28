@@ -12721,7 +12721,9 @@ class Service(PushRetry):
             self.act_at[("ls-delete",)] = now
         what = " ".join(args)
         try:
-            res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
+            with self.press_running({"do": "ls-seerr", "label": "Leaving Soon: Clear in Seerr"} if "--seerr-only" in args else
+                                    {"do": "ls-delete", "label": "Leaving Soon: Delete ticked"}):
+                res = self._ls_delete_exec(args, LS_DELETE_TIMEOUT)
         except (ValueError, RuntimeError) as e:
             self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(e)}\n")
             raise

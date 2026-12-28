@@ -129,6 +129,22 @@ class AStopWaitsForAPress(C.ServiceBase):
         self.assertEqual([(e["do"], e.get("target", "")[:1]) for e in svc.press_cut()], [("quarantine", "b"), ("search", "")])
         self.assertEqual([e.get("target") for e in self.service(jobs={}).press_cut()], ["b" * 40, None])   # kept over a start
 
+    def test_leaving_soons_delete_is_a_press_too(self):
+        """Delete ticked and Clear in Seerr: a stop waits for them, one that is cut is named, and none starts once it stops"""
+        for args, do, name in ((["ls-delete", "--sel=radarr:tmdb:1"], "ls-delete", "Leaving Soon: Delete ticked"),
+                               (["ls-delete", "--seerr-only", "--sel=radarr:tmdb:1"], "ls-seerr", "Leaving Soon: Clear in Seerr")):
+            svc, seen = self.service(jobs={}), []
+            svc.act_runner = lambda a, *_a, **_kw: seen.append(self.on_file(svc)) or ok(a)
+            svc.ls_delete(args, {"understood": "1"})
+            self.assertEqual([[(e["do"], e["name"]) for e in rows] for rows in seen], [[(do, name)]])
+            self.assertEqual(self.on_file(svc), [])
+            self.assertIn(f"<b>{name}</b> was cut off when Optimizearr stopped", S.press_cut_html(seen[0]))
+            self.clock.advance(seconds=S.ACT_EVERY + 1)
+            svc.begin_shutdown()
+            with self.assertRaisesRegex(BlockingIOError, "is stopping"):
+                svc.ls_delete(args, {"understood": "1"})
+            self.assertEqual(len(seen), 1)
+
     def test_nothing_new_is_sent_once_it_stops(self):
         svc = self.service(jobs={})
         svc.act_runner = mock.Mock(side_effect=ok)

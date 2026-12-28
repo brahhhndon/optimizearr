@@ -220,6 +220,9 @@ class _ReadOnce:
     def keep(self, path, value):
         self._got[path] = value
 
+    def forget(self, path):
+        self._got.pop(path, None)
+
     def ahead(self, pool, *paths):
         """send these now, on pool's threads: get() waits for that answer"""
         for p in paths:

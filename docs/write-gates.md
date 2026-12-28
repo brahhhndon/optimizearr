@@ -2936,7 +2936,9 @@ rule at the top of this file.
   `decisions.sweep_min_tier`, `POST /release {guid, indexerId}` for the one release its own search picked. Journal:
   `journals/sweep-YYYYmmdd-HHMMSS.jsonl` (one per run), never the release guid. Searches have no undo.
   - **The guards** (1.1.1; they only take targets away, no new write): an x264, cf_score or cutoff target is held
-    (listed, never searched) when its file is at its profile's until score, carries a block format, came from a
+    (listed, never searched) when its file is at its profile's until score (1.2.9, `until_gives_way`: but for one under the
+    quality its profile wants, which goes to the cutoff lane while that lane is on, with that lane's own guards, limit and
+    rests; a season only when every file under that quality is one the until score held), carries a block format, came from a
     hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
     is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). Each but the until score
     is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,

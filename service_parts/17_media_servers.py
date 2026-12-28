@@ -2701,7 +2701,7 @@ def sweep_cost_notes(svc, mutate=None):
             if all(is_number(x) and x > 0 for x in (count(r), files, size)):
                 low, need = low + count(r), need + count(r) * size / files
         if low:
-            finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)} at most)")
+            finds.append(words.format(plural(int(low), "file")) + f" (about {size_text(need)})")
     if finds:
         said += (f" Now you have {' and '.join(finds)}{', and a file can be both' if len(finds) == 2 else ''}. The sizes are what "
                  "replacing them all would download, by the average size of your files.")

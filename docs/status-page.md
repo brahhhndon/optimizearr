@@ -304,9 +304,10 @@ A few things work the same on every page:
 
 ## Status
 
-- **The verdict line:** *All good.* with last night in one sentence (1.2.9: the files that came in, the upgrade search,
-  unless it is off, and the jobs that failed, each number a link to its lines), or how many things need you, counted in words on one
-  line (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
+- **The verdict line:** *All good.* with last night in short (1.2.9: the files that came in, the upgrade search,
+  unless it is off, and the jobs that failed; the files, the grabs and the failed jobs link to their lines), or how
+  many things need you, counted in words on one line
+  (for example *2 broken now · 124 more problems · 20 to decide · 1 change staged*), each count a link to its
   place: Broken now and the problems to To fix's Problems tab, *to decide* to the to-decide line on Suggestions (or
   Storage ideas), the staged changes to Changes' plan. Downloads waiting for an import count among the
   problems. **To decide** counts lists, each Suggestions or Storage list once however many rows it has (one title can
@@ -1886,7 +1887,8 @@ locked form (the Libraries tab's types form as "Library types", and the Add and 
     one that fails again may be left alone for longer (3 hours instead of 1, say). It sends none in the upgrade search's
     quiet hours. It needs Prowlarr. The result is on Status and Upgrade search for a day, and on
     Activity and Indexers.
-  - The upgrade search's row has a field for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
+  - The upgrade search's row has **GB to keep free** (1.2.9: the search waits while a library's disk has less) and a field
+    for each fix search (*Wrong audio language*, *4K HDR fix*, *Broken
     files*): searches a day, blank or 0 for off. Turning one on goes through the red confirm and its tick box;
     raising, lowering or turning one off is a plain save ([upgrade-search.md](upgrade-search.md)).
   - Beside them, **Your own scores** (1.2.0; only with a library that keeps its own formats): a number for each such

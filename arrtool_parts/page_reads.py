@@ -557,8 +557,10 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
         except Exception as e:
             errors.append(f"{n}: not read ({str(e)[:80]})")
             continue
-        for it in match_titles(items, query):
-            found.append((n, cli, app, cfg, it))
+        here = match_titles(items, query)
+        found += [(n, cli, app, cfg, it) for it in here]
+        if pool and not here:
+            cli.forget("/movie" if app == "radarr" else "/series")       # a big list, and nothing asks for it again
     if len(found) > WHY_NOT_MAX and picks is None:
         names = sorted({f"{it.get('title')} ({it.get('year')})" for _, _, _, _, it in found})
         die(f"why-not: {len(found)} titles match '{query}'; name one (add the year: 'Title (2011)'): "
