@@ -733,6 +733,16 @@ class SecondServer(F.LsBase):
         self.assertIsInstance(res, dict, res)
         self.assertEqual((rc, res["deleted"]), (0, 1), res)
 
+    def test_a_play_on_an_episode_without_a_file_there_keeps_the_show(self):
+        """1.2.8 (short-1): watched, then its file deleted there. Jellyfin leaves that episode out when it is asked for the show's
+        episodes, so only the read of the whole library finds the play"""
+        if self.OWN == "plex":
+            self.play("show")
+            self.ms.items[self.eps[2]]["LocationType"] = "Virtual"
+            asked = self.ms.query({"ParentId": self.show, "IncludeItemTypes": "Episode"}, M.UID2)["Items"]
+            self.assertEqual([x["Id"] for x in asked], self.eps[:2])                                 # the fake answers that way
+            self.refused("sonarr:tvdb:501", f"last played 1 d ago on {self.OTHER}")
+
     def test_the_sync_takes_it_out_again(self):
         self.play("movie")
         rc, _res, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)

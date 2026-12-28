@@ -111,6 +111,8 @@ class FakeMS:
                     continue
             elif pid and pid not in (x.get("_lib"), x.get("SeriesId")):
                 continue
+            if pid and pid == x.get("SeriesId") and x.get("LocationType") == "Virtual":
+                continue                     # asked by its series, Jellyfin leaves out an episode without a file; by its library it doesn't
             if types and x["Type"] not in types:
                 continue
             if q.get("Ids") and x["Id"] not in q["Ids"].split(","):
