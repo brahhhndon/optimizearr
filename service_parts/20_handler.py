@@ -1241,6 +1241,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except (arrtool.Abort, OSError, ValueError) as e:
                 return self._send(500, config_refusal_words(arrtool.redact(e), "file"))
             if path == "/api/changes":
+                cs = dict(cs, edits=edits_unnamed(cs["edits"]), plan=dict(cs["plan"], **(
+                    {"edits": edits_unnamed(cs["plan"]["edits"])} if "edits" in cs["plan"] else {})))
                 return self._send(200, json.dumps(dict(cs, choices=ch), indent=1), "application/json")
             # 1.1.2 (R20-02, R20-14, R20-15): where a waiting plan is in the queue, and what the last Apps check
             # said about each library (read from its report: no arr call)

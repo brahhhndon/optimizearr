@@ -1191,7 +1191,7 @@ class NeverTouchLists(P3.Base):
     def test_every_list_an_importer_sets_is_decided(self):
         """a new list has to be put on one side: added to (IMPORT_JOIN) or replaced (named here, and said on the page)"""
         replaced = {"queue_clean.strike_rules", "qbit_writes.signals.nohl_categories", "qbit_writes.category_moves.rules",
-                    "sweep.include_tags", "leaving_soon.libraries.*.tag_schedules", "leaving_soon.libraries.*.favorites_users",
+                    "sweep.include_tags", "leaving_soon.libraries.*.tag_schedules",
                     "leaving_soon.libraries.*.disk_tiers", "leaving_soon.libraries.*.genres_in", "leaving_soon.libraries.*.labels_in",
                     "leaving_soon.libraries.*.resolution_in", "leaving_soon.libraries.*.video_codec_in"}
         seen = set()
@@ -1242,6 +1242,45 @@ class NeverTouchLists(P3.Base):
             "leaving_soon.libraries.sonarr.keep_tags": "added to yours, together: keep, b",
             "sweep.include_tags": "replaces yours: a", "queue_clean.strike_rules": "replaces yours: 1 rule",
             "queue_clean.ignore.categories": "added to yours, together: tv, 4k"})                      # batch only fills in: no line
+
+    def test_people_are_joined_counted_and_never_named(self):
+        """a favorite of one of them keeps a title, so the owner's people stay; and Changes is read by others too"""
+        def lib(d):
+            return {"leaving_soon": {"libraries": {"radarr": d}}}
+        at = "leaving_soon.libraries.radarr.favorites_users"
+        for own, new, after, words in ((["ann"], ["Bo", "ANN"], ["ann", "Bo"], "added to yours, together: 2 people"),
+                                       (["ann"], ["Ann"], ["ann"], "yours has all of it already"),
+                                       ([], ["Bo"], ["Bo"], "replaces: everybody's favorites")):
+            cfg, e = lib({"skip_favorites": True, "favorites_users": own}), {"blocks": lib({"favorites_users": new}), "instances": {}}
+            self.assertEqual(S.import_effects(cfg, e), {at: words})
+            S.materialize_import(cfg, e)
+            self.assertEqual(at_path(cfg, at), after)
+
+    def test_what_it_replaces_shows_one_level_up_or_down_too(self):
+        def h(name, to, eff):
+            return S.import_part_words(name, [{"to": to, "from": "x", "value": 1}], effects=eff)
+        self.assertIn("<b>Cf score: replaces yours: 5; cutoff: replaces yours: 9</b>", h("sweep", "sweep.lanes", {
+            "sweep.lanes.cf_score": "replaces yours: 5", "sweep.lanes.cutoff": "replaces yours: 9", "sweep.lanes_x": "no", "sweep.batch": "no"}))
+        self.assertIn("<b>Replaces yours: 3</b>", h("queue_clean", "queue_clean.strikes.default", {"queue_clean.strikes": "replaces yours: 3"}))
+        self.assertNotIn("<b>Batch", h("sweep", "sweep", {"sweep.batch": "replaces yours: 3"}))      # a whole block's line
+        many = [{"to": f"sweep.k{i}", "from": "x", "value": i} for i in range(25)] + [{"to": "sweep.lanes", "from": "y", "value": 1}]
+        self.assertIn("Cf score: replaces", S.import_part_words("sweep", many, effects={"sweep.lanes.cf_score": "replaces yours: 5"}))
+
+    def test_too_many_clients_together_are_refused_when_staged(self):
+        """over 50 names queue cleaning stops, and removes nothing"""
+        name = JOINS[4][1]
+        for own, ok in ((48, True), (49, False)):
+            seed(self.svc, {"queue_clean.ignore_clients": ([f"c{i}" for i in range(own)], None)})
+            rec = self.svc.import_preview("decluttarr", tool_bytes(name), {})
+            pick = lambda _r=rec: self.svc.stage_import({"id": _r["id"]}, {"block:queue_clean"})      # noqa: E731
+            if ok:
+                pick()
+                self.assertEqual(len(self.pending()["queue_clean"]["ignore_clients"]), 50)
+                self.svc._write_pending([])
+            else:
+                with self.assertRaisesRegex(ValueError, "51 download clients alone, and 50 is the most"):
+                    pick()
+                self.assertEqual(self.svc.pending_edits(), [])
 
     def test_two_imports_add_up(self):
         seed(self.svc, {"sweep.exclude_tags": (["mine"], None)})

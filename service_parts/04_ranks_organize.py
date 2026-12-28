@@ -1477,24 +1477,30 @@ def _import_own_words(v):
 
 def import_effects(cfg, e):
     """what an import does to settings the config (as it is before this import) has already -> {path: words}: a list
-    of what to leave alone is added to, anything else is replaced. A setting it only fills in has no entry"""
+    of what to leave alone is added to, anything else is replaced. A setting it only fills in has no entry. A rule that names
+    people says how many, never who: Changes is read by others than the owner"""
     out = collections.OrderedDict()
+
+    def said(at, v):
+        if at[-1] in LS_PEOPLE_RULES and isinstance(v, (list, str)):
+            return plural(len(v) if isinstance(v, list) else 1, "person", "people")
+        return _import_own_words(v)
 
     def walk(cur, src, path):
         for k, v in src.items():
             at, own = path + (str(k),), cur.get(k)
             if isinstance(v, dict) and (own is None or isinstance(own, dict)):
                 walk(own or {}, v, at)
+            elif not own and at[-1] == "favorites_users" and cur.get("skip_favorites"):
+                out[".".join(at)] = "replaces: everybody's favorites"           # no names: everybody's count today
             elif isinstance(v, list) and arrtool.import_joins(at):
                 have = arrtool.import_own_list(own, at)
                 both = arrtool.import_joined(have, v)
                 if have:
                     out[".".join(at)] = ("yours has all of it already" if len(both) == len(have) else
-                                         "added to yours, together: " + _import_own_words(both))
-            elif own is None and at[-1] == "favorites_users" and cur.get("skip_favorites"):
-                out[".".join(at)] = "replaces: everybody's favorites"
+                                         "added to yours, together: " + said(at, both))
             elif own not in (None, "", []) and own != v:
-                out[".".join(at)] = "replaces yours: " + _import_own_words(own)
+                out[".".join(at)] = "replaces yours: " + said(at, own)
     for b, v in (e.get("blocks") or {}).items():
         walk(cfg[b] if isinstance(cfg.get(b), dict) else {}, v, (str(b),))
     for n, v in (e.get("instances") or {}).items():

@@ -22,10 +22,12 @@ IMPORT_NEVER = {"enabled", "apply", "allow_protected", "protected_libraries", "c
                 "own_score", "own_score_under"}
 # the lists of what to leave alone: an import adds to the owner's own list and never replaces it, or a title, tag or
 # tracker they protected would lose that without a word. "*" is any name. The lists that say what to pick
-# (include_tags, genres_in, labels_in, favorites_users, strike_rules...) are not here: added to, they would pick more
+# (include_tags, genres_in, labels_in, strike_rules...) are not here: added to, they would pick more. favorites_users is:
+# a favorite of one of these people keeps a title out of Leaving Soon, so a longer list keeps more
 IMPORT_JOIN = (("sweep", "exclude_tags"), ("queue_clean", "ignore_clients"), ("queue_clean", "ignore", "*"),
                ("qbit_writes", "signals", "nohl_exclude_tags"), ("leaving_soon", "libraries", "*", "keep_tags"),
-               ("leaving_soon", "libraries", "*", "genres_not_in"), ("leaving_soon", "libraries", "*", "labels_not_in"))
+               ("leaving_soon", "libraries", "*", "genres_not_in"), ("leaving_soon", "libraries", "*", "labels_not_in"),
+               ("leaving_soon", "libraries", "*", "favorites_users"))
 # a field whose value is never read into the proposal: keys, passwords, tokens, user names, cookies, addresses
 _IMPORT_SECRET_RX = re.compile(
     r"(^|[_\-. ])(api[_\-]?key|apikey|key|keys|password|passwd|pass|pwd|token|tokens|secret|secrets|cookie|cookies|"

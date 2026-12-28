@@ -76,9 +76,13 @@ def import_part_words(name, mapped, cap=20, effects=None):
     unit), and the other tool's own key small and gray after it. A line that repeats says so once, not again; a list
     cut at cap says "and N more" (6.3, 6.F6). The JSON is folded elsewhere. effects (import_effects): what the
     import does to a value the config has now, said on that setting's line; such lines come first, so the cut never
-    hides one."""
+    hides one. The effect can lie a level below the setting (one of sweep.lanes) or above it (a map in place of a number)."""
     lines, count, eff = [], collections.OrderedDict(), effects or {}
-    mapped = sorted(mapped, key=lambda x: str(x.get("to") or "") not in eff)
+
+    def does_to(to):
+        return "; ".join(w if p == to or to.startswith(p + ".") else f"{key_label(p[len(to) + 1:])}: {w}" for p, w in eff.items()
+                         if p == to or to.startswith(p + ".") or ("." in to and p.startswith(to + ".")))
+    mapped = sorted(mapped, key=lambda x: not does_to(str(x.get("to") or "")))
     for x in mapped:
         to = str(x.get("to") or "")
         if to == name or to.startswith(name + "."):
@@ -93,7 +97,7 @@ def import_part_words(name, mapped, cap=20, effects=None):
                 if sep and rest and (head == group or group.startswith(head + " ") or head.startswith(group)):
                     label = rest[:1].upper() + rest[1:]
             what = import_line_words(x)
-            key = (label, what, str(x.get("from") or ""), eff.get(to, ""))
+            key = (label, what, str(x.get("from") or ""), does_to(to))
             count[key] = count.get(key, 0) + 1
     for (label, what, frm, does), n in count.items():
         lines.append(f"<li>{_e(label)}{': <b>' + _e(what) + '</b>' if what else ''}"

@@ -3357,6 +3357,18 @@ def ls_rules_unnamed(rules):
             for n, lib in rules.items()}
 
 
+def edits_unnamed(edits):
+    """staged edits for /api/changes, which others than the owner read too: the people an imported Leaving Soon rule names
+    left out. A copy: the plan is compared with the edits as they are"""
+    out = copy.deepcopy(edits)
+    for e in out if isinstance(out, list) else ():
+        ls = ((e.get("blocks") if isinstance(e, dict) else None) or {}).get("leaving_soon")
+        libs = ls.get("libraries") if isinstance(ls, dict) else None
+        if isinstance(libs, dict):
+            ls["libraries"] = {n: ls_rules_unnamed({n: v})[n] if isinstance(v, dict) else v for n, v in libs.items()}
+    return out
+
+
 def tail(path, n=30, size=64 * 1024):
     """the last n lines of a file (from its last `size` bytes), secrets blanked and requesters' names left out"""
     try:
