@@ -304,7 +304,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             notes.append(f"season(s) {', '.join(str(x) for x in bad)} hold {UNSAFE_SERIES}")
         return rows
     now_iso = utc_from_ts(now_ts).strftime("%Y-%m-%dT%H:%M:%SZ")
-    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": []})
+    by = collections.defaultdict(lambda: {"missing": [], "cutoff": [], "last": [], "eps": [], "under": []})
     unaired = young = special = 0
     for e in cli.get(f"/episode?seriesId={it['id']}") or []:
         sn = e.get("seasonNumber")
@@ -317,6 +317,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             f = files.get(e.get("episodeFileId")) or {}
             if f.get("qualityCutoffNotMet") and not noup:
                 by[sn]["cutoff"].append(e["id"])
+                by[sn]["under"].append(f.get("id"))
                 by[sn]["last"].append(e.get("lastSearchTime") or "")
         elif e.get("airDateUtc") and e["airDateUtc"] <= now_iso:
             if too_new(e):
@@ -340,6 +341,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
                              "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
                              "episodes": sorted(d[lane]), "path": None,
                              "file_ids": file_id_list(f for f in files.values() if f.get("seasonNumber") == sn),
+                             "under": d["under"] if lane == "cutoff" else None,
                              "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
                 here = [f for f in files.values() if f.get("seasonNumber") == sn]
                 if lane == "cutoff":

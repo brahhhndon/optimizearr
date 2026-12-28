@@ -2,7 +2,8 @@
 come in over days, a failed download's name on the row, a title that left the app), and backlog 136: a file at its
 profile's until score but under the quality its profile wants is searched in the cutoff lane. Made-up data, offline.
 Run: python3 -m unittest tests.test_results_129 -v"""
-import copy, os, sys, time, unittest
+import copy, io, os, sys, time, unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -108,6 +109,26 @@ class Ends(_Results):
         n, r = self.settle(30 * H)
         self.assertEqual((n, r[3, ""]), (0, was))
 
+    def test_a_download_on_its_way_ends_once_its_title_left_the_app(self):
+        t = self.search("radarr", 3)
+        self.ra.ev("grabbed", t, 3, "dl000003", X + "Prof", 4700, 5)
+        self.assertEqual(self.settle(6 * H)[1][3, ""]["result"], "coming")
+        self.ra.history[:] = []
+        self.assertEqual(self.settle((T.COMING_DAYS - 1) * D)[1][3, ""]["result"], "coming")
+        r = self.settle((T.COMING_DAYS + 1) * D)[1][3, ""]
+        self.assertEqual((r["result"], r["why"], r["release"]), ("unknown", "its title left the app", X + "Prof"))
+        self.assertEqual(self.settle((T.COMING_DAYS + 2) * D)[0], 0)            # and isn't looked at again
+
+    def test_one_torrent_of_two_seasons_is_not_known_for_the_second(self):
+        """it was grabbed long before too: that first time must not hide that the second search grabbed it"""
+        t = self.search("sonarr", 20, 1)
+        self.so.ev("grabbed", t, 20, "PACK0001AAAAAAAA", "Example.S01-S02.x265-Prof", 4900, 1, [(1, 1), (2, 1)])
+        self.settle(2 * H)
+        t = self.search("sonarr", 20, 2, at=8 * D)
+        self.so.ev("grabbed", t, 20, "PACK0001AAAAAAAA", "Example.S01-S02.x265-Prof", 4900, 1, [(1, 1), (2, 1)])
+        r = self.settle(8 * D + 3 * H)[1][20, 2]
+        self.assertEqual((r["result"], r.get("why")), ("unknown", "its download counts for another search"))
+
 
 class UntilGivesWay(G._Radarr):
     """Barbershop (3) scores at its profile's until score, and its quality is under the profile's"""
@@ -155,9 +176,17 @@ class UntilGivesWay(G._Radarr):
         self.assertEqual(lane, "cutoff")
         self.assertIn("resting until", skip)
 
+    def test_an_x264_file_and_an_x265_file_alike(self):
+        self.assertEqual(T.file_codec(self.f), "x265")
+        self.assertEqual(self.plan(), [("cutoff", "", None)])
+        self.f["mediaInfo"] = dict(self.f["mediaInfo"], videoCodec="x264")
+        self.f["releaseGroup"] = "NTb"
+        self.assertEqual(T.file_codec(self.f), "x264")
+        self.assertEqual(self.plan(), [("cutoff", "", None)])
+
     def test_a_season_keeps_the_search_for_its_missing_episodes(self):
         base = {"instance": "sonarr", "app": "sonarr", "id": 7, "season": 1}
-        rows = [dict(base, lane="x264", guard="until"), dict(base, lane="cutoff", file_ids=[1]),
+        rows = [dict(base, lane="x264", guard="until", files=[1]), dict(base, lane="cutoff", file_ids=[1], under=[1]),
                 dict(base, lane="missing", missing=[{"id": 5}])]
         left, gone = T.until_gives_way(copy.deepcopy(rows), {})
         self.assertEqual(([r["lane"] for r in left], gone), (["cutoff", "missing"], {"sonarr:7:1"}))
@@ -167,6 +196,64 @@ class UntilGivesWay(G._Radarr):
 
 
 SW = G.SW
+
+
+class MixedSeason(G.HeldSeason):
+    """an x264 episode at the until score and an x265 one in the same season: the cutoff lane's search would look for
+    every episode under the wanted quality, so all of them must be files the until score held"""
+
+    def lanes(self, under, x265=2):
+        """the season's episodes `under` are below the wanted quality; episode 2 is x265, 1 and 3 are x264"""
+        self.sonarr.profiles[0]["cutoffFormatScore"] = 2200
+        files = [dict(self.FILE, id=30 + i, customFormatScore=2300, customFormats=[], relativePath=f"Season 01/e{i}.mkv",
+                      mediaInfo={"videoCodec": "x265" if i == x265 else "x264", "runTime": "24:00"},
+                      releaseGroup="Silence" if i == x265 else "NTb", qualityCutoffNotMet=i in under) for i in (1, 2, 3)]
+        self.show(files, history=[G.imported(i, 1, None, app="sonarr", episode=10 + i) for i in (1, 2, 3)], missing=0)
+        self.sonarr._scored_file = lambda f: f
+        series = {"title": "Example Show", "qualityProfileId": 1, "seriesType": "anime"}
+        eps = [{"id": 10 + i, "seriesId": 1, "seasonNumber": 1, "episodeNumber": i, "episodeFileId": 30 + i, "hasFile": True,
+                "monitored": True, "airDateUtc": "2020-01-01T00:00:00Z"} for i in (1, 2, 3)]
+        self.sonarr.episodes = eps
+        self.sonarr.wanted_cutoff_records = [dict(e, series=series) for e in eps if e["episodeNumber"] in under]
+        plan = [(r["lane"], r.get("guard")) for r in self.plan(cutoff_season_search=True)]
+        self.model.c["sweep"] = dict(SW)
+        with redirect_stdout(io.StringIO()):
+            res = T.why_not(self.model, {"sonarr": self.clients["sonarr"]}, "Example Show")
+        why = [(t["lane"], t["skip"].startswith("held: ")) for t in res["titles"][0]["targets"]]
+        self.assertEqual(why, [(lane, bool(g)) for lane, g in plan], res)         # Why not says the same
+        return plan
+
+    def test_every_file_under_the_quality_was_held(self):
+        self.assertEqual(self.lanes((1, 3)), [("cutoff", None)])
+        self.assertEqual(self.lanes((1,)), [("cutoff", None)])
+
+    def test_another_file_under_the_quality_keeps_it_held(self):
+        self.assertEqual(self.lanes((1, 2)), [("x264", "until")])
+
+    def test_a_file_that_is_not_known_keeps_it_held(self):
+        rows = [dict(instance="sonarr", app="sonarr", id=7, season=1, lane="x264", guard="until", files=[1]),
+                dict(instance="sonarr", app="sonarr", id=7, season=1, lane="cutoff", file_ids=[1], under=[1, None])]
+        self.assertEqual(T.until_gives_way(rows, {}), (rows, set()))
+
+
+for _n in [n for n in dir(G.HeldSeason) if n.startswith("test_")]:
+    setattr(MixedSeason, _n, None)
+
+
+class TwoADay(G._Radarr):
+    def test_the_limit_of_two_a_day_holds(self):
+        """three such films: the list gets no more than its two searches"""
+        self.radarr.profiles[0]["cutoffFormatScore"] = 2200
+        for p in self.radarr.profiles:
+            p["cutoffFormatScore"] = 2200
+        ids = sorted({f["movieId"] for f in self.radarr.files})[:3]
+        self.radarr.wanted_cutoff_records = [
+            {"id": i, "title": f"Film {i}", "qualityProfileId": 1, "movieFile": {"id": self.movie_x265(i, 2300)["id"]}} for i in ids]
+        self.assertEqual(len(ids), 3)
+        self.model.c["sweep"] = dict(SW, batch=5, pause=0)
+        rc, out = self.run_cmd(T.cmd_sweep, apply=True, preview=None, probe=None, batch=5, pause=0, max_batches=3)
+        sent = [c for c in self.radarr.commands if c.get("name") == "MoviesSearch"]
+        self.assertEqual(sum(c["movieIds"][0] in ids for c in sent), 2, out)
 
 
 class WhyNotSaysTheSame(W.WhyNot):
