@@ -200,7 +200,12 @@ def _space_step_words(s, d):
             out.append("The search replaces a few titles a day, and not every file has a better copy. "
                        "<a href='/search'>Upgrade search →</a>")
         elif st == "empty":
-            out.append("No other x264 file in a library the upgrade search covers (Managed ones).")
+            out.append("No other x264 file that the upgrade search takes in a library it covers (Managed ones).")
+        aside = s.get("aside") or {}
+        left = [w for w in (f"{aside.get('off'):,} not monitored" if aside.get("off") else "",
+                            f"{aside.get('stays'):,} whose profile doesn't upgrade them any more" if aside.get("stays") else "") if w]
+        if left:
+            out.append(f"Not counted, because the search leaves them alone: {' and '.join(left)}.")
     return " ".join(out)
 
 

@@ -2540,7 +2540,9 @@ def arr_history_lookup(clients):
                 unknown = True
                 continue
             recs = r.get("records") if isinstance(r, dict) else r
-            if recs:
+            if not isinstance(recs, list):       # 1.2.7: null, {} or a message says nothing about its history
+                unknown = True
+            elif recs:
                 return True
         return None if unknown else False
     return has

@@ -3824,8 +3824,11 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         if still:
             return True, f"{r['title']} ({_gb_words(r.get('size'))}; Radarr/Sonarr still lists it: look again)"
         return True, f"{r['title']} ({_gb_words(r.get('size'))})"
-    files = [f for f in cli.get(f"/episodefile?seriesId={int(r['id'])}") or []
-             if isinstance(f, dict) and f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]
+    try:                                        # 1.2.7: an answer that is no list is no "nothing left to delete"
+        files = get_list(cli, f"/episodefile?seriesId={int(r['id'])}")
+    except (RuntimeError, *NO_ANSWER_ERRORS) as err:
+        return False, f"{r['title']}: its files could not be read ({redact(err)[:100]}); nothing changed"
+    files = [f for f in files if f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]
     cli.journal = _LsDeleteJournal(jpath, f"Leaving Soon: delete {r['title']} season(s) "
                                           f"{', '.join(str(s) for s in seasons)}", dict(info, files=len(files)))
     paths = [f"/episodefile/{f['id']}" for f in files]

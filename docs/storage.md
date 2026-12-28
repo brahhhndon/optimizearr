@@ -75,7 +75,9 @@ already makes.
       or with **Read watch history** off for Jellyfin or Emby, there is no list and the page says why.
     - Pairs that are left out are counted under the list, with the reason.
   - **x264 files** get an amount only once 20 of that library's x264 files were replaced by x265 in 30 days. It is what
-    those lost in size, so it is a guess.
+    those lost in size, so it is a guess. Files the search leaves alone aren't counted: titles or seasons that aren't
+    monitored, and files whose profile doesn't upgrade them any more. The step says how many. (A storage check from before
+    1.2.7 doesn't know them yet.)
 - **Copies side by side:** a title kept in more than one library (same TMDB or TVDB id) in columns: library,
   quality, codec, resolution, HDR, audio, size, score and path, and what comes back when only the better copy stays.
   Of a movie's copies, the one with the lower score can go; with equal scores, the smaller one. No copy is named when a score or a

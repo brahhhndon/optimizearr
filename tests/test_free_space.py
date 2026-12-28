@@ -353,6 +353,43 @@ class Steps(unittest.TestCase):
         self.reps["leaving"]["libraries"] = [{"instance": "films-4k", "past_grace": [{"id": 1, "ok": True, "size": 1}]}]
         self.assertEqual(self.gb(), {"bins": 100.0, "copies": 8.0, "torrents": 12.0, "twice": 0.0, "leaving": 60.0, "uhd": 70.0, "x264": 0.0})
 
+    def test_files_the_search_never_takes_are_not_counted(self):
+        """1.2.7: Free up space counted every x264 file, the Estimate only those the search takes"""
+        self.files += [dict(row("films", 20 + i, 20 + i, 10, "x264"), no_search=w) for i, w in enumerate(["off", "off", "stays"])]
+        s = self.steps()["x264"]
+        self.assertEqual([(v["lib"], v["files"], v["bytes"]) for v in s["libs"]], [("films", 1, 18 * GB), ("shows", 1, 0)])
+        self.assertEqual(s["aside"], {"off": 2, "stays": 1})
+        w = words(S.render_storage({"view": "space", "libs": Page.LIBS, "space": T.space_steps(self.reps, self.conf, NOW)}, {"view": "space"}))
+        self.assertIn("2 not monitored and 1 whose profile doesn't upgrade them any more", w)
+
+    def test_which_files_the_search_never_takes(self):
+        plist = [{"id": 1, "upgradeAllowed": True, "cutoffFormatScore": 100}, {"id": 2, "upgradeAllowed": False}]
+        film = lambda sc, prof=1, **kw: T.storage_search_out(                                # noqa: E731
+            {"search_ends": T._search_ends(dict({"qualityProfileId": prof, "monitored": True}, **kw), plist)}, {"customFormatScore": sc})
+        self.assertEqual([film(99), film(100), film(None), film(0, 2), film(0, 3), film(0, monitored=False)],
+                         ["", "stays", "", "stays", "", "off"])
+        show = {"search_ends": T._search_ends({"qualityProfileId": 1, "monitored": True, "seasons": [
+            {"seasonNumber": 1, "monitored": False}, {"seasonNumber": 2, "monitored": True}]}, plist)}
+        self.assertEqual([T.storage_search_out(show, {"seasonNumber": n, "customFormatScore": 0}) for n in (1, 2)], ["off", ""])
+        f = {"id": 5, "size": 1, "mediaInfo": {"videoCodec": "x264"}, "customFormatScore": 100}
+        it = {"id": 1, "title": "Q", "search_ends": T._search_ends({"qualityProfileId": 1}, plist)}
+        self.assertEqual(T.storage_file_row("films", "radarr", it, f)["no_search"], "stays")
+        self.assertNotIn("no_search", T.storage_file_row("films", "radarr", it, dict(f, mediaInfo={"videoCodec": "x265"})))
+        arr = Arr({"/movie": [{"id": 1, "hasFile": True, "qualityProfileId": 1, "monitored": False}], "/qualityprofile": plist,
+                   "/moviefile?movieId=1": [dict(f, movieId=1)], "/rootfolder": [], "/config/mediamanagement": {}})
+        _i, files, *_ = T.storage_read(arr, "radarr")
+        self.assertEqual([T.storage_search_out(*x) for x in files], ["off"])
+
+    def test_a_file_moved_to_the_quarantine_after_the_report_counts_once(self):
+        """1.2.7: a report nearly 8 days old still lists it, and with 7 days of quarantine its time is over too"""
+        at = self.reps["storage"]["at"][:10]
+        def go(day, b):
+            self.reps["quarantine"] = {"folders": [], "unread": [], "expire_days": 7, "was": {"/m/a.mkv": [day, b]}}
+            return self.gb()["copies"]
+        self.assertEqual(go(at, 8 * GB), 0)
+        self.assertEqual(go("2001-01-01", 8 * GB), 8.0)              # an older move: this is another file at the same place
+        self.assertEqual(go(at, 3 * GB), 8.0)
+
     def test_a_hardlinked_torrent_adds_nothing(self):
         self.reps["torrents"]["qbit_candidates"]["done_seeding"].pop(0)
         s = self.steps()["torrents"]
@@ -746,6 +783,14 @@ class Quarantine(unittest.TestCase):
         self.assertEqual({k: v for k, v in st.gb().items() if k != "quarantine"}, before)
         self.w = words(S._space_step_words(s["quarantine"], {}))
         return s["quarantine"]
+
+    def test_where_each_file_was(self):
+        self.put("20260501", "Films/old.mkv", 5 * GB)
+        link = self.root + "-link"
+        os.symlink(self.root, link)
+        self.cfg["quarantine"]["roots"] = [link]
+        was = self.ask()["was"]
+        self.assertEqual(was, {os.path.join(r, "Films/old.mkv"): ["2026-05-01", 5 * GB] for r in (link, self.root)})
 
     def fill(self):
         self.put("20260501", "old.mkv", 5 * GB)
