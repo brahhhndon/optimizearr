@@ -2558,8 +2558,9 @@ it wrongly.
 - **detect-deletions** (off until `service.jobs.detect-deletions.enabled`): compares each arr's file
   counts with its last run (and MissingFromDisk history) and sends only (`--refresh`, never `--apply`) `POST /command`
   RefreshMovie / RefreshSeries for monitored titles, at most `detect_deletions.max_per_run` (20), journaled. A refused
-  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). It never
-  deletes, unmonitors or searches.
+  Refresh, or one that never reached the arr, is retried next run; one with no clear answer is not (1.1.8). A library
+  that lists no titles after it had some counts as not read, and its counts stay, until the third such run in a row
+  (1.2.10). It never deletes, unmonitors or searches.
 
 ### Give files a low score from To fix (the page's "Let the upgrade search replace…")
 

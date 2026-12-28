@@ -1371,7 +1371,8 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
 
     def found_words(pc):
         found = ms_disagree_n(pc)
-        return ("they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
+        return ("nothing in what it read" if not found and pc.get("not_read") else
+                "they agree" if not found else f"they disagree on {plural(found, 'item')}"), found
 
     if failed:
         bits.append(f"<b>The last {_e(sv)} check failed</b>: the reason is under {_e(sv)} check below.")
@@ -1390,7 +1391,7 @@ def media_lead(d, jobs, now=None, failed=False, card=False):
     elif isinstance(pc, dict):
         found = found_words(pc)[1]
         when = f" (checked {rel_time(pc.get('at'), now)})" if pc.get("at") and rel_time(pc.get("at"), now) else ""
-        bits.append(f"<b>{_e(sv)}, Radarr and Sonarr agree</b>{_e(when)}." if not found else
+        bits.append(f"<b>{ms_agree_words(pc, sv)}</b>{_e(when)}." if not found else
                     f"<b>{_e(sv)}, Radarr and Sonarr disagree on {plural(found, 'item')}</b>{_e(when)}: "
                     "<a href='/fix?area=plex'>see them on To fix</a>.")
         bits += [x for x in (ms_unmanaged_line(pc, sv),) if x]
@@ -1453,7 +1454,26 @@ def ms_counts_line(found, sv):
 def ms_counts_html(found, sv):
     """'<b>2</b> not in Plex · <b>1</b> several versions in Plex' for a check's non-zero counts"""
     return " · ".join(f"<b>{_int(v)}</b> {_e(MS_CHECK_COUNT_WORDS.get(k, k.replace('_', ' ')).format(s=sv))}"
+                      + (" (To fix lists the first 500)" if k == "unmatched" and _int(v) > 500 else "")
                       for k, v in found.items())
+
+
+def ms_check_result(pc, found, sv):
+    """the check section's answer: its counts, or "Clean" only when every library was read and compared (1.2.10,
+    S10-4), and which ones weren't read"""
+    unread = pc.get("not_read") or []
+    said = ("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and ms_none_compared(pc) else
+            ms_counts_line(found, sv) if found else
+            "<p class=mut>Nothing found in the libraries it read.</p>" if unread else
+            f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>")
+    return said + (f"<p class=warn>Not read by this check: {_e(', '.join(unread))}. What an earlier check found there "
+                   "is kept.</p>" if unread else "")
+
+
+def ms_agree_words(pc, sv):
+    """a media server page's lead when the check found nothing: "agree" only when it read every library"""
+    return "Nothing found in the libraries the last check read" if ((pc or {}).get("not_read")) else \
+        f"{_e(sv)}, Radarr and Sonarr agree"
 
 
 def job_cadence(spec):
@@ -1674,10 +1694,7 @@ def render_media(d, note="", err=""):
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
         out.append(f"<p class=mut>{when_rel_html(pc.get('at'), now)}"
                    + ("" if pc.get("watch_read") else " · watched state not read") + "</p>")
-        out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
-                   ms_none_compared(pc) else
-                   f"<p class=ok>Clean: {_e(sv)}, Radarr and Sonarr agree.</p>" if not found else
-                   ms_counts_line(found, sv))
+        out.append(ms_check_result(pc, found, sv))
     else:
         out.append(f"<p class=mut>No {_e(sv)} check report yet: the "
                    + _e((ms_cadence(jobs, "media-check", "weekly") + f" {sv} check").strip())
@@ -1845,10 +1862,7 @@ def render_plex(d, cmd=None, note="", err=""):
     if pc:
         found = {k: v for k, v in (pc.get("counts") or {}).items() if v}
         out.append(f"<p class=mut>{when_rel_html(pc.get('at'), now)}</p>")
-        out.append("<p class=mut>Nothing was compared: see the libraries below.</p>" if not found and
-                   ms_none_compared(pc) else
-                   "<p class=ok>Clean: Plex, Radarr and Sonarr agree.</p>" if not found else
-                   ms_counts_line(found, "Plex"))
+        out.append(ms_check_result(pc, found, "Plex"))
         if pc.get("instances"):
             out.append(ms_check_table(pc["instances"], "Plex", "plex"))
     else:

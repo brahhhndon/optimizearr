@@ -1,6 +1,6 @@
 """Run now for read-only jobs, a page-stopped sweep resuming after
 the next nightly verify, and the optional page token. Offline. Run: python3 -m unittest discover -s tests -v"""
-import contextlib, http.client, io, json, os, sys, tempfile, types, unittest, urllib.parse
+import contextlib, http.client, io, json, os, shutil, sys, tempfile, types, unittest, urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -713,7 +713,7 @@ class PlexCheck(unittest.TestCase):
         self.assertEqual([r["title"] for r in rep["duplicates"]], ["Dup"])
         self.assertEqual([r["title"] for r in rep["unmatched"]], ["Loose"])
         self.assertEqual([r["title"] for r in rep["watched_lost"]], ["Was watched"])
-        self.assertEqual(watched, ["tmdb://1"])                             # ids only
+        self.assertEqual(watched, ["tmdb://1", "tmdb://5"])     # ids only; the lost one stays until watched again
         self.assertNotIn("/library/sections/3/all", plex.calls)             # music is not read
 
     def test_counts_are_every_one_not_the_500_rows_kept(self):
@@ -731,6 +731,113 @@ class PlexCheck(unittest.TestCase):
         rep, _ = T.plex_check(None, {"radarr": (arr, "radarr", "6")}, FakePlex([]), self.CONF, [])
         self.assertEqual(rep["missing"], [])
         self.assertFalse(rep["instances"]["radarr"]["in_plex_roots"])
+
+    A = "/data/media/movies/A/a.mkv"
+    MODEL = types.SimpleNamespace(c={"instances": {"radarr": {"app": "radarr"}}})
+
+    def check(self, arr, plex, prev=(), **kw):
+        return T.plex_check(self.MODEL, {"radarr": (arr, "radarr", "6")}, plex, self.CONF, list(prev),
+                            now_ts=T.parse_utc("2026-12-05T12:00:00Z"), **kw)
+
+    def test_a_library_whose_folders_or_titles_did_not_come_is_not_clean(self):
+        """1.2.10 (S10-4)"""
+        plex = FakePlex([pm("A", ["/media/movies/A/a.mkv"], rk=1), pm("Old", ["/media/movies/Old/old.mkv"], rk=2)])
+        good = FakeRadarr([self.movie(1, self.A), self.movie(2, "/data/media/movies/B/b.mkv")])
+        old = self.check(good, plex)[0]
+        self.assertEqual((old["counts"]["missing"], old["counts"]["stale"], old["not_read"]), (1, 1, []))
+
+        def answering(**paths):
+            arr = FakeRadarr(good.movies)
+
+            def get(p, real=arr.get):
+                got = paths.get(p.strip("/"), real)
+                if got is None:
+                    raise RuntimeError("timed out")
+                return got if got is not real else real(p)
+            arr.get = get
+            return arr
+        for name, arr in (("no answer", answering(rootfolder=None)), ("no folders", answering(rootfolder=[])),
+                          ("titles fail", answering(movie=None)), ("no titles", answering(movie=[]))):
+            rep, _ = self.check(arr, plex, old=old)
+            self.assertEqual(rep["not_read"], ["radarr"], name)
+            self.assertEqual((rep["missing"], rep["stale"]), (old["missing"], old["stale"]), name)
+            self.assertEqual(rep["counts"], old["counts"], name)
+            self.assertTrue(rep["instances"]["radarr"]["not_read"], name)
+            rep, _ = self.check(arr, plex)                                       # no earlier report: nothing claimed
+            self.assertEqual((rep["not_read"], rep["stale"], rep["instances"]), (["radarr"], [], {}), name)
+            self.assertEqual(T.nothing_found_words([rep], "Plex"), "nothing checked", name)
+        rep, _ = self.check(FakeRadarr([]), FakePlex([]))                        # really empty, on both sides
+        self.assertEqual((rep["not_read"], T.nothing_found_words([rep], "Plex")), ([], "clean"))
+
+    def test_a_lost_watched_mark_stays_until_it_is_watched_again_or_gone(self):
+        """1.2.10 (F12-1)"""
+        arr = FakeRadarr([self.movie(1, self.A)])
+
+        def run(prev, *movies):
+            rep, marks = self.check(arr, FakePlex(list(movies)), prev)
+            return [r["title"] for r in rep["watched_lost"]], marks
+        seen = pm("A", ["/media/movies/A/a.mkv"], viewed=True, rk=1)
+        unseen = pm("A", ["/media/movies/A/a.mkv"], rk=1)
+        lost, marks = run([], seen)
+        self.assertEqual((lost, marks), ([], ["tmdb://1"]))
+        for _ in range(3):
+            lost, marks = run(marks, unseen)
+            self.assertEqual((lost, marks), (["A"], ["tmdb://1"]))
+        self.assertEqual(run(marks, seen), ([], ["tmdb://1"]))
+        self.assertEqual(run(marks, pm("Other", ["/media/movies/O/o.mkv"], rk=9)), ([], []))
+
+    def test_home_videos_are_not_unmatched(self):
+        """1.2.10 (F12-4)"""
+        class Two(FakePlex):
+            agent = "tv.plex.agents.movie"
+
+            def get(self, path, **kw):
+                d = super().get(path, **kw)
+                d["Directory"][0]["agent"] = self.agent
+                d["Directory"].append({"key": "4", "type": "movie", "title": "Home", "Location": [{"path": "/media/home"}]})
+                return d
+
+            def paged(self, path, **kw):
+                return iter([pm(f"Home {i}", [f"/media/home/{i}.mkv"], guid=f"local://{i}", ext=False, rk=50 + i)
+                             for i in range(3)]) if path.endswith("/4/all") else super().paged(path, **kw)
+        arr = FakeRadarr([self.movie(1, self.A)])
+        plex = Two([pm("Loose", ["/media/movies/L/l.mkv"], guid="local://9", ext=False, rk=4)])
+        rep, _ = self.check(arr, plex)
+        self.assertEqual(([r["title"] for r in rep["unmatched"]], rep["counts"]["unmatched"]), (["Loose"], 1))
+        plex.agent = "com.plexapp.agents.none"                                   # a library that never matches
+        self.assertEqual(self.check(arr, plex)[0]["counts"]["unmatched"], 0)
+
+    def test_an_answer_without_its_list_is_not_an_empty_server(self):
+        """1.2.10 (S10-7): the check's client says whole, so a section that answers {} stops it"""
+        with mock.patch.dict(os.environ, {"PLEX_TOKEN": "plex-secret"}):
+            pc = T.PlexClient(self.CONF)
+        pc.whole = True
+        answers = {"/library/sections": {}}
+        with mock.patch.object(pc, "get", lambda p, **kw: answers.get(p, {})):
+            with self.assertRaisesRegex(RuntimeError, "no list"):
+                T.plex_library(pc, {})
+            answers["/library/sections"] = {"Directory": [{"key": "1", "type": "movie", "title": "M", "Location": []}]}
+            with self.assertRaisesRegex(RuntimeError, "no list"):
+                T.plex_library(pc, {})
+
+    def test_the_command_reads_whole_lists_and_never_says_clean_over_a_gap(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        plex = FakePlex([pm("A", ["/media/movies/A/a.mkv"], rk=1)])
+        arr = FakeRadarr([self.movie(1, self.A)])
+        model = types.SimpleNamespace(c={"instances": {"radarr": {"app": "radarr"}}, "plex": self.CONF})
+
+        def run():
+            with mock.patch.object(T, "PlexClient", lambda c: plex), mock.patch.object(T, "banner", lambda *a: None), \
+                    mock.patch.object(T, "connect", lambda *a: {"radarr": (arr, "radarr", "6")}), \
+                    mock.patch.object(T, "state_path", lambda m, *p: os.path.join(d, *p)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                T.cmd_plex_check(model, types.SimpleNamespace(only=None))
+            return out.getvalue().splitlines()[-1]
+        self.assertEqual(run(), "PLEX CHECK: clean")
+        self.assertTrue(plex.whole)
+        arr.get = mock.Mock(side_effect=RuntimeError("timed out"))
+        self.assertEqual(run(), "PLEX CHECK: nothing checked; 1 library not read (radarr): the last results are kept")
 
     def test_token_stays_in_a_header(self):
         with mock.patch.dict(os.environ, {"PLEX_TOKEN": "plex-secret"}):

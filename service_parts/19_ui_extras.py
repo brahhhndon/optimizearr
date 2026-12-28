@@ -518,6 +518,7 @@ CHECK_WORDS = {
     "prowlarr-extra": "Indexers Prowlarr no longer syncs", "prowlarr-local": "Indexers added by hand",
     "app": "Not the app it is named after", "naming": "Renaming off", "settings": "Settings not read",
     "profiles": "Profiles", "matrix": "Settings differ between siblings", "lint": "Config lint",
+    "not-checked": "Not checked this time",
     "cloudflare-backoff": "Cloudflare cache backing off", "cloudflare-bypass": "Cloudflare cache bypassed",
     "cloudflare-solve-failures": "Cloudflare solves failing", "cloudflare-unreachable": "Cloudflare cache unreachable",
     "qbit-category": "qBittorrent category", "qbit-connection": "qBittorrent connection",

@@ -451,6 +451,24 @@ class LibraryCheck(Base):
         # a row whose title is known opens it (1.0.4, 3.F17); the rest open /media
         self.assertTrue(all(i.get("link") == "/media" or str(i.get("link")).startswith("/title?") for i in rows))
 
+    def test_played_state_not_read_loses_no_mark(self):
+        """1.2.10: an unreadable played state made every watched title look lost"""
+        self.ms.play(hexid(1), NOW - 5 * DAY)
+        path = os.path.join(self.cfg["state_dir"], f"{self.KIND}-watched.json")
+
+        def run():
+            self.run_cmd("media-check")
+            with open(os.path.join(self.cfg["state_dir"], T.MS_CHECK_REPORT)) as fh:
+                rep = json.load(fh)["servers"][self.KIND]
+            with open(path) as fh:
+                return rep["watch_read"], [r["title"] for r in rep["watched_lost"]], json.load(fh)["watched"]
+        read, lost, marks = run()
+        self.assertEqual((read, lost, len(marks)), (True, [], 1))
+        with mock.patch.object(T, "ms_played", side_effect=RuntimeError("timed out")):
+            self.assertEqual(run(), (False, [], marks))
+        self.ms.played.clear()
+        self.assertEqual(run(), (True, ["Alpha"], marks))
+
     def test_server_down_is_reported_not_raised(self):
         self.srv.close()
         rc, out = self.run_cmd("media-check")

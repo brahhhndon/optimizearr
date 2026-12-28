@@ -1367,6 +1367,7 @@ back to the page it was opened from and its library (with a **disk use →** lin
   To fix's words: "several versions in Plex", not "duplicates"; the files Plex plays that no app has are said apart,
   with their own link). A library no Plex library covers was never compared:
   its "not in Plex" cell is "–" (not checked), and when most libraries share that it is said once above the table.
+  "Clean" is only for a check that read every library: one it couldn't read is named, and its last results stay.
   With no library picked on Plex's card, the answer and the snapshot say so and link the card. The Jobs fold names
   only what is still off, each with its Schedule row; the date fix's link goes to its own row once the snapshot is
   on. The dry run to paste is one fold that says where to paste it: in the server's terminal when the line starts

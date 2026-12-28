@@ -322,6 +322,102 @@ class Fleet(RV.Base):
         self.assertEqual(rc, 0, out)
         self.assertIn(("info", "file-loss"), checks(rep["instances"]["sonarr"]["findings"]))
 
+    def failing(self, cli, *paths):
+        """cli answers those paths with an error from here on"""
+        real = cli.get
+
+        def get(p):
+            if p.split("?")[0] in paths:
+                raise RuntimeError(f"GET {p}: HTTP 503 ")
+            return real(p)
+        patch = mock.patch.object(cli, "get", side_effect=get)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return patch
+
+    def test_a_setting_that_could_not_be_read_keeps_its_finding(self):
+        """1.2.10 (S10-3): one slow answer is not "solved", and the next good one is not new."""
+        self.sonarr.mm["recycleBin"] = "/data/usenet/incomplete/"             # serious, so it has an alert too
+        rc, out, first = self.fleet()
+        self.assertEqual(rc, 1, out)
+        had = [f for f in first["instances"]["sonarr"]["findings"] if f["check"] == "recycle-bin"]
+        self.assertTrue(had)
+        patch = self.failing(self.sonarr, "/config/mediamanagement")
+        rc, out, rep = self.fleet()
+        r = rep["instances"]["sonarr"]
+        self.assertEqual([f for f in r["findings"] if f["check"] == "recycle-bin"], had)
+        said = [f["msg"] for f in r["findings"] if f["check"] == "not-checked"]
+        self.assertEqual(said, ["not checked: Media Management settings. What the last check found there is kept"])
+        self.assertEqual(rc, 0, out)
+        self.assertGreater(S.fleet_open_count(out.splitlines()[-1]), 0)        # the open alert stays open
+        self.assertEqual(r["settings"], first["instances"]["sonarr"]["settings"])
+        patch.stop()
+        rc, out, rep = self.fleet()
+        self.assertEqual((rc, rep["new"]), (0, []), out)
+        self.assertNotIn("not-checked", [f["check"] for f in rep["instances"]["sonarr"]["findings"]])
+
+    def test_a_setting_that_was_read_and_is_fine_is_gone(self):
+        self.sonarr.mm["recycleBin"] = "/data/usenet/incomplete/"
+        self.fleet()
+        self.sonarr.mm["recycleBin"] = "/data/recycle/sonarr/"
+        self.failing(self.sonarr, "/config/naming", "/tag/detail")             # these say nothing about the bin
+        _, out, rep = self.fleet()
+        fs = rep["instances"]["sonarr"]["findings"]
+        self.assertNotIn("recycle-bin", [f["check"] for f in fs])
+        self.assertIn("not checked: naming, tags", [f["msg"] for f in fs])
+
+    def test_a_setting_not_read_is_no_difference_between_libraries(self):
+        def drift(rep):
+            return sorted(d["key"] for d in rep["drift"])
+        before = drift(self.fleet()[2])
+        self.failing(self.radarr, "/config/mediamanagement")
+        self.assertEqual(drift(self.fleet()[2]), before)
+
+    def test_what_an_app_address_lacks_is_not_a_failed_read(self):
+        for err, noted in (("GET /tag/detail: HTTP 404 ", False), ("GET /tag/detail: HTTP 404 <html>", True),
+                           ("timed out", True)):
+            missed = {}
+            cli = mock.Mock(get=mock.Mock(side_effect=RuntimeError(err)))
+            self.assertEqual(T.read_noted(cli, "/tag/detail", [], missed), [])
+            self.assertEqual(bool(missed), noted, err)
+        for path, default, got, noted in (("/tag/detail", [], [], False), ("/tag/detail", [], {"x": 1}, True),
+                                          ("/tag/detail", [], None, True), ("/config/naming", {}, {}, True)):
+            missed = {}
+            T.read_noted(mock.Mock(get=lambda p, g=got: g), path, default, missed)
+            self.assertEqual(bool(missed), noted, (path, got))
+
+    def test_no_backup_list_in_this_version_is_not_no_backups(self):
+        fs = [f["check"] for f in self.fleet()[2]["instances"]["sonarr"]["findings"]]      # MemArr answers it with a 404
+        self.assertFalse({"backup-age", "not-checked"} & set(fs), fs)
+
+    def test_download_clients_not_read_are_not_none(self):
+        self.sonarr.delayprofile = [{"id": 1, "preferredProtocol": "usenet", "enableUsenet": True, "enableTorrent": True}]
+        self.sonarr.download_clients = [{"enable": True, "protocol": "usenet"}]
+        self.failing(self.sonarr, "/downloadclient")
+        self.assertNotIn("delay-profile", [f["check"] for f in self.fleet()[2]["instances"]["sonarr"]["findings"]])
+
+    def test_an_alert_behind_a_failed_read_is_held(self):
+        """Prowlarr not read: what it had alerted on is neither solved nor new when it is back"""
+        dead = T.finding("danger", "prowlarr-definition", "Dead has no definition and is enabled")
+
+        def run(report):
+            with mock.patch.object(T, "prowlarr_client", lambda m, d: (object(), "prowlarr")), \
+                    mock.patch.object(T, "prowlarr_report", report), \
+                    mock.patch.object(T, "indexer_health", lambda *a: {"error": "skipped"}):
+                return self.fleet()
+
+        def down(*a):
+            raise RuntimeError("timed out")
+        self.assertEqual(run(lambda *a: ([dead], {"apps": 0}))[0], 1)
+        rc, out, _ = run(down)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("\nNOT CHECKED: prowlarr\n", out)
+        rc, out, _ = run(lambda *a: ([dead], {"apps": 0}))
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("NOT CHECKED", out)
+        run(lambda *a: ([], {"apps": 0}))
+        self.assertNotIn("NOT CHECKED", run(down)[1])                          # solved before: nothing is held
+
     def test_fleet_writes_nothing_and_reads_protected_ones(self):
         self.sonarr.health = [DL_DOWN]
         rc, out, rep = self.fleet()
