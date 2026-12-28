@@ -1187,7 +1187,9 @@ def what_is_left_html(est, libs):
     at, rest = day_label(est.get("files_at")), [n for n in libs or {} if n not in rows]
     out.append("</table><p class=mut>Files" + (f" in the audit of {_e(at)}" if at else " in the last audit")
                + ", with the scores of the last plan. By score only: a file with nothing left to gain can still be below the "
-               "quality cutoff. Upgrade search counts titles and seasons, not files.</p>"
+               "quality cutoff, or have a gain smaller than the least the search goes for. Upgrade search counts titles and seasons, not files.</p>"
+               + "".join(f"<p class=mut>{_e(n)}: scored without {_e(own_missing_words([x[0] for x in miss]))}.</p>" for n in rows
+                         if (miss := [x for x in est["instances"][n].get("own_missing") or [] if isinstance(x, (list, tuple)) and x]))
                + (f"<p class=mut>Not in this table: {_e(', '.join(rest[:20]))} (not Managed, or not in that audit).</p>" if rest else "")
                + "</section>")
     return "".join(out)

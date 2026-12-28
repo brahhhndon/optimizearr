@@ -3839,7 +3839,7 @@ def sweep_finish_words(sw):
     never = {k: _int(v.get("never")) for k, v in kinds.items()}
     n = sum(never.values())
     if not n:
-        return ["Every title has been searched for at least once" + (
+        return ["Every title it can search now has been searched for at least once" + (
             f". {plural(left, 'title')} {'is' if left == 1 else 'are'} due again, {plural(p['recheck'], 'day')} or more after the "
             "last search" if left else "")]
     free = float("inf")
@@ -3852,7 +3852,7 @@ def sweep_finish_words(sw):
              if never[k]}
     if full and None not in shown.values():
         # a total limit fills the day: turns aren't shared evenly then, so only the last kind's time is sure enough to say
-        return [f"{out[0]}: {about_days(max(shown.values()))} until each was searched for once",
+        return [f"{out[0]}: {about_days(max(shown.values()))} until each was searched for once, an estimate",
                 f"Your limit of {p['limit']} sets the pace" if p["limit"] and p["searches"] <= p["turns"] else
                 "The batch size and the pause between batches set the pace"]
     groups = collections.OrderedDict()
@@ -3861,6 +3861,8 @@ def sweep_finish_words(sw):
     for (w, c), names in groups.items():
         out.append(_e(and_words(names)) + ": " + ("no turn within your limits" if w is None else w)
                    + (f", at {c:g} a day{' each' if len(names) > 1 else ''}" if w and c else ""))
+    if any(w for w, _c in groups):
+        out[0] += ". How long until each was searched for once, an estimate that can change from day to day"
     return out
 
 

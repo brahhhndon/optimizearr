@@ -63,7 +63,7 @@ class FirstAsk(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_a_time_for_each_kind(self):
         h = text(S.search_summary_html({"sweep": sw((1000, 200, 300, 300)), "sweep_day": {"searches": 150}}, None))
-        for w in ("1,800 titles not searched for yet.", "X264 files: about 7 days.", "X265 below its best rank: about 40 days, at 5 a day.",
+        for w in ("1,800 titles not searched for yet.", "an estimate that can change from day to day.", "X264 files: about 7 days.", "X265 below its best rank: about 40 days, at 5 a day.",
                   "Cutoff unmet and Missing: about 5 months, at 2 a day each."):
             self.assertIn(w, h)
         self.assertNotIn("to go", h)
@@ -71,13 +71,13 @@ class Words(unittest.TestCase):
     def test_one_time_when_a_total_limit_sets_the_pace(self):
         got = S.sweep_finish_words(sw((1500, 400, 0, 0), caps=(None,) * 4, searches=50, limit="50 searches a day"))
         self.assertEqual(len(got), 2)
-        self.assertRegex(got[0], r"^1,900 titles not searched for yet: about \d+ days until each was searched for once$")
+        self.assertRegex(got[0], r"^1,900 titles not searched for yet: about \d+ days until each was searched for once, an estimate$")
         self.assertEqual(got[1], "Your limit of 50 searches a day sets the pace")
         self.assertIn("pause", S.sweep_finish_words(sw((9000, 400, 0, 0), caps=(None,) * 4, searches=None, limit=""))[1])
 
     def test_all_searched_and_older_states(self):
         self.assertEqual(S.sweep_finish_words(sw((0, 0, 0, 0), remaining=0, kinds={"x264": {"never": 0, "all": 9, "cost": 1}})),
-                         ["Every title has been searched for at least once"])
+                         ["Every title it can search now has been searched for at least once"])
         self.assertIn("4 titles are due again, 30 days or more", S.sweep_finish_words(
             sw((0, 0, 0, 0), remaining=4, kinds={"x264": {"never": 0, "all": 9, "cost": 1}}))[0])
         self.assertEqual(S.sweep_finish_words({"remaining": 60}), ["60 titles left"])           # no kinds: no time
@@ -116,6 +116,17 @@ class Counts(C.ServiceBase):
         self.assertEqual(svc.status()["sweep"]["pace"]["recheck"], 30)
 
 
+    def test_a_title_it_skips_was_perhaps_never_searched(self):
+        svc = self.service({"drift": {"enabled": False}})
+        with open(os.path.join(svc.state_dir, "sweep-targets.csv"), "w") as fh:
+            fh.write("instance,app,id,title,season,gbh,lane,gain,reason,skip\nradarr,radarr,1,A,,1,x264,1,r,\n"
+                     "radarr,radarr,2,B,,1,x264,1,r,held: naming fix not applied\n")
+        with open(os.path.join(svc.state_dir, "sweep-state.json"), "w") as fh:
+            json.dump({"radarr:1:": time.time() - 60}, fh)
+        (line,) = S.sweep_finish_words(dict(svc.sweep_progress(), pace=S.sweep_pace({})))
+        self.assertTrue(line.startswith("Every title it can search now has been searched"), line)
+
+
 EST = {"files_at": "2026-12-20T05:00:00", "instances": {"radarr": {
     "files": 100, "noup_files": 5, "unmon_files": 5, "mix": [], "lanes": {"x264": {"files": 20}, "cf_score": {"files": 10}}}}}
 
@@ -128,6 +139,15 @@ class WhatIsLeft(unittest.TestCase):
         h = S.what_is_left_html(EST, {"radarr": {}, "sonarr-ro": {}})
         for w in ("What is left", "<a href='/search'>30</a>", "5 on profiles with upgrades off", "Not in this table: sonarr-ro"):
             self.assertIn(w, h)
+
+    def test_what_the_first_number_covers(self):
+        h = S.what_is_left_html(EST, {})
+        self.assertIn("a gain smaller than the least the search goes for", h)
+        self.assertNotIn("scored without", h)
+        est = json.loads(json.dumps(EST))
+        est["instances"]["radarr"]["own_missing"] = [["My Format", 50]]
+        self.assertIn("radarr: scored without", S.what_is_left_html(est, {}))
+        self.assertIn("My Format", S.what_is_left_html(est, {}))
 
     def test_nothing_is_never_a_zero(self):
         for est in ({"pending": True}, {"error": "x"}, {"instances": {"radarr": {"files": 3}}}):
