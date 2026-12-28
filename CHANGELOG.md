@@ -3,6 +3,92 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.9 (2026-12-28)
+
+Pages open faster with a large library, and a stop of the container no longer cuts off a button's work at once. Status says what
+last night did. **If the upgrade search is on, read "Upgrade search" first:** it also searches files that reached their score but
+are under the quality their profile wants, at most 2 a day unless you changed that.
+No score changes, and nothing new is turned on.
+
+**Speed**
+
+- **Pages open faster with a large library.** In a test with 44,000 made-up files, Storage's file list took a quarter of
+  the time or less, and Status, Search, Tasks, Trends and most of Settings about half to two thirds.
+- **Why not and Check again on Apps ask your apps side by side.** In a test with eight made-up libraries that each took
+  0.15 seconds to answer, Why not took 6 instead of 18 seconds, and the Apps check 9 instead of 44, with half the data.
+
+**Queue cleaning**
+
+- **A long message from an app can't leave part of a key behind.** Queue cleaning now hides a key in it before it cuts the message
+  short, not after. No real message with one is known.
+
+**Status**
+
+- **Status says what last night did, in short.** The green card counts the files that came in, what the upgrade
+  search looked for and grabbed, and the jobs that failed. The files, the grabs and the failed jobs link to their lines.
+
+**Activity**
+
+- **Last night no longer misses files that came in after 05:00.** The upgrade report reads once more at 08:05, when the
+  night is over.
+- **A night without a search says so.** When the upgrade search is held, paused or off now, Last night tells you, with a
+  link to the reason.
+- **Last night names a library that didn't answer** the last upgrade report, as its files may be missing.
+
+**Upgrade search**
+
+- **The confirm that turns the search on says what it costs:** searches a day, how many files are x264 or below the
+  wanted quality, about how much that is to download, that a seeding torrent keeps the old file, and which library has
+  no Recycle Bin.
+- **GB to keep free is a field on Settings → Schedule.** The search waits while a library's disk has less. A new install
+  starts with 50 GB. Your setup keeps what it has: 10 GB unless you changed it.
+- **A file under the quality its profile wants is searched even when its score is high enough,** x265 files too. It is in
+  the **Cutoff unmet** list and starts by itself where the upgrade search is on. That list's limit stays (2 a day, unless
+  you changed it). A file you picked by hand is left alone.
+- **Radarr and Sonarr look at quality before score,** so a 1080p file with a lower score may replace a good 720p one, also
+  one with lossless sound or HDR. **Keep** or **Skip** on a title prevents it, and the two new ticks do so for a library.
+- **How a search ended is told better:** the same torrent grabbed again counts for the later search, a season is followed
+  until its last download is in (14 days at most), the release named is the one that came in, and a title you removed
+  keeps its result.
+- **Keep HDR or lossless sound, per library.** Two new ticks on Settings → Schedule, both off: hold files with HDR, and hold
+  files with lossless sound. Ticked, the upgrade search looks for no better file for them. Untick both before you go back to
+  1.2.8 or older.
+- **What the ticks don't stop:** a release that Radarr or Sonarr takes on its own, a search you start by hand, and the fixes
+  for a wrong language, poor 4K HDR and broken files. In a season, those can also replace the files beside it.
+- **Without the ticks, a better quality can cost a file its HDR or its lossless sound.** That goes for files the search takes
+  since this version and for those it took before.
+
+**Indexers**
+
+- **Stalled torrents:** a new table on Indexers counts, for each torrent indexer, the grabs that queue cleaning found
+  stalled, beside the Minimum Seeders Radarr and Sonarr use for it. It only reads, and it says when queue cleaning couldn't
+  count. It fills with the next Indexers report.
+
+**Buttons and confirms**
+
+- **A stop of the container waits up to 60 seconds for a button's work** instead of cutting it off. If that isn't
+  enough, Status names the button and the title for 3 days, so you can look before you press again.
+- **A tip for Unraid, not needed:** Settings → Docker → Docker Stop Timeout at 70 gives a button that time with Unraid's own
+  Stop and Update too. They use that number (10 seconds unless you changed it), not the template's. The field may only
+  show while Docker is stopped.
+- **22 more buttons that can take minutes show a Working… page,** such as Remove from queue, the indexer tests and the
+  torrent buttons. Pressed again while it runs, a button opens that page and sends nothing.
+- **A double click on a confirm shows the result** of the first click, no longer "wait 30 seconds".
+- **A result that came after you left is said.** Search now's message stays until the result is in, and any page you
+  open next names what is done and what ended with an error, with a link.
+- **A button waits as long as the app may need:** up to 200 seconds, not 90. When its time is over it says what went
+  through and what was not sent.
+
+**Pages**
+
+- **A page says when Optimizearr stops answering,** and since when, with a Try again button. A button that gets no answer
+  within 30 seconds says that it may still have been done.
+
+**Alerts and jobs**
+
+- **A check that only reads ends at once when the container stops,** so it no longer alerts about apps that stop
+  at the same time. It keeps its last result and runs again after the start.
+
 ## Version 1.2.8 (2026-12-28)
 
 A removal does what its confirm page said, or nothing. A play on any of your media servers keeps a title out of Leaving Soon, and one missing quality
