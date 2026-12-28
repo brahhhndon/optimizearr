@@ -186,6 +186,22 @@ def small_files_changed(i):
     return out
 
 
+def template_fit(t, n, inst):
+    """why profile template t isn't for library n (its config block inst), or "" (1.2.10): one that allows 2160p and no
+    1080p would stop every 1080p release of a Managed 1080p library. One that allows both stays: the plan lists its
+    qualities. A Language guards only library ranks nothing here, so it may take any"""
+    inst = inst if isinstance(inst, dict) else {}
+    if inst.get("mode") not in ("tiered", "ladder") or library_is_4k(n, inst):
+        return ""
+    names = []
+    for x in (t.get("value") or {}).get("qualities") or []:
+        ms = x.get("qualities") if isinstance(x, dict) else [x]
+        names += [str(q) for q in ms] if isinstance(ms, list) else [str(x.get("name"))]
+    if any("2160p" in q for q in names) and not any("1080p" in q for q in names):
+        return "allows 2160p and no 1080p, so it is for 4K libraries only"
+    return ""
+
+
 def small_files_refusal(n, i):
     """"" when library n (its config block) may be given the "Smallest files" ranking, else why not, in words. It never
     writes over a score, a place or a stop of the owner's own"""
@@ -4164,6 +4180,9 @@ class Service(PushRetry):
         if not isinstance(ic, dict) or ic.get("app") != t["app"]:
             raise ValueError(f"{t['name']} is a {APP_NAMES.get(t['app'], t['app'])} template: pick a "
                              f"{APP_NAMES.get(t['app'], t['app'])} library")
+        why = template_fit(t, inst, ic)
+        if why:
+            raise ValueError(f"{t['name']} {why}. Nothing was staged for {inst}.")
         val = collections.OrderedDict((k, v) for k, v in t["value"].items() if k in arrtool.QP_KEYS)
         extra = ""
         if "language" in val and (ic.get("features") or {}).get("profile_language_any"):

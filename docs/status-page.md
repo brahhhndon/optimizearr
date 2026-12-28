@@ -1345,7 +1345,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
     plan file carries the same numbers per library (`ops.own_room`).
 - **Templates** (`/templates`, under the Ladder's Other guides): TRaSH's and Dictionarry's quality-profile templates (from the
   `profile-templates` job, which downloads TRaSH's and Dictionarry's lists from GitHub each run and sends nothing about
-  your library), and two views that need no job: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
+  your library), and two views that need no job. A template that allows 2160p and no 1080p isn't offered for a
+  Managed 1080p library. The views: **Custom formats** (TRaSH's non-tier formats and cf-groups; the
   scores you can use, from -10,000 up to the highest that keeps your bonuses under the gap between two x265 ranks and
   under the room an unknown group's x264 release has below the listed x264 groups (about 20 on Radarr and 40 on
   Sonarr with this version's scores; see tiers.md), and a blocked release blocked, are shown above the list, worked

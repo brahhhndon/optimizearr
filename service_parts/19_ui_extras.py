@@ -3091,12 +3091,12 @@ def template_qualities_text(v):
     return out
 
 
-def template_targets(profiles, app):
+def template_targets(profiles, app, skip=()):
     """[(value, label)] for the Stage form: each base profile of each library of this app that may be staged (never
-    a protected one), from the Apps check's last read; [] when it hasn't read any"""
+    a protected one, nor one in skip: template_fit), from the Apps check's last read; [] when it hasn't read any"""
     out = []
     for lb in (profiles or {}).get("libraries") or []:
-        if lb.get("app") != app or lb.get("protected"):
+        if lb.get("app") != app or lb.get("protected") or lb.get("instance") in skip:
             continue
         bases = sorted({arrtool.base_of(str(p["name"])) for p in ((lb.get("live") or {}).get("quality") or [])
                         if isinstance(p, dict) and p.get("name")})
@@ -3116,9 +3116,11 @@ TEMPLATE_NOTE = help_list(
          "Radarr, the language.")
 
 
-def render_templates(rep, profiles, q=None, note="", err=""):
-    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form"""
+def render_templates(rep, profiles, q=None, note="", err="", insts=None):
+    """/templates: the profile-templates job's last read, filterable by source and app, each with a Stage form for the
+    libraries it fits (template_fit; insts: the config's libraries)"""
     q = q or {}
+    insts = insts if isinstance(insts, dict) else {}
     rep = clean_templates(rep)
     if not rep:
         return page("Templates", templates_tabs("") + flash_html(note, err) + empty_state(
@@ -3143,7 +3145,6 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                                                             ("Sonarr", "sonarr"))) + "</div></div>")
     qs = "&".join(f"{k}={v}" for k, v in (("source", src), ("app", app)) if v)
     back = "/templates" + ("?" + qs if qs else "")
-    targets = {a: template_targets(profiles, a) for a in ("radarr", "sonarr")}
     libs = {a: [lb["instance"] for lb in (profiles or {}).get("libraries") or []
                 if lb.get("app") == a and not lb.get("protected")] for a in ("radarr", "sonarr")}
     sel = [t for t in rep["templates"] if (not src or t["source"] == src) and (not app or t["app"] == app)]
@@ -3169,20 +3170,27 @@ def render_templates(rep, profiles, q=None, note="", err=""):
                 kept.append(f"its scores (min {_e(sc.get('min', '-'))}, until {_e(sc.get('until', '-'))}, "
                             f"{_e(sc.get('formats', 0))} formats)")
             kept += [_e(x) for x in t["left_out"]]
+            why = {n: template_fit(t, n, insts.get(n)) for n in libs[a]}
+            fits, held = [n for n in libs[a] if not why[n]], [n for n in libs[a] if why[n]]
             if t["unusable"]:
                 stage = "<span class=warn>can't be staged: " + _e("; ".join(t["unusable"])) + "</span>"
             elif not libs[a]:
                 stage = f"<span class=mut>no {_e(APP_NAMES.get(a, a))} library that may be staged</span>"
+            elif not fits:
+                stage = f"<span class=mut>Not for {_e(', '.join(held))}: it {_e(why[held[0]])}.</span>"
             else:
                 hid = (f"<input type=hidden name=template value='{_e(t['id'])}'>"
                        f"<input type=hidden name=back value='{_e(back)}'>")
-                if targets[a]:
-                    pick = _sel("target", targets[a], "library and profile")
+                targets = template_targets(profiles, a, held)
+                if targets:
+                    pick = _sel("target", targets, "library and profile")
                 else:
-                    pick = (_sel("instance", [(n, n) for n in libs[a]], "library") +
+                    pick = (_sel("instance", [(n, n) for n in fits], "library") +
                             "<input name=profile required maxlength=120 placeholder='base profile name' "
                             "aria-label='base profile'>")
                 stage = f"<form class=ctl method=post action='{TEMPLATE_POST}'>{hid}{pick}<button class=stg>Stage</button></form>"
+                if held:
+                    stage += f"<div class=mut>Not for {_e(', '.join(held))}: it {_e(why[held[0]])}.</div>"
             out.append(f"<tr><td><span class=t>{name}</span>{flag}"
                        f"{'<div class=mut>' + _e(t['about'].splitlines()[0][:140]) + '</div>' if t['about'] else ''}"
                        f"{'<div class=mut>Not staged: ' + '; '.join(kept) + '</div>' if kept else ''}</td>"

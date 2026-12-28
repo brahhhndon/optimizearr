@@ -2030,7 +2030,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(clean_templates(rep), indent=1), "application/json")
             return self._send(200, render_templates(rep, self.service.profiles_page(), q,
                                                     self.service.flash.get(q.get("msg", ""), ""),
-                                                    self.service.flash.get(q.get("error", ""), "")),
+                                                    self.service.flash.get(q.get("error", ""), ""),
+                                                    insts=(self.service.cfg or {}).get("instances")),
                               "text/html; charset=utf-8")
         if path in ("/profiles", "/api/profiles"):
             d = self.service.profiles_page()
