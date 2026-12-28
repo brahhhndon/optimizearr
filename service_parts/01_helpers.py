@@ -4397,3 +4397,50 @@ def clean_ls_preview(rep):
         dict({k: lb.get(k) for k in ("instance", "section", "server", "waiting", "notes", "skipped")},
              added=[{k: x.get(k) for k in ("title", "year", "reason", "rule", "id")} for x in lb["added"]],
              still_in=still.get(lb["instance"], 0)) for lb in c["libraries"]]}
+
+
+# 1.2.7: what a job's result is read by, here because the service (02) uses it too
+# a host name that doesn't resolve (Linux, macOS and musl words)
+_DNS_FAIL_RX = re.compile(r"name or service not known|nodename nor servname|temporary failure in name resolution|"
+                          r"no address associated with hostname|\[Errno -[23]\]|\[Errno 8\]|getaddrinfo failed", re.I)
+_NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
+_NOT_FOUND_SPLIT_RX = re.compile(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))")
+_NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
+_FLEET_SUM_RX = re.compile(r"^(?:FLEET:\s*)?(\d+) danger, (\d+) warning(?:\(s\)|s)?, (\d+) health error(?:\(s\)|s)? on "
+                           r"(\d+) (?:instance|librar)\S*(?:, (\d+) new(?:: (\S+) (\S+))?)?(?:; (\d+) not reachable)?\s*\Z")
+_FLEET_DOWN_RX = re.compile(r"^NOT ANSWERING: ([^|]{1,120}) \| ([A-Za-z]{0,20}) \| ([0-9T:.+-]{10,40}) \| (.{0,400})\Z")
+RUN_WHY_MAX = 200                   # characters of a failed run's last line it keeps ("why"; redacted first: run_why)
+
+
+def fleet_without_down(summ, report):
+    """1.2.7: the Apps check's FLEET line without the libraries that don't answer, as if the rest were all it found; ""
+    when nothing else in it is new. report: fleet.json, whose "new" names each new thing"""
+    m = _FLEET_SUM_RX.match(str(summ or "").strip())
+    if not m:
+        return ""
+    new = report.get("new") if isinstance(report, dict) else None
+    if isinstance(new, list):
+        other = [str(k) for k in new if "|unreachable|" not in str(k)]
+        n, first = len(other), " ".join(other[0].split("|")[:2]) if other and other[0].count("|") > 1 else ""
+    else:                                         # no report to ask: its own count, less the unread libraries
+        n = max(0, int(m.group(5) or 0) - (int(m.group(8) or 0) if m.group(7) == "unreachable" else 0))
+        first = f"{m.group(6)} {m.group(7)}" if m.group(6) and m.group(7) != "unreachable" else ""
+    if not n:
+        return ""
+    return (f"FLEET: {m.group(1)} danger, {m.group(2)} warning(s), {m.group(3)} health error(s) on {m.group(4)} "
+            f"instance(s), {n} new" + (f": {first}" if re.match(r"^\S+ \S+\Z", first) else ""))
+
+
+def read_lately(libs):
+    """the libraries whose numbers are current (mark_old_readings)"""
+    return {n: v for n, v in (libs or {}).items() if not v.get("old")}
+
+
+def old_readings(libs, now=None):
+    """["radarr (last read Dec 15)"] of the libraries that aren't read any more"""
+    return [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
+
+
+def run_why(summ):
+    """1.2.7 (F16-3): what a failed run keeps of its last line, for Last night: redacted, then cut"""
+    return arrtool.redact(SECRET_RX.sub("[redacted]", str(summ or "").strip()))[:RUN_WHY_MAX]
