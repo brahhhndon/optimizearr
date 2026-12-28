@@ -58,7 +58,7 @@ class ImportThatActsAtOnce(unittest.TestCase):
     def test_the_staged_import_says_so_while_its_writer_is_on(self):
         """1.2.10 (J1-4)"""
         e = {"kind": "import", "id": "a" * 16, "source": "decluttarr", "blocks": {"queue_clean": {"strikes": 4}}, "instances": {}}
-        said = "removals are on, so these rules act at its next run after Apply"
+        said = "removals are on, so these rules act whenever it runs after Apply"
         for on, n in (([], 0), (["sweep"], 0), (["queue_clean", "sweep"], 1)):
             h = page(edits=[e], describe=[S.describe_edit(e)], files=["instances.json"], import_on=on)
             self.assertEqual(h.count(said), n, on)

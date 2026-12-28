@@ -1107,7 +1107,7 @@ def import_part_title(name):
 
 
 def import_writers_on(cfg):
-    """the imported blocks whose own writer is on already (1.2.10): what is imported acts at its next run"""
+    """the imported blocks whose own writer is on already (1.2.10): what is imported acts when it runs"""
     return [k for k, on in (("queue_clean", queue_removals_on(cfg)), ("sweep", not sweep_on_turning_on(cfg or {}))) if on]
 
 
@@ -1132,7 +1132,7 @@ def import_intro_lead():
 IMPORT_BLOCK_NOTES = {"sweep": "These are the upgrade search's settings only: the search itself stays off until you "
                                "turn it on yourself on Settings → Schedule."}
 IMPORT_ON_NOTES = {"sweep": "The upgrade search is on, so these settings act at its next run after Apply.",
-                   "queue_clean": "Queue cleaning's removals are on, so these rules act at its next run after Apply."}
+                   "queue_clean": "Queue cleaning's removals are on, so these rules act whenever it runs after Apply."}
 
 
 def staged_import_effects(svc, edits=None, new=None, names=False):

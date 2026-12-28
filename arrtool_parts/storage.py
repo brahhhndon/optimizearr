@@ -2803,7 +2803,7 @@ def quarantine_references(model, clients, snap, per=None):
 
 def _deluge_references(snap, refs):
     """1.2.10 (H6-3): adds every file Deluge lists for its torrents to refs -> "" or why it can't be told"""
-    paths, why = _deluge_paths(snap, (snap.get("path_maps") or {}).get("deluge"))
+    paths, why, _which = _deluge_paths(snap, (snap.get("path_maps") or {}).get("deluge"))
     for name, p in paths:
         if not p:
             return f"Deluge's torrent {name} has a file with no path here, so a file it uses can't be ruled out"

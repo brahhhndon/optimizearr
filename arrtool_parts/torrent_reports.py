@@ -278,25 +278,26 @@ def _size_or_0(path):
 
 
 def _deluge_paths(snap, path_map):
-    """1.2.10 (H6-3): ([(torrent, a file's path here, or None)], why): every file in Deluge's own lists. A name set by hand in
-    Deluge is only a label, so the path built from it may not be where the files are. why: a list couldn't be read"""
+    """1.2.8 (H6-3): ([(torrent, a file's path here, or None)], why, torrent): every file in Deluge's own lists. A name set by
+    hand in Deluge is only a label, so the path built from it may not be where the files are. why: a list couldn't be read;
+    torrent: the one that has none ("": Deluge didn't answer)"""
     rows, out = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"], []
     if not rows:
-        return out, ""
+        return out, "", ""
     try:
         lists = _snap_client(snap, rows[0][1]).all_files()
     except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
-        return out, "Deluge's file lists couldn't be read, so a file it uses can't be ruled out"
+        return out, "Deluge's file lists couldn't be read, so a file it uses can't be ruled out", ""
     for h, t in rows:
         save, files = lists.get(str(h).lower(), ("", []))
         name = str(t.get("name") or h)[:60]
         if not files and t.get("has_metadata") is False:
             continue                                             # a magnet link with no file list yet: no files
         if not files:
-            return out, f"Deluge gives no file list for {name}, so a file it uses can't be ruled out"
+            return out, f"Deluge has no file list for {name}, so it gives no path here, and a file it uses can't be ruled out", name
         out += [(name, _map_path(f"{save.rstrip('/')}/{x[0]}", path_map or {}) if save and x[0] and isinstance(x[0], str) else None)
                 for x in files]
-    return out, ""
+    return out, "", ""
 
 
 def _orphan_doubt(snap):
@@ -340,7 +341,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             lp = _map_path(t.get("save_path"), path_map)
             if lp:
                 save_dirs.add(os.path.normpath(lp))
-    listed, untold = _deluge_paths(snap, path_map)
+    listed, untold, which = _deluge_paths(snap, path_map)
     for _name, lp in listed:
         if lp:
             owns(os.path.normpath(lp))
@@ -382,7 +383,7 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
                                    "file": os.path.isfile(p) and not os.path.islink(p),
                                    **({"part": True} if len(unread) > was else {})})
     if untold:
-        rep.update(orphans=[], orphans_untold=untold)
+        rep.update(orphans=[], orphans_untold=untold, orphans_untold_torrent=which)
     if entries and len(rep["orphans"]) / entries > max_orphan_share:
         rep["stopped"] = (f"{len(rep['orphans'])} of {entries} entries look orphaned: qbit.path_map is probably wrong. "
                           "Nothing reported.")

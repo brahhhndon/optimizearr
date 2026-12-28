@@ -1119,7 +1119,7 @@ class Stage(P3.Base):
         rec = {"id": "a" * 16, "at": "2026-12-10T10:00:00", "source": "decluttarr", "result": {
             "proposal": {"blocks": {"sweep": {"max_queue": 4}, "queue_clean": {"strikes": 4}}, "instances": {}},
             "mapped": [], "unmapped": [], "dropped": [], "warnings": [], "blockers": []}}
-        said = ("removals are on, so these rules act at its next run", "search is on, so these settings act at its next run")
+        said = ("removals are on, so these rules act whenever it runs after Apply", "search is on, so these settings act at its next run")
         for staged in (False, True):
             for c, n in ((off, 0), (on, 1)):
                 h = S.render_import_tab({"import": rec, "import_staged": staged, "import_on": S.import_writers_on(c)}, "password")

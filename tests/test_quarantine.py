@@ -261,10 +261,11 @@ class Move(unittest.TestCase):
 
         def down():
             raise T.TorrentClientError("timed out")
-        for lists, why in ((down, "file lists couldn't be read"), (lambda: {}, "no file list for My own name")):
+        for lists, why, which in ((down, "file lists couldn't be read", ""), (lambda: {}, "no file list for My own name", "My own name")):
             rep = audit(lists)
             self.assertEqual(rep["orphans"], [])
             self.assertIn(why, rep["orphans_untold"])
+            self.assertEqual(rep["orphans_untold_torrent"], which)
 
     def test_a_file_only_the_torrent_check_lists_says_that_no_other_copy_is_known(self):
         """1.2.6 (S3-3): nothing looked for another copy of an orphan in a torrent folder"""

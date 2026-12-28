@@ -14587,7 +14587,8 @@ class Service(PushRetry):
             self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: "
                                       f"{split_said(why)[1] or why}\n")
             raise RuntimeError(why)
-        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: ok\n")
+        part = act_part_words(do, r.stdout)                 # 1.2.10: it ended, and says it did none or only a part of it
+        self.log("service").write(f"{now:%m-%d %H:%M} page command {arrtool.redact(what)}: {arrtool.redact(part) if part else 'ok'}\n")
         if do not in ACT_READS:
             # round 3: a button that changed a title drops its remembered title page answer (and every Why not), so
             # the next look reads it again; a library not in the config forgets every title's
@@ -14598,6 +14599,8 @@ class Service(PushRetry):
             self.mark_queue_acted(f, "import sent")
             self.recheck_after("act", do, scope=f.get("instance"), back=f.get("back"))
             return {"ok": True, "message": arrtool.redact(last.strip())[:300]}
+        if part:
+            raise RuntimeError(part)
         res = tool_json((r.stdout.strip().splitlines() or [""])[-1])
         if not isinstance(res, dict) or not res.get("ok"):
             raise RuntimeError(tool_garbled_words(do, wrote=True))
@@ -14926,7 +14929,7 @@ class Service(PushRetry):
                         collect_titles(json.load(fh), titles)
                 except (OSError, ValueError):
                     pass
-            sc = Scrubber(config_hosts(self.cfg), titles, include_titles)
+            sc = Scrubber(config_hosts(self.cfg), titles, include_titles, trackers=config_trackers(self.cfg))
             files = collections.OrderedDict()
             files["config.json"] = json.dumps(sc.config(self.cfg), indent=1)
             ti = None
@@ -18760,7 +18763,9 @@ class Service(PushRetry):
             it_["info"], it_["files_noun"] = True, "folder"
         if isinstance(ta.get("orphans_untold"), str) and ta["orphans_untold"]:
             add("storage", None, "orphans-untold", "Files left behind in torrent folders weren't checked",
-                ta["orphans_untold"][:300] + ".", "Check that Deluge answers, then run the torrent check again.")["info"] = True
+                ta["orphans_untold"][:300] + ".", ("Look at that torrent in Deluge: check its files, or remove it there if you don't need it. Then run"
+                                                    if ta.get("orphans_untold_torrent") else "Check that Deluge answers, then run") +
+                " the torrent check again.")["info"] = True
         doubt = ta["orphans_doubt"][:300] if isinstance(ta.get("orphans_doubt"), str) else ""
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):

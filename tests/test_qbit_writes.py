@@ -690,7 +690,26 @@ class ToFix(SC.Page):
         I.wjson(path, {"orphans": [], "orphans_untold": "Deluge's file lists couldn't be read"})
         row = next(i for i in self.svc.fix_items() if i["id"].endswith("orphans-untold"))
         self.assertTrue(row["info"])
+        self.assertIn("Check that Deluge answers", row["fix"])
         self.assertIn("Deluge's file lists couldn't be read", row["detail"])
+        I.wjson(path, {"orphans": [], "orphans_untold": "Deluge has no file list for Quarry Lane", "orphans_untold_torrent": "Quarry Lane"})
+        row = next(i for i in self.svc.fix_items() if i["id"].endswith("orphans-untold"))
+        self.assertIn("Look at that torrent in Deluge", row["fix"])
+
+    def test_a_button_that_did_only_a_part_says_what_it_did(self):
+        """1.2.10 (M1): "ok": false with a message is the tool's own answer, not a broken one. The owner has to know that a file
+        was deleted, and which torrents were changed"""
+        self.start()
+        for f, said in (({"do": "quarantine-undo", "target": "q20261201120000ab12"}, "Nothing was moved back from the quarantine; not moved: a.mkv"),
+                        ({"do": "qbit-recheck", "target": H3}, "qBittorrent: stopped at Quarry Lane (timed out): 1 torrent done before it. Undo id: qa1")):
+            for answer, garbled in (({"ok": False, "message": said}, False), ({"ok": False}, True), ({"ok": False, "message": 5}, True), ([], True)):
+                self.svc.act_at.clear()
+                self.svc.act_runner = lambda args, t, a=answer, **kw: subprocess.CompletedProcess(args, 0, json.dumps(a) + "\n", "")
+                with mock.patch.object(self.svc, "act_args", lambda f: (["act", f["do"]], f["do"])), self.assertRaises(RuntimeError) as e:
+                    self.svc.act(dict(f, understood="1", keep="files"))
+                shown = S.act_error_words(f, e.exception)
+                self.assertEqual("couldn't read from its own tool" in shown, garbled, shown)
+                self.assertEqual(said in shown, not garbled, shown)
 
 
 if __name__ == "__main__":
