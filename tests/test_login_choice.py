@@ -69,7 +69,7 @@ def handler_paths(*methods):
 
 def get_paths():
     more = {"/img/radarr/1.jpg", "/ui/js/abc/app.mjs", "/title?lib=radarr&id=1", "/ladder?lib=radarr", "/system/logs?job=service",
-            S.LOG_STREAM_PATH + "?job=service", S.PULSE_PATH, S.JUMP_PATH, "/wizard?step=5", "/no-such-page", "//api/status",
+            S.LOG_STREAM_PATH + "?job=service", S.PULSE_PATH, S.JUMP_PATH, S.JUMP_FIELDS_PATH, "/wizard?step=5", "/no-such-page", "//api/status",
             "/api/status/", "/%61pi/status", "/API/status", "/settings?tab=login", "/ui/site.css/../../api/status",
             "/api/status?x=/logo.svg", "/api/status#/logo.svg", "/api/status;/logo.svg", "/ui/../api/x.svg",
             "http://127.0.0.1/api/status", "/api/webhooks/radarr/x"}
@@ -200,7 +200,7 @@ class Locked(Base):
     def test_api_gets_are_401_even_for_a_browser(self):
         self.start()
         for path in ("/api/status", "/api/summary", "/metrics", S.PULSE_PATH, S.LOG_STREAM_PATH + "?job=service",
-                     "/img/radarr/1.jpg", S.JUMP_PATH):
+                     "/img/radarr/1.jpg", S.JUMP_PATH, S.JUMP_FIELDS_PATH):
             self.assertEqual(self.req("GET", path, {"Accept": "text/html"})[0], 401, path)
 
     def test_no_post_is_taken(self):

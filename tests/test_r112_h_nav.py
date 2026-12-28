@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -93,9 +94,47 @@ class JumpIndex(unittest.TestCase):
         self.assertNotIn("Settings › Quarantine", page)            # the index itself never rides in the page
         self.assertEqual(S.JUMP_PATH, "/ui/api/jump")
 
+    def test_field_names_are_a_file_of_their_own(self):
+        """1.2.10 (X4-1): read after the index, which names its hash"""
+        data, h = S.jump_fields_bytes()
+        self.assertRegex(h, r"\A[0-9a-f]{12}\Z")
+        self.assertEqual(S.jump_index()["x"], h)
+        self.assertEqual(json.loads(data.decode()), S.jump_fields())
+        self.assertLess(len(data), 10000)
+        cards = [u for u, _f in S.jump_fields()]
+        self.assertEqual(len(cards), len(set(cards)))
+        self.assertEqual(set(cards) - {u for _l, u, _w in S.jump_index()["p"]} - {S.schedule_url(j) for j, _t in S.jump_index()["j"]},
+                         set(), "a card that the index doesn't have")
+        self.assertNotIn("Grace period", S.page("Status", ""))
+
+    def test_the_words_open_the_same_place_in_find_and_in_the_script(self):
+        """1.2.10 (X4-1): dev/js/test/power-jump.test.mjs reads the same table"""
+        with open(os.path.join(HERE, "jump_words.json"), encoding="utf-8") as fh:
+            t = json.load(fh)
+        for q, href in t["first"]:
+            self.assertEqual((S.jump_match(q) or [("", "")])[0][1], href, q)
+        ix = S.jump_index()
+        for part, whole in ((t["p"], ix["p"]), (t["j"], ix["j"]), (t["fields"], S.jump_fields())):
+            self.assertEqual([x for x in part if x not in whole], [], "jump_words.json has an old copy of these")
+
+    def test_a_card_found_by_a_setting_names_it(self):
+        self.assertEqual(S.jump_match("grace period"), [("Settings › Leaving Soon rules · Grace period (days)",
+                                                         "/settings?tab=rules&open=leaving_soon#leaving_soon-grace_days")])
+        self.assertEqual(S.jump_match("quarantine")[0][0], "Settings › Quarantine")          # by its own name: as it was
+        self.assertEqual(S.jump_match("stop")[0][0], "Settings › Report only")               # a setting comes last
+        for q in ("keep seeding", "days", "timeout", "stop"):
+            got = [h for _t, h in S.jump_match(q, 50)]
+            self.assertEqual(len(got), len(set(got)), q)                                     # no place twice
+
+    def test_without_the_names_the_box_works_as_before(self):
+        with mock.patch.object(S, "_JUMP_CACHE", {}), mock.patch.object(S, "jump_fields", side_effect=KeyError("x")):
+            self.assertEqual(S.jump_fields_bytes(), (b"", ""))
+            self.assertEqual(S.jump_index()["x"], "")
+
     def test_script_reads_the_index_through_net(self):
         js = _src("ui/js/lib/power-jump.mjs")
         self.assertIn('getJSON("/ui/api/jump"', js)
+        self.assertIn(f'getJSON("{S.JUMP_FIELDS_PATH}"', js)
         self.assertNotIn("fetch(", js)
         self.assertNotIn("innerHTML", js)
 

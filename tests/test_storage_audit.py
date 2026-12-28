@@ -205,6 +205,21 @@ class Duplicates(StorageBase):
         groups = S.storage_copies(T.read_storage_files(self.model.state_dir)["files"])
         self.assertNotIn(self.radarr.items[1]["tmdbId"], [g["id"] for g in groups])
 
+    def test_whose_files_were_not_found(self):
+        """1.2.10 (102)"""
+        def rows(lib, *gone, tmdb=1):
+            return [{"lib": lib, "app": "radarr", "tmdb": tmdb + i, **({"gone": g} if g else {})} for i, g in enumerate(gone)]
+        a = rows("radarr", "", "")
+        self.assertEqual(S.copies_left_out_words(a + rows("radarr-b", "gone", "gone")),
+                         "2 files not counted as a copy here: 2 not found in the storage folders (radarr-b 2 of 2). "
+                         "Is the storage folder of radarr-b mounted, or was the file deleted? Check, then run the Storage check again.")
+        one = S.copies_left_out_words(a + rows("radarr-b", "gone", ""))
+        self.assertIn("(radarr-b 1 of 2)", one)
+        self.assertNotIn("mounted", one)
+        # its files of a title that no other library has don't count, found or not
+        self.assertEqual(S.copies_left_out_words(a + rows("radarr-b", "gone", "") + rows("radarr-b", "", "", tmdb=50)), one)
+        self.assertNotIn("mounted", S.copies_left_out_words(a + rows("radarr-b", "cut", "unread")))
+
     def test_two_files_shared_in_pairs_are_not_one_file(self):
         def per(*libs):
             return {n: {"app": "radarr", "items": [{"id": 1, "title": "Quarry Lane", "year": 2015, "tmdbId": 77}],
@@ -212,7 +227,11 @@ class Duplicates(StorageBase):
         pairs = {(a, 1): [b] for a, b in ("ab", "ba", "cd", "dc")}
         (d,), _ = T.storage_duplicates(per(*"abcd"), None, pairs)
         self.assertNotIn("one_file", d)
-        self.assertEqual(d["gb"], 36.0)
+        self.assertEqual(d["gb"], 18.0)                       # two files, each once (1.2.10)
+        mixed = per(*"abc")
+        mixed["c"]["files"][0][1]["size"] = 8e9
+        (m,), _ = T.storage_duplicates(mixed, None, pairs)
+        self.assertEqual(([c["gb"] for c in m["copies"]], m["gb"]), ([9.0, 9.0, 8.0], 17.0))
         self.assertFalse(any("whole" in c for c in d["copies"]))
         (d,), _ = T.storage_duplicates(per(*"ab"), None, pairs)
         self.assertEqual((d["one_file"], d["gb"]), (True, 9.0))

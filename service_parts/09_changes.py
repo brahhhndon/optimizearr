@@ -3726,8 +3726,10 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
             d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
+            on = "".join(import_part_note(k, cs["import_on"]) for k in cs.get("import_on") or ()
+                         if e.get("kind") == "import" and k in (e.get("blocks") or {}))
             does = (cs.get("import_lines") or {}).get(e.get("key"), "") if isinstance(e, dict) else ""
-            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{does}</span>"
+            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{on}{does}</span>"
                   f"{post_form('/changes/remove', unstage_fields(i, e), 'Unstage', 'small')}</li>")
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")
@@ -5564,9 +5566,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     srt = q.get("sort") if q.get("sort") in QUEUE_SORTS else None
     d = "desc" if q.get("dir") == "desc" else "asc"
 
-    def href(k, nd):
+    def group_href(i, k, nd):
+        """a group's fold (?open=) at its place, the filters kept: its chip, and its own headings (1.2.10)"""
         return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"), sort=k,
-                        dir=nd)
+                        dir=nd, open=i[2:]) + f"#{i}"
     rep = clean_report("queue", rep) if rep else None
     if not rep:
         return page("Queue", queue_trackers_banner(trackers) + empty_state(
@@ -5763,11 +5766,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         jumps.append(("q-blrep", "Blocklist", bl_n, False))
     if len(jumps) > 1:
         # a chip opens its group's fold (?open=), the filters kept
-        def jhref(i):
-            return page_url("/queue", q=q.get("q"), lib=q.get("lib"), kind=q.get("kind"), proto=q.get("proto"),
-                            sort=srt, dir=d if srt else None, open=i[2:]) + f"#{i}"
         out.append("<div class=qjump role=navigation aria-label='Groups on this page'>" + "".join(
-            f"<a href='{_e(jhref(i))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
+            f"<a href='{_e(group_href(i, srt, d if srt else None))}' class='{'hot' if hot else ''}'>{_e(t)} <b>{n}</b></a>" for i, t, n, hot in jumps)
             + "</div>")
     biggest = max((c for c, rs in by.items() if rs), key=lambda c: len(by[c]), default=None)
     for cat, rows in by.items():
@@ -5823,6 +5823,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
                       f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
+        def href(k, nd, i=f"q-{cat}"):
+            return group_href(i, k, nd)
         thead = (QUEUE_COLS + "<tr>" + sort_th("download", "download", srt, d, href) +
                  sort_th("library", "library", srt, d, href)
                  + "<th>why</th><th>state</th><th class=act><span class=sr>Actions</span></th></tr>")
@@ -5845,7 +5847,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                 kept_w = (f"{'still' if r.get('removed') else 'kept'} in {where[:60]}: "
                           f"{stays}")
             tail = []
-            if r.get("report_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
+            if r.get("report_only") and not r.get("listed_only") and not mark and not r.get("removed") and arrtool.QUEUE_CATEGORIES.get(
                     cat, (0, 0, 0))[2]:
                 tail.append(REPORT_ONLY_WORDS)
                 kept_w = ""
@@ -5858,9 +5860,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if qbs.get("state"):
                 # several qBittorrents, or another client: the server the torrent is in ("qBittorrent (qbit2)", "Deluge")
                 srv = qbs.get("client") if isinstance(qbs.get("client"), str) else "qBittorrent"
-                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}, "
-                             "availability "
-                             f"{availability_text(qbs.get('availability'))}" + (", private" if qbs.get("private") else ""))
+                notes.append(f"{srv[:60]}: {qb_state_words(qbs['state'])}, {qb_seeds_words(qbs.get('num_seeds'))}"
+                             + (f", availability {availability_text(qbs['availability'])}"        # not every client says it
+                                if qbs.get("availability") is not None else "") + (", private" if qbs.get("private") else ""))
             # 1.0.9: each note its own small line under the why, never run on after the arr's words with " · "
             notes_html = "".join(f"<div class='mut qnote'>{_e(x)}</div>" for x in notes) + strike_restart_html(r)
             # the command line only where the row has no Import… button doing the same job, and never where Import…

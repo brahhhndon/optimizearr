@@ -452,7 +452,8 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # writes it so): shown, with no field, so a save leaves it as it is
             out_rows.append(help_line(f"{label}: set for each kind of problem in the config file ("
                                       + ", ".join(f"{str(k).replace('_', ' ')} {v}" for k, v in val.items()
-                                                  if not str(k).startswith("_")) + "); change it there."))
+                                                  if not str(k).startswith("_")) + "); change it there.").replace(
+                                "<span ", f"<span id='{_e(fid)}' ", 1))        # 1.2.10: the search box opens the card here
         else:
             env = kind == "env"
             # 6.2: no gray example that reads as a value: the example is the line under the field. A number's
@@ -464,7 +465,7 @@ def _integration_card(name, cur, hit, pre, names=None, keys=None, switches=None,
             # a variable field asks for a NAME, said in the label; the secret itself goes on Settings → Keys
             shown_lbl = ("Name for its " + label[len("Variable with its "):]) if env and \
                 label.startswith("Variable with its ") else label
-            out_rows.append(f"<label>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
+            out_rows.append(f"<label id='{_e(fid)}'>{_e(shown_lbl)} <input name='{_e(key)}' value='{_e('' if val is None else val)}' "
                         f"size={40 if kind in ('url', 'rpc_url') else 32 if key in INTEGRATION_BLANK else 20}{extra}>"
                         + field_help(integration_field_help(name, key, kind, dv, local=local)) + "</label>")
     if name in INTEGRATION_FIELD_GROUPS:
@@ -1675,7 +1676,7 @@ SCHEDULE_WRITER_DOES = {
     "plex-addedat": "changes Plex: puts original added dates back after upgrades",
     "leaving-soon": "changes the Leaving Soon collection in your media server",
     "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
-    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
+    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run), in Read only libraries too",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
     # both its switches: on, it looks; its own tick (indexer_retest_apply) lets it send. Turned on with that tick on

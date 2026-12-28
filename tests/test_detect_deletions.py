@@ -3,6 +3,7 @@ counts with its last run (and reads MissingFromDisk from the arr's history) and 
 RefreshMovie / RefreshSeries, at most max_per_run a run, journaled. It never deletes anything. Offline.
 Run: python3 -m unittest discover -s tests -v"""
 import json, os, sys, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -12,6 +13,7 @@ from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import ls_fakes as F  # noqa: E402
+import test_container as C  # noqa: E402
 
 ONLY = ["radarr", "sonarr"]
 
@@ -129,6 +131,22 @@ class Detect(F.LsBase):
         self.radarr.items[0].update(hasFile=False, monitored=False)
         self.run_dd()
         self.assertEqual(self.radarr.commands, [])
+
+
+class ReportOnly(C.ServiceBase):
+    def test_it_runs_as_a_report(self):
+        """1.2.10 (W1-1): its --refresh stayed, so the first title to refresh ended the run as a failure"""
+        for on in (False, True):
+            self.cfg["report_only"] = {"enabled": on}
+            svc, args = self.service({"detect-deletions": {"enabled": True}}), []
+
+            def run(name, a, log, should_abort=lambda: False):
+                args.extend(a)
+                return 0, []
+            with mock.patch.object(self.runner, "run", run):
+                svc.run_job("detect-deletions")
+            self.assertIn("detect-deletions", args)
+            self.assertEqual("--refresh" in args, not on)
 
 
 class Service(unittest.TestCase):

@@ -75,7 +75,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
   connection on (frp, `ssh -R`) can hand a request over with nothing that shows them.
 - It can't tell these from home either: a VPN with a home address, other containers on the server, Docker Swarm's shared
   ports, and guests, also on a network of their own that can reach the server. Leave it off if one can bring strangers.
-- While it is on, another web site can make a browser at home load a slow page here. It can't read the answer.
+- While it is on, another web site can make a browser at home load a slow page here or start a look-up. It can't read the answer.
 - The names of people who requested something show only to the owner's login.
 - Webhooks don't use that rule. They refuse a public address and any proxy header, but they can't see a forwarded port
   that Docker shows as its own address: there only the secret in the URL protects them. They can be made only on a page
@@ -88,7 +88,7 @@ Optimizearr is meant for a home LAN. It is not meant to be reachable from the in
 - Once there is a login, every page and API needs it (`service.token_for` `"all"`, the default). `/healthz` stays
   open. `"token_for": "post"` protects only the actions and leaves the pages readable by anyone who can reach them.
 - Login cookies are `HttpOnly`, `SameSite=Strict`, different at every login, and expire on the server after 30
-  days. Log out, or a new password, ends every session. The `Secure` flag comes from `service.secure_cookies`, or
+  days. The owner's Log out, or a new password, ends every session; a viewer's Log out ends only that browser's. The `Secure` flag comes from `service.secure_cookies`, or
   from a listed `trusted_proxy` that says the browser used HTTPS; a client's own `X-Forwarded-Proto` is ignored.
 - Wrong passwords, tokens and webhook secrets cost one second each and are limited per client address, so a flood
   from one address never locks anyone else out. Passwords are hashed with PBKDF2-SHA256 at 600,000 rounds (older

@@ -868,9 +868,9 @@ everywhere.
   200) holds the time, the target's kind and id (a hash of its type and its variables' names), the key, the level and an HTTP
   status or error kind: never a URL, topic or error text. A push that got no answer, 429 or 5xx waits in
   `state/service.json` with its text for up to 24 hours and goes again to that target only, by the settings of that moment
-  (removed, muted, high only): never a new kind of write, and nothing reaches an app.
+  (removed, muted, high only), sooner once that target takes a message: never a new kind of write, and nothing reaches an app.
 - **Notifications → Send test** (`POST /settings/notify-test`, `index` only) sends one test push to the one target the
-  config lists at that index, now; it writes nothing but the delivery log. A To fix row for a
+  config lists at that index, now; it writes nothing but the delivery log, and messages that wait for that target go at the next tick. A To fix row for a
   target that takes no messages has the same button. Undo: none needed.
 - **Keys → Save and test** (`POST /settings/key`, `env` and `value`; from an Integrations card also `card`) is the
   Keys gate: `save_key` saves one variable the config uses, for the addresses that use it, in `secrets.json` (0600),
@@ -1428,6 +1428,7 @@ after. A field change sends the record the app has now (read just before) with o
 or the value isn't the button's (`FIX_FIELD_ACTIONS`). Journaled in `journals/actions-*.jsonl` with the record's id
 and name, the field, before and after, then read back. Undo (Apps → Changed from this page) is the same action with
 the old value (`--value`), accepted only when it is the before of the newest journaled change to that record and field.
+Since 1.2.10 the record must also still have the name it had then; of several records, only a renamed one is refused.
 
 - `prowlarr-retest`: `POST /api/v1/indexer/test` with exactly the indexer's record as Prowlarr has it now, or
   `POST /api/v1/indexer/testall` (no body).
@@ -1613,7 +1614,9 @@ Every switch reuses the single fix's own gate, never a wider one, and:
 - **Never a value set by hand.** `state/keep-fixed.json` records what each switch set. An item whose value differs
   now (the owner, a Prowlarr sync, another tool) is left alone for good and reported ("changed by someone else: left
   alone"); a field the owner put back from Apps → Changed from this page is left alone too
-  (`kf_undone_from_page`). `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
+  (`kf_undone_from_page`; for a priority `kf_priority_yours`, 1.2.10: also one you set with the single button, kept in the
+  switch's own record too, as the journals are cleared by age). A file
+  switch goes a library at a time and records each before the next. `KEEP_FIXED_REVERTS` (2) such in a row in one library stand the switch down there and
   raise a low alert (`keep fixed stood down`); turning the switch off and on again starts it fresh (the date fix's
   baseline too), and what it set stays recorded. When that file can't be read, the run stops and leaves it as it is;
   a journal that can't be read stops the switches that look in it (1.2.10).
@@ -2132,7 +2135,7 @@ it wrongly.
     `seedRatioLimit` / `seedIdleLimit` only for mode 1 (Seed without limit: 2 / 2; Undo the modes and limits before).
     No categories, so no category moves. Remove with files is `delete-local-data: true`.
   - **Deluge** (Web UI JSON-RPC): `core.remove_torrent` (one hash, `remove_data` a bool), `core.pause_torrent` /
-    `core.resume_torrent` (a list of hashes; the pause jobs alone), `core.force_recheck` (one hash),
+    `core.resume_torrent` (a list with one hash, a call a torrent since 1.2.10; the pause jobs alone), `core.force_recheck` (one hash),
     `core.set_torrent_options` (one hash, exactly `{stop_at_ratio: false}`, `{stop_at_ratio: true, stop_ratio: n}`,
     or `{file_priorities: [...]}`, the whole list read again right before the send with only the chosen files
     changed, each 0-7; a skipped file of a finished torrent is never wanted again: Deluge 2.2 then marks it
@@ -2140,7 +2143,9 @@ it wrongly.
     restarts, so that Undo is refused and says so), `label.set_torrent` (one hash, a label that exists, read again
     right before; never created). Seed without limit is `stop_at_ratio: false` (Deluge has no per-torrent time limit; `remove_at_ratio`
     is never sent); Undo sets the old ratio back. A category move to a label refuses one whose label options move
-    completed files or stop / remove at a ratio (`label_move_block`). No tags.
+    completed files or stop / remove at a ratio (`label_move_block`), and a move off a label with queue settings of its
+    own while Deluge's general stop at a ratio is on or can't be read (`deluge_rule_comes_back`, 1.2.10), or,
+    for an unfinished torrent, off one with a Move completed of its own while the general one is on or can't be read. No tags.
   - **rTorrent** (XML-RPC, upper-case hashes): `d.erase` (the torrent only: rTorrent can't delete files; right before
     each one the reader reads that torrent's `d.custom5` (ruTorrent's "delete data") and `method.get ""
     event.download.erased`, those two read shapes exactly, and refuses unless the flag is empty or 0 and every
@@ -2165,15 +2170,16 @@ it wrongly.
     the move gave it. Everything else `label_move_block` checks still refuses, and so do rTorrent's switch being off and
     Report only. Journaled as `torrents/undoCategory` with the undone batch (`undo_of`). Undo: none of its own; category
     moves, while on, move it again.
-  - A write that takes several calls (rTorrent's stop of many torrents, its file priorities, Deluge's remove of
-    several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
+  - A write that takes several calls (rTorrent's and Deluge's stop or start of many torrents, rTorrent's file priorities, Deluge's remove
+    of several) and fails part way is journaled `ok` for what landed (the unanswered call counted in), with
     `partial` and the files and hashes cut to those, so Undo sees it; mover-pause and space-pause keep exactly the
     torrents that changed (`TorrentPartialError`).
   - Journaled like qBittorrent's (attempt → ok / error / unknown; no answer is unknown, and so is a remove Deluge
     answers with anything but true), `app` the client's kind, the
     operation and the calls sent (hashes, labels, file indexes, limits), the same `qbit_summary` plus `client`; never
-    a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client,
-    and their start goes back to that client only, while its switch is on (else the torrent stays held and the run
+    a password, cookie or session id. Mover-pause's and space-pause's state files record each held torrent's client
+    and a fingerprint of its address (never the address), and their start goes back to that client only,
+    while its switch is on (else the torrent stays held and the run
     says so). Remove Completed is read from the arrs' download clients of the torrent's own kind
     (`arrs_remove_completed(..., kinds=)`), and the seed goal by the rule the arrs use for that client
     (`arr_seed_limit_reached`, each from Radarr's source: qBittorrent's HasReachedSeedLimit; Transmission's
@@ -2184,6 +2190,10 @@ it wrongly.
     keeps its held torrents held (the run says so and alerts) while the others are started, and nothing is stopped
     that run. A torrent in two clients keeps every client's paths in the snapshot (`snap["copies"]`), so the
     cross-seed and quarantine checks see each copy's files as in use.
+  - Both pause jobs (1.2.10): a held torrent that a later run sees running was started by someone else. It is marked
+    (`by_hand`), and the job neither stops nor starts it for the rest of that pause. One that isn't found while its
+    client's address changed since the stop (`held_moved`) stays held with a high alert, until it is found or a Start the
+    torrents paused… button takes it off the list.
 - **qBittorrent writes** (off until `qbit_writes.enabled`). `QbitWriter` POSTs exactly these shapes and
   refuses everything else (`QB_WRITE_SHAPES`, `qbit_write_refusal`): `torrents/delete` (`hashes`, `deleteFiles`),
   `torrents/filePrio` (one `hash`, file `id`s, `priority`), `torrents/addTags` and `torrents/removeTags` (`hashes`,
@@ -2330,7 +2340,7 @@ it wrongly.
     run is started early (by the limits read when it was stopped, `limits` in the state file, when qBittorrent doesn't
     give them then). The run says how many it left seeding. Each hash is written to
     `state/mover-pause.json` before the send and journaled (attempt → ok / error / unknown). Once the mover is idle
-    after that start (or after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
+    after that start (or, for each torrent by itself, after `max_pause_hours`, whatever the mover says), every run starts the recorded hashes
     qBittorrent still shows as stopped, and only those; one started by hand or gone is dropped, and so is
     one a recheck left stopped with pieces missing (it is not started; the run says to look). One being checked,
     moved or in error stays held until it shows as stopped, and so does one a stop or start got no clear answer for (in
@@ -2441,7 +2451,8 @@ it wrongly.
       check keeps its own hold. So does one with an update's changes still to apply (`update`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
-    - Every library is held too while the live formats aren't verified for the current config (run verify).
+    - Every library is held too while the live formats aren't verified for the current config (run verify). A check of
+      some libraries (`verify --only`, `--exclude`, `--app`) lets through only those it read (`verify_left_out`, 1.2.10).
     - The Queue page says why, one line per library. The page's bulk Remove counts and sends the same way.
   - **Move a kept torrent to the post-import category** (`queue_clean.change_category`, off by default: a new
     category can make qBittorrent's Automatic Torrent Management move the files, breaking a cross-seed, and put the
@@ -2586,13 +2597,16 @@ it wrongly.
     not the same file under another name, not empty, and at least 1/20 of the size. A refusal says which of these failed.
     The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check:
     its row in the confirm says that no other copy is known (`no_kept`).
+    It is refused while a torrent client that an app names isn't set up here, or none is (1.2.10, `_orphan_doubt`).
+    Every file in Deluge's own lists counts as in use, whatever the torrent is named; unread lists stop the press. The
+    torrent check goes by the same lists: with one unread it calls nothing left behind, and says why.
   - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
     it, and only when the owner presses it.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)
     go with it in the same batch, each checked by the same mover rules (one an arr or a torrent uses stays); a video
-    that doesn't move takes none. Undo moves them back with it.
+    that doesn't move takes none. Two videos of one name (`Movie.mkv`, `Movie.mp4`) keep them. Undo moves them back with it.
   - Journaled (source, destination, size, mtime) before the move. At most `quarantine.max_per_confirm` (20, hard max
-    100) a confirm.
+    100) a confirm; the sidecars come on top.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
 - **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own on Settings → Rules → Quarantine rules:

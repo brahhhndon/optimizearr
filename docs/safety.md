@@ -19,7 +19,8 @@ This is the user's guide. The full list of writes, each with its gate in code, i
 - **Every library starts Read only** (`protect`). A library you never listed counts as Read only too. Nothing is
   written there by plan and apply or by a scheduled job unless you opt in (a rename-only library,
   `queue_clean.protected_libraries`, searches in `sweep.protected_libraries`; each is a tick box on Settings → Libraries → Read only libraries,
-  behind a red confirm). The page's one-title buttons (Search,
+  behind a red confirm). One job goes there without that tick: the **Deleted file check** (off until you turn it on) asks
+  the app to refresh a title that lost files, in Read only libraries too. It changes no file and no setting. The page's one-title buttons (Search,
   Grab, Monitor, Remove…, Replace file…, Delete this copy…) and the Apps fixes work on every library, Read only
   included, each behind its own confirm page where it changes something.
 - **Every job that writes on its own is off:** the upgrade search (once on, it also puts back the release group on

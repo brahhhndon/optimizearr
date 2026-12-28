@@ -179,6 +179,28 @@ class Scrubber(unittest.TestCase):
         # times, :: in code, a loopback: left alone
         self.assertEqual(sc.text("at 12:30:45 std::vector a::b ::1"), "at 12:30:45 std::vector a::b ::1")
 
+    def test_trackers_and_a_chat_id_are_hidden(self):
+        """1.2.10 (J2-4): which private trackers someone uses; how many there are stays"""
+        cfg = {"queue_clean": {"ignore": {"trackers": ["one.example", "two.example"]}, "keep_in_client_indexers": ["My Indexer (Prowlarr)"]},
+               "qbit_writes": {"category_moves": {"rules": [{"trackers": ["one.example"], "to": "tv"}]}},
+               "notify": {"targets": [{"chat_id": "-1001234"}, {"chat_id": -1001234, "user_ok": True, "topic": None}]}}
+        sc = S.Scrubber(trackers=S.config_trackers(cfg))
+        out = sc.config(cfg)
+        self.assertEqual(out["queue_clean"], {"ignore": {"trackers": ["tracker-1", "tracker-2"]},
+                                              "keep_in_client_indexers": ["tracker-3"]})
+        self.assertEqual(out["qbit_writes"]["category_moves"]["rules"], [{"trackers": ["tracker-1"], "to": "tv"}])
+        self.assertEqual(out["notify"]["targets"], [{"chat_id": "[redacted]"}, {"chat_id": "[redacted]", "user_ok": True, "topic": None}])
+        # the logs name them too, with Prowlarr's ending or without it; a word that only holds one stays
+        self.assertEqual(sc.text("ONE.example gave 3, My Indexer (Prowlarr) and my indexer none, someone.example 1"),
+                         "tracker-1 gave 3, tracker-3 and tracker-3 none, someone.example 1")
+
+    def test_the_owners_own_pages_show_the_names(self):
+        """1.2.10: what a rollback or the wizard changes: "tracker-1" to "tracker-2" would tell the owner nothing"""
+        a, b = ({"queue_clean": {"ignore": {"trackers": [t]}}} for t in ("one.example", "two.example"))
+        rows = S.wizard_diff(a, b)
+        self.assertIn("one.example", json.dumps([r["old"] for r in rows]))
+        self.assertIn("two.example", json.dumps([r["new"] for r in rows]))
+
     def test_requested_by_keys_are_redacted(self):
         out = S.Scrubber().config({"leaving_soon": {"libraries": {"radarr": {"keep_requested_by": ["Alex Example"]}}},
                                    "x": {"requested_by": "Pat", "email": "p@example.com"}})

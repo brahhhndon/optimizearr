@@ -54,6 +54,16 @@ def page(**kw):
     return S.render_changes(cs, CHOICES)
 
 
+class ImportThatActsAtOnce(unittest.TestCase):
+    def test_the_staged_import_says_so_while_its_writer_is_on(self):
+        """1.2.10 (J1-4)"""
+        e = {"kind": "import", "id": "a" * 16, "source": "decluttarr", "blocks": {"queue_clean": {"strikes": 4}}, "instances": {}}
+        said = "removals are on, so these rules act whenever it runs after Apply"
+        for on, n in (([], 0), (["sweep"], 0), (["queue_clean", "sweep"], 1)):
+            h = page(edits=[e], describe=[S.describe_edit(e)], files=["instances.json"], import_on=on)
+            self.assertEqual(h.count(said), n, on)
+
+
 class Words(unittest.TestCase):
     def test_estimate_size_words(self):
         self.assertEqual(S.est_saved_words(5912.4, 19840.0), "about 5.9 TB smaller")

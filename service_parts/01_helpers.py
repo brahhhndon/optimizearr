@@ -495,6 +495,17 @@ def tool_garbled_words(cmd, button=None, wrote=False):
                      "download the support bundle (Tasks and logs → About and support).", f"{cmd}: the output is not what the page reads")
 
 
+def act_part_words(do, stdout):
+    """1.2.10: a button's command that ended with "ok": false and its own message (some torrents changed, a file deleted but
+    its search not sent, nothing moved back): that message, for the page. "" for any other answer"""
+    try:
+        res = json.loads((str(stdout or "").strip().splitlines() or [""])[-1])
+    except ValueError:
+        return ""
+    said = res.get("message") if isinstance(res, dict) and res.get("ok") is False else None
+    return said_with(said.strip(), f"{do}: not all of it was done") if isinstance(said, str) and said.strip() else ""
+
+
 # Run plan and Apply, as a refusal names them ("Run plan is running: wait for it to finish")
 PLAN_APPLY_WORDS = {"plan": "Run plan", "apply": "Apply"}
 # a staged change can't be taken back, and the config can't be saved, while Apply puts those very changes live
@@ -1802,6 +1813,18 @@ def verify_lossless_said(summary):
 
 
 LOSSLESS_HOLD = "removals paused: "
+
+
+def queue_unread_words(res):
+    """1.2.10: which libraries queue-clean --preview couldn't read, or not whole; "" when it read them all"""
+    cut = [str(x)[:60] for x in res.get("cut") or []] if isinstance(res.get("cut"), list) else []
+    down = [str(x)[:60] for x in res.get("unread") or []] if isinstance(res.get("unread"), list) else []
+    out = [f"{', '.join(down[:10])}{' and more' if len(down) > 10 else ''} didn't answer, so what "
+           f"{'they have' if len(down) > 1 else 'it has'} in the queue isn't known"] if down else []
+    if cut:
+        out.append(f"the queue of {', '.join(cut[:10])}{' and more' if len(cut) > 10 else ''} is longer than this tool reads, "
+                   "so nothing there is removed")
+    return ", and ".join(out)
 
 
 def lossless_hold(summary, ver):
@@ -4353,7 +4376,7 @@ def backup_cached(svc, cache_name, bs, field, build):
 
 BUNDLE_LOG_LINES = 200
 BUNDLE_TITLE_KEYS = {"title", "release", "file", "sourceTitle", "series_title", "movie_title", "filename"}
-_SENSITIVE_KEY = re.compile(r"key|token|pass|secret|cookie|auth|webhook|topic|user|login|session|hash|salt|"
+_SENSITIVE_KEY = re.compile(r"key|token|pass|secret|cookie|auth|webhook|topic|user|login|session|hash|salt|chat_?id|"
                             r"requested_by|requester|email", re.I)
 _URL_RX = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,10})://(?:[^/\s@'\"<>]+@)?(\[[0-9a-f:.]+\]|[^/\s:'\"<>?#]+)"
                      r"(:\d{1,5})?([^\s'\"<>]*)")
@@ -4373,10 +4396,15 @@ _QUOTED_RX = re.compile(r"'[^'\n]{2,200}'|\"[^\"\n]{2,200}\"")
 class Scrubber:
     """the support bundle's redaction: secrets (arrtool.redact), every URL's host and every IPv4 address (named
     host-1, ip-1 … the same way across the bundle), a URL's path and query, and unless titles are allowed, library
-    titles: the ones the reports name, release names and "Title (Year)" shapes"""
+    titles: the ones the reports name, release names and "Title (Year)" shapes. trackers (config_trackers, 1.2.10): for
+    the bundle, the trackers and indexers the config names are hidden too; None, the owner's own pages: they are shown"""
 
-    def __init__(self, hosts=(), titles=(), keep_titles=False):
+    def __init__(self, hosts=(), titles=(), keep_titles=False, trackers=None):
         self.map = {}
+        self.bundle = trackers is not None
+        names = {x for t in trackers or () for x in (t, tracker_bare(t)) if len(x) >= 2}
+        self.trackers_rx = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(
+            re.escape(x) for x in sorted(names, key=len, reverse=True)) + r")(?![A-Za-z0-9])", re.I) if names else None
         self.hosts = sorted({h for h in hosts if isinstance(h, str) and len(h) >= 3}, key=len, reverse=True)
         self.titles = sorted({t for t in titles if isinstance(t, str) and len(t) >= 4}, key=len, reverse=True)[:20000]
         self.keep_titles = keep_titles
@@ -4387,8 +4415,11 @@ class Scrubber:
             self.map[k] = f"{kind}-{sum(1 for x in self.map if x[0] == kind) + 1}"
         return self.map[k]
 
+    def _trackers(self, t):
+        return self.trackers_rx.sub(lambda m: self._name("tracker", tracker_bare(m.group(0))), t) if self.trackers_rx else t
+
     def text(self, t):
-        t = arrtool.redact(str(t))
+        t = self._trackers(arrtool.redact(str(t)))
 
         def url(m):
             path = m.group(4) or ""
@@ -4418,7 +4449,9 @@ class Scrubber:
             if key and not key.startswith("_") and _SENSITIVE_KEY.search(key) and not key.endswith("_env") and \
                     key not in ("token_for",):
                 return "[redacted]"
-            t = arrtool.redact(obj)
+            if self.bundle and names_tracker(key):                  # 1.2.10: which private trackers someone uses
+                return self._name("tracker", tracker_bare(obj))
+            t = self._trackers(arrtool.redact(obj))
             t = _URL_RX.sub(lambda m: f"{m.group(1)}://{self._name('host', m.group(2))}{m.group(3) or ''}" +
                             ("/[path]" if (m.group(4) or "").strip("/") else ""), t)
             if key in ("host", "ssh", "bind") or key.endswith("_host"):
@@ -4428,6 +4461,8 @@ class Scrubber:
                 t = re.sub(r"(?<![A-Za-z0-9.-])" + re.escape(h) + r"(?![A-Za-z0-9-])",
                            lambda m: self._name("host", m.group(0)), t, flags=re.I)
             return _IPV4_RX.sub(lambda m: self._name("ip", m.group(0)), self._people(t))
+        if self.bundle and obj is not None and not isinstance(obj, bool) and not key.startswith("_") and _SENSITIVE_KEY.search(key):
+            return "[redacted]"                                    # a chat id written as a number
         return obj
 
     def _people(self, t):
@@ -4445,6 +4480,33 @@ class Scrubber:
         t = _IPV6_RX.sub(v6, t)
         t = _EMAIL_RX.sub(lambda m: self._name("email", m.group(0)), t)
         return _REQUESTED_BY_RX.sub(lambda m: m.group(1) + self._name("user", m.group(0)[len(m.group(1)):]), t)
+
+
+def names_tracker(key):
+    """does a config key's value name trackers or indexers"""
+    return key in ("trackers", "indexer") or key.endswith("_indexers")
+
+
+def tracker_bare(name):
+    """an indexer's name without the " (Prowlarr)" that Prowlarr's sync adds to it"""
+    return re.sub(r" \(Prowlarr\)\Z", "", str(name).strip())
+
+
+def config_trackers(cfg):
+    """every tracker and indexer the config names: the bundle hides them, in its logs too"""
+    out = set()
+
+    def walk(o, key=""):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, str(k))
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, key)
+        elif isinstance(o, str) and names_tracker(key) and o.strip():
+            out.add(o.strip())
+    walk(cfg)
+    return out
 
 
 def config_hosts(cfg):

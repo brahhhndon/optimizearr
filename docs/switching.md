@@ -5,7 +5,7 @@ Every switch goes in the same order, one job at a time:
 > **Commands in this guide:** in the container, run a command like this (here `doctor`; `-u` is your PUID:PGID): `docker exec -u 99:100 optimizearr python3 /app/arrtool.py --config /config/instances.json doctor`. Most commands have a page button; [commands.md](commands.md) says where.
 
 1. **Import** the old tool's settings on Settings → Import settings (or copy them by hand where there is no importer), stage
-   them and apply them on **Changes to apply**. An import never turns a writer on, so nothing changes in your arrs yet.
+   them and apply them on **Changes to apply**. An import never turns a writer on, so nothing changes in your arrs yet, unless that job is on here already.
 2. **Check** what Optimizearr would do, before it does anything, next to what the old tool does: the Queue page for queue
    cleaning, **Upgrade search** for searching, **Leaving Soon** for clean-up, the plan on **Changes to apply** for formats.
 3. **Turn the old tool's job off.**
@@ -214,8 +214,8 @@ save the new keys on Settings → Keys ([FAQ](FAQ.md), "Migrating from Huntarr?"
 2. **Check:** the import's warnings, and the **Leaving Soon** page (it lists who would enter and why, with `enabled`
    still false), next to Maintainerr's collection.
    A rule group that uses OR is mapped as if each rule stood alone. A rule inside an AND group that couldn't be mapped
-   is listed under COULDN'T MAP and simply left out, so Leaving Soon would pick **more** titles than Maintainerr did:
-   add a matching property by hand, or leave that rule group out.
+   leaves the **whole group** out, listed under COULDN'T MAP: the rest of the group alone would pick **more** titles than
+   Maintainerr did. Add a matching property by hand if you want the group.
 3. **Turn off:** the rule group's action (delete or unmonitor) in Maintainerr.
 4. **Turn on:** Leaving Soon (`leaving_soon.enabled` and its job on Settings → Schedule). Deleting stays a separate
    button, off until you turn it on.

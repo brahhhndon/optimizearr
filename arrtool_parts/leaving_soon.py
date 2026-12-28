@@ -560,7 +560,7 @@ def _ls_judge_own(model, name, app, it, profiles, lib, plex, watch, seerr, now_t
     if not _has_copy(app, it):
         return stop("file", "no file")
     note("file", True, "has a file")
-    if _overlay_variant(model, name, app, it) == "Keep" or variant_of(profiles.get(it.get("qualityProfileId")) or "") == "Keep":
+    if _overlay_variant(model, name, app, it, any_keep=True) == "Keep" or variant_of(profiles.get(it.get("qualityProfileId")) or "") == "Keep":
         return stop("Keep", "in Keep")
     note("Keep", True, "not in Keep")
     tagged = ls_keep_tagged(it, extra)
@@ -1126,7 +1126,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                                                     window, now_ts)
             extra["plays"], extra["people"] = plex_cache["users"]
         if lib.get("keep_franchise_watched_days") and app == "radarr":
-            extra["franchise"] = ls_franchise(items, plex, watch, extra.get("plex"))
+            extra["franchise"] = ls_franchise(items, plex, watch, extra.get("plex"), extra.get("others"))
         if lib.get("free_target_gb") or lib.get("free_target_percent"):
             try:
                 extra["free_space"] = ls_free_space(cli)
@@ -1386,15 +1386,25 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             # a write newer than the last whole run: that run was stopped before its state was saved
             mine = {k: w for (i, k, t), w in sorted(own.items(), key=lambda x: x[1][0])      # the newest one last
                     if i == n and t in (title, None) and w[0] > (_ts(old.get("synced_at")) or 0)}
-            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], entries=entries, held=held))  # noqa: E731
+            keep = lambda: save and apply and save(n, dict(old, section=isec["key"], section_title=isec["title"],  # noqa: E731
+                                                           entries=entries, held=held))
             rep = {"instance": n, "section": isec["title"], "added": [], "removed": [], "kept": [], "waiting": 0,
                    "failed": [], "outside": [], "new_lines": [], "due_lines": []}
+            # 1.2.10 (L3-10): another Plex library than at the last run has a collection of its own. The old one isn't
+            # read or written any more, so nobody took its titles out: none of this tool's is held, and one that still
+            # matches enters anew
+            other_lib = not isinstance(pc, MediaServerClient) and old.get("section") and str(old["section"]) != str(isec["key"])
+            left_there = 0
             # titles in the collection that left it by hand (or the collection was deleted): held, not re-added
             for k, e in entries.items():
                 if e.get("status") != "in":
                     continue
                 cur = (c["plex"].get(k) or {}).get("rk")
                 if not ({e.get("rk"), cur} & members):
+                    if other_lib:
+                        e.update(status="removed", left_at=int(now_ts), left_why="another Plex library was chosen")
+                        left_there += 1
+                        continue
                     if mine.get(k, (0, ""))[1] == "remove":        # by this tool, in a run that was stopped
                         e.update(status="removed", left_at=int(now_ts), left_why="no longer matched the rules")
                         continue
@@ -1411,8 +1421,14 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
                 if {e.get("rk"), cur} & members:
                     rep["owner"].append(e.get("title"))
                 else:
-                    entries.pop(k)
-                    held[k] = {"at": int(now_ts), "rules": rh, "why": f"the owner's title, taken out in {srv}"}
+                    entries.pop(k)             # after a change of library too: the owner's own, not the tool's to add there
+                    held[k] = {"at": int(now_ts), "rules": rh, "why": "the owner's title, in the old library's collection"
+                               if other_lib else f"the owner's title, taken out in {srv}"}
+            if left_there:
+                c.setdefault("notes", []).append(
+                    f"The Plex library is {isec['title']} now, not {old.get('section_title') or 'the one before'}. The collection "
+                    f"{title!r} there had {plural_n(left_there, 'title')} from this tool at its last run, and it no longer changes it: "
+                    "delete that collection in Plex if you don't want it. A title that still matches starts again with new days.")
             # in the collection by this tool's own add that was never confirmed, and no longer a candidate: taken over
             # first, so that it leaves like any other (without it, the title would stay there and nobody would know)
             for k, (at, op, rk) in mine.items():
@@ -1566,7 +1582,7 @@ def leaving_soon_sync(model, pc, conf, comp, st, now_ts, apply, journal=None, lo
             counts.update(added=len(rep["added"]), removed=len(rep["removed"]), failed=len(rep["failed"]),
                           due=sum(1 for x in rep["in"] if x["due"]), inside=len(rep["in"]))
             updates[n] = {"synced_at": int(now_ts) if apply and not rep["failed"] else old.get("synced_at"),
-                          "section": isec["key"], "entries": entries, "held": held}
+                          "section": isec["key"], "section_title": isec["title"], "entries": entries, "held": held}
             report[n] = rep
             if done is not None and apply:
                 done[n] = (updates[n], rep, just)
@@ -2119,8 +2135,8 @@ def _leaving_soon_run(model, args, conf, names):
         if rep.get("no_ids"):
             print(f"  {rep['no_ids']}")
         if rep.get("owner"):
-            print(f"  {len(rep['owner'])} title(s) in the collection were put there by you: left alone (never taken "
-                  "out or unmonitored by this tool): " + ", ".join(str(t) for t in rep["owner"][:8])
+            print(f"  {len(rep['owner'])} title(s) in the collection aren't in this tool's records (put there by you, or by "
+                  "it before an older /config folder came back): left alone (never taken out or unmonitored by this tool): " + ", ".join(str(t) for t in rep["owner"][:8])
                   + (" ..." if len(rep["owner"]) > 8 else ""))
         for f in rep["failed"]:
             print(f"  FAILED: {f}")
@@ -2523,7 +2539,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
             continue
         if (held.get(k) or {}).get("keep"):         # Keep on the Leaving Soon page: never offered
             continue
-        if _overlay_variant(model, name, app, it) == "Keep":
+        if _overlay_variant(model, name, app, it, any_keep=True) == "Keep":
             continue
         row = {"id": it["id"], "key": k, "title": it.get("title"), "year": it.get("year"),
                "entered": e.get("entered"), "deadline": e.get("deadline"), "reason": e.get("reason")}
@@ -2763,10 +2779,11 @@ def ls_free_pct(cli):
     return round(100.0 * fs[0] / fs[1], 1) if fs else None
 
 
-def ls_franchise(items, plex, watch, by_item=False):
+def ls_franchise(items, plex, watch, by_item=False, others=None):
     """keep_franchise_watched_days: {Radarr collection tmdb id: [(movie id, title, last play)]} for the movies in a
-    collection (last play: Tautulli or the media server, whichever is later; None when never). by_item: the library's
-    server is Plex, so Tautulli's rows are looked up by its item too"""
+    collection (last play: Tautulli or a media server, whichever is latest; None when never or not known). by_item: the
+    library's server is Plex, so Tautulli's rows are looked up by its item too. others: the other media servers' rows
+    (ls_other_plays; 1.2.10, L1-7), a Plex item's with Tautulli's play of it, as in ls_judge"""
     out = collections.defaultdict(list)
     for it in items or []:
         col = (it.get("collection") or {}).get("tmdbId") if isinstance(it, dict) and \
@@ -2776,7 +2793,9 @@ def ls_franchise(items, plex, watch, by_item=False):
         p = plex.get(ls_key("radarr", it) or "") or {}
         w = _watch_lookup(watch, "radarr", it.get("title"), it.get("year"), p.get("rk") if by_item else None) \
             if watch else None
-        last = max([x for x in ((w or {}).get("last"), p.get("last")) if x] or [0]) or None
+        there = [x for srv, d in (others or {}).items() for r in d.get(ls_key("radarr", it) or "") or [] for x in (
+            r.get("last"), ((watch or {}).get(_plex_key(r.get("rk"))) or {}).get("last") if srv == "plex" else None)]
+        last = max([x for x in ((w or {}).get("last"), p.get("last"), *there) if x] or [0]) or None
         out[int(col)].append((it.get("id"), it.get("title"), last))
     return dict(out)
 

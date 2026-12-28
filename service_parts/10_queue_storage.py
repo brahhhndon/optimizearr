@@ -696,7 +696,7 @@ def _storage_hogs(d, q):
                 per=per_key if per_key != str(STORAGE_PAGE) else None)
 
     def href(k, nd, pg=None):
-        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg))
+        return page_url("/storage", **dict(keep, sort=k, dir=nd, page=pg)) + "#files"        # 1.2.10: back at the table
     unit = {"file": "file", "season": "season", "title": "title"}[by]
     if by == "season":
         # a movie has no seasons: "Each season" lists a film as one row, counted as a movie, not as a season
@@ -837,8 +837,8 @@ def _storage_hogs(d, q):
     tbl = fold_rows(("storage", "hogs", p), head_tr, trs, n=STORAGE_OPEN if per_key == "all" else len(trs),
                     what="files" if by == "file" else unit + "s")
     tbl = tbl.replace("<table>", "<table class=hogs>" if "class=foldt" in tbl else "<table class=hogs data-oa=virt>", 1)
-    out.append("<section>" + storage_per_links(per_key, len(rows), lambda k: page_url(
-        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))),
+    out.append("<section id=files>" + storage_per_links(per_key, len(rows), lambda k: page_url(
+        "/storage", **dict(keep, per=k if k != str(STORAGE_PAGE) else None, sort=q.get("sort"), dir=q.get("dir"))) + "#files",
         pager(lambda n: href(sort, dd, n), p, pages)) + tbl
                + pager(lambda n: href(sort, dd, n), p, pages) + "</section>")
     return "".join(out)
@@ -1104,8 +1104,22 @@ def copies_left_out_words(files):
     n = collections.Counter(r["gone"] if r["gone"] in arrtool.LEFT_OUT_WORDS else "gone" for r in files or [] if r.get("gone"))
     if not n:
         return ""
-    why = ", ".join(f"{_int(n[k])} {w}" for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
-    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}."
+    # 1.2.10 (102): whose files weren't found, of its files of the titles that two libraries list
+    of, lost, libs = collections.Counter(), collections.Counter(), collections.defaultdict(set)
+    keyed = [(r["lib"], (r.get("app"), r.get("tmdb") if r.get("app") == "radarr" else r.get("tvdb")), r.get("gone"))
+             for r in files if isinstance(r.get("lib"), str) and r["lib"]]
+    for lib, k, _gone in keyed:
+        libs[k].add(lib)
+    for lib, k, gone in keyed:
+        if gone or k[1] and len(libs[k]) > 1:
+            of[lib] += 1
+            lost[lib] += bool(gone) and (gone == "gone" or gone not in arrtool.LEFT_OUT_WORDS)
+    whose = [f"{x} {lost[x]:,} of {of[x]:,}" for x in sorted(of) if lost[x]]
+    all_ = [x for x in sorted(of) if lost[x] == of[x]]
+    why = ", ".join(f"{_int(n[k])} {w}" + (f" ({', '.join(whose[:10])})" if k == "gone" and whose else "")
+                    for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
+    return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}." + (
+        f" Is the storage folder of {and_words(all_[:10])} mounted, or was the file deleted? Check, then run the Storage check again." if all_ else "")
 
 
 def copies_bytes(g, n):

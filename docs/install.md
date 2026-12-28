@@ -335,6 +335,17 @@ Settings an older version refuses if they are in your `instances.json`, also whe
 
 1.1.4 and older don't lock a page that has no password: anyone on your network can then read it. Set a password first.
 
+## Moving to another server
+
+Never run two containers with a copy of the same `/config`, also not to try the new one: both would search, remove and
+pause, and neither knows of the other.
+
+1. On the old one, turn off space pause and mover pause by their own switches (**Settings → Rules → Torrent jobs**), not
+   only their jobs on Schedule. Wait until **To fix** lists no torrent they hold (mover pause: after the mover is done).
+2. Stop the old container, and leave it stopped.
+3. Copy the whole `/config` folder now, not before.
+4. Start the new container with that copy.
+
 ## Undoing and uninstalling
 
 Every `apply` first saves what it is about to change in `<state_dir>/pre-apply-<date>-<time>/` (in the container:
