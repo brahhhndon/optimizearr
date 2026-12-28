@@ -1,8 +1,10 @@
 """1.1.10: whose formats these are (arrtool_parts/owners.py). A plan renames, rewrites and deletes only what the record,
 or a rule after it, proves ours; the owner's formats stay beside ours at 0; leaving Managed gives their scores back."""
+import contextlib
 import copy
 import datetime
 import glob
+import io
 import json
 import os
 import sys
@@ -860,6 +862,428 @@ class Claim(FC.PR.Base):
         self.assertNotIn("claim_formats", json.dumps(self.file()))
         self.post(S.FMTKEEP_POST, {"instance": self.inst, "name": "LQ", "choice": "keep"})
         self.assertEqual({e["key"]: e["choice"] for e in self.edits()}, {"LQ": "keep", "Repack/Proper": "claim"})
+
+
+class NextToTheRest(Case):
+    """1.2.8: one thing of a library never fails a good Apply, nor stops the other libraries"""
+    def inst(self, lib="radarr"):
+        return self.model.c["instances"][lib]
+
+    def profile(self, name, scored=False, **kw):
+        p = copy.deepcopy(self.radarr.profiles[0])
+        p.update(id=77, name=name, **kw)
+        for fi in p["formatItems"] if not scored else ():
+            fi["score"] = 0
+        self.radarr.profiles.append(p)
+        return p
+
+    def edit_sonarr(self):
+        """a change in the library after this one, so it has something to write"""
+        fi = next(fi for fi in self.sonarr.profiles[0]["formatItems"] if fi["score"])
+        fi["score"] += 7
+        self.sonarr.writes.clear()
+
+    def once(self, **kw):
+        path, plan, text = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path, **kw)
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.sonarr.writes, out)
+        return plan["instances"][self.LIB]["ops"], text, out
+
+    # S5-1
+    def test_a_profile_in_use_is_not_planned_for_deletion(self):
+        self.settle()
+        self.profile("Old one", minFormatScore=5)["formatItems"][0]["score"] = 40         # what the checks refuse in one we score
+        it = self.radarr.items[0]
+        home, it["qualityProfileId"] = it["qualityProfileId"], 77
+        self.inst()["delete_profiles"] = ["Old one"]
+        self.edit_sonarr()
+        ops, text, _ = self.once()
+        self.assertEqual(ops["profile_delete"], [])
+        self.assertIn(f"'Old one' isn't deleted yet: 1 title still uses it ('{it['title']}')", text)
+        self.assertEqual(self.run_cmd(T.cmd_verify)[0], 0)
+        it["qualityProfileId"] = home
+        self.edit_sonarr()
+        ops, _, _ = self.once()
+        self.assertEqual([p["name"] for p in ops["profile_delete"]], ["Old one"])
+        self.assertNotIn("Old one", [p["name"] for p in self.radarr.profiles])
+
+    def test_a_profile_the_app_keeps_is_said_and_the_rest_is_written(self):
+        """something this tool doesn't read uses it: an import list, a collection"""
+        self.settle()
+        self.profile("Old one")
+        self.inst()["delete_profiles"] = ["Old one"]
+        self.edit_sonarr()
+        gone = self.radarr.delete
+
+        def used(p, *a, **k):
+            if p == "/qualityprofile/77":
+                raise RuntimeError("DELETE /qualityprofile/77: HTTP 500 in use")
+            return gone(p, *a, **k)
+        self.radarr.delete = used
+        _, _, out = self.once()
+        self.assertIn("profile 'Old one' stays: the app didn't let it go", out)
+        self.assertNotIn("a re-plan is empty", out)
+        self.assertIn("a re-plan only deletes 'Old one' (radarr), which the app kept", out.strip().splitlines()[-1])
+        rc, out = self.run_cmd(T.cmd_verify)                      # still a change that waits: it names it and the way out
+        self.assertEqual(rc, 1)
+        self.assertIn("(1 change(s)); run plan + apply first. It is only the delete of 'Old one'", out)
+        self.assertIn("take it off the library's delete_profiles", out)
+
+    # L2-5
+    def test_titles_in_such_a_profile_are_not_searched(self):
+        """nothing scores that profile any more, so the blocks in it may be gone"""
+        self.settle()
+        it, sw = self.radarr.items[0], {"lanes": {"x264": 50, "cf_score": 50}}
+        self.profile("Old one")
+        it["qualityProfileId"], it["hasFile"] = 77, True
+        rec = dict(it, movieFile={"id": 11}, isAvailable=True)
+        lib = {self.LIB: self.clients[self.LIB]}
+
+        def found(kind):
+            with mock.patch.object(T, "read_wanted_all", lambda *a, **k: ([dict(rec)], 1, False)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                got = T.sweep_targets(self.model, lib, sw) if kind == "own" else T.wanted_targets(self.model, lib, sw, kind)
+            return [r["id"] for r in got if r["id"] == it["id"]], out.getvalue()
+        for kind in ("own", "missing", "cutoff"):
+            self.inst().pop("delete_profiles", None)
+            self.assertEqual(found(kind)[0], [it["id"]], kind)
+            self.inst()["delete_profiles"] = ["Old one"]
+            got, out = found(kind)
+            self.assertEqual(got, [], kind)
+            self.assertIn("1 title not searched: the library's delete_profiles names their profile", out)
+        self.assertEqual(T.leaving_profile(dict(self.inst(), mode="protect"), "Old one"), "")
+
+    # L2-1
+    def test_no_title_moves_into_a_copy_that_no_plan_sets(self):
+        """a hand-made "1080p · Keep" with upgrades on: the app could replace the file that Keep promises to keep"""
+        self.settle()
+        son, cfg = self.sonarr, self.inst("sonarr")
+        for k in ("score_profiles", "quality_profiles"):
+            cfg.pop(k, None)
+        show = next(s for s in son.items if s["title"] == "Example Keep Show")
+        keep = next(p for p in son.profiles if p["name"] == RV.KEEP)
+        base = next(p for p in son.profiles if p["name"] == T.base_of(RV.KEEP))
+        son.profiles.remove(keep)
+        mine = dict(copy.deepcopy(keep), id=88, upgradeAllowed=True)
+        for fi in mine["formatItems"]:
+            fi["score"] = 0
+        son.profiles.append(mine)
+
+        def plan():
+            show["qualityProfileId"] = base["id"]
+            ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+            return [m["to"] for m in ops["moves"] if m["id"] == show["id"]], [n for n in ops["notes"] if "not moved into" in n]
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"!! 1 title not moved into '{RV.KEEP}' ('Example Keep Show (2002)'): Upgrades Allowed is on in it", notes[0])
+        self.assertIn(f"warn  sonarr: 1 title not moved into '{RV.KEEP}'", self.run_cmd(T.cmd_verify)[1])
+        mine["upgradeAllowed"] = False
+        self.assertEqual(plan(), ([RV.KEEP], []))
+        cfg["delete_profiles"] = [RV.KEEP]
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertIn("the library's delete_profiles names it", notes[0])
+        son.profiles.remove(mine)                               # deleted already: it isn't made again for the title
+        moves, notes = plan()
+        self.assertEqual(moves, [])
+        self.assertIn("the library's delete_profiles names it", notes[0])
+        ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+        self.assertNotIn(RV.KEEP, [p.get("name") for p in ops["profile_create"]])
+        son.profiles.append(mine)
+        # upgrades on, and the plan turns them off: the move stays
+        cfg.pop("delete_profiles")
+        mine["upgradeAllowed"], cfg["score_profiles"] = True, [base["name"]]
+        self.assertEqual(plan(), ([RV.KEEP], []))
+        # an Efficient copy that nothing scores
+        cfg.pop("score_profiles")
+        mine.update(name=RV.EFF)
+        son.profiles[:] = [p for p in son.profiles if p["name"] != RV.EFF or p is mine]
+        two = next(s for s in son.items if s["title"] == "Example Sitcom")
+        two["qualityProfileId"] = base["id"]
+        ops, _R = T.plan_instance(self.model, "sonarr", "sonarr", T.read_live(son, "sonarr"))
+        self.assertNotIn(RV.EFF, [m["to"] for m in ops["moves"]])
+        self.assertIn(f"not moved into '{RV.EFF}' ('Example Sitcom (1999)'): nothing scores it here", str(ops["notes"]))
+
+    # S5-2
+    def ours(self):
+        n = next(c["name"] for c in self.radarr.cfs if c["name"] in self.record()["formats"] and c["name"] != T.FILE_MARKER_CF)
+        return next(c for c in self.radarr.cfs if c["name"] == n)
+
+    def test_the_renaming_switch_stays_through_an_apply(self):
+        self.settle()
+        for was, now in ((True, True), (False, False), (None, False)):
+            c = self.ours()
+            c.pop(T.RENAME_SWITCH) if was is None else c.update({T.RENAME_SWITCH: was})
+            right = copy.deepcopy(c["specifications"])
+            c["specifications"] = right[:-1] + [T.spec("other", "ReleaseTitleSpecification", "zzz")]
+            self.settle()
+            c = self.ours()
+            self.assertEqual((c[T.RENAME_SWITCH], c["specifications"]), (now, right), was)
+
+    def test_restore_and_compare_see_the_switch_and_the_condition_names(self):
+        self.settle()
+        c = self.ours()
+        c[T.RENAME_SWITCH], name = True, c["specifications"][0]["name"]
+        bdir = _testenv.quiet(T.backup, self.model, {self.LIB: self.clients[self.LIB]}, "switch")
+        with open(os.path.join(bdir, self.LIB + ".json")) as fh:
+            snap = json.load(fh)
+        for change in ({T.RENAME_SWITCH: False}, {"specifications": [dict(c["specifications"][0], name="renamed")]
+                                                  + c["specifications"][1:]}):       # each on its own, then both
+            one = [dict(x, **change) if x is c else x for x in self.radarr.cfs]
+            self.assertEqual(T.backup_diff(snap, dict(snap, customformat=one))["formats"]["changed"], [c["name"]])
+        c.update({T.RENAME_SWITCH: False})
+        c["specifications"][0]["name"] = "renamed"
+        self.assertEqual(T.backup_diff(snap, dict(snap, customformat=self.radarr.cfs))["formats"]["changed"], [c["name"]])
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=False, understood=False)
+        line = next(x for x in S.restore_values(out) if x.startswith(f"custom format '{c['name']}': "))
+        self.assertIn("Include Custom Format when Renaming: off -> on", line)
+        self.assertIn(f"condition names: 'renamed' -> '{name}'", line)
+        rc, out = self.run_cmd(T.cmd_restore, dir=bdir, apply=True, understood=True)
+        c = next(x for x in self.radarr.cfs if x["name"] == c["name"])
+        self.assertEqual((rc, c[T.RENAME_SWITCH], c["specifications"][0]["name"]), (0, True, name), out)
+
+    # S5-3
+    def test_a_deleted_file_marker_is_part_1_of_2_not_a_failure(self):
+        self.settle()
+        mid = self.names()[T.FILE_MARKER_CF]
+        self.radarr.delete(f"/customformat/{mid}")
+        fi = next(fi for fi in self.radarr.profiles[0]["formatItems"] if fi["score"])
+        fi["score"], right = 1234, fi["score"]
+        self.edit_sonarr()
+        ops, _, out = self.once()
+        self.assertTrue(ops["rollout"]["held"])
+        self.assertIn("APPLY OK (part 1 of 2: radarr)", out)
+        self.assertEqual(self.scores()[fi["name"]], 1234)               # held, and said; the next plan has it
+        self.settle()
+        self.assertEqual(self.scores()[fi["name"]], right)
+
+    def test_more_than_was_held_back_is_still_a_failure(self):
+        none = {k: [] for k in ("cf_create", "cf_update", "cf_delete", "profile_create", "profile_update", "profile_delete",
+                                "moves")}
+        none.update(qdef_update=None, mm_update=None)
+        held = dict(none, rollout={"held": True, "held_formats": 1, "held_profiles": 1, "held_other": 0})
+        two, three = (dict(none, cf_update=[{}] * n, rollout={"held": False}) for n in (2, 3))
+        at = {"profiles": [{"formatItems": [{"name": "Mine", "score": 40}, {"name": "Never", "score": 0}]}]}
+        self.assertEqual(T.apply_leftover(held, two, at), (0, True, []))
+        self.assertEqual(T.apply_leftover(held, three, at), (3, False, []))
+        self.assertEqual(T.apply_leftover(none, two, at), (2, False, []))
+        gone = [{"id": i, "name": n, "why": T.UNUSED_WHY} for i, n in enumerate(("Mine", "Never"))]
+        self.assertEqual(T.apply_leftover(none, dict(none, cf_delete=gone), at), (1, True, []))
+        self.assertEqual(T.apply_leftover(none, dict(none, cf_delete=[dict(gone[0], why="retired format")]), at),
+                         (1, False, []))
+
+    # S5-4
+    def test_a_renamed_profile_stops_only_its_own_library(self):
+        self.settle()
+        self.inst()["score_profiles"] = [self.radarr.profiles[0]["name"]]
+        self.radarr.profiles[0]["name"], was = "HD", self.radarr.profiles[0]["name"]
+        self.edit_sonarr()
+        self.radarr.writes.clear()
+        ops, text, _ = self.once()
+        self.assertEqual(ops["unproven"]["profiles"]["now"], {was: "HD"})
+        said = f"radarr: nothing planned. score_profiles names a profile Radarr doesn't have: '{was}' (it is called 'HD' now)"
+        self.assertIn(said, text)
+        self.assertEqual(self.radarr.writes, [])
+        for cmd in (T.cmd_verify, T.cmd_drift):                     # never "nothing to change", and the search stays locked
+            rc, out = self.run_cmd(cmd)
+            self.assertEqual(rc, 1, out)
+            self.assertIn(said, out)
+            self.assertNotIn("sonarr: live differs", out)
+        self.assertFalse(os.path.exists(os.path.join(self.model.state_dir, "verified.json")))
+        h = S.whose_unproven_html({"libraries": [dict(ops, instance="radarr")]})
+        self.assertIn("href='/settings?tab=libraries'", h)
+        self.assertNotIn("These are Optimizearr", h)
+        self.radarr.profiles[0]["name"] = was
+        self.assertNotIn("unproven", self.ops())
+
+    def test_a_declared_profile_that_is_gone_is_said_the_same(self):
+        self.settle()
+        self.inst()["quality_profiles"] = {"Nope": {"upgrade_allowed": False}}
+        words = T.unproven_words("radarr", self.ops())
+        self.assertIn("quality_profiles names a profile Radarr doesn't have: 'Nope'. Its profiles: ", words)
+        rc, out = self.run_cmd(T.cmd_doctor)                      # L2-2: doctor fails on it, as before 1.2.8
+        self.assertEqual(rc, 1)
+        self.assertIn("radarr: nothing planned. ", out.split("DOCTOR FAILED:")[1])
+
+    # C8-2
+    def test_a_format_you_stop_scoring_is_not_deleted(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.model.c["decisions"] = dict(self.model.c.get("decisions") or {}, delete_unmanaged_formats=True)
+        self.inst()["zero_formats"] = ["Mine"]
+        self.assertIn("not deleted (you chose Stop scoring it): 'Mine'", self.settle(deletes=True))
+        self.assertEqual(self.scores()["Mine"], 0)
+
+    def test_a_format_this_apply_set_to_0_waits_for_the_next_plan(self):
+        self.arr({"Mine": 40})
+        self.settle()
+        self.model.c["decisions"] = dict(self.model.c.get("decisions") or {}, delete_unmanaged_formats=True)
+        self.inst()["features"] = dict(self.inst().get("features") or {}, language_blocks=False)
+        path, _, _ = self.plan()
+        rc, out = self.run_cmd(T.cmd_apply, planfile=path)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("APPLY OK (part 1 of 2: radarr)", out)
+        self.assertIn("AI dub (block)", self.names())
+        self.settle(deletes=True)
+        self.assertNotIn("AI dub (block)", self.names())
+        self.assertIn("Mine", self.names())
+
+    # C8-4
+    def test_a_copy_nothing_scores_is_said_not_refused(self):
+        self.settle()
+        for name, word in (("720p · Keep", "Keep"), ("720p · Efficient", "Efficient"), ("720p · Lossless", "Lossless")):
+            p = self.profile(name, upgradeAllowed=True)
+            self.edit_sonarr()
+            _, text, _ = self.once()
+            self.assertIn(f"!! '{name}' has the name of a {word} copy, but nothing scores it here", text)
+            rc, out = self.run_cmd(T.cmd_verify)
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"warn  radarr: '{name}' has the name of", out)
+            next(fi for fi in p["formatItems"])["score"] = 40       # scored here: the check holds as before
+            if word == "Lossless":                                  # no check asks for its scores: only the note goes
+                self.assertNotIn(f"'{name}' has the name of", self.once()[1])
+            else:
+                self.assertTrue([x for x in T.invariants(self.model, "radarr", T.Builder(self.model, "radarr").build(),
+                                                         self.radarr.cfs, self.radarr.profiles) if name in x])
+            self.radarr.profiles[:] = [x for x in self.radarr.profiles if x["name"] != name]    # Apply wrote it anew
+
+    def test_an_x264_name_of_yours_is_said_not_refused(self):
+        self.settle()
+        mine = dict(cf("x264 Bluray"), id=900, specifications=[T.spec("BluRay", "ReleaseTitleSpecification", "BluRay")])
+        self.radarr.cfs.append(mine)
+        for p in self.radarr.profiles:
+            p["formatItems"].append({"format": 900, "name": "x264 Bluray", "score": 0})
+        self.edit_sonarr()
+        _, text, _ = self.once()
+        self.assertIn("!! 'x264 Bluray' has an x264 name but also matches x265 releases", text)
+        R = T.Builder(self.model, "radarr").build()
+        cfs = [dict(c, specifications=mine["specifications"]) if c["name"] == "x264 Tier 1" else c for c in self.radarr.cfs]
+        self.assertTrue([x for x in T.invariants(self.model, "radarr", R, cfs, self.radarr.profiles)
+                         if "x264 formats ['x264 Tier 1'] match" in x])
+
+    # F11-1, the plan's half
+    def test_a_planned_4k_profile_is_warned_of_before_apply(self):
+        self.settle()
+        p = self.radarr.profiles[0]
+        self.inst()["score_profiles"] = [p["name"]]
+        with mock.patch.object(T, "is_4k_profile", lambda x: x.get("upgradeAllowed") is False):
+            self.assertNotIn("is a 4K profile and it is picked", str(self.ops()["notes"]))
+            self.inst()["quality_profiles"] = {p["name"]: {"upgrade_allowed": False}}
+            self.assertIn(f"'{p['name']}' is a 4K profile and it is picked", str(self.ops()["notes"]))
+
+
+class RebuiltApp(Case):
+    """C14-1: a rebuilt app numbers its titles anew"""
+    def setUp(self):
+        super().setUp()
+        other = copy.deepcopy(self.radarr.profiles[0])
+        other.update(id=77, name="Second")
+        self.radarr.profiles.append(other)
+        self.radarr.items[:] = [
+            {"id": i, "title": t, "tmdbId": m, "year": 2020, "qualityProfileId": p, "monitored": True}
+            for i, t, m, p in ((1, "Oak", 501, 1), (2, "Elm", 502, 77), (3, "Fir", 503, 77))]
+        both = {"enableUsenet": True, "enableTorrent": True, "preferredProtocol": "usenet", "torrentDelay": 0}
+        self.radarr.delayprofile = [dict(both, id=1, order=2147483647, usenetDelay=0, tags=[]),
+                                    dict(both, id=2, order=1, usenetDelay=5, tags=[4])]
+        self.radarr.mm["recycleBin"] = "/old/bin"
+        self.bdir = _testenv.quiet(T.backup, self.model, {self.LIB: self.clients[self.LIB]}, "before")
+        self.file = os.path.join(self.bdir, self.LIB + ".json")
+
+    def rebuild(self):
+        a, b, c = self.radarr.items
+        a.update(title="Elm", tmdbId=502, qualityProfileId=77)
+        b.update(title="Oak", tmdbId=501, qualityProfileId=1)
+        c["qualityProfileId"] = 1                                       # the same title under its own number: goes back
+        self.radarr.mm["recycleBin"] = "/new/bin"
+        for d in self.radarr.delayprofile:
+            d["usenetDelay"] = 9
+
+    def restore(self, apply=True):
+        return self.run_cmd(T.cmd_restore, dir=self.bdir, apply=apply, understood=apply)
+
+    def test_a_title_gets_only_its_own_profile_back(self):
+        self.rebuild()
+        rc, out = self.restore(apply=False)
+        said = ("not restored: the profile of 2 titles (the backup's number is another title's: was Radarr rebuilt?): "
+                "'Elm', 'Oak'")
+        for words in (said, "not restored: the Recycle Bin folder", "not restored: delay profiles with a tag",
+                      "1 title goes back to the profile it had then"):
+            self.assertIn(words, out)
+        self.assertNotIn("Recycle bin:", out)
+        self.assertIn(S._e(said[14:60]), S.restore_dry_run_html(out, self.LIB))
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual({x["title"]: x["qualityProfileId"] for x in self.radarr.items}, {"Elm": 77, "Oak": 1, "Fir": 77})
+        self.assertIn(f"{self.LIB}: restored and checked; see above for what was left alone\n", out)
+        self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
+        self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
+
+    def test_a_rebuilt_app_that_is_still_empty(self):
+        """L2-3: none of the backup's numbers is there, so its folder and tag numbers are the old app's too"""
+        self.rebuild()
+        for items in ([], [dict(self.radarr.items[0], id=9)]):
+            self.radarr.items[:] = items
+            out = self.restore(apply=False)[1]
+            for words in ("not restored: the profiles of its titles (none of the backup's 3 titles is in Radarr under its number: "
+                          "was Radarr rebuilt?)", "not restored: the Recycle Bin folder", "not restored: delay profiles with a tag"):
+                self.assertIn(words, out)
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
+        self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
+
+    def test_the_same_app_gets_everything_back(self):
+        for x in self.radarr.items:
+            x["qualityProfileId"] = 1
+        self.radarr.mm["recycleBin"] = "/new/bin"
+        rc, out = self.restore()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("not restored: the", out)
+        self.assertEqual([x["qualityProfileId"] for x in self.radarr.items], [1, 77, 77])
+        self.assertEqual(self.radarr.mm["recycleBin"], "/old/bin")
+
+    def test_an_older_backup_says_it_cannot_be_checked(self):
+        with open(self.file) as fh:
+            s = json.load(fh)
+        self.assertEqual(s.pop("title_ids"), {"1": [501, "Oak"], "2": [502, "Elm"], "3": [503, "Fir"]})
+        I.wjson(self.file, s)
+        self.assertIn("WARNING: this backup doesn't say which title each number stands for", self.restore(apply=False)[1])
+        self.assertIsNotNone(T.restore_snapshot_problem(dict(s, title_ids=[1])))
+
+
+class PlanOnThePage(unittest.TestCase):
+    """F4-2, F4-3: what a plan's words may not hide"""
+    def test_settings_come_before_scores_and_never_fold(self):
+        p = {"name": "1080p", "formatItems": [{"name": f"F{i:02}", "score": 0} for i in range(30)], "upgradeAllowed": False,
+             "minFormatScore": 0, "cutoffFormatScore": 0, "language": {"id": 1, "name": "English"}, "items": []}
+        ch = T.apply_profile(p, {f"F{i:02}": 10 + i for i in range(30)}, {"minFormatScore": -1000, "cutoffFormatScore": 5600},
+                             {"upgradeAllowed": True, "language": {"id": -1, "name": "Any"}}, {})
+        self.assertEqual(len(ch), 34)
+        self.assertTrue(all(c.startswith("F") for c in ch[4:]) and not any(c.startswith("F") for c in ch[:4]), ch)
+        ops = {"profile_update": [{"name": "1080p", "changes": ch}]}
+        h = S.render_plan_rows({"rows": S.plan_rows(ops), "text": ""})
+        top, rest = h.split("<details><summary>and 28 more scores</summary>")
+        for words in ("Upgrades Allowed: off", "minFormatScore: 0", "cutoffFormatScore: 0", "language: English", "F01: 0"):
+            self.assertIn(words, top)
+        self.assertIn("F29: 0", rest)
+        libs = [{"instance": n, "profile_lines": S.plan_profile_lines(ops)} for n in ("a", "b", "c", "d")]
+        shown = S.apply_confirm_profile_lines(libs).split("<details")[0]
+        self.assertEqual((shown.count("Upgrades Allowed"), shown.count("F00: 0")), (4, 0), shown)
+
+    def test_a_move_for_every_library_never_hides_the_other_changes(self):
+        score = {"kind": "score", "instance": "tv", "key": "av1", "value": "-1"}
+        rank = {"kind": "rank", "group": "Tigole", "to": "prof"}
+        own = "The changes in movies don't come from what you staged"
+        libs = [{"instance": "movies", "changes": 3}, {"instance": "tv", "changes": 1}]
+        self.assertIn(own, S.unstaged_change_note(["movies", "tv"], [score]))
+        self.assertIn(own, S.apply_confirm_text({"plan": ""}, {"libraries": libs}, {}, staged=[score]))
+        for h in (S.unstaged_change_note(["movies", "tv"], [score, rank]),
+                  S.apply_confirm_text({"plan": ""}, {"libraries": libs}, {}, staged=[score, rank])):
+            self.assertIn("<p class='mut morechg'>This plan can hold more than what you staged", h)       # not known: no warning
+        self.assertEqual(S.unstaged_change_note(["tv"], [score]), "")
+        self.assertEqual(S.unstaged_change_note([], [rank]), "")
 
 
 if __name__ == "__main__":

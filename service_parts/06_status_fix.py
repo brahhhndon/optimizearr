@@ -1838,7 +1838,7 @@ APP_NAMES ={"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr", "readarr
 
 ACT_FIELDS = ("do", "instance", "item", "season", "title", "guid", "indexer", "release", "queue", "blocklist", "file",
               "after", "download", "path", "episode", "blk", "files", "rk", "section", "days", "key", "year", "server",
-              "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep")
+              "target", "value", "understood", "profile", "monitored", "client", "seeds", "keep", "fname")
 UNDERSTOOD = "I understand the indexer is deleted from Prowlarr and can't be added back"
 # delete-file: arrtool refuses it without this tick when the arr has no Recycle Bin
 DELETE_FILE_UNDERSTOOD = "I understand that with no Recycle Bin in this app the file is gone for good"
@@ -3070,6 +3070,15 @@ def replace_file_aside(f):
     return title_href(f.get("instance"), f.get("item")), "Interactive Search instead"
 
 
+def file_now_html(f, preview):
+    """1.2.8: the title and the file that go, as the app has them now; without the preview's answer the row's own path (the
+    name is compared once more right before the delete)"""
+    pv = preview if isinstance(preview, dict) else {}
+    if not pv.get("title") or not pv.get("path"):
+        return f"<code>{_e(f.get('path') or '')}</code>"
+    return f"<b>{_e(pv['title'])}</b>, <code>{_e(short_path(pv['path']))}</code>"
+
+
 def delete_file_bin(preview):
     """the arr's Recycle Bin as the preview read it: its path, "" (none set) or None (not known)"""
     if not isinstance(preview, dict) or "recycle" not in preview:
@@ -3465,7 +3474,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                    "releases and grabs only the one you pick, and this file stays until that one imports.</p>")
         return confirm_text(
             # the file first, before What happens and Undo (round 26, R12: the B6 lead, as Unmonitor and Remove)
-            f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: <code>{_e(f.get('path') or '')}</code></p>{gap}{gone}"
+            f"<h2>{head}</h2><p class=dlg-lead>In <b>{lib}</b>: {file_now_html(f, preview)}</p>{gap}{gone}"
             f"{extra}"
             + (f"<p>{_e(freed)}</p>" if isinstance(freed, str) and freed else "")
             + (copies_kept_html(f, bool(isinstance(freed, str) and freed),

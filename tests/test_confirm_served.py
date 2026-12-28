@@ -58,13 +58,13 @@ class Served(PR.Base):
 
     def test_a_delete_confirm_says_its_undo_in_its_own_slot(self):
         self.svc.delete_file_preview = lambda f: {"recycle": ""}
-        html = self.served(S.ACT_POST, {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "after": "search"})
+        html = self.served(S.ACT_POST, {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "fname": "h.mkv", "after": "search"})
         self.assert_three_lines(html, "delete-file")
         self.assertIn("class=dlg-undo", html)
 
     def test_a_replace_that_would_miss_an_episode_shows_no_confirm(self):
         self.svc.delete_file_preview = lambda f: {"recycle": "/bin", "refused": "Sonarr didn't say which episodes."}
-        form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3"}
+        form = {"do": "delete-file", "instance": "radarr", "title": "Heat", "item": "7", "path": "/m/h.mkv", "file": "3", "fname": "h.mkv"}
         for after in ("search", "unmonitor"):             # Delete this copy…: the only copy, or another library's file
             code, body, h = self.post(S.ACT_POST, dict(form, after=after))
             said = self.flash(h) if code == 303 else body.decode()

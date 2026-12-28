@@ -1718,7 +1718,7 @@ def verify_empty_said(summary):
 
 
 PART1_DONE = "Part 1 of 2 done"
-PART1_NEXT = "The first Apply has two parts. One more plan and Apply sets the formats and scores."
+PART1_NEXT = "This Apply has two parts. One more plan and Apply does the rest."
 NOTHING_TO_CHECK = "No library is Managed, so there is nothing to check."
 NOT_APPLIED_YET = "Not applied yet: read the plan on Changes, then press Apply."
 

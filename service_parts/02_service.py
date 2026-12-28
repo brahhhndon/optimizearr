@@ -13860,7 +13860,11 @@ class Service(PushRetry):
                 raise ValueError("file: Radarr/Sonarr's file id, and what to do after it")
             if f.get("blocklist") not in (None, "", "1") or (f.get("blocklist") == "1" and f["after"] != "search"):
                 raise ValueError("blocklist: only with Replace file… (delete the file, then search)")
-            args += [f"--file={f['file']}", f"--after={f['after']}"] + (["--blocklist"] if f.get("blocklist") == "1"
+            # 1.2.8: the file's name from the button's row, so a number that is another title's file by now is refused
+            fname = text("fname", 400)
+            if not fname:
+                raise ValueError("this button doesn't say which file it was made for. " + arrtool.OLD_ROW_WAY_OUT)
+            args += [f"--file={f['file']}", f"--after={f['after']}", f"--fname={fname}"] + (["--blocklist"] if f.get("blocklist") == "1"
                                                                        else [])
         app = icfg.get("app")
         if do in ("episode-search", "episode-releases"):
@@ -16324,7 +16328,7 @@ class Service(PushRetry):
                     if not legacy and self._act_ok(n) and _int(r.get("item_id")) > 0 and _int(r.get("file_id")) > 0:
                         acts = [{"do": "delete-file", "instance": n, "item": str(_int(r["item_id"])),
                                  "title": name[:200], "file": str(_int(r["file_id"])), "after": "search",
-                                 "path": str(r.get("file") or "")[:400],
+                                 "path": str(r.get("file") or "")[:400], "fname": arrtool._base_name(r.get("file")),
                                  "label": "Replace file…"}]   # the row names the episode (R6)
                     rid = f"size:{n}:{size_row_ident(r)}"
                     rl = replace.get(rid)
@@ -17439,7 +17443,8 @@ class Service(PushRetry):
             if self._act_ok(n) and _int(r.get("item_id")) > 0 and _int(r.get("file_id")) > 0:
                 base = {"instance": n, "item": str(_int(r["item_id"])), "title": _title(r)[:200]}
                 acts = [dict(base, do="delete-file", file=str(_int(r["file_id"])), after="search",
-                             path=str(r.get("file") or "")[:400], label="Replace file…"),
+                             path=str(r.get("file") or "")[:400], fname=arrtool._base_name(r.get("file")),
+                             label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             rank, kind = import_problem_kind(other)
             filed = FILED_OLD_SD.format(year=FILED_OLD_SD_YEAR) if old_sd_best(n, r, other, near) else None
@@ -17971,10 +17976,12 @@ class Service(PushRetry):
                 ci = str(c.get("instance") or "")
                 if not self._act_ok(ci) or _int(c.get("item")) <= 0 or c.get("shared") or any(c is k for k in keep):
                     continue
-                base = {"instance": ci, "item": str(_int(c["item"])), "title": f"{_title(d)} in {ci}"[:200]}
+                base = {"instance": ci, "item": str(_int(c["item"])),
+                        # the copy's own title: two libraries can have one film in two languages
+                        "title": f"{_title(dict(d, title=c.get('title') or d.get('title')))} in {ci}"[:200]}
                 if d.get("app") == "radarr" and _int(c.get("file")) > 0:
                     acts.append(dict(base, do="delete-file", file=str(_int(c["file"])), after="unmonitor",
-                                     path=short_path(str(c.get("path") or ""))[:400],
+                                     path=short_path(str(c.get("path") or ""))[:400], fname=arrtool._base_name(c.get("name")),
                                      label=f"Delete {ci}'s copy…"))
                 elif not no_whole:
                     acts.append(dict(base, do="unmonitor", label=f"Unmonitor in {ci}…"))
@@ -18539,7 +18546,8 @@ class Service(PushRetry):
                 base = {"instance": n, "item": str(_int(r["item"])), "title": _title(r)[:200]}
                 acts = [replace_corrupt_act(self.cfg, n, base, r) or
                         dict(base, do="delete-file", file=str(_int(r["file"])), after="search",
-                             path=short_path(str(r.get("path") or ""))[:400], label="Replace file…"),
+                             path=short_path(str(r.get("path") or ""))[:400], fname=arrtool._base_name(r.get("path")),
+                             label="Replace file…"),
                         dict(base, do="refresh", label="Rescan files")]
             add("decode", n or None, f"{_int(r.get('file'))}:{hashlib.sha1(str(r.get('path')).encode('utf-8', 'surrogatepass')).hexdigest()[:8]}",
                 _title(r), f"{str(r.get('kind') or 'fails').replace('_', ' ')}: {r.get('error') or ''}"

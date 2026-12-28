@@ -599,16 +599,66 @@ def cmd_act_send(model, args):
                (f" season {args.season}" if args.season is not None and do == "search" else ""))
 
 
+OLD_ROW_WAY_OUT = "Reload this page. If it is refused again, press Check again (on a title's page: Read again)."
+
+
+def not_that_file(f, fname):
+    """1.2.8: why the live file record f isn't the file a button was made for (fname, its name in that row), or "". The
+    numbers alone don't tell: a library that points to another app, or an app that was set up again, gives the same
+    numbers to other titles' files. Only the name is compared: a row may have its folder cut or mapped"""
+    now, was = _base_name(f.get("relativePath") or f.get("path")), _base_name(fname)
+    if not now or not was:
+        return "The name of the file under that number can't be read, so it may be another title's."
+    return "" if now == was else (f"That number is another file now ({now[:200]}), not {was[:200]}: the app or its files changed "
+                                  f"since this row was made. {OLD_ROW_WAY_OUT}")
+
+
+# what the pages add to a title on a button: the year, the season or the episode (title_words)
+ROW_TITLE_REST_RX = re.compile(r"(?: \((\d{4})\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z")
+
+
+def not_that_title(live, title, n, year=None):
+    """1.2.8: why the title the app has now under that number isn't the one a button was made for (title, as the row wrote it),
+    or "". Two titles can have a file of the same name ("S01E01.mkv"). The whole title is compared, never a part of it ("It" is
+    in "Split"); a row's own additions don't count: its season or episode, " in <library>", and its year, which must be the app's (year) when both are known: a remake has
+    the same title."""
+    live, was = str(live or "").strip(), str(title or "").strip()
+    if not live:
+        return "The title under that number can't be read, so the file may be another title's."
+    rest = [m for x in (was, was.removesuffix(f" in {n}")) if x.startswith(live) for m in [ROW_TITLE_REST_RX.match(x[len(live):])] if m]
+    if any(not m.group(1) or not year or m.group(1) == str(year) for m in rest) or \
+            (len(was) >= 200 and live[:150] == was[:150]):
+        return ""                                       # the page cuts a title at 200 characters
+    return (f"That number is another title now ({live[:200]}{f' ({year})' if rest and year else ''}), not {was[:200]}: the app or its titles changed since this row was "
+            f"made. {OLD_ROW_WAY_OUT}")
+
+
 def act_delete_file(model, args, cli, app, n, label, jpath, out):
-    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted"""
+    """Delete this copy… and Replace file…: one file, checked against the other libraries now, then deleted. args.fname
+    (the page always sends it): the file's name in the button's row, compared on the confirm and again here, and so is
+    args.title beside it (not_that_title)"""
     if not _plain_int(args.file) or args.after not in ("search", "unmonitor"):
         die("--file: Radarr/Sonarr's file id, and --after search or unmonitor")
     fpath = f"/{'moviefile' if app == 'radarr' else 'episodefile'}/{args.file}"
     f = cli.get(fpath) or {}
     if f.get("movieId" if app == "radarr" else "seriesId") != args.item:
         die("that file is not this title's any more; check again")
+    other = not_that_file(f, args.fname) if getattr(args, "fname", None) is not None else ""
+    if other and getattr(args, "preview", False):
+        return out(ok=True, preview={"refused": other})
+    if other:
+        die(f"{other} Nothing was deleted")
     copy = args.after == "unmonitor"            # Delete this copy…: only while another library has one
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
+    live = str(it.get("title") or "").strip()[:200]
+    if getattr(args, "fname", None) is not None and args.title:
+        other = not_that_title(it.get("title"), args.title, n, it.get("year"))
+        if other and getattr(args, "preview", False):
+            return out(ok=True, preview={"refused": other})
+        if other:
+            die(f"{other} Nothing was deleted")
+    if live and live.casefold() not in label.casefold():
+        label = live                            # the journal and the message name the title it is, not the row's
     check = file_delete_check(model, cli, n, app, dict(it, id=args.item), f, copy)
     if getattr(args, "preview", False):
         # read-only, for the confirm page: whether "also blocklist the release" may be offered
@@ -617,6 +667,8 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
         mm0 = cli.get("/config/mediamanagement") or {}
         sc = f.get("customFormatScore")
         pv = {"file": os.path.basename(str(f.get("relativePath") or f.get("path") or ""))[:200], "blocklist": bl,
+              "title": live + (f" ({it['year']})" if live and _plain_int(it.get("year")) and it["year"] > 0 else ""),
+              "path": str(f.get("relativePath") or f.get("path") or "")[-400:],
               "size": f.get("size") if _plain_int(f.get("size")) else None,
               # the file's score now, for the confirm page's "what you'd be replacing" (read with the file)
               "score": sc if isinstance(sc, int) and not isinstance(sc, bool) else None}

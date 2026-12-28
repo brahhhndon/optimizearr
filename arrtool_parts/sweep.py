@@ -719,7 +719,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
     R = b.build()
     tier_names = rank_formats(b, R)
     best_names = best_tier_names(R)
-    ctx = {"R": R, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
+    ctx = {"R": R, "lib": model.inst(n) or {}, "lanes": lanes, "min_gain": sw.get("cf_score_min_gain", 500), "sw": sw,
            "profs": {p["id"]: p["name"] for p in plist}, "pfull": pfull, "tier_names": tier_names,
            "best": {pid: _tier_best(p, best_names) for pid, p in pfull.items()}, "mscore": {}, "mfile": {},
            # the compact-collection guard: a Managed library's compact tiers (an add-on library has no ladder)
@@ -1367,6 +1367,9 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
     prof = ctx["pfull"].get(it.get("qualityProfileId")) or {}
     pname = ctx["profs"].get(it.get("qualityProfileId"), "")
     pol = variant_of(pname) or "Standard"
+    if leaving_profile(model.inst(n), pname):
+        note(leaving_profile(model.inst(n), pname))
+        return rows, unsafe
     if sw.get("skip_keep") and pol == "Keep":
         note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
         return rows, unsafe
@@ -1560,6 +1563,13 @@ def own_score_gained(cli, app, h):
         return False
 
 
+def say_leaving(n, titles, lane=""):
+    """1.2.8: how many titles no search looks at, because their library's delete_profiles names their profile"""
+    if titles:
+        print(f"  {n}: {lane + ': ' if lane else ''}{plural_n(len(titles), 'title')} not searched: the library's delete_profiles "
+              "names their profile")
+
+
 def sweep_targets(model, clients, sw, prov=None):
     """x264 and cf_score lane targets from the library itself (no indexer call). Each row: instance, app, id, title,
     season, gbh, lane, gain, score, last_search, path, reason (and guard, guard_why when a guard holds it). prov:
@@ -1573,6 +1583,7 @@ def sweep_targets(model, clients, sw, prov=None):
         items = cli.get("/movie" if app == "radarr" else "/series")
         ctx = sweep_context(model, n, cli, app, sw, items, prov=prov)
         unsafe = 0
+        say_leaving(n, [it for it in items if it.get("monitored") and leaving_profile(ctx["lib"], ctx["profs"].get(it.get("qualityProfileId")))])
         for it in items:
             r, u = item_targets(model, n, cli, app, it, ctx)
             rows += r
@@ -1650,7 +1661,8 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             print(f"  {n}: {lane} list skipped (quality profiles not read)")
             continue
         noup = {p["id"] for p in plist if p.get("upgradeAllowed") is False}
-        young = tagged = 0
+        young, tagged, leaving = 0, 0, set()
+        going = {p["id"] for p in plist if leaving_profile(model.inst(n), p.get("name"))}
         first = len(rows)                               # this library's rows start here (the cutoff guards)
         season_files = {}                               # Sonarr: (series, season) -> its files
         # sweep.skip_keep leaves Keep titles alone in every lane, as item_targets does for x264/cf_score
@@ -1660,6 +1672,9 @@ def wanted_targets(model, clients, sw, lane, prov=None):
                 if lane == "missing" and m.get("isAvailable") is False:
                     continue                             # not released yet
                 if lane == "cutoff" and m.get("qualityProfileId") in noup:
+                    continue
+                if m.get("qualityProfileId") in going:
+                    leaving.add(m["id"])
                     continue
                 if m.get("qualityProfileId") in keep:
                     continue
@@ -1684,6 +1699,9 @@ def wanted_targets(model, clients, sw, lane, prov=None):
                 if sw.get("skip_specials") and e.get("seasonNumber") == 0:
                     continue
                 if lane == "cutoff" and (e.get("series") or {}).get("qualityProfileId") in noup:
+                    continue
+                if (e.get("series") or {}).get("qualityProfileId") in going:
+                    leaving.add(e.get("seriesId"))
                     continue
                 if (e.get("series") or {}).get("qualityProfileId") in keep:
                     continue
@@ -1750,6 +1768,7 @@ def wanted_targets(model, clients, sw, lane, prov=None):
             for r, held in zip(some, seen_):
                 if held.get("guard"):
                     search_by_episode(r)
+        say_leaving(n, leaving, lane)
         if tagged:
             print(f"  {n}: {lane}: {tagged} record(s) left out by sweep.include_tags / exclude_tags")
         if young:
@@ -2027,6 +2046,8 @@ def _fix_library(model, n, cli, app, sw, meta, want, ic, ha, now_ts, only, notes
                 note("its files weren't read")
                 continue
             files_of[sid] = [f for f in fl if isinstance(f, dict)]
+    say_leaving(n, [i for i in read if i in items and leaving_profile(
+        model.inst(n), (pfull.get(items[i].get("qualityProfileId")) or {}).get("name"))], "fix lanes")
     for iid in read:
         it = items.get(iid)
         if not it:
@@ -2054,6 +2075,9 @@ def _fix_item(model, n, cli, app, it, files, pfull, best, tier_names, sw, tsets,
     base_l = {"instance": n, "app": app, "id": it["id"], "title": title, "year": it.get("year")}
     if not it.get("monitored"):
         note(f"not monitored in {app.capitalize()}")
+        return rows, listed
+    if leaving_profile(model.inst(n), pname):
+        note(leaving_profile(model.inst(n), pname))
         return rows, listed
     if sw.get("skip_keep") and variant_of(pname) == "Keep":
         note(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
@@ -3314,14 +3338,14 @@ def hold_lossless(model, clients, rows, items=None):
     for n in {r["instance"] for r in rows}:
         cli, app = clients[n][:2]
         try:
-            ids, why = lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)), LOSSLESS_WAIT_SKIP
+            ids, why = lossless_waiting_ids(model, n, cli, app, (items or {}).get(n)), ""
         except Abort:
             raise
         except Exception as e:                          # noqa: BLE001  not known: nothing of it is searched
             ids, why = None, f"whether it waits to move to a Lossless copy couldn't be read ({redact(str(e))[:80]})"
         for r in rows:
             if r["instance"] == n and (ids is None or r["id"] in ids):
-                r["to_lossless"] = why
+                r["to_lossless"] = why or ids[r["id"]]
     return rows
 
 
@@ -3334,7 +3358,7 @@ def lossless_now(model, n, cli, app, r):
         it = cli.get(f"/movie/{int(r['id'])}")
         if not isinstance(it, dict) or it.get("id") != r["id"] or not it.get("qualityProfileId"):
             raise RuntimeError("the answer isn't that movie")
-        return LOSSLESS_WAIT_SKIP if lossless_waiting_ids(model, n, cli, app, [it]) else ""
+        return lossless_waiting_ids(model, n, cli, app, [it]).get(it["id"], "")
     except Abort:
         raise
     except Exception as e:                              # noqa: BLE001

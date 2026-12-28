@@ -177,6 +177,7 @@ def title_files_table(res, files, back, libs):
         if _int(f.get("id")) > 0 and lib in (libs or {}):
             acts.append(act_form(dict(base, do="delete-file", file=str(_int(f["id"])), after="search",
                                       path=str(f.get("relative") or f.get("name") or "")[:400],
+                                      fname=arrtool._base_name(f.get("name") or f.get("relative")),
                                       label="Replace file…",
                                       aria=f"Replace file {str(f.get('name') or '')[:200]}…"), back, "small"))
         fm = ", ".join(_strs(f.get("formats"))[:8])

@@ -117,10 +117,17 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   Besides formats and profiles, `apply` sends exactly what the plan lists:
   - `PUT /config/mediamanagement/<id>`: the arr's own record with only the `mediamanagement` keys the plan's
     `SETTINGS` line names changed;
-  - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists (the arr refuses one in
-    use, and apply keeps going and says so);
+  - `DELETE /qualityprofile/<id>` for each profile `delete_profiles` names that still exists. One that a title still
+    uses after the plan's moves isn't planned: a note names the titles (1.2.8), and no search looks at those titles in
+    any lane (`leaving_profile`), since nothing scores that profile any more. One that the arr itself keeps (an import
+    list or a collection uses it) is said, and the Apply goes on; the config check then fails (and names it when that is the only change left);
   - `PUT /movie/editor` / `/series/editor` `{movieIds|seriesIds: [...], qualityProfileId}` in batches of 200: the
-    planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused);
+    planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused).
+    Not planned, and said in the plan and the config check (`hold_unsafe_moves`, 1.2.8): a move into a profile of
+    `delete_profiles`, into a `· Keep` this library's plan doesn't set and that has Upgrades Allowed on, or into such an
+    Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
+    movie alone that belongs in a Lossless copy. A movie whose move is held this way doesn't pause queue cleaning: no Apply is
+    waiting for it;
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -130,7 +137,9 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     stays, and the plan sets it to **0** in the profiles it scores, inside the same `PUT /qualityprofile/<id>`; the
     old score is recorded first. `keep_formats` keeps it scored. A 4K profile that isn't named is never touched.
     With no proof for a name and other conditions, or a record that can't be read, that library plans nothing and says
-    why; the others go on. Each Apply and Restore also keeps the record as it left it beside its own backup
+    why; the others go on. The same goes for a library where `score_profiles` or `quality_profiles` names a profile the
+    app doesn't have (1.2.8): `verify` and `drift` fail with that reason, so the search stays locked.
+    Each Apply and Restore also keeps the record as it left it beside its own backup
     (`format-owners.after`), so a record that is gone is taken from the newest one. A Restore replaces the record only
     after its last write, and sets a damaged one aside (`format-owners.json.bad-<time>`). A library that left Managed
     before its first record is asked the same questions, against what Managed builds. `keep_formats` on a format an
@@ -144,6 +153,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   done, the one that failed and those not touched, and the Apply card says it. A read-back that
   gets no answer after a library's writes ends it the same way, as `sent, not checked`.
   A stop signal between two of these ends it part-way: the output and `apply.log` say so and name the restore command.
+  The plan made after a library's writes must be empty. Two things may be left (1.2.8), and the output then says
+  `part 1 of 2`: what a held round held back, and unused formats that only this Apply set to 0. A third is the delete of a
+  profile the arr kept: the output names it and how to end it. Anything more is a failure.
+  A format that is rewritten keeps its *Include Custom Format when Renaming* as it is in the app; only a config that
+  turns it on changes it. A format in `zero_formats` is never deleted as unused.
   With Report only on, `apply` and `restore --apply` refuse before they back up or drop `verified.json`.
   
   Its journal (`<backup>/journal.jsonl`, attempt → ok / error / unknown) keeps each body as a summary (ids, name,
@@ -1183,6 +1197,12 @@ These may act on any library in the config, protect mode included, unless noted.
   since 1.1.3, the file's own episodes' (`EpisodeSearch`), read from Sonarr before the delete and each checked to be
   that series' and that file's (`file_search_plan`); the ids never come from the request. One episode goes as
   **episode search** above.
+  - **The file the button was made for** (1.2.8, `not_that_file`): the button sends the file's name (`--fname`), and arrtool
+    compares it with the app's record on the confirm and again before the delete. Another name, or none: refused. The
+    numbers alone fit another title's file once a library points to another app, or its app was set up again. The title is
+    compared too (`not_that_title`), since two titles can have a file of one name: the app's whole title, with only what a
+    row adds to it (year, season or episode, " in <library>"). Under its heading the confirm shows the title and file as the
+    app has them now. By hand, without `--fname`, only the numbers count.
   - **A file of several episodes** (approved by the owner on 2026-12-22): one `EpisodeSearch` with exactly the ids that
     file held, 2 to `FILE_SEARCH_MAX` (10). Its own gate, `Client._file_search_write`: the one body `bind_file_search`
     bound, whole ids above 0 and none twice, once, and only after the arr answered that same file's
@@ -1690,7 +1710,11 @@ webhook. Each step is checked when the button is pressed and again when it runs;
   `--understood`. The run is `restore <dir> --only <library> --apply --understood`: a pre-restore backup first,
   journal `<pre-restore>/journal.jsonl`, the sweep locked until a verify passes. The dry run lists every value that goes back, now → backup (formats,
   scores, profile settings, sizes, naming, media management, delay and release profiles), as does the confirm; it only
-  reads. After its last write the restore reads the library again and compares (restore, below). From the command line one
+  reads. After its last write the restore reads the library again and compares (restore, below), with each format's
+  switch for file names and its condition names (1.2.8). A backup from 1.2.8 on also holds each title's TMDB or TVDB id
+  (`title_ids`). A title whose number now belongs to another one, as in a rebuilt app, keeps its profile; then, or when none of the backup's numbers is in the app (rebuilt, still empty), the
+  Recycle Bin folder and the delay and release profiles with a tag stay too, each named as `not restored`. An older
+  backup can't be checked for this, and the dry run and the confirm say so. From the command line one
   restore can hold several libraries: they go one at a time and, as an Apply, it ends at the first that isn't right (a
   refused write, a difference, titles that didn't return, or no answer to the read-back). Nothing is sent to those after
   it. `WHERE IT STOPPED:` names those done, that one and those not touched, then how to go on: the same restore again, or

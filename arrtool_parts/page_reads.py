@@ -263,6 +263,10 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
     if not it.get("monitored"):
         return rows
     pname = prof.get("name") or ""
+    if leaving_profile(ctx.get("lib"), pname):
+        if leaving_profile(ctx["lib"], pname) not in notes:
+            notes.append(leaving_profile(ctx["lib"], pname))
+        return rows
     if sw.get("skip_keep") and variant_of(pname) == "Keep":        # 1.2.7: as wanted_targets, in these lanes too
         if not any("sweep.skip_keep" in x for x in notes):
             notes.append(f"its profile '{pname}' is a Keep variant, and sweep.skip_keep leaves Keep titles alone")
@@ -2569,7 +2573,7 @@ def backup_diff(a, b):
     ren_old, ren_new = {o for o, _ in ren}, {n for _, n in ren}
     added = sorted(set(cb) - set(ca) - ren_new)
     removed = sorted(set(ca) - set(cb) - ren_old)
-    changed = sorted(n for n in set(ca) & set(cb) if norm(ca[n]) != norm(cb[n]))
+    changed = sorted(n for n in set(ca) & set(cb) if norm_all(ca[n]) != norm_all(cb[n]))
     out["formats"] = {"added": added[:DIFF_CAP], "removed": removed[:DIFF_CAP], "changed": changed[:DIFF_CAP],
                       "renamed": [list(x) for x in ren[:DIFF_CAP]]}
     out["formats_total"] = len(added) + len(removed) + len(changed) + len(ren)
@@ -2755,13 +2759,25 @@ def _restore_val(x):
             cf_cut(x if isinstance(x, str) else json.dumps(x), 600))
 
 
+def cf_all_lines(old, new, aliases=None):
+    """cf_change_lines, and what norm_all sees beside it: the switch, and conditions with another name"""
+    L, on = cf_change_lines(old, new, aliases), [bool(x.get(RENAME_SWITCH)) for x in (old, new)]
+    if on[0] != on[1]:
+        L.append(f"Include Custom Format when Renaming: {_restore_val(on[0])} -> {_restore_val(on[1])}")
+    x, y = ({str(s.get("name")) for s in c.get("specifications") or []} for c in (old, new))
+    if x != y and norm(dict(old, name="")) == norm(dict(new, name="")):
+        L.append("condition names: " + ", ".join(f"'{cf_cut(n)}'" for n in sorted(x - y)[:6]) + " -> "
+                 + ", ".join(f"'{cf_cut(n)}'" for n in sorted(y - x)[:6]))
+    return L or ["the names of its conditions"]
+
+
 def restore_lines(d, a, b, aliases=None):
     """restore_compare's differences, a line each: what it is, then "now -> backup". aliases: as cf_change_lines"""
     L, f = [], d["formats"]
     ca, cb = _named(a.get("customformat")), _named(b.get("customformat"))
     L += [f"custom format '{n}': made again" for n in f["added"]]
     L += [f"custom format '{n}': deleted (it isn't in the backup)" for n in f["removed"]]
-    L += [f"custom format '{n}': {'; '.join(cf_change_lines(ca[n], cb[n], aliases))}" for n in f["changed"]]
+    L += [f"custom format '{n}': {'; '.join(cf_all_lines(ca[n], cb[n], aliases))}" for n in f["changed"]]
     L += [f"custom format '{o}': renamed to '{n}'" for o, n in f["renamed"]]
     left = d["formats_total"] - len(L)
     if left > 0:
@@ -3053,6 +3069,48 @@ def restore_monitor(cli, app, again, n):
     return f"but {plural_n(len(left), 'title')} {'is' if len(left) == 1 else 'are'} not monitored again" if left else ""
 
 
+RESTORE_NO_IDS = ("this backup doesn't say which title each number stands for (made before 1.2.8), so a title whose number "
+                  "changed since, in a rebuilt app, can't be told apart: read the count below before you restore")
+
+
+def restore_same_titles(cli, app, s, items):
+    """1.2.8: a rebuilt app numbers its titles anew, so a backup's number can be another title now -> (the backup cut to
+    the titles whose TMDB or TVDB id fits, what is left alone and why, a note or ""). With such a title found, or with none
+    of the backup's numbers in the app (rebuilt and still empty), the Recycle Bin folder and the delay and release profiles with a tag stay too: folders and tag numbers are the old app's. Reads"""
+    pm, ids = s.get("profile_map") or {}, s.get("title_ids")
+    if not pm or not isinstance(ids, dict):
+        return s, [], RESTORE_NO_IDS if pm else ""
+    now_ = {str(it.get("id")): it for it in items if isinstance(it, dict)}
+
+    def fits(i):
+        was, it = ids.get(i), now_[i]
+        if not isinstance(was, list) or len(was) != 2:
+            return False
+        have = it.get(OVERLAY_ID_KEY[app]) or 0
+        return was[0] == have if was[0] and have else was[1] == str(it.get("title") or "")
+    other = [i for i in pm if i in now_ and not fits(i)]
+    if not other and any(i in now_ for i in pm):
+        return s, [], ""
+    s = dict(s, profile_map={i: p for i, p in pm.items() if i not in other})
+    left = [f"the profile of {plural_n(len(other), 'title')} (the backup's number is another title's: was {app.capitalize()} "
+            f"rebuilt?): {_few(sorted(str(now_[i].get('title')) for i in other), 20)}" if other else
+            f"the profiles of its titles (none of the backup's {plural_n(len(pm), 'title')} is in {app.capitalize()} under its "
+            f"number: was {app.capitalize()} rebuilt?)"]
+    mm, bin_ = cli.get("/config/mediamanagement") or {}, "recycleBin"
+    if mm.get(bin_) != s["config/mediamanagement"].get(bin_):
+        s["config/mediamanagement"] = dict(s["config/mediamanagement"], **{bin_: mm.get(bin_)})
+        left.append("the Recycle Bin folder, for the same reason")
+    for k, word in (("delayprofile", "delay profiles"), ("releaseprofile", "release profiles")):
+        if s.get(k) is None or (k == "releaseprofile" and app != "sonarr"):
+            continue
+        live = {x.get("id"): x for x in cli.get("/" + k) or []}
+        tagged = {x.get("id") for x in list(s[k]) + list(live.values()) if x.get("tags")}
+        if tagged & {x.get("id") for x in s[k]}:
+            s[k] = [y for y in (live.get(x.get("id")) if x.get("id") in tagged else x for x in s[k]) if y]
+            left.append(f"{word} with a tag, for the same reason")
+    return s, left, ""
+
+
 def cmd_restore(model, args):
     banner(model, "restore")
     if args.apply:
@@ -3110,6 +3168,7 @@ def cmd_restore(model, args):
             continue
         try:
             live = {c["name"]: c for c in cli.get("/customformat")}
+            s, alone, note = restore_same_titles(cli, app, s, cli.get("/movie" if app == "radarr" else "/series") or [])
         except Exception as e:
             if not args.apply:
                 raise
@@ -3123,13 +3182,17 @@ def cmd_restore(model, args):
             raise
         want = {c["name"]: c for c in s["customformat"]}
         acts = [("create", c) for nm, c in want.items() if nm not in live] + \
-               [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm(c) != norm(live[nm])] + \
+               [("update", dict(c, id=live[nm]["id"])) for nm, c in want.items() if nm in live and norm_all(c) != norm_all(live[nm])] + \
                [("delete", c) for nm, c in live.items() if nm not in want]
         print(f"\n===== {n}: {len(acts)} custom-format change(s) to restore; profiles, size floors, naming, settings"
               + (", delay/release profiles" if s.get("delayprofile") is not None else ""))
         why = restore_sizes_note(app, s, ver)
         if why:
             print(f"  WARNING: {why}")
+        if note:
+            print(f"  WARNING: {note}")
+        for x in alone:
+            print(f"  not restored: {x}")
         if not args.apply:
             d, was, will, notes = restore_compare(s, restore_read(cli, app, s), app, ver, restore_sizes_ok(cli))
             rows = restore_lines(d, was, will, model.d.get("group_aliases"))
@@ -3221,7 +3284,8 @@ def cmd_restore(model, args):
             print(f"  not restored: {x}")
         if on and not why:
             print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
-        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"
+                                    + ("; see above for what was left alone" if alone else "")))
         if why:
             return 1
     if not args.apply:
@@ -3350,6 +3414,8 @@ def restore_snapshot_problem(s):
             return f"{k} has a row with no name"
     if any("id" in s[k] and not _plain_int(s[k]["id"]) for k in ("config/naming", "config/mediamanagement")):
         return "a settings id is not a whole number"
+    if s.get("title_ids") is not None and not isinstance(s["title_ids"], dict):
+        return "title_ids is not an object"
     if any(not re.match(r"[0-9]{1,9}\Z", str(i)) or not _plain_int(p) for i, p in (pm or {}).items()):
         return "profile_map holds an id that is not a whole number"
     return None

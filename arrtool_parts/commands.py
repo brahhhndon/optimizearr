@@ -500,6 +500,8 @@ def cmd_doctor(model, args):
             ops, R = plan_instance(model, n, app, live)
             if ops.get("unproven"):
                 print(f"  plan    {unproven_words(n, ops, False)}")
+                if ops["unproven"].get("profiles"):          # as before 1.2.8: a config that doesn't fit the app
+                    bad.append(unproven_words(n, ops, False))
                 continue
             cfs2, prof2, qd2 = simulate(model, n, app, live, ops, R)
             f = invariants(model, n, R, cfs2, prof2, live.get("qdefs"), qd2, ops, profiles_before=live["profiles"])
@@ -1193,6 +1195,8 @@ def backup(model, clients, label="backup"):
             snap[ep] = cli.get("/" + ep)
         items = cli.get("/movie" if app == "radarr" else "/series")
         snap["profile_map"] = {str(i["id"]): i["qualityProfileId"] for i in items}
+        # 1.2.8: which title each number is, so a Restore into a rebuilt app gives no title another one's profile
+        snap["title_ids"] = {str(i["id"]): [i.get(OVERLAY_ID_KEY[app]) or 0, str(i.get("title") or "")] for i in items}
         write_json_atomic(os.path.join(d, f"{n}.json"), snap, indent=1)
     print(f"backup written to {d}")
     return d
@@ -1242,6 +1246,20 @@ def stopped_at(names, n, how):
     i = names.index(n)
     return (f"{APPLY_STOPPED_AT} done: {', '.join(names[:i]) or 'none'}; {how}: {n}; "
             f"not touched: {', '.join(names[i + 1:]) or 'none'}")
+
+
+def apply_leftover(ops, ops2, before):
+    """1.2.8: what the plan right after an Apply still shows -> (changes that shouldn't be there, whether the rest is a
+    second part, the profiles the app kept). The second part: what a held round held back (its file marker was there again,
+    so nothing holds it now), and a format that only this Apply left at 0 in every profile. before: the library as it was"""
+    kept = [p["name"] for p in ops2["profile_delete"] if p["id"] in {x["id"] for x in ops["profile_delete"]}]
+    n, ro = count_ops(ops2) - len(kept), ops.get("rollout") or {}
+    if ro.get("held") and not (ops2.get("rollout") or {}).get("held"):
+        held = sum(ro.get(k) or 0 for k in ("held_formats", "held_profiles", "held_other"))
+        return (0, n > 0, kept) if n <= held else (n, False, kept)
+    was = {fi["name"] for p in before["profiles"] for fi in p["formatItems"] if fi["score"]}
+    freed = sum(1 for c in ops2["cf_delete"] if c.get("why") == UNUSED_WHY and c["name"] in was)
+    return n - freed, freed > 0, kept
 
 
 HELD_COUNTS = ("held_formats", "held_profiles", "held_other")
@@ -1328,8 +1346,8 @@ def cmd_apply(model, args):
             print(f"  {n}: {len(planned_un) - len(ops_f['unmonitor'])} planned unmonitor(s) left out: no longer "
                   "offered (watched or requested since, back in Keep, already unmonitored, or edited by hand)")
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
-        # name), so they never count as a difference
-        same = dict(moves=None, unmonitor=None, notes=None)
+        # name), so they never count as a difference. held_moves is words too: how many titles a move was held for
+        same = dict(moves=None, unmonitor=None, notes=None, held_moves=None)
         # (how many changes a held part counts is no difference either)
 
         def bare(ops_):
@@ -1391,7 +1409,7 @@ def cmd_apply(model, args):
     prev = read_json_quiet(state_path(model, "applied.json"))
     prev = prev.get("rollout_held") if isinstance(prev, dict) else None
     rollout_held = {k: v for k, v in (prev if isinstance(prev, dict) else {}).items() if k not in names}
-    part1, full = [], []
+    part1, full, kept = [], [], []         # kept: the profiles an app didn't let go, in words
     matched = {}                       # the libraries that carry the whole desired state now, as they read back
     for n in names:
         cli, app, ver = clients[n]
@@ -1423,16 +1441,27 @@ def cmd_apply(model, args):
             if only_size_ops(ops2):
                 # the arr may still serve the sizes it had: read again, a few seconds apart, never write again
                 def replan():
-                    return plan_instance(model, n, app, read_live(cli, app))[0]
+                    live_ = read_live(cli, app)
+                    o = plan_instance(model, n, app, live_)[0]
+                    return ops_without_moves(o, late_moves(o, ops, arrived[n], live_before[n], live_))
                 ops2, waited, _ok = read_until(replan, lambda o: not count_ops(o))
                 if waited:
                     log(f"  {n}: re-read the quality sizes after {waited} s: "
                         + ("they match the plan now" if _ok else "still the old sizes"))
-            if count_ops(ops2):
+            more, again, stayed = apply_leftover(ops, ops2, live_before[n])
+            if more:
                 f.append(f"{n}: re-plan after apply still shows {count_ops(ops2)} change(s) (not idempotent)")
+            kept += [f"'{x}' ({n})" for x in stayed]
+            for x in stayed:
+                log(f"  {n}: profile '{x}' stays: the app didn't let it go (an import list or a collection may use it). Take "
+                    "it off the library's delete_profiles, or change what uses it")
             if (ops2.get("rollout") or {}).get("held"):
                 rollout_held[n] = fingerprint(live)
                 part1.append(n)
+            elif again:
+                part1.append(n)
+            elif stayed:
+                full.append(n)
             else:
                 full.append(n)
                 matched[n] = live
@@ -1468,9 +1497,16 @@ def cmd_apply(model, args):
                            **({"rollout_held": rollout_held} if rollout_held else {})))
     setup_done_mark(model, full)
     last_match_mark(model, matched)
+    if kept and part1:
+        print(f"\nStill there: {', '.join(kept)}. The app didn't let {'it' if len(kept) == 1 else 'them'} go, and the config check "
+              "fails until you take it off the library's delete_profiles or change what uses it")
+    if kept and not part1:
+        print(f"\nAPPLY OK: invariants hold, and a re-plan only deletes {', '.join(kept)}, which the app kept. Next: take "
+              f"{'it' if len(kept) == 1 else 'them'} off the library's delete_profiles")
+        return 0
     if part1:
         print(f"\nAPPLY OK (part 1 of 2: {', '.join(part1)}): invariants hold. Next: python3 "
-              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it sets the formats and scores")
+              f"{os.path.basename(TOOL_PATH)} plan, then apply that plan too: it does the rest")
         return 0
     print(f"\nAPPLY OK: invariants hold and a re-plan is empty. Next: python3 {os.path.basename(TOOL_PATH)} verify")
     return 0
@@ -1916,7 +1952,10 @@ def verify_run(model, args, fails, at):
         elif upd:
             updating[n], f = upd["count"], upd["fails"]
         elif count_ops(ops):
-            f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first")
+            f.append(f"{n}: live differs from desired ({count_ops(ops)} change(s)); run plan + apply first"
+                     + (f". It is only the delete of {_few([p['name'] for p in ops['profile_delete']])}: if an Apply just left it, "
+                        "take it off the library's delete_profiles, or change what uses it in the app"
+                        if len(ops["profile_delete"]) == count_ops(ops) else ""))
         fails += f
         # X9, the file marker (1.0.9): between the rollout's rounds (P1) a, b and d; after round 2 (P2) all of them
         stage = (ops.get("rollout") or {}).get("stage")
@@ -1954,8 +1993,9 @@ def verify_run(model, args, fails, at):
         warns += [f"{n}: {w}" for w in profile_resolution_warnings(
             app, live["profiles"], [x for x in sp if isinstance(x, str)] if isinstance(sp, list) else None)]
         warns += [f"{n}: {w}" for w in remux_first_warnings(model.inst(n), app, live["profiles"])]
+        warns += [f"{n}: {w}" for w in ops.get("held_moves") or []]
         warns += [f"{n}: {w.lstrip('! ')}" for w in uhd_profile_notes(model.inst(n), app, live["profiles"])
-                  if w.startswith("!!")]
+                  + unmanaged_notes(model, n, R, live["cfs"], live["profiles"]) if w.startswith("!!")]
         lib = live["items"]
         what = "movie" if app == "radarr" else "series"
         it = plain_test_title(lib or [{"title": t, "year": 2019} for t in INVENTED_TITLES], R)

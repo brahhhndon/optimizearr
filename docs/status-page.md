@@ -822,8 +822,10 @@ Settings' Save buttons are off, with links to review or discard them.
    until its first full Apply, and the estimate's warnings are ⚠ lines. The space counts both ways: x264 files that get
    smaller and files that move to a better, often larger, release. It is what the upgrade search does, not Apply.
    Before a library's first full Apply (1.2.3) its new formats are one closed line in the plan, *Adds 69 formats*, under
-   the rows that change what is there. Upgrades Allowed, sizes, renamed and deleted formats never fold. The three score
+   the rows that change what is there. Settings, sizes, renamed and deleted formats never fold; only long score lists do. The three score
    settings have their names from the glossary with the app's own beside them, and the confirm says *sets up*.
+   A library whose config names a quality profile that the app doesn't have waits alone (1.2.8): the plan says which
+   profile, what it is called now if that is known, and where to choose it. The other libraries still plan and apply.
    Under the steps, **Whose formats** (closed; 1.1.10) says per library how many formats are Optimizearr's and how many
    are yours. It names each of yours that does the same job as one of Optimizearr's, its score now, and that the plan
    sets it to 0, with **Keep it scored as it is** (`keep_formats`: both score then). It says to turn off another tool's
@@ -964,7 +966,7 @@ backups, where Optimizearr's own settings are kept.
   the library now, and never a backup with itself (the page says so instead). The library menu lists only libraries
   both backups hold and names the ones left out. The result is a table per area in plain words: custom formats
   added, removed, changed and renamed (a rename in capital letters only is one change), each changed profile's
-  settings and scores (the first 40 rows, the rest under "Show N more"), size limits, naming, media management,
+  settings (always shown) and scores (40 rows in all, the rest under "Show N more"), size limits, naming, media management,
   delay and release profiles (when both backups hold them) and title moves. The terminal command is folded
   under Command line, and Restore… shows only when something differs.
 

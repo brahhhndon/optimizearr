@@ -139,6 +139,8 @@ def cli_parser():
                          "characters of each hash; the confirm page said they stay). q first: refused when the files "
                          "wouldn't go to the quarantine any more")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
+    sp.add_argument("--fname", help="delete-file: the file's name as the button's row had it. Another file under that number "
+                                    "now: refused")
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
     sp.add_argument("--key"); sp.add_argument("--preview", action="store_true",

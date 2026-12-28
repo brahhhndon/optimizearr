@@ -69,7 +69,19 @@ class Rule(FH.Hub):
             S.PAGE_AUTH_FN = auth
 
     def deletes(self, row):
+        self.assertTrue(all(a["fname"].endswith(".mkv") for a in row.get("acts") or [] if a["do"] == "delete-file"), row)
         return [a["instance"] for a in row.get("acts") or [] if a["do"] == "delete-file"]
+
+    def test_a_film_with_two_titles_is_deleted_under_the_librarys_own(self):
+        """1.2.8: arrtool compares the button's title with the app's: two Radarrs can show one film in two languages"""
+        p = per(films=[movie(8, fid=1)], filme=[movie(4, fid=2)])
+        for rec in p["filme"]["items"] + [it for it, _f in p["filme"]["files"]]:
+            rec["title"] = "Steinbruchweg"
+        acts = {a["instance"]: a for a in self.both(p)[1]["acts"] if a["do"] == "delete-file"}
+        self.assertEqual({n: a["title"] for n, a in acts.items()},
+                         {"films": "Quarry Lane (2015) in films", "filme": "Steinbruchweg (2015) in filme"})
+        for n, live in (("films", "Quarry Lane"), ("filme", "Steinbruchweg")):
+            self.assertEqual(T.not_that_title(live, acts[n]["title"], n), "")
 
     def named(self, page):
         """the libraries whose column head on Copies has the "can go" mark, with its words"""

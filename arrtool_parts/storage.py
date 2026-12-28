@@ -1206,6 +1206,8 @@ def storage_duplicates(per, model=None, shared=None, disk=None):
         if hd and uhd:
             copies.append(dict(base, copies=hd + uhd, gb_4k=round(sum(r["gb"] for r in uhd), 2)))
         for r in rows:
+            if app == "radarr" and r["file"] is not None:
+                r["name"] = r["names"][0][1]            # 1.2.8: Delete this copy… names the file it is about (path is the folder)
             r.pop("names")
             r.pop("raw")
             r.pop("twice", None)
