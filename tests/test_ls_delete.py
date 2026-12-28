@@ -984,9 +984,12 @@ class SecondServerJellyfin(SecondServer):
         q = {"ParentId": M.LIB_M, "IncludeItemTypes": "Movie"}
         self.assertNotIn(self.ids[0], [x["Id"] for x in self.ms.query(q)["Items"]])                      # the fake answers that way
         self.assertIn(self.ids[0], [x["Id"] for x in self.ms.query(dict(q, CollapseBoxSetItems="false"))["Items"]])
+        self.ms.requests.clear()
         for what, sel in (("movie", "radarr:tmdb:101"), ("show", "sonarr:tvdb:501")):
             self.play(what)
             self.refused(sel, "last played 1 d ago on Jellyfin")
+        # the library's own list gave both: nothing had to be asked for by its id (the second net)
+        self.assertEqual([r for r in self.ms.requests if "Ids=" in r and "userId" not in r], [])
 
     def test_a_play_the_library_list_does_not_hold_is_never_dropped(self):
         """1.2.8 (plays-1, the second net): the server swaps whatever it is told. The movie counts by the id its users' lists give"""
