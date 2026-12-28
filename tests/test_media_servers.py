@@ -46,6 +46,7 @@ class FakeMS:
         self.items = {}            # id -> item (with "_lib")
         self.played = {}           # (uid, id) -> UserData
         self.sessions = []         # GET /Sessions
+        self.swaps = False         # Jellyfin 12: a list asked without a user holds the collection, not the titles in it
         self.requests, self.writes, self.unknown, self.bad_auth, self.headers = [], [], [], 0, []
         self.reset_on_write = False
         self._n = 900
@@ -120,6 +121,11 @@ class FakeMS:
             if q.get("Filters") == "IsPlayed" and not (self.played.get((uid, x["Id"])) or {}).get("Played"):
                 continue
             rows.append(self.public(x, uid))
+        if self.swaps and not uid and str(q.get("CollapseBoxSetItems")).lower() != "false" and types & {"Movie", "Series"}:
+            boxes = [b for b in self.items.values() if b["Type"] == "BoxSet"]
+            held = {i for b in boxes for i in b["_members"]}
+            hit = {x["Id"] for x in rows} & held
+            rows = [x for x in rows if x["Id"] not in hit] + [self.public(b) for b in boxes if hit & set(b["_members"])]
         start, lim = int(q.get("StartIndex", 0)), int(q.get("Limit", 10 ** 6))
         return {"Items": rows[start:start + lim], "TotalRecordCount": len(rows)}
 

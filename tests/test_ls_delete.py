@@ -867,6 +867,28 @@ class SecondServerPlex(SecondServer):
         self.refused("radarr:tmdb:101", "Plex has it too and can't say when it was last played")
 
 
+    def test_titles_without_an_id_there_are_counted(self):
+        """1.2.8 (plays-2)"""
+        self.plex.items["11"]["Guid"] = [{"id": "imdb://tt0000101"}]
+        self.play("movie")
+        _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertIn("1 movie(s) with no tmdb id in Plex: a play of one there can't keep a title here.", res["preview"]["uncounted"])
+
+    def test_tautullis_play_of_the_item_counts_when_the_names_differ(self):
+        """1.2.8 (plays-5): someone else watched it on Plex, where it has another title"""
+        plex = {"tmdb:101": [{"rk": "11", "last": None, "played": False}]}
+        seen = []
+
+        def own(*a, **k):
+            seen.append((a[-1] or {}).get("last_now"))
+            return (False, "played", None) if seen[-1] else (True, "old", 1)
+        with mock.patch.object(T, "_ls_judge_own", own):
+            for watch, want in (({T._plex_key("11"): {"last": NOW - DAY}}, (False, "last played 1 d ago on Plex", None)),
+                                ({T._plex_key("12"): {"last": NOW - DAY}}, (True, "old", 1)), (None, (True, "old", 1))):
+                got = T.ls_judge(None, "radarr", "radarr", {"tmdbId": 101}, {}, {}, {}, watch, None, NOW, 365, {"others": {"plex": plex}})
+                self.assertEqual(got, want)
+        self.assertEqual(seen, [None, NOW - DAY, None, None])
+
     def test_the_plays_of_other_plex_accounts_are_not_seen_without_tautulli(self):
         """1.2.8 (L1-1): Plex dates only the token's account's plays, so the confirm page says it"""
         words = ("On Plex only the plays of the account its token belongs to are counted for libraries on Jellyfin. Add Tautulli to "
@@ -950,6 +972,68 @@ class SecondServerJellyfin(SecondServer):
         self.assertEqual(rc, 0, out)
         self.assertIn("1 movie(s) with no tmdb id in Jellyfin: a play of one there can't keep a title here.", out)
         self.assertIn("Jellyfin's library Everything mixes movies and TV: it isn't read", out)
+
+    def box(self, *members):
+        self.ms.items[M.hexid(700)] = {"Id": M.hexid(700), "Name": "A set", "Type": "BoxSet", "_members": list(members), "_lib": None,
+                                       "ProviderIds": {"Tmdb": "9999"}}
+
+    def test_a_title_in_a_collection_on_jellyfin_12(self):
+        """1.2.8 (plays-1): a list asked without a user holds the collection in the place of the titles in it, unless it is told not to"""
+        self.ms.swaps = True
+        self.box(self.ids[0], self.show)
+        q = {"ParentId": M.LIB_M, "IncludeItemTypes": "Movie"}
+        self.assertNotIn(self.ids[0], [x["Id"] for x in self.ms.query(q)["Items"]])                      # the fake answers that way
+        self.assertIn(self.ids[0], [x["Id"] for x in self.ms.query(dict(q, CollapseBoxSetItems="false"))["Items"]])
+        for what, sel in (("movie", "radarr:tmdb:101"), ("show", "sonarr:tvdb:501")):
+            self.play(what)
+            self.refused(sel, "last played 1 d ago on Jellyfin")
+
+    def test_a_play_the_library_list_does_not_hold_is_never_dropped(self):
+        """1.2.8 (plays-1, the second net): the server swaps whatever it is told. The movie counts by the id its users' lists give"""
+        self.ms.swaps = True
+        real = self.ms.query
+        self.ms.query = lambda q, uid=None: real({k: v for k, v in q.items() if k != "CollapseBoxSetItems"}, uid)
+        self.box(self.ids[0])
+        self.play("movie")
+        self.refused("radarr:tmdb:101", "last played 1 d ago on Jellyfin")
+        self.box(self.show)
+        self.play("show")
+        for how in ({"preview": True}, {"understood": True}):
+            rc, res, _ = self.ls_delete("sonarr:tvdb:501", **how)
+            self.assertEqual(rc, 2)
+            self.assertIn("1 show that someone played is missing from Jellyfin's own list of Shows", res)
+        self.assertEqual(self.deletes(self.radarr) + self.deletes(self.sonarr), [])
+
+    def test_a_played_episode_under_no_show_is_said(self):
+        """1.2.8 (plays-4)"""
+        self.ms.items[self.eps[2]]["SeriesId"] = None
+        self.play("show")
+        words = "1 played episode in Jellyfin under no show: a play of one there can't keep a title here."
+        _rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
+        self.assertIn(words, res["preview"]["uncounted"])
+
+    def test_a_date_or_a_position_without_a_count_is_a_play(self):
+        """1.2.8 (plays-3): another version was watched, or a sync tool brought the state in"""
+        none = {"Played": False, "PlayCount": 0}
+        for ud, why in (({"LastPlayedDate": M.iso(NOW - DAY)}, "last played 1 d ago on Jellyfin"),
+                        ({"PlaybackPositionTicks": 5}, "can't say when it was last played")):
+            self.ms.played[(M.UID2, self.ids[0])] = dict(none, **ud)
+            self.refused("radarr:tmdb:101", why)
+            m = self.model()
+            last = T.ls_last_played_now(m, m.c["leaving_soon"], "radarr", "radarr", self.ids[0], None, 365, NOW, "jellyfin")
+            self.assertGreaterEqual(last, NOW - DAY - 1)
+        self.assertFalse(T.ms_was_played(dict(none, LastPlayedDate=None, PlaybackPositionTicks=0)))
+
+    def test_a_skipped_library_is_named_and_one_without_an_id_stops(self):
+        """1.2.8 (plays-6)"""
+        self.ms.libs.append({"Name": "Home", "CollectionType": "homevideos", "ItemId": "e" * 32, "Locations": ["/h"]})
+        words = "Jellyfin's library Home is one for home videos: it isn't read, so no play there can keep a title here."
+        _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(res["preview"]["uncounted"], [words])
+        self.ms.libs.append({"Name": "New", "CollectionType": "movies", "Locations": ["/n"]})
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("Jellyfin gives no id for its library New", res)
 
     def test_no_users_list_holds_it(self):
         self.ms.play(self.ids[0], None)

@@ -1038,6 +1038,8 @@ class MediaServerClient:
         self.collection_ids = set()      # its id, once listed
         self.dtos = {}                   # item id -> its full DTO, read just before a date write
         self.mixed_libs = []             # the names of the libraries that hold movies and series in one (ms_libraries skips them)
+        self.other_libs = []             # the names of the "home videos" libraries (skipped too)
+        self.loose_plays = {}            # library id -> how many played episodes there stand under no show (ms_ls_section)
         self.no_ids = {}                 # library id -> (title, what, how many items no provider id matches)
         self.played_ok = True
         self.oldest_play = {}            # library id -> the oldest play ms_played saw there
@@ -1139,9 +1141,10 @@ class MediaServerClient:
         both servers know), each item once. A page that brings back only items already seen (a stuck or repeated
         page) stops the read with an error instead of looping or double counting. So does an answer without its list
         and, in a read of what users played or marked and in every read of Leaving Soon's (whole), one that stops short
-        of its own total: it isn't "no plays", nor "on no playlist"."""
+        of its own total: it isn't "no plays", nor "on no playlist". CollapseBoxSetItems=false: asked without a user, Jellyfin
+        12 lists a collection in the place of every title in it."""
         start, seen = 0, set()
-        params = dict({"SortBy": MS_SORT_BY, "SortOrder": "Ascending"}, **params)
+        params = dict({"SortBy": MS_SORT_BY, "SortOrder": "Ascending", "CollapseBoxSetItems": "false"}, **params)
         while True:
             d = self.get(path, **dict(params, StartIndex=start, Limit=MS_PAGE))
             rows = d.get("Items") if isinstance(d, dict) else d
@@ -1248,11 +1251,15 @@ def ms_libraries(mc):
     out = []
     mc.mixed_libs = [str(x.get("Name") or "?") for x in rows or [] if isinstance(x, dict) and
                      str(x.get("CollectionType") or "mixed").lower() == "mixed"]
+    mc.other_libs = [str(x.get("Name") or "?") for x in rows or [] if isinstance(x, dict) and
+                     str(x.get("CollectionType") or "").lower() == "homevideos"]
     for x in rows or []:
         if not isinstance(x, dict):
             continue
         t = MS_COLLECTION_TYPE.get(str(x.get("CollectionType") or "").lower())
         key = str(x.get("ItemId") or x.get("Id") or "")
+        if t and not key and mc.whole:                   # Leaving Soon: a library it can't ask about isn't "no library"
+            raise RuntimeError(f"{mc.label} gives no id for its library {x.get('Name')}, so it can't be read")
         if t and key:
             out.append({"key": key, "title": x.get("Name"), "type": t,
                         "locations": [str(p) for p in x.get("Locations") or [] if p]})
@@ -1328,6 +1335,13 @@ def ms_section_items(mc, sec):
     return items
 
 
+def ms_was_played(ud):
+    """does a user's UserData say the item was played or started? A date or a position without a count is one too: another
+    version's play, or state a sync tool brought in"""
+    return bool(ud.get("Played") or ud.get("PlayCount") or _ms_ts(ud.get("LastPlayedDate")) or
+                _int0(ud.get("PlaybackPositionTicks")) > 0)
+
+
 def ms_played(mc, sec, listed=None):
     """{item id: {"last", "plays", "users", "series", "name", "series_name", "year"}} for every movie or episode of
     one library that some user has played: each enabled user's own played state (UserData: Played, PlayCount,
@@ -1348,12 +1362,13 @@ def ms_played(mc, sec, listed=None):
                 else:
                     listed.setdefault(str(x.get("SeriesId") or ""), {}).setdefault(
                         x.get("ParentIndexNumber"), set()).add(str(x.get("Id")))
-            if not (ud.get("Played") or ud.get("PlayCount")):
+            if not ms_was_played(ud):
                 continue
             r = out.setdefault(str(x.get("Id")), {"last": 0, "plays": 0, "users": 0,
                                                   "series": str(x.get("SeriesId") or ""), "name": x.get("Name"),
                                                   "series_name": x.get("SeriesName"), "year": x.get("ProductionYear"),
-                                                  "season": x.get("ParentIndexNumber")})
+                                                  "season": x.get("ParentIndexNumber"),
+                                                  "ids": ms_movie_keys(x) if typ == "Movie" else []})
             lp = _ms_ts(ud.get("LastPlayedDate"))
             if lp:
                 old = getattr(mc, "oldest_play", None) or {}
@@ -1465,16 +1480,19 @@ def ms_ls_section(mc, sec):
     any user (a series: of any of its episodes), added the server's DateCreated. Played state is always read here:
     without it every title would look never played. unread: no user's list held it, so its plays aren't known;
     undated: some user played it on a day the server doesn't know. seasons_listed: {season: how many episodes the lists
-    hold}."""
+    hold}. A play the users' lists hold and the library's own list doesn't is never dropped (1.2.8): a movie counts by the id it
+    has there, a show stops the read, and an episode under no show is counted (mc.loose_plays)."""
     listed = {}
     played = ms_played(mc, sec, listed)
     q = dict(ParentId=sec["key"], Recursive="true")
     out = {}
     if sec["type"] == "movie":
-        none = 0
-        for m in mc.items("/Items", IncludeItemTypes="Movie", Fields="ProviderIds,DateCreated", **q):
-            none += not any(k.startswith("tmdb:") for k in ms_movie_keys(m))
-            for k in ms_movie_keys(m):
+        none, own = 0, list(mc.items("/Items", IncludeItemTypes="Movie", Fields="ProviderIds,DateCreated", **q))
+        there = {str(m.get("Id")) for m in own}
+        for m in own + [{"Id": i, "Name": r["name"], "keys": r["ids"]} for i, r in played.items() if i not in there]:
+            keys = m["keys"] if "keys" in m else ms_movie_keys(m)
+            none += not any(k.startswith("tmdb:") for k in keys)
+            for k in keys:
                 if k.startswith("tmdb:"):
                     pr = played.get(str(m.get("Id"))) or {}
                     _ls_put(out, k, {"rk": str(m.get("Id")), "title": m.get("Name"),
@@ -1493,8 +1511,9 @@ def ms_ls_section(mc, sec):
             if r.get("finished"):
                 finished.add(r["series"])
             ls_ms_season_play(by_season[r["series"]], r)
-    none = 0
+    none, there = 0, set()
     for s in mc.items("/Items", IncludeItemTypes="Series", Fields="ProviderIds,DateCreated", **q):
+        there.add(str(s.get("Id")))
         tv = _pids(s).get("tvdb", "")
         none += not tv.isdigit()
         if tv.isdigit():
@@ -1509,6 +1528,11 @@ def ms_ls_section(mc, sec):
                                                            (listed.get(str(s.get("Id"))) or {}).items()},
                                         "seasons_play": dict(by_season.get(str(s.get("Id"))) or {})})
     mc.no_ids[sec["key"]] = (sec.get("title"), "series with no tvdb id", none)
+    mc.loose_plays[sec["key"]] = sum(1 for r in played.values() if not r["series"])
+    lost = any_play - there
+    if lost:
+        raise RuntimeError(f"{plural_n(len(lost), 'show')} that someone played {'is' if len(lost) == 1 else 'are'} missing from "
+                           f"{mc.label}'s own list of {sec.get('title') or 'its TV library'}: scan that library there")
     return out
 
 

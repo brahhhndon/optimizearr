@@ -433,20 +433,27 @@ def ls_plex_section(pc, sec):
     """-> {state key: {"rk", "title", "last" (lastViewedAt), "added"}} for the section's movies or shows"""
     if isinstance(pc, MediaServerClient):
         return ms_ls_section(pc, sec)
-    out = {}
-    if sec["type"] == "movie":
+    out, none, movie = {}, 0, sec["type"] == "movie"
+
+    def done():
+        pc.no_ids = dict(getattr(pc, "no_ids", None) or {}, **{sec["key"]: (
+            sec.get("title"), "movie(s) with no tmdb id" if movie else "series with no tvdb id", none)})
+        return out
+    if movie:
         for m in pc.paged(f"/library/sections/{sec['key']}/all", type=1, includeGuids=1):
+            none += not any(k.startswith("tmdb:") for k in plex_movie_keys(m))
             for k in plex_movie_keys(m):
                 if k.startswith("tmdb:"):
                     _ls_put(out, k, {"rk": str(m.get("ratingKey")), "title": m.get("title"),
                                      "played": plex_was_played(m), "last": _ts(m.get("lastViewedAt")), "added": _ts(m.get("addedAt"))})
-        return out
+        return done()
     for s in pc.paged(f"/library/sections/{sec['key']}/all", type=2, includeGuids=1):
         tv = plex_show_tvdb(s)
+        none += not tv
         if tv:
             _ls_put(out, f"tvdb:{tv}", {"rk": str(s.get("ratingKey")), "title": s.get("title"),
                                         "played": plex_was_played(s), "last": _ts(s.get("lastViewedAt")), "added": _ts(s.get("addedAt"))})
-    return out
+    return done()
 
 
 def plex_was_played(m):
@@ -495,7 +502,8 @@ def ls_find_collection(pc, sec, title):
 
 def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, window, extra=None):
     """_ls_judge_own, then the other media servers' plays (extra["others"], ls_other_plays): asked only of a title that is a
-    candidate already, so a play there can keep a title and never pick one. A series kept by season: it counts for each season"""
+    candidate already, so a play there can keep a title and never pick one. A series kept by season: it counts for each season.
+    Plex's rows take Tautulli's play of the item itself too: its title there and the arr's can differ"""
     args = (model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, window)
     got = _ls_judge_own(*args, extra)
     rows = [(srv, r) for srv, d in ((extra or {}).get("others") or {}).items() for r in d.get(ls_key(app, it)) or []] if got[0] else []
@@ -503,7 +511,8 @@ def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, wi
         return got
     tr = extra.get("_trace")
     dark = next((srv for srv, r in rows if r.get("unread") or r.get("undated") or r.get("played") and not r.get("last")), None)
-    last, srv = max(((r.get("last") or 0, srv) for srv, r in rows), default=(0, ""))
+    last, srv = max((max(r.get("last") or 0, ((watch or {}).get(_plex_key(r.get("rk"))) or {}).get("last") or 0
+                         if srv == "plex" else 0), srv) for srv, r in rows)
     if dark:
         why = f"{LS_LABEL[dark]} has it too and can't say when it was last played"
     elif not last:
@@ -1096,7 +1105,9 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != ls_server(conf, n)}
         if lib.get("skip_watchlisted") and (opts.get("more") or {}).get("watchlist_note"):
             extra["notes"].append(opts["more"]["watchlist_note"])
-        others = [(w, warn) for s, kind, w, warn in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
+        loose = (getattr(pc, "loose_plays", None) or {}).get(sec["key"])
+        others = [(ls_loose_words(ls_server(conf, n), loose), True)] if loose else []
+        others += [(w, warn) for s, kind, w, warn in (opts.get("more") or {}).get("other_notes") or [] if s != ls_server(conf, n) and
                   kind in (None, "movie" if app == "radarr" else "show")]
         extra["notes"] += [w for w, _warn in others]
         extra["unseen"] = [w for w, warn in others if warn]
@@ -1146,7 +1157,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                         dels[k] = ls_cand_row(k, it, plex, r2, sk2, extra)
         nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
         out[n] = {"section": sec, "cands": cands, "why": why, "items": byk, "plex": plex, "app": app,
-                  "no_ids": f"{nid[2]} {nid[1]} in {pc.label} (never matched, so never in the collection)"
+                  "no_ids": f"{nid[2]} {nid[1]} in {LS_LABEL[ls_server(conf, n)]} (never matched, so never in the collection)"
                   if nid and nid[2] else "", "del_cands": dels, "notes": extra.get("notes") or [],
                   "free_pct": extra.get("free_pct"), "lib": lib, "extra": extra, "profiles": profiles}
     return out
@@ -1948,6 +1959,10 @@ def ls_uncounted_plays(c, names=None):
     return out
 
 
+def ls_loose_words(srv, n):
+    return f"{plural_n(n, 'played episode')} in {LS_LABEL[srv]} under no show: a play of one there can't keep a title here."
+
+
 def ls_other_plays(model, conf, names):
     """1.2.8: what the media servers that aren't a library's own say of its titles -> ({server: {state key: [each item's row, as
     ls_plex_section gives it]}}, notes [(server, "movie", "show" or None for both, words,
@@ -1978,6 +1993,9 @@ def ls_other_plays(model, conf, names):
                         got[k] += r.get("rows") or [r]
                     found += len(rows)
                     nid = (getattr(pc, "no_ids", None) or {}).get(sec["key"])
+                    loose = (getattr(pc, "loose_plays", None) or {}).get(sec["key"])
+                    if loose:
+                        notes.append((srv, kind, ls_loose_words(srv, loose), True))
                     if nid and nid[2]:
                         notes.append((srv, kind, f"{nid[2]} {nid[1]} in {LS_LABEL[srv]}: a play of one there can't keep a title here.", True))
                     elif not rows:
@@ -1988,6 +2006,9 @@ def ls_other_plays(model, conf, names):
             for name in getattr(pc, "mixed_libs", None) or ():
                 notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} mixes movies and TV: it isn't read, so no play there can "
                               "keep a title here.", True))
+            for name in getattr(pc, "other_libs", None) or ():
+                notes.append((srv, None, f"{LS_LABEL[srv]}'s library {name} is one for home videos: it isn't read, so no play there "
+                              "can keep a title here.", True))
         except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
             raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title. "
                                f"{LS_LEAVE_OUT[srv]}. The error: {redact(str(e))[:120]}") from None
@@ -3865,7 +3886,7 @@ def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts, srv=Non
                 ud = x["UserData"]
                 seen.add(x.get("ParentIndexNumber") if seasons is not None else
                          rk if app != "radarr" or str(x.get("Id")) == rk else None)
-                if ud.get("Played") or ud.get("PlayCount"):
+                if ms_was_played(ud):
                     lasts.append(_ms_ts(ud.get("LastPlayedDate")) or now_ts)     # played, no date: count it now
         if seasons is None and rk not in seen:    # an id that is gone (an upgrade gives a new one) answers an empty list
             raise RuntimeError(f"{pc.label}'s users' lists don't hold it")

@@ -48,7 +48,8 @@ below are the same settings in the config file.
    history** off (`"watch_history": false`). The Leaving Soon page and the Delete confirm then say that its plays aren't counted.
    Plex can't be left out while it is set up. Without Tautulli it tells only the plays of its token's own account, and both pages
    say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
-   mixes movies and TV isn't read, and the page names it.
+   mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
+   episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
