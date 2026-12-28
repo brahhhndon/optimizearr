@@ -343,6 +343,7 @@ QUEUE_STAYS_WORDS = "stays in the queue until it finishes, because its torrent h
 
 
 KEEP_LATE = "not read yet)"             # how _away_reason's words end when its time ran out: the next snapshot goes on
+KEEP_UNREAD = "couldn't be read just now)"      # and when a client didn't give a file list: the next snapshot asks again
 
 
 def queue_hold_staying(rows):
@@ -352,9 +353,11 @@ def queue_hold_staying(rows):
         if r.get("stays") and not r.get("held"):
             r.update(act=False, waiting="", held=QUEUE_STAYS_WORDS)
         elif r.get("act") and not r.get("held") and r["category"] != "malware" and \
-                str(r.get("keep_in_client") or "").endswith(KEEP_LATE):
+                str(r.get("keep_in_client") or "").endswith((KEEP_LATE, KEEP_UNREAD)):
             # 1.2.7: taken off now, its torrent would stay behind in the client, and no run would look at it again
-            r.update(act=False, held="the check for shared files isn't done yet; the next run goes on with it")
+            r.update(act=False, held="another torrent's file list couldn't be read; the next run asks for it again"
+                     if r["keep_in_client"].endswith(KEEP_UNREAD) else
+                     "the check for shared files isn't done yet; the next run goes on with it")
     return rows
 
 

@@ -360,7 +360,7 @@ class Steps(unittest.TestCase):
         self.assertEqual([(v["lib"], v["files"], v["bytes"]) for v in s["libs"]], [("films", 1, 18 * GB), ("shows", 1, 0)])
         self.assertEqual(s["aside"], {"off": 2, "stays": 1})
         w = words(S.render_storage({"view": "space", "libs": Page.LIBS, "space": T.space_steps(self.reps, self.conf, NOW)}, {"view": "space"}))
-        self.assertIn("2 not monitored and 1 whose profile doesn't upgrade them any more", w)
+        self.assertIn("2 not monitored and 1 whose profile upgrades no further by score", w)
 
     def test_which_files_the_search_never_takes(self):
         plist = [{"id": 1, "upgradeAllowed": True, "cutoffFormatScore": 100}, {"id": 2, "upgradeAllowed": False}]
@@ -728,11 +728,13 @@ class Page(unittest.TestCase):
         good = {"why": "", "since": "2024-01-01", "young": False, "window_days": 730, "titles": [t], "kept": {"played": 1},
                 "not_read": ["shows"]}
         odd = (None, [], {}, "x", -1, 1.5, True, [None], ["x"], [[1]], [[]], {"a": None}, 10 ** 15)
+        whole = lambda u: words(self.page(watch={"at": iso(1), "uhd_unplayed": u}, files=None))       # noqa: E731
+        end = whole(good)[-40:]
         for v in odd:
             for k in good:
-                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, **{k: v})}, files=None)
+                self.assertEqual(whole(dict(good, **{k: v}))[-40:], end, (k, v))
             for k in t:
-                self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, **{k: v})])}, files=None)
+                self.assertEqual(whole(dict(good, titles=[dict(t, **{k: v})]))[-40:], end, (k, v))
             for f in ([v, GB], [11, v], v):
                 self.page(watch={"at": iso(1), "uhd_unplayed": dict(good, titles=[dict(t, files=[f])])}, files=None)
 

@@ -5589,7 +5589,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
     # 1.2.1: the one cause that keeps every torrent, and its way out, once and not on every row
     for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
         inside, shut = said.startswith("It is in"), said.startswith(("A file or folder", "The files of another", "Other torrents' files"))
-        share = "It may use the same files. " if said.startswith("The files of another") else \
+        share = "It may use the same files. " if said.startswith(("The files of another", "The file list of another")) else \
             "They may use the same files. " if said.startswith("Other torrents") else "Another torrent there may use the same files. "
         notes.append(("warn", f"<b>{'A torrent stays' if inside else 'Torrents stay'} in {'its' if inside else 'their'} client.</b> "
                               f"{_e(said)}. {'' if inside else share}{_e(todo)} "

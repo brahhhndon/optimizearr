@@ -71,7 +71,8 @@ list holds nothing back: with no list, no title leaves its copy, and a title you
    for the base profile. A movie whose file isn't analyzed yet stays where it is (or, leaving a list, goes to the base).
 
 A new movie with lossless sound waits in its base profile until your next Apply. The config check still passes, and says how
-many wait. The upgrade search leaves those movies alone until then, so none loses its lossless sound.
+many wait. The upgrade search leaves those movies alone until then, so no upgrade search replaces it. Radarr itself still
+can, when a better release turns up in its feeds before you apply.
 Queue cleaning removes nothing by itself meanwhile.
 
 ## Styles of your own (1.1.1)

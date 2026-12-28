@@ -1544,6 +1544,7 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
 # 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
 APP_DOWN_ALERT = "app not answering"
+APP_DOWN_JOBS = 6                        # the jobs its words name: with a whole night's list the end was cut off
 ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
@@ -1579,8 +1580,9 @@ def disk_low_shown(v):
     return bool(v.get("low")) and (d is None or d >= DISK_SOON)
 
 
-# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes
-EVERY_RUN_ALERTS = {"keep fixed"}
+# low alerts that go out every time (one a run), not once a day: Keep it fixed's notice lists that run's changes,
+# and Leaving Soon says each title once (1.2.7: a run a few seconds earlier than the last one lost its household message)
+EVERY_RUN_ALERTS = {"keep fixed", "leaving soon: new", "leaving soon: due", "leaving soon: shrink"}
 ALWAYS_PUSH = {"verify failed", "queue clean safety stop", "config unreadable", "state not writable"}   # notify.levels can't lower these
 FLEET_LOOK_AGAIN = 240                     # a library that didn't answer: the Apps check's second look, seconds later
 REMIND_AFTER = (86400, 3 * 86400)          # an open problem is pushed again after 24 h and 72 h, then digest only
@@ -1645,6 +1647,13 @@ def verify_empty(summary):
     (empty, not searched yet: a, b)"): the upgrade search leaves only those out"""
     m = re.match(r"VERIFY PASSED\b.*\(empty, not searched yet: (.+)\)\s*\Z", str(summary or ""), re.S)
     return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+
+
+def lossless_waits(summary):
+    """"2 movies wait", from a passing config check's line, or "" """
+    m = re.search(r"\((\d+) movies? waits? to move to (?:its|their) Lossless copy: plan, then Apply\)", str(summary or ""))
+    n = int(m.group(1)) if m else 0
+    return f"{n:,} movie{' waits' if n == 1 else 's wait'}" if n else ""
 
 
 def verify_lossless_said(summary):
@@ -3529,7 +3538,7 @@ def launch_argv(args):
 # more would push both out, the per-library "not an upgrade" result would be lost (every library held) and an exit 1
 # without the heading would read as a failed job (code review 3, item 3)
 PROC_KEEP_LINES = 400
-PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY)
+PROC_PIN_STARTS = ("DRIFT:", arrtool.DRIFT_BY_LIBRARY, "  note: configured but not reachable: ")
 PROC_PIN_AFTER = 3          # summary_of shows the first 3 items under a heading that ends in ":"
 PROC_PIN_MAX = 16
 

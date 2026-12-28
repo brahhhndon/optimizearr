@@ -1975,10 +1975,13 @@ WRITERS_ON_FN = lambda: ()    # noqa: E731  the running Service's writers_on(): 
 
 def footer_changes_html():
     """1.2.7 (U6-1): what changes things here, true with and without a job that does so on its own"""
-    on = [str(x) for x in WRITERS_ON_FN() or ()]
+    try:
+        on = [str(x) for x in WRITERS_ON_FN() or ()]
+    except Exception:                       # noqa: BLE001  it is on every page, the error page too: the line without names
+        on = []
     names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
     return ("Jobs that change things are off until you turn them on"
-            + (f" (<a href='/settings?tab=schedule'>on now</a>: {_e(names)})" if on else "")
+            + (f" (<a href='/system/tasks'>on now</a>: {_e(names)})" if on else "")
             + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
             "its own. An upgrade replaces the old file.")
 
