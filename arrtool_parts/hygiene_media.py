@@ -1709,7 +1709,7 @@ def ms_watch_cache(model, kind, days, now_ts=None):
     p = state_path(model, f"{kind}-watch-stats.json")
     c = read_json_quiet(p)
     if isinstance(c, dict) and c.get("kv") == WATCH_KEY_VERSION and isinstance(c.get("at"), (int, float)) and \
-            c.get("days") == days and now_ts - c["at"] < WATCH_TTL and isinstance(c.get("stats"), dict):
+            c.get("days") == days and 0 <= now_ts - c["at"] < WATCH_TTL and isinstance(c.get("stats"), dict):
         return c
     mc = MediaServerClient(kind, model.c[kind])
     stats = ms_watch_stats(mc, days, now_ts)

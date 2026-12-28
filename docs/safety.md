@@ -23,7 +23,7 @@ This is the user's guide. The full list of writes, each with its gate in code, i
   Grab, Monitor, Remove…, Replace file…, Delete this copy…) and the Apps fixes work on every library, Read only
   included, each behind its own confirm page where it changes something.
 - **Every job that writes on its own is off:** the upgrade search (once on, it also puts back the release group on
-  fresh imports that lost it and renames them, unless `sweep.repair_imports` is false), fixing broken imports (repair-imports), keeping
+  imports since its last run, up to 30 days back, that lost it and renames them, unless `sweep.repair_imports` is false), fixing broken imports (repair-imports), keeping
   Plex's (or Jellyfin's, Emby's) date added after an upgrade (plex-addedat, media-addedat), Leaving Soon, refreshing
   the arr after a file you deleted (detect-deletions), and pausing torrents for the mover or when space runs low
   (mover-pause, space-pause), and testing failing indexers again (indexer-retest, which also needs its own tick to send

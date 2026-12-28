@@ -5411,7 +5411,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
         if stop_checking_ok(n, libs, down_):
             # Stop checking… is offered only when its press passes: a library another block still names (config_refs,
             # the rule stop_checking_check holds) gets the place that names it instead of the button
-            where = config_refs_where(cfg, n)
+            where = config_refs_where(cfg, n, removing=True)
             btn = (" " + post_form(CONFIG_POST, {"section": "stop_checking", "instance": n}, "Stop checking…", "small")
                    if not where else
                    " <span class=mut>· still named in " + ", ".join(

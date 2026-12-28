@@ -2469,7 +2469,7 @@ def _tautulli_watch_last(model, conf, now_ts):
             cache = json.load(fh)
         if isinstance(cache, dict) and cache.get("kv") == WATCH_KEY_VERSION and \
                 isinstance(cache.get("at"), (int, float)) and \
-                now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("last"), dict):
+                0 <= now_ts - cache["at"] < WATCH_TTL and isinstance(cache.get("last"), dict):
             return cache["last"]
     except (OSError, ValueError):
         pass
@@ -2535,8 +2535,14 @@ def load_meta(model, lenient=False):
     now_ts = time.time()
     for v in m.values():          # the owner's snooze has passed: the title is the sweep's again, backoff included
         if isinstance(v, dict) and v.get("manual") and (v.get("next") or 0) <= now_ts:
-            v.pop("manual", None)
+            v["was_skipped"] = [v.pop("manual"), v.get("next") or 0]
             v.update(streak=0, next=0)
+        elif isinstance(v, dict) and v.get("was_skipped"):
+            # 1.2.10: a clock that ran ahead ended this skip early. It holds again until its own date
+            was = v["was_skipped"]
+            if not v.get("manual") and isinstance(was, list) and len(was) == 2 and isinstance(was[1], (int, float)) and was[1] > now_ts:
+                v.update(manual=was[0], next=was[1])
+                del v["was_skipped"]
     sha = model.tool_info().get("data_sha")
     if m.get("_data_sha") != sha:
         for k, v in m.items():
@@ -2546,6 +2552,39 @@ def load_meta(model, lenient=False):
                 v.update(streak=0, next=0)
         m["_data_sha"] = sha
     return m
+
+
+REPAIR_LOOK_BACK_DAYS = 30       # after a long pause the two repairs of recent imports look back this far, no further
+
+
+def repair_look_back(since, now_ts, log=print):
+    """1.2.10: from when the search's two repairs read imports: their last run (since), three days back when that isn't
+    known or lies in the future (a clock that ran ahead), and never more than REPAIR_LOOK_BACK_DAYS: a rename can't be undone"""
+    if not isinstance(since, (int, float)) or not 0 < since <= now_ts:
+        return now_ts - 3 * 86400
+    if now_ts - since > REPAIR_LOOK_BACK_DAYS * 86400:
+        log(f"  recent imports were last looked at {(now_ts - since) / 86400:.0f} days ago: only the last {REPAIR_LOOK_BACK_DAYS} "
+            "days are looked at now. For older ones run repair-imports --days N (it only lists them without --apply)")
+        return now_ts - REPAIR_LOOK_BACK_DAYS * 86400
+    return since
+
+
+def formats_gone(model, clients, names, ver):
+    """1.2.10: the last config check passed, but an app put back from its own backup since holds none of it. Read once at the
+    start of a run -> ({library: [this tool's formats it doesn't hold]}, {libraries that couldn't be read})"""
+    lost, unread = {}, set()
+    for n in sorted(names):
+        R = Builder(model, n).build()
+        later = marker_formats(R) if n in (ver.get("rollout_pending") or []) else ()      # round 2 adds these
+        try:
+            have = {c.get("name") for c in clients[n][0].get("/customformat") or [] if isinstance(c, dict)}
+        except Exception:                      # noqa: BLE001  not read is not known to be there
+            unread.add(n)
+            continue
+        gone = sorted(set(R["cfs"]) - have - set(later))
+        if gone:
+            lost[n] = gone
+    return lost, unread
 
 
 def save_meta(model, meta):
@@ -4549,6 +4588,13 @@ def _cmd_sweep(model, args):
         unverified = sorted(managed_in_plan - set(ver.get("instances") or []))
         if unverified:                 # a `verify --only X` must not unlock the sweep for every other library
             die(f"verify did not cover {', '.join(unverified)}; run verify (without --only, or including them) first")
+        lost, unread = formats_gone(model, clients, managed_in_plan, ver)
+        if lost:
+            die("; ".join(f"{lib_app_name(model, n)} ({n}) doesn't hold this tool's formats any more ({_few(x)})" for n, x in sorted(lost.items()))
+                + ". Was it put back from a backup? Run the config check, then plan and apply. Nothing was searched.")
+        if unread:
+            print(f"  not searched in this run: {', '.join(sorted(unread))} (its formats couldn't be read just now)")
+            plan = {k: [r for r in rs if r["instance"] not in unread] for k, rs in plan.items()}
     if prot_sweep & {r["instance"] for rs in plan.values() for r in rs}:
         print("  protected libraries searched (missing and cutoff lanes, and own_score where you set a number, with "
               "Radarr/Sonarr's own search): "
@@ -4636,8 +4682,8 @@ def _cmd_sweep(model, args):
                 except Exception as e:
                     print(f"  cross-seed trigger skipped: {redact(str(e))[:120]}", flush=True)
             if sw.get("repair_imports", True):     # keep new imports scored as what was grabbed
-                since = state.get("_repair_since") or time.time() - 3 * 86400
                 stamp = time.time()
+                since = repair_look_back(state.get("_repair_since"), stamp)
                 try:
                     k = repair_recent_imports(model, clients, utc_from_ts(since).strftime(
                         "%Y-%m-%dT%H:%M:%SZ"), True, Journal(state_path(model, "journals", f"sweep-repairs-{now():%Y%m%d}.jsonl")),
@@ -4652,8 +4698,8 @@ def _cmd_sweep(model, args):
             # imports the arr holds as a Remux that are encodes: always looked for, set right only with
             # sweep.repair_quality (off by default; the owner turns it on)
             fix_q = sw.get("repair_quality") is True
-            since_q = state.get("_quality_since") or time.time() - 3 * 86400
             stamp_q = time.time()
+            since_q = repair_look_back(state.get("_quality_since"), stamp_q, lambda s_: None)     # said above
             try:
                 k, k_set = repair_quality_recent(
                     model, clients, utc_from_ts(since_q).strftime("%Y-%m-%dT%H:%M:%SZ"), fix_q,

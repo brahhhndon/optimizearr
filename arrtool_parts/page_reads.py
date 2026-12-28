@@ -2653,6 +2653,10 @@ def backup_diff(a, b):
     out["delay"], out["release"] = (_rows_diff(a, b, k)[:DIFF_CAP] for k in ("delayprofile", "releaseprofile"))
     ma = a.get("profile_map") if isinstance(a.get("profile_map"), dict) else {}
     mb = b.get("profile_map") if isinstance(b.get("profile_map"), dict) else {}
+    ia, ib = a.get("title_ids"), b.get("title_ids")
+    if isinstance(ia, dict) and isinstance(ib, dict):         # 1.2.10: a library set up again gives its titles new ids
+        ma, mb = ({(f"x{t[k][0]}" if isinstance(t.get(k), list) and t[k] and t[k][0] else k): v for k, v in m.items()}
+                  for m, t in ((ma, ia), (mb, ib)))
     out["titles"] = {"moved": sum(1 for k in set(ma) & set(mb) if ma[k] != mb[k]), "added": len(set(mb) - set(ma)),
                      "removed": len(set(ma) - set(mb))}
     out["changes"] = (out["formats_total"] + len(out["profiles"]["added"]) +
@@ -3324,7 +3328,7 @@ def cmd_restore(model, args):
         if on and not why:
             print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
         print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"
-                                    + ("; see above for what was left alone" if alone else "")))
+                                    + ("; left alone: " + "; ".join(re.split(r" \(|, |: ", x)[0] for x in alone) if alone else "")))
         if why:
             return 1
     if not args.apply:

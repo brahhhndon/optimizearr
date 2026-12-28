@@ -36,6 +36,9 @@ def two_libs():
 # every field that names a library, each set to name "radarr-old"
 NAMING = (
     ("sweep.protected_libraries", lambda c: c.update(sweep={"protected_libraries": ["radarr-old"]})),
+    ("sweep.own_score_under.radarr-old", lambda c: c.update(sweep={"own_score_under": {"radarr-old": 1600}})),
+    ("import_check.library_language.radarr-old",
+     lambda c: c.update(import_check={"library_language": {"radarr-old": "German"}})),
     ("queue_clean.protected_libraries", lambda c: c.update(queue_clean={"protected_libraries": ["radarr-old"]})),
     ("quality_repair.rename_only_libraries",
      lambda c: c.update(quality_repair={"rename_only_libraries": ["radarr-old"]})),

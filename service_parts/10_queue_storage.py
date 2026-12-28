@@ -1410,7 +1410,9 @@ def _storage_copies(d, q):
             + (f"<div><span class='pill p-note'>{goes_words(n)}: {_gb2(copies_twice_bytes(g, n))} back</span></div>"
                if n in smaller else "")
             + (f"<div><span class='pill p-warn'>damaged: {_e(rule['replace'][n][0])}. Replace it first</span></div>"
-               if n in rule["replace"] else "") + "</th>" for n in names) + "</tr>"
+               if n in rule["replace"] else "")
+            + ("<div><span class='pill p-warn'>not scanned yet: play it first</span></div>"       # 1.2.10: beside a damaged one
+               if smaller and n not in smaller and any(r.get("unscanned") for r in g["copies"][n]) else "") + "</th>" for n in names) + "</tr>"
         if g["app"] == "radarr":
             cols = {n: max(rs, key=lambda r: _int(r.get("size"))) for n, rs in g["copies"].items()}
 

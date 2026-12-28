@@ -217,8 +217,8 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 - **No out-of-date plans.** Apply refuses a plan made before something changed, takes a backup first, and checks
   afterwards that nothing is left to change. If the upgrade search is running, Apply pauses it first and it starts
   again after the check passes.
-- **One write to know about.** Once on, the upgrade search also restores the release group on fresh imports that lost
-  it and renames them (`sweep.repair_imports`).
+- **One write to know about.** Once on, the upgrade search also restores the release group on imports that lost it
+  since its last run, up to 30 days back, and renames them (`sweep.repair_imports`).
 
 > [!WARNING]
 > One container holding every key is a bigger target: never publish the page, its webhooks or port 8191 through a

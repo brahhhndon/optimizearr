@@ -906,6 +906,8 @@ def apply_confirm_text(f, pd, cfg, other_config=False, staged=None, failed="", p
             "Apply the plan?")
     first = [str(x.get("instance")) for x in libs if x.get("setup")]
     made = _when(plan_at or f.get('plan', ''))
+    # 1.2.10: the ones that do more than the list says elsewhere come first, never in "and N more"
+    staged.sort(key=lambda es: not any(e.get("kind") in ("import", "unlist") for e in es))
     # 1.0.10 (17): one staged change a line, never joined into one sentence
     lead = ("<p><b>You staged:</b></p><ul class=alist>" + "".join(
         f"<li>{_e(describe_row(es))}{(import_lines or {}).get(es[0].get('key'), '')}</li>" for es in staged[:10])

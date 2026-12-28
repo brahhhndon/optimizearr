@@ -5696,7 +5696,7 @@ class Service(PushRetry):
         if not stop_checking_ok(n, self.libs(), archived_down(fl if isinstance(fl, dict) else {})):
             raise ValueError("Stop checking is only for a library in the config that the last app check could not "
                              "reach and that is marked \"archived\": true (or named _archive…)")
-        why = config_refs_refusal(getattr(self, "cfg", None) or {}, n)   # Remove…'s rule: nothing else may name it
+        why = config_refs_refusal(getattr(self, "cfg", None) or {}, n, removing=True)   # Remove…'s rule: nothing else may name it
         if why:
             raise ValueError(why)
 
@@ -5709,10 +5709,10 @@ class Service(PushRetry):
         self._fix_journal(what, {"do": "stop-checking", "instance": n}, "attempt")
 
         def mutate(c):
-            why_ = config_refs_refusal(c, n)                # again, on the file as it is under the write lock
+            why_ = config_refs_refusal(c, n, removing=True)      # again, on the file as it is under the write lock
             if why_:
                 raise ValueError(why_)
-            (c.get("instances") or {}).pop(n, None)
+            config_library_out(c, n)
         going = self.stop_checking_keys(n)
         try:
             changed = self.save_config(mutate, f"stop checking {n} (taken out of instances)")
@@ -7829,7 +7829,8 @@ class Service(PushRetry):
         if pd.get("error") or not isinstance(pd.get("libraries"), list):
             return []
         here = {str(x.get("instance")): _int(x.get("changes")) for x in pd["libraries"] if isinstance(x, dict)}
-        clean = {n for n, c in here.items() if not c}
+        waits = {str(x.get("instance")) for x in pd["libraries"] if isinstance(x, dict) and x.get("unproven")}
+        clean = {n for n, c in here.items() if not c and n not in waits}      # 1.2.10: held back, so nothing was worked out
         if only:
             old = prev.get("others_clean") if isinstance(prev.get("others_clean"), list) else []
             clean |= {str(n) for n in old if n not in only}
@@ -18275,6 +18276,8 @@ class Service(PushRetry):
                         + (" (it failed the last integrity scan)" if c.get("bad") else " (the lower score)" if all(c.get("score") != k.get("score") for k in cps if str(k.get("instance")) in kept)
                            else " (the same score, but smaller)") + f": {gb_words(c.get('back_gb'))} back"
                         for c in goes if any(a["do"] == "delete-file" for a in acts)) or ""
+            if said and any(c.get("bad") for c in goes):         # 1.2.10: the one that stays may be no better
+                said += "".join(f"; {c.get('instance')}'s copy hasn't been scanned yet: play it first" for c in cps if c.get("unscanned"))
             fid = f"cp-{d.get('app')}-{_int(d.get('id'))}"
             it_ = add("storage", None, f"dup:{d.get('app')}:{d.get('id')}", _title(d),
                 "in " + ", ".join(f"{c.get('instance')} ("

@@ -1275,6 +1275,8 @@ def render_ro_exceptions(v):
 CONFIG_REF_WHERE = {
     "sweep": ("the upgrade search's Read only libraries (Settings → Libraries → Read only libraries)",
               RO_EXCEPTIONS_URL),
+    "sweep.own_score_under": ("your numbers for the Your own scores search (sweep.own_score_under in the config file)", None),
+    "import_check": ("Your language (import_check.library_language in the config file)", None),
     "queue_clean": ("Queue cleaning's protected libraries (Settings → Rules)",
                     "/settings?tab=rules&open=queue_clean#int-queue_clean"),
     "quality_repair": ("the quality label fix's Read only libraries (Settings → Libraries → Read only libraries)",
@@ -1301,12 +1303,41 @@ def leaving_soon_off(cfg):
     return isinstance(ls, dict) and ls.get("enabled") is not True
 
 
+OWN_LIBRARY_SETTINGS = (("sweep", "own_score_under", "its number for the Your own scores search"),
+                        ("import_check", "library_language", "its language"))
+
+
+def own_library_settings(cfg, name, drop=False):
+    """1.2.10 (K3-2): the settings that are one library's own (OWN_LIBRARY_SETTINGS), in words, as the config has them for
+    library name. drop: they are taken out of cfg too: a library added later under that name would take them on"""
+    out = []
+    for top, key, words in OWN_LIBRARY_SETTINGS:
+        b = cfg.get(top) if isinstance(cfg, dict) else None
+        d = b.get(key) if isinstance(b, dict) else None
+        if isinstance(d, dict) and name in d and not str(name).startswith("_"):
+            out.append(words)
+            if drop:
+                d.pop(name)
+                if not d:
+                    b.pop(key)
+    return out
+
+
+def config_library_out(c, name):
+    """library name out of the config c, as Remove… and Stop checking both do it: with its own number and language, and its
+    entry in a Leaving Soon that is off"""
+    (c.get("instances") or {}).pop(name, None)
+    if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
+        c["leaving_soon"]["libraries"].pop(name, None)
+    own_library_settings(c, name, drop=True)
+
+
 def config_refs(cfg, name):
     """where the config names library name outside its own instances entry: ["queue_clean.protected_libraries",
     "leaving_soon.libraries.radarr", ...]. Only the fields that hold library names (the config check reads each one
     as a library): sweep / queue_clean protected_libraries, quality_repair.rename_only_libraries, leaving_soon.libraries'
     keys, watch_audit.variant_rules[].libraries, bazarr's instances (one block or a list), sub_audit's instances keys
-    and skip_instances, detect_deletions.instances, fleet.skip and fleet.pairs (both sides), and the instances a
+    and skip_instances, sweep.own_score_under's and import_check.library_language's keys, detect_deletions.instances, fleet.skip and fleet.pairs (both sides), and the instances a
     plex / jellyfin / emby sections object lists under each section. A free string that happens to equal the name
     (a qBittorrent category in a category move, a Plex section called the same, fleet.baseline's app keys) is not a
     reference"""
@@ -1325,6 +1356,8 @@ def config_refs(cfg, name):
         if isinstance(v, dict) and name in v and not str(name).startswith("_"):
             out.append(f"{path}.{name}")
     in_list(blk("sweep").get("protected_libraries"), "sweep.protected_libraries")
+    in_keys(blk("sweep").get("own_score_under"), "sweep.own_score_under")
+    in_keys(blk("import_check").get("library_language"), "import_check.library_language")
     in_list(blk("queue_clean").get("protected_libraries"), "queue_clean.protected_libraries")
     in_list(blk("quality_repair").get("rename_only_libraries"), "quality_repair.rename_only_libraries")
     in_keys(blk("leaving_soon").get("libraries"), "leaving_soon.libraries")
@@ -1355,13 +1388,15 @@ def config_refs(cfg, name):
 
 def config_refs_where(cfg, name, removing=False):
     """config_refs as [(words, link or None)], one per block, in config_refs' order. removing: what still stands in
-    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't: Remove… takes its entry out too)"""
+    Remove…'s way (1.1.3, E-01: a Leaving Soon that is off doesn't, nor a library's own number or language: Remove… and
+    Stop checking take those out too)"""
     out = []
     for r_ in config_refs(cfg, name):
         top = re.split(r"[.\[]", r_, maxsplit=1)[0]
-        if removing and top == "leaving_soon" and leaving_soon_off(cfg):
+        if removing and (top == "leaving_soon" and leaving_soon_off(cfg) or
+                         r_.startswith(tuple(f"{t}.{k}." for t, k, _w in OWN_LIBRARY_SETTINGS))):
             continue
-        w_ = CONFIG_REF_WHERE.get(top, (f"the {top.replace('_', ' ')} settings", None))
+        w_ = CONFIG_REF_WHERE.get(".".join(r_.split(".")[:2])) or CONFIG_REF_WHERE.get(top, (f"the {top.replace('_', ' ')} settings", None))
         if w_ not in out:
             out.append(w_)
     return out
@@ -1609,11 +1644,10 @@ def instance_remove_mutation(f, cfg):
     i = insts[name]
 
     def mutate(c):
-        c["instances"].pop(name, None)
-        if leaving_soon_off(c) and isinstance(c["leaving_soon"].get("libraries"), dict):
-            c["leaving_soon"]["libraries"].pop(name, None)
+        config_library_out(c, name)
+    own = own_library_settings(cfg, name)
     return mutate, (f"remove {name} ({APP_NAMES.get(i.get('app'), i.get('app') or '?')}, {inst_mode_words(i)}) from "
-                    "Optimizearr's config. Every "
+                    "Optimizearr's config" + (f", with {' and '.join(own)}" if own else "") + ". Every "
                     "job stops reading it: the upgrade search, queue checks, audits and reports. Nothing changes in "
                     "Radarr/Sonarr itself, and its backups, journal and Keep/Efficient entries in overlay.json stay "
                     "(unused) so adding it back picks them up")
