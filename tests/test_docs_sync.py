@@ -191,9 +191,9 @@ class StatusPageDoc(unittest.TestCase):
         named = " ".join(para).split(" run once when")[0]
         for n in S.CATCH_UP_JOBS:
             self.assertIn(n, named, n)
-        for n in ("scorecard", "hdr-audit", "storage-audit"):
+        for n in ("detect-deletions", "queue-clean", "leaving-soon", "backup"):
             self.assertNotIn(n, S.CATCH_UP_JOBS)
-            self.assertNotIn(n, named)
+            self.assertNotIn(n, re.split(r"[ ,]+", named))
 
     def test_readme_block_scores_match_the_data(self):
         readme = _testenv.read(os.path.join(ROOT, "README.md"))

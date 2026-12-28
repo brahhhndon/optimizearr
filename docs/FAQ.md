@@ -280,7 +280,8 @@ service alone doesn't reach that. Change the step per library: [profiles.md](pro
 - **Watched titles first.** With Tautulli, Jellyfin or Emby, titles watched in the last 90 days go first; open Seerr
   requests can too.
 - **No grabs the arr would refuse.** The search waits while a root folder is below the arr's own minimum free space.
-- **A restart doesn't lose a night.** Reports that only read missed while it was down run once at start.
+- **A restart doesn't lose a night.** Reports that only read, weekly ones too, run once at start when they were
+  missed while it was down.
 
 **Your library and media server**
 
