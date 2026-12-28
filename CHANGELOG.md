@@ -141,7 +141,7 @@ No score changes, one new setting (for Plex), and nothing new is turned on.
 - **A profile that is still in use no longer fails the Apply.** The plan names the titles that use it and leaves it. Once
   they have moved, a later plan deletes it. The Apply's result names it, and the upgrade search leaves those titles out.
 - **No title moves into a profile that no plan sets up.** The move is left out and the plan says why. Until that is fixed, the
-  upgrade search leaves a title alone that belongs in Keep or Lossless, and queue cleaning removes nothing.
+  upgrade search leaves a title alone that belongs in Keep or Lossless, and while one waits, queue cleaning's own removals pause.
 - **An Apply that needs a second round says so.** Deleting the *File on disk* format by hand, or switching a feature off,
   ended in "check found something". Now it says part 1 of 2, and one more plan and Apply does the rest.
 - **Stop scoring it no longer leads to a delete.** With "Delete formats this tool didn't build" on, a format you chose to
@@ -169,8 +169,8 @@ No score changes, one new setting (for Plex), and nothing new is turned on.
   the older version, because it doesn't say everything they now check. Nothing is sent.
 - **Fix the label…, Set to 1080p… and Relabel… change only the files their page lists.** One shown as left alone, or that came later, waits for
   the next press. Relabel… now lists every file it changes.
-- **Empty expired…, Quarantine… and the torrent buttons do only what their confirm page lists.** A file or torrent shown as "left
-  alone" could be done too. Not so for Undo, Move back and the two Start torrents buttons: they check again when you press.
+- **Empty expired…, Quarantine… and the torrent buttons do only what their confirm page lists.** A file, subtitle or torrent shown as
+  "left alone" could be done too. Not so for Undo, Move back and the two Start torrents buttons: they check again when you press.
 
 **Safety**
 
@@ -183,6 +183,8 @@ No score changes, one new setting (for Plex), and nothing new is turned on.
 - **A play on any of your media servers now keeps a title.** With Plex and Jellyfin (or Emby) both set up, a library asked only
   its own server, so a movie watched yesterday on the other one could still be deleted. Without Tautulli, Plex tells only its
   own account's plays, and the page says so.
+- **"Franchise watched recently" counts those plays too,** for a movie of the same collection. One that was played, but nobody knows
+  when, counts as played now.
 - **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a server
   out, turn its **Read watch history** off. The page then says that its plays aren't counted.
 - **On Jellyfin 12, a title in a collection should no longer vanish from Leaving Soon's list.** It asks for the titles themselves now, not
@@ -209,11 +211,13 @@ No score changes, one new setting (for Plex), and nothing new is turned on.
 - **Undo this search run leaves finished downloads alone.** A torrent that was done and waited for its import could go with
   its files, though the confirm said it would be skipped. The list now names it, with why. So does one whose progress can't be
   read.
+- **Undo this search run works for NZBGet's downloads.** They were left off its list without a word.
 - **A title you unmonitor is no longer searched by the run that is under way.** Its list can be a day old. Now each title is
   looked at again right before its search: unmonitored or tagged to be left out by now, it is skipped. So is one in a Keep
   profile, when Keep titles are left out of searches.
 - **The upgrade search and queue cleaning can start again by themselves after this update, if you turned them on.** That is when the
-  config check failed only because of titles in a profile you are deleting, or your own "· Keep", "· Efficient" or x264 names.
+  config check failed before and passes now, for instance because of titles in a profile you are deleting, or a move or a delete that
+  this version no longer plans.
 - **Don't want that yet?** Turn both off on Settings → Schedule before you update. The search asks for new files, and queue cleaning removes
   bad downloads, without a press.
 

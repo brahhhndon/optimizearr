@@ -860,6 +860,9 @@ def ls_more_refusal(app, it, lib, rq, extra, now_ts):
             sib = [(t, x) for i, t, x in (extra.get("franchise") or {}).get(int(col), []) if i != it.get("id") and x]
             if sib:
                 t, x = max(sib, key=lambda s: s[1])
+                if x == LS_PLAY_UNKNOWN:
+                    return "keep_franchise_watched_days", (f"when {t}, in the same collection, was last played isn't known "
+                                                           f"(keep_franchise_watched_days {fd:g})")
                 if days(x) < fd:
                     return "keep_franchise_watched_days", (f"{t}, in the same collection, was played {days(x):.0f} d "
                                                            f"ago (keep_franchise_watched_days {fd:g})")
@@ -1126,7 +1129,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
                                                     window, now_ts)
             extra["plays"], extra["people"] = plex_cache["users"]
         if lib.get("keep_franchise_watched_days") and app == "radarr":
-            extra["franchise"] = ls_franchise(items, plex, watch, extra.get("plex"))
+            extra["franchise"] = ls_franchise(items, plex, watch, extra.get("plex"), extra["others"])
         if lib.get("free_target_gb") or lib.get("free_target_percent"):
             try:
                 extra["free_space"] = ls_free_space(cli)
@@ -2768,20 +2771,34 @@ def ls_free_pct(cli):
     return round(100.0 * fs[0] / fs[1], 1) if fs else None
 
 
-def ls_franchise(items, plex, watch, by_item=False):
+LS_PLAY_UNKNOWN = math.inf        # a play whose date nobody knows, in ls_franchise: it counts as one now
+
+
+def ls_franchise(items, plex, watch, by_item=False, others=None):
     """keep_franchise_watched_days: {Radarr collection tmdb id: [(movie id, title, last play)]} for the movies in a
-    collection (last play: Tautulli or the media server, whichever is later; None when never). by_item: the library's
-    server is Plex, so Tautulli's rows are looked up by its item too"""
+    collection (last play: Tautulli or a media server, whichever is later; None when never). by_item: the library's
+    server is Plex, so Tautulli's rows are looked up by its item too. others (1.2.8): the other media servers' plays
+    (ls_other_plays), as ls_judge counts them. A play without a date and one that can't be known: LS_PLAY_UNKNOWN"""
     out = collections.defaultdict(list)
     for it in items or []:
         col = (it.get("collection") or {}).get("tmdbId") if isinstance(it, dict) and \
             isinstance(it.get("collection"), dict) else None
         if not _plain_int(col) or not col:
             continue
-        p = plex.get(ls_key("radarr", it) or "") or {}
+        key = ls_key("radarr", it) or ""
+        p = plex.get(key) or {}
         w = _watch_lookup(watch, "radarr", it.get("title"), it.get("year"), p.get("rk") if by_item else None) \
             if watch else None
-        last = max([x for x in ((w or {}).get("last"), p.get("last")) if x] or [0]) or None
+        rows = p.get("rows") or [p]
+        last = max([x for x in ((w or {}).get("last"), *(r.get("last") for r in rows)) if x] or [0]) or None
+        dark = any(r.get("unread") for r in rows) or not last and any(r.get("played") for r in rows)
+        for srv, d in (others or {}).items():
+            for r in d.get(key) or []:
+                dark = dark or r.get("unread") or r.get("undated") or r.get("played") and not r.get("last")
+                seen = ((watch or {}).get(_plex_key(r.get("rk"))) or {}).get("last") if srv == "plex" else None
+                last = max(last or 0, r.get("last") or 0, seen or 0) or None
+        if dark:
+            last = LS_PLAY_UNKNOWN
         out[int(col)].append((it.get("id"), it.get("title"), last))
     return dict(out)
 

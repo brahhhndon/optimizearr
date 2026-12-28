@@ -2222,6 +2222,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
                     held["keep"].append(n)
                 elif not unmanaged_ok:
                     held["off"].append(n)
+                elif n in stopped:             # 1.2.8: as below
+                    held["zero"].append(n)
                 elif not cleanup_shape_ok(n, c):
                     held["shape"].append(n)
                 else:

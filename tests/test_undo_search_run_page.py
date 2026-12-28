@@ -194,6 +194,24 @@ class Page(D.HttpBase):
         self.assertIn("Removed 1 download of the 1 you confirmed", said)
         self.assertIn("no longer in the queue", said)
 
+    def test_a_download_whose_id_cannot_be_used_is_said(self):
+        """1.2.8 (removes-1): it was left out without a word, and the page said nothing was downloading"""
+        self.start()
+        ck = self.login()
+        nzb = f"radarr|{'0f3c' * 8}|queue"
+        rows = self.out["preview"]["remove"]
+        rows[0]["id"], rows[1]["id"] = nzb, "radarr|[redacted]|queue"
+        body = self.get(ck)[1].decode()
+        self.assertEqual(re.findall(r"name=id value='([^']+)'", body), [nzb, "radarr|sabnzbd_nzo_9|queue"])
+        self.assertIn("1 download of this run is still downloading, but its id can't be used here", body)
+        for x in rows:
+            x["id"] = "radarr|[redacted]|queue"
+        self.svc.act_at.clear()
+        body = self.get(ck)[1].decode()
+        self.assertIn("Nothing to take out of the queue", body)
+        self.assertIn("3 downloads of this run are still downloading, but their ids", body)
+        self.assertNotIn("None of the downloads", body)
+
     def test_the_tick_the_count_and_the_ids_are_checked_before_arrtool_runs(self):
         self.start()
         ck = self.login()

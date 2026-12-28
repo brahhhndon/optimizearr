@@ -3023,6 +3023,20 @@ def _other_searches(model, jdir, name, start, end):
     return out
 
 
+def search_undo_print(**kw):
+    """act_print, with each download's id whole (1.2.8): Radarr and Sonarr give an NZBGet download one of 32 hex characters, which
+    the redactor takes for a key, and the page sends the id back. Only an id of the page's own shape; a key this run knows still goes"""
+    whole = lambda i, hid: _redact_known(i) if isinstance(i, str) and SEARCH_UNDO_ID_RX.match(i) else hid           # noqa: E731
+    out = redact_tree(kw)
+    for was, now_ in ((kw.get("skipped"), out.get("skipped")), (kw.get("errors"), out.get("errors")),
+                      ((kw.get("preview") or {}).get("remove"), (out.get("preview") or {}).get("remove"))):
+        for x, y in zip(was or [], now_ or []):
+            y["id"] = whole(x["id"], y["id"])
+    if "removed" in kw:
+        out["removed"] = [whole(i, h) for i, h in zip(kw["removed"], out["removed"])]
+    print(json.dumps(out), flush=True)
+
+
 def cmd_undo_search_run(model, args):
     """Undo this search run…: the downloads one upgrade-search run started that are still in Radarr/Sonarr's queue,
     and with --apply --understood their removal, the confirm's ids only, each checked again right before its send.
@@ -3111,7 +3125,7 @@ def cmd_undo_search_run(model, args):
     if ids is None:
         res["remove"] = [r[4] for r in rows[:SEARCH_UNDO_MAX]]
         res["more"] = max(0, len(rows) - SEARCH_UNDO_MAX)
-        act_print(ok=True, preview=res)
+        search_undo_print(ok=True, preview=res)
         return 0
     want = list(ids)
     by_id = {r[4]["id"]: r for r in rows}
@@ -3161,6 +3175,6 @@ def cmd_undo_search_run(model, args):
                 ": it may or may not have been removed" if write_outcome(e) == "unknown" else "")})
         finally:
             cli.search_undo, cli.journal = {}, None
-    act_print(ok=True, removed=done, skipped=skipped, errors=errors,
-              journal=os.path.basename(jpath) if done or errors else None)
+    search_undo_print(ok=True, removed=done, skipped=skipped, errors=errors,
+                      journal=os.path.basename(jpath) if done or errors else None)
     return 0 if not errors else 1

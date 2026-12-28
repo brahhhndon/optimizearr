@@ -143,7 +143,7 @@ class Move(unittest.TestCase):
 
     def act(self, do, target, **kw):
         args = argparse.Namespace(do=do, target=target, preview=kw.pop("preview", False),
-                                  understood=kw.pop("understood", False))
+                                  understood=kw.pop("understood", False), subs=kw.pop("subs", None))
         return T.act_quarantine(self.m, args, self.jpath, lambda **r: self.out.append(r), clients=self.clients,
                                 snap=kw.pop("snap", self.snap), day="20261208")
 
@@ -227,6 +227,46 @@ class Move(unittest.TestCase):
         self.act("quarantine-undo", self.out[-1]["batch"])
         for p in subs + [self.stray]:
             self.assertTrue(os.path.isfile(p), p)
+
+    def test_only_the_subtitles_the_confirm_said_go_along(self):
+        """1.2.8 (removes-2): they were looked up again at the press, whatever the page said of them"""
+        base = os.path.splitext(self.stray)[0]
+        goes, used = touch(base + ".en.srt"), touch(base + ".fr.srt")
+        real = T.quarantine_references
+        with mock.patch.object(T, "quarantine_references", lambda *a: ({*real(*a)[0], used}, "")):
+            self.act("quarantine", self.ids(self.stray), preview=True)
+        p = self.out[-1]["preview"]
+        self.assertEqual([r["ok"] for r in p["rows"]], [True, True, False])                     # one is shown as left alone
+        self.assertEqual(S.client_confirm_text({"do": "quarantine"}, p).count("goes with it"), 1)       # only of the one that does
+        said = S.client_confirm_keep({"do": "quarantine"}, p)
+        self.assertEqual(said, "s" + T.quarantine_id(goes)[:T.QUARANTINE_SUB_ID])
+        late = touch(base + ".nl.srt")                                                          # and one comes after the page
+        for bad in ("", "x", said + "0", said + ",", self.ids(goes)):
+            with self.assertRaises(T.Abort):
+                self.act("quarantine", self.ids(self.stray), understood=True, subs=bad)
+        self.act("quarantine", self.ids(self.stray), understood=True, subs=said)
+        self.assertEqual([os.path.exists(x) for x in (self.stray, goes, used, late)], [False, False, True, True])
+        self.assertIn("2 refused", self.out[-1]["message"])
+
+    def test_a_confirm_that_lists_no_subtitle_moves_none(self):
+        base = os.path.splitext(self.stray)[0]
+        self.act("quarantine", self.ids(self.stray), preview=True)
+        said = S.client_confirm_keep({"do": "quarantine"}, self.out[-1]["preview"])
+        self.assertEqual(said, "s")
+        late = touch(base + ".srt")
+        self.act("quarantine", self.ids(self.stray), understood=True, subs=said)
+        self.assertEqual((os.path.exists(self.stray), os.path.exists(late)), (False, True))
+
+    def test_one_confirm_takes_so_many_subtitles(self):
+        base = os.path.splitext(self.stray)[0]
+        for i in range(3):
+            touch(f"{base}.{i}.srt")
+        with mock.patch.object(T, "QUARANTINE_SUBS_MAX", 2):
+            self.act("quarantine", self.ids(self.stray), preview=True)
+        rows = self.out[-1]["preview"]["rows"]
+        self.assertEqual([r["ok"] for r in rows], [True, True, True, False])
+        self.assertIn("at most", rows[3]["why"])
+        self.assertLess(3 * 100 * 19 // 3 + T.QUARANTINE_SUBS_MAX * T.QUARANTINE_SUB_ID + 500, S.ACT_FORM_MAX)        # 100 ids and these
 
     def test_the_kept_copys_subtitles_stay_with_it(self):
         d = os.path.dirname(self.stray)
@@ -361,7 +401,9 @@ class Page(SC.Page):
 
         def run(args, timeout):
             ran.append(args)
-            out = {"ok": True, "preview": {"rows": [{"id": T.quarantine_id(f), "src": f, "dst": "/q/old.mkv", "size": 64, "ok": True}]}} \
+            out = {"ok": True, "preview": {"rows": [{"id": T.quarantine_id(f), "src": f, "dst": "/q/old.mkv", "size": 64, "ok": True},
+                                                        {"src": f + ".srt", "sidecar_of": f, "ok": True, "sub": "0123456789"},
+                                                        {"src": f + ".x", "sidecar_of": f, "ok": False, "sub": "9876543210"}]}} \
                 if "--preview" in args else {"ok": True, "message": "moved"}
             return subprocess.CompletedProcess(args, 0, json.dumps(out) + "\n", "")
         self.svc.act_runner = run
@@ -374,7 +416,12 @@ class Page(SC.Page):
         self.assertIn("error=", h["Location"])
         self.assertEqual(len(ran), n)
         code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1"))
-        self.assertEqual(ran[-1][-4:], ["act", "--do=quarantine", f"--target={T.quarantine_id(f)}", "--understood"])
+        self.assertIn("error=", h["Location"])                       # 1.2.8: a page that doesn't say which subtitles go along
+        self.assertIn("doesn't say which subtitles", str(list(self.svc.flash.values())[-1]))
+        self.assertEqual(len(ran), n)
+        self.assertIn("name='keep' value='s0123456789'", page)
+        code, _, h = self.req("POST", "/act", self.html(ck), dict(form, confirmed="1", understood="1", keep="s0123456789"))
+        self.assertEqual(ran[-1][-5:], ["act", "--do=quarantine", f"--target={T.quarantine_id(f)}", "--subs=s0123456789", "--understood"])
         # a path is never accepted as a target
         with self.assertRaises(ValueError):
             self.svc.act_args({"do": "quarantine", "target": f})

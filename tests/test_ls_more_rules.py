@@ -152,6 +152,33 @@ class Rules(Judge):
         self.assertIn("Bravo", why)
         self.assertTrue(self.judge("radarr", a, {"keep_franchise_watched_days": 10}, {"franchise": fr}, plex=plex)[0])
 
+    def test_franchise_on_the_other_servers(self):
+        """1.2.8 (deletes-1): the latest play of all servers counts, and one nobody can date counts as now"""
+        a = dict(F.movie(1, "Alpha", 101), collection={"tmdbId": 9})
+        b = dict(F.movie(2, "Bravo", 102), collection={"tmdbId": 9})
+        old = NOW - 800 * DAY
+
+        def judge(own=None, others=None, watch=None, lib=90):
+            plex = {"tmdb:101": plex_row("11", old), "tmdb:102": dict(plex_row("12", old), **(own or {}))}
+            fr = T.ls_franchise([a, b], plex, watch or {}, False, others)
+            return self.judge("radarr", a, {"keep_franchise_watched_days": lib}, {"franchise": fr}, plex=plex)[:2]
+        there = lambda **r: {"emby": {"tmdb:102": [{"rk": "e1", "last": old, "played": True}, dict({"rk": "e2", "last": None}, **r)]}}   # noqa: E731
+        self.assertTrue(judge(others=there())[0])                                  # an item there that nobody played
+        self.assertTrue(judge(others={"emby": {"tmdb:777": [{"rk": "e3", "last": NOW}]}})[0])           # another movie
+        self.assertEqual(judge(others=there(last=NOW - 20 * DAY, played=True)),
+                         (False, "Bravo, in the same collection, was played 20 d ago (keep_franchise_watched_days 90)"))
+        self.assertTrue(judge(others=there(last=NOW - 20 * DAY, played=True), lib=10)[0])
+        dark = (False, "when Bravo, in the same collection, was last played isn't known (keep_franchise_watched_days 90)")
+        for r in ({"played": True}, {"unread": True}, {"last": old, "undated": True}):
+            self.assertEqual(judge(others=there(**r)), dark, r)
+        for own in ({"last": None, "played": True}, {"unread": True}):                 # its own server's too
+            self.assertEqual(judge(own), dark, own)
+        two = {"ambiguous": 2, "last": None, "rows": [plex_row("12", old), plex_row("13", NOW - 5 * DAY)]}
+        self.assertIn("was played 5 d ago", judge(two)[1])
+        plex = {"plex": {"tmdb:102": [{"rk": "77", "last": None}]}}                    # Tautulli's play of the Plex item
+        self.assertIn("was played 3 d ago", judge(others=plex, watch={T._plex_key("77"): {"last": NOW - 3 * DAY}})[1])
+        self.assertEqual(S.ls_skip_words(dark[1]), "when another movie of its collection was last played isn't known")
+
     def test_trace(self):
         tr = []
         self.judge("radarr", F.movie(1, "Alpha", 101), {"min_size_gb": 9}, {"_trace": tr})
