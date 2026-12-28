@@ -832,6 +832,59 @@ class EarlyImport(unittest.TestCase):
             self.assertIsNone(T.early_import(r, rel))
         self.assertIsNone(T.early_import(self.rec("readme.mkv"), ""))        # its grab isn't known
 
+    REL = "Quiet.Pines.S06E06.The.Long.Night.1080p.AMZN.WEB-DL.DDP5.1.H.264-GRP"
+
+    def fit(self, name, rel, title, **ep):
+        return T.name_fits(name + ".mkv", rel, {"title": title}, [ep])
+
+    def test_a_number_or_a_common_word_is_no_sign(self):
+        """1.2.10: "1080", "264" and "web" are in nearly every release name, so these gave no row"""
+        for f in ("readme", "readme1", "readme 6", "read me 2", "sample", "sample 2", "web", "web-dl", "1080p", "h264",
+                  "WEB.h264.1080p", "AMZN.WEB-DL.DDP5.1.H.264", "x265.10bit", "video1", "movie 3", "new 2026 movie",
+                  "Other.Film.2024.1080p.WEB.h264", "install codec 1", "00001", "12", "password 123", "setup2", "download"):
+            got = T.early_import(self.rec("C:\\downloads\\x\\" + f + ".mkv"), self.REL)
+            self.assertEqual((got or {}).get("file"), f + ".mkv", f)
+            self.assertIsNone(T.early_import(self.rec(f + ".mkv"), ""), f)          # its grab isn't known
+
+    def test_good_early_files_give_no_row(self):
+        air = "2026-12-31T04:30:00Z"
+        cases = [
+            (self.REL, "Quiet Pines", {"seasonNumber": 6, "episodeNumber": 6}, (
+                "Quiet.Pines.S06E06.1080p.WEB.h264-GRP", "s06e06", "6x06", "e06", "Episode 6", "606", "0606", "06", "6", "quiet pines",
+                "quietpines606.1080p", "grp-quietpines.s06e06", "x-GRP", "The Long Night", "long.night.2160p.x265", "S06.Part.6.1080p",
+                "Quiet.Pines.606.720p.HDTV.x264", "qp.s06e05e06")),
+            ("Late.Desk.2026.12.30.Some.Guest.1080p.WEB.h264-GRP", "Late Desk", {
+                "seasonNumber": 12, "episodeNumber": 70, "airDate": "2026-12-30", "airDateUtc": air}, (
+                "late.desk.2026.12.30", "2026-12-30", "20261230", "261230", "1230", "Some.Guest.1080p")),
+            ("[Subs] Blade Garden - 1071 (1080p) [ABCD1234]", "Blade Garden", {
+                "seasonNumber": 21, "episodeNumber": 180, "absoluteEpisodeNumber": 1071}, (
+                "[Subs] Blade Garden - 1071 (1080p) [ABCD1234]", "1071", "[Subs] 1071 [1080p]", "bg_1071_1080p_hevc_10bit")),
+            ("[Subs] Blade Garden S2 - 05 [1080p]", "Blade Garden", {
+                "seasonNumber": 1, "episodeNumber": 17, "absoluteEpisodeNumber": 17, "sceneSeasonNumber": 2, "sceneEpisodeNumber": 5}, (
+                "05", "205", "17v2", "Ep05")),
+            ("Quiet.Pines.S00E12.Behind.the.Pines.1080p.WEB.h264-GRP", "Quiet Pines", {"seasonNumber": 0, "episodeNumber": 12}, (
+                "Quiet.Pines.S00E12", "Behind the Pines", "special 12", "12.1080p")),
+            ("1923.S02E03.1080p.WEB.h264-GRP", "1923", {"seasonNumber": 2, "episodeNumber": 3}, ("1923.1080p.web", "1923.203", "203")),
+            ("ER.S20E02.1080p.WEB.h264-GRP", "ER", {"seasonNumber": 20, "episodeNumber": 2}, ("er.web.h264", "er.2002", "2002.1080p")),
+            ("9-1-1.S09E04.1080p.WEB.h264-GRP", "9-1-1", {"seasonNumber": 9, "episodeNumber": 4}, ("911.904", "9-1-1.web")),
+            ("Web.Therapy.S01E02.1080p.WEB.h264-GRP", "Web Therapy", {"seasonNumber": 1, "episodeNumber": 2}, ("web.therapy", "web")),
+            ("The.Who.Knows.S01E02.1080p.WEB-GRP", "The Who Knows", {"seasonNumber": 1, "episodeNumber": 2}, ("who.knows.1080p",)),
+            ("Elan.Vital.S01E02.1080p.WEB-GRP", "\u00c9lan Vital", {"seasonNumber": 1, "episodeNumber": 2}, ("elan.vital",)),
+            ("Titan.S01E05.1080p.WEB-GRP", "\u9032\u6483", {"seasonNumber": 1, "episodeNumber": 5}, ("\u9032\u6483 05",))]
+        for rel, title, ep, names in cases:
+            for f in names:
+                self.assertEqual(self.fit(f, rel, title, **ep), "fits", (title, f))
+        for f in ("a8f3c9d2e1b04f7788aa12", "kJ3hf82KslQ0pZx91mNb"):         # scrambled: it says nothing, so no row
+            self.assertNotEqual(self.fit(f, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
+            self.assertIsNone(T.early_import(self.rec(f + ".mkv"), self.REL), f)
+        self.assertEqual(self.fit("kJ3hf82KslQ0pZx91mNb", self.REL, "Quiet Pines"), "coded")
+
+    def test_a_number_counts_only_when_it_is_the_episodes(self):
+        for n, want in (("6", "fits"), ("606", "fits"), ("7", "unrelated"), ("1080", "unrelated"), ("2026", "unrelated")):
+            self.assertEqual(self.fit(n, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), want, n)
+        self.assertEqual(self.fit("1071", self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated")
+        self.assertEqual(self.fit("x", self.REL, "", seasonNumber=None, episodeNumber=None), "unrelated")     # nothing known
+
     def test_from_the_same_history_as_the_grab_loops(self):
         grab = dict(self.rec(""), eventType="grabbed", sourceTitle="Quiet.Pines.S06E06.1080p.WEB.h264-GRP", id=1)
         imp = dict(self.rec("/data/readme.mkv"), id=2)

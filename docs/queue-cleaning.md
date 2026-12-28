@@ -27,6 +27,9 @@ again. It replaces Cleanuparr and Decluttarr. Every setting is in
 | torrent in error (`client_error`) | the client stopped it with an error (a full disk, for example): fix that and start it again | always listed | never |
 | will resolve | the arr waits on something that sorts itself out (a TBA episode title) | always listed | never |
 
+An episode already imported more than two days before it airs isn't in the queue any more. When the file's name fits
+neither the episode nor the release (`readme1.mkv`, `web.mkv`), it gets a To fix row: it may be a fake. Nothing is removed.
+
 "After strikes" means it has to be flagged on `strikes` (3) runs spread over at least `min_hours` (6). For a stalled
 download, progress starts the count again: any progress, unless **Progress to reset strikes (%)**
 (`min_progress_reset_pct`) asks for more. For a slow one, a good speed does. Queue says when
