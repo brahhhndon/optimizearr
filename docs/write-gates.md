@@ -2347,7 +2347,11 @@ it wrongly.
   - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
     there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
     usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
-    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    one that waits at 0% and never had data, and a magnet link without metadata. Since 1.2.10 one that started over at 0% (its
+    client checked it while the disk was away) is asked when its client says it once downloaded, uploaded, seeded or finished
+    (`_had_data`). And a torrent that isn't finished is compared by the sizes its own client lists too (`_own_sizes`): its
+    file here is smaller than the one the other torrent lists. Its limit: a client that says nothing of the past.
+    The lists are read for at most `AWAY_SECONDS` (20) a
     snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
     its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
     (hashes and sizes only). Since 1.2.8 also a torrent that has only some of its files here (`_payload_short`: its folder holds
