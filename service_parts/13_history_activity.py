@@ -1163,7 +1163,7 @@ def trends_span(libs, now=None):
 def finish_line(est):
     """1.2.10 (M2-2): {library: {"files", "gained", "can", "alone", "noup", "unmon"}} from the kept estimate
     (Service.simulate): nothing left to gain in score, can still get better, left alone; the three add up to its files.
-    {} with no estimate"""
+    {} with no estimate. "why" (1.2.11): the Estimate's own groups (arrtool.FINISH_GROUPS), None when it has none"""
     out = {}
     for n, v in ((est or {}).get("instances") or {}).items():
         lanes = v.get("lanes") if isinstance(v.get("lanes"), dict) else {}
@@ -1172,8 +1172,34 @@ def finish_line(est):
             continue
         files, x264, low, noup, unmon = nums
         out[n] = {"files": files, "can": x264 + low, "alone": noup + unmon, "noup": noup, "unmon": unmon,
-                  "gained": files - x264 - low - noup - unmon}
+                  "gained": files - x264 - low - noup - unmon, "why": None}
+        why = v.get("finish") if isinstance(v.get("finish"), dict) else {}
+        why = [why.get(g) for g in arrtool.FINISH_GROUPS]
+        if all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in why) and sum(why) == files:
+            out[n]["why"] = dict(zip(arrtool.FINISH_GROUPS, why))
     return out
+
+
+def what_is_left_why(est, rows):
+    """what_is_left_html's table and its sentences when every library has its groups: also why the rest waits"""
+    out = ["<table><tr><th>library</th><th class=num>files</th><th class=num>done</th><th class=num>can still get better</th>"
+           "<th class=num>asked 3 times or more</th><th class=num>waits</th><th class=num>left alone</th></tr>"]
+    small = lambda k, w: f"<div class=mut>{k:,} {w}</div>" if k else ""            # noqa: E731
+    for n, v in rows.items():
+        w = v["why"]
+        out.append(f"<tr><td>{_e(n)}</td><td class=num>{v['files']:,}</td><td class=num>{w['done'] + w['close']:,}"
+                   + small(w["close"], "too close to its best to search for") + f"</td><td class=num><a href='/search'>{w['can']:,}</a></td>"
+                   f"<td class=num>{w['asked']:,}</td><td class=num><a href='/search'>{w['waits']:,}</a></td>"
+                   f"<td class=num><a href='/profiles'>{w['profile'] + w['you']:,}</a>" + small(w["profile"], "on profiles with upgrades off")
+                   + small(w["you"], "not monitored, specials, skipped or picked by you") + "</td></tr>")
+    blind = [n for n in rows if est["instances"][n].get("finish_quality") is not True]
+    out.append("</table><p class=mut>Asked 3 times or more: the last three searches or more found nothing better. The search asks "
+               "again, with longer rests.</p><p class=mut>Waits: a safety check holds the file, its kind of search is off, or it "
+               "isn't in the search's list yet.</p>")
+    if blind:
+        out.append(f"<p class=mut>{_e(', '.join(blind[:20]))}: not counting the files Radarr or Sonarr want in a better quality. "
+                   "The next audit asks for them.</p>")
+    return "".join(out)
 
 
 def what_is_left_html(est, libs):
@@ -1182,7 +1208,24 @@ def what_is_left_html(est, libs):
     if not rows:
         return ("<section><h2>What is left</h2><p class=mut>How many files can still get better shows here after a plan: "
                 "<a href='/changes#plan'>Changes to apply</a>.</p></section>" if est is None else "")
-    out = ["<section><h2>What is left</h2><table><tr><th>library</th><th class=num>files</th><th class=num>nothing left to gain</th>"
+    if all(v["why"] for v in rows.values()):
+        table, by_score = what_is_left_why(est, rows), ""
+    else:
+        table, by_score = what_is_left_table(rows), (
+            "<p class=mut>By score only: a file with nothing left to gain can still be below the "
+            "quality cutoff, or have a gain smaller than the least the search goes for.</p>")
+    at, rest = day_label(est.get("files_at")), [n for n in libs or {} if n not in rows]
+    return ("<section><h2>What is left</h2>" + table + "<p class=mut>Files" + (f" in the audit of {_e(at)}" if at else " in the last audit")
+            + ", with the scores of the last plan. Upgrade search counts titles and seasons, not files.</p>" + by_score
+            + "".join(f"<p class=mut>{_e(n)}: scored without {_e(own_missing_words([x[0] for x in miss]))}.</p>" for n in rows
+                      if (miss := [x for x in est["instances"][n].get("own_missing") or [] if isinstance(x, (list, tuple)) and x]))
+            + (f"<p class=mut>Not in this table: {_e(', '.join(rest[:20]))} (not Managed, or not in that audit).</p>" if rest else "")
+            + "</section>")
+
+
+def what_is_left_table(rows):
+    """the three numbers of 1.2.10, for an Estimate with no groups"""
+    out = ["<table><tr><th>library</th><th class=num>files</th><th class=num>nothing left to gain</th>"
            "<th class=num>can still get better</th><th class=num>left alone</th></tr>"]
     for n, v in rows.items():
         why = [w for k, w in ((v["noup"], f"{v['noup']:,} on profiles with upgrades off"),
@@ -1190,16 +1233,7 @@ def what_is_left_html(est, libs):
         out.append(f"<tr><td>{_e(n)}</td><td class=num>{v['files']:,}</td><td class=num>{v['gained']:,}</td>"
                    f"<td class=num><a href='/search'>{v['can']:,}</a></td><td class=num><a href='/profiles'>{v['alone']:,}</a>"
                    + "".join(f"<div class=mut>{w}</div>" for w in why) + "</td></tr>")
-    at, rest = day_label(est.get("files_at")), [n for n in libs or {} if n not in rows]
-    out.append("</table><p class=mut>Files" + (f" in the audit of {_e(at)}" if at else " in the last audit")
-               + ", with the scores of the last plan. Upgrade search counts titles and seasons, not files.</p>"
-               "<p class=mut>By score only: a file with nothing left to gain can still be below the "
-               "quality cutoff, or have a gain smaller than the least the search goes for.</p>"
-               + "".join(f"<p class=mut>{_e(n)}: scored without {_e(own_missing_words([x[0] for x in miss]))}.</p>" for n in rows
-                         if (miss := [x for x in est["instances"][n].get("own_missing") or [] if isinstance(x, (list, tuple)) and x]))
-               + (f"<p class=mut>Not in this table: {_e(', '.join(rest[:20]))} (not Managed, or not in that audit).</p>" if rest else "")
-               + "</section>")
-    return "".join(out)
+    return "".join(out) + "</table>"
 
 
 def render_trends(libs, shared, sweep=None, audit="", read_only=(), none_managed=False, not_audited=(), estimate=False):

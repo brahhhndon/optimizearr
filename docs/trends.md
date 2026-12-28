@@ -48,6 +48,11 @@ them for every library; it opens on the x265 share:
 - **What is left** (1.2.10): each Managed library's files in three numbers that add up. *Nothing left to gain* in score (or less than the search's smallest gain), *can
   still get better* (the Estimate's own numbers), and *left alone* (on profiles with upgrades off, not monitored, or specials
   the search skips). It counts the files of the last audit with the scores of the last plan, so it needs a plan.
+  - Once the upgrade search has made its list (1.2.11) the table also says why files wait. *Asked 3 times or more*: the last three
+    searches or more found nothing better, and the search asks again after a longer rest. *Waits*: a safety check holds the file, its
+    kind of search is off, or it isn't in the search's list yet. *Left alone* then also has what you skipped or picked by hand.
+  - A file that Radarr or Sonarr want in a better quality isn't done, whatever it scores. An audit from before 1.2.11 doesn't know
+    these; the page says so.
 - **Free space,** over 7, 30 or 90 days, with the [disk forecast](#disk-forecast).
 - **Upgrade search:** searches per library, titles left in each lane, and the days a safety check held it.
 
