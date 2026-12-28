@@ -1383,14 +1383,42 @@ def ladder_countable(files):
             and not isinstance(f["size"], bool)]
 
 
-def ladder_file_matches(model, name, files, built=None, prior=None):
+def file_sig(f, kw):
+    """what of one listed file its formats are matched from, as one text: the key of the Estimate's saved answers"""
+    return "\x1f".join((str(f.get("name") or ""), kw["group"], repr(f["size"]), str(kw["resolution"]),
+                        kw["filename"] or "", str(kw.get("source") or ""), str(kw.get("modifier") or "")))
+
+
+def spec_digests(R):
+    """{format: a short digest of its definition}, as the Estimate saves them"""
+    return {k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16] for k, v in ladder_cf_specs(R).items()}
+
+
+def saved_answers(state_dir, lib, R):
+    """the last Estimate's answers for one library -> (get(file, its listed_kw) -> format names or None, the formats those
+    answers still hold for). None when there are none"""
+    had = _read_estimate_cache(state_dir).get(lib)
+    if not isinstance(had, dict) or not all(isinstance(had.get(k), t) for k, t in
+                                            (("specs", dict), ("files", dict), ("names", list))):
+        return None
+    same = {k for k, d in spec_digests(R).items() if had["specs"].get(k) == d}
+    table = [frozenset(n for n in x if isinstance(n, str)) & same if isinstance(x, list) else None for x in had["names"]]
+
+    def get(f, kw):
+        i = had["files"].get(file_sig(f, kw))
+        return table[i] if isinstance(i, int) and 0 <= i < len(table) else None
+    return get, same
+
+
+def ladder_file_matches(model, name, files, built=None, prior=None, saved=None):
     """1.1.2: the slow half of ladder_file_scores, kept apart so a score or a place change is only a sum: which formats
     each file matches (it depends on the formats' definitions, never their scores). -> {"fp": _formats_fingerprint,
     "specs": ladder_cf_specs, "sets": [frozenset of format names] (each distinct set once), "files": [(index into
     sets, profile)], "of": the files there are: more than "files" when LADDER_FILES_MAX cut the count} in
     ladder_file_scores's file order. prior: an earlier result for the same files (the live
     formats): only the formats whose definitions differ, or are new, are evaluated again; a format in both with the
-    same definition keeps its answer, which is the same answer (each format matches a file on its own)"""
+    same definition keeps its answer, which is the same answer (each format matches a file on its own). saved:
+    saved_answers, used the same way when there is no prior"""
     b, R = built or (Builder(model, name), None)
     R = R if R is not None else b.build()
     app = (model.inst(name) or {}).get("app")
@@ -1403,11 +1431,16 @@ def ladder_file_matches(model, name, files, built=None, prior=None):
     else:
         same, todo, old_sets, old_files = set(), list(R["cfs"].values()), None, None
     cfs = prepare_cfs(todo)                          # one file list, many evaluations (1.1.2)
+    known, rest = saved if saved and old_sets is None else (None, ())
+    rest = prepare_cfs([c for c in todo if c.get("name") not in rest]) if known else None
     sets, index, out = [], {}, []
     files = ladder_countable(files)
     for f in files[:LADDER_FILES_MAX]:
         prof = str(f.get("profile") or "")
-        names = evaluate(cfs, str(f.get("name") or ""), app, **listed_kw(f)) if todo else set()
+        kw = listed_kw(f)
+        got = known(f, kw) if known else None
+        names = evaluate(cfs if got is None else rest, str(f.get("name") or ""), app, **kw) if todo else set()
+        names |= got or set()
         if old_sets is not None:
             names |= old_sets[next(old_files)[0]] & same
         k = frozenset(names)
@@ -1509,7 +1542,8 @@ def cmd_ladder_matches(model, args):
         except (OSError, ValueError):
             pass                         # the page's own fingerprint then differs, and it says the count failed
     t0 = time.monotonic()
-    m = ladder_file_matches(model, lib, files, built=(b, R), prior=prior)
+    m = ladder_file_matches(model, lib, files, built=(b, R), prior=prior,
+                            saved=None if prior else saved_answers(args.state_dir or model.state_dir, lib, R))
     out = ladder_matches_to_json(m)
     out["at"] = snap.get("at") if isinstance(snap, dict) else None
     write_json_atomic(args.out, out)
@@ -1936,7 +1970,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
         # round 2 (S12-O2): a digest of each format's definition. Formats changed since the cache (a group move
         # changes one or two): a cached file keeps its answer for every unchanged format, and only the changed or
         # new ones are evaluated (as ladder_file_matches(prior=) does); a format gone is dropped
-        specs = {k: hashlib.sha256(str(v).encode("utf-8")).hexdigest()[:16] for k, v in ladder_cf_specs(R).items()}
+        specs = spec_digests(R)
         prev = cache.get(n) if isinstance(cache.get(n), dict) else {}
         pspecs = prev.get("specs") if isinstance(prev.get("specs"), dict) else None
         same, todo = None, None          # None: every cached answer stands (the same definitions)
@@ -1964,8 +1998,7 @@ def day_one_estimate(model, state_dir=None, plan_path=None, use_cache=True):
                 continue
             prof = moves.get(f.get("item")) or f.get("profile") or ""
             kw = listed_kw(f)
-            sig = "\x1f".join((str(f.get("name") or ""), kw["group"], repr(f["size"]), str(kw["resolution"]),
-                                kw["filename"] or "", str(kw.get("source") or ""), str(kw.get("modifier") or "")))
+            sig = file_sig(f, kw)
             got = seen.get(sig)
             if isinstance(got, int) and 0 <= got < len(table) and isinstance(table[got], list):
                 names = set(table[got])
