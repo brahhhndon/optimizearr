@@ -2641,7 +2641,8 @@ def overnight_events(ev, jobs, upgrades, now, searches=None):
 def night_reads(state_dir, rep, searches, rows, files, start, end):
     """what the Last night numbers must say about the lists they are counted from -> {"files_at": when the upgrade report
     was read, only when that is before the night's end (None: there is no report), "cut": the lists ("files",
-    "searches", "writes") that stop at their limit inside the night, so it may hold more than they show}"""
+    "searches", "writes") that stop at their limit inside the night, so it may hold more than they show, "unread" (1.2.9):
+    the libraries that report couldn't read, whose files are the ones it knew before}"""
     def inside(ats):
         ts = [t for t in map(local_dt, ats) if t is not None]
         return bool(ts) and min(ts) >= start
@@ -2650,6 +2651,9 @@ def night_reads(state_dir, rep, searches, rows, files, start, end):
     if at is None or at < end:
         out["files_at"] = at
     insts = rep.get("instances") if isinstance(rep, dict) else None
+    unread = sorted(n for n, v in (insts.items() if isinstance(insts, dict) else ()) if isinstance(v, dict) and v.get("not_read"))
+    if unread:
+        out["unread"] = unread
     for v in insts.values() if isinstance(insts, dict) else ():
         v = v if isinstance(v, dict) else {}
         more = v.get("recent_more")
@@ -2703,10 +2707,10 @@ def night_only(rows, only):
 
 
 # 1.2.9 (F1-4): the upgrade search's state now (the sidebar foot's word), said after a night without a search: "looked
-# for nothing" alone read as "nothing left to look for". Now, not then: why it was held in the night isn't kept
-NIGHT_SEARCH_NOW = {"held": "It is held now", "off": "It is off now", "waiting": "It is waiting now",
-                    "paused": "It is paused now", "stopped": "It is stopped now", "stopping": "It is stopping now",
-                    "error": "It stands on an error now"}
+# for nothing" alone read as "nothing left to look for". Now, not then: why it was held in the night isn't kept. Never
+# "waiting": quiet hours, a limit and the minutes between two runs all are, and none of them is news
+NIGHT_SEARCH_NOW = {"held": "It is held now", "off": "It is off now", "paused": "It is paused now",
+                    "stopped": "It is stopped now", "error": "It stands on an error now"}
 
 
 def night_summary_html(rows, href, only="", reads=None, filtered=False):
@@ -2724,8 +2728,10 @@ def night_status_html(rows, reads, end, now):
     said = ("<a class=nw href='" + _e(page_url("/activity", kind="overnight", only="failed"))
             + f"'>{plural(len(failed), 'job')} failed</a>") if failed else \
         "No job failed" if any(e.get("kind") == "job" for e in rows) else "No job ran"
+    # a search that is off, night after night, is no news: its own tile says it. One that ran all the same is counted
+    off = reads.get("search") == "off" and not night_only(rows, "grabbed") and not any(e.get("searched") for e in rows)
     return (f"<a class=nw href='{_e(page_url('/activity', kind='overnight'))}'>Last night</a>"
-            f"{' so far' if end >= now else ''}: {files[:1].lower() + files[1:]}. {search}. {said}.")
+            f"{' so far' if end >= now else ''}: {files[:1].lower() + files[1:]}. {'' if off else search + '. '}{said}.")
 
 
 def last_night_status(svc):
@@ -2766,6 +2772,8 @@ def night_lines(rows, href, only="", reads=None, filtered=False):
         at = reads["files_at"]
         files = (files + f" <span class=mut>(files as of {at:%a %H:%M}, the last upgrade report)</span>") if at else \
             files if n else "Files: no upgrade report yet"
+    if reads.get("unread"):
+        files += f" <span class=mut>(the last upgrade report couldn't read {_e(', '.join(reads['unread']))})</span>"
     # the searches are one row of the list, which holds their count: only the grabs are rows of their own
     looked = next((_int(e.get("searched")) for e in rows if e.get("searched")), 0)
     known = any(e.get("searched") and e.get("grabs") is not None for e in rows)       # None: the log can't know (A11)
@@ -2777,10 +2785,10 @@ def night_lines(rows, href, only="", reads=None, filtered=False):
                      " and grabbed none" if known and not filtered else ""))
     else:
         search = f"The search grabbed {least('searches', g, False)}{grabbed}" if g else \
-            none("search", "The search looked for nothing")
+            none("search", "The search looked for no title")
         held = NIGHT_SEARCH_NOW.get(str(reads.get("search") or "")) if not g and not filtered else None
         if held:
-            search = f"The search looked for no title. {held} (<a class=nw href='/search#sweep'>Upgrade search →</a>)"
+            search += f". {held} (<a class=nw href='/search#sweep'>Upgrade search →</a>)"
     jobs, named = [], ""
     for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
                          ("findings", "found something", "found something")):
