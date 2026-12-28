@@ -1133,7 +1133,7 @@ class NextToTheRest(Case):
     # C8-4
     def test_a_copy_nothing_scores_is_said_not_refused(self):
         self.settle()
-        for name, word in (("720p · Keep", "Keep"), ("720p · Efficient", "Efficient")):
+        for name, word in (("720p · Keep", "Keep"), ("720p · Efficient", "Efficient"), ("720p · Lossless", "Lossless")):
             p = self.profile(name, upgradeAllowed=True)
             self.edit_sonarr()
             _, text, _ = self.once()
@@ -1142,7 +1142,9 @@ class NextToTheRest(Case):
             self.assertEqual(rc, 0, out)
             self.assertIn(f"warn  radarr: '{name}' has the name of", out)
             next(fi for fi in p["formatItems"])["score"] = 40       # scored here: the check holds as before
-            self.assertTrue([x for x in T.invariants(self.model, "radarr", T.Builder(self.model, "radarr").build(),
+            self.assertNotIn(f"'{name}' has the name of", self.once()[1])
+            if word != "Lossless":
+                self.assertTrue([x for x in T.invariants(self.model, "radarr", T.Builder(self.model, "radarr").build(),
                                                      self.radarr.cfs, self.radarr.profiles) if name in x])
             self.radarr.profiles.remove(p)
 
@@ -1213,6 +1215,7 @@ class RebuiltApp(Case):
         rc, out = self.restore()
         self.assertEqual(rc, 0, out)
         self.assertEqual({x["title"]: x["qualityProfileId"] for x in self.radarr.items}, {"Elm": 77, "Oak": 1, "Fir": 77})
+        self.assertIn(f"{self.LIB}: restored and checked; see above for what was left alone\n", out)
         self.assertEqual(self.radarr.mm["recycleBin"], "/new/bin")
         self.assertEqual([d["usenetDelay"] for d in self.radarr.delayprofile], [0, 9])
 
@@ -1277,7 +1280,7 @@ class PlanOnThePage(unittest.TestCase):
         self.assertIn(own, S.apply_confirm_text({"plan": ""}, {"libraries": libs}, {}, staged=[score]))
         for h in (S.unstaged_change_note(["movies", "tv"], [score, rank]),
                   S.apply_confirm_text({"plan": ""}, {"libraries": libs}, {}, staged=[score, rank])):
-            self.assertIn("This plan can hold more than what you staged", h)
+            self.assertIn("<p class='mut morechg'>This plan can hold more than what you staged", h)       # not known: no warning
         self.assertEqual(S.unstaged_change_note(["tv"], [score]), "")
         self.assertEqual(S.unstaged_change_note([], [rank]), "")
 

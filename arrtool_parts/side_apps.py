@@ -612,20 +612,22 @@ def not_that_file(f, fname):
 
 
 # what the pages add to a title on a button: the year, the season or the episode (title_words)
-ROW_TITLE_REST_RX = re.compile(r"(?: \(\d{4}\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z")
+ROW_TITLE_REST_RX = re.compile(r"(?: \((\d{4})\))?(?: (?:· )?S\d{1,4}(?:E\d{1,4})?| Specials)?\Z")
 
 
-def not_that_title(live, title, n):
+def not_that_title(live, title, n, year=None):
     """1.2.8: why the title the app has now under that number isn't the one a button was made for (title, as the row wrote it),
     or "". Two titles can have a file of the same name ("S01E01.mkv"). The whole title is compared, never a part of it ("It" is
-    in "Split"); a row's own additions don't count: its year, its season or episode, " in <library>"."""
+    in "Split"); a row's own additions don't count: its season or episode, " in <library>", and its year, which must be the app's (year) when both are known: a remake has
+    the same title."""
     live, was = str(live or "").strip(), str(title or "").strip()
     if not live:
         return "The title under that number can't be read, so the file may be another title's."
-    if any(x.startswith(live) and ROW_TITLE_REST_RX.match(x[len(live):]) for x in (was, was.removesuffix(f" in {n}"))) or \
+    rest = [m for x in (was, was.removesuffix(f" in {n}")) if x.startswith(live) for m in [ROW_TITLE_REST_RX.match(x[len(live):])] if m]
+    if any(not m.group(1) or not year or m.group(1) == str(year) for m in rest) or \
             (len(was) >= 200 and live[:150] == was[:150]):
         return ""                                       # the page cuts a title at 200 characters
-    return (f"That number is another title now ({live[:200]}), not {was[:200]}: the app or its titles changed since this row was "
+    return (f"That number is another title now ({live[:200]}{f' ({year})' if rest and year else ''}), not {was[:200]}: the app or its titles changed since this row was "
             f"made. {OLD_ROW_WAY_OUT}")
 
 
@@ -648,7 +650,7 @@ def act_delete_file(model, args, cli, app, n, label, jpath, out):
     it = cli.get(f"/{'movie' if app == 'radarr' else 'series'}/{args.item}") or {}
     live = str(it.get("title") or "").strip()[:200]
     if getattr(args, "fname", None) is not None and args.title:
-        other = not_that_title(it.get("title"), args.title, n)
+        other = not_that_title(it.get("title"), args.title, n, it.get("year"))
         if other and getattr(args, "preview", False):
             return out(ok=True, preview={"refused": other})
         if other:

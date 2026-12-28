@@ -852,13 +852,13 @@ def staged_libraries(staged):
 
 def unstaged_change_note(names, staged, first=()):
     """1.1.2 (R16-3): the amber line when the plan changes libraries no staged change names: those changes put
-    Radarr/Sonarr back to the saved config. When that can't be told (1.2.8: a rank move for every library), it says so.
-    "" when every changed library is named"""
+    Radarr/Sonarr back to the saved config. When that can't be told (1.2.8: a rank move for every library), it says so,
+    in gray: it isn't known that anything else is in it. "" when every changed library is named"""
     sl = staged_libraries(staged)
     if not staged:
         return ""
     if sl is None:
-        return ("<p class='warn morechg'>This plan can hold more than what you staged: the rest puts Radarr/Sonarr back to "
+        return ("<p class='mut morechg'>This plan can hold more than what you staged: the rest puts Radarr/Sonarr back to "
                 "your saved config (something changed in the app since, or a setting this version sets). Read it before you "
                 "apply.</p>") if any(n not in first for n in names) else ""
     rest = [n for n in names if n not in sl]

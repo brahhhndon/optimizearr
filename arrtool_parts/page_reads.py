@@ -3269,7 +3269,8 @@ def cmd_restore(model, args):
             print(f"  not restored: {x}")
         if on and not why:
             print(f"  {RESTORE_AGAIN}{on}. To undo that: Unmonitor… on the title (restoring back leaves them on)")
-        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"))
+        print(f"  {n}: restored" + (f", {' and '.join(why)}: run the restore again" if why else " and checked"
+                                    + ("; see above for what was left alone" if alone else "")))
         if why:
             return 1
     if not args.apply:

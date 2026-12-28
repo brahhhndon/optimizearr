@@ -274,6 +274,28 @@ class TheSearch(LosslessBase):
         movie = {**it, "movieFile": next(f for f in self.radarr.files if f["movieId"] == 9)}
         self.assertEqual(T.lossless_waiting_ids(self.model, "radarr", self.clients["radarr"][0], "radarr", [movie]), {9: said})
 
+    def test_a_copy_that_nothing_scores(self):
+        """1.2.8: a base profile that has scores and isn't named in score_profiles, and a hand-made Lossless copy without any:
+        an ordinary upgrade could replace the lossless sound there. The movie stays, and no search looks for it"""
+        self.settle()
+        base = copy.deepcopy(self.radarr.profiles[0])
+        base.update(id=70, name="Mine")
+        bare = copy.deepcopy(base)
+        bare.update(id=71, name="Mine" + T.SEP + "Lossless", formatItems=[dict(f, score=0) for f in base["formatItems"]])
+        self.assertTrue(any(f["score"] for f in base["formatItems"]))
+        self.radarr.profiles += [base, bare]
+        self.arrives(9, qualityProfileId=70)
+        self.arrives(10, qualityProfileId=70, audio="AC3")
+        ops, _R = T.plan_instance(self.model, "radarr", "radarr", T.read_live(self.clients["radarr"][0], "radarr"))
+        self.assertNotIn(9, [m["id"] for m in ops["moves"]])
+        self.assertIn(f"1 title not moved into '{bare['name']}'", str(ops["notes"]))
+        self.assertIn(f"'{bare['name']}' has the name of a Lossless copy, but nothing scores it here", str(ops["notes"]))
+        rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264"), self.row(10, "x264")])
+        self.assertEqual([r.get("to_lossless") for r in rows], [T.LOSSLESS_BARE_SKIP.format(to=bare["name"], base="Mine"), None])
+        bare["formatItems"][0]["score"] = 5                              # it has scores of its own: as before
+        rows = T.hold_lossless(self.model, self.clients, [self.row(9, "x264")])
+        self.assertEqual(rows[0]["to_lossless"], T.LOSSLESS_WAIT_SKIP)
+
     def test_allow_an_upgrade_does_not_let_it_go(self):
         r = dict(self.row(9, "x264"), to_lossless=T.LOSSLESS_WAIT_SKIP)
         self.assertEqual(T.plan_skip(r, {T.target_key(r): {"allow": {"at": 1}}}, {}, None, set(), {}, 1), T.LOSSLESS_WAIT_SKIP)

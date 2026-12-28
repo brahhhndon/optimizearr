@@ -1090,20 +1090,28 @@ class OldButton(Act):
 
     def test_another_title_with_a_file_of_the_same_name_is_refused(self):
         for was, live in (("Parasite", "Heat"), ("Parasite (1995)", "Heat"), ("Split", "It"), ("Heat 2", "Heat"), ("Heat", "Heat 2"),
-                          ("The Heat (1995)", "Heat"), ("Heat (1995) in films", "Heat"), ("Heat", ""), ("#12", "Heat")):
+                          ("The Heat (1995)", "Heat"), ("Heat (2019)", "Heat"), ("Heat (2019) · S01E02", "Heat"), ("Heat (1995) in films", "Heat"), ("Heat", ""), ("#12", "Heat")):
             with self.subTest(was=was, live=live):
                 self.assertTrue(self.refused(was, live))
 
     def test_the_same_title_goes_whatever_the_row_adds_to_it(self):
         long = "Heat " * 30 + "end"
         for was, live in (("Heat", "Heat"), ("Heat (1995)", "Heat"), ("Heat (1995) in kr", "Heat"), ("Heat in kr", "Heat"),
-                          ("Heat · S01E02", "Heat"), ("Heat (2019) · S01E02", "Heat"), ("Heat S01", "Heat"), ("Heat Specials", "Heat"),
+                          ("Heat · S01E02", "Heat"), ("Heat (1995) · S01E02", "Heat"), ("Heat S01", "Heat"), ("Heat Specials", "Heat"),
                           ("Made in kr", "Made in kr"), ("Heat (2019)", "Heat (2019)"), (long, long), (("x" * 260)[:200], "x" * 260)):
             with self.subTest(was=was, live=live):
                 self.assertFalse(self.refused(was, live))
         self.recs["/movie/12"]["title"] = "Heat"
         self.assertIn("then search: Heat: Heat.1995.mkv", json.dumps(self.journal()))
         self.assertIn("deleted the file of Heat (1995) in kr ", self.press(fname="Heat.1995.mkv", title="Heat (1995) in kr")["message"])
+
+    def test_a_year_nobody_knows_is_no_other_title(self):
+        for year in (None, 0):
+            self.recs["/movie/12"]["year"] = year
+            self.assertFalse(self.refused("Heat (2019)", "Heat"))
+        self.recs["/movie/12"]["year"] = 1995
+        with self.assertRaisesRegex(T.Abort, r"another title now \(Heat \(1995\)\), not Heat \(2019\)"):
+            self.press(fname="Heat.1995.mkv", title="Heat (2019)")
 
     def test_by_hand_without_a_name_the_numbers_count(self):
         self.press()                                                       # what every old button did

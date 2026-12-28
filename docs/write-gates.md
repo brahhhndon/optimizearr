@@ -125,7 +125,8 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     planned moves, each title moved only while it is still in the profile the plan saw (a hand-added move is refused).
     Not planned, and said in the plan and the config check (`hold_unsafe_moves`, 1.2.8): a move into a profile of
     `delete_profiles`, into a `· Keep` this library's plan doesn't set and that has Upgrades Allowed on, or into such an
-    Efficient or style copy that nothing scores. The title stays where it is;
+    Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
+    movie alone that belongs in a Lossless copy;
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes

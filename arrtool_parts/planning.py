@@ -2077,7 +2077,7 @@ def unmanaged_notes(model, name, R, cfs, profiles):
     for p in profiles or []:
         v = variant_of(p["name"])
         if v and p.get("id") not in pids and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (
-                v in ("Efficient",) + tuple(R.get("styles") or ()) or v == "Keep" and p.get("upgradeAllowed") is not False):
+                v in ("Efficient", "Lossless") + tuple(R.get("styles") or ()) or v == "Keep" and p.get("upgradeAllowed") is not False):
             out.append(f"!! '{p['name']}' has the name of a {v} copy, but nothing scores it here, so it is left as it is"
                        + (" (Upgrades Allowed is on in it)" if v == "Keep" else ""))
     hit = sorted({n for _t, h in x264_name_hits([c for c in cfs if c["name"] not in names], R.get("app")
@@ -2682,8 +2682,8 @@ def leaving_profile(cfg, pname):
 
 def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
     """1.2.8: the moves whose target is safe. Left out and said: one into a profile that delete_profiles names, or into a copy
-    that is there and that no plan of this library sets (ours_here): a "· Keep" with upgrades on, or an Efficient or style
-    copy nothing scores. Its files could be replaced there, and none of the checks would see it"""
+    that is there and that no plan of this library sets (ours_here): a "· Keep" with upgrades on, or an Efficient, Lossless
+    or style copy nothing scores. Its files could be replaced there, and none of the checks would see it"""
     byname = {p["name"]: p for p in profiles}
     pids, gone = ours_here(model, name, R, profiles)[0], set(R.get("delete_profiles") or ())
     off = {u["id"] for u in ops["profile_update"] if any(str(c).startswith("Upgrades Allowed:") and "-> off" in str(c)
@@ -2699,7 +2699,7 @@ def hold_unsafe_moves(model, name, app, R, profiles, ops, moves):
         elif v == "Keep" and p["id"] not in pids and p.get("upgradeAllowed") is not False and p["id"] not in off:
             why.setdefault(m["to"], [f"Upgrades Allowed is on in it, and no plan sets it. Turn that off in {arr}, or {fix}", []])[
                 1].append(m["title"])
-        elif v and v not in ("Keep", "Lossless") and p["id"] not in pids:
+        elif v and v != "Keep" and p["id"] not in pids:
             why.setdefault(m["to"], [f"nothing scores it here. To use it, {fix}", []])[1].append(m["title"])
         else:
             out.append(m)
@@ -2825,6 +2825,9 @@ LOSSLESS_WAIT_SKIP = "it waits to move to its Lossless copy (Changes: plan, then
 # 1.2.8: the plan makes no move into a profile that delete_profiles names (hold_unsafe_moves), so "Apply" isn't the way out
 LOSSLESS_GONE_SKIP = ("its Lossless copy '{to}' is in the library's delete_profiles, so it can't move there, and a search could "
                       "replace its lossless sound: take it off that list, or turn Lossless off")
+# nor into one of that name that nothing scores
+LOSSLESS_BARE_SKIP = ("nothing scores its Lossless copy '{to}' here, so it can't move there, and a search could replace its lossless "
+                      "sound: add '{base}' to the library's score_profiles, or rename '{to}' in Radarr")
 
 
 def lossless_waiting(model, name, app, live, ops):
@@ -2874,7 +2877,10 @@ def lossless_waiting_ids(model, name, cli, app, items=None):
     profiles = cli.get("/qualityprofile")
     if not isinstance(items, list) or not isinstance(profiles, list):
         raise RuntimeError("its movies or quality profiles were not read")
-    return {m["id"]: LOSSLESS_GONE_SKIP.format(to=m["to"]) if m["to"] in gone else LOSSLESS_WAIT_SKIP
+    pids = ours_here(model, name, R, profiles)[0]
+    bare = {p["name"] for p in profiles if p.get("id") not in pids}
+    return {m["id"]: LOSSLESS_GONE_SKIP.format(to=m["to"]) if m["to"] in gone else
+            LOSSLESS_BARE_SKIP.format(to=m["to"], base=base_of(m["to"])) if m["to"] in bare else LOSSLESS_WAIT_SKIP
             for m in plan_moves(model, name, app, R, profiles, items, None, {"notes": []})
             if variant_of(m["to"]) == "Lossless"}
 
