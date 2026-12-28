@@ -1092,7 +1092,7 @@ class Service(PushRetry):
             except (OSError, ValueError):
                 return {}
         sp = load(arrtool.SPACE_PAUSE_STATE)
-        held = sp.get("paused") if isinstance(sp.get("paused"), dict) else {}
+        held = arrtool.held_ours(sp.get("paused") if isinstance(sp.get("paused"), dict) else {})
         if held:
             last = sp.get("last") if isinstance(sp.get("last"), dict) else {}
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
@@ -1960,6 +1960,7 @@ class Service(PushRetry):
         held = st.get("paused", {}) if isinstance(st, dict) else None
         if not isinstance(held, dict):
             return
+        held = arrtool.held_ours(held)
         if not held:
             self._resolve(key, "Pausing for low space is turned off and holds no stopped torrents")
             return
@@ -18756,7 +18757,7 @@ class Service(PushRetry):
                 mp = json.load(fh)
         except (OSError, ValueError):
             mp = {}
-        held = mp.get("paused") if isinstance(mp, dict) and isinstance(mp.get("paused"), dict) else {}
+        held = arrtool.held_ours(mp.get("paused") if isinstance(mp, dict) and isinstance(mp.get("paused"), dict) else {})
         if held:
             last = mp.get("last") if isinstance(mp.get("last"), dict) else {}
             add("torrents", None, "mover-pause", f"{plural(len(held), 'torrent')} stopped for the Unraid mover",
