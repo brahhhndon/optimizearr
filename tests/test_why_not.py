@@ -91,6 +91,32 @@ class WhyNot(RV.Base):
         self.assertIn(f"{ats[1][:10]} searched, ended: lost: Rel-GRP\n", out)
         self.assertIn(f"{ats[2][:10]} searched\n", out)
 
+    def test_a_profile_on_its_way_out_is_the_reason(self):
+        """1.2.11 (L6-8): the title page and Why not? name the library's delete_profiles, for a movie and for a show"""
+        for lib, app, title in (("radarr", self.radarr, "Fast Five"), ("sonarr", self.sonarr, "Example Keep Show")):
+            it = next(x for x in app.items if x["title"] == title)
+            it["monitored"] = True
+            name = next(p["name"] for p in app.profiles if p["id"] == it["qualityProfileId"])
+            why = f"its profile '{name}' is in the library's delete_profiles"
+            self.assertNotIn(why, json.dumps(self.one(title, only=[lib]), ensure_ascii=False))
+            self.model.c["instances"][lib]["delete_profiles"] = [name]
+            t = self.one(title, only=[lib])
+            self.assertEqual(t["targets"], [], title)
+            self.assertIn(why, json.dumps(t, ensure_ascii=False))
+
+    def test_a_missing_title_in_a_profile_on_its_way_out(self):
+        """1.2.11 (L6-8): the Missing and Cutoff Unmet part of Why not? has the reason of its own accord"""
+        self.radarr.items.append({"id": 9, "title": "Coming Soon", "year": 2020, "qualityProfileId": 1, "monitored": True,
+                                  "isAvailable": True})
+        self.sonarr.episodes = [{"id": 501, "seriesId": 3, "seasonNumber": 1, "monitored": True, "hasFile": False,
+                                 "airDateUtc": "2024-01-01T00:00:00Z"}]
+        for lib, app, title in (("radarr", self.radarr, "Coming Soon"), ("sonarr", self.sonarr, "Silo")):
+            it = next(x for x in app.items if x["title"] == title)
+            name = next(p["name"] for p in app.profiles if p["id"] == it["qualityProfileId"])
+            self.assertIn("missing", [x["lane"] for x in self.one(title, only=[lib])["targets"]])
+            self.model.c["instances"][lib]["delete_profiles"] = [name]
+            self.assertEqual(self.one(title, only=[lib])["targets"], [], title)
+
     def test_recently_searched_and_snoozed(self):
         T.write_json_atomic(T.state_path(self.model, "sweep-state.json"), {"radarr:1:": time.time() - 86400})
         self.assertIn("searched in the last 30 days", self.one("Fast Five")["verdict"])

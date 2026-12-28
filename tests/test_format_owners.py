@@ -954,6 +954,23 @@ class NextToTheRest(Case):
             self.assertIn("1 title not searched: the library's delete_profiles names their profile", out)
         self.assertEqual(T.leaving_profile(dict(self.inst(), mode="protect"), "Old one"), "")
 
+    def test_shows_in_such_a_profile_are_not_searched(self):
+        """1.2.11 (L6-8): the same for Sonarr, whose episodes name their series"""
+        show = self.sonarr.items[0]
+        name = next(p["name"] for p in self.sonarr.profiles if p["id"] == show["qualityProfileId"])
+        rec = {"id": 900, "seriesId": show["id"], "seasonNumber": 1, "episodeNumber": 1, "monitored": True, "episodeFileId": 0,
+               "airDateUtc": "2001-01-01T00:00:00Z", "series": dict(show, monitored=True)}
+        lib = {"sonarr": self.clients["sonarr"]}
+        for kind in ("missing", "cutoff"):
+            for going, want in (([], [show["id"]]), ([name], [])):
+                self.inst("sonarr")["delete_profiles"] = going
+                with mock.patch.object(T, "read_wanted_all", lambda *a, **k: ([copy.deepcopy(rec)], 1, False)), \
+                        mock.patch.object(T, "file_misscored", lambda *a: (False, "")), \
+                        contextlib.redirect_stdout(io.StringIO()) as out:
+                    got = T.wanted_targets(self.model, lib, {}, kind)
+                self.assertEqual([r["id"] for r in got], want, (kind, out.getvalue()))
+        self.assertIn("1 title not searched: the library's delete_profiles names their profile", out.getvalue())
+
     # L2-1
     def test_no_title_moves_into_a_copy_that_no_plan_sets(self):
         """a hand-made "1080p · Keep" with upgrades on: the app could replace the file that Keep promises to keep"""
