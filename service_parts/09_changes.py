@@ -5806,7 +5806,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # what already says "never removed" / "no strikes": how only adds what to do
         how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
-            "Check the release in Radarr. Remove it there if it is a fake" if cat == "early" else \
+            "Check the release in {0}. Remove it there if it is a fake".format(" or ".join(a.capitalize() for a in sorted(
+                {str((libs or {}).get(r.get("instance"), {}).get("app") or "") for r in rows} & {"radarr", "sonarr"})
+                or ["radarr", "sonarr"])) if cat == "early" else \
             ("Open the torrent client to see what is wrong (usually a full disk or a folder it may not change), then "
              "resume or recheck the torrent there") if cat == "client_error" else \
             REPORT_ONLY_WORDS.partition(": ")[2] + ". These downloads are in a Read only library, so none is removed" \
