@@ -3127,10 +3127,10 @@ def status_tiles(st):
 RECENT_SEARCHES_MAX = 10
 
 
-def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
+def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False, since=None):
     """the newest searches from sweep-history.jsonl (only its last `tail` bytes are read): newest first, plain values
     with the arr's id, so each title can link to its page. ended (1.2.4): also how each ended ("ended"), where that is
-    known, from the end of that file; for a few rows only"""
+    known, from the end of that file; for a few rows only. since: stop at the first row before that time (it is left out)"""
     try:
         with open(os.path.join(state_dir, "sweep-history.jsonl"), "rb") as fh:
             fh.seek(0, os.SEEK_END)
@@ -3147,6 +3147,8 @@ def recent_searches(state_dir, n=RECENT_SEARCHES_MAX, tail=65536, ended=False):
             continue
         if not isinstance(r, dict) or r.get("result") not in ("searched", "grabbed", "nothing"):
             continue
+        if since is not None and not ((at := local_dt(str(r.get("at") or "")[:25])) and at >= since):
+            break
         item = r.get("id")
         out.append({"at": str(r.get("at") or "")[:25], "instance": str(r.get("instance") or "")[:60],
                     "title": str(r.get("title") or "?")[:200], "season": str("" if r.get("season") is None else r["season"])[:6],
@@ -3170,7 +3172,7 @@ def sweep_day_counts(state_dir, now):
     if not t:
         return out
     cut = t - datetime.timedelta(days=1)
-    for r in recent_searches(state_dir, 5000, 524288):
+    for r in recent_searches(state_dir, 5000, 524288, since=cut):
         at = local_dt(r["at"])
         if not at or at < cut:
             break                                     # newest first: the rest are older
