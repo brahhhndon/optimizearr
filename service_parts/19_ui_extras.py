@@ -2715,7 +2715,7 @@ WIZARD_STEP_BACK_RX = re.compile(r"^/(?:wizard\?step=[1-7]|setup)\Z")
 CONVERT_POST = "/changes/convert-tiers"
 FMTKEEP_POST = "/changes/format-choice"
 CHANGE_POSTS = (FMTKEEP_POST, "/changes/move", "/changes/score", "/changes/decision", "/changes/remove", "/changes/discard",
-                "/changes/plan", "/changes/overlay", "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
+                "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", BULK_POST, "/changes/template", TRASH_ACK_POST,
                 "/changes/trash-format", "/changes/trash-sizes", CONVERT_POST, LEGACY_POST, CTIER_POST,
                 LEGACY_STEP_POST, RANK_PLACE_POST, RANK_ORDER_POST)
 # safe mode (the config was refused at start): the only POSTs it takes. Logging in, the first password (Roll
@@ -3873,7 +3873,7 @@ RECHECK_POSTS = {
     SEARCH_FIRST_POST: ((), "it orders the upgrade search; the config save runs the config check by itself"),
 }
 for _p in ("/changes/format-choice", "/changes/move", "/changes/score", "/changes/decision", "/changes/remove",
-           "/changes/discard", "/changes/plan", "/changes/overlay", "/changes/profile", "/changes/overlay-bulk",
+           "/changes/discard", "/changes/plan", "/changes/overlay", UNLIST_POST, "/changes/profile", "/changes/overlay-bulk",
            "/changes/template", "/changes/ack", "/changes/trash-format", "/changes/trash-sizes",
            "/changes/convert-tiers", "/changes/legacy", "/changes/custom-tier", "/changes/legacy-step",
            "/changes/rank-place", "/changes/rank-order"):

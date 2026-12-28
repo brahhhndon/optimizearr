@@ -478,6 +478,28 @@ class GonePage(VR.Base):
         os.remove(os.path.join(sd, T.STORAGE_FILES))
         self.assertIn("no current file list", S.storage_gone_read(sd, old["name"])["why"])
 
+    def test_the_comparison_never_holds_a_whole_list_twice(self):
+        """1.2.8 (gone-1): the lists are read with only the fields it needs, and the Storage page's own list is used while it is held"""
+        self.go()
+        old, _ = self.lists([episode(1, 1, "S01E01"), episode(1, 1, "S01E02"), dict(movie(1), codec="x265")],
+                            [episode(1, 1, "S01E01-E02")], ("movies", "tv"))
+        sd = self.svc.state_dir
+        rows = T.storage_copy_files(sd, old["name"])["files"]
+        self.assertEqual({k for r in rows for k in r} - set(T.STORAGE_GONE_KEEP), {"path"})
+        self.assertEqual({r["path"] for r in rows if r["lib"] == "tv"}, {"S01E01.mkv", "S01E02.mkv"})
+        self.assertIs(rows[0]["title"], rows[1]["title"])
+        want = S.storage_gone_read(sd, old["name"])
+        self.assertEqual((want["libs"], len(want["rows"])), ({"movies": [1, 1], "tv": [0, 0]}, 1))
+        self.assertIsNone(self.svc.storage_files_held())
+        S.STORAGE_GONE_LAST.clear()
+        self.svc.storage_files()
+        with mock.patch.object(T, "read_storage_files", side_effect=AssertionError("read again")):
+            self.assertEqual(self.ask(old["name"])[0], 200)
+        self.assertEqual(S.STORAGE_GONE_LAST["got"], want)
+        with mock.patch.object(T, "now", lambda: START + datetime.timedelta(days=30)):
+            T.write_storage_files(types.SimpleNamespace(state_dir=sd), [], {"movies": 0, "tv": 0})
+        self.assertIsNone(self.svc.storage_files_held())                     # the file changed: the held list is an old one
+
     def test_the_csv_runs_no_formula_and_the_page_is_escaped(self):
         self.go()
         old, _ = self.lists([movie(1, title="=HYPERLINK(1)"), movie(2, title="<img src=x>")], [])

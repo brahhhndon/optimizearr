@@ -178,6 +178,24 @@ class OnlyAdds(RadarrVariants):
         self.assertNotIn(BARB, to)                 # stays in Keep
         self.assertEqual(to.get(HACK), EFF)        # moves in still happen
 
+    def test_which_entries_name_a_deleted_title(self):
+        """1.2.8 (M2-1): only an id no title has, and no title of that name: the plan names them, and still blocks"""
+        kid = self.add_profile(3, KEEP, upgradeAllowed=False)
+        self.put_in(BARB, kid)
+        gone = {"title": "A Movie Deleted Since", "year": 1980, "tmdbId": 999999}
+        self.set_overlay({"Keep": [gone, {"title": "No Id Here", "year": 1981}, dict(self.entry(HACK), tmdbId=999998),
+                                   {"title": "By Hand", "year": 1982, "tmdbId": "999997"}],
+                          "Standard": [self.entry(BARB)]})
+        _, ops, to, out = self.radarr_plan()
+        self.assertIn("OUTBOUND MOVES SUPPRESSED", out)
+        self.assertNotIn(BARB, to)
+        got = ops["overlay_gone"]
+        self.assertEqual(got["entries"], [{"list": "Keep", "title": gone["title"], "year": 1980, "id": 999999}])
+        self.assertEqual((got["of"], got["titles"]), (4, len(self.radarr.items)))
+        # 1.2.8 (L5-2): a rebuilt app lists its titles before their files: only those with a file count, as in the audit
+        self.radarr.files = [f for f in self.radarr.files if f["movieId"] != FAST]
+        self.assertEqual(self.radarr_plan()[1]["overlay_gone"]["titles"], len(self.radarr.items) - 1)
+
 
 class LosslessPrecedence(RadarrVariants):
     def test_named_keep_wins_over_a_lossless_file(self):

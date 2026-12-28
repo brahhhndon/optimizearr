@@ -2412,7 +2412,8 @@ def render_remuxlabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be fixed here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Fix the label", body, REMUX_POST, {}, f"Fix the label of {plural(n, 'file')}" if n else None,
         "/fix?area=mislabeled-remux", tone="warn",
@@ -2455,7 +2456,8 @@ def render_reslabel_confirm(p):
                if p.get("more") else "")
             + (f"<p><b>Left as they are:</b></p><ul>{rtr}</ul>" if rtr else "")
             + left_out_html(p.get("left"), p.get("left_why"), "can't be set here"))
-    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or [])
+    inputs = "".join(f"<input type=hidden name=id value='{_e(i)}'>" for i in p.get("ids") or []) + \
+        "".join(f"<input type=hidden name=file value='{_e(v)}'>" for v in p.get("files") or [])
     return render_confirm(
         "Set the quality label", body, RESLABEL_POST, {}, f"Set the label of {plural(n, 'file')}" if n else None,
         "/fix?area=hdr", tone="warn", check=reslabel_check_words(n) if n else None, inputs=inputs,
@@ -2836,11 +2838,11 @@ def render_realow_confirm(p):
 
 def render_relabel_confirm(p):
     """Relabel…: every file the dry run would relabel (title, file, stored → new group), counted and capped, the
-    undo, and the danger confirm's tick box. Only the To fix row's id goes back; arrtool reads each file again."""
+    undo, and the danger confirm's tick box. The To fix row's id and the listed files' ids go back; arrtool reads each again."""
     rows = p.get("rows") or []
     trs = "".join(f"<tr><td><b>{_e(x.get('title'))}</b><div class=mut>{_e(x.get('file'))}</div></td>"
                   f"<td>{_e(x.get('from') or '(none)')} → <b>{_e(x.get('to'))}</b></td></tr>" for x in rows)
-    n = len(rows) + _int(p.get("more"))
+    n = len(rows)
     lib = _e(p.get("library"))
     body = (f"<h2>Fix the release group of {plural(n, 'file')} in {lib}: {_e(p.get('stored') or '(none)')} → "
             f"{_e(p.get('found'))}?</h2>"
@@ -2849,10 +2851,11 @@ def render_relabel_confirm(p):
             f"before each change the file is read again: one whose group changed since is left alone. At most "
             f"{RELABEL_MAX} files a confirm.</p>"
             "<table><tr><th>title and file</th><th>remembered now → after</th></tr>" + trs + "</table>"
-            + (f"<p class=mut>{_int(p['more'])} more are not listed here; this covers them too, up to the cap."
-               "</p>" if p.get("more") else "")
+            + (f"<p class=mut>{_int(p['more'])} more are not listed here: press again for them after this.</p>"
+               if p.get("more") else "")
             + "".join(f"<p class=mut>{_e(x)}</p>" for x in p.get("summary") or []))
-    inputs = f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+    inputs = (f"<input type=hidden name=row value='{_e(p.get('row'))}'>"
+              f"<input type=hidden name=files value='{_e('.'.join(str(_int(x.get('id'))) for x in rows))}'>")
     return render_confirm(
         "Relabel files", body, RELABEL_POST, {}, f"Fix the group of {plural(n, 'file')}", "/fix?area=group",
         danger=True, check=one_file_words(RELABEL_UNDERSTOOD, n), inputs=inputs,
@@ -2973,6 +2976,9 @@ MONITOR_ALSO_WORDS = ("Monitoring also turns on Radarr/Sonarr's own searching fo
                       "again. If Leaving Soon unmonitored this title, it is safe for now, but Leaving Soon can offer it again "
                       "later. To keep it for good, give it a keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row "
                       "once the Leaving Soon page lists it again.")
+
+# 1.2.8 (H2-4): turning a season on, said where a season is meant (a whole series changes only its own flag)
+SEASON_ALL_ON_WORDS = "Sonarr turns on every episode of the season, also ones you turned off by hand."
 
 
 ACT_BUTTON_LABEL = {"grab": "Grab it anyway", "unmonitor": "Unmonitor this title", "monitor": "Monitor this title", "unblock": "Unblock this release",
@@ -3288,12 +3294,13 @@ def act_confirm_text(f, preview=None, naming_todo=None):
         return confirm_text(
             f"<h2>{'Monitor' if mon else 'Unmonitor'} {what}{whole}?</h2>",
             does=(f"<b>{lib or 'Radarr/Sonarr'}</b> starts watching for this title again: it downloads it when a release "
-                  "shows up. It doesn't search right now (press Search for that). " + MONITOR_ALSO_WORDS
+                  "shows up. It doesn't search right now (press Search for that). " + (SEASON_ALL_ON_WORDS + " " if f.get("season") else "") + MONITOR_ALSO_WORDS
                   if mon else
                   f"<b>{lib or 'Radarr/Sonarr'}</b> stops searching for it and upgrading it."),
             keeps="Its files and its other settings." if mon else "Its files stay.",
             undo=(f"Unmonitor… {here_}, or in Radarr/Sonarr." if mon else
-                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."))
+                  f"Monitor… {here_}, or in Radarr/Sonarr (the title → Monitored)."
+                  + (" " + SEASON_ALL_ON_WORDS if f.get("season") else "")))
     if do == "queue-remove":
         rel = what if f.get("title") else _e(f.get("release") or "this download")
         proto = (preview or {}).get("protocol") if isinstance(preview, dict) else None
@@ -3533,6 +3540,31 @@ def kept_copy_html(r):
         return ""
     more = f" and {plural(len(ks) - 1, 'more file')}" if len(ks) > 1 else ""
     return f"<div class=mut>Kept: {wrap_path(short_path(ks[0]))}{more}</div>"
+
+
+def client_confirm_target(f, p):
+    """1.2.8 (151): the ids a torrent client's or quarantine's confirm sends: only the rows it says it does. One it shows as left
+    alone was sent too, and done when its reason was gone by the press. A button that names a batch or a list keeps its own"""
+    raw = str(f.get("target") or "")
+    if f.get("do") not in arrtool.CLIENT_ACTIONS or f["do"] in CLIENT_TARGET_NOT_ROWS:
+        return raw
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    ok = {str(r.get("id") or r.get("hash") or "").lower() for r in rows if isinstance(r, dict) and r.get("ok")}
+    return ",".join(x.strip() for x in raw.split(",") if x.strip() and x.strip().lower() in ok)
+
+
+def client_confirm_keep(f, p):
+    """1.2.8 (confirms-1): the torrents a Remove with files… confirm says keep their files, each by the start of its hash.
+    arrtool then keeps them whatever its new check says. QBIT_TO_QUARANTINE first when it says the others' go to the quarantine"""
+    if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
+        return ""
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    return ",".join([arrtool.QBIT_TO_QUARANTINE] * bool(rows and p.get("quarantine")) + [
+        str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
+        if isinstance(r, dict) and r.get("ok") and not r.get("delete_files")])
+
+
+CLIENT_TARGET_NOT_ROWS = ("qbit-undo", "qbit-mover-resume", "qbit-space-resume", "quarantine-undo")
 
 
 def client_confirm_text(f, p):
@@ -4474,14 +4506,14 @@ FIX_BULK_ACTS = collections.OrderedDict([
                            "button does: Radarr/Sonarr stops searching for it, and the upgrade search skips it.",
                    "keeps": "The files: unmonitoring deletes nothing.",
                    "undo": "Monitor… on each title's page, one at a time (it also turns Radarr/Sonarr's own search back "
-                           "on)."}),
+                           "on). For a season, " + SEASON_ALL_ON_WORDS}),
     ("monitor", {"dos": ("monitor",), "button": "Monitor the ticked…", "row": "Monitor…", "verb": "Monitor", "cap": "monitor",
                  "danger": True,
                  "head": "Monitor {n}?", "go": "Monitor {n}", "check": "monitor {these}; each may download a new copy",
                  "does": "Each title (or season) listed is set to monitored in Radarr/Sonarr, as its Monitor… button "
                          "does. " + "Monitoring turns Radarr/Sonarr's own searching on for each: missing episodes (or "
                          "a missing film) and better releases on RSS are grabbed from now on, and the upgrade search "
-                         "looks at its files again. Nothing is searched right now.",
+                         "looks at its files again. For a season, " + SEASON_ALL_ON_WORDS + " Nothing is searched right now.",
                  "keeps": "The files you have: a new copy replaces one only when it downloads and imports. If Leaving "
                           "Soon unmonitored a title, it can offer it again later. To keep one for good, give it a "
                           "keep tag in Radarr/Sonarr, or press Stage: Keep this copy on its row once the Leaving Soon page "

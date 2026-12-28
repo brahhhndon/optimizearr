@@ -240,7 +240,7 @@ class ServicePassesDriftHold(C.ServiceBase):
         # the page's bulk Remove passes the same hold
         svc.jobs["drift"] = {"rc": 3}
         with mock.patch.object(svc, "queue_bulk_off", return_value=None):
-            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade"], {"understood": "1", "n": "1"})
+            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade|files|none"], {"understood": "1", "n": "1"})
         self.assertIn("didn't finish (exit 3)", args[args.index("--hold-not-upgrade") + 1])
 
 
@@ -360,15 +360,15 @@ class PerLibraryNotUpgradeHold(C.ServiceBase):
         svc.jobs["drift"] = {"rc": 1, "libraries": {"radarr": "clean", "sonarr": "key"}}
         seen = []
         svc._queue_bulk_exec = lambda extra: (seen.append(extra), {"ok": True, "preview": [
-            {"id": "radarr|abc|not_upgrade", "instance": "radarr", "title": "x"}]})[1]
+            {"id": "radarr|abc|not_upgrade|files|none", "instance": "radarr", "title": "x"}]})[1]
         with mock.patch.object(svc, "queue_bulk_off", return_value=None):
             svc.queue_bulk_preview()
-            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade"], {"understood": "1", "n": "1"})
+            args = svc.queue_bulk_ids(["radarr|abc|not_upgrade|files|none"], {"understood": "1", "n": "1"})
         self.assertEqual(seen[0][0], "--preview")
         for a in (seen[0], args):
             self.assertEqual(self.libs_arg(a), "radarr=clean,sonarr=key")
             self.assertIn("--hold-not-upgrade", a)
-        self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade", "--max=1", "--understood"])
+        self.assertEqual(args[:4], ["--apply", "--only-ids=radarr|abc|not_upgrade|files|none", "--max=1", "--understood"])
 
 
     def test_report_mode_passes_the_same_hold(self):

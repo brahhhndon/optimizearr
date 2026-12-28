@@ -387,6 +387,7 @@ def qbit_snapshot(model, clients, qb=None, readers=None):
             "connection_status": None, "torrents": {}, "arr_clients": dcs, "client": None, "clients": {},
             "label": " + ".join(client_label(i, many) for i in ids) or "qBittorrent", "path_maps": {},
             "torrent_roots": [], "copies": {}, "usenet_roots": usenet_client_groups(model.c), "usenet_known": usenet_known_dirs(model),
+            "usenet_untold": usenet_untold_dirs(model.c),
             "away_sizes": lambda: state_path(model, AWAY_SIZES), "unread": unread, "untold": lambda: untold_torrent_clients(model, apps, unread),
             "library_roots": lambda: library_root_paths(model, apps(), unread)}
     if many:
@@ -1108,15 +1109,23 @@ def usenet_known_dirs(model):
     return [os.path.normpath(x) for x in got if x]
 
 
-def usenet_own_folders(roots, folders, known=()):
+def usenet_untold_dirs(c):
+    """1.2.8 (106): the folders nzbget.path_map points at. NZBGet's own download folder isn't known: the call that tells it also
+    tells its passwords, so it is never made"""
+    return [v for conf in block_confs(c, "nzbget") if isinstance(conf.get("path_map"), dict)
+            for k, v in conf["path_map"].items() if isinstance(k, str) and not k.startswith("_") and isinstance(v, str)]
+
+
+def usenet_own_folders(roots, folders, known=(), untold=()):
     """1.2.1: THE rule for which of the Usenet clients' folders (roots: usenet_client_groups) are theirs, so that nothing in
     them is ever touched (AGENTS.md): every one, also when a storage or torrent folder points there or lies in it. Only
     one kind is left out: a shared folder that holds one of `folders` (the mapped library or torrent folders here) and,
     apart from it, the real Usenet folder: one named usenet (up to two levels down; its name refuses it), or one of
     `known` (usenet_known_dirs), which then counts in its place. With two clients (or two servers) on shared folders none is
-    left out: the folder found is one client's, and says nothing about where the other one saves. roots may be one
+    left out: the folder found is one client's, and says nothing about where the other one saves. 1.2.8, for a torrent's
+    files: nor is a folder of `untold` (usenet_untold_dirs): a folder named usenet needn't be that client's. roots may be one
     client's plain list. -> the folders, as given and with symlinks resolved"""
-    known = [os.path.normpath(str(x)) for x in known]
+    known, untold = ([os.path.normpath(str(x)) for x in xs] for xs in (known, untold))
     out = list(known)
     groups = [[os.path.normpath(str(x)) for x in g] for g in ([[r for r in roots if isinstance(r, str)]] +
                                                               [r for r in roots if not isinstance(r, str)])]
@@ -1124,7 +1133,7 @@ def usenet_own_folders(roots, folders, known=()):
     alone = sum(1 for g in groups if shared & set(g)) < 2
     for x in (x for g in groups for x in g):
         inside = [k for k in known if k != x and _path_under(k, x)]
-        if x in shared and alone and (inside or _holds_usenet(x)):
+        if x in shared and alone and x not in untold and (inside or _holds_usenet(x)):
             continue                            # (one that SABnzbd itself saves right into is in `known`: refused all the same)
         out.append(x)
     return out + [os.path.realpath(x) for x in out]
@@ -1142,10 +1151,10 @@ def _holds_usenet(top):
     return any(os.path.basename(d).lower() == "usenet" for x in ([first], map(dirs, first)) for y in x for d in y)
 
 
-def usenet_place_words(paths, folders, own):
+def usenet_place_words(paths, folders, own, untold=()):
     """"" when none of these paths (an app's, a client's, or one here) is in a Usenet folder or holds one, as given or
     with symlinks resolved; else where they are, to follow "it is": plain, or with the setting to correct when only a
-    client's folder setting that covers a mapped library or torrent folder says so. own: usenet_own_folders"""
+    client's folder setting that covers a mapped library or torrent folder says so. own: usenet_own_folders; untold: usenet_untold_dirs"""
     ps = [q for p in paths if p for q in (str(p).replace("\\", "/"), os.path.realpath(str(p)))]
     if any(usenet_forbidden(p) for p in ps):
         return "in a Usenet folder"
@@ -1154,6 +1163,9 @@ def usenet_place_words(paths, folders, own):
         return ""
     if all(any(_path_under(os.path.normpath(str(m)), x) or _path_under(os.path.realpath(str(m)), x) for m in folders)
            for x in hit):
+        if {x for u in untold for x in (os.path.normpath(str(u)), os.path.realpath(str(u)))} >= set(hit):
+            return ("in a Usenet folder as far as anyone can tell, because the Folders setting of NZBGet covers it and NZBGet doesn't "
+                    "tell where in it its own downloads are. Set that to NZBGet's own download folder (Settings → Integrations)")
         return ("in a Usenet folder, because the Folders setting of SABnzbd or NZBGet covers it. If it is no Usenet folder, "
                 "set that to the client's own download folder (Settings → Integrations)")
     return "in a Usenet folder"
@@ -1609,6 +1621,28 @@ def qbit_targets(raw, cap, one=False):
     return parts
 
 
+QBIT_KEEP_ID = 12                    # characters of a hash the page sends for a torrent whose files stay: the form stays small
+QBIT_TO_QUARANTINE = "q"             # first in the same list: the page said the files go to the quarantine
+QBIT_KEEP_RX = re.compile(r"(?:q|[0-9a-f]{12})(?:,[0-9a-f]{12})*\Z")
+QBIT_KEPT_AS_SAID = "the confirm page said they stay"
+
+
+def qbit_keep_as_said(raw, do, hashes, to_q=False):
+    """1.2.8 (confirms-1): act --keep-files, the torrents whose files the confirm page said stay -> the starts of their hashes.
+    Refused for another button, and when one names no torrent of this press; and when the page said the files go to the
+    quarantine (QBIT_TO_QUARANTINE) and they would be deleted now (to_q False: it was turned off since)"""
+    if raw in (None, ""):
+        return ()
+    said = tuple(str(raw).split(","))
+    if do not in QBIT_DANGER_ACTIONS or not QBIT_KEEP_RX.match(str(raw)) or \
+            not all(any(h.startswith(k) for h in hashes) for k in said if k != QBIT_TO_QUARANTINE):
+        die("--keep-files: the first 12 characters of hashes in --target, with a Remove with files button: nothing was sent")
+    if QBIT_TO_QUARANTINE in said and not to_q:
+        die("the confirm page said the files go to the quarantine, and that is off now, so they would be deleted: nothing was "
+            "sent. Press the button again to see what it would do")
+    return tuple(k for k in said if k != QBIT_TO_QUARANTINE)
+
+
 def qbit_plan(do, hashes, snap, ctx):
     """-> rows [qbit_summary + ok, why, and what the write needs], all read now: the confirm page and the write"""
     rows = []
@@ -1916,6 +1950,8 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     hashes = None if do == "qbit-undo" else qbit_targets(raw, cap, one=do == "qbit-recheck")
     if do == "qbit-undo" and not QBIT_BATCH_RX.match(str(raw or "")):
         die("--target: the id of a tag, skip-files or share-limit change (qb…)")
+    to_q = do in QBIT_DANGER_ACTIONS and qbit_quarantine_mode(model)
+    said = qbit_keep_as_said(getattr(args, "keep_files", None), do, hashes, to_q)
     if clients is None:
         clients = connect(model)
     if snap is None:
@@ -1948,9 +1984,11 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         ctx.update(unreg_outage=qbit_unreg_outages(scan, conf.get("unregistered_outage_share", 0.3)),
                    unreg_seen=qbit_unreg_seen(model, scan, save=not preview),
                    unreg_wait_hours=conf.get("unregistered_wait_hours", 24))
-    to_q = do in QBIT_DANGER_ACTIONS and qbit_quarantine_mode(model)
     ctx["quarantine"] = to_q
     rows = qbit_plan(do, hashes, snap, ctx)
+    for r in rows:
+        if said and r.get("delete_files") and r["hash"].startswith(said):      # they could go now, but nobody said yes to that
+            r.update(delete_files=False, why=f"torrent only, files kept: {QBIT_KEPT_AS_SAID}")
     qbatch = f"qr{now():%Y%m%d%H%M%S}{os.urandom(2).hex()}"
     if to_q:
         rows = qbit_quarantine_plan(model, clients, snap, rows, f"{now():%Y%m%d}")
@@ -2010,6 +2048,9 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     elif do.endswith("-files"):
         msg += f" ({with_files} with their files, {len(go) - with_files} torrent only: files shared, hardlinked or " \
                "not readable here)"
+    as_said = sum(1 for r in go if str(r.get("why") or "").endswith(QBIT_KEPT_AS_SAID))
+    if as_said:
+        msg += f"; {as_said} kept {'its' if as_said == 1 else 'their'} files because {QBIT_KEPT_AS_SAID}"
     if len(rows) > len(go):
         msg += f"; {len(rows) - len(go)} left alone (they no longer qualify)"
     if do in QBIT_UNDOABLE:

@@ -41,10 +41,15 @@ below are the same settings in the config file.
    counts the account the token belongs to. With it, both are used (the later play wins). Jellyfin and Emby: every
    user's own played state (each user's last play of a title, from the server), for all the users the API key can
    see; disabled users are left out. No Tautulli is needed for them.
-   **With two kinds of media server**, a library asks only its own: a play on Jellyfin or Emby doesn't count for a library
-   on Plex, nor one on Emby for a library on Jellyfin. Plex's plays count for a library on Jellyfin or Emby only through
-   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted,
-   or count by name only.
+   **With two kinds of media server**, all of them are asked: a play on any of them can keep a title, and never picks one.
+   Titles are matched by their TMDB or TVDB id, so a title without one there isn't seen. A play of a series on another
+   server counts for all its seasons. A server that is off or can't be read stops the sync and the delete, and the page
+   says which one: a play there may be the reason to keep a title. To leave a Jellyfin or Emby out, turn its **Read watch
+   history** off (`"watch_history": false`). The Leaving Soon page and the Delete confirm then say that its plays aren't counted.
+   Plex can't be left out while it is set up. Without Tautulli it tells only the plays of its token's own account, and both pages
+   say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
+   episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
@@ -128,7 +133,7 @@ is kept 30 days a season, not for good. With `per_season` each season has its ow
 - A series whose history in Sonarr can't be read stays; the others are still judged.
 
 The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
-**What counts as a play there** is any play on the library's own media server since the title entered Leaving Soon, by
+**What counts as a play there** is any play since the title entered Leaving Soon, on any media server you set up, by
 anyone, finished or not:
 
 - one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)
@@ -197,7 +202,10 @@ can't be undone".
 Each title is checked when the confirm page is built and again in arrtool right before its delete (the record read
 again, its tags read again): still a candidate by the rules, past its grace period, not played since it entered, not
 in Keep or tagged with a keep tag, not held, not one you added, and its folder used by no other library (every other
-Radarr or Sonarr is read; one that doesn't answer stops the title). A title that fails is skipped with the reason; the
+Radarr or Sonarr is read; one that doesn't answer stops the title). When another library's file isn't where its app says,
+the title stays too: it can be this one, renamed. Rescan it there; when the title's folder got a new name, set that there first (Edit →
+Path). If that app means another folder by the same path, delete the title in Radarr or Sonarr. Without storage folders
+(`storage.path_map`) a renamed title folder isn't noticed. A title that fails is skipped with the reason; the
 others go on.
 
 | Library | Call |
@@ -219,6 +227,7 @@ Optimizearr does not rely on it:
   - switch the season to monitored, then back to unmonitored (that sets every episode in it).
 
   The next run then goes ahead.
+- Turning `per_season` off while a season is in Leaving Soon gives the whole series a new grace period, and a new notice.
 - Turning a season on with **Monitor** sets all its episodes on, including ones you had switched off by hand.
 - The checks that decide whether the upgrade search will look at a file (To fix, the fix lanes) read the season's flag and each episode's own flag.
 
@@ -318,6 +327,9 @@ read keeps the title out:
 | `video_codec_in` | every file's codec is one of `h264`, `hevc`, `av1`, `vc1`, `mpeg2`, `mpeg4`, `vp9` (`x264`, `x265` are read as h264, hevc) |
 | `skip_in_playlists` | it is on no playlist: Plex, the token's account's video playlists (smart ones too); Jellyfin and Emby, every user's playlists (they belong to their users). An episode counts for its show |
 | `skip_in_collections` | it is in no other collection (`true`), or none of the named ones (Plex: the library's collections; Jellyfin and Emby: the server's) |
+
+A label, a named collection or a tag in `keep_tags` that no title has keeps nothing. It may have been renamed, or be gone. The
+run, the page and the Delete confirm say so, and nothing stops for it. A list that can't be read does stop the run.
 
 The page's rows show which rule put each title there (`watched_more_than_days`, `tag_schedules: 7d`, `per season:
 ...`), and **Rules per library** lists each library's rules, marking the ones that put titles in.

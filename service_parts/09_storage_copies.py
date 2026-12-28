@@ -60,9 +60,10 @@ STORAGE_GONE_LOCK = threading.Lock()          # both lists are read whole: one c
 STORAGE_GONE_LAST = {}                        # the last one, for its other pages and its download
 
 
-def storage_gone_read(state_dir, name):
+def storage_gone_read(state_dir, name, held=None):
     """arrtool.storage_gone of one copy, with "at" (the copy's) and "now_at"; or {"why": words} when it can't be told. One at
-    a time, and the last answer is kept until the current list changes"""
+    a time, and the last answer is kept until the current list changes. held: Service.storage_files_held, the current list
+    when the Storage page has it in memory (else it is read here, and only the fields the comparison needs)"""
     try:
         st = os.stat(os.path.join(state_dir, arrtool.STORAGE_FILES))
         key = (state_dir, name, st.st_mtime_ns, st.st_size)
@@ -74,7 +75,7 @@ def storage_gone_read(state_dir, name):
         then = arrtool.storage_copy_files(state_dir, name)
         if then is None:
             return {"why": "This copy can't be read: the file is damaged."}
-        now_ = arrtool.read_storage_files(state_dir)
+        now_ = held and held() or arrtool.read_storage_files(state_dir, slim=True)
         if now_ is None:
             return {"why": "The current file list can't be read. The next storage check makes a new one."}
         a, b = local_dt(then["at"]), local_dt(now_["at"])
@@ -94,7 +95,7 @@ def storage_gone_get(handler, q, name):
     c = next((c for c in arrtool.storage_copies(sd) if c["name"] == name), None) if isinstance(name, str) else None
     if c is None:
         return handler._send(404, "no such copy\n")
-    got = storage_gone_read(sd, name)
+    got = storage_gone_read(sd, name, handler.service.storage_files_held)
     if q.get("fmt") in EXPORT_FORMATS:
         if got.get("why"):
             return handler._send(409, got["why"] + "\n")

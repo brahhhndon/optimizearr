@@ -2063,6 +2063,7 @@ def _xs_names(hashes, snap):
 
 
 PARTIAL_EXT = ".!qB"                # qBittorrent's ending for an unfinished file on disk (its own setting)
+UNFINISHED_EXTS = (PARTIAL_EXT, ".part")        # and Transmission's: a file with one of these after a torrent's path is in use
 
 
 def _partial_payload(t, snap):
@@ -2086,7 +2087,8 @@ def _usenet_words(paths, snap):
     st = _xseed_state(snap)
     if "usenet" not in st:
         maps = [str(v) for pm in (snap.get("path_maps") or {}).values() for v in (pm or {}).values()]
-        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or ())
+        untold = snap.get("usenet_untold") or ()
+        st["usenet"] = maps, usenet_own_folders(snap.get("usenet_roots") or [], maps, snap.get("usenet_known") or (), untold), untold
     return usenet_place_words(paths, *st["usenet"])
 
 

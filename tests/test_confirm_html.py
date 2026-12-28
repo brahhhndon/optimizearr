@@ -145,6 +145,16 @@ class LeavingSoonDelete(unittest.TestCase):
         self.assertNotIn("deleteFiles=true", html[:html.index("<summary>Details</summary>")])
         self.assertIn("At most 5 titles a press", html)
 
+    def test_the_press_sends_only_what_the_page_deletes(self):
+        """1.2.8 (H1-2): Bravo is listed as not deleted, so the button doesn't name it"""
+        p = dict(self.P, rows=[dict(self.P["rows"][0], key="tmdb:1")],
+                 refused=[{"instance": "radarr", "key": "tmdb:2", "title": "Bravo", "why": "a keep tag"}])
+        html = S.render_ls_delete_confirm("delete", p, ["radarr:tmdb:1", "radarr:tmdb:2"], False)
+        self.assertIn("Bravo", html)
+        self.assertEqual(re.findall(r"name=sel value='([^']*)'", html), ["radarr:tmdb:1"])
+        html = S.render_ls_delete_confirm("seerr", {"title": "Alpha"}, ["radarr:tmdb:1"], True)
+        self.assertEqual(re.findall(r"name=sel value='([^']*)'", html), ["radarr:tmdb:1"])
+
     def test_the_no_recycle_bin_tick_is_a_sentence(self):
         html = S.render_ls_delete_confirm("delete", self.P, ["radarr:tmdb:1"], False)
         self.assertIn("name=no_recycle value=1 required> I understand radarr has no Recycle Bin: its files are gone "

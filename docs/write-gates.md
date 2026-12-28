@@ -290,6 +290,11 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, (1.1.1) one of the library's own styles, or `Standard` (the way back out of them) into the pending
     `overlay.json`, the id resolved from the last audit (`_overlay_edit`); a style the live config doesn't define for
     that library is refused. No arr call; undo: Unstage on Changes.
+  - **Deleted titles off the lists** (1.2.8, `POST /changes/unlist`: `instance`, `plan`): stages taking them out of the
+    pending `overlay.json`. Which ones comes from the plan the page showed (`overlay_gone`: an id the library doesn't
+    have, and no title there of the same name), never from the request; refused when a newer plan ran, or when the
+    plan's answer held under 90% of the titles the last audit saw. `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
+    stay held until a plan finds every entry. Not for page script (`JS_POSTS`). Undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
     there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
     rows link the same way: a group Dictionarry bans
@@ -1197,7 +1202,8 @@ These may act on any library in the config, protect mode included, unless noted.
     followed; a hardlink is a file of its own, one name reached through two mounts is not), has one of the same name that
     nothing proves to be another file (the same size on another file system: it may be this one, seen through a second
     mount), has no storage folder while this library has one, or the other way around, still lists another
-    name in this file's folder that isn't there (it can be this file, renamed), or can't be read (an answer that is no list, or no file for a title
+    name in this file's folder that isn't there (it can be this file, renamed. Since 1.2.8 whatever size that app lists, also on two file
+    systems, and when the title's folder has a new name too), or can't be read (an answer that is no list, or no file for a title
     that says it has one, counts as not read). **Delete this copy…** is also refused when no other library has a copy now, or only one that is gone from the disk, unreadable, empty, not
     the size its app gives (`on_disk`), or failing in the last integrity scan and unchanged since (`integrity_failed`); the confirm's "Keeps:" names only copies read then, never the storage
     report's. When no
@@ -1812,12 +1818,17 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     title's first write: one that is no longer in it was taken out by hand, and is kept. A collection that is gone, smart,
     double or not read in full refuses every title that depends on it; the list the last sync saved never stands in for it.
     Only a title Leaving Soon unmonitored and took out itself needs no collection.
-  - Plays on a second kind of media server aren't read (`ls_uncounted_plays`): the page and the confirm warn of it.
+  - Every other media server in the config is asked too (1.2.8, `ls_other_plays`, and `ls_last_played_now` right before the
+    delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
+    `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
+    `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off. A server that lists no library
+    or no title stops the delete too.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or
     around it, also when it is mounted here twice (through another file system: a folder of the same name with a
-    file of the same name, or of the size of one that isn't there under its listed name), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
+    file of the same name, or whose listed file isn't there. The size counts only where that folder isn't mapped here), when the same title's
+    folder there is gone, or lacks a listed file, and this one can be it under a new name (1.2.8), or can't be read (1.1.4, `folder_delete_refusal`): the arr deletes the whole folder and checks only its
     own titles.
   - Per season, the seasons are unmonitored before their files are deleted.
   - One title's error is reported and the batch goes on; never widen that to skip a refusal.
@@ -1956,6 +1967,8 @@ stored group, so these score as the wrong group.
   anything.
 - At most 200 files a confirm (`RELABEL_MAX`; arrtool caps `--max` at the same); the rest are counted, for another
   press.
+- Since 1.2.8 the page lists every file the press changes and sends their ids (`files=`, `RELABEL_SHOWN_RX`; `--files=`,
+  `RELABEL_FILES_RX`): a file that only matches later isn't touched. A press without the list is refused.
 - The write is `write_label`'s: the file record read again right before, only `releaseGroup` changed, only while it
   is still the stored group the dry run saw (else left alone), journaled first (`journals/labels-….jsonl`: id,
   `releaseGroup` before and after). Protect mode is refused (rename-only libraries too: `relabel-groups` stays the
@@ -1978,6 +1991,8 @@ file the arr labels Remux-1080p / Remux-2160p that is an encode.
 - `id` is a To fix row id; the service maps it to the library, the file id and the quality to set from the report it
   read itself (`Service.remuxlabel_rows`). `QUALITY` is one of `Bluray`, `WEBDL`, `WEBRip` at 1080p or 2160p
   (`REMUX_LABEL_FILE_RX`). A ticked row it can't fix is left out and counted.
+- Since 1.2.8 the confirm also carries the files it lists (`file=`, checked by `files_shown`), and the press sends only those,
+  and only while the report still offers them. A press without the list is refused.
 - **Library rule:** repair-quality's own (`quality_repair_writable`, in the service and in arrtool): managed
   libraries, a rename-only one only when `quality_repair.rename_only_libraries` lists it, never a Read only one. A row
   it excludes says why and how to allow it instead of the button.
@@ -2013,7 +2028,8 @@ it wrongly.
   and for a viewer.
 - `id` is a To fix row id. The service maps it to the library and each file's id, label (quality id) and measured
   frame from the hdr-audit report it read itself (`Service.reslabel_rows`); nothing else comes from the request. A
-  ticked row it can't set is left out and counted. A report from before 1.0.5 has no label per file: no button until
+  ticked row it can't set is left out and counted. The press sends only the files the confirm listed (1.2.8, as
+  Fix the label… above). A report from before 1.0.5 has no label per file: no button until
   the next check.
 - **Library rule:** repair-quality's (`quality_repair_writable`, called by the service and by arrtool): managed
   libraries; a rename-only library only when `quality_repair.rename_only_libraries` lists it (its client's
@@ -2181,7 +2197,9 @@ it wrongly.
     another torrent's file that isn't here and has the size of one of these, keeps the files. The same check
     stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
-    torrent only. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+    torrent only. A torrent whose files the confirm said stay keeps them, whatever the check at the press says (1.2.8:
+    `keep=`, `--keep-files=`, the first 12 characters of each hash). When the confirm said the files go to the quarantine (`q` first in
+    the same list) and that was turned off since, nothing is sent. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each
@@ -2430,8 +2448,9 @@ it wrongly.
   saved: no strikes, no report, no journal) and shows a danger confirm listing every download it would remove now,
   what the removal does to each (taken off the queue, removed with its files, kept seeding, blocklisted or not, a
   new search), at most `QUEUE_BULK_MAX` (25), the undo (none here; a blocklist entry can be taken off in the arr)
-  and a tick box. The confirm carries the listed ids (`library|downloadId|category`, `QUEUE_BULK_ID_RX`) and their
-  count. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
+  and a tick box. The confirm carries the listed ids (`library|downloadId|category` and, since 1.2.8, what the page
+  said the removal does: `|files`, `|queue` or `|move` (to its post-import category), then `|none`, `|block` or `|search`; `QUEUE_BULK_ID_RX`, `queue_does`) and their
+  count. A removal that would do anything else by then is skipped and named. The service refuses without the tick box, over 25, an id twice or not well formed, or a count that
   doesn't match, and then runs exactly `queue-clean --apply --only-ids=<ids> --max=<n> --understood` (plus
   the job's own "not an upgrade" hold when the last drift didn't end clean: `--hold-not-upgrade REASON`, and when that
   drift said each library's result, `--not-upgrade-libs LIB=RESULT,…`, so a library it checked clean isn't held; the

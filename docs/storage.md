@@ -84,16 +84,22 @@ already makes.
   resolution isn't known, when the copy with the best score has the lower resolution, or when the libraries don't give the same points:
   scores from two rankings (Best and Smallest files, or a library without points) can't be compared. To fix → Storage ideas has the same
   rule and the same GB, and its first button is for that copy.
+  Since 1.2.8 a copy that failed the last **integrity scan** is the one to go, whatever its score (this needs the storage folders). When
+  every copy failed, none is named. Of a series one damaged episode doesn't change which library stays: the page names that episode, to
+  replace first. Every check before a delete stays the same.
   A 4K copy next to an HD one (1080p or less) is usually on purpose: a title in exactly one HD and one 4K library is
   a pair, hidden until you press **Show the N pairs of an HD and a 4K copy**; the headline counts only titles kept
   twice at the same resolution (with the space that comes back), and a shown pair says "HD + 4K: kept on
   purpose in both". A title in three libraries with two HD copies (or two 4K ones) is a real duplicate: it stays in
-  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays. It is
+  the headline, and only its copies of the same resolution are compared. Of a series, the biggest copy stays (unless none of its files plays). It is
   compared by episode: only episodes both libraries hold count, a series split between libraries (other seasons in
   each) isn't kept twice, and the seasons only the smaller copy may have are named. A file name with no clear episode
   (S01E05 and 1x05 are clear, 105 isn't) never counts as kept twice, so some real duplicates aren't listed. A number of
   its own in the title ("S01E01 und 02", "S02E01 - Chapter 9") may be one more episode: such a file counts only when the
   other copy's name has the same episode and the same title, signs too. Both apps must have the file in the same season.
+  Since 1.2.8 the storage check also asks each Sonarr which episodes a file holds, for series kept in more than one library. The names
+  and Sonarr's own episodes must both say that the other copy has them. When Sonarr doesn't answer, nothing of that series is named.
+  A damaged file is no second copy of a good one.
   A file that an app lists is no copy when it isn't in the storage folders, when it is empty or not the size its app
   gives, or when it may be the other library's own file seen through a second mount (the same name and size on another
   file system, such as `/mnt/user` and `/mnt/disk1`), or when only one of the libraries has a storage folder. Copies and
@@ -213,7 +219,8 @@ and the turn-on confirm say the same.
   still uses. If it can't read the arrs or the torrent client, it moves nothing.
 - A library file goes only when it is a proven second copy, checked again at the press. Right before the move the kept file
   must still be there, be a file of its own and not be empty. The confirm names it.
-- A video's subtitle files beside it go with it, each checked the same way.
+- A video's subtitle files beside it go with it, each checked the same way. They stay when another video there has the same
+  name but for its ending (`Film.mkv` beside `Film.mp4`): they may belong to that one.
 - At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →
   Quarantine) puts the files back exactly where they were for 30 days after the move, and refuses if something
