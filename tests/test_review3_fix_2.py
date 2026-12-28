@@ -100,12 +100,12 @@ class Storage(unittest.TestCase):
         files = [{"size": 10e9, "codec": "x264", "lib": "a"}, {"size": 5e9, "codec": "x265", "lib": "b"}]
         h = S.storage_hogs_summary(files, {"a": {"mode": "tiered"}, "b": {"mode": "protect"}})
         self.assertNotIn("; ", S.html.unescape(re.sub(r"<[^>]+>", "", h)))
-        self.assertEqual(h.count("<br>"), 2)
+        self.assertEqual(h.count("<br>"), 3)                            # 1.2.11: what upgrades saved has its own line
         self.assertRegex(h, r"</b> \(1 file in Read only libraries, which Trends doesn't count\)\.<br>10.GB of it is "
                             r"x264[^<]*\.<br>To free space now")
-        # without x264 the total and the link are two lines
+        # without x264: the total and the two links are three lines
         h = S.storage_hogs_summary([{"size": 5e9, "codec": "x265"}])
-        self.assertEqual(h.count("<br>"), 1)
+        self.assertEqual(h.count("<br>"), 2)
 
     def test_short_button_said_once(self):
         ov = {"radarr": ["Keep", "Efficient"]}
