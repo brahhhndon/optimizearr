@@ -108,7 +108,7 @@ to a household or to one requester keep the link to the start page, because thos
 | Level | What | Push |
 |---|---|---|
 | high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, Radarr or Sonarr not answering (`app not answering`), the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)) or a disk nearly full (its push is called "Disk nearly full", alert key `disk running out: nearly full`), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
-| low | an update's own changes waiting for your Apply (`update to apply`, once a version), new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
+| low | an update's own changes waiting for your Apply (`update to apply`, once a version), new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, a disk forecast under `disk_days` while your clean-ups keep that disk steady (`disk running out: steady`, once in 30 days), changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), a library that check couldn't reach, and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
@@ -218,6 +218,10 @@ unreadable and state not writable always push and can't be muted.
 
 **Disk nearly full** has a mute of its own (`disk running out: nearly full`): a forecast that puts a disk within
 `disk_days` of full is still sent, without the nearly full disks in it. A mute of **Disk running out** covers both.
+
+**Disk kept steady by your clean-ups** (`disk running out: steady`) is the low notice that takes the place of the disk
+alert while regular clean-ups hold the free space ([trends.md](trends.md#disk-forecast)). It has a mute of its own; a mute of
+**Disk running out** covers it too.
 
 The same alerts feed dashboards: `/api/summary` and `/metrics` carry the open problems and the disk forecast
 ([dashboards.md](dashboards.md), [integrations.md](integrations.md#prometheus-and-grafana)).

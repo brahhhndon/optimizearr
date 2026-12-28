@@ -94,7 +94,7 @@ def disk_left(libs):
         soon, low = [(v["days_left"], n, v)], {"low": True}
     if soon:
         d, n, v = min(soon, key=lambda x: x[:2])
-        more = {k: v.get(k) for k in ("pace", "jump", "kind", "nights")} if v.get("jump") or v.get("nights") else {}
+        more = {k: v.get(k) for k in ("pace", "jump", "kind", "nights", "steady")} if v.get("jump") or v.get("nights") else {}
         return {"lib": n, "free": v["free_now"], "days": d, **more, **low}
     n, v = min(rows, key=lambda x: (x[1]["free_now"], x[0]))
     # 1.1.3 (OPS-1): with a trends() row that has no pace at all there is no forecast yet, which isn't "not filling up"

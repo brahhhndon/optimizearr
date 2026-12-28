@@ -428,6 +428,7 @@ class Service(PushRetry):
         self.logs = {}
         self.jobs = {n: dict((st.get("jobs") or {}).get(n) or {}) for n in JOB_ORDER}
         self.alerts = dict(st.get("alerts") or {})
+        self.disk_steady_told = dict(st["disk_steady"]) if isinstance(st.get("disk_steady"), dict) else {}     # disk_check
         # what each low alert last said (a second one within its day goes to the digest only when it says more)
         self.alert_said = {k: v for k, v in (st.get("alert_said") or {}).items() if k in self.alerts} \
             if isinstance(st.get("alert_said"), dict) else {}
@@ -2043,7 +2044,9 @@ class Service(PushRetry):
         it said}}: one that left the alert and is back within DISK_TOLD_DAYS, no worse than it was told (disk_worse), is
         no news (RCC-2). "back" are those: news once they are worse, or when the week is over. When only nearly full
         disks are left to say, the push goes out as DISK_LOW_ALERT, which has a mute of its own: "quiet" are the
-        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news"""
+        libraries nearly full while it is muted, so a forecast that puts one of them under the days is news. 1.2.7
+        (M5-1): a forecast under the days of a disk that regular clean-ups keep steady (disk_steady) is no alert but a low
+        notice, once in DISK_STEADY_DAYS a library. Nearly full is never quiet"""
         key, days, now = DISK_ALERT, self.disk_soon(), self.clock()
         try:
             libs, _ = self.trends(30, now=now)
@@ -2056,11 +2059,14 @@ class Service(PushRetry):
         held, full = set(), set((p or {}).get("full") or ())
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
-        low = []
+        low, calm = [], []
         for n, v in libs.items():
             v = forecast_shown(v)
             if v.get("days_left") is not None and v["days_left"] < days:
-                low.append((v["days_left"], n, v))
+                if v.get("steady") and not v.get("low"):
+                    calm.append((v["days_left"], n))
+                else:
+                    low.append((v["days_left"], n, dict(v, steady=None)))
             elif v.get("low"):
                 low.append((0, n, dict(v, days_left=None)))
         named = {n for _d, n, _v in low}
@@ -2117,7 +2123,18 @@ class Service(PushRetry):
                 if p != was:
                     self.save()
         elif not wait:
-            self.resolve(key, f"no disk is forecast to fill within {days:g} days, and none is nearly full")
+            why = f"no disk is forecast to fill within {days:g} days, and none is nearly full"
+            if calm:
+                why = f"no disk is nearly full, and your clean-ups keep the space steady. {disk_steady_words(calm)}"
+            told_too = bool((p or {}).get("sent_to")) and not self.muted(key)
+            if self.resolve(key, why) and told_too:
+                self.disk_steady_told.update({n: iso(now) for _d, n in calm})
+        since = {n: parse_iso(t) for n, t in self.disk_steady_told.items()}
+        if any(since.get(n) is None or (now - since[n]).total_seconds() >= DISK_STEADY_DAYS * 86400 for _d, n in calm) \
+                and not self.muted(DISK_STEADY_ALERT):
+            self.disk_steady_told.update({n: iso(now) for _d, n in calm})
+            self.alert(DISK_STEADY_ALERT, f"{disk_steady_words(calm)}. If a clean-up is missed, or the disk gets nearly full, "
+                                          "the usual alert comes")
 
     def space_beside(self, days=(7, 30), lib=None):
         """1.1.8: what stands beside "space saved": the change in free space over the upgrade report's own days (up to
@@ -2230,7 +2247,7 @@ class Service(PushRetry):
             self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
                     "push_wait": self.push_wait,
-                    "alert_said": self.alert_said,
+                    "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,
@@ -6306,11 +6323,12 @@ class Service(PushRetry):
     def muted(self, key):
         """a push for key is held back: the owner muted exactly that key (its reminders and its "resolved" push go
         with it). A mute of the disk alert covers its "nearly full" pushes too, as before 1.1.9; theirs covers only them.
+        So with the notice about clean-ups that keep a disk steady.
         The alerts notify.levels can't lower are never muted."""
         key = str(key or "")
         if not key or key in ALWAYS_PUSH:
             return False
-        return key in self.mutes() or key == DISK_LOW_ALERT and DISK_ALERT in self.mutes()
+        return key in self.mutes() or key in (DISK_LOW_ALERT, DISK_STEADY_ALERT) and DISK_ALERT in self.mutes()
 
     def mute_check(self, key, days=None):
         """the key and duration a Mute… form may save: a key the delivery log lists (or one muted now), never an

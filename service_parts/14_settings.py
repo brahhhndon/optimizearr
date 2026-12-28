@@ -2364,6 +2364,7 @@ def mute_confirm(key, days):
         keeps="Other alerts are not muted." if str(key) in MUTE_NAMES else
               "A forecast that puts a disk within your days of full is still sent, and the status page still shows the "
               "problem." if key == DISK_LOW_ALERT else
+              "The alert that a disk is running out or nearly full is still sent." if key == DISK_STEADY_ALERT else
               "Other alerts are not muted, and the status page still shows the problem. \"Disk nearly full\" is part of "
               "this alert and is held back too: to mute only that, use Mute… on its own row." if key == DISK_ALERT else
               "Other alerts are not muted, and the status page still shows the problem.",
@@ -3722,7 +3723,7 @@ def render_notify_log(rows, mutes, always=()):
                 else "bad"
             act = ""
             if key and key not in seen and key not in (mutes or {}) and key not in always and key != "test" and \
-                    not (key == DISK_LOW_ALERT and DISK_ALERT in (mutes or {})):
+                    not (key in (DISK_LOW_ALERT, DISK_STEADY_ALERT) and DISK_ALERT in (mutes or {})):
                 act = (f"<form class='inline small' method=post action='{MUTE_POST}'><input type=hidden name=action "
                        f"value=mute><input type=hidden name=key value='{_e(key)}'><select name=days "
                        f"aria-label='mute for'>{opts}</select><button>Mute…</button></form>")

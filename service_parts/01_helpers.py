@@ -1549,6 +1549,9 @@ ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
 # "disk running out" cover it too
 DISK_ALERT, DISK_LOW_ALERT = "disk running out", "disk running out: nearly full"
+# 1.2.7 (M5-1): the low notice in its place while regular clean-ups keep a disk steady (disk_steady). The same rule for ":"
+DISK_STEADY_ALERT = "disk running out: steady"
+DISK_STEADY_DAYS = 30               # said again for a library after this long
 DISK_TOLD_DAYS = 7                  # a library pushed this lately is no news when it comes back into the open alert
 DISK_URGENT_DAYS = 7                # ...except with fewer days left than this, or clearly worse (disk_worse)
 RESOLVED_BY_CHECK = {k for k, v in ALERT_LEVELS.items() if v == "high"}   # a check resolves each of these
@@ -4444,6 +4447,12 @@ def read_lately(libs):
 def old_readings(libs, now=None):
     """["radarr (last read Dec 15)"] of the libraries that aren't read any more"""
     return [f"{n} (last read {day_label(v['old'], now)})" for n, v in (libs or {}).items() if v.get("old")]
+
+
+def disk_steady_words(rows):
+    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one. rows: [(days, library)]"""
+    return "; ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
+                     for d, n in sorted(rows)[:6])
 
 
 def run_why(summ):
