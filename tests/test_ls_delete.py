@@ -1008,7 +1008,8 @@ class SecondServerJellyfin(SecondServer):
         self.assertTrue(all("Recursive=true" in r for r in asked), asked)
         self.ms.items[self.show]["ProviderIds"] = {}                                         # found, and no id there
         _rc, res, _ = self.ls_delete("sonarr:tvdb:501", preview=True)
-        self.assertEqual(res["preview"]["uncounted"], ["1 series with no tvdb id in Jellyfin: a play of one there can't keep a title "
+        # 2: the show and the collection the list holds in its place
+        self.assertEqual(res["preview"]["uncounted"], ["2 series with no tvdb id in Jellyfin: a play of one there can't keep a title "
                                                        "here."])
 
     def test_a_played_show_the_server_no_longer_knows(self):

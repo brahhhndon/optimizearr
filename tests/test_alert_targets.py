@@ -20,10 +20,10 @@ class AddressesInAlerts(C.ServiceBase):
         svc, got = S.Service(self.cpath, runner=C.FakeRunner(None), clock=self.clock), []
         svc.notifier = lambda title, msg: got.append((title, msg))
         own = "http://opt.invalid:8099/report/weekly?week=1"
-        svc._deliver("Down: https://idx.invalid/k3y/rss", f"udp://trk.invalid:1/k3y/announce, http://opt.invalid:80991/k3y and {own}",
+        svc._deliver("Down: https://idx.invalid/k3y/rss", f"udp://trk.invalid:1/k3y/announce or http://opt.invalid:80991/k3y and {own}",
                      "low", "job failed: audit")
         self.assertEqual(got, [("Down: https://idx.invalid/[address hidden]",
-                                "udp://trk.invalid:1/[address hidden], http://opt.invalid:80991/[address hidden] and " + own)])
+                                "udp://trk.invalid:1/[address hidden] or http://opt.invalid:80991/[address hidden] and " + own)])
         self.assertEqual(S.alert_words("see http://a.invalid/x"), "see http://a.invalid/[address hidden]")
 
 

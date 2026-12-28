@@ -162,10 +162,13 @@ class RemoveToQuarantine(QW.Act):
         rt = W.FakeRt()
         cl = W.rt_client(rt)
         t = dict(W.row(H1, "rtorrent"), hash=cl._row({"hash": H1.upper()})["hash"])
-        snap = dict(self.snap(t), clients={"rtorrent": cl}, path_maps={"rtorrent": {"/data/torrents": self.tdir}})
+
+        def snap():                     # read anew for the page and for each press, as the app does
+            return dict(self.snap(dict(t)), clients={"rtorrent": cl}, torrent_roots=[self.tdir],
+                        path_maps={"rtorrent": {"/data/torrents": self.tdir}})
         files = [{"name": "T aaaa", "size": 100, "progress": 1, "priority": 1}]
         with mock.patch.object(cl, "get", lambda path, **kw: files if path == "torrents/files" else []):
-            self.act("qbit-remove-done-files", H1.upper(), snap, preview=True)
+            self.act("qbit-remove-done-files", H1.upper(), snap(), preview=True)
             p = self.out[-1]["preview"]
             self.assertEqual([(r["ok"], r["delete_files"]) for r in p["rows"]], [(True, False)], p)
             p["rows"][0]["hash"] = p["rows"][0]["hash"].upper()
@@ -173,10 +176,11 @@ class RemoveToQuarantine(QW.Act):
             target, keep = S.client_confirm_target(f, p), S.client_confirm_keep(f, p)
             self.assertEqual((target, keep), (H1.upper(), f"q,{H1[:12]}"))
             os.remove(os.path.join(self.lib, "T aaaa"))
-            self.act("qbit-remove-done-files", target, snap, understood=True, keep_files=keep)
+            self.act("qbit-remove-done-files", target, snap(), understood=True, keep_files=keep)
+            self.assertIn(T.QBIT_KEPT_AS_SAID, self.out[-1]["message"])
             self.assertEqual((rt.writes, self.in_quarantine()), ([("d.erase", (H1.upper(),))], []))
-            self.act("qbit-remove-done-files", target, snap, understood=True)              # without the page's word they would go
-            self.assertEqual(self.in_quarantine(), ["T aaaa"])
+            self.act("qbit-remove-done-files", target, snap(), understood=True)            # without the page's word they would go
+            self.assertEqual(self.in_quarantine(), ["T aaaa"], self.out[-1])
 
     def test_setting_checked(self):
         self.assertIn("remove_files_to_quarantine", T.QBIT_WRITES_DEFAULTS)
