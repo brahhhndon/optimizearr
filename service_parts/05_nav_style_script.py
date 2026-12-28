@@ -4160,9 +4160,6 @@ def health_html(code, href=None):
 _ERRNO_RX = re.compile(r"\[Errno (\d+)\] ([^:]+): '([^']+)'")
 
 
-# a host name that doesn't resolve (Linux, macOS and musl words)
-_DNS_FAIL_RX = re.compile(r"name or service not known|nodename nor servname|temporary failure in name resolution|"
-                          r"no address associated with hostname|\[Errno -[23]\]|\[Errno 8\]|getaddrinfo failed", re.I)
 DNS_FAIL_WORDS = ("its host name doesn't resolve from this container: use the server's LAN address (an IP such as "
                   "192.168.1.10, with the app's port), or put it on the same Docker network as this container")
 # what is left of urllib's wrapper just before the matched DNS words ("<urlopen error [Errno -2] ")
@@ -4440,9 +4437,6 @@ def _error_kind(text, app=None, clean=None):
 # arrtool's own refusal lines in a job's error: "STOP: …" (main's, connect's "not found / not reachable: …") and
 # "BLOCKED: …" (a write gate). Safe mode's line keeps summary_text's words
 _ERR_STOP_RX = re.compile(r"^\s*(?:STOP:(?!\s*safe mode:)|BLOCKED: )")
-_NOT_FOUND_RX = re.compile(r"^not found / not reachable: (.+?)(?: \(--app \w{1,20} leaves out the other app\))?\Z", re.S)
-_NOT_FOUND_SPLIT_RX = re.compile(r";\s+(?=[A-Za-z0-9_][A-Za-z0-9_.-]{0,100}(?: \(|\Z))")
-_NOT_FOUND_PART_RX = re.compile(r"^([A-Za-z0-9_][A-Za-z0-9_.-]{0,100})(?: \((.+)\))?\Z", re.S)
 
 
 def _stop_error_words(line, app=None, lib=None):
