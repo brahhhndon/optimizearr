@@ -116,6 +116,8 @@ class PushRetry:
             # over since, or open again since: neither its alert nor its "fixed" waits any more
             over = level == "high" and self._push_fixed.get(key, 0) != fixed or level == "resolved" and \
                 any(key in problem_parts(k, p) for k, p in self.problems.items())
+            if again and over and level == "resolved":  # it never heard that it ended: it hears when this one does
+                self._push_took(tid, key)
             if again and not over:
                 self._push_add(tid, key, level, title, msg, now, tries=1, unsure=int(unsure))
             if level == "high" or again:

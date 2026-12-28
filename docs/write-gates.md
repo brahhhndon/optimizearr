@@ -398,8 +398,10 @@ everywhere.
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
   for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
 - **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
-  a title that isn't in the plan, a copy only that title needs, and how many changes a held part counts are left out of the
-  compare and of the check after. Such a title isn't moved: the next plan has it.
+  a title the plan didn't move, a copy only that title needs, and how many changes a held part counts are left out of the
+  compare, of the demotion check and of the check after. Such a title isn't moved: the next plan has it. The plan keeps the
+  ids of the titles it moves on their own (`moved`), so a move taken out of the file by hand still fails the check after the
+  writes, as does a title that something else puts in another profile while Apply writes.
 - **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
   `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
   libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the

@@ -222,7 +222,8 @@ unreadable and state not writable always push and can't be muted.
 `disk_days` of full is still sent, without the nearly full disks in it. A mute of **Disk running out** covers both.
 
 **Disk kept steady by your clean-ups** (`disk running out: steady`) is the low notice that takes the place of the disk
-alert while regular clean-ups hold the free space ([trends.md](trends.md#disk-forecast)). It has a mute of its own; a mute of
+alert while regular clean-ups hold the free space ([trends.md](trends.md#disk-forecast)). A level you set for
+`disk running out` can make it quieter, never louder. It has a mute of its own; a mute of
 **Disk running out** covers it too.
 
 The same alerts feed dashboards: `/api/summary` and `/metrics` carry the open problems and the disk forecast

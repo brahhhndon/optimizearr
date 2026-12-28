@@ -267,7 +267,8 @@ def disk_low_line(total=None, seen=None, lent=False):
 
 STEADY_CLEANUPS = 2                 # clean-ups the readings must show...
 STEADY_NIGHTS = 14                  # ...over at least so many nights...
-STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)
+STEADY_GAP = 1.5 * 86400            # ...none of them missing (a job may start late)...
+STEADY_MISSED = 2.5 * 86400         # ...but one, when no more was used over it than two nights like the worst could
 STEADY_HOLD = 0.95                  # a low point holds at this share of the highest one before it
 STEADY_LATE = 1.5                   # a clean-up this many times later than the longest wait before it is missing
 STEADY_ROOM = 3                     # nights like the worst one that must fit above nearly full: days to act when clean-ups stop
@@ -277,7 +278,7 @@ def disk_steady(points, now):
     """1.2.7 (M5-1): do regular clean-ups keep this disk where it is? -> {"n": clean-ups seen, "low": the least free space
     before one of them}, or None. The forecast starts again after each clean-up, so it sees all of the use and none of the
     space that comes back. points: disk_forecast's, with this disk's own totals; now: a unix time. Any doubt is None, and
-    None is the loud alert: a night missing or without free space or total, another size, too few nights or clean-ups, a
+    None is the loud alert: a second night missing (or the last one), one without free space or total, another size, too few nights or clean-ups, a
     lower low point than before (tonight's too, so a clean-up that stops), one that is late, or less room at the lowest
     point than STEADY_ROOM more nights like the worst could use before the disk is nearly full"""
     num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool)                        # noqa: E731
@@ -287,8 +288,13 @@ def disk_steady(points, now):
     totals = [p[2] for p in points]
     if max(totals) - min(totals) >= min(arrtool.RESIZE_BYTES, arrtool.RESIZE_SHARE * min(totals)):
         return None
-    if now - pts[-1][0] > STEADY_GAP or any(b[0] - a[0] > STEADY_GAP for a, b in zip(pts, pts[1:])):
+    pairs = list(zip(pts, pts[1:]))
+    gaps = [(a, b) for a, b in pairs if b[0] - a[0] > STEADY_GAP]
+    worst = max((a[1] - b[1] for a, b in pairs if (a, b) not in gaps), default=0)
+    if now - pts[-1][0] > STEADY_GAP or len(gaps) > 1 or \
+            any(b[0] - a[0] > STEADY_MISSED or a[1] - b[1] > 2 * max(0, worst) for a, b in gaps):
         return None
+    worst = max([worst] + [a[1] - b[1] for a, b in gaps])            # it may all have gone in one of the two nights
     ups = []                                                         # each clean-up's first and last jump
     for i in free_jumps(pts):
         if ups and pts[i][0] - pts[ups[-1][1]][0] <= STEADY_GAP:     # one that took two nights
@@ -304,7 +310,6 @@ def disk_steady(points, now):
     lows = [min(y for _t, y in pts[a:b]) for a, b in zip(starts, ends)]                      # the last one: since then
     if any(y < STEADY_HOLD * max(lows[:k]) for k, y in enumerate(lows) if k):
         return None
-    worst = max(a[1] - b[1] for a, b in zip(pts, pts[1:]))
     if min(lows) < disk_low_line(min(totals)) + STEADY_ROOM * max(0, worst):
         return None
     return {"n": len(ups), "low": min(lows[:-1])}
