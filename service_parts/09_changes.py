@@ -835,9 +835,10 @@ def plan_file_deletes(path):
 
 def staged_libraries(staged):
     """the libraries the staged changes name, or None when one of them is not for one library (a rank move for
-    every library, a decision): then which planned change comes from staging can't be told by library"""
+    every library, a decision): then which planned change comes from staging can't be told by library. An entry may be
+    a row of staged_rows (a list of the changes it shows)"""
     out = set()
-    for e in staged or []:
+    for e in [x for e in staged or [] for x in (e if isinstance(e, list) else [e])]:
         if not isinstance(e, dict) or not isinstance(e.get("instance"), str) or not e["instance"]:
             return None
         out.add(e["instance"])
@@ -846,10 +847,15 @@ def staged_libraries(staged):
 
 def unstaged_change_note(names, staged, first=()):
     """1.1.2 (R16-3): the amber line when the plan changes libraries no staged change names: those changes put
-    Radarr/Sonarr back to the saved config. "" when every changed library is named, or that can't be told"""
+    Radarr/Sonarr back to the saved config. When that can't be told (1.2.8: a rank move for every library), it says so.
+    "" when every changed library is named"""
     sl = staged_libraries(staged)
-    if not staged or sl is None:
+    if not staged:
         return ""
+    if sl is None:
+        return ("<p class='warn morechg'>This plan can hold more than what you staged: the rest puts Radarr/Sonarr back to "
+                "your saved config (something changed in the app since, or a setting this version sets). Read it before you "
+                "apply.</p>") if any(n not in first for n in names) else ""
     rest = [n for n in names if n not in sl]
     new = [n for n in rest if n in first]      # 1.2.3: a first Apply puts nothing back
     rest = [n for n in rest if n not in first]
@@ -1010,10 +1016,25 @@ def plan_profile_lines(ops):
     return out
 
 
+_SCORE_LINE_RX = re.compile(r"(?!(?:min|cutoff|minUpgrade)FormatScore:).+: (?:-?\d+|None|\(new\)) -> -?\d+\Z", re.S)
+
+
+def settings_first(rows, cap, line=str):
+    """1.2.8: a profile's settings (Upgrades Allowed, minimum, cutoff, language, qualities) are never the part that folds:
+    -> (the rows shown: every setting, then scores up to cap rows; the scores that fold)"""
+    left = cap - sum(1 for r in rows if not _SCORE_LINE_RX.match(line(r)))
+    shown, rest = [], []
+    for r in rows:
+        score = bool(_SCORE_LINE_RX.match(line(r)))
+        (rest if score and left <= 0 else shown).append(r)
+        left -= score
+    return shown, rest
+
+
 def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP):
-    """the Apply confirm's profile lines (1.1.2, 58), by library: "1080p: x265 MeGusta: 650 → 3400", the first `cap`
-    shown, the rest under Details. "" when no profile changes"""
-    rows = [(str(x.get("instance")), str(pl[0]), score_field_words(pl[1]) if x.get("setup") else str(pl[1]))
+    """the Apply confirm's profile lines (1.1.2, 58), by library: "1080p: x265 MeGusta: 650 → 3400", every setting and
+    the scores up to `cap` lines, the rest under Details. "" when no profile changes"""
+    rows = [(str(x.get("instance")), str(pl[0]), str(pl[1]), bool(x.get("setup")))
             for x in libs or [] if isinstance(x, dict)
             for pl in x.get("profile_lines") or [] if isinstance(pl, (list, tuple)) and len(pl) == 2]
     if not rows:
@@ -1021,14 +1042,15 @@ def apply_confirm_profile_lines(libs, cap=APPLY_PROFILE_LINES_CAP):
 
     def block(part):
         html, lib = [], None
-        for n, prof, ch in part:
+        for n, prof, ch, new in part:
+            ch = score_field_words(ch) if new else ch
             if n != lib:
                 html.append(("</ul>" if lib is not None else "") +
                             f"<p class=sc-names><b>{_e(n)}</b></p><ul class=alist>")
                 lib = n
             html.append(f"<li>{_e(prof)}: {_e(ch.replace(' -> ', ' → '))}</li>")
         return "".join(html) + "</ul>"
-    shown, rest = rows[:cap], rows[cap:]
+    shown, rest = settings_first(rows, cap, lambda r: r[2])
     return ("<div class='sc proflines'><div class=sc-block><p><b>Profile changes:</b></p>" + block(shown)
             + (f"<details class=hfold><summary>Details: {plural(len(rest), 'more profile line')}</summary>"
                + block(rest) + "</details>" if rest else "") + "</div></div>")
@@ -1183,9 +1205,7 @@ def plan_rows(ops):
         rows.append((f"Quality profile {g(q, 'name')}", f"add it, a copy of {g(q, 'base')} with the "
                                                         f"{g(q, 'variant')} rules"))
     for q in each("profile_update"):
-        ch = [str(x) for x in g(q, "changes", []) or []]
-        rows.append((f"Quality profile {g(q, 'name')}", "; ".join(ch[:6]) + (f"; and {len(ch) - 6} more"
-                                                                             if len(ch) > 6 else "")))
+        rows.append((f"Quality profile {g(q, 'name')}", "; ".join(str(x) for x in g(q, "changes", []) or [])))
     for q in each("profile_delete"):
         rows.append((f"Quality profile {g(q, 'name')}", "delete it (kept if a title uses it)"))
     for q in each("qdef_update"):
@@ -1464,6 +1484,16 @@ def held_moves_html(pd):
             "adds them to the lists. Then run plan again.</p></details></div>")
 
 
+def plan_change_html(what, change):
+    """one plan row's change, a part a line. A profile with many: its settings and six lines in all, the other scores fold"""
+    parts = split_top_semis(list_text(change)) if str(what).startswith("Quality profile ") else []
+    shown, rest = settings_first(parts, 6)
+    if len(rest) < 2:
+        return semi_lines(change)
+    return ("<br>".join(_e(x) for x in shown) + f"<details><summary>and {len(rest)} more scores</summary>"
+            + "<br>".join(_e(x) for x in rest) + "</details>")
+
+
 def render_plan_rows(lib):
     """a library's plan as a table in words, with the plan's own text folded under it"""
     rows, fold = lib.get("rows") or [], ""
@@ -1481,7 +1511,7 @@ def render_plan_rows(lib):
     else:
         table = notes + ("<table class=chg><tr><th>What</th><th>Change</th></tr>" + "".join(
             # a change of several parts ("score …: 600 -> 800; Qualities: …"): one part a line
-            f"<tr><td>{_e(a)}</td><td>{semi_lines(b)}</td></tr>" for a, b in rows) + "</table>")
+            f"<tr><td>{_e(a)}</td><td>{plan_change_html(a, b)}</td></tr>" for a, b in rows) + "</table>")
     return (table + fold + f"<details class=plantext><summary>The plan's own text</summary><p class=mut><span class=ln>The same changes as the command line prints them.</span><span class=ln>CF = custom format.</span><span class=ln>SIZE FLOOR = a quality's minimum size.</span><span class=ln>MOVE = titles moved to another profile.</span><span class=ln>note = something the plan left alone, and why.</span></p><pre>{_e(lib.get('text'))}</pre></details>")
 
 
@@ -2368,6 +2398,11 @@ def whose_unproven_html(pd, staged=None):
     for lib in whose_unproven(pd):
         n = str(lib.get("instance"))
         names = [str(x) for x in lib["unproven"].get("names") or []]
+        if lib["unproven"].get("profiles"):          # 1.2.8: a profile renamed or deleted in the app
+            out.append(f"<section class=warn id='unproven-{_e(fmt_slug(n))}'><h2>{_e(n)} is waiting: a profile is gone</h2>"
+                       f"<p>{_e(arrtool.unproven_words(n, lib, False))}.</p><p><a class=btn "
+                       "href='/settings?tab=libraries'>Settings → Libraries</a></p></section>")
+            continue
         said = names and all((staged or {}).get((n, x)) == "claim" for x in names)
         out.append(f"<section class=warn id='unproven-{_e(fmt_slug(n))}'><h2>{_e(n)} is waiting for your answer</h2>"
                    f"<p>{_e(arrtool.unproven_words(n, lib, False))}.</p>"

@@ -217,11 +217,17 @@ def plan_turns_upgrades_on(R, pname):
 
 
 def apply_profile(profile, scores, th, fields, R):
-    ch = []
+    """set a profile to what it should have -> what changed, in words: its settings first, then its scores"""
+    sc = []
     for fi in profile["formatItems"]:
         if fi["name"] in scores and fi["score"] != scores[fi["name"]]:
-            ch.append(f"{fi['name']}: {fi['score']} -> {scores[fi['name']]}")
+            sc.append(f"{fi['name']}: {fi['score']} -> {scores[fi['name']]}")
             fi["score"] = scores[fi["name"]]
+    return apply_profile_settings(profile, th, fields, R) + sc
+
+
+def apply_profile_settings(profile, th, fields, R):
+    ch = []
     for k, v in th.items():
         if profile.get(k) != v:
             ch.append(f"{k}: {profile.get(k)} -> {v}")
@@ -2033,6 +2039,90 @@ def ladder_map(ops, R, cfs, scored_profiles, after_sc, renames, held, keep, mana
                 str(x).startswith("Upgrades Allowed:") and "-> on" in str(x) for x in q.get("changes") or [])]}
 
 
+# why a format is deleted with "Delete formats this tool didn't build" on; Apply's own check knows it by these words
+UNUSED_WHY = "score 0 in every profile"
+
+
+def ours_here(model, name, R, profiles):
+    """1.2.8: (the numbers of the profiles this library's plan sets, the names of the formats it builds, takes over or has
+    on record). The checks on a "· Keep" or "· Efficient" name and on x264 names are about these: no plan can change the
+    others, so a check that refused them would refuse every plan"""
+    d, _why = owners_read(model)
+    b = (d or {"libraries": {}})["libraries"].get(name) or {}
+    named = set((model.inst(name) or {}).get("score_profiles") or [])
+    return ({p.get("id") for p in profiles or [] if str(p.get("id")) in (b.get("profiles") or {})
+             or scored_by_name(p["name"], named) or any(fi.get("score") for fi in p.get("formatItems") or [])},
+            set(R["cfs"]) | {a for v in R["adopt"].values() for a in v} | set(b.get("formats") or {}))
+
+
+X264_NAMES = ("x264 Tier", "Large x264", "x264 Bluray", "x264 kept", "x264 WEB-DL")
+X265_TITLES = ("Movie.2020.1080p.BluRay.x265-FLUX", "Movie 2020 (1080p BluRay x265 HEVC 10bit AAC 5.1 r00t) [QxR]",
+               "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-NTb", "Show.S01E01.1080p.AMZN.WEB-DL.DDP5.1.H.265-RANDOW")
+
+
+def x264_name_hits(cfs, app):
+    """[(an x265 title, the formats with an x264 name that match it)]"""
+    fam = [c for c in cfs if c["name"].startswith(X264_NAMES)]
+    hits = [(t, evaluate(fam, t, app, size_gib=9, group=_parse_ctx(t)["group"] or "QxR")) for t in X265_TITLES]
+    return [(t, hit) for t, hit in hits if hit]
+
+
+def unmanaged_notes(model, name, R, cfs, profiles):
+    """1.2.8: what the checks of invariants() would refuse in a profile or format this library's plan doesn't set: said,
+    never refused (ours_here)"""
+    if R.get("mode") == "protect":
+        return []
+    out, (pids, names) = [], ours_here(model, name, R, profiles)
+    gone = set(R.get("delete_profiles") or ())
+    for p in profiles or []:
+        v = variant_of(p["name"])
+        if v and p.get("id") not in pids and p["name"] not in gone and not left_out_4k(model.inst(name), p) and (
+                v in ("Efficient",) + tuple(R.get("styles") or ()) or v == "Keep" and p.get("upgradeAllowed") is not False):
+            out.append(f"!! '{p['name']}' has the name of a {v} copy, but nothing scores it here, so it is left as it is"
+                       + (" (Upgrades Allowed is on in it)" if v == "Keep" else ""))
+    hit = sorted({n for _t, h in x264_name_hits([c for c in cfs if c["name"] not in names], R.get("app")
+                                                or model.inst(name)["app"]) for n in h}) if R["mode"] == "tiered" else []
+    if hit:
+        out.append(f"!! {_few(hit)} {'has' if len(hit) == 1 else 'have'} an x264 name but also "
+                   f"match{'es' if len(hit) == 1 else ''} x265 releases. Not Optimizearr's, so left as "
+                   f"{'it is' if len(hit) == 1 else 'they are'}")
+    return out
+
+
+def profiles_not_found(cfg, R, profiles, known):
+    """1.2.8: the profiles the config names and the library doesn't have -> {"score_profiles": names, "quality_profiles":
+    names, "now": {name: what it is called now, by its number in the record}, "have": its profiles}, or None when all are
+    there. known: the record's {number: name}"""
+    live = {p["name"] for p in profiles}
+    out = {k: sorted(n for n in v if n not in live) for k, v in (
+        ("score_profiles", cfg.get("score_profiles") or ()), ("quality_profiles", R.get("profile_settings") or ()))}
+    if not any(out.values()):
+        return None
+    was = {n: str(i) for i, n in (known or {}).items()}
+    now_ = {str(p["id"]): p["name"] for p in profiles}
+    return dict(out, now={n: now_[was[n]] for n in sorted(set(out["score_profiles"]) | set(out["quality_profiles"]))
+                          if was.get(n) in now_}, have=[p["name"] for p in profiles[:12]])
+
+
+def keep_used_profiles(ops, items, app):
+    """1.2.8: a profile of delete_profiles that a title still uses, or that a move of this plan fills, isn't planned for
+    deletion (the app refuses it anyway, on every Apply): it is said instead. items None: not read, so nothing is taken out"""
+    if items is None:
+        return
+    into, out = {m["to"] for m in ops["moves"]}, []
+    for pd in ops["profile_delete"]:
+        used = [str(it.get("title")) for it in items if it.get("qualityProfileId") == pd["id"]]
+        if not used and pd["name"] not in into:
+            out.append(pd)
+            continue
+        ops["notes"].append(f"'{pd['name']}' isn't deleted yet: " + (
+            f"{plural_n(len(used), 'title')} still use{'s' if len(used) == 1 else ''} it ({_few(sorted(used), 5)})"
+            if used else "this plan moves titles into it")
+            + f". Give {'it' if len(used) == 1 else 'them'} another profile in {APP_LABEL.get(app, app)}, or take it off "
+              "the library's delete_profiles")
+    ops["profile_delete"] = out
+
+
 def plan_instance(model, name, app, live, rollout_check=None):
     """live: dict(cfs, profiles, qdefs, mm, items) -> ops (pure, but for rollout_check: a read-only callable(R) ->
     (ok, why) that proves the file marker before round 2. Without one, a library between rounds gets its round-1
@@ -2055,6 +2145,10 @@ def plan_instance(model, name, app, live, rollout_check=None):
     own = format_owners(model, name, R, live)
     if own["broken"] or own["unproven"]:
         ops["unproven"] = {"names": own["unproven"], "broken": own["broken"]}
+        return ops, R
+    gone = profiles_not_found(b.cfg, R, profiles, own["profiles"])
+    if gone:                                  # 1.2.8: this library's own stop, as an unproven format is; the others go on
+        ops["unproven"] = {"names": [], "broken": "", "profiles": gone}
         return ops, R
     # what the config names itself (adopt) is the owner's own word for it
     ours = set(own["rows"]) | {c["id"] for c in cfs if c["name"] in (R.get("adopt_config") or ())}
@@ -2094,6 +2188,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
         else:
             touched.add(existing["id"])
             nb = dict(existing, **body)
+            # 1.2.8: the owner's own tick in the app stays, unless the config asks for the switch
+            nb[RENAME_SWITCH] = bool(existing.get(RENAME_SWITCH) or body.get(RENAME_SWITCH))
             if norm(nb) != norm(existing):
                 # diff: what changes, by group, for the plan's text and Changes (part of what apply works out again)
                 ops["cf_update"].append({"id": existing["id"], "old_name": existing["name"], "body": nb,
@@ -2109,7 +2205,9 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # formats the tool didn't build: deleted only with decisions.delete_unmanaged_formats, never one named in
     # keep_formats; a common name ('1080p', 'IMAX', 'NF') only when its conditions look like the format it replaces
     unmanaged_ok = bool(model.decision("delete_unmanaged_formats"))
-    held = {"keep": [], "off": [], "shape": [], "names": []}
+    held = {"keep": [], "off": [], "shape": [], "names": [], "zero": []}
+    zf = b.cfg.get("zero_formats")
+    stopped = {n for n in zf if isinstance(n, str)} if isinstance(zf, list) else set()
     addon = R["mode"] == "addon"        # add-on libraries: never delete or rewrite a format the tool didn't build
     for n in R["delete_cfs"]:           # the owner's own list: first, so a cleanup name held below can't hide it
         c = by_name.get(n)
@@ -2199,10 +2297,14 @@ def plan_instance(model, name, app, live, rollout_check=None):
                 held["keep"].append(c["name"])
             elif not unmanaged_ok:
                 held["off"].append(c["name"])
-            elif c.get("includeCustomFormatWhenRenaming"):
+            elif c["name"] in stopped:         # 1.2.8: "stop scoring it" says 0, never deleted
+                held["zero"].append(c["name"])
+            elif c.get(RENAME_SWITCH):
                 held["names"].append(c["name"])
             else:
-                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": "score 0 in every profile"})
+                ops["cf_delete"].append({"id": c["id"], "name": c["name"], "why": UNUSED_WHY})
+    if held["zero"]:
+        ops["notes"].append("not deleted (you chose Stop scoring it): " + ", ".join(repr(n) for n in sorted(held["zero"])))
     if held["off"]:
         ops["notes"].append(f"not deleted (decisions.delete_unmanaged_formats is off): {len(held['off'])} format(s) the "
                             "tool doesn't use: " + ", ".join(repr(n) for n in sorted(held["off"])))
@@ -2217,10 +2319,6 @@ def plan_instance(model, name, app, live, rollout_check=None):
     # ---- profiles
     live_names = {p["name"]: p for p in profiles}
     want_scored = set(b.cfg.get("score_profiles") or [])
-    missing_sp = sorted(want_scored - set(live_names))
-    if missing_sp:
-        die(f"{name}: score_profiles names profile(s) that don't exist: {missing_sp}. Its profiles: "
-            + (", ".join(repr(p["name"]) for p in profiles[:12]) or "none"))
     # scored: already carrying a format score, named in score_profiles, or a Keep / Efficient / Lossless copy of a
     # named one (1.1.0: scored with its base even before it has a score of its own). Never a 4K profile the config
     # doesn't name (1.1.3, left_out_4k; uhd_profile_notes says why)
@@ -2239,9 +2337,6 @@ def plan_instance(model, name, app, live, rollout_check=None):
                             "absolute-numbered releases don't import (the hygiene-audit job lists series that look "
                             "like anime but aren't set to it, on the page's To fix). Merge the qualities as TRaSH's anime guide says: the pack doesn't touch them")
     settings = R.get("profile_settings") or {}
-    missing_qp = sorted(set(settings) - set(live_names))
-    if missing_qp:
-        die(f"{name}: quality_profiles names profile(s) that don't exist: {missing_qp}")
     # a declared profile is managed whether or not it carries scores (its settings only, then)
     scored_ids = {p["id"] for p in scored_profiles}
     ops["owned"] = R["owned"] = owned_scores(R, b.cfg, own, cfs, profiles, scored_profiles, renames,
@@ -2262,6 +2357,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     for n in sorted(own["claimed"] & {n for v in R["owned"]["give"].values() for n in v}):
         ops["notes"].append(f"'{n}' was said to be Optimizearr's, but the record has it as yours: its score comes back. Set "
                             f"it to 0 in {APP_LABEL.get(app, app)} if you don't want it")
+    planned = {}                                      # {profile id: the profile as this plan leaves it}
     after_sc = {}                                     # the ladder map's scores after the plan, by scored profile
     for p in scored_profiles + [p for p in profiles if p["id"] not in scored_ids and base_of(p["name"]) in settings
                                 and p["name"] not in R["delete_profiles"]]:
@@ -2276,6 +2372,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
         sc, th, fl = profile_target(R, q, b)
         after_sc[p["name"]] = sc
         ch = apply_profile(q, sc, th, fl, R)
+        planned[p["id"]] = q
         ops["notes"] += ["!! " + w for w in remux_first_warnings(b.cfg, app, [q])]
         if R.get("pack") and q.get("upgradeAllowed") is False and variant_of(q.get("name") or "") != "Keep":
             # a pack leaves Upgrades Allowed as it is: said here, so the owner knows its scores upgrade nothing
@@ -2416,6 +2513,7 @@ def plan_instance(model, name, app, live, rollout_check=None):
     if R["variants"] and live.get("items") is not None:
         ops["moves"] = plan_moves(model, name, app, R, profiles, live["items"], live.get("files"), ops)
         ops["notes"] += efficient_refuse_notes(model, name, app, ops["moves"])
+    keep_used_profiles(ops, live.get("items"), app)
     # variant profiles are created only when a title is about to move into one (the old arr_policy.py did the same):
     # no empty "Any · Keep" / "SD · Lossless" clutter for every scored base profile
     for to in dict.fromkeys(mv["to"] for mv in ops["moves"]):
@@ -2455,7 +2553,8 @@ def plan_instance(model, name, app, live, rollout_check=None):
         ops["rollout"] = {"stage": stage, "held": False}
     # 1.1.3: the 4K profiles of a Managed library, last: which formats this plan changes is known now (a round-1 plan
     # changes none)
-    ops["notes"] += uhd_profile_notes(b.cfg, app, profiles, ops)
+    ops["notes"] += uhd_profile_notes(b.cfg, app, [planned.get(p["id"], p) for p in profiles], ops)
+    ops["notes"] += unmanaged_notes(model, name, R, cfs, profiles)
     return ops, R
 
 
