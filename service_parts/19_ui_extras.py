@@ -11,24 +11,14 @@ WANTED_BACK_RX = re.compile(r"^/wanted\?(lib=[A-Za-z0-9%._~-]{1,100}(&tab=(cutof
 WANTED_TTL = 300               # seconds a library's Wanted lists are reused before arrtool reads them again
 # 1.1.2: past WANTED_TTL a library's page 1 is still shown at once while one background read gets it again
 WANTED_FAIL_TTL = 60           # seconds a failed Wanted read is kept (the every-library view doesn't wait on it again)
-WANTED_GAPS_TTL = 1800         # seconds the Collection gaps tab's own read (the whole movie list) is reused
 WANTED_FIND_MAX = 200          # rows a find shows
 WANTED_QUEUE_FRESH = 6 * 3600  # seconds a queue report still says what is in the queue: an older one says nothing
-WANTED_LOCK_WAIT = 10          # seconds one library's read waits for another read of the apps before it says busy
-WANTED_BG_LOCK_WAIT = 120      # seconds the background read waits for the apps
 WANTED_FIRST_WAIT = 110        # seconds the very first read (nothing to show yet) is waited for
 # 1.1.2: the title page and Explain (one arrtool lookup at a time, for memory)
 TITLE_TTL = 90                 # seconds a title page's title-info answer is reused (Read again reads it now)
 # 1.1.3: a title whose last read took this long (a very long series) is shown from that read at once, with its age, while
 # one background read gets it again; a quick one is just read. Past TITLE_STALE_MAX it is always read first
 TITLE_SLOW_SECS = 1.0
-TITLE_STALE_MAX = 86400
-TITLE_FAIL_TTL = 60            # seconds a failed background read is kept before the next view tries again
-EXPLAIN_TTL = 600              # seconds an Explain answer is reused, until the config, overlay or an Apply changes
-LOOKUP_WAIT = 10               # seconds a lookup waits for another one before it says busy
-LOOKUP_SHARE_WAIT = 130        # seconds a second request for the same lookup waits for the first one's answer
-LOOKUP_CACHE_MAX = 12          # answers kept (a long series' answer is large)
-APPS_DOWN_TRUST = 1800         # seconds the last Apps check's "not answering" is believed (then: read and see)
 
 
 class WantedDown(RuntimeError):
@@ -52,9 +42,6 @@ class WantedDown(RuntimeError):
 class WantedBatchStop(str):
     """the words for a library when the whole Wanted read of every library stopped (a time limit, busy, a STOP for
     the run): not that library's own failure, so the last Apps check isn't trusted again because of it (R2)"""
-DISCOVER_TTL = 300             # seconds Find libraries reuses the last discovery
-NOW_PLAYING_TTL = 60           # seconds Plex's now-playing answer is reused
-FIND_MAX = 100                 # titles one Find lists
 STORAGE_CACHE_IDLE = 900       # seconds storage-audit's file list stays in memory after a page last read it
 STORAGE_INTERN = ("lib", "app", "codec", "video", "res", "hdr", "audio", "quality")
 COMMAND_SENT_KEEP = 6 * 3600   # seconds a To fix row says "Search sent … ago"
@@ -3532,12 +3519,9 @@ WEBHOOK_LABELS = {"radarr": "Radarr", "sonarr": "Sonarr", "tautulli": "Tautulli"
                   "seerr": "Seerr (Overseerr, Jellyseerr)", "jellyfin": "Jellyfin", "emby": "Emby"}
 WEBHOOK_PATH_RX = re.compile(r"^/api/webhooks/([a-z]{1,16})/([A-Za-z0-9_-]{20,128})/?\Z")
 WEBHOOK_BODY_MAX = 64 * 1024         # bytes: a Sonarr season-pack import is a few KB
-WEBHOOK_RATE = (30, 60)              # at most 30 calls per source per 60 s; more get 429 and queue nothing
-WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once
 WEBHOOK_SETTLE_JOB = {"plex-addedat": 300, "plex-check": 300,     # Plex scans the new file first
                       "media-addedat": 300, "media-check": 300,      # so do Jellyfin and Emby
                       "integrity-scan": 120}                         # the import finishes moving the file
-WEBHOOK_JOB_EVERY = 300              # at least this long between two webhook runs of one job
 WEBHOOK_JOB_EVERY_JOB = {"import-check": 900, "fleet": 900, "plex-check": 3600, "media-check": 3600,
                          "watch-audit": 3600, "integrity-scan": 1800}
 WEBHOOK_EVENTS_KEEP = 50
@@ -3681,11 +3665,6 @@ def refusal_html(text):
 # Jobs whose report covers every library are re-run whole: a partial run (--only) would replace the report with one
 # library's rows, so the library a fix touched is kept only for the "Fixed just now" line.
 RECHECK_DEBOUNCE = 60            # seconds between a fix or a save and its re-check (later presses join it)
-RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)
-RECHECK_CHECKING_MAX = 3 * 3600  # a re-check that never ran (its job turned off) stops saying "checking" after this
-RECHECK_FILE = "recent-fixes.json"
-RECHECK_FIXES_MAX = 400          # entries kept (a bulk button keeps one a row it fixed)
-RECHECK_REFS_MAX = 200           # rows of one bulk press kept for their "Fixed just now" lines
 UPDATE_STAGGER = 60              # seconds between the re-runs of the reports from before an update
 # in RUN_NOW but never part of a re-check or a Run all: detect-deletions sends Refresh (its own rule: Run now only,
 # while it is on), and the other three are not checks (a backup, posters, the template lists)
@@ -3916,10 +3895,6 @@ def recheck_fix_line(st, area=None):
 # Run all (Tasks, Settings → Schedule's folds, To fix, Status): read-only checks only, no confirm page (nothing here
 # changes anything). The page sends one of these names to /jobs/run; the service works out the jobs itself
 RUN_ALL_OLD = "run-all-old"              # every check whose result is out of date (an update, an Apply, a fix)
-RUN_ALL_CHECKS = "run-all-checks"        # every read-only check that is on
-RUN_ALL_FIX = "run-all-fix"              # To fix's Check all again: the checks behind its sections
-RUN_ALL_UPDATE = "run-all-update"        # the update bar's button: the new checks and the out of date ones
-RUN_ALL_FOLD = "run-all-fold-"           # + a Schedule fold's number: its read-only jobs that are on
 RUN_ALL_RX = re.compile(r"^(?:run-all-old|run-all-update|run-all-checks|run-all-fix|run-all-fold-\d)\Z")
 RUN_ALL_BACKS = frozenset({"/settings?tab=schedule", "/system/tasks", "/", "/fix"})
 
