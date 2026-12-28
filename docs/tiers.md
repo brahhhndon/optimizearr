@@ -151,8 +151,12 @@ What 1.1.0 changed (releases only; no file you own scores differently):
 | `remux_block_new` | -3000 |
 
 <!-- gen:lq-groups -->
-LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, NoGroup, STUTTERSHIT, RU4HD, RGzsRutracker, EniaHD, ZiroMB, tarunk9c, HDHUB4U, Aisha, BeyondHD, BiTOR, BLASPHEMY, BOLS, Casius08, CLASSiCALHD, DeViSiVE, jennaortega, jennaortegaUHD, MAMA, MgB, NAHOM, NaNi, NiCEHEVC, Nostromo, OEPlus, seedpool, SM737, SPx, SumVision, UnKn0wn, VD0N, VisionXpert, WKS, 4kHdHub, CPTN5DW, CYPHER, KiNGSMAN, LACTATO, NIMA4K, PMI, pmHD, SiGLA, alfahd, tokar86a, TvR, ViSTA, AppleTor, Luvmichelle, MagicStar, NEXT, Taengoo, unco, SPiRiT, TOSSATO, BAT, BlackBit, BNd, C.A.A, C76, Cory, EXTREME, FF, FOXX, G4RiS, GUEIRA, LCD, MGE, MLH, N3G4N, OldT, ONLYMOViE, PD, PTHome, RiPER, RK, Tars, TM, TURG, vnlls, WTV, XiQUEXiQUE, Yatogam1, YusukeFLA, ZigZag, ZNM, Will1869.
+LQ groups (-10000): 4K4U, VISIONPLUSHDR, Rifftrax, Scene, STUTTERSHIT, RU4HD, RGzsRutracker, EniaHD, ZiroMB, tarunk9c, HDHUB4U, Aisha, BeyondHD, BiTOR, BLASPHEMY, BOLS, Casius08, CLASSiCALHD, DeViSiVE, jennaortega, jennaortegaUHD, MAMA, MgB, NAHOM, NaNi, NiCEHEVC, Nostromo, OEPlus, seedpool, SM737, SPx, SumVision, UnKn0wn, VD0N, VisionXpert, WKS, 4kHdHub, CPTN5DW, CYPHER, KiNGSMAN, LACTATO, NIMA4K, PMI, pmHD, SiGLA, alfahd, tokar86a, TvR, ViSTA, AppleTor, Luvmichelle, MagicStar, NEXT, Taengoo, unco, SPiRiT, TOSSATO, BAT, BlackBit, BNd, C.A.A, C76, Cory, EXTREME, FF, FOXX, G4RiS, GUEIRA, LCD, MGE, MLH, N3G4N, OldT, ONLYMOViE, PD, PTHome, RiPER, RK, Tars, TM, TURG, vnlls, WTV, XiQUEXiQUE, Yatogam1, YusukeFLA, ZigZag, ZNM, Will1869.
 <!-- /gen:lq-groups -->
+
+**NoGroup and NOGRP** (1.2.10) are not on the list: the name says that nobody knows the group, not that it is a bad one. Such a release
+or file scores like one from any unknown group. TRaSH's own `LQ` format in Radarr still matches the name; in a Managed
+library the plan sets that format to 0, because `LQ groups (block)` does its job.
 
 ## Bonuses (tie-breakers only)
 

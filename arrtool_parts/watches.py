@@ -228,7 +228,8 @@ def trash_watch(model, fetch=None, info=None):
     fetch = fetch or fetch_url
     info = info if info is not None else {}
     d = model.d
-    ours_lq = {g.lower() for g in d["lq_groups"] + d["lq_soft"]}
+    # known to us: our LQ lists, and the names that only say nobody knows the group (1.2.10: no gap to report)
+    ours_lq = {g.lower() for g in d["lq_groups"] + d["lq_soft"] + (d.get("no_group_names") or [])}
     found = {"lq": {}, "tier": {}}
     specs, gone, notes, docs = {}, [], [], {}
     for app in ("radarr", "sonarr"):
