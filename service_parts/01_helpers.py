@@ -3315,6 +3315,8 @@ def no_names(t):
     return t
 
 
+# a review card: its place, and the row on it (review_row_id), so an answer knows which one it was
+REVIEW_BACK_RX = re.compile(r"^/fix/review\?area=([a-z-]{1,40})&i=(\d{1,5})(?:&row=([0-9a-f]{12}))?\Z")
 # the Leaving Soon rules that hold people's names
 LS_PEOPLE_RULES = ("keep_requested_by", "skip_requesters", "favorites_users", "require_all_users_watched")
 LS_SOMEONE = "someone the owner named"
