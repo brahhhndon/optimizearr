@@ -21,6 +21,7 @@ ALERT_FIX = {
     EDITS_ALERT: ("Edits in Radarr or Sonarr", "/fix?area=drift", "To fix"),
     "drift not checked": ("Radarr or Sonarr not checked for edits", "/apps", "Apps"),
     "fleet problems": ("App problems", "/apps", "Apps"),
+    APP_DOWN_ALERT: ("Radarr or Sonarr isn't answering", "/apps", "Apps"),
     "service error": ("Optimizearr hit an error of its own", "/system/logs?job=service", "Service log"),
     "arr settings changed": ("Settings changed in Radarr/Sonarr", "/fix?area=settings", "To fix"),
     "keep fixed": ("Kept fixed by itself", "/settings?tab=rules&open=keep_fixed#int-keep_fixed", "Keep it fixed"),
@@ -41,7 +42,8 @@ _NEW_TO_FIX_RX = re.compile(r"^new to fix: ([a-z0-9-]{1,40})\Z")
 # a kind's name as a noun, for "fixed: Config check" (default: its words above without a trailing " failed")
 ALERT_NOUN = {"config unreadable": "Config file", "config refused": "Jobs refusing the config",
               "state not writable": "Saving its own state", "sweep stopped on an error": "Upgrade search",
-              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems"}
+              "state file damaged": "Damaged saved state", "service error": "Scheduler error", "fleet problems": "App problems",
+              APP_DOWN_ALERT: "Radarr or Sonarr not answering"}
 # what the owner does about each kind: the last sentence of its push and of its digest line
 ALERT_DO = {
     "verify failed": "Its log says which check failed.",
@@ -131,6 +133,25 @@ def fleet_open_count(summ):
     still counts, new or not (0: nothing is left); None for a line in another shape"""
     m = _FLEET_SUM_RX.match(str(summ or "").strip())
     return int(m.group(1)) + int(m.group(3)) + int(m.group(8) or 0) if m else None
+
+
+def fleet_without_down(summ, report):
+    """1.2.7: the Apps check's FLEET line without the libraries that don't answer, as if the rest were all it found; ""
+    when nothing else in it is new. report: fleet.json, whose "new" names each new thing"""
+    m = _FLEET_SUM_RX.match(str(summ or "").strip())
+    if not m:
+        return ""
+    new = report.get("new") if isinstance(report, dict) else None
+    if isinstance(new, list):
+        other = [str(k) for k in new if "|unreachable|" not in str(k)]
+        n, first = len(other), " ".join(other[0].split("|")[:2]) if other and other[0].count("|") > 1 else ""
+    else:                                         # no report to ask: its own count, less the unread libraries
+        n = max(0, int(m.group(5) or 0) - (int(m.group(8) or 0) if m.group(7) == "unreachable" else 0))
+        first = f"{m.group(6)} {m.group(7)}" if m.group(6) and m.group(7) != "unreachable" else ""
+    if not n:
+        return ""
+    return (f"FLEET: {m.group(1)} danger, {m.group(2)} warning(s), {m.group(3)} health error(s) on {m.group(4)} "
+            f"instance(s), {n} new" + (f": {first}" if re.match(r"^\S+ \S+\Z", first) else ""))
 
 
 def fleet_down_words(lines, now):
@@ -273,7 +294,7 @@ def alert_fix_html(key, msg=None):
 # when they failed too (all read-only, each once per RUN_NOW_EVERY); a fixed name, never a job from the request
 RECHECK_APPS = "recheck-apps"
 # an open problem's own check: its row's Run again runs this job (never the Apps check for every problem)
-PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
+PROBLEM_JOB = {"verify failed": "verify", "fleet problems": "fleet", APP_DOWN_ALERT: "fleet", "drift found": "drift", EDITS_ALERT: "drift"}
 # a problem that is its job's failure said in more words: Status shows one row for both
 PROBLEM_OF_JOB = {"queue clean safety stop": "queue-clean", "fleet problems": "fleet"}
 RUN_AGAIN_WORDS = {"verify": "Check config again", "fleet": "Check apps again", "drift": "Check for edits again",
@@ -479,6 +500,8 @@ def problem_words(key, msg):
             "They came with the update: nobody edited Radarr or Sonarr. " + UPDATE_LOCKED[:-1]
         return ErrorWords("said", said, ".", _e(update_first_step()).replace(
             "on Changes", "on <a href='/changes#plan'>Changes</a>", 1), "")
+    if k == APP_DOWN_ALERT:
+        return ErrorWords("said", text.rstrip("."), ".", "Check that it is running.", "")
     if k == EDITS_ALERT:
         return ErrorWords("said", text.rstrip("."), ".", _e(ALERT_DO["drift found"]), "")
     if k == "verify failed" and text.startswith(APPLIED_DOWN_LEAD):

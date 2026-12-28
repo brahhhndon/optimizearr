@@ -1970,6 +1970,19 @@ def nopass_html(html):
             "<a class=mut href='/help#buttons'>About the buttons</a></p>")
 
 
+WRITERS_ON_FN = lambda: ()    # noqa: E731  the running Service's writers_on(): the footer names the jobs that change things
+
+
+def footer_changes_html():
+    """1.2.7 (U6-1): what changes things here, true with and without a job that does so on its own"""
+    on = [str(x) for x in WRITERS_ON_FN() or ()]
+    names = ", ".join(on[:4]) + (f" and {len(on) - 4} more" if len(on) > 4 else "")
+    return ("Jobs that change things are off until you turn them on"
+            + (f" (<a href='/settings?tab=schedule'>on now</a>: {_e(names)})" if on else "")
+            + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
+            "its own; an upgrade replaces the old file.")
+
+
 def access_note():
     auth = PAGE_AUTH_FN()
     return (f"Login: a token ({TOKEN_ENV})." if auth == "token" else
@@ -2716,8 +2729,7 @@ def page(title, body, refresh=False, h1=None, current=None, tools="", doc_title=
             f"<div class=content>{safe_mode_html()}{flash_closable(page_flash_html(body))}"
             f"{'' if title == 'Confirm' else hub_tabs(title, current)}"
             f"{'' if bare else nopass_html(tbar + body)}{flash_closable(body)}</div></main>"
-            f"<footer>Changes happen only when you press a button, and <a href='/help#buttons'>a button ending in … "
-            f"asks first</a>. Nothing deletes media on its own. "
+            f"<footer>{footer_changes_html()} "
             f"{_e(access_note())}<span class=ver>Optimizearr {_e(arrtool.VERSION)} · "
             f"<a href='/system/about'>About</a></span></footer></body></html>"))
 

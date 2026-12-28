@@ -88,7 +88,7 @@
   searchers, format syncers) from local data and says how to turn each off. It never changes another app.
 - **See what is running.** **Tasks → Running and queued** lists every job that is running or waiting and what started it.
 - **Nothing deleted behind your back.** Leaving Soon for Plex, Jellyfin and Emby has a grace period, and every
-  delete of a library file is a button you press.
+  delete of a library file is a button you press. An upgrade replaces the old file.
 
 <table>
   <tr><td width="50%" valign="top"><img src="docs/screenshots/queue.png" alt="Queue"><br><sub><b>Queue</b>: fakes, stalled and failed imports, <b>Import…</b></sub></td><td width="50%" valign="top"><img src="docs/screenshots/leaving-soon.png" alt="Leaving Soon"><br><sub><b>Leaving Soon</b>: each title's rule and grace deadline</sub></td></tr>

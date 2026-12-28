@@ -58,6 +58,10 @@ With the page script on, the chart adds more:
 
 Without script the chart across libraries isn't drawn; everything else works.
 
+A library the audit no longer reads (its last reading is over two days older than the newest one) keeps its row, with
+"last read Dec 15" under its name. Its old numbers are left out of the tiles and the totals, and the page says which
+library that is (1.2.7).
+
 ## Disk forecast
 
 From the free-space points of each library (several libraries on one share are forecast once), a straight line
@@ -140,6 +144,9 @@ The tabs at the top go to the week before and the week after, back to the first 
 further; an earlier week shows its library numbers as they stood at the end of that week (its Sunday), Read
 only libraries left out as this week (a week where the audit saw only Read only libraries says so instead), or "No
 audit history for this week yet". "‹" never leads to a week with no history. Each week is kept in `state/reports/`.
+
+A library that wasn't read in the shown week says when it was last read. It has no "vs last week" and is left out of the
+totals, the x265 share and the push's headline, which says how many weren't read lately (1.2.7).
 
 It is also pushed at `notify.weekly_at` (`"Sun 09:00"`): the headline and what needs you, with a link when
 `notify.base_url` is set. **Settings → Notifications → Preview** shows what it would send now.

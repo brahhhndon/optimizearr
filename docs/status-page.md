@@ -322,7 +322,8 @@ A few things work the same on every page:
   are staged or a plan is waiting to be read and applied. When the plan already holds what is staged, the step says
   *The plan is ready* with how many changes it makes in how many libraries. The Problems areas and the To decide lists are To fix's own
   (1.1.2, the owner's call: the verdict's links lead there).
-  **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00.
+  **Last night** in the toolbar shows what ran and changed between 20:00 and 08:00. A job that failed says why in a line
+  (1.2.7), also when a later run worked; a failure from before the update has no reason.
 - **Problems** are amber (they need you), Broken now red, To decide gray (when you have time). On a phone a To fix
   row's **Hide** buttons sit in its More menu. When a check missed its runs, a gray line under the verdict says so,
   with a link to them on Tasks.
@@ -441,6 +442,8 @@ Dictionarry differences, and titles that never find anything.
 - **Check all again (N)** under the tabs re-runs the checks behind these lists at once (each section's own Check
   again, together; it only reads, no confirm page). A row whose button you just pressed says **Fixed just now: checking
   again…** until its check has run again by itself.
+- **After an app was down (1.2.7):** when Radarr or Sonarr answers again, the checks that failed on it and only read run once
+  more by themselves. Until then their row says when they failed, and which run again and which wait for their next time.
 - **Out of date rows (1.1.3):** when a title page finds that the app no longer has the title, its rows say
   *Out of date* and lose their link until the checks behind them have run again.
 - **legacy import:** a row or a file whose group is a label Optimizearr gave it (`LEGACY264`, `LEGACY265`,

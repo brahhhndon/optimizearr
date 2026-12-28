@@ -107,13 +107,19 @@ to a household or to one requester keep the link to the start page, because thos
 
 | Level | What | Push |
 |---|---|---|
-| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)) or a disk nearly full (its push is called "Disk nearly full", alert key `disk running out: nearly full`), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
+| high | the config check failing (alert key `verify failed`), queue cleaning's safety stop, config unreadable, a config edit every job refuses, an Apply from the page that failed, the scheduler hitting an error, state folder not writable, Radarr or Sonarr not answering (`app not answering`), the upgrade search stopped on an error (or ended because the config check waited 15 minutes for it), the service's saved state found damaged at a start, Apps check problems, a job failing twice in a row, disk forecast under `disk_days` (14; [which pace](trends.md#disk-forecast)) or a disk nearly full (its push is called "Disk nearly full", alert key `disk running out: nearly full`), torrents mover-pause or space-pause stopped and couldn't start again | at once; reminders after 24 h and 72 h, then the digest only; one "fixed" push when the check passes again |
 | low | an update's own changes waiting for your Apply (`update to apply`, once a version), new release groups, titles replaced with worse or going back and forth (`upgrade loops`), grab loops, changes to TRaSH's or Dictionarry's group lists, a job's first failure (one that runs every hour or more often and only got no answer: from the second failure in a row), a safety check holding the upgrade search 12 h+, a restore or rename started from the page that failed, new rows on To fix from a scan | at most once a day per kind; what a check newly finds after that, and everything in quiet hours, waits for the digest |
 | digest | edits made in the arr since the last apply (**Check for edits**, `drift`), a library that check couldn't reach, and Leaving Soon's lines (titles entering the collection, near their deadline, or shrinking it) | in the daily digest at `digest_at` |
 
 Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
 can't read, and are "fixed" only when none is left; something new is pushed even while an older one is open. A library
 that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing.
+
+**Radarr or Sonarr not answering is one problem** (1.2.7, alert key `app not answering`), whatever fails because of it. One
+push names the library and the jobs that failed on it, and one says that it answers again. Then the failed checks that only
+read run once more by themselves, if they are turned on; one that changes something waits for its own time. A second
+library that stops answering is pushed too. The jobs keep their own alerts for every other fault. A job you muted or moved
+to another level, or a muted or moved `app not answering`, goes the way it went before: each job by its own rule.
 
 Each service's priority for high and low is in its bullet under [Targets](#targets).
 

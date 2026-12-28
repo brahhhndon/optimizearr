@@ -1542,6 +1542,9 @@ ALERT_LEVELS = {"verify failed": "high", "queue clean safety stop": "high", "con
                 "state file damaged": "high",
                 "mover pause: torrents still stopped": "high", "space pause: torrents still stopped": "high",
                 "apply from the page failed": "high", "restore or rename cut off": "high"}
+# 1.2.7 (U8-3): a library that doesn't answer is one problem, whatever fails because of it (Service._app_down)
+APP_DOWN_ALERT = "app not answering"
+ALERT_LEVELS[APP_DOWN_ALERT] = "high"
 # 1.1.9: the disk alert when it is only about disks nearly full by their free space. One alert and one problem ("disk
 # running out"), but a push under its own name, so it can be muted apart. The ":" makes notify.levels' and a mute of
 # "disk running out" cover it too

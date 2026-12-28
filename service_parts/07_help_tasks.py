@@ -922,6 +922,7 @@ def run_now_wait_html(wait, label="Run now"):
 JOB_RUNS_KEPT = 7                   # runs a job keeps for Tasks' history dots (in the jobs state: bounded)
 NIGHTS_KEPT = 2                     # the night Last night shows, and the one that starts at 20:00 while it still does
 NIGHT_FAILED_KEPT = 24              # failed runs kept one by one a night (newest); the rest are only counted
+RUN_WHY_MAX = 200                   # characters of a failed run's last line it keeps ("why"; redacted first: run_why)
 RUN_DOT_WORDS = {"ok": "worked", "findings": "found something", "failed": "failed", "setup": "needs setup"}
 
 
@@ -942,7 +943,19 @@ def _night_count(rec, run):
     n = rec["n"].get(kind) or [0, None]
     rec["n"][kind] = [_int(n[0]) + 1, str(run["at"])]
     if kind == "failed":
-        rec["failed"] = (rec["failed"] + [{"at": str(run["at"]), "rc": run.get("rc")}])[-NIGHT_FAILED_KEPT:]
+        why = {"why": run["why"][:RUN_WHY_MAX]} if isinstance(run.get("why"), str) and run["why"] else {}
+        rec["failed"] = (rec["failed"] + [dict({"at": str(run["at"]), "rc": run.get("rc")}, **why)])[-NIGHT_FAILED_KEPT:]
+
+
+def run_why(summ):
+    """1.2.7 (F16-3): what a failed run keeps of its last line, for Last night: redacted, then cut"""
+    return arrtool.redact(SECRET_RX.sub("[redacted]", str(summ or "").strip()))[:RUN_WHY_MAX]
+
+
+def run_why_words(n, r):
+    """why a failed run failed, in the words Tasks uses; "" for one that kept no reason (from before 1.2.7)"""
+    why = str(r.get("why") or "") if isinstance(r, dict) else ""
+    return last_run_words(n, {"summary": why, "rc": r.get("rc")}).said[:RUN_WHY_MAX] if why else ""
 
 
 def night_ok(rec):
@@ -1879,14 +1892,23 @@ def _tied_name(key):
 def _also_failing(tied, jobs=None):
     """the checks that failed because an app is down, said under its row (their own rows are left out). Every key
     folded under the row is named (1.1.2, R20-01), except the app problem that is the row itself"""
-    names = sorted({_tied_name(p["key"]) for p in tied if p["key"] != "fleet problems"})
+    names = sorted({_tied_name(p["key"]) for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT)})
     if not names:
         return ""
     # 1.0.9 item 17: what else failed, then what Check again does: a line each (1.0.10: the names as chips)
     # 1.2.3 (U8-2): the button runs only the config check and Check for edits again (Service.recheck_apps)
-    later = [p for p in tied if p["key"] not in ("fleet problems", "verify failed", "drift found", "job failed: verify",
-                                                 "job failed: drift")]
+    later = [p for p in tied if p["key"] not in ("fleet problems", APP_DOWN_ALERT, "verify failed", "drift found",
+                                                 "job failed: verify", "job failed: drift")]
     n = len(names) - len({_tied_name(p["key"]) for p in later})
+    # 1.2.7: the ones that run by themselves once the library answers (Service._libs_back), then the rest
+    back = {p["key"] for p in later if ((jobs or {}).get(str(p["key"])[len("job failed: "):]) or {}).get("when_back")}
+    late = [p["key"] for p in later if p["key"] not in back]
+    if back:
+        own = (("Check apps again runs the config check and Check for edits again. " if n else "") +
+               f"Once it answers, {'these run' if len(back) > 1 else 'this runs'} again by "
+               f"{'themselves' if len(back) > 1 else 'itself'}: {', '.join(sorted(_tied_name(k) for k in back))}. ")
+        return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
+                f"<span class='fixline mut'>{_e((own + (again_words(late, jobs or {}, True) if late else '')).strip())}</span>")
     return (f"<span class='fixline mut vnames'>Failed because of it too: {name_chips(names)}</span>"
             "<span class='fixline mut'>" + ("Check apps again runs them again." if not later else
                                             ("Check apps again runs the config check and Check for edits again. " if n else "")
@@ -1895,9 +1917,9 @@ def _also_failing(tied, jobs=None):
 
 def was_down_row(lib, keys, jobs):
     """1.2.3 (U8-2): the checks and jobs that failed while a library was down, once it answers again (failed_while_down)"""
-    names = sorted({_tied_name(k) for k in keys})
-    return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} was down</b>"
-            f"<span class=fixline>{_e(lib)} answers again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
+    names, many = sorted({_tied_name(k) for k in keys}), " and " in lib          # many: two that went away together
+    return (f"<b>{plural(len(names), 'check or job', 'checks and jobs')} failed while {_e(lib)} {'were' if many else 'was'} down</b>"
+            f"<span class=fixline>{_e(lib)} answer{'' if many else 's'} again.</span><span class='fixline mut vnames'>Failed: {name_chips(names)}</span>"
             f"<span class='fixline mut'>Nothing to fix. {_e(again_words(keys, jobs))} Or press Run now on Tasks.</span>")
 
 
@@ -2181,6 +2203,8 @@ def status_lists(st):
         detail = error_html(error_words(err, lib=lib), strong=True) if err else (
             f"<b>{_e(lib)} isn't answering</b><span class=fixline>{unreachable_links([lib])}</span>")
         broken.append(row("bad", detail + also, recheck_form()))
+    if any(p["key"] == APP_DOWN_ALERT for p in problems):
+        used.update(f"job:{n}" for n, j in jobs.items() if down_mark(j, back=False))
     for c in list(fl.get("clients_down") or [])[:10]:
         name = str(c.get("client") or "A download client")
         err = c.get("error") or ""
