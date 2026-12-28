@@ -207,8 +207,11 @@ class MixedSeason(G.HeldSeason):
         self.sonarr.profiles[0]["cutoffFormatScore"] = 2200
         files = [dict(self.FILE, id=30 + i, customFormatScore=2300, customFormats=[], relativePath=f"Season 01/e{i}.mkv",
                       mediaInfo={"videoCodec": "x265" if i == x265 else "x264", "runTime": "24:00"},
-                      releaseGroup="Silence" if i == x265 else "NTb", qualityCutoffNotMet=i in under) for i in (1, 2, 3)]
-        self.show(files, history=[G.imported(i, 1, None, app="sonarr", episode=10 + i) for i in (1, 2, 3)], missing=0)
+                      releaseGroup="NTb", qualityCutoffNotMet=i in under) for i in (1, 2, 3)]
+        self.show(files, missing=1, history=[r for i in (1, 2, 3) for r in (     # the search's own grabs: nobody picked them
+            dict(G.grab(i, 1, f"DL{i}", 2300, "Search", app="sonarr"), episodeId=10 + i),
+            G.imported(10 + i, 1, f"DL{i}", 2300, app="sonarr", episode=10 + i))])
+        self.sonarr.wanted_missing_records = []
         self.sonarr._scored_file = lambda f: f
         series = {"title": "Example Show", "qualityProfileId": 1, "seriesType": "anime"}
         eps = [{"id": 10 + i, "seriesId": 1, "seasonNumber": 1, "episodeNumber": i, "episodeFileId": 30 + i, "hasFile": True,
@@ -243,14 +246,16 @@ for _n in [n for n in dir(G.HeldSeason) if n.startswith("test_")]:
 class TwoADay(G._Radarr):
     def test_the_limit_of_two_a_day_holds(self):
         """three such films: the list gets no more than its two searches"""
-        self.radarr.profiles[0]["cutoffFormatScore"] = 2200
-        for p in self.radarr.profiles:
+        self.model.c["sweep"] = dict(SW, batch=5, pause=0)
+        path, _, _ = self.plan()
+        self.assertEqual(self.run_cmd(T.cmd_apply, planfile=path)[0], 0)
+        self.run_cmd(T.cmd_verify)
+        for p in self.radarr.profiles:                      # after the Apply, which sets the profiles' own
             p["cutoffFormatScore"] = 2200
         ids = sorted({f["movieId"] for f in self.radarr.files})[:3]
         self.radarr.wanted_cutoff_records = [
             {"id": i, "title": f"Film {i}", "qualityProfileId": 1, "movieFile": {"id": self.movie_x265(i, 2300)["id"]}} for i in ids]
         self.assertEqual(len(ids), 3)
-        self.model.c["sweep"] = dict(SW, batch=5, pause=0)
         rc, out = self.run_cmd(T.cmd_sweep, apply=True, preview=None, probe=None, batch=5, pause=0, max_batches=3)
         sent = [c for c in self.radarr.commands if c.get("name") == "MoviesSearch"]
         self.assertEqual(sum(c["movieIds"][0] in ids for c in sent), 2, out)
@@ -261,10 +266,9 @@ class WhyNotSaysTheSame(W.WhyNot):
         self.radarr.profiles[0]["cutoffFormatScore"] = 1
         f = next(f for f in self.radarr.files if f["movieId"] == 1)
         f["customFormatScore"] = 1990
-        m = next(m for m in self.radarr.items if m["id"] == 1)
         t = self.one("Fast Five")
         self.assertIn("until score", t["verdict"])
-        m["movieFile"] = dict(m.get("movieFile") or {}, id=f["id"], qualityCutoffNotMet=True)
+        f["qualityCutoffNotMet"] = True
         t = self.one("Fast Five")
         self.assertEqual([(x["lane"], x["skip"]) for x in t["targets"]], [("cutoff", "")])
         self.assertFalse([x for x in t["notes"] if "until score" in x])

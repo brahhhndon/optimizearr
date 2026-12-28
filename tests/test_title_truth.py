@@ -284,12 +284,16 @@ class ThreeAnswers(RV.Base, Quiet):
 
     def test_an_x264_file_at_its_target_under_the_cutoff(self):
         until = next(p for p in self.radarr.profiles if p["id"] == 1)["cutoffFormatScore"]
-        self.file(customFormatScore=until + 100, qualityCutoffNotMet=True)
-        self.radarr.wanted_cutoff_records = [next(m for m in self.radarr.items if m["id"] == 1)]
+        f = self.file(customFormatScore=until + 100, qualityCutoffNotMet=True)
+        self.radarr.wanted_cutoff_records = [dict(next(m for m in self.radarr.items if m["id"] == 1), movieFile=f)]
+        skips, v, w = self.answers()
+        self.assertEqual(skips, [""])                       # 1.2.9 (136): the cutoff lane searches it
+        self.assertIn("still looks", w)
+        self.sw["lanes"] = {"cutoff": 0}                    # that lane off: held, as before
         skips, v, w = self.answers()
         self.assertTrue(skips[0].startswith("held: its file"), skips)
         self.assertIn("held", v)
-        self.assertIn("The upgrade search leaves it out", w)
+        self.assertIn("The upgrade search isn't looking", w)
         self.assertIn("Radarr still grabs better releases", w)
         self.no_promise(w)
         self.sw["lanes"] = {"x264": 0}
