@@ -123,6 +123,7 @@ ACT_END_WAIT = 10            # seconds a button's command has to say what it did
 ACT_PROCS = set()            # the buttons' commands that run now (Service._run_act), for a stop of the service
 PRESS_FILE = "press-running.json"      # 1.2.9 (C10-1): the presses that send something and run now, and those a stop cut off
 PRESS_CUT_DAYS = 3           # days Status names a press that a stop cut off
+PRESS_SAME = ("instance", "item", "season", "target", "file", "queue", "client")     # what tells one press from another of its kind
 PRESS_STOPPING = "Optimizearr is stopping (a restart or an update). Nothing was sent: press it again once it is back."
 ACT_AT_ONCE = 3              # Interactive Searches take a minute or two: at most three commands run at the same time
 PAGE_ACTS = arrtool.SAFE_ACTIONS + ("import",)          # import: import-as --apply for one needs-you download
@@ -533,16 +534,20 @@ def act_job_words(f):
 
 
 def act_job_worked(j):
-    """whether a finished slow button (Service.act_jobs) did what it was pressed for"""
+    """whether a finished slow button (Service.act_jobs) did what it was pressed for. False says no more than that it ended
+    with an error or did only a part: one that ran out of time may still have been done"""
     return not j.get("err") and not (isinstance(j.get("res"), dict) and j["res"].get("ok") is False)
+
+
+ACT_NOT_DONE = "<b>ended with an error or only in part.</b> Look before you press it again."
 
 
 def act_unseen_html(rows):
     """1.2.9 (X8-3): one line at the top of the next page: the results nobody has looked at yet, failures first"""
     if not rows:
         return ""
-    says = [f"{_e(w)} {'is done.' if ok else '<b>didn’t work.</b>'} <a href='{ACT_WAIT_PATH}?t={_e(k)}'>"
-            f"{'See the result' if ok else 'See why'}</a>" for k, w, ok in rows[:3]]
+    says = [f"{_e(w)} {'is done.' if ok else ACT_NOT_DONE} <a href='{ACT_WAIT_PATH}?t={_e(k)}'>"
+            f"{'See the result' if ok else 'See what happened'}</a>" for k, w, ok in rows[:3]]
     more = f" · {len(rows) - 3} more" if len(rows) > 3 else ""
     return (f"<p class='{'mut' if all(ok for _, _, ok in rows) else 'warn'}' id=act-unseen role=status>"
             f"{' · '.join(says)}{more}</p>")

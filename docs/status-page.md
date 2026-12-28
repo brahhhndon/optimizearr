@@ -2123,8 +2123,9 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   **Working…** page that checks every 3 seconds. Pressed again while it runs, it opens that page and sends nothing. If
   you left the page, the next page you open has one line with the result: a failure stays there until you open it
   (15 minutes at most).
-- **After a stop.** A stop of the container waits up to 60 seconds for a button's work. If it had to cut one off, Status
-  names the button and its title for 3 days: look at the title in its app before you press again.
+- **After a stop.** A stop of the container waits up to 60 seconds for a button's work, if the container gets that long
+  (on Unraid: Settings → Docker → Docker Stop Timeout, see [install.md](install.md#time-limits-and-stopping)). If it had
+  to cut one off, Status names the button and its title for 3 days: look at the title in its app before you press again.
 - **Tables** sort by clicking a column heading; the Queue and the Activity log have one-click filters; Interactive
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
   its first 20 rows with **Show N more** under it. Paged lists, confirm pages and forms are never folded.

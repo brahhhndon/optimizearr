@@ -537,7 +537,7 @@ class Service(PushRetry):
         self.explain_runner = self._run_explain
         self.act_runner = self._run_act if not self.safe_mode else self._safe_mode_act
         self.act_slots = threading.BoundedSemaphore(ACT_AT_ONCE)
-        self.act_at, self.act_times = {}, collections.deque()
+        self.act_at, self.act_times, self.act_running = {}, collections.deque(), set()
         self._press_init(now)
         self._ui_extras_init()
         # Prowlarr indexer id -> (when, do, value read back): Set priority to 50 (lowest)…, Disable…, an Undo and Set the
@@ -13656,7 +13656,7 @@ class Service(PushRetry):
         for e in rows if isinstance(rows, list) else []:
             at = parse_iso(e.get("at")) if isinstance(e, dict) else None
             if at and isinstance(e.get("do"), str) and abs((now - at).total_seconds()) < PRESS_CUT_DAYS * 86400:
-                self.press_cuts.append({k: str(e[k])[:200] for k in ("do", "name", "title", "instance", "item", "at") if e.get(k)})
+                self.press_cuts.append({k: str(e[k])[:200] for k in ("do", "name", "title", "at") + PRESS_SAME if e.get(k)})
         self.press_cuts = self.press_cuts[-ACT_WAIT_MAX:]
 
     def _press_save(self):
@@ -13689,10 +13689,10 @@ class Service(PushRetry):
             return
         k = secrets.token_hex(8)
         e = {"do": do, "name": act_wait_name(f) or str(f.get("label") or "").rstrip("…. "), "at": iso(self.clock())}
-        e.update({x: str(f[x])[:200] for x in ("title", "instance", "item") if f.get(x)})
+        e.update({x: str(f[x])[:200] for x in ("title",) + PRESS_SAME if f.get(x)})
         with self.lock:
             # pressed again: the one that was cut off is dealt with
-            self.press_cuts = [c for c in self.press_cuts if any(c.get(x) != e.get(x) for x in ("do", "instance", "item"))]
+            self.press_cuts = [c for c in self.press_cuts if any(c.get(x) != e.get(x) for x in ("do",) + PRESS_SAME)]
             self.press_open[k] = e
             self._press_save()
         self.press_local.on = True
@@ -14161,6 +14161,7 @@ class Service(PushRetry):
             jobs = self.__dict__.setdefault("act_jobs", collections.OrderedDict())
             runs = next((k for k, j in jobs.items() if same and not j["done"] and j.get("same") == same), None)
             if runs:
+                jobs[runs]["shared"] = True                # both presses may ask for its result (act_take)
                 return runs, False
             now = time.monotonic()
             for k in [k for k, j in jobs.items() if j["done"] and now - j["start"] > ACT_WAIT_KEEP]:
@@ -14207,10 +14208,11 @@ class Service(PushRetry):
 
     def act_unseen(self):
         """1.2.9 (X8-3): the slow buttons whose result came after their press was answered and that nobody has looked at
-        (its Working… page, or the message that waits for it): [(token, its words, worked)], failures first"""
+        (its Working… page, or the message that waits for it): [(token, its words, worked)], failures first. Never a dry
+        run: one that nobody waited for is no news, and "Undo this run is done" would be false"""
         with self.lock:
             jobs = [(k, dict(j)) for k, j in (getattr(self, "act_jobs", None) or {}).items()
-                    if j["done"] and j.get("told") and not j.get("seen")
+                    if j["done"] and j.get("told") and not j.get("seen") and not str(j["f"].get("do") or "").endswith("-preview")
                     and time.monotonic() - j["start"] <= ACT_WAIT_KEEP]
         return sorted([(k, act_job_words(j["f"]), act_job_worked(j)) for k, j in jobs], key=lambda x: x[2])
 
@@ -14223,7 +14225,8 @@ class Service(PushRetry):
     def act_take(self, tok):
         """a slow button that finished within the POST: its result, then forgotten"""
         with self.lock:
-            return (getattr(self, "act_jobs", None) or {}).pop(tok, None)
+            jobs = getattr(self, "act_jobs", None) or {}
+            return jobs.get(tok) if (jobs.get(tok) or {}).get("shared") else jobs.pop(tok, None)
 
     def act(self, f):
         """one command from a page button (arrtool act, or import-as --apply; a subprocess: the keys stay out of this
@@ -14285,6 +14288,8 @@ class Service(PushRetry):
 
         def limited():
             last = self.act_at.get(key)
+            if key in self.act_running:                     # 1.2.9 (P1-1): its own command may take longer than ACT_EVERY
+                raise BlockingIOError(f"{act_job_words(f)} is still running. Nothing was sent for this press.")
             if last is not None and (now - last).total_seconds() < ACT_EVERY:
                 raise BlockingIOError(too_soon_words(
                     act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "That button", last,
@@ -14298,9 +14303,12 @@ class Service(PushRetry):
             limited()
         if not self.act_slots.acquire(blocking=False):      # refused here: no stamp, so a retry isn't held back
             raise BlockingIOError(busy_words(None, ACT_AT_ONCE))
+        mine = False
         try:
             with self.lock:                                 # stamped only once a slot is ours
                 limited()
+                self.act_running.add(key)
+                mine = True
                 self.act_at[key] = now
                 self.act_times.append(now)
             # a Grab's guid goes on stdin, not in the argv (ps and /proc/<pid>/cmdline show argv to any process;
@@ -14313,6 +14321,9 @@ class Service(PushRetry):
             r = self.act_runner([sys.executable, ARRTOOL] + self.flags() + argv, timeout,
                                 **({"stdin": guid + "\n"} if guid is not None else {}))
         finally:
+            if mine:
+                with self.lock:
+                    self.act_running.discard(key)
             self.act_slots.release()
         what = " ".join(a for a in args if not a.startswith("--guid="))
         if r.returncode != 0:

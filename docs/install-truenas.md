@@ -67,8 +67,8 @@ Apps → **Discover Apps** → **Custom App**:
 | | (optional) | Type **Host Path**, your media dataset, Mount Path `/host/media`, **Read Only** on |
 
 The form has no stop timeout, so on a stop or update TrueNAS waits only its default time before it kills the
-container, which can cut an upgrade search's batch short. **Install via YAML** with `stop_grace_period: 70s` gives
-the batch the minute it needs to end.
+container, which can cut an upgrade search's batch or a pressed button's work short. **Install via YAML** with
+`stop_grace_period: 70s` gives them the minute they need to end.
 
 Don't open port 8191 unless you turn on the Cloudflare cookie cache ([cloudflare.md](cloudflare.md)).
 

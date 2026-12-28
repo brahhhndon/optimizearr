@@ -56,12 +56,13 @@ export const NO_ANSWER_WORDS = "No answer yet. It may still have been done: relo
 const UNREACHED = "The page couldn't be reached. Check the connection, then reload the page.";
 
 /**
- * Whether a fetch ended at its own time limit (AbortSignal.timeout).
+ * Whether a fetch ended at its own time limit (AbortSignal.timeout): Chrome 103 to 123 call it an AbortError, and
+ * nothing else here aborts one. A browser without it (Safari before 16) waits as long as it takes.
  * @param {unknown} e
  * @returns {boolean}
  */
 export function timedOut(e) {
-  return e instanceof Error && e.name === "TimeoutError";
+  return e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
 }
 
 /**
@@ -94,12 +95,13 @@ export function loginEnded(e) {
 
 /**
  * Whether an error from getJSON came from the server itself: not when there was no answer (fetch's own error), nor a
- * proxy's 502, 503 or 504 for a server that is away, nor at the read's own time limit.
+ * proxy's 502 to 504 or 520 to 530 for a server that is away, nor at the read's own time limit.
  * @param {unknown} e
  * @returns {boolean}
  */
 export function serverAnswered(e) {
-  return e instanceof HttpError ? ![502, 503, 504].includes(e.status) : !(e instanceof TypeError || timedOut(e));
+  const away = (/** @type {number} */ s) => (s >= 502 && s <= 504) || (s >= 520 && s <= 530);
+  return e instanceof HttpError ? !away(e.status) : !(e instanceof TypeError || timedOut(e));
 }
 
 const URL_BASE_RX = /^(?:\/[A-Za-z0-9._~-]{1,64}){0,4}$/;
@@ -131,7 +133,7 @@ export async function getJSON(path, params, limit) {
     credentials: "same-origin",
     mode: "same-origin",
     headers: { Accept: "application/json" },
-    ...(limit ? { signal: AbortSignal.timeout(limit) } : {}),
+    ...(limit ? { signal: AbortSignal.timeout?.(limit) } : {}),
   });
   if (!r.ok) {
     throw new HttpError(`${path}: HTTP ${r.status}`, r.status);
@@ -156,7 +158,7 @@ export function postForm(path, fields) {
     credentials: "same-origin",
     mode: "same-origin",
     headers: { [SCRIPT_HEADER]: "1", Accept: "application/json" },
-    signal: AbortSignal.timeout(PRESS_LIMIT_MS),
+    signal: AbortSignal.timeout?.(PRESS_LIMIT_MS),
   });
 }
 

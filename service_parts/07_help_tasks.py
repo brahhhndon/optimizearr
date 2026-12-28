@@ -2644,14 +2644,15 @@ def old_lists_html(rows, soon=None):
 
 
 def press_cut_html(rows):
-    """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off by a stop at 14:02."""
+    """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off when Optimizearr stopped (pressed
+    14:02)."""
     out = []
     for e in rows or []:
         n, i = e.get("instance"), _int(e.get("item"))
         t = _e(e.get("title") or "")
         t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
         out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
-                   f"({_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
     return "".join(out)
 
 
