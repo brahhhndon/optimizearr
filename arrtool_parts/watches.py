@@ -2287,7 +2287,7 @@ def score_grabs(model, app, inst, recs, removed):
             failed.add(did)
     out = []
     for did, g in grabs.items():
-        g = dict(g, codec=_codec_of(g["title"], model))
+        g = dict(g, codec=_codec_of(g["title"], model), did=did)
         if did in imported:
             g["result"] = "imported"
             try:
@@ -2557,6 +2557,37 @@ def indexer_health_lines(ih):
     return L
 
 
+NEVER_START = ("stalled", "metadata_stuck", "low_availability")      # queue cleaning's kinds for a torrent nobody sends
+
+
+def indexer_stalls(model, clients, rows):
+    """1.2.9 (132): {indexer name: {"seeders": {library: its Minimum Seeders}, "grabs", "removed", "now"}} for the torrent
+    indexers: how many of its grabs queue cleaning removed because nobody sent them, and how many its last report lists as
+    such now. Reads /indexer of each library and keeps the name and that one number, nothing else of the record"""
+    out = {}
+    for n, (cli, _, _) in clients.items():
+        for x in _safe_get(cli, "/indexer", []) or []:
+            if not isinstance(x, dict) or x.get("protocol") != "torrent":
+                continue
+            v = next((f.get("value") for f in x.get("fields") or [] if isinstance(f, dict) and
+                      f.get("name") == "minimumSeeders"), None)
+            name = re.sub(r"\s*\(Prowlarr\)$", "", str(x.get("name") or "?"))
+            d = out.setdefault(name, {"seeders": {}, "grabs": 0, "removed": 0, "now": 0})
+            if _plain_int(v):
+                d["seeders"][n] = v
+    rep = read_json_quiet(state_path(model, "queue-clean.json"))
+    waits = {(str(r.get("instance")), str(r.get("downloadId") or "").lower())
+             for r in (rep.get("rows") if isinstance(rep, dict) else None) or [] if isinstance(r, dict)
+             and r.get("category") in NEVER_START}
+    for r in rows:
+        d = out.get(r["indexer"])
+        if d:
+            d["grabs"] += 1
+            d["removed"] += r.get("removed") in NEVER_START
+            d["now"] += r["result"] == "pending" and (r["instance"], r["did"]) in waits
+    return out
+
+
 def cmd_scorecard(model, args):
     banner(model, "scorecard")
     clients = connect(model, args.only)
@@ -2601,6 +2632,10 @@ def cmd_scorecard(model, args):
     pri = suggest_priorities(ix)
     for r in ix:
         r["suggest"] = pri.get(r["indexer"])
+    stalls = indexer_stalls(model, clients, rows)
+    for r in ix:
+        if r["indexer"] in stalls:
+            r["stalls"] = stalls[r["indexer"]]
     cands = lq_candidates(model, grp)
     out = {"at": now().isoformat(timespec="seconds"), "days": args.days, "grabs": len(rows), "indexers": ix,
            "groups": grp[:300], "lq_candidates": cands}
@@ -2620,6 +2655,14 @@ def cmd_scorecard(model, args):
     if moves:
         print("  Suggested priorities (Prowlarr → Indexers → edit → Priority; lower is tried first). Nothing was "
               "changed: " + ", ".join(f"{r['indexer']} {r['suggest']}" for r in moves))
+    never = sorted((r for r in ix if r.get("stalls") and r["stalls"]["removed"] + r["stalls"]["now"]),
+                   key=lambda r: -(r["stalls"]["removed"] + r["stalls"]["now"]))
+    if never:
+        print("  Torrents nobody sent (removed by queue cleaning, or listed by it now), and the Minimum Seeders:")
+        for r in never:
+            s = r["stalls"]
+            print(f"  {str(r['indexer'])[:24]:24} {s['removed'] + s['now']} of {s['grabs']} ({s['now']} now), minimum "
+                  + (", ".join(f"{k} {v}" for k, v in sorted(s["seeders"].items())) or "not set"))
     for c in cands[:20]:
         print(f"  LQ candidate: {c['group']}: {c['why']} ({', '.join(c['instances'])})")
     flagged = 0

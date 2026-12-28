@@ -1528,7 +1528,9 @@ button at all.
   shown"; the suggested priorities button still sets all of them and says so. Libraries in step with Prowlarr are one
   folded line of names, and libraries Prowlarr has no app for one line together. A row's buttons are named under the
   table only when a row has them; the toolbar's **Fakes on To fix** shows only while the scorecard found groups that
-  keep sending fakes. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
+  keep sending fakes. **Torrents nobody sent** counts, for each torrent indexer, the grabs that never came in because nobody
+  sent them, and shows the Minimum Seeders each library uses; you change that number in Radarr, Sonarr or Prowlarr
+  yourself. **RSS load per library** (the weekly `load-report` job, on in a new config, off in an older one
   until you turn it on; it only reads) lists each library's RSS check interval, indexers with RSS on, RSS checks a day
   and grabs in 30 days, and names the idle ones (nothing grabbed while RSS runs): turn RSS off for those in the arr
   (Settings → Indexers → RSS Sync Interval 0); searches still work. **Automatic indexer test** (1.2.2, once its job

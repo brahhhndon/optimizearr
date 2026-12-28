@@ -3786,6 +3786,37 @@ def render_prowlarr_sync(fleet):
 IX_RESULTS_HEAD = "Grab results by indexer"
 
 
+def indexer_stalls_html(ix):
+    """1.2.9 (132): the torrent indexers whose downloads never start: how many, and the Minimum Seeders of each library"""
+    rows = []
+    for r in ix:
+        s = r.get("stalls") if isinstance(r.get("stalls"), dict) else None
+        if s:
+            rows.append((r, s, _int(s.get("removed")) + _int(s.get("now"))))
+    if not rows:
+        return ""
+    head = "<section id=ix-stalls><h2>Torrents nobody sent</h2>"
+    if not any(n for _, _, n in rows):
+        return head + "<p class=mut>None in this time: queue cleaning found no stalled torrent from these indexers.</p></section>"
+    out = []
+    for r, s, n in sorted(rows, key=lambda x: (-x[2], str(x[0].get("indexer")))):
+        sd = s.get("seeders") if isinstance(s.get("seeders"), dict) else {}
+        vals = {_int(v) for v in sd.values()}
+        said = str(vals.pop()) if len(vals) == 1 else ", ".join(f"{_e(k)} {_int(v)}" for k, v in sorted(sd.items())) or "not set"
+        g = _int(s.get("grabs"))
+        out.append(f"<tr><td>{_e(r.get('indexer'))}</td><td class=num>{g}</td><td class=num>{n}"
+                   f"{f' ({round(100 * n / g)}%)' if g else ''}</td><td class=num>{_int(s.get('now'))}</td><td>{said}</td></tr>")
+    return (head + help_list(
+        ["Radarr and Sonarr grab nothing with fewer seeders than Minimum Seeders. A higher number means fewer torrents that never "
+         "start, and fewer releases to choose from.",
+         "You set it in Radarr or Sonarr: Settings → Indexers → edit. With Full Sync in Prowlarr, Prowlarr sets it: "
+         "Settings → Apps → Sync Profiles.",
+         "Nothing is changed from here."],
+        lead="Grabs that queue cleaning removed because nobody sent them, and those its last report lists as such now.")
+        + "<table><tr><th>indexer</th><th class=num>grabs</th><th class=num>nobody sent</th><th class=num>of these, still in the "
+          "queue</th><th>Minimum Seeders</th></tr>" + "".join(out) + "</table></section>")
+
+
 def render_scorecard(rep, sort=None, d="asc", fleet=None, q="", extra=""):
     """indexers and release groups by what became of their grabs. Read-only; priorities are printed as Prowlarr
     steps, LQ candidates can be staged like any other change. sort/d: the Indexers table's column (?sort=&dir=), or
@@ -3933,6 +3964,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
                  "the one whose grabs most often fail."))
     out.append("</section>")
+    out.append(indexer_stalls_html(ix_shown))
     ih = rep.get("indexer_health")
     # the Apps check really has health rows (not just an error box or a "Nothing matches" line): only then are the
     # flags and backoffs left to its table; otherwise the scorecard's copy keeps them, so they show somewhere
