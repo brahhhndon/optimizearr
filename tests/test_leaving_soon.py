@@ -952,7 +952,7 @@ import test_container as C  # noqa: E402
 class SkipWords(unittest.TestCase):
     """R4-1: every reason the engine gives for a title not picked has the page's own words. The reasons are read out of
     the engine's code, so a new one with no words here fails"""
-    ENGINE = ("ls_judge", "ls_more_refusal", "ls_prop_refusal", "ls_judge_seasons", "ls_season_data", "history_too_young")
+    ENGINE = ("ls_judge", "_ls_judge_own", "ls_more_refusal", "ls_prop_refusal", "ls_judge_seasons", "ls_season_data", "history_too_young")
     # a value in a reason, by the name the engine reads it from; every other one is a number
     VALUE = {"where": "tmdb rating", "who": "Plex", "tagged": "a tag", "ts": "a tag", "t": "Some Film", "cur": "ended"}
 
@@ -1035,6 +1035,7 @@ class SkipWords(unittest.TestCase):
         self.assertEqual(rows, [("has a tag that keeps it", 5), ("no file yet", 4)])
         r = {"min_age_days": 365}
         self.assertEqual(S.ls_skip_words("its file came N d ago (min_age_days N)", r), "its file came in the last 1 year")
+        self.assertEqual(S.ls_skip_words("last played N d ago on Jellyfin"), "played on another media server of yours")
         self.assertEqual(S.ls_skip_words("a reason of a later version"), "a reason of a later version")
 
     def test_a_note_names_the_rule_as_the_page_does(self):

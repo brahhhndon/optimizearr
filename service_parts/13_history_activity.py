@@ -1580,6 +1580,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"last played N d ago, but its file came N d ago .+", "played long ago, but its file came " + _LS_NEW_FILE),
     (r"last played N d ago, but a new season came N d ago .+",
      "played long ago, but a new season came " + _LS_NEW_FILE),
+    (r"last played N d ago on (?:Plex|Jellyfin|Emby)", "played on another media server of yours"),
+    (r".+ has it too and can't say when it was last played", "another media server of yours has it and keeps no date of its last play"),
     (r"SN came N d ago \(stays out for N d\)", "a season came " + _LS_NEW_FILE),
     (r"SN played, date unknown", "a season was played, but the media server keeps no date"),
     (r".+ N-N-N, so \"not watched in N days\" can't be said before N-N-N", _LS_SHORT_HISTORY),
