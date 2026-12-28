@@ -3,6 +3,131 @@
 Versions follow [semantic versioning](https://semver.org) (see CONTRIBUTING.md): fixes bump the patch, features the
 minor, and 2.0.0 is kept for a major update.
 
+## Version 1.2.8 (2026-12-28)
+
+A removal does what its confirm page said, or nothing. A play on any of your media servers keeps a title out of Leaving Soon, and one missing quality
+profile no longer stops plan and Apply for the other libraries. **With two media servers, read "Leaving Soon" first:** one that is off now stops its
+sync and its Delete. **If the upgrade search or queue cleaning is on, read "Upgrade search" first:** it can start again by itself.
+No score changes, no new setting, and nothing new is turned on.
+
+**Notifications**
+
+- **An alert shows only the host of an address.** The rest can hold a tracker's or an indexer's key. Links to this page stay whole.
+
+**Deletes and quarantine**
+
+- **Kept twice goes by the episodes Sonarr says a file holds**, not only by its name ("S01E01 Folge2" may hold two). One more read for each
+  series kept in two libraries. When Sonarr doesn't answer, nothing of that series is named.
+- **A movie's copy that failed the last integrity scan is the one to go**, whatever its score: on Copies, To fix and Free up space.
+- **A damaged episode is named, to replace first.** The biggest library of a series stays the one to keep.
+- **Replace file… and Leaving Soon refuse more:** another library that lists a file or folder that isn't there may mean this one, renamed. The size
+  doesn't matter any more, so a real HD or 4K copy can be refused too. The page says what to do in the other library first.
+- **A torrent under NZBGet's whole-share folder stays**, and the page says why. Set `nzbget.path_map` to NZBGet's own download folder.
+- Texts saved before 1.2.2 no longer show the end of a password that was cut off or holds a quote.
+- **A torrent stays when another one that may share its files has only some of its own here.** Before, one new file in that
+  torrent's folder was enough to take all of it for present, though its disk or mount was away. Now the files are looked for by
+  name.
+- **An unfinished Transmission download is no longer offered for Quarantine…** Its `.part` file was listed as left behind.
+- **Quarantine… now goes by Deluge's own file list,** so a torrent you renamed by hand there no longer loses its file. If the
+  list can't be read, nothing moves.
+- **Quarantine… leaves subtitles alone when another video there has the same name.** They may belong to the copy that stays.
+- **Compare with now on Storage takes less memory on a large library.** It reads only what it compares, and uses the file list the
+  Storage page already holds.
+
+**Queue**
+
+- **A download that is going fine can be removed too.** Under "Downloading normally" on Queue, and on the title's page, each
+  has Remove… with the usual confirm and checks. The title's page also says how far it is.
+- **Remove… on a running Usenet download doesn't stop it in SABnzbd or NZBGet.** The confirm says so: stop it there too.
+
+**To fix**
+
+- **Review one by one goes on by itself.** After an answer the next card opens, with a line that says what was done, and Undo
+  for Hide. At the end it says how many rows have no answer yet.
+- **On a phone the main button, Hide and Next stay in view** while you read a review card.
+
+**Changes**
+
+- **One button for deleted titles on your lists.** One deleted title on a Keep or Efficient list holds back every move out of them in that
+  library. Changes now names the ones that are gone and offers to take them off. It is staged like any other change, until you Apply.
+- **A renamed or deleted quality profile stops only its own library.** The others still plan and apply; the upgrade search
+  waits everywhere until it is fixed. Changes says which profile is missing, its new name if known, and where to choose it.
+- **A profile that is still in use no longer fails the Apply.** The plan names the titles that use it and leaves it. Once
+  they have moved, a later plan deletes it. The Apply's result names it, and the upgrade search leaves those titles out.
+- **No title moves into a profile that no plan sets up.** The move is left out and the plan says why. Until that is fixed, the
+  upgrade search leaves a title alone that belongs in Keep or Lossless, and queue cleaning removes nothing.
+- **An Apply that needs a second round says so.** Deleting the *File on disk* format by hand, or switching a feature off,
+  ended in "check found something". Now it says part 1 of 2, and one more plan and Apply does the rest.
+- **Stop scoring it no longer leads to a delete.** With "Delete formats this tool didn't build" on, a format you chose to
+  stop scoring stays in the app at 0.
+- **A profile or format of your own with a name like ours is no longer an error.** A profile that ends in "· Keep" and that
+  nothing scores, or your own format with x264 in its name, gets a note in the plan.
+- **Your choice for file names stays.** An update of a format no longer turns off "Include Custom Format when Renaming".
+  Compare and Restore now see that switch and the names of the conditions.
+- **The plan shows every setting that changes.** Upgrades Allowed, the minimum score and the cutoff come first and never
+  fold away; only long score lists do.
+- **The note about changes you didn't stage shows again.** Apply's confirm had lost it. It also shows when a group's move,
+  which counts for every library, is staged.
+- **The plan warns of a picked 4K profile before the Apply,** not only after it.
+
+**Buttons and confirms**
+
+- **An old Replace file… or Delete this copy… can't hit another title's file.** The button now names its file and title, and nothing
+  is deleted when the app has another one under that number, as after a library was pointed to another app. The confirm shows
+  both as the app has them now.
+- **The Monitor and Unmonitor confirms now say that Sonarr turns on every episode of a season,** and the Restore… confirm says how
+  many of the titles it monitors again have no file now.
+- **A removal does what its confirm page said, or nothing.** With Remove with files… and Remove the N flagged downloads…, files the page
+  said stay could still be deleted when the reason was gone by the press. Now they stay, or the download is skipped and named.
+- **Reload a page that was open during the update.** Remove with files… and some other buttons refuse a press from a confirm page of
+  the older version, because it doesn't say everything they now check. Nothing is sent.
+- **Fix the label…, Set to 1080p… and Relabel… change only the files their page lists.** One shown as left alone, or that came later, waits for
+  the next press. Relabel… now lists every file it changes.
+- **Empty expired…, Quarantine… and the torrent buttons do only what their confirm page lists.** A file or torrent shown as "left
+  alone" could be done too. Not so for Undo, Move back and the two Start torrents buttons: they check again when you press.
+
+**Safety**
+
+- **An import adds to your "leave alone" lists.** Leaving Soon's keep tags and people, and the tags, trackers and clients
+  that queue cleaning and the upgrade search skip were replaced by the other tool's. Now both count, and the page says what
+  an import adds to and what it replaces.
+
+**Leaving Soon**
+
+- **A play on any of your media servers now keeps a title.** With Plex and Jellyfin (or Emby) both set up, a library asked only
+  its own server, so a movie watched yesterday on the other one could still be deleted. Without Tautulli, Plex tells only its
+  own account's plays, and the page says so.
+- **A second server that is off or empty now stops the sync and the delete,** and the page says which one. To leave a Jellyfin or Emby
+  out, turn its **Read watch history** off. The page then says that its plays aren't counted. Plex can't be left out.
+- **On Jellyfin 12, a title in a collection should no longer vanish from Leaving Soon's list.** It asks for the titles themselves now, not
+  the collections. Not tried on a real Jellyfin 12 yet.
+- **What a server can't tell is named:** Plex titles without an id, home video libraries, and played episodes under no show. For
+  Leaving Soon, a title that was started counts as played even when the server's play count says 0.
+- **A label, collection or tag that keeps nothing is now named.** When one you keep titles by was renamed or is gone, its titles
+  could leave without a word. The page, the run and the Delete confirm now say "No label 'Never delete' in Movies: it keeps
+  nothing."
+- **Turning off per-season rules gives the whole series a new grace period.** It kept the old date of its one season.
+- **The Delete confirm says "1 season" when only a season goes.** Its heading and button called it a title.
+
+**Restore**
+
+- **Restore into a rebuilt app moves no wrong title.** A rebuilt app numbers its titles anew. New backups know which title
+  each number was; a title that doesn't fit keeps its profile and is named. For older backups the confirm says this can't be
+  checked. An empty app counts as rebuilt too.
+
+**Upgrade search**
+
+- **Undo this search run leaves finished downloads alone.** A torrent that was done and waited for its import could go with
+  its files, though the confirm said it would be skipped. The list now names it, with why. So does one whose progress can't be
+  read.
+- **A title you unmonitor is no longer searched by the run that is under way.** Its list can be a day old. Now each title is
+  looked at again right before its search: unmonitored or tagged to be left out by now, it is skipped. So is one in a Keep
+  profile, when Keep titles are left out of searches.
+- **The upgrade search and queue cleaning can start again by themselves after this update, if you turned them on.** That is when the
+  config check failed only because of titles in a profile you are deleting, or your own "· Keep", "· Efficient" or x264 names.
+- **Don't want that yet?** Turn both off on Settings → Schedule before you update. The search asks for new files, and queue cleaning removes
+  bad downloads, without a press.
+
 ## Version 1.2.7 (2026-12-28)
 
 Alerts that arrive, and pages that promise only what happens. One message says that Radarr or Sonarr is down and one that it
