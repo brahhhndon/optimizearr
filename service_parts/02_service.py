@@ -1573,9 +1573,9 @@ class Service(PushRetry):
             return self._alert(key, msg, level, again, news, part or key, said or msg)
 
     def _alert(self, key, msg, level, again, news, part, said):
-        now, said = self.clock(), arrtool.redact(said)
+        now, said = self.clock(), SECRET_RX.sub("[redacted]", said)
         level = self.alert_level(key, level)
-        msg = arrtool.redact(msg)
+        msg = SECRET_RX.sub("[redacted]", msg)
         if level == "high" and not resolvable(key):
             level = "high once"                           # notify.levels raised an event: pushed, no open problem
         if level == "high":
@@ -1866,7 +1866,7 @@ class Service(PushRetry):
             # the libraries whose own reason (a refused key, a login page) the words name now, and those a push named already
             named = {n for n in libs if re.search(rf"(?i)(?<![\w-]){re.escape(n)}\)? can't be read", words)}
             told = set(_strs((p or {}).get("cause"))) & set(old)
-        lead = arrtool.redact(words or (str((p or {}).get("lead") or "") if libs == old else ""))
+        lead = SECRET_RX.sub("[redacted]", words or (str((p or {}).get("lead") or "") if libs == old else ""))
         new = {"since": (p or {}).get("since") or iso(end), "jobs": jobs, "lead": lead}
         # the push goes out after the lock: stopped while it is on its way, the saved problem has its libraries, or nothing
         # could ever end it

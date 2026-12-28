@@ -139,8 +139,8 @@ class PushRetry:
         if level == "high":
             for x in mates:
                 x["next"], x["tries"] = iso(soon), 1
-        w = {"id": tid, "key": str(key or ""), "level": level, "title": arrtool.redact(str(title))[:300],
-             "msg": cut_message(arrtool.redact(str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
+        w = {"id": tid, "key": str(key or ""), "level": level, "title": SECRET_RX.sub("[redacted]", str(title))[:300],
+             "msg": cut_message(SECRET_RX.sub("[redacted]", str(msg)), 4000, page=False), "at": iso(now), "tries": tries, "held": held,
              "unsure": unsure, "next": iso(max([parse_iso(x["next"]) for x in mates], default=soon)),
              "until": iso(now + PUSH_AGAIN_FOR) if tries else None}
         self.push_wait.append(w)
