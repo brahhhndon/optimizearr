@@ -4344,6 +4344,7 @@ SETUP_BADGE_MAX_AGE = 30          # seconds the sidebar's Setup count may lag a 
 # what they read (Service.page_state_key: the state and config folders' files, the service's own job and problem
 # state, a POST, the minute), not again on every request. It is on only in the running service (main() turns it on):
 # a Service the tests or the demo build is changed in ways no file or counter shows, so it works it all out each time.
+PAGE_BUILD_WAIT = 10              # seconds a request waits for another one that builds the same value, then builds it itself
 PAGE_CACHE_MAX_AGE = 30           # seconds a cached value is trusted at most, even when nothing it reads changed
 PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value reads (the poster cache changes often)
 # the pages whose ETag is checked before the page is built: a browser or widget asking again with If-None-Match gets

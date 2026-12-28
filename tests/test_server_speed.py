@@ -70,9 +70,12 @@ class PageMemo(C.ServiceBase):
             fh.write("\n")
         self.svc.fix_items()
         self.assertEqual(self.build.n, 5)
-        os.makedirs(os.path.join(self.sd, "posters", "radarr"))
+        os.makedirs(os.path.join(self.sd, "other"))
         self.svc.fix_items()
         self.assertEqual(self.build.n, 6)                   # a new folder in the state folder
+        os.makedirs(os.path.join(self.sd, "posters", "radarr"))     # 1.2.9: but not the poster cache's own
+        self.svc.fix_items()
+        self.assertEqual(self.build.n, 6)
         write(os.path.join(self.sd, "posters", "radarr", "1.jpg"), "x")                 # the poster cache: not read
         self.svc.fix_items()
         self.assertEqual(self.build.n, 6)

@@ -1,5 +1,5 @@
 """1.2.9: pages and checks read each thing once, and only what they need. Counts of reads, never seconds. Offline."""
-import datetime, gzip, json, os, shutil, sys, tempfile, unittest
+import datetime, gzip, json, os, shutil, sys, tempfile, threading, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_container as C  # noqa: E402
 
 NOW = datetime.datetime(2026, 12, 27, 12, 0)
 
@@ -133,6 +134,100 @@ class Storage(unittest.TestCase):
             kept = self.page(files, q)[0][0]
             self.assertEqual(kept, self.page(list(files), q)[0][0], q)
         self.assertLessEqual(sum(isinstance(k, tuple) for k in files.kept), S.HOG_KEPT)
+
+
+class OneBuild(C.ServiceBase):
+    """P5-1 and P5-3: To fix's list is built once for everyone who asks, and never kept as newer than it is"""
+
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service()
+        self.svc.page_cache = True
+        self.file = os.path.join(self.svc.state_dir, "fleet.json")
+        self.put("old")
+        self.addCleanup(S.Service.page_request_end)
+
+    def put(self, word):
+        with open(self.file + ".tmp", "w") as fh:
+            fh.write(word)
+        os.replace(self.file + ".tmp", self.file)
+
+    def read(self):
+        with open(self.file) as fh:
+            return fh.read()
+
+    def test_two_at_once_build_it_once(self):
+        built, inside, go = [], threading.Event(), threading.Event()
+
+        def build():
+            built.append(1)
+            inside.set()
+            go.wait(20)
+            return "list"
+        got = []
+        ts = [threading.Thread(target=lambda: got.append(self.svc.page_memo("x", build)), daemon=True) for _ in range(4)]
+        ts[0].start()
+        self.assertTrue(inside.wait(20))
+        waits, real = [], threading.Event.wait
+
+        def wait(ev, timeout=None):                     # each of the other three says that it waits for the first
+            if timeout == S.PAGE_BUILD_WAIT:
+                waits.append(1)
+                if len(waits) == 3:
+                    go.set()
+            return real(ev, timeout)
+        with mock.patch.object(threading.Event, "wait", wait):
+            for t in ts[1:]:
+                t.start()
+            for t in ts:
+                t.join(30)
+        self.assertEqual((got, len(built)), (["list"] * 4, 1))
+
+    def test_a_build_that_fails_is_not_the_others_answer(self):
+        def bad():
+            raise OSError("no")
+        with self.assertRaises(OSError):
+            self.svc.page_memo("x", bad)
+        self.assertEqual(self.svc.page_memo("x", lambda: "good"), "good")
+
+    def test_a_half_written_file_changes_nothing(self):
+        built = []
+        self.svc.page_memo("x", lambda: built.append(1))
+        with open(os.path.join(self.svc.state_dir, "fleet.json.123.tmp"), "w") as fh:
+            fh.write("half")
+        self.svc.page_memo("x", lambda: built.append(1))
+        self.assertEqual(len(built), 1)
+
+    def test_what_was_read_before_a_change_is_not_kept_as_new(self):
+        """a page read a report, a job then wrote a newer one, and only then the page asked for To fix's list"""
+        for first in ("once", "history"):
+            self.put("old")
+            S.Service.page_request_begin()
+            if first == "once":
+                read = lambda: self.svc._req_once(("r", self.file), self.read)         # noqa: E731
+            else:
+                read = lambda: S._PAGE_REQ.memo.setdefault("history", {}).setdefault("k", self.read())   # noqa: E731
+            read()
+            self.put("new " + first)
+            self.svc.page_memo("list", read)
+            S.Service.page_request_end()
+            S.Service.page_request_begin()
+            self.assertEqual(self.svc.page_memo("list", read), "new " + first)
+            S.Service.page_request_end()
+
+    def test_a_slow_answer_does_not_replace_a_newer_one(self):
+        def slow():
+            was = self.read()
+            self.put("new")
+            t = threading.Thread(target=lambda: self.svc.page_memo("x", self.read), daemon=True)
+            with mock.patch.object(S, "PAGE_BUILD_WAIT", 0):          # the newer request doesn't wait for this one
+                t.start()
+                t.join(20)
+            return was
+        self.svc.page_memo("x", slow)
+        built = []
+        self.assertEqual(self.svc.page_memo("x", lambda: built.append(1)), "new")
+        self.assertEqual(built, [])
 
 
 if __name__ == "__main__":

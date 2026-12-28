@@ -1215,6 +1215,8 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is None:
             return fn()
+        if "key" not in memo and getattr(self, "page_cache", False):
+            self.page_state_key()              # before the first read: what is made of it is kept under this key
         got = memo.setdefault("once", {}).get(key)
         if got is None:
             try:
@@ -18957,8 +18959,9 @@ class Service(PushRetry):
         memo = getattr(_PAGE_REQ, "memo", None)
         if memo is not None and memo.get("svc") is self and memo.get("gen") == gen:
             return memo["key"]
+        began = time.monotonic()
         rows = []
-        logs = os.path.join(self.state_dir, "logs")
+        logs, here = os.path.join(self.state_dir, "logs"), os.path.abspath(self.state_dir)
 
         def scan(d, depth):
             try:
@@ -18970,7 +18973,9 @@ class Service(PushRetry):
             with it:
                 for e in it:
                     # optimizearr.db and its -wal change with every write; its -shm changes when it is only read
-                    if e.name in PAGE_CACHE_SKIP or e.name.endswith("-shm"):
+                    # no page reads a file that is still being written (.tmp). The state folder's own time moves with
+                    # each of those; its files are listed one by one
+                    if e.name in PAGE_CACHE_SKIP or e.name.endswith(("-shm", ".tmp")) or e.path == here:
                         continue
                     try:
                         st = e.stat(follow_symlinks=False)
@@ -19005,7 +19010,10 @@ class Service(PushRetry):
                         getattr(self, "_setup_progress", None), id(self.cfg)))
         key = hashlib.sha1(repr((rows, mem, gen)).encode("utf-8", "replace")).hexdigest()
         if memo is not None:
-            memo.update(svc=self, gen=gen, key=key)
+            # what this request read before it had this key may be older than the key says: read again
+            memo.pop("once", None)
+            memo.pop("history", None)
+            memo.update(svc=self, gen=gen, key=key, at=began)
         return key
 
     @staticmethod
@@ -19022,19 +19030,42 @@ class Service(PushRetry):
     def page_memo(self, name, build, copy_out=None):
         """build(), or the value it gave under the same page_state_key within PAGE_CACHE_MAX_AGE seconds when the
         page cache is on. copy_out: each caller gets its own copy (the cached one stays as built). Two requests at
-        once may both build it; the later one is kept. Nothing is held locked while it builds."""
+        once: one builds it and the other takes that answer. Nothing is held locked while it builds."""
         if not getattr(self, "page_cache", False):
             return build()
-        key = self.page_state_key()                # before building: a change while it builds is seen next time
         now = time.monotonic()
-        with _PAGE_MEMO_LOCK:
-            got = self.__dict__.setdefault("_page_memo", {}).get(name)
-        if got is not None and got[0] == key and 0 <= now - got[1] <= PAGE_CACHE_MAX_AGE:
-            val = got[2]
-        else:
-            val = build()
+        key = self.page_state_key()                # before building: a change while it builds is seen next time
+        memo = getattr(_PAGE_REQ, "memo", None)
+        asked = memo["at"] if memo and memo.get("key") == key else now     # when this request read its key
+        me = threading.get_ident()
+        while True:
             with _PAGE_MEMO_LOCK:
-                self._page_memo[name] = (key, now, val)
+                got = self.__dict__.setdefault("_page_memo", {}).get(name)
+                # the same key, or made from the files as they were after this request looked: as new as its own would be
+                if got is not None and (got[0] == key or got[1] >= asked) and time.monotonic() - got[1] <= PAGE_CACHE_MAX_AGE:
+                    val = got[2]
+                    break
+                flying = self.__dict__.setdefault("_page_flying", {})
+                fl = flying.get(name)
+                if fl is None:
+                    fl = flying[name] = (me, threading.Event())
+                    mine = True
+                else:
+                    mine = False
+            if not mine and fl[0] != me and fl[1].wait(PAGE_BUILD_WAIT):
+                continue                           # another request made it meanwhile: look again
+            try:                                   # mine to build (or a build inside itself, or one that hangs: alone)
+                val = build()
+                with _PAGE_MEMO_LOCK:
+                    old = self._page_memo.get(name)
+                    if old is None or old[1] <= asked:
+                        self._page_memo[name] = (key, asked, val)     # as old as what this request may have read
+            finally:
+                if mine:
+                    with _PAGE_MEMO_LOCK:
+                        flying.pop(name, None)
+                    fl[1].set()
+            break
         return copy_out(val) if copy_out else val
 
     def page_etag_lookup(self, req):
