@@ -282,7 +282,8 @@ class SmallOnes(unittest.TestCase):
     def test_the_kept_reason_holds_no_path(self):
         import inspect
         src = inspect.getsource(T.shared_payload_reason)
-        self.assertIn('"its files aren\'t readable here, so a hardlinked cross-seed can\'t be ruled out"', src)
+        self.assertIn("return NOT_HERE_WORDS\n", src)
+        self.assertEqual(T.NOT_HERE_WORDS, "its files aren't readable here, so a hardlinked cross-seed can't be ruled out")
 
     def test_undo_an_apply_marks_the_libraries_it_changed(self):
         bs = [{"name": "b1", "label": "pre-apply", "at": "2026-12-20T10:00:00",

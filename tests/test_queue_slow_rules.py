@@ -620,7 +620,7 @@ class WholeRuns(RV.Base):
         return self.gone[0]
 
     def test_a_slow_torrent_is_blocklisted_and_searched_again(self):
-        with mock.patch.object(T, "removal_shared_reason", lambda t, snap: ""):       # known to share its files with none
+        with mock.patch.object(T, "removal_shared_reason", lambda t, snap, clean=None: ""):       # known to share its files with none
             for sets, want in (({}, self.AGAIN), ({"slow_blocklist": False}, "removeFromClient=true&blocklist=false")):
                 self.conf(slow_min_kbps=100, **sets)
                 self.assertIn(want, self.one())

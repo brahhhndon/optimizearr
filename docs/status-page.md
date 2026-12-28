@@ -735,8 +735,9 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
 - **Filters:** they narrow every list on the page, the healthy downloads too. A list a filter can't narrow is hidden
   while that filter is on. The Category menu also has **Waiting on a delay profile**. qBittorrent's states are said in words
   ("stalled: nothing is coming in, 3 seeds", not `stalledDL`; "no seeders" only when there are none).
-- **In qBittorrent only:** unfinished torrents in an app category but in no app queue. The ones Optimizearr took off
-  the queue come first, each with when and why it stayed; the rest were lost some other way. Nothing here is removed.
+- **In qBittorrent only:** torrents in no app queue. First the ones that finished after Optimizearr took them off the queue
+  and were never imported, with their folder (To fix has one row for them), then the fakes, then the unfinished ones it
+  took off, each with when and why it stayed. The rest were lost some other way. Nothing here is removed.
 - **Private trackers:** while a torrent client is set up and no private tracker is listed (and Setup's **Private
   trackers?** step isn't answered), a banner asks about them: list them on Settings → Rules → Queue cleaning rules
   (the indexer names your queues and Prowlarr report are suggested; ones Prowlarr marks public are left out and

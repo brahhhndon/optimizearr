@@ -33,7 +33,10 @@ QB_TORRENT_KEYS = ("hash", "name", "state", "progress", "availability", "num_see
                    # qB 5.2+ (share_limit_action) and 5.3+ (share_limits_mode): Seed without limit echoes them back
                    "share_limit_action", "share_limits_mode",
                    # torrent-audit's seed value: upload per GB and how long since it last moved
-                   "uploaded", "completion_on")
+                   "uploaded", "completion_on",
+                   # 1.2.6, queue cleaning's own check (queue_clean_shared_reason): the bytes it ever got, and where its
+                   # unfinished files are
+                   "completed", "downloaded", "download_path")
 QB_STALLED = ("stalledDL", "metaDL", "forcedMetaDL")
 QB_KNOWN_KEYS = {"url", "api_key_env", "user_env", "pass_env", "path_map", "content_blocker", "timeout"}
 # qbit_manage's lists (config.yml.sample): what a tracker says when it dropped the torrent for good

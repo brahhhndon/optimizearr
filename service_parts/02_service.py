@@ -15554,6 +15554,27 @@ class Service:
                     "Queue → Manual Import).",
                     link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
                     arr_says=raw if plain_ else None)["qcat"] = "needs_you"
+        done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
+            if isinstance(q.get("qb_only"), list) else []
+        for x in q.get("early_imports") or [] if isinstance(q.get("early_imports"), list) else []:
+            if not isinstance(x, dict) or not x.get("file"):
+                continue
+            sn_, en_ = x.get("season"), x.get("episode")
+            ep_ = f" S{_int(sn_):02d}E{_int(en_):02d}" if isinstance(sn_, int) and isinstance(en_, int) else ""
+            add("queue", x.get("instance"), f"early:{x.get('episodeId')}:{text_id(x['file'])}", f"{x.get('title')}{ep_}",
+                f"Imported {plural(max(2, _int(x.get('days'))), 'day')} before it airs, from a file called {x['file']}. The name "
+                f"doesn't fit the release ({x.get('release')}), so it may be a fake.",
+                "Play it before you trust it. If it is a fake, delete the file in Sonarr, so the episode is searched for again "
+                "once it airs. Nothing was changed.",
+                link=title_href(x.get("instance"), x["seriesId"]) if _int(x.get("seriesId")) > 0 else "/queue")
+        if done_:
+            names_ = [str(x.get("name") or "")[:200] for x in done_]
+            add("queue", None, "left-behind", f"{plural(len(done_), 'download')} finished in qBittorrent but "
+                f"{'was' if len(done_) == 1 else 'were'} never imported",
+                ", ".join(names_[:3]) + (f" and {len(names_) - 3} more" if len(names_) > 3 else ""),
+                "Queue lists them with their folders, under In qBittorrent only. Import the ones you want in Radarr/Sonarr "
+                "(Wanted → Manual Import), and remove the others in qBittorrent.",
+                link="/queue#q-qb_only")["hide_for"] = hide_set(names_)
         if not q.get("applied") and self.job_spec("queue-clean").get("apply") is not True:
             for r in q.get("rows") or []:
                 if r.get("category") == "needs_you" or r.get("removed") or not (r.get("act") or _strikes_out(r)):

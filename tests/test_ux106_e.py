@@ -168,7 +168,7 @@ class SaveLabels(unittest.TestCase):
         self.assertEqual(S._EDIT_TIMEOUT[2], "Timeout (seconds)")
         labels = S._config_labels()
         self.assertTrue(labels["queue_clean.slow_min_kbps"].endswith(": Slow: under this speed"))
-        self.assertTrue(labels["queue_clean.never_above_percent"].endswith(": Leave alone past (percent done)"))
+        self.assertTrue(labels["queue_clean.never_above_percent"].endswith(": Leave alone past (% done)"))
         self.assertTrue(labels["queue_clean.categories.metadata_stuck"].endswith(": Remove: stuck fetching metadata"))
 
 

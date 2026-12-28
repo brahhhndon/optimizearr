@@ -4833,6 +4833,7 @@ INTEGRATION_EDITORS = {
         ("slow_days", "int", "Slow: time left over (days)", (0, 365)),
         ("stall_min_days", "int", "Stalled: idle for (days)", (0, 365)),
         ("ignore_above_gb", "int", "Leave alone over (GB)", (0, 100000)),
+        ("never_above_percent", "int", "Leave alone past (% done)", (0, 100)),
         ("unpack_wait_hours", "int", "Wait to unpack (hours)", (0, 720)),
         ("grab_loop_max", "int", "Grabs without an import", (1, 50)),
         ("categories.stalled", "bool", "Remove: stalled", QC_CATEGORY_HINT["stalled"]),
@@ -4948,6 +4949,10 @@ INTEGRATION_FIELD_HELP = {
                                   "over this many days (0 = off).",
     ("queue_clean", "stall_min_days"): "qBittorrent only: a stalled torrent also needs this many days with no "
                                        "activity (0 = no extra wait).",
+    ("queue_clean", "never_above_percent"): "A stuck torrent this far along or further is never removed from its client (0 = no "
+                                            "limit). With a limit set, a stuck torrent below it that is still in "
+                                            "qBittorrent's folder for incomplete torrents is deleted with the part it "
+                                            "already has; with 0 those stay.",
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
@@ -4993,7 +4998,7 @@ URL_EXAMPLE_PORT = {"qbit": 8080, "transmission": 9091, "deluge": 8112, "rtorren
 INTEGRATION_FIELD_GROUPS = {"queue_clean": (
     ("When a download counts as stuck", ("strikes", "min_hours", "reset_on_progress", "min_progress_reset_pct",
                                          "slow_days", "stall_min_days",
-                                         "ignore_above_gb", "unpack_wait_hours", "grab_loop_max")),
+                                         "ignore_above_gb", "never_above_percent", "unpack_wait_hours", "grab_loop_max")),
     ("Private trackers", ("keep_in_client_indexers",)),
     ("What may be removed", ("categories.stalled", "categories.slow", "categories.failed_import", "categories.fake",
                              "categories.malware", "categories.not_upgrade", "categories.missing_files",

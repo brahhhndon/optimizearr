@@ -1314,9 +1314,9 @@ def command_guard(clients, max_searches=10):
     return None
 
 
-def queued_targets(clients, failed=None):
+def queued_targets(clients, failed=None, stuck=()):
     """{(instance, id, season)} already downloading: the sweep skips them instead of searching again. failed: a set
-    that gets each instance whose queue could not be read"""
+    that gets each instance whose queue could not be read. stuck: queue_stuck_ids, which don't count"""
     out = set()
     for n, (cli, app, ver) in clients.items():
         try:
@@ -1329,6 +1329,8 @@ def queued_targets(clients, failed=None):
                 failed.add(n)
             continue
         for r in recs:
+            if (n, str(r.get("downloadId") or "").lower()) in stuck:
+                continue
             if app == "radarr" and r.get("movieId"):
                 out.add((n, r["movieId"], ""))
             elif app == "sonarr" and r.get("seriesId") is not None:

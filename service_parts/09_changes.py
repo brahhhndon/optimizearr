@@ -4951,7 +4951,20 @@ def queue_where_words(k, x):
         return str(x.get("instance") or "")
     if x.get("kind"):
         return str(x["kind"])
-    return f"category {x['category']}" if x.get("category") else ""
+    where = f"category {x['category']}" if x.get("category") else ""
+    if x.get("left_kind") and x.get("folder"):       # one to import by hand: which library, and where it is
+        return " · ".join(w for w in (str(x.get("library") or ""), str(x["folder"])) if w)
+    return where
+
+
+def qb_only_group(x):
+    """1.2.6: which list a torrent only qBittorrent has stands in: "done" (finished, not imported), "unread", "fake", "left"
+    (taken off by this tool, still unfinished) or "" (nobody knows)"""
+    if not qb_left_words(x):
+        return ""
+    if x.get("left_kind") == "nofile" or x["took_off"].get("category") in ("malware", "fake"):
+        return "fake"
+    return {"finished": "done", "unread": "unread"}.get(x.get("left_kind"), "left")
 
 
 def qb_left_words(x):
@@ -4971,6 +4984,13 @@ def qb_left_words(x):
             + (f": {why}" if why else "" if by_page else ", as your Queue cleaning rules say"))
 
 
+QB_ONLY_DONE = ("Finished, but never imported: Optimizearr took these off an app's queue while they were stuck, so "
+                "Radarr/Sonarr doesn't look at them any more. Check first that you still want it, because your library may "
+                "have a copy by now. Then import it in that app: Wanted → Manual Import, and pick the folder")
+QB_ONLY_FAKE = ("Fakes: taken off the queue as a fake or malware, or finished with no file on disk. Remove them in "
+                "qBittorrent")
+QB_ONLY_UNREAD = ("Finished in qBittorrent, but the app's history couldn't be read, so it isn't known whether they were "
+                  "imported. The next check says")
 QB_ONLY_LEFT = ("Optimizearr took these off an app's queue and they are still in qBittorrent, unfinished. "
                 "Radarr/Sonarr no longer waits for them. Remove one in qBittorrent if you don't want it")
 QB_ONLY_LOST = ("Unfinished, in an app category, but in no app queue, and Optimizearr has no record of taking them off: something "
@@ -5571,6 +5591,9 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                               f"{_e(said)}. {'' if inside else 'Another torrent there may use the same files. '}{_e(todo)} "
                               + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside else
                                  "<a class='btn small' href='/settings?tab=integrations'>Integrations →</a>")))
+    if _int(rep.get("later")):
+        notes.append(("warn", f"<b>{plural(_int(rep['later']), 'removal')} left for the next run.</b> Before each of these, the "
+                              "torrent folders are checked again, and a run stops after 5 minutes of that."))
     for x in _lst(rep.get("safety_stop")):
         notes.append(("bad", f"Safety stop, nothing removed: {_e(x)}. Check why so many downloads look bad (an "
                              "indexer or download client problem?) before raising the most removals per run in the "
@@ -5933,9 +5956,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                         + fold_rows(("queue", key), "<tr><th>download</th></tr>", trs) + more_rows(len(rows), 100))
             if k == "qb_only":
                 # OPS-4: the ones this tool took off the queue apart from the ones really lost
-                left = [x for x in rep[k] if qb_left_words(x)]
-                lost = [x for x in rep[k] if not qb_left_words(x)]
-                body_ = (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
+                by_ = {g: [x for x in rep[k] if qb_only_group(x) == g] for g in ("done", "unread", "fake", "left", "")}
+                left, lost = by_["left"], by_[""]
+                body_ = "".join(part(by_[g], w, f"qb_{g}") for g, w in (
+                    ("done", QB_ONLY_DONE), ("unread", QB_ONLY_UNREAD), ("fake", QB_ONLY_FAKE)) if by_[g])
+                body_ += (part(left, QB_ONLY_LEFT, "qb_left") if left else "") + (part(
                     lost, QB_ONLY_LOST if all("took_off" in x for x in lost) else QB_ONLY_OLD, k) if lost else "")
             else:
                 body_ = part(rep[k], what, k)

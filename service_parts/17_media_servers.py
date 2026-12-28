@@ -1975,7 +1975,6 @@ def _config_labels():
 
 QC_EXTRA_WORDS = {"slow_min_kbps": "Slow: under this speed", "slow_window_minutes": "Slow: speed measured over (minutes)",
                   "slow_max_hours": "Slow: still downloading after (hours)",
-                  "never_above_percent": "Leave alone past (percent done)",
                   "categories.metadata_stuck": "Remove: stuck fetching metadata",
                   "categories.low_availability": "Remove: low availability"}
 

@@ -6009,7 +6009,7 @@ def clean_report(kind, rep):
     if kind in ("queue", "trash"):
         rep["rows"] = [r for r in rep.get("rows") or [] if isinstance(r, dict)] \
             if isinstance(rep.get("rows"), list) else []
-        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal"):
+        for k in ("grab_loops", "qb_only", "arr_only", "tracker_errors", "delayed", "normal", "early_imports"):
             rep[k] = [r for r in rep.get(k) or [] if isinstance(r, dict)] if isinstance(rep.get(k), list) else []
         for x in rep["grab_loops"]:
             # why each grab left the queue ([text, count] pairs), the arr's own messages, one hint
