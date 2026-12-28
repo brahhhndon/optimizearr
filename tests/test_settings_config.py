@@ -1,7 +1,7 @@
 """Settings tabs that write Optimizearr's own config: schedule, notifications, general. The password is asked
 again, the result is checked before it is written, the old file is kept, and the service picks it up at once.
 Offline. Run: python3 -m unittest discover -s tests -v"""
-import copy, json, os, shutil, sys, tempfile, unittest
+import copy, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -481,8 +481,10 @@ class Mutations(unittest.TestCase):
             cfg = {"notify": {"digest_at": saved}}
             S.config_mutation({"section": "notify", "digest_at": typed}, cfg)[0](cfg)
             self.assertEqual(cfg["notify"], {"digest_at": want})
-        with self.assertRaises(ValueError):
-            S.config_mutation({"section": "notify", "digest_at": "2400"}, {})
+        for bad in ("2400", "100", "230", "033", "999"):       # 100: 1:00, or a 10:0_ cut short
+            with self.assertRaises(ValueError, msg=bad):
+                S.config_mutation({"section": "notify", "digest_at": bad}, {})
+            self.assertIsNone(re.fullmatch(S.HHMM_TYPED, bad))
 
     def test_unknown_form(self):
         with self.assertRaises(ValueError):

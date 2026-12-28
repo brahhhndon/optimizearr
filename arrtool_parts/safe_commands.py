@@ -2134,9 +2134,9 @@ def _kf_files_apply_library(model, sw, rows, sst, t):
                 "at": t.isoformat(timespec="seconds"), "library": r["library"], "journal": res.get("journal")}
         elif x and x.get("result") == "error":
             r.update(state="error", why="refused, or no clear answer, so it may or may not be done: look in "
-                                             "Radarr/Sonarr. The run stopped here")
+                                             "Radarr/Sonarr. This library stopped here; any other library went on")
         elif x and not x.get("result") and res.get("ok") is False:
-            r.update(state="error", why="not sent: the run stopped before it")
+            r.update(state="error", why="not sent: this library stopped before it")
         else:
             r.update(state="left", why="changed since this run read it: left alone" if x else "not set (see the "
                                                                                                 "fix's own words)")

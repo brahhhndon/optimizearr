@@ -117,6 +117,19 @@ class KeepFixedStopped(KF.Files):
             T.kf_files_apply(None, "fake_4k_labels", rows, sst, T.now())
         self.assertEqual((list(sst["items"]), rows[0]["state"], rows[1]["state"]), (["a:1"], "set", "would"))
 
+    def test_a_refusal_stops_its_own_library_only_and_says_so(self):
+        rows = [{"library": n, "id": i, "spec": f"{n}:{i}:18:1920x800", "state": "would"} for n, i in (("a", 1), ("a", 2), ("b", 3))]
+
+        def call(fn, model, **kw):
+            if kw["file"][0].startswith("a:"):
+                return {"ok": False, "rows": [{"library": "a", "file": 1, "result": "error"}, {"library": "a", "file": 2}]}
+            return {"ok": True, "rows": [{"library": "b", "file": 3, "result": "set", "to_id": 3}], "journal": "j"}
+        with mock.patch.object(T, "_kf_call", call):
+            T.kf_files_apply(None, "fake_4k_labels", rows, {"items": {}}, T.now())
+        self.assertEqual([r["state"] for r in rows], ["error", "error", "set"])
+        self.assertIn("This library stopped here; any other library went on", rows[0]["why"])
+        self.assertIn("this library stopped before it", rows[1]["why"])
+
 
 @only_own
 class LabelRunStops(RL.Command):

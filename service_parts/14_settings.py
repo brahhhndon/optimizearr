@@ -2543,13 +2543,15 @@ SETTINGS_SECTION_TAB.update(instance_add="libraries", instance_add_many="librari
 INTEGRATION_SECTIONS = ("integration", "integration_remove", "integration_add", "integration_server",
                         "integration_server_remove")
 _HHMM = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d\Z")
-HHMM_TYPED = "([01]?[0-9]|2[0-3]):?[0-5][0-9]"      # a time field's pattern: the iPhone's number pad has no colon
+# a time field's pattern: the iPhone's number pad has no colon. 1.2.10: three digits only when they can be one time (330;
+# 100 is 1:00 or a 10:0_ cut short)
+HHMM_TYPED = "([01]?[0-9]|2[0-3]):[0-5][0-9]|([01][0-9]|2[0-3])[0-5][0-9]|(2[45]|[3-9][0-5])[0-9]"
 
 
 def typed_hhmm(s):
     """a time typed without its colon (330, 0330) as HH:MM (03:30); anything else as it is, for _HHMM to judge"""
     s = str(s or "").strip()
-    return f"{s[:-2]:0>2}:{s[-2:]}" if re.match(r"[0-9]{3,4}\Z", s) else s
+    return f"{s[:-2]:0>2}:{s[-2:]}" if s.isdigit() and re.fullmatch(HHMM_TYPED, s) else s
 
 
 _HOST_RX = re.compile(r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\Z")

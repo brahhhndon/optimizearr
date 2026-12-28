@@ -129,7 +129,7 @@ class OneList(unittest.TestCase):
         self.assertEqual(h.count("show=missed"), 1)
         self.assertNotIn("role=status", h)                      # only the all-clear card is read out by itself
         tiles = "".join(S.status_tiles(s))
-        self.assertIn("5 missed runs", tiles)
+        self.assertIn("5 jobs late", tiles)                     # jobs are counted, not the runs each one missed
         self.assertNotIn("all OK", tiles)
         rows = [(0, 0, n, j, "ok", "") for n, j in s["jobs"].items()]
         self.assertEqual(sum(S.tasks_filter_ok("missed", x, True, None, self.NOW) for x in rows), 5)       # the link's list

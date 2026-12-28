@@ -3183,14 +3183,14 @@ def status_tiles(st):
         line = fit_names(plural(n_on, word) + " on: ", [job_label(n)[0] for n in on])
     else:
         line = sched if not jobs else "all jobs off"
-    whole = ("Failing: " if failing else "Need setup: " if setup else "Missed: " if late else "With findings: ") + ", ".join(named)
+    whole = ("Failing: " if failing else "Need setup: " if setup else "Late or missed: " if late else "With findings: ") + ", ".join(named)
     plain_ = line.replace("\u00a0", " ")        # the line as words, its no-break spaces (fit_names) as spaces
     tile(f"/system/tasks#job-{_e(one_)}" if one_ else "/system/tasks?show=failed#jobs" if failing or setup
          else "/system/tasks?show=missed#jobs" if late
          else "/system/tasks?show=findings#jobs" if found else "/system/tasks", "Tasks",
          f"{len(failing)} failing" if failing else
          f"{len(setup)} need{'s' if len(setup) == 1 else ''} setup" if setup else
-         plural(len(late), "missed run") if late else
+         plural(len(late), "job") + " late" if late else
          f"{len(found)} with findings" if found else "all OK" if ran else "not run yet",
          line,
          # review 2 (5): findings are something to look at, amber like Apps' "N to look at" (failing stays red)

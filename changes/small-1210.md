@@ -1,7 +1,6 @@
 **Notifications and jobs**
 
-- **Messages that wait for a target go out about a minute after it works again,** also after a Send test that arrives. They
-  could wait up to an hour.
+- **Messages that wait for a target go out about a minute after it works again,** also after a Send test that arrives.
 - **With Report only on, the Deleted file check runs as a report.** It ended as failed.
 
 **Safety**
