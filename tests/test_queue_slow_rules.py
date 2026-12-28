@@ -571,6 +571,19 @@ class WholeRuns(RV.Base):
             self.assertEqual([(r["category"], r["act"]) for r in self.rows], [("client_error", False)], status)
         self.assertEqual(self.gone, [])
 
+    def test_its_message_is_kept_without_a_key_wherever_it_is_cut(self):
+        self.model.c["queue_clean"] = {"strikes": 1, "min_hours": 0}
+        self.tor = {"state": "error", "availability": 0.1, "progress": 0.1}
+        key = "9f3a71c4e8b25d60a7f41c93e6d80b52"
+        for pad in range(90, 200, 3):
+            self.rec.update(status="warning", errorMessage=f"{'w' * pad} tracker.example/{key}/announce said no")
+            self.go(1, 0)
+            self.assertEqual([r["category"] for r in self.rows], ["client_error"])
+            self.assertIn("stopped it with an error: www", self.rows[0]["detail"])
+            with open(T.state_path(self.model, "queue-clean.json"), encoding="utf-8") as fh:
+                kept = fh.read() + self.out
+            self.assertEqual([key[i:i + 4] for i in range(29) if key[i:i + 4] in kept], [], pad)
+
     # ------------------------------------------------------------ N11-2: what the removals brought
     def test_what_the_removals_brought_is_counted(self):
         def journal(dl, blocklist, skip="false"):

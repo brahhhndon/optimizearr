@@ -138,7 +138,7 @@ def unpack_wait(r):
         return ""
     m = _RX_UNPACK_WAIT.search(msgs)
     if m:
-        return f"waiting to unpack ({m.group(0).lower()}): {msgs[:160]}"
+        return f"waiting to unpack ({m.group(0).lower()}): {kept_words(msgs, 160)}"
     names = [str(sm.get("title") or "").strip() for sm in r.get("statusMessages") or [] if sm.get("title")]
     if names and any(_RX_ARCHIVE_NAME.search(x) for x in names) and not any(_RX_VIDEO_NAME.search(x) for x in names):
         arch = [x.rsplit("/", 1)[-1] for x in names if _RX_ARCHIVE_NAME.search(x)]
@@ -517,6 +517,12 @@ def _dangerous_name(name):
     return bool(re.search(DANGEROUS_EXT + r"\s*$", (name or "").strip(), re.I))
 
 
+def kept_words(text, most=200):
+    """an app's message as a row, a report and the journal keep it: a key hidden first, then cut. A key that the cut goes
+    through is no longer known as one"""
+    return app_words(text)[:most]
+
+
 def queue_messages(r):
     out = [r.get("errorMessage") or ""]
     for sm in r.get("statusMessages") or []:
@@ -566,13 +572,13 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
     proto = (r.get("protocol") or "").lower()
     if _RX_MALWARE.search(msgs) or _dangerous_name(title) or \
             any(_dangerous_name(sm.get("title")) for sm in r.get("statusMessages") or []):
-        return "malware", (msgs or title)[:200]
+        return "malware", kept_words(msgs or title)
     globs = cfg.get("malware_globs") if isinstance(cfg, dict) else None
     hit = next((h for h in [malware_pattern_hit(sm.get("title"), globs) for sm in r.get("statusMessages") or []]
                 if h), "") if globs else ""
     if hit:
         src = "queue_clean.extra_malware_patterns" if hit.startswith("re:") else f"data/{MALWARE_PATTERNS_FILE}"
-        return "malware", f"a file matches the malware pattern {hit} ({src}): {msgs[:150]}"
+        return "malware", f"a file matches the malware pattern {hit} ({src}): {kept_words(msgs, 150)}"
     if app == "sonarr":
         # two days of margin: streaming drops and international premieres often land a day early
         # only when none of its episodes was out: a pack of a running season holds the ones that aired
@@ -598,18 +604,18 @@ def classify_download(model, app, rs, cfg, when=None, unpack=True):
             if why:
                 return "unpacking", why[:200]
         if _RX_WILL_RESOLVE.search(msgs) and not _RX_NOT_UPGRADE.search(msgs):
-            return "will_resolve", msgs[:200]
+            return "will_resolve", kept_words(msgs)
         if _RX_NEEDS_YOU.search(msgs):
-            return "needs_you", msgs[:200]
+            return "needs_you", kept_words(msgs)
         if _not_an_upgrade(app, rs):
-            return "not_upgrade", msgs[:200]
+            return "not_upgrade", kept_words(msgs)
         if _all_junk(r):
-            return "failed_import", msgs[:200]
-        return "needs_you", msgs[:200] or "import blocked (no reason given)"
+            return "failed_import", kept_words(msgs)
+        return "needs_you", kept_words(msgs) or "import blocked (no reason given)"
     # qBittorrent's "downloading metadata" reaches the queue as status queued; a paused or delayed torrent is left be
     if proto == "torrent" and status not in ("completed", "paused", "delay") and \
             (status == "stalled" or _RX_STALLED.search(msgs)) and (status != "queued" or re.search("metadata", msgs, re.I)):
-        return "stalled", msgs[:200] or status
+        return "stalled", kept_words(msgs) or status
     if app == "radarr" and _RX_HOME_SOURCE.search(title):
         added, mv = _utc(r.get("added")), r.get("movie") or {}
         home = [d for d in (_utc(mv.get("digitalRelease")), _utc(mv.get("physicalRelease"))) if d]
@@ -1292,8 +1298,8 @@ def queue_clean(model, n, cli, app, cfg, strikes, run_at, ctx=None):
         if cat is None and dl in policy:
             cat, detail = "policy", "; ".join(policy[dl]["why"])
         if cat is None and broken:
-            cat, detail = "client_error", (f"{snap_label(snap, tid(t))} stopped it with an error"
-                                           + (f": {queue_messages(r)}" if queue_messages(r) else ""))[:200]
+            cat, detail = "client_error", kept_words(f"{snap_label(snap, tid(t))} stopped it with an error"
+                                                     + (f": {queue_messages(r)}" if queue_messages(r) else ""))
             counts = False
         if cat is None and low_note:
             cat, detail, low_note = "low_availability", low_note, ""        # reported before anyone turns it on
