@@ -1980,7 +1980,7 @@ def footer_changes_html():
     return ("Jobs that change things are off until you turn them on"
             + (f" (<a href='/settings?tab=schedule'>on now</a>: {_e(names)})" if on else "")
             + ". <a href='/help#buttons'>A button ending in … asks first</a>. Optimizearr never deletes from your library on "
-            "its own; an upgrade replaces the old file.")
+            "its own. An upgrade replaces the old file.")
 
 
 def access_note():
