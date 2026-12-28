@@ -176,7 +176,7 @@ class LeavingSoonSync(unittest.TestCase):
         it = {"id": 1, "title": "Quarry Lane", "tmdbId": 77, "monitored": True}
         conf = {"enabled": True, "unmonitor": True, "libraries": {"radarr": {}}}
         model = types.SimpleNamespace(state_dir=d, c={}, protected=lambda n: False)
-        for synced, offered in ((NOW - 60, 1), (NOW + 60, 1), (NOW + 5 * DAY, 0)):      # + 60: it ended while the plan ran
+        for synced, offered in ((NOW - 60, 1), (NOW + 60, 1), (NOW + 2 * 3600, 0), (NOW + 5 * DAY, 0)):      # + 60: a clock set back a little
             st = {"instances": {"radarr": {"synced_at": synced, "entries": {"tmdb:77": entry}, "held": {}}}}
             with mock.patch.object(T, "leaving_soon_conf", return_value=conf), mock.patch.object(T, "read_ls_state", return_value=st), \
                     mock.patch.object(T, "_overlay_variant", return_value=None):
