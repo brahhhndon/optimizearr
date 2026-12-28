@@ -3064,9 +3064,70 @@ _EPISODE_NO = re.compile(r"s\d{1,4}\W{0,2}e\d|(?<!\d)\d{1,2}x\d{2}(?!\d)|(?<![a-
                          r"|(?<!\d)\d{1,4}(?!\d)", re.I)
 
 
+# 1.2.10: what a release name holds besides its title, episode and group. It says nothing about which episode a file is
+_NAME_TAG_RX = re.compile(r"(?<![a-z0-9])(?:" + "|".join((
+    r"\d{3,4}[pi]", r"(?:2160|1440|1080|720|576|540|480|360)", r"[48]k", r"u?hd", r"fhd", r"sd", r"blu[ ._-]?ray", r"b[dr]",
+    r"remux", r"web", r"dl", r"rip", r"(?:web|b[dr]|dvd|hd|tv)[ ._-]?rip", r"web[ ._-]?dl", r"hd[ ._-]?tv", r"[ps]dtv", r"dvd",
+    r"[xh][ ._-]?26[456]", r"26[456]", r"hevc", r"avc", r"av1", r"vp9", r"xvid", r"divx", r"(?:8|10|12)?[ ._-]?bits?",
+    r"hi10p?", r"hdr(?:10)?(?:\+|plus)?", r"dv", r"dovi", r"sdr", r"hlg", r"atmos",
+    r"(?:dts(?:[ ._-]?(?:hd|x))?(?:[ ._-]?ma)?|true[ ._-]?hd|e?[ ._-]?ac[ ._-]?3|ddp?a?|dd\+|aac|flac|opus|mp3)(?:[ ._-]?\d[ .]\d)?",
+    r"\d\.\d(?:ch)?", r"amzn", r"nf", r"dsnp", r"hmax", r"hulu", r"atvp", r"pcok", r"pmtp", r"itunes",
+    r"proper", r"repack", r"rerip", r"internal", r"hybrid", r"complete", r"season", r"episode", r"multi", r"dual", r"audio",
+    r"dub(?:bed)?", r"subs?", r"english", r"real", r"uncensored", r"uncut", r"extended", r"video", r"movie", r"film", r"file",
+    r"new", r"the", r"and", r"for", r"with", r"from")) + r")(?![a-z0-9])", re.I)
+_EPISODE_MARK_RX = re.compile(r"s\d{1,4}\W{0,2}e\d|(?<!\d)\d{1,2}x\d{2}(?!\d)|(?<![a-z])e(?:p|pisode)?\W?\d|(?<!\d)\d{4}\W\d{2}\W\d{2}"
+                              r"|(?<![a-z0-9])s\d{1,2}(?![a-z0-9])", re.I)
+_NO_TITLE_RX = re.compile(r"(?<![a-z])(?:read ?me|sample|setup|install(?:er)?|instructions?|password|codec|player|trailer)(?![a-z])", re.I)
+_CODED_RX = re.compile(r"(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{16,}\Z", re.I)
+_COMMON_WORDS = frozenset(("the", "and", "a", "of", "for", "with", "from", "to", "in"))
+
+
+def _name_words(x):
+    return re.findall(r"[^\W_]+", str(x or "").lower())
+
+
+def episode_numbers(e):
+    """the numbers a file of this episode (Sonarr's record) may be called: its own, the absolute or a scene number, season
+    and episode together (606), and its air date (20261230, 261230, 1230)"""
+    out = {e.get(k) for k in ("episodeNumber", "absoluteEpisodeNumber", "sceneEpisodeNumber", "sceneAbsoluteEpisodeNumber")}
+    for a, b in (("seasonNumber", "episodeNumber"), ("sceneSeasonNumber", "sceneEpisodeNumber")):
+        if _plain_int(e.get(a)) and _plain_int(e.get(b)):
+            out.add(e[a] * 100 + e[b])
+    for d in (e.get("airDate"), str(e.get("airDateUtc") or "")[:10]):
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})\Z", str(d or ""))
+        if m:
+            y, mo, da = m.groups()
+            out |= {int(y + mo + da), int(y[2:] + mo + da), int(mo + da)}
+    return out - {None}
+
+
+def name_fits(name, release, series, eps):
+    """1.2.10: is a video called this one of the episodes eps (Sonarr's records) of series, grabbed as release? "fits";
+    "unrelated"; or "coded" (a scrambled Usenet name: it says nothing). Any episode mark fits, also another number: scene
+    and TVDB numbers differ. Only a report asks this: it decides no removal"""
+    stem = os.path.splitext(re.split(r"[\\/]", str(name or ""))[-1])[0].lower()
+    title, said = _name_words(series.get("title")), _name_words(stem)
+    whole = "".join(title)
+    mine = set(title) - _COMMON_WORDS or set(title)
+    if _EPISODE_MARK_RX.search(stem) or set(said) & mine or whole and (whole in said or len(whole) > 3 and whole in "".join(said)):
+        return "fits"
+    left, rel = (_name_words(_NAME_TAG_RX.sub(" ", str(x or "").lower())) for x in (stem, release))
+    words = lambda xs: {w for x in xs for w in re.findall(r"[^\W\d_]{3,}", x)}  # noqa: E731
+    if words(left) & (words(rel) | words(mine)):
+        return "fits"
+    if _CODED_RX.match(stem):
+        return "coded"
+    if _NO_TITLE_RX.search(stem):
+        return "unrelated"
+    nums = {int(x) for x in (re.sub(r"\A(\d+)v\d\Z", r"\1", w) for w in left) if re.match(r"[0-9]{1,8}\Z", x)}     # 17v2: a version
+    good = {int(x) for x in rel if re.match(r"[0-9]{1,8}\Z", x)} - set(range(1900, 2100))       # a year says nothing
+    good |= {int(x) for x in title if re.match(r"[0-9]{1,8}\Z", x)}.union(*(episode_numbers(e) for e in eps))
+    return "fits" if nums & good else "unrelated"
+
+
 def early_import(r, release):
-    """1.2.6: what the page says of an episode imported over EARLY_IMPORT_HOURS before it airs, from a file whose name has no
-    episode number and no word in common with the release it was grabbed as or the series (a fake: "readme.mkv"); None
+    """1.2.6: what the page says of an episode imported over EARLY_IMPORT_HOURS before it airs, from a file whose name doesn't
+    fit the release it was grabbed as, the series or the episode (name_fits; a fake: "readme.mkv", "web.mkv"); None
     for any other. Many real releases are early: the date alone says nothing. r: the import's history record, with its
     episode; release: the grab's name, "" when it isn't known (then nothing is said)"""
     ep, data = r.get("episode"), r.get("data")
@@ -3079,7 +3140,9 @@ def early_import(r, release):
     stem = os.path.splitext(name)[0]
     words = lambda x: set(re.findall(r"[^\W\d_]{3,}", str(x).lower()))  # noqa: E731
     series = r.get("series") if isinstance(r.get("series"), dict) else {}
-    if _EPISODE_NO.search(stem) or words(stem) & (words(release) | words(series.get("title") or "")):
+    fit = name_fits(name, release, series, [ep])
+    if fit == "fits" or fit == "coded" and (
+            _EPISODE_NO.search(stem) or words(stem) & (words(release) | words(series.get("title") or ""))):
         return None
     return {"title": str(series.get("title") or "?")[:200], "seriesId": r.get("seriesId"), "episodeId": r.get("episodeId"),
             "season": ep.get("seasonNumber"), "episode": ep.get("episodeNumber"), "file": name[:200],
