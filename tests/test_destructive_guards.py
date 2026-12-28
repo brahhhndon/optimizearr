@@ -3,7 +3,7 @@ in a torrent download folder and not in the library, per-season unmonitors never
 check" and its time limit, the strike freeze, quarantine fails closed and never overwrites, Leaving Soon's delete
 re-checks each title right before it, Seerr clear's tick box, strict back URLs, tracker hosts only, poster writes
 that can fail, and detect-deletions retrying a failed Refresh. Offline. Run: python3 -m unittest discover -s tests -v"""
-import json, os, shutil, socket, stat, subprocess, sys, tempfile, time, unittest
+import copy, json, os, shutil, socket, stat, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -359,9 +359,9 @@ class LsDelete(F.LsBase):
 class LsDeleteSeasons(LD.PerSeason):
     def test_an_odd_answer_about_the_files_is_no_deleted_season(self):
         """1.2.7: null, {} or a message in place of the file list, from any of the reads on: no file goes, none is recorded"""
-        real = self.sonarr.handle
+        real, first = self.sonarr.handle, copy.deepcopy((self.sonarr.files, self.sonarr.items, self.sonarr.episodes))
         for odd in (None, {}, {"message": "x"}):
-            for k in range(1, 5):
+            for k in range(1, 9):                                    # the 7th is the read of the delete itself
                 self.save_state()
                 asked = []
 
@@ -375,10 +375,11 @@ class LsDeleteSeasons(LD.PerSeason):
                 gone = len(self.deletes(self.sonarr))
                 self.ls_delete("sonarr:tvdb:501", understood=True)
                 e = self.state()["instances"]["sonarr"]["entries"]["tvdb:501"]
-                if len(self.deletes(self.sonarr)) == gone:
-                    self.assertFalse(e.get("deleted_seasons"), (odd, k))
-                else:
-                    return                                           # every read before the delete was tried
+                if len(self.deletes(self.sonarr)) != gone:
+                    break                                            # every read before the delete was tried
+                self.assertFalse(e.get("deleted_seasons"), (odd, k))
+            self.assertGreater(k, 7)
+            self.sonarr.files, self.sonarr.items, self.sonarr.episodes = copy.deepcopy(first)
 
     def test_a_failed_episode_delete_still_unmonitors_and_records(self):
         real = self.sonarr.handle
