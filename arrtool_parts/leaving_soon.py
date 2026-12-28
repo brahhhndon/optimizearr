@@ -2893,7 +2893,7 @@ def ls_keeps_nothing(lib, sec, extra, items, ms, met):
     collections that hold something. The tool's own tag ("keep") is no news before its first use"""
     def names(k):
         return [str(x).strip() for x in (lib.get(k) if isinstance(lib.get(k), list) else None) or [] if str(x).strip()]
-    word, where = "tag" if ms else "label", sec.get("title")
+    word, where = "tag" if ms else "label", (sec or {}).get("title")
     out = [f"No {word} {x!r} in {where}: it keeps nothing." for x in names("labels_not_in")
            if not (extra.get("labels") or {}).get(x.lower())]
     out += [f"No collection {x!r} that holds a title{'' if ms else f' of {where}'}: it keeps nothing."
