@@ -3094,8 +3094,11 @@ class Service(PushRetry):
         if self.press_open:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} a button's work didn't end within {SHUTDOWN_WAIT} s: "
                                       "ending it (" + ", ".join(e["do"] for e in list(self.press_open.values())) + ")\n")
-        for c in list(ACT_PROCS):
-            end_child(c, 5)
+        procs = list(ACT_PROCS)
+        for c in procs:                                 # all of them first: the container has 10 seconds left
+            c.terminate()
+        for c in procs:
+            end_child(c, 3)
         p = self.sweep.get("proc")
         if p is not None and p.poll() is None:
             self.log("service").write(f"{self.clock():%m-%d %H:%M} the upgrade search didn't end within {SHUTDOWN_WAIT} s: "
@@ -14192,13 +14195,30 @@ class Service(PushRetry):
         t = threading.Thread(target=run, name=f"act-{f.get('do')}", daemon=True)
         t.start()
         t.join(ACT_WAIT_FIRST)
-        return tok, job["done"]
+        with self.lock:
+            job["told"] = not job["done"]                  # answered with "still working": its result is owed (act_unseen)
+            return tok, job["done"]
 
     def act_peek(self, tok):
         """a slow button's state for its Working… page (a copy), or None"""
         with self.lock:
             j = (getattr(self, "act_jobs", None) or {}).get(tok)
             return dict(j, age=time.monotonic() - j["start"]) if j else None
+
+    def act_unseen(self):
+        """1.2.9 (X8-3): the slow buttons whose result came after their press was answered and that nobody has looked at
+        (its Working… page, or the message that waits for it): [(token, its words, worked)], failures first"""
+        with self.lock:
+            jobs = [(k, dict(j)) for k, j in (getattr(self, "act_jobs", None) or {}).items()
+                    if j["done"] and j.get("told") and not j.get("seen")
+                    and time.monotonic() - j["start"] <= ACT_WAIT_KEEP]
+        return sorted([(k, act_job_words(j["f"]), act_job_worked(j)) for k, j in jobs], key=lambda x: x[2])
+
+    def act_seen(self, tok):
+        with self.lock:
+            j = (getattr(self, "act_jobs", None) or {}).get(tok)
+            if j and j["done"]:
+                j["seen"] = True
 
     def act_take(self, tok):
         """a slow button that finished within the POST: its result, then forgotten"""
@@ -19405,7 +19425,9 @@ class Service(PushRetry):
                "batch": run_batch_words(rb)}
         if tok and act and ACT_WAIT_RX.match(str(tok)):
             j = self.act_peek(tok)
-            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall"))} if j else None
+            out["act"] = {"done": bool(j.get("done")), "started": _int(j.get("wall")),
+                          "ok": bool(j.get("done")) and act_job_worked(j)} if j else None
+            self.act_seen(tok)                    # 1.2.9 (X8-3): once done, the page that asks says it
         out["gen"] = hashlib.sha1(json.dumps(out, sort_keys=True).encode()).hexdigest()[:16]
         return out
 

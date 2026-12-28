@@ -7,7 +7,18 @@ import { dialogOffered, onSubmit as confirmSubmit } from "../../../ui/js/lib/dia
 import { answerOf } from "../../../ui/js/lib/dialog-inplace.mjs";
 import { SLOW_MAX_MS } from "../../../ui/js/lib/dialog-slow.mjs";
 import { giveBack, pausableTimer } from "../../../ui/js/lib/dialog-toast.mjs";
-import { HttpError, LOGIN_WORDS, loginEnded, postForm, SCRIPT_HEADER, statusWords } from "../../../ui/js/lib/net.mjs";
+import {
+  getJSON,
+  HttpError,
+  LOGIN_WORDS,
+  loginEnded,
+  postForm,
+  pressWords,
+  SCRIPT_HEADER,
+  serverAnswered,
+  statusWords,
+  timedOut,
+} from "../../../ui/js/lib/net.mjs";
 
 test("a press sends every ticked row: repeats are kept, in order", () => {
   const got = formPairs(
@@ -237,4 +248,40 @@ test("cr2 M2: a review card's Hide that worked stays off once the busy words are
   giveBack(again);
   assert.equal(again.disabled, false); // any other in-place press works again
   assert.equal(again.textContent, "Hide 30 days");
+});
+
+test("a press or a read stops waiting at its limit, and a press says it may have been done (1.2.9)", async () => {
+  const g = /** @type {any} */ (globalThis);
+  /** @type {(AbortSignal | null | undefined)[]} */
+  const signals = [];
+  const limits = /** @type {number[]} */ ([]);
+  const was = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => {
+    limits.push(ms);
+    return was.call(AbortSignal, 1);
+  };
+  g.document = { querySelector: () => null };
+  g.fetch = (/** @type {string} */ _url, /** @type {RequestInit} */ init) => {
+    signals.push(init.signal);
+    return new Promise((_, no) => {
+      init.signal?.addEventListener("abort", () => no(init.signal?.reason));
+    });
+  };
+  const keep = setInterval(() => {}, 1000);
+  try {
+    const e = await postForm("/fix/ignore", {}).catch((/** @type {unknown} */ x) => x);
+    assert.ok(timedOut(e));
+    assert.equal(pressWords(e), "No answer yet. It may still have been done: reload the page to see.");
+    assert.match(pressWords(new TypeError("no")), /couldn't be reached/);
+    const r = await getJSON("/ui/api/pulse", undefined, 10000).catch((/** @type {unknown} */ x) => x);
+    assert.equal(serverAnswered(r), false);
+    void getJSON("/api/what-if");
+    assert.equal(signals[2], undefined); // no limit unless asked for
+    assert.deepEqual(limits, [30000, 10000]);
+  } finally {
+    clearInterval(keep);
+    AbortSignal.timeout = was;
+    delete g.fetch;
+    delete g.document;
+  }
 });

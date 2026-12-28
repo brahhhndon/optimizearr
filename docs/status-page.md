@@ -2119,7 +2119,12 @@ other than this container's cache, after Prowlarr's own test passes; **Put the o
   page. On a phone the button is full width, Cancel under it.
 - **After a button**, the page you come back to shows what happened in a banner at its top, and a button on a row
   further down comes back to that row with the table open. A slow button (Interactive Search, Grab, Import, Replace file…
-  or Delete this copy…, the Queue's bulk removal) shows a **Working…** page that checks every 3 seconds.
+  or Delete this copy…, removals from the Queue, the indexer tests, the torrent and quarantine buttons) shows a
+  **Working…** page that checks every 3 seconds. Pressed again while it runs, it opens that page and sends nothing. If
+  you left the page, the next page you open has one line with the result: a failure stays there until you open it
+  (15 minutes at most).
+- **After a stop.** A stop of the container waits up to 60 seconds for a button's work. If it had to cut one off, Status
+  names the button and its title for 3 days: look at the title in its app before you press again.
 - **Tables** sort by clicking a column heading; the Queue and the Activity log have one-click filters; Interactive
   Search uses the arr apps' columns. Long sections fold: click a section's heading to close it, and a long table shows
   its first 20 rows with **Show N more** under it. Paged lists, confirm pages and forms are never folded.
@@ -2181,7 +2186,8 @@ its table. The script never presses a button for you.
   - To fix: `j` and `k` move between rows, `o` or Enter opens the row's title, `e` opens Explain, `s` goes to the
     row's Search button, `h` goes to its Hide 30 days button. You press the button yourself.
 - **Live updates.** The sidebar's To fix count and the running pill refresh every 5 seconds while the tab is shown,
-  and Running and queued and the Working page follow their jobs.
+  and Running and queued and the Working page follow their jobs. When Optimizearr doesn't answer, a message says since
+  when, with **Try again**; it goes once there is an answer.
   - When what a page shows has changed (a job finished, the queue or the config moved, a change was staged or unstaged
     in another tab), the page reloads itself, keeping its address, its place on the page and the sections you opened or closed. A tab in the background
     reloads when you come back to it. **Stop auto-refresh** beside the heading of a page that waits on a job stops

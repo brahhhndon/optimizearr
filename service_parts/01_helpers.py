@@ -521,6 +521,33 @@ def too_soon_words(name, last, title=None):
     return f"{name}{' for ' + t if t else ''} was sent at {last:%H:%M:%S}: wait {ACT_EVERY} seconds before pressing it again."
 
 
+def act_job_words(f):
+    """1.2.9 (X8-3): a slow button and its title, for the line that says its result: "Search now of Fake Movie, season 2\""""
+    title = str(f.get("title") or "")[:120]
+    if title and f.get("season") not in (None, ""):
+        title += f", season {f['season']}"
+    elif title and f.get("do") == "episode-search":
+        title += ", one episode"
+    name = act_wait_name(f) or str(f.get("label") or "").rstrip("…. ") or "The button you pressed"
+    return f"{name} of {title}" if title else name
+
+
+def act_job_worked(j):
+    """whether a finished slow button (Service.act_jobs) did what it was pressed for"""
+    return not j.get("err") and not (isinstance(j.get("res"), dict) and j["res"].get("ok") is False)
+
+
+def act_unseen_html(rows):
+    """1.2.9 (X8-3): one line at the top of the next page: the results nobody has looked at yet, failures first"""
+    if not rows:
+        return ""
+    says = [f"{_e(w)} {'is done.' if ok else '<b>didn’t work.</b>'} <a href='{ACT_WAIT_PATH}?t={_e(k)}'>"
+            f"{'See the result' if ok else 'See why'}</a>" for k, w, ok in rows[:3]]
+    more = f" · {len(rows) - 3} more" if len(rows) > 3 else ""
+    return (f"<p class='{'mut' if all(ok for _, _, ok in rows) else 'warn'}' id=act-unseen role=status>"
+            f"{' · '.join(says)}{more}</p>")
+
+
 def act_wait_name(f):
     """the action's name for the Working… heading and error lead: delete-file is two buttons, named by its `after`"""
     f = f if isinstance(f, dict) else {}

@@ -251,7 +251,7 @@ test("a link that opens another page here holds the reload; a new tab, a downloa
 
 /**
  * live-pulse.mjs on a made-up page: its polls answered by `answer`, its reloads counted. mock.timers runs the clock.
- * @param {{answer: () => unknown, every?: number}} o answer: a pulse, a status number, or an Error (no answer)
+ * @param {{answer: (url: string) => unknown, every?: number}} o answer: a pulse, a status number, or an Error (no answer)
  */
 async function livePage(o) {
   /** @type {Record<string, ((e: any) => void)[]>} */
@@ -280,6 +280,48 @@ async function livePage(o) {
     "live-reload": "1",
     "live-every": String(o.every ?? 0),
   });
+  /** a made-up element, enough for a toast (dialog-toast.mjs) */
+  class Node extends El {
+    /** @type {any[]} */ kids = [];
+    /** @type {Node | null} */ up = null;
+    text = "";
+    style = {};
+    setAttribute() {}
+    addEventListener() {}
+    replaceChildren() {
+      this.kids = [];
+    }
+    append(/** @type {any[]} */ ...xs) {
+      for (const x of xs) {
+        this.kids.push(x);
+        if (x instanceof Node) {
+          x.up = this;
+        }
+      }
+    }
+    remove() {
+      const up = this.up;
+      if (up) {
+        up.kids = up.kids.filter((k) => k !== this);
+      }
+    }
+    get children() {
+      return this.kids;
+    }
+    get childNodes() {
+      return this.kids;
+    }
+    get firstElementChild() {
+      return this.kids[0];
+    }
+    get textContent() {
+      return this.text;
+    }
+    set textContent(v) {
+      this.text = v;
+    }
+  }
+  const toasts = new Node();
   const page = { reloads: 0, open: "", field: { name: "q", type: "text", value: "", defaultValue: "" } };
   /** @type {Record<string, unknown>} */
   const fakes = {
@@ -289,8 +331,8 @@ async function livePage(o) {
     window: { addEventListener: listen, scrollY: 0, scrollTo() {} },
     history: { state: null, replaceState() {}, scrollRestoration: "auto" },
     location: { href: "http://x.test/", pathname: "/", search: "", reload: () => (page.reloads += 1) },
-    fetch: async () => {
-      const a = o.answer();
+    fetch: async (/** @type {string} */ url) => {
+      const a = o.answer(url);
       if (a instanceof Error) {
         throw a;
       }
@@ -303,9 +345,9 @@ async function livePage(o) {
       activeElement: null,
       forms: [{ elements: [page.field] }],
       addEventListener: listen,
-      getElementById: () => null,
+      getElementById: (/** @type {string} */ id) => (id === "oa-toasts" ? toasts : null),
       getSelection: () => "",
-      createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {}, childNodes: [] }),
+      createElement: () => new Node(),
       querySelectorAll: () => [],
       querySelector(/** @type {string} */ q) {
         const m = /^meta\[name="([a-z-]+)"\]$/.exec(q);
@@ -322,9 +364,12 @@ async function livePage(o) {
     Object.defineProperty(g, k, { value: v, configurable: true, writable: true });
   }
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
-  await import(`../../../ui/js/lib/live-pulse.mjs?page=${++pages}`);
+  const mod = await import(`../../../ui/js/lib/live-pulse.mjs?page=${++pages}`);
   return {
     page,
+    mod,
+    /** the words of each toast shown */
+    toasts: () => toasts.kids.map((t) => String(t.kids[0].text)),
     fire: (/** @type {string} */ t, /** @type {object} */ e) => {
       for (const fn of on[t] ?? []) {
         fn(e);
@@ -443,5 +488,68 @@ test("BUG-JS-3: typed text outlives the fallback's reload, whether pulse fails o
     } finally {
       p.done();
     }
+  }
+});
+
+const NO_TIME = Object.assign(new Error("too long"), { name: "TimeoutError" });
+
+test("a page that lost the server says so once, and stops when it answers (1.2.9)", async () => {
+  /** @type {unknown} */
+  let says = PULSE;
+  const l = await livePage({ answer: () => says });
+  try {
+    await l.pass(6);
+    assert.equal(l.toasts().length, 0);
+    says = NO_ANSWER;
+    await l.pass(5);
+    assert.equal(l.toasts().length, 0); // one poll with no answer: not yet
+    await l.pass(40);
+    assert.equal(l.toasts().length, 1);
+    assert.match(l.toasts()[0], /^No answer from Optimizearr since \d\d:\d\d\. What this page shows may be old\./);
+    says = PULSE;
+    await l.pass(60);
+    assert.equal(l.toasts().length, 0);
+    assert.equal(l.page.reloads, 0);
+    says = NO_TIME; // asleep: one poll at its time limit is enough
+    await l.pass(6);
+    assert.equal(l.toasts().length, 1);
+  } finally {
+    l.done();
+  }
+});
+
+test("a slow button's message hears its result, one button after the other (1.2.9)", async () => {
+  /** @type {Record<string, unknown>} */
+  const act = { a: { done: false, started: 1 }, b: { done: true, started: 1, ok: false }, c: null };
+  /** @type {string[]} */
+  const asked = [];
+  const l = await livePage({
+    answer: (url) => {
+      const t = new URLSearchParams(url.split("?")[1] ?? "").get("t");
+      asked.push(t ?? "");
+      return t ? { ...PULSE, act: act[t[0]] } : PULSE;
+    },
+  });
+  /** @type {[string, boolean | null][]} */
+  const got = [];
+  try {
+    for (const k of ["a", "b", "c"]) {
+      l.mod.followResult(k.repeat(16), (/** @type {boolean | null} */ ok) => got.push([k, ok]));
+    }
+    l.mod.followResult("not a token", () => got.push(["x", true]));
+    await l.pass(8);
+    assert.deepEqual(got, []);
+    act.a = { done: true, started: 1, ok: true };
+    await l.pass(12);
+    assert.deepEqual(got, [
+      ["a", true],
+      ["b", false],
+      ["c", null],
+    ]);
+    asked.length = 0;
+    await l.pass(6);
+    assert.deepEqual(new Set(asked), new Set([""]));
+  } finally {
+    l.done();
   }
 });

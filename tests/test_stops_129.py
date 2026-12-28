@@ -96,7 +96,7 @@ class AStopWaitsForAPress(C.ServiceBase):
         svc.begin_shutdown()
         with mock.patch.object(S, "ACT_PROCS", {child}):
             svc.finish_shutdown(lambda s: self.clock.advance(seconds=s))
-        child.terminate.assert_called_once()
+        child.terminate.assert_called()
         go.set()
         t.join(10)
         cut = self.service(jobs={}).press_cut()
@@ -271,6 +271,74 @@ class ADoubleClick(D.HttpBase):
         time.sleep(0.05)
         self.assertNotIn("error=", self.press(ck)[2]["Location"])
         self.assertEqual(len(calls), 2)
+
+
+
+class AResultNobodySaw(D.HttpBase):
+    """X8-3: a slow button's result that came after you left is one line on the next page"""
+    html, set_password = ADoubleClick.html, ADoubleClick.set_password
+
+    def finished(self, run, form=SEARCH):
+        svc = self.svc
+        svc.act_runner = lambda args, *a, **kw: time.sleep(0.3) or run(args)
+        with mock.patch.object(S, "ACT_WAIT_FIRST", 0.01):
+            tok, done = svc.act_start(dict(form), "/")
+        self.assertFalse(done)
+        self.assertTrue(until(lambda: svc.act_peek(tok)["done"]))
+        return tok
+
+    def line(self, ck, path="/system/tasks"):
+        m = S.re.search(r"<p class='[a-z]+' id=act-unseen.*?</p>", self.req("GET", path, self.html(ck))[1].decode(), S.re.S)
+        return m.group(0) if m else ""
+
+    def refused(self, args):
+        return subprocess.CompletedProcess(args, 2, "", "STOP: radarr refused it")
+
+    def test_a_failure_stays_until_it_is_opened(self):
+        self.start()
+        ck = self.set_password()
+        self.assertEqual(self.line(ck), "")
+        tok = self.finished(self.refused)
+        for _ in range(2):
+            h = self.line(ck)
+            self.assertIn("Search now of Fake Movie <b>didn’t work.</b>", h)
+            self.assertIn(f"/act/wait?t={tok}", h)
+        self.assertIn("error=", self.req("GET", f"/act/wait?t={tok}", self.html(ck))[2]["Location"])
+        self.assertEqual(self.line(ck), "")
+
+    def test_a_success_is_said_once(self):
+        self.start()
+        ck = self.set_password()
+        self.finished(ok, dict(SEARCH, title="Fake <Show>", season="2"))
+        self.assertIn("Fake &lt;Show&gt;, season 2 is done.", self.line(ck))
+        self.assertEqual(self.line(ck), "")
+
+    def test_the_message_that_waits_for_it_says_it(self):
+        self.start()
+        ck = self.set_password()
+        tok = self.finished(self.refused)
+        self.assertNotIn("act", self.svc.pulse_view(tok, act=False))         # a viewer isn't told, and it stays unseen
+        self.assertIn("work.", self.line(ck))
+        got = json.loads(self.req("GET", f"/ui/api/pulse?t={tok}", dict(self.origin, **ck))[1])["act"]
+        self.assertEqual((got["done"], got["ok"]), (True, False))
+        self.assertEqual(self.line(ck), "")
+
+    def test_one_answered_at_once_is_not_owed(self):
+        self.start()
+        self.svc.act_runner = ok
+        _, done = self.svc.act_start(dict(SEARCH), "/")
+        self.assertTrue(done)
+        self.assertEqual(self.svc.act_unseen(), [])
+
+    def test_a_page_asked_again_with_its_etag_still_says_it(self):
+        self.start()
+        ck = self.set_password()
+        self.svc.page_cache = True
+        tag = self.req("GET", "/system/tasks", self.html(ck))[2]["ETag"]
+        self.finished(self.refused)
+        code, body, _ = self.req("GET", "/system/tasks", dict(self.html(ck), **{"If-None-Match": tag}))
+        self.assertEqual(code, 200)
+        self.assertIn(b"id=act-unseen", body)
 
 
 if __name__ == "__main__":

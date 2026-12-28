@@ -359,6 +359,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = viewer_html(body, login_next(self.path) or "/" if self._home else None)
             if getattr(self, "_readable", False):
                 body = lib_names_html(body, ((getattr(self.service, "cfg", None) or {}).get("instances") or {}))
+            if getattr(self, "_tells", False) and code == 200 and "<div class=content>" in body:
+                rows = self.service.act_unseen()
+                body = body.replace("<div class=content>", "<div class=content>" + act_unseen_html(rows), 1) if rows else body
+                for k, _, ok in rows[:3] if self.command == "GET" else ():
+                    if ok:
+                        self.service.act_seen(k)             # a success is said once; a failure until it is opened
         base = self._url_base()
         # the page's CSP follows its head: CSP_SCRIPT only for a page whose head has the page script's own tag, the
         # script-free CSP for everything else (a confirm, the login, JSON, a file)
@@ -1079,7 +1085,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _get(self):
         self._readable = False           # per request: a kept-alive connection serves several
         self._viewer = False
-        self._owner = self._home = False
+        self._owner = self._home = self._tells = False
         self._locked = ""
         self._etag_early = None
         _fq = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1170,7 +1176,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # with no login nobody is known to be the owner: a page then shows no requester's name
         self._owner = role == "admin" and self.service.auth_on()
         self._readable = True
-        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False):
+        self._tells = role == "admin" and path != ACT_WAIT_PATH     # a page that may say a slow button's result
+        if path in PAGE_ETAG_PATHS and getattr(self.service, "page_cache", False) and \
+                not (self._tells and self.service.act_unseen()):
             # asked again with the ETag it was answered with, and nothing the page shows has changed since: 304 before
             # anything is built (the login was checked above, as for every page)
             req = self._page_request_key(path, role)
@@ -3266,7 +3274,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # not "was sent": arrtool may still be connecting, and it can still refuse (cr2, Fable 5)
             return self._js_reply(True, f"Search now of {what} is on its way: the link shows the result once it "
                                         "is in.",
-                                  link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"})
+                                  link={"href": f"{ACT_WAIT_PATH}?t={tok}", "label": "See the result"},
+                                  # 1.2.9 (X8-3): the message stays until the result is in, then says it
+                                  wait={"tok": tok, "done": f"{act_job_words(f)} is done.",
+                                        "bad": f"{act_job_words(f)} didn't work. The link says why.",
+                                        "gone": f"The result of {act_job_words(f)} is gone: Optimizearr has started "
+                                                "again since. Look on the Activity log."})
         job = svc.act_take(tok) or {}
         if job.get("err"):
             return self._js_reply(False, job["err"], 400)
@@ -3394,6 +3407,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                            "log to see whether it ran before you press the button again.",
                                            "/activity")
         if job.get("done"):
+            self.service.act_seen(tok)
             return self._act_result(job, tok, q)
         what, wait = ACT_WAIT_WORDS.get(job["f"].get("do"), ("Working on it", "a moment"))
         title = job["f"].get("title")
