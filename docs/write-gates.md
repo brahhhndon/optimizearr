@@ -2198,7 +2198,8 @@ it wrongly.
     stands before Remove… on Queue, queue cleaning and a category move.
     Anything unread or unmapped keeps the files. The code re-checks at send time and falls back to removing the
     torrent only. A torrent whose files the confirm said stay keeps them, whatever the check at the press says (1.2.8:
-    `keep=`, `--keep-files=`, the first 12 characters of each hash). Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
+    `keep=`, `--keep-files=`, the first 12 characters of each hash). When the confirm said the files go to the quarantine (`q` first in
+    the same list) and that was turned off since, nothing is sent. Tag obsolete refuses a payload in the library the same way. Remove with files is a danger confirm.
   - **Remove with files into the quarantine** (`qbit_writes.remove_files_to_quarantine`: unset means on whenever
     `quarantine.enabled` is on with `roots`; `false` keeps qBittorrent's own delete). For a torrent that passed every
     `deleteFiles` check above, it sends `torrents/delete` with `deleteFiles=false` (the torrent only), then moves each

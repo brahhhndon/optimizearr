@@ -1622,20 +1622,25 @@ def qbit_targets(raw, cap, one=False):
 
 
 QBIT_KEEP_ID = 12                    # characters of a hash the page sends for a torrent whose files stay: the form stays small
-QBIT_KEEP_RX = re.compile(r"[0-9a-f]{12}(?:,[0-9a-f]{12})*\Z")
+QBIT_TO_QUARANTINE = "q"             # first in the same list: the page said the files go to the quarantine
+QBIT_KEEP_RX = re.compile(r"(?:q|[0-9a-f]{12})(?:,[0-9a-f]{12})*\Z")
 QBIT_KEPT_AS_SAID = "the confirm page said they stay"
 
 
-def qbit_keep_as_said(raw, do, hashes):
+def qbit_keep_as_said(raw, do, hashes, to_q=False):
     """1.2.8 (confirms-1): act --keep-files, the torrents whose files the confirm page said stay -> the starts of their hashes.
-    Refused for another button, and when one names no torrent of this press"""
+    Refused for another button, and when one names no torrent of this press; and when the page said the files go to the
+    quarantine (QBIT_TO_QUARANTINE) and they would be deleted now (to_q False: it was turned off since)"""
     if raw in (None, ""):
         return ()
     said = tuple(str(raw).split(","))
     if do not in QBIT_DANGER_ACTIONS or not QBIT_KEEP_RX.match(str(raw)) or \
-            not all(any(h.startswith(k) for h in hashes) for k in said):
+            not all(any(h.startswith(k) for h in hashes) for k in said if k != QBIT_TO_QUARANTINE):
         die("--keep-files: the first 12 characters of hashes in --target, with a Remove with files button: nothing was sent")
-    return said
+    if QBIT_TO_QUARANTINE in said and not to_q:
+        die("the confirm page said the files go to the quarantine, and that is off now, so they would be deleted: nothing was "
+            "sent. Press the button again to see what it would do")
+    return tuple(k for k in said if k != QBIT_TO_QUARANTINE)
 
 
 def qbit_plan(do, hashes, snap, ctx):
@@ -1945,7 +1950,8 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
     hashes = None if do == "qbit-undo" else qbit_targets(raw, cap, one=do == "qbit-recheck")
     if do == "qbit-undo" and not QBIT_BATCH_RX.match(str(raw or "")):
         die("--target: the id of a tag, skip-files or share-limit change (qb…)")
-    said = qbit_keep_as_said(getattr(args, "keep_files", None), do, hashes)
+    to_q = do in QBIT_DANGER_ACTIONS and qbit_quarantine_mode(model)
+    said = qbit_keep_as_said(getattr(args, "keep_files", None), do, hashes, to_q)
     if clients is None:
         clients = connect(model)
     if snap is None:
@@ -1978,7 +1984,6 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         ctx.update(unreg_outage=qbit_unreg_outages(scan, conf.get("unregistered_outage_share", 0.3)),
                    unreg_seen=qbit_unreg_seen(model, scan, save=not preview),
                    unreg_wait_hours=conf.get("unregistered_wait_hours", 24))
-    to_q = do in QBIT_DANGER_ACTIONS and qbit_quarantine_mode(model)
     ctx["quarantine"] = to_q
     rows = qbit_plan(do, hashes, snap, ctx)
     for r in rows:

@@ -3555,12 +3555,13 @@ def client_confirm_target(f, p):
 
 def client_confirm_keep(f, p):
     """1.2.8 (confirms-1): the torrents a Remove with files… confirm says keep their files, each by the start of its hash.
-    arrtool then keeps them whatever its new check says"""
+    arrtool then keeps them whatever its new check says. QBIT_TO_QUARANTINE first when it says the others' go to the quarantine"""
     if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
         return ""
     rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
-    return ",".join(str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
-                    if isinstance(r, dict) and r.get("ok") and not r.get("delete_files"))
+    return ",".join([arrtool.QBIT_TO_QUARANTINE] * bool(p.get("quarantine")) + [
+        str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
+        if isinstance(r, dict) and r.get("ok") and not r.get("delete_files")])
 
 
 CLIENT_TARGET_NOT_ROWS = ("qbit-undo", "qbit-mover-resume", "qbit-space-resume", "quarantine-undo")

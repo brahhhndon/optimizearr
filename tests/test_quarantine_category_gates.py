@@ -137,6 +137,23 @@ class RemoveToQuarantine(QW.Act):
         self.act("qbit-remove-done-files", H1, self.snap(QW.tor(H1)), understood=True)
         self.assertEqual(self.fake.posts[0][1]["deleteFiles"], "true")
 
+    def test_the_quarantine_turned_off_since_the_page_deletes_nothing(self):
+        """1.2.8: the page said its files go to the quarantine; at the press they would be deleted for good"""
+        d = self.move_folder("T aaaa")
+        snap = self.snap(QW.tor(H1))
+        self.act("qbit-remove-done-files", H1, snap, preview=True)
+        keep = S.client_confirm_keep({"do": "qbit-remove-done-files"}, self.out[-1]["preview"])
+        self.assertEqual(keep, "q")
+        self.m.c["quarantine"]["enabled"] = False
+        with self.assertRaises(T.Abort) as e:
+            self.act("qbit-remove-done-files", H1, snap, understood=True, keep_files=keep)
+        self.assertIn("that is off now, so they would be deleted: nothing was sent", str(e.exception))
+        self.assertEqual(self.fake.posts, [])
+        self.m.c["quarantine"]["enabled"] = True
+        self.act("qbit-remove-done-files", H1, snap, understood=True, keep_files=keep)
+        self.assertEqual(self.in_quarantine(), ["en.srt", "movie.mkv"])
+        self.assertFalse(os.path.exists(os.path.join(d, "movie.mkv")))
+
     def test_setting_checked(self):
         self.assertIn("remove_files_to_quarantine", T.QBIT_WRITES_DEFAULTS)
         errs = T.qbit_writes_conf_errors({"qbit_writes": {"remove_files_to_quarantine": "yes"}})

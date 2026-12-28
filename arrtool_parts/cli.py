@@ -136,7 +136,8 @@ def cli_parser():
                          "confirm page said it stays)")
     sp.add_argument("--keep-files", dest="keep_files", metavar="HASHES",
                     help="qbit-remove-*-files: the torrents whose files stay whatever a fresh check says (the first 12 "
-                         "characters of each hash; the confirm page said they stay)")
+                         "characters of each hash; the confirm page said they stay). q first: refused when the files "
+                         "wouldn't go to the quarantine any more")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
     sp.add_argument("--episode", type=int); sp.add_argument("--blk", type=int); sp.add_argument("--files")
     sp.add_argument("--rk"); sp.add_argument("--section"); sp.add_argument("--days", choices=SNOOZE_DAYS)
