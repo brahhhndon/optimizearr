@@ -299,6 +299,13 @@ class GoneMount(_Callers):
                 self.goes()
         with mock.patch.dict(self.torrents["o1"], progress=None, has_metadata=False):
             self.goes()
+        for state in ("metaDL", "forcedMetaDL"):                 # a magnet link, from a client that sends no has_metadata
+            for progress in (0, None):
+                with mock.patch.dict(self.torrents["o1"], progress=progress, state=state):
+                    self.torrents["o1"].pop("has_metadata", None)
+                    self.goes()
+            with mock.patch.dict(self.torrents["o1"], progress=0.5, state=state):
+                self.all_keep(self.MISSING)                      # it says both: not known to have nothing
 
     def test_one_whose_files_are_here_keeps_nothing(self):
         """another size or not is no matter then: the walk sees every link. An unfinished file has its own ending"""

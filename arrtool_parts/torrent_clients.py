@@ -2158,6 +2158,7 @@ NOT_TORRENT_FOLDER_WORDS = "its unfinished file isn't in a known torrent downloa
 UNFINISHED_WORDS = "it is unfinished, with data in its client's folder for incomplete torrents"
 # not checking or waiting for a check, moving, in error or stopped halfway
 EMPTY_STATES = ("downloading", "stalledDL", "forcedDL", "queuedDL")
+MAGNET_STATES = ("metaDL", "forcedMetaDL")   # its file list isn't known yet; an older qBittorrent sends no has_metadata
 # "finished" at 0 bytes: a torrent whose every file qBittorrent skipped (its excluded file names: an .exe). Its size, which
 # counts the wanted files only, is 0 then
 SKIPPED_STATES = ("stoppedUP", "pausedUP", "stalledUP", "queuedUP", "uploading", "forcedUP")
@@ -2434,8 +2435,8 @@ def _away_rows(snap):
     known = read_json_quiet(snap["away_sizes"]()) if snap.get("away_sizes") else None
     for o, x in rows:
         lp = _local_payload(x, (snap.get("path_maps") or {}).get(tid(x)))
-        if not lp or x.get("has_metadata") is False or (known_progress(x) == 0 and x.get("state") in EMPTY_STATES) or \
-                not _payload_gone(lp):
+        if not lp or x.get("has_metadata") is False or (x.get("state") in MAGNET_STATES and not known_progress(x)) or \
+                (known_progress(x) == 0 and x.get("state") in EMPTY_STATES) or not _payload_gone(lp):
             continue
         was = known.get(tid(x)) if isinstance(known, dict) else None
         was = was.get(o) if isinstance(was, dict) else None
