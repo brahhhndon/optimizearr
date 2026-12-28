@@ -171,7 +171,8 @@ title that lost most first, with the files and sizes then and now, and as CSV or
 - A title is found by its id in the app. When Radarr or Sonarr was built new, it is found by its TMDB or TVDB id.
 - A library that wasn't read in one of the two lists is named as not compared, never as gone.
 - It shows what Radarr and Sonarr knew, not the disk. A title you deleted, moved to another library, or renamed when
-  one of the lists has no TMDB or TVDB id for it, looks the same.
+  one of the lists has no TMDB or TVDB id for it, or episodes moved to another season, look the same.
+- The count for a library adds up only what is missing. Files added elsewhere don't lower it.
 - It only reads, and it offers no search.
 
 A copy opens with any tool that reads `.json.gz`. **Download** and **Compare with now** need the owner's login (a viewer login

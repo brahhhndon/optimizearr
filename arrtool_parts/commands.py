@@ -578,7 +578,8 @@ def cmd_plan(model, args):
         f += resource_invariants(n, R, read_live(mem, app, with_items=False))
         fails += held_invariant_filter(model, n, R, live, ops, f)
         total += count_ops(ops)
-        plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops}
+        # 1.2.7: the ids of the titles this plan moves, on their own: apply calls a move late only when its title isn't here
+        plan["instances"][n] = {"fingerprint": fingerprint(live), "ops": ops, "moved": [m["id"] for m in ops["moves"]]}
         wait = setup_waiting(model, n, R, live, ops)
         if wait:                               # 1.2.3: never fully applied: Changes and To fix read it (first_day)
             plan["instances"][n]["setup"] = wait
@@ -1248,8 +1249,9 @@ HELD_COUNTS = ("held_formats", "held_profiles", "held_other")
 
 def late_moves(after, planned, arrived, before, live):
     """1.2.7 (C8-3): the moves a plan makes after an Apply that are no fault of it: of a title that arrived or moved between
-    the plan and the Apply (arrived, that Apply's own look), or while it wrote (it wasn't there, or was in another profile,
-    or had another file or one not analyzed yet). Never a title this Apply was to move, and never one that stayed as it was"""
+    the plan and the Apply (arrived, that Apply's own look), or while it wrote (it wasn't there, or had another file or one
+    not analyzed yet). Never a title this Apply was to move, one that stayed as it was, or one that something else put in
+    another profile meanwhile"""
     mine = {m["id"] for m in planned.get("moves") or []}
     known = {(m["id"], m["from"], m["to"]) for m in arrived}
 
@@ -1258,8 +1260,11 @@ def late_moves(after, planned, arrived, before, live):
         return {it["id"]: (names.get(it.get("qualityProfileId")), mf.get("id"), stable_hash(mf.get("mediaInfo")))
                 for it in live_.get("items") or [] for mf in [it.get("movieFile") or {}]}
     was, is_ = seen(before), seen(live)
-    return [m for m in after.get("moves") or [] if (m["id"], m["from"], m["to"]) in known or
-            m["id"] not in mine and was.get(m["id"]) != is_.get(m["id"])]
+
+    def new(i):
+        a, b = was.get(i), is_.get(i)
+        return b is not None and (a is None or a[0] == b[0] and a != b)
+    return [m for m in after.get("moves") or [] if (m["id"], m["from"], m["to"]) in known or m["id"] not in mine and new(m["id"])]
 
 
 def cmd_apply(model, args):
@@ -1298,10 +1303,18 @@ def cmd_apply(model, args):
         # the marker broke can't write round 2)
         ops_raw, R_now = plan_instance(model, n, app, live, rollout_check=rollout_gate(model, n, cli, app, live))
         now_ops = json.loads(json.dumps(ops_raw, default=str))
-        if demotion_ops(ops_raw):
-            mem = simulate_state(model, n, app, live, ops_raw, R_now)
-            dem_rows[n] = (app, live, ops_raw, R_now, mem.cfs, mem.profiles)
         ops_f = plan["instances"][n]["ops"]
+        # 1.2.7 (C8-3): a title that arrived or moved since the plan isn't in it. Its move (and a copy only it needs) waits
+        # for the next plan, and is no difference, for the files the plan demotes too. One the plan did move, and that was
+        # taken out of its file, is no late one: it isn't made, and the check after the writes fails on it
+        was_in = plan["instances"][n].get("moved")
+        was_in = {m["id"] for m in now_ops.get("moves") or []} if not isinstance(was_in, list) else \
+            {x for x in was_in if isinstance(x, int)} | {m["id"] for m in ops_f.get("moves") or []}
+        arrived[n] = [m for m in now_ops.get("moves") or [] if m["id"] not in was_in]
+        dem_ops = ops_without_moves(ops_raw, [m for m in ops_raw.get("moves") or [] if m["id"] not in was_in])
+        if demotion_ops(dem_ops):
+            mem = simulate_state(model, n, app, live, dem_ops, R_now)
+            dem_rows[n] = (app, live, dem_ops, R_now, mem.cfs, mem.profiles)
         pname = {p["id"]: p["name"] for p in live["profiles"]}
         now_in = {it["id"]: pname.get(it.get("qualityProfileId")) for it in live.get("items") or []}
         now_mv = {(m["id"], m["from"], m["to"]) for m in now_ops.get("moves") or []}
@@ -1317,10 +1330,7 @@ def cmd_apply(model, args):
         # notes are words for the reader and write nothing; plan adds one from the last audit (Require x264 in the
         # name), so they never count as a difference
         same = dict(moves=None, unmonitor=None, notes=None)
-        planned = {(m["id"], m["from"], m["to"]) for m in ops_f.get("moves") or []}
-        # 1.2.7 (C8-3): a title that arrived or moved since the plan isn't in it. Its move (and a copy only it needs) waits
-        # for the next plan, and is no difference; nor is how many changes a held part counts
-        arrived[n] = [m for m in now_ops.get("moves") or [] if (m["id"], m["from"], m["to"]) not in planned]
+        # (how many changes a held part counts is no difference either)
 
         def bare(ops_):
             ro = ops_.get("rollout")

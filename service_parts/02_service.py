@@ -1532,6 +1532,8 @@ class Service(PushRetry):
         over = ((self.cfg.get("notify") or {}).get("levels") or {})
         for k in (key, key.split(":")[0]):
             if over.get(k) in LEVEL_RANK and over.get(k) != "resolved" and key not in ALWAYS_PUSH:
+                if k != key == DISK_STEADY_ALERT and LEVEL_RANK[over[k]] > LEVEL_RANK["low"]:
+                    continue                     # the disk alert's own level may lower this quiet notice, never raise it
                 return over[k]
         if default:
             return default
@@ -1602,8 +1604,11 @@ class Service(PushRetry):
                 return True
             # sent_to: the targets that took a push of it (_push_done), so its resolved message goes to exactly those
             self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400], "sent_to": []}
-            # an older "fixed" that still waits would be wrong now, under any of its names
-            self._push_forget(problem_parts(key, self.problems[key]) | {part}, "resolved")
+            # an older "fixed" that still waits would be wrong now, under any of its names. Its target took the alert before
+            # and never heard that it ended: it hears when this one does
+            names = problem_parts(key, self.problems[key]) | {part}
+            self.problems[key]["sent_to"] = sorted({w["id"] for w in self.push_wait if w["level"] == "resolved" and w["key"] in names})
+            self._push_forget(names, "resolved")
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
@@ -2089,8 +2094,11 @@ class Service(PushRetry):
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
         low, calm = [], []
+        away = set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) - held
         for n, v in libs.items():
             v = forecast_shown(v)
+            if n in away and not v.get("low"):
+                continue                         # 1.2.7: its app doesn't answer, which is said: an old number is no news
             if v.get("days_left") is not None and v["days_left"] < days:
                 if v.get("steady") and not v.get("low"):
                     calm.append((v["days_left"], n))
@@ -12512,13 +12520,15 @@ class Service(PushRetry):
         out["stray"], out["read_only_rules"] = ls_blocking_libraries(self.cfg)       # why it can't be turned on (APPS-6)
         out["servers"] = sorted(set(ls_lib_servers(self.cfg).values()))
         out["ms_kinds"] = ls_ms_kinds(self.cfg)
+        out["uncounted"] = arrtool.ls_uncounted_plays(self.cfg)
         out["promote_plex_only"] = bool(any(arrtool.ls_promote_flags(conf)) and
                                         set(ls_lib_servers(self.cfg).values()) - {"plex"})
         return out
 
-    def ls_delete_args(self, op, sels):
+    def ls_delete_args(self, op, sels, shown=()):
         """Delete ticked… / Clear in Seerr… -> ls-delete's arguments, every value checked here (arrtool checks them,
-        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap"""
+        and every title, again): Leaving Soon and its delete on, titles of Leaving Soon's libraries, the cap. shown: the
+        confirm page's own seasons fields, "library:key=1,2" (a title kept by season)"""
         conf = arrtool.leaving_soon_conf(type("M", (), {"c": self.cfg or {}})())
         if op not in ("delete", "seerr"):
             raise ValueError("not one of Leaving Soon's buttons")
@@ -12537,13 +12547,18 @@ class Service(PushRetry):
                 clean.append(s)
         if not clean:
             raise ValueError("tick at least one title first")
+        for s in shown:
+            m = arrtool.LS_SHOWN_RX.match(s or "")
+            if op != "delete" or not m or m.group(1) not in clean:
+                raise ValueError("the confirm page's list of seasons can't be read; open it again. Nothing was deleted")
         cap = min(conf["delete"]["max_per_batch"], arrtool.LS_DELETE_HARD_MAX)
         if op == "seerr" and len(clean) != 1:
             raise ValueError("Clear in Seerr: one title at a time")
         if len(clean) > cap:
             raise ValueError(f"{len(clean)} titles ticked: at most {cap} per confirm "
                              "(leaving_soon.delete.max_per_batch); nothing was deleted")
-        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean]
+        return ["ls-delete"] + (["--seerr-only"] if op == "seerr" else []) + [f"--sel={s}" for s in clean] + \
+            [f"--shown={s}" for s in dict.fromkeys(shown)]
 
     def _ls_delete_exec(self, args, timeout):
         if not self.act_slots.acquire(blocking=False):
