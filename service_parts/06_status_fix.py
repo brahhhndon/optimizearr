@@ -3582,9 +3582,11 @@ def client_confirm_target(f, p):
 def client_confirm_keep(f, p):
     """1.2.8 (confirms-1): the torrents a Remove with files… confirm says keep their files, each by the start of its hash.
     arrtool then keeps them whatever its new check says. First what it says of the others: QBIT_TO_QUARANTINE or QBIT_TO_DELETE"""
+    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
+    if f.get("do") == "quarantine":          # the subtitles it says go along (removes-2): arrtool moves no other
+        return "s" + "".join(str(r["sub"]) for r in rows if isinstance(r, dict) and r.get("ok") and r.get("sub"))
     if f.get("do") not in arrtool.QBIT_DANGER_ACTIONS:
         return ""
-    rows = p.get("rows") if isinstance(p, dict) and isinstance(p.get("rows"), list) else []
     return ",".join([arrtool.QBIT_TO_QUARANTINE if rows and p.get("quarantine") else arrtool.QBIT_TO_DELETE] + [
         str(r.get("hash") or "").lower()[:arrtool.QBIT_KEEP_ID] for r in rows
         if isinstance(r, dict) and r.get("ok") and not r.get("delete_files")])
@@ -3633,7 +3635,7 @@ def client_confirm_text(f, p):
         tab = "<table><tr><th>file</th><th>to</th><th>size</th><th>result</th></tr>" + "".join(
             f"<tr><td>{wrap_path(short_path(r.get('src')))}{kept_copy_html(r)}</td><td class=mut>{wrap_path(short_path(r.get('dst') or ''))}</td>"
             f"<td>{_gb(r.get('size')) if _int(r.get('size')) > 0 else ''}</td><td>{'moved' if r.get('ok') else 'left alone: ' + _e(r.get('why'))}"
-            + (" <span class=mut>(its subtitle: goes with it)</span>" if r.get("sidecar_of") else "")
+            + (f" <span class=mut>(its subtitle{': goes with it' if r.get('ok') else ''})</span>" if r.get("sidecar_of") else "")
             + "</td></tr>" for r in rows) + "</table>"
         return confirm_text(
             head + intro + tab + client_cap_line(p, "quarantine.max_per_confirm"),

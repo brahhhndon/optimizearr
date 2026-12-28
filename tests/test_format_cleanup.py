@@ -47,6 +47,15 @@ class FormatCleanup(RV.Base):
         self.assertNotIn("1080p", gone)
         self.assertTrue(any("aren't the old format" in n and "'1080p'" in n for n in ops["notes"]), ops["notes"])
 
+    def test_a_common_name_you_chose_to_stop_scoring_stays_at_0(self):
+        """1.2.8 (words-2): the cleanup list looked at keep_formats only"""
+        self.turn_on()
+        self.model.c["instances"]["radarr"]["zero_formats"] = ["NF"]
+        ops, gone = self.plan_ops()
+        self.assertNotIn("NF", gone)
+        self.assertIn("My unscored CF", gone)                      # the others still go
+        self.assertTrue(any("you chose Stop scoring it" in n and "'NF'" in n for n in ops["notes"]), ops["notes"])
+
     def test_keep_formats_wins(self):
         self.turn_on()
         self.model.inst("radarr")["keep_formats"] = ["NF", "My unscored CF"]

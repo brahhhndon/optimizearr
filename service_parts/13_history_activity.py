@@ -1561,6 +1561,8 @@ LS_SKIP_WORDS = tuple((re.compile(rx + r"\Z", re.S), words) for rx, words in (
     (r"not yet watched by N of N user\(s\)", "not every user has watched it yet"),
     (r".+, in the same collection, was played N d ago \(keep_franchise_watched_days N\)",
      "another movie of its collection was played recently"),
+    (r"when .+, in the same collection, was last played isn't known \(keep_franchise_watched_days N\)",
+     "when another movie of its collection was last played isn't known"),
     (r"no (?:\w+ )?rating known", "its rating isn't known"),
     (r"(?:\w+ )?rating N, not below N", "its rating is too high for the rule"),
     (r"(?:\w+ )?rating N, not above N", "its rating is too low for the rule"),

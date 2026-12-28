@@ -70,7 +70,8 @@ versions.
    (never set them); the page's security settings (`service.fetch_metadata_gate`: never loosen it, never turn it from
    `"enforce"` back to `"report"`; `service.confirm_dialog`: the owner's choice, and it needs the gate on
    `"enforce"`; **Password for me, home can look**, `home_look` in `secrets.json`: never turn it on);
-   `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon then deletes what was watched only there);
+   `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` (never set one false: Leaving Soon can then delete
+   what was watched only there);
    and `report_only` (never turn it off: Report only on Settings → General, off, sends again from every
    writer that is on). A setting that no list names but that makes the tool send or change something is a writer too:
    when unsure, it is one. [docs/write-gates.md](docs/write-gates.md#writer-switches), "Writer switches", names every

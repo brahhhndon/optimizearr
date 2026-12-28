@@ -300,7 +300,8 @@ Per library, each optional, and it only reads:
   whenever it was; a play with no date, or one stopped halfway, doesn't count). The names are compared hashed, in memory, and never written.
 - `sonarr_status`: `ended`, `continuing` or `any` (default). A series whose status Sonarr doesn't give stays out.
 - `keep_franchise_watched_days` (Radarr): a movie stays out while another movie of its Radarr collection (the same
-  `collection.tmdbId`) was played in the last N days.
+  `collection.tmdbId`) was played in the last N days, on any of your media servers. When that movie was played but nobody knows
+  when, it counts as played now.
 - `min_size_gb`: only titles at least this big on disk. A title whose size is unknown stays out.
 - `order_by`: the order titles enter in when more match than may enter: `activity` (oldest play or add first, the
   default), `size` (largest first) or `gbh` (most GB per hour of video first; Radarr's `runtime`, or Sonarr's episode
