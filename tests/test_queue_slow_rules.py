@@ -154,7 +154,8 @@ class WholeRuns(RV.Base):
     def setUp(self):
         super().setUp()
         self.model.c["qbit"] = {"url": "http://qb:8080"}
-        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"desired_hash": T.desired_hash(self.model)})
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {
+            "desired_hash": T.desired_hash(self.model), "instances": sorted(self.model.c["instances"])})
         self.at, self.gone, self.qb_kw = self.T0, [], {}
         real = T.qbit_snapshot
         for tgt, name, v in ((T, "qbit_snapshot", lambda m, c, qb=None: real(m, c, Qb(self.torrents(), **self.qb_kw))),

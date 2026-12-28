@@ -2124,6 +2124,19 @@ def not_upgrade_libs(args):
     return out
 
 
+VERIFY_LEFT_OUT = "the last config check left it out, so its live formats weren't checked (run verify without --only)"
+
+
+def verify_left_out(model):
+    """1.2.10: the Managed libraries the config check that passed last didn't read (verify --only, --exclude or --app): it
+    vouches for no other, as for the upgrade search. A file that doesn't say which it read vouches for none. A library
+    that was empty then has words of its own; one this tool puts no formats in is never part of that check"""
+    ver = read_json_quiet(state_path(model, "verified.json"))
+    ver = ver if isinstance(ver, dict) else {}
+    read = {str(x) for k in ("instances", "empty") for x in (ver.get(k) if isinstance(ver.get(k), (list, dict)) else ())}
+    return {n for n, i in model.c["instances"].items() if i.get("mode") in ("tiered", "addon") and n not in read}
+
+
 def not_upgrade_lib_hold(n, general, per_lib, verify_hold):
     """why library n's "not an upgrade" removals are held this run, or "": the drift hold for n (its own result when
     the service listed it, else the general REASON), then the verified-config hold, which covers every library"""
@@ -2244,7 +2257,7 @@ def _cmd_queue_clean(model, args):
                    # 1.2.7: the check passes while a movie waits, and this hold covers every library, as it did before that
                    f"a movie in {', '.join(sorted(map(str, to_move)))} waits to move to its Lossless copy, so 'not an upgrade' is "
                    "held in every library until you apply it" if to_move else "")
-    nu_hold = drift_hold or verify_hold
+    nu_hold, left_out = drift_hold or verify_hold, verify_left_out(model)
     nu_held = {}                                     # library -> why its "not an upgrade" removals are held
     ctx = queue_clean_context(model, clients, cfg, run_at)
     ctx["strike_log"], ctx["clients"] = slog, clients
@@ -2262,7 +2275,7 @@ def _cmd_queue_clean(model, args):
                 continue
             lib_hold = not_upgrade_lib_hold(n, drift_hold, per_lib, verify_hold or (
                 "it was empty at the last config check, so its release names weren't tested yet (run verify)"
-                if n in was_empty else ""))
+                if n in was_empty else VERIFY_LEFT_OUT if n in left_out else ""))
             if lib_hold:
                 nu_held[n] = lib_hold
                 for r in rows:

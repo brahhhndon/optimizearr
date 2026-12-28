@@ -127,7 +127,8 @@ slow rules on, look at **Queue** once after updating: they work now.
   So does a check from an older version, which doesn't say each library's result.
   The Queue page says why, one line per library.
   Before the first check has run, the config check's own guard (verify passed on this config) still applies, to
-  every library.
+  every library. A config check of one library (`verify --only`, `--exclude` or `--app`) vouches for no other: the ones it
+  left out are held until a full one passes.
 
 - **Downloads the arr can't link to a title** (its movie or series was deleted, or the release never matched one).
   While it downloads it is left alone; once finished it is listed as Needs you, for **Import as…** or your own

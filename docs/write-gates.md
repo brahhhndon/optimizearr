@@ -2425,7 +2425,8 @@ it wrongly.
       check keeps its own hold. So does one with an update's changes still to apply (`update`).
     - A library that check found clean isn't held, even when another library is.
     - A check that crashed, timed out, was stopped or couldn't start holds every library.
-    - Every library is held too while the live formats aren't verified for the current config (run verify).
+    - Every library is held too while the live formats aren't verified for the current config (run verify). A check of
+      some libraries (`verify --only`, `--exclude`, `--app`) lets through only those it read (`verify_left_out`, 1.2.10).
     - The Queue page says why, one line per library. The page's bulk Remove counts and sends the same way.
   - **Move a kept torrent to the post-import category** (`queue_clean.change_category`, off by default: a new
     category can make qBittorrent's Automatic Torrent Management move the files, breaking a cross-seed, and put the

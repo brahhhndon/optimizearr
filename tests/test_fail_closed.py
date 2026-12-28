@@ -173,6 +173,29 @@ class NotUpgradeHold(QueueCleanPerLibraryHold, F.QueueClean):
         dels = [p for m, p in self.radarr.writes if m == "DELETE"]
         self.assertEqual([d[:9] for d in dels], ["/queue/1?"], out)
 
+    def test_a_check_of_one_library_holds_the_others(self):
+        """1.2.10: verify --only sonarr writes the whole config's hash, but it read no format of radarr"""
+        p = T.state_path(self.model, "verified.json")
+        with open(p) as fh:
+            v = json.load(fh)
+        for names, gone in ((["sonarr"], ["/queue/1?"]), (None, ["/queue/1?"]), ("radarr", ["/queue/1?"]),
+                            (["radarr"], ["/queue/1?", "/queue/2?"])):
+            self.radarr.writes.clear()
+            self.queue()
+            T.write_json_atomic(p, dict(v, instances=names))
+            rc, out = self.run_clean(apply=True)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.dels(), gone, (names, out))
+            if len(gone) == 1:
+                self.assertEqual(self.held()[2], T.VERIFY_LEFT_OUT, names)
+
+    def test_a_library_no_check_reads_is_not_left_out(self):
+        """a Read only library, and one with ranks of its own ("ladder"), are never in the check: as before 1.2.10"""
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"instances": []})
+        mode = {n: i["mode"] for n, i in self.model.c["instances"].items()}
+        self.assertTrue({"protect", "ladder"} <= set(mode.values()))
+        self.assertEqual(T.verify_left_out(self.model), {n for n, m in mode.items() if m in ("tiered", "addon")})
+
     def test_config_changed_since_verify_holds_not_upgrade_only(self):
         self.queue()
         self.model.c["decisions"]["naming"] = {"changed": True}      # a hand edit after the passing verify

@@ -224,7 +224,8 @@ class QueueClean(RV.Base):
 
     def mark_verified(self):
         """verify passed on exactly this config: 'not an upgrade' removals are allowed"""
-        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"desired_hash": T.desired_hash(self.model)})
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {
+            "desired_hash": T.desired_hash(self.model), "instances": sorted(self.model.c["instances"])})
 
     def run_clean(self, apply=False):
         return self.run_cmd(T.cmd_queue_clean, apply=apply)
