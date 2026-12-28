@@ -4450,8 +4450,9 @@ def old_readings(libs, now=None):
 
 
 def disk_steady_words(rows):
-    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one. rows: [(days, library)]"""
-    return "; ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
+    """1.2.7: the disks that clean-ups keep steady, each with how long its space lasts without the next one, a sentence each (the
+    last without its full stop). rows: [(days, library)]"""
+    return ". ".join(f"{n}: {disk_time(d) if d < 13.5 else f'about {d:.0f} days'} left without your next clean-up"
                      for d, n in sorted(rows)[:6])
 
 

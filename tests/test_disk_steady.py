@@ -172,7 +172,14 @@ class Alert(F.OneForecastEverywhere):
     def test_an_open_alert_ends_in_true_words(self):
         got = self.pushes(saw(40, 7, 1200))
         end = [m for _n, _k, lv, m in got if lv == "resolved"]
-        self.assertTrue(end and "your clean-ups keep the space steady" in end[-1], got)
+        self.assertTrue(end and "Your clean-ups keep the space steady" in end[-1], got)
+
+    def test_two_disks_are_a_sentence_each(self):
+        a, b = saw(75, 7, 1200), saw(75, 7, 1000, 80)
+        got = self.nights(75, lambda n: [("radarr", a[n] * G, TOTAL), ("sonarr", b[n] * G, 2 * TOTAL)])
+        two = r"radarr: about \d+ days left without your next clean-up\. sonarr: about \d+ days left without your next clean-up"
+        self.assertRegex([m for _n, _k, lv, m in got if lv == "resolved"][-1], r"^No disk is nearly full\. " + two + r"\. Your clean-ups keep the space steady; it had been open")
+        self.assertRegex([m for _n, k, _l, m in got if k == S.DISK_STEADY_ALERT][-1], "^" + two + r"\. If a clean-up is missed")
 
     def test_mutes(self):
         self.mute(S.DISK_STEADY_ALERT)
