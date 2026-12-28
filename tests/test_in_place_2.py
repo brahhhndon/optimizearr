@@ -477,7 +477,8 @@ class Routes(OX.Base):
         self.assertEqual(S.act_back(back), back)
         for bad in (back + "0", back[:-1], back.replace("aa", "G", 1), back + "\n"):
             self.assertEqual(S.act_back(bad), "/fix", bad)
-        with mock.patch.object(S.Service, "stage", lambda *_a, **_k: {}):
+        with mock.patch.object(S.Service, "stage_one", lambda *_a, **_k: {}), \
+                mock.patch.object(S.Service, "queue_plan_staged", lambda *_a: None):
             url = self.req("POST", "/changes/overlay", dict(self.origin, Accept="text/html"), {
                 "instance": "sonarr", "variant": "Keep", "item": "5", "title": "Bravo", "back": back})[2]["Location"]
         self.assertTrue(url.startswith(S.review_answered(back) + "&"), url)
