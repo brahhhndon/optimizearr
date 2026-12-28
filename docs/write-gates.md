@@ -473,6 +473,8 @@ everywhere.
   confirm and tick box (`schedule_turning_on`, `SCHEDULE_UNDERSTOOD`), as before.
 - **Schedule → Upgrade search** also saves `sweep.quiet_hours`, `sweep.batch`, `sweep.pause` and
   `sweep.max_searches_per_day` (`sweep_pace_form`, only the keys that changed; blank puts the default back).
+  1.2.9: also `sweep.root_free_margin_gb`, a whole number from 10 (the default) to 50,000. A lower one is for the config
+  file only, and the page keeps it as it is.
   It saves the three fix lanes and own_score too, `sweep.lanes.language`, `hdr`, `badfile` and `own_score`
   (`sweep_lanes_form`: a whole number 0 to 5,000, only the lanes that changed; blank or 0 takes the key out, which is
   off; every other lane is kept as written). One of them going from off to a number of searches a day is a writer

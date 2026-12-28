@@ -2672,8 +2672,51 @@ def schedule_danger_text(on, notes=(), changes=(), repairs=True, raw=None):
                                     "<code>state/config-backups</code>.")))
 
 
+def sweep_cost_notes(svc, mutate=None):
+    """1.2.9 (M6-1): what the upgrade search will cost, said before it is turned on: searches a day, how much a full round
+    would download, what keeps the old files, and where a replaced file is gone. From stored numbers only; what isn't known
+    is left out. mutate: the save being confirmed, so its own new numbers count"""
+    cfg = copy.deepcopy(svc.cfg or {})
+    if mutate is not None:
+        try:
+            mutate(cfg)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            cfg = svc.cfg or {}
+    sw = cfg.get("sweep") if isinstance(cfg.get("sweep"), dict) else {}
+    libs = [n for n, i in sorted((cfg.get("instances") or {}).items())
+            if isinstance(i, dict) and i.get("app") in ("radarr", "sonarr") and i.get("mode") != "protect"]
+    day, cap = sweep_day_ceiling(sw), sw.get("max_searches_per_day")
+    day = min(day, cap) if is_number(cap) and cap > 0 else day
+    said = f"It sends up to {day:,} searches a day. Each better copy it finds is a new download."
+    last = {r.get("instance"): r for r in load_history(svc.state_dir, 14, svc.clock())}       # oldest first: the newest stays
+    low = need = 0
+    for n in libs:
+        r = last.get(n) or {}
+        cut, files, size = r.get("cutoff_unmet"), r.get("files"), r.get("bytes")
+        if all(is_number(x) and x > 0 for x in (cut, files, size)):
+            low, need = low + cut, need + cut * size / files
+    if low:
+        said += (f" {plural(int(low), 'file')} {'is' if low == 1 else 'are'} below the wanted quality now. Replacing all of them "
+                 f"would be roughly {size_text(need)} to download, by the average size of your files. Other files it finds "
+                 "a better copy for come on top.")
+    out, keep = [said], []
+    if any(cfg.get(k) for k in ("qbit", "transmission", "deluge", "rtorrent")):
+        keep.append("While a torrent still seeds the old file, that file stays on the disk too: at first more space is used, "
+                    "not less.")
+    inst = (svc.report("fleet") or {}).get("instances") or {}
+    bare = [n for n in libs if any(isinstance(x, dict) and x.get("check") == "recycle-bin" and x.get("sev") == "warn"
+                                   for x in (inst.get(n) or {}).get("findings") or ())]
+    if bare:
+        keep.append(f"{', '.join(bare)} {'has' if len(bare) == 1 else 'have'} no Recycle Bin: a replaced file is gone for good.")
+    if sw.get("root_free_guard", True):
+        gb = sw.get("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB)
+        keep.append(f"It waits while a library's disk has less than {gb} GB free, on top of Radarr's or Sonarr's own minimum "
+                    "(Settings → Schedule).")
+    return out + ([" ".join(keep)] if keep else [])
+
+
 _SCHED_TYPED_RX = re.compile(r"^(?:(?:en|kind|at|wd|every|unit|cron|ap|apshown|to)_[a-z0-9-]{1,40}|qc_apply|sw_shown|sw_quiet|"
-                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
+                             r"sw_batch|sw_pause_min|sw_max_searches_per_day|sw_root_free_margin_gb|sw_fo_shown|sw_skip_file_only|sw_first|sw_first_shown|"
                              r"po_shown|po_per_night|ln_shown|"
                              r"ln_(?:language|hdr|badfile|own_score)|os_shown|os_[A-Za-z0-9][A-Za-z0-9._-]{0,80})\Z")
 
@@ -2786,11 +2829,15 @@ def schedule_preview(job, q, now):
     return {"ok": True, "words": words, "next": f"{nxt:%a %d %b %H:%M}" if nxt else None}
 
 
-SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0))
+# 1.2.9 (M6-1): the space to keep free goes down to the default from here, no lower: less is for the config file
+SWEEP_PACE = (("batch", 1, 50, 5), ("max_searches_per_day", 0, 5000, 0),
+              ("root_free_margin_gb", arrtool.ROOT_FREE_MARGIN_GB, 50000, arrtool.ROOT_FREE_MARGIN_GB))
 # the pace fields' refusals, in the words of their labels (6.F3)
 SWEEP_PACE_BAD = {"batch": "Titles a batch: a whole number from 1 to 50, or leave it blank.",
                   "max_searches_per_day": "Searches a day: a whole number from 0 to 5000, or leave it blank for no "
-                                          "limit."}
+                                          "limit.",
+                  "root_free_margin_gb": f"GB to keep free: a whole number from {arrtool.ROOT_FREE_MARGIN_GB} to 50000, "
+                                         f"or leave it blank for {arrtool.ROOT_FREE_MARGIN_GB}."}
 _QUIET_RX = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d-([01]?\d|2[0-3]):[0-5]\d\Z")
 
 
@@ -2810,6 +2857,8 @@ def sweep_pace_form(f, cfg):
     if (qh or None) != (sw.get("quiet_hours") or None):
         out["quiet_hours"] = qh or None
     for k, lo, hi, _dflt in SWEEP_PACE:
+        if k == "root_free_margin_gb" and f"sw_{k}" not in f:
+            continue                            # a form drawn before 1.2.9: never read as "blank"
         raw = f.get(f"sw_{k}", "").strip()
         if not raw:
             if sw.get(k):                       # a saved 0 (no limit) is drawn blank
@@ -3336,7 +3385,8 @@ def sweep_lanes_cell(sw, typed=None, lanes=None):
 
 SWEEP_PACE_WORDS = {"batch": "titles a batch", "max_searches_per_day": "searches a day"}
 # the pace fields' defaults, their gray placeholders (the sweep's own: batch 5, pause 900 s, no daily limit)
-SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit"}
+SWEEP_PACE_DEFAULTS = {"batch": 5, "pause_min": 15, "max_searches_per_day": "no limit",
+                       "root_free_margin_gb": arrtool.ROOT_FREE_MARGIN_GB}
 
 
 def _minutes(sec):
@@ -3374,7 +3424,17 @@ def sweep_pace_cell(sw, typed=None, lanes=None, libs=None):
             "<div class='mut fhelp'>Quiet hours: two times like 23:00-07:00. Blank: no quiet hours.<br>"
             f"Searches a day is a ceiling on top of the pace: the pace above allows up to {sweep_day_ceiling(sw)} "
             "searches a day.<br>Set a lower number when your indexers have a daily API limit (each title searches "
-            "every indexer of its library).</div>" + sweep_skip_file_only_field(sw, typed)
+            "every indexer of its library).</div>"
+            f"<label><input type=number name=sw_root_free_margin_gb"
+            f"{number_limits(*SWEEP_PACE[2][1:3], sw.get('root_free_margin_gb'))} class=pace "
+            f"value='{_e(tv('sw_root_free_margin_gb', sw.get('root_free_margin_gb', '')))}'"
+            f"{default_placeholder(SWEEP_PACE_DEFAULTS['root_free_margin_gb'])} "
+            "aria-label='GB to keep free'> GB to keep free</label>"
+            "<div class='mut fhelp'>" + ("The search waits while a library's disk has less free than this, on top of "
+                                         "Radarr's or Sonarr's own minimum." if sw.get("root_free_guard", True) else
+                                         "Not used now: the config file turns this check off "
+                                         "(<code>sweep.root_free_guard</code>).") + "</div>"
+            + sweep_skip_file_only_field(sw, typed)
             + sweep_first_field(sw, libs, typed) + "</div><div class=pacecol>"
             + own_score_cell(sw, typed, (lanes or {}).get("own_libs"), (lanes or {}).get("counts"))
             + sweep_lanes_cell(sw, typed, lanes) + "</div></div>")

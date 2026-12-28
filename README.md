@@ -319,6 +319,7 @@ per hour.
 **An example, not a promise.** A two-hour 1080p film held as a 10 GB x264 Bluray encode is often 4 to 6 GB as a
 careful x265 encode, so 4 to 6 GB back once the search finds one. Big, good x264 encodes and lossless audio are kept
 unless a top x265 encode turns up, so some titles never shrink. Nothing is re-encoded, so the total grows over weeks.
+While a torrent still seeds the old file, both copies take space.
 
 ## How it's built
 

@@ -317,6 +317,12 @@ the page picks up an edit within a minute, with no restart):
   install starts with 150 a day (from the example config); a config without the key has no cap.
   **Upgrade search → Caps** shows each beside what it counted.
 - `quiet_hours`: no searches inside this window.
+- `root_free_margin_gb`: the search waits while a library's root folder has less than this many GB free, on top of Radarr's
+  or Sonarr's own minimum. A new install starts with 50 (from the example config, 1.2.9); a config without the key uses 10,
+  as before. **GB to keep free** on Settings → Schedule sets it.
+- **What it costs:** each better copy is a new download, and while a torrent still seeds the old file, both stay on the disk.
+  The confirm that turns the search on says how many searches a day it may send, roughly how much a full round would
+  download, and which library has no Recycle Bin.
 - `library_priority` (1.1.2): which library goes first in each turn, for example `{"sonarr-bravo": 1}` (0 to 9,
   higher first; a library not named is 0). The search still takes turns between the lanes and keeps each library's own
   order; only the order changes, never the caps, a lane's share or a guard. Settings → Schedule's **searched first**

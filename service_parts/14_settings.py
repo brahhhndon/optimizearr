@@ -2598,7 +2598,8 @@ def _sched_when_words(spec):
 
 # the upgrade search's pace fields on Schedule, in the order its row shows them, and their names in a saved message
 SCHED_PACE_FIELDS = (("max_searches_per_day", "searches a day"), ("batch", "titles a batch"),
-                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"))
+                    ("pause", "pause between batches (s)"), ("quiet_hours", "quiet hours"),
+                    ("root_free_margin_gb", "GB kept free"))
 
 
 def _pace_val(v):

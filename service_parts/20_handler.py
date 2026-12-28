@@ -4750,7 +4750,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             st_ = svc.status() or {}
                             early = setup_sweep_warning(st_.get("checklist"), turning_on=True,
                                                         na=st_.get("setup_na"))
-                            notes = ([early] if early else []) + list(notes)
+                            notes = ([early] if early else []) + sweep_cost_notes(svc, mutate) + list(notes)
                         return self._send(200, render_confirm(
                             "Confirm", schedule_danger_text(writers, notes,
                                                             config_change_words(svc.config_path, mutate, cap=40),

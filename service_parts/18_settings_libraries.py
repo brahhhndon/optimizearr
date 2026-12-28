@@ -550,7 +550,7 @@ def notify_add_words(kind, t, household, details):
 # tab, a Turn on… elsewhere, a hand edit) is refused in words, at the confirm and again under the save's lock
 SCHEDULE_SEEN_RX = re.compile(r"^[0-9a-f]{16}\Z")
 SCHEDULE_SWEEP_KEYS = ("quiet_hours", "batch", "pause", "max_searches_per_day", "skip_file_only", "library_priority",
-                       "lanes", "own_score_under")
+                       "lanes", "own_score_under", "root_free_margin_gb")
 SCHEDULE_STALE = ("The schedule changed since this page was opened (another tab, a button elsewhere, or the config "
                   "file). Nothing was saved: open Settings → Schedule again and make your change there.")
 
