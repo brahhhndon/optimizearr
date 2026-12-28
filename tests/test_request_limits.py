@@ -310,7 +310,7 @@ class Words(unittest.TestCase):
         svc.report = lambda kind: dict(rep, normal=[{"instance": "radarr", "queue_id": 11, "protocol": "usenet", "qb": {"private": None}},
                                                     {"instance": "radarr", "queue_id": 12, "protocol": "torrent", "qb": {"private": True}}])
         self.assertEqual((svc.queue_protocol("radarr", 11), svc.queue_protocol("radarr", 12)), ("usenet", "torrent"))
-        self.assertEqual(svc.queue_row_context("radarr", 12), {"why": "", "private": True, "unpacking": False})
+        self.assertEqual(svc.queue_row_context("radarr", 12), {"why": "", "private": True, "unpacking": False, "downloading": False})
         self.assertIsNone(svc.queue_protocol("radarr", "x"))
 
     def test_more_rows(self):

@@ -2933,8 +2933,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             review = (f.get("review") in FIX_AREAS or f.get("review") in FIX_REVIEW_TABS) and \
                 re.match(r"^\d{1,5}\Z", f.get("i", ""))
             # 1.2.7: the hidden row's place holds the next one; past the list's end the review is done
-            sent_ = self.service.commands_sent() if review else None
-            left = sum(1 for r in fix_review_rows(self._fix_rows(), f["review"]) if not fix_done_html(r, sent_)[1]) if review else 0
+            left = len(fix_review_rows(self._fix_rows(), f["review"])) if review else 0
             on = f"/fix/review?area={f['review']}&i={int(f['i'])}{'&done=1' if 0 < left <= int(f['i']) else ''}" if review else ""
             if self._script() and f["id"] == PHONE_ALERTS_ID:
                 # 1.1.0: Setup's "No thanks" in place: the same words, and Setup shown again to see the step done

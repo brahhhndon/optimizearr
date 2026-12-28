@@ -3365,7 +3365,7 @@ def act_confirm_text(f, preview=None, naming_todo=None):
                       "by itself, even once the unpacking is done.</p>")
         elif pv.get("downloading") and proto == "usenet":
             # 1.2.8: a download that goes fine: only the queue entry goes, and nothing is in the completed folder yet
-            unpack = ("<p><b>The download client goes on downloading it.</b> Stop it there (SABnzbd or NZBGet) if you don't "
+            unpack = ("<p><b>The download client goes on with it, or has finished by now.</b> Stop it there (SABnzbd or NZBGet) if you don't "
                       "want it. Radarr/Sonarr won't import it.</p>")
             undo = ("nothing is lost: the download client goes on with it. Once it is done, bring it in with Radarr/Sonarr's "
                     "Wanted → Manual Import, pointed at the client's completed folder.")

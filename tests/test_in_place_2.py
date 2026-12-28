@@ -305,6 +305,13 @@ class Routes(OX.Base):
                         else:
                             url = self.req("POST", "/fix/ignore", dict(self.origin, Accept="text/html"), form)[2]["Location"]
                         self.assertEqual(card(url), want)
+            # 1.2.8: rows answered before stay on the list, so they count: none is passed over, and the end is the end
+            for sent, at, want in (({"Alpha"}, 2, "Delta"), (set(names), 3, "done"), (set(names), 0, "Bravo")):
+                with self.subTest(sent=sorted(sent), at=at), mock.patch.object(
+                        S, "fix_done_html", lambda r, *a, _s=sent, **k: ("sent", True) if r["what"] in _s else ("", False)):
+                    self.svc.ignored.clear()
+                    a = self.js("/fix/ignore", {"id": f"hdr:{names[at]}", "days": "30", "review": "hdr", "i": str(at)})[1]
+                    self.assertEqual((card(a["link"]["href"]), a["link"]["label"]), (want, "Finish" if want == "done" else "Next card"))
             self.svc.ignored.clear()
             page = self.req("GET", "/fix/review?area=hdr&i=1", dict(self.origin, Accept="text/html"))[1].decode()
             nxt, prev = (re.search(rf"/fix/review\?area=hdr&amp;i=\d+&amp;{w}=[0-9a-f]{{12}}", page).group(0).replace("&amp;", "&")

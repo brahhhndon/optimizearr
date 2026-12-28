@@ -351,7 +351,7 @@ class Queue(unittest.TestCase):
 
         def text(**p):
             return S.confirm_flat(S.act_confirm_text(f, dict({"protocol": "usenet", "downloading": True}, **p)))
-        self.assertIn("The download client goes on downloading it.</b> Stop it there (SABnzbd or NZBGet)", text())
+        self.assertIn("The download client goes on with it, or has finished by now.</b> Stop it there (SABnzbd or NZBGet)", text())
         self.assertIn("the download client goes on with it", text())
         for p in ({"downloading": False}, {"downloading": False, "unpacking": True}, {"protocol": "torrent"}):
             self.assertNotIn("goes on", text(**p), p)
