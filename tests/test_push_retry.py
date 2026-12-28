@@ -463,8 +463,9 @@ class SmallPoints(Base):
         self.assertEqual(len({w["next"] for w in self.svc.push_wait}), 1)
         self.assertEqual(len(self.svc.push_wait), 8)
         self.down.clear()
+        self.got.clear()
         self.later(HOUR)
-        self.assertEqual(self.hosts().count("pr_two"), len(self.got) - self.hosts().count("pr_one"))
+        self.assertEqual(self.hosts(), ["pr_two"] * 8)
         self.assertEqual(self.svc.push_wait, [])
 
     def test_the_clock_went_back_while_the_service_was_off(self):

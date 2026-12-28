@@ -182,8 +182,8 @@ class SameAnswer(RV.Base, Quiet):
     def test_an_x264_movie(self):
         r, v, w = self.look()
         self.assertIn("due in the x264 lane", v)
-        if S.title_state(r)["key"] == "below":
-            self.assertIn("still looks", w)
+        self.assertEqual([(x["lane"], x["skip"]) for x in r["search"]["rows"]], [("x264", "")])
+        self.assertNotIn("leaves it out", w)
         self.model.c["sweep"]["lanes"] = {"x264": 0}
         r, v, w = self.look()
         self.assertIn("x264", r["lanes_off"])
@@ -445,7 +445,7 @@ class YourNumber(OS.OwnBase, Quiet):
         b = self.arr(profiles=[OS.profile(until=1000)])
         c = self.arr(profiles=[OS.profile(upgradeAllowed=False)])
         for arr, want in ((a, "file names don't keep the release group"), (b, "the number is above the profile's until score"),
-                          (c, "")):
+                          (c, "its profile")):
             rows, v, w = self.look(arr)
             self.assertFalse([r for r in rows if not r["skip"]], want)
             self.assertNotIn("due in", v)

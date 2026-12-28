@@ -109,7 +109,7 @@ class Alert(F.OneForecastEverywhere):
     def test_steady_clean_ups_give_a_quiet_notice(self):
         got = self.pushes(saw(91))
         loud = [n for n, _k, lv, _m in got if lv == "high"]
-        self.assertTrue(all(n < 28 for n in loud), loud)             # until two clean-ups are seen
+        self.assertTrue(loud and all(n < 28 for n in loud), loud)    # until two clean-ups are seen
         notes = [(n, lv, m) for n, k, lv, m in got if k == S.DISK_STEADY_ALERT]
         self.assertEqual([lv for _n, lv, _m in notes], ["low"] * len(notes))
         self.assertTrue(1 <= len(notes) <= 3, notes)
@@ -167,6 +167,8 @@ class Alert(F.OneForecastEverywhere):
                 p["sent_to"] = ["ntfy"]
         got = self.pushes(saw(40, 7, 1200), each=each)
         end = next(n for n, _k, lv, _m in got if lv == "resolved")
+        self.assertLess(end, 39)                                     # nights were left in which it could have come
+        self.assertEqual(set(self.svc.disk_steady_told), {"radarr"})
         self.assertFalse([n for n, k, _l, _m in got if k == S.DISK_STEADY_ALERT and n < end + 30], got)
 
     def test_an_open_alert_ends_in_true_words(self):
@@ -184,6 +186,7 @@ class Alert(F.OneForecastEverywhere):
     def test_mutes(self):
         self.mute(S.DISK_STEADY_ALERT)
         got = self.pushes(saw(60))
+        self.assertTrue([k for _n, k, lv, _m in got if k == S.DISK_ALERT and lv == "high"])      # the loud one still comes
         self.assertFalse([k for _n, k, _l, _m in got if k == S.DISK_STEADY_ALERT])
         self.mute(S.DISK_ALERT)
         self.assertTrue(self.svc.muted(S.DISK_STEADY_ALERT))
