@@ -463,6 +463,8 @@ class Model:
             badk = [k for k in bc if not k.startswith("_") and k not in keys]
             if badk:
                 die(f"config: unknown {blk} key(s) {sorted(badk)}")
+            if bc.get("watch_history") is not None and not isinstance(bc["watch_history"], bool):
+                die(f"config: {blk}.watch_history must be true or false")
             pm = bc.get("path_map")
             if pm is not None and (not isinstance(pm, dict) or not all(
                     isinstance(k, str) and isinstance(v, str) for k, v in pm.items() if not k.startswith("_"))):
