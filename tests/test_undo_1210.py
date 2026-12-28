@@ -176,7 +176,7 @@ class UndoByName(unittest.TestCase):
 
 
 @only_own
-class UndoOfAnApp(AB.Act):
+class UndoOfAnApp(AB.ActFixBase):
     def test_the_buttons_undo_is_refused_and_sends_nothing(self):
         self.run_act(do="indexer-priority", target="5", value="50")
         self.prowlarr.records["/indexer/5"]["name"] = "Another"
