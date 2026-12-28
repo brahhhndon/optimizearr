@@ -206,13 +206,13 @@ class Stage(P3.Base):
             return self.svc.stage_template({"template": f"trash:radarr:{n}", "target": "radarr|1080p"})
 
         def row(n):
-            h = S.render_templates(self.svc.report("templates"), self.svc.profiles_page(), insts={"radarr": ic})
+            h = S.render_templates(self.svc.report("templates"), self.svc.profiles_page(), insts=self.svc.cfg["instances"])
             return next(r for r in h.split("<tr>") if f"<span class=t>{n}</span>" in r)
         with self.assertRaisesRegex(ValueError, "2160p and no 1080p.*Nothing was staged for radarr"):
             stage("only4k")
         self.assertEqual(self.svc.pending_files(), {})
         self.assertIn("Not for the 1080p profiles of radarr: it allows 2160p and no 1080p", row("only4k"))
-        self.assertNotIn("<form", row("only4k"))
+        self.assertNotRegex(row("only4k"), r"value='radarr['|]")           # another library may still take it
         self.assertIn("value='radarr|1080p'", row("both"))
         self.assertIn("both", stage("both"))
         # a 4K profile by its name in that library (Radarr's own Ultra-HD) takes it; its 1080p one still doesn't
