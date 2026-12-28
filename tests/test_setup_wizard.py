@@ -3,7 +3,7 @@ the Settings forms (so every check Settings makes applies), one config save behi
 Changes has staged edits, the auto-open on a first run with Not now, the static connection's add-by-hand, a re-run
 that shows only what changes, and no writer switch, ever. Run from the tool folder:
 python3 -m unittest discover -s tests -v"""
-import copy, json, os, re, sys, unittest, urllib.parse
+import copy, json, os, re, sys, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -440,9 +440,9 @@ class Page(ST.D.HttpBase):
         with mock.patch.object(self.svc, "pending_edits", return_value=[{"x": 1}]):
             staged = "a change is staged on Changes"
             c, _, h = self.post({"step": "7", "go": "save"})
-            self.assertIn(staged, urllib.parse.unquote_plus(h["Location"]))
+            self.assertIn(staged, self.req("GET", h["Location"], self.h)[1].decode())
             c, _, h = self.post({"step": "7", "go": "save", "confirmed": "1", "answers": S.wizard_draft_mark(st["draft"])})
-            self.assertIn(staged, urllib.parse.unquote_plus(h["Location"]))
+            self.assertIn(staged, self.req("GET", h["Location"], self.h)[1].decode())
         self.assertEqual(_testenv.read(self.svc.config_path), before)
         c, body, _ = self.post({"step": "7", "go": "save"})          # the confirm page
         self.assertEqual(c, 200)
