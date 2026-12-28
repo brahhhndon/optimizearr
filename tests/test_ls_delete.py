@@ -14,6 +14,7 @@ from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import ls_fakes as F  # noqa: E402
+import test_media_servers as M  # noqa: E402
 import test_safe_commands as SC  # noqa: E402
 
 DAY, NOW = F.DAY, F.NOW
@@ -553,6 +554,238 @@ class PerSeason(F.LsBase):
         rc, res, _ = self.ls_delete("sonarr:tvdb:501", understood=True, seerr_clear=True)
         self.assertEqual(rc, 0, res)
         self.assertIn("kept its request", res["message"])
+
+
+class SecondServer(F.LsBase):
+    """1.2.7: plays on another media server than the library's own aren't read; the pages say so, only where it is true"""
+    PLEX, JF, EMBY = {"url": "http://p"}, {"url": "http://j"}, {"url": "http://e"}
+
+    def test_which_plays_are_not_counted(self):
+        for case, conf, libs, want in (
+                ("one server", {"plex": self.PLEX}, {"a": {}}, []),
+                ("a Plex library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {}}, ["Jellyfin aren't counted for libraries on Plex"]),
+                ("Tautulli knows only Plex", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {}},
+                 ["Jellyfin aren't counted for libraries on Plex"]),
+                ("a Jellyfin library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {"server": "jellyfin"}},
+                 ["Plex aren't counted for libraries on Jellyfin"]),
+                ("the same with Tautulli", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {"server": "jellyfin"}}, []),
+                ("both kinds of library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {}, "b": {"server": "jellyfin"}},
+                 ["Plex aren't counted for libraries on Jellyfin", "Jellyfin aren't counted for libraries on Plex"]),
+                ("three", {"plex": self.PLEX, "jellyfin": self.JF, "emby": self.EMBY, "tautulli": {"url": "x"}},
+                 {"a": {}, "b": {"server": "jellyfin"}},
+                 ["Jellyfin aren't counted for libraries on Plex", "Emby aren't counted for libraries on Plex and Jellyfin"]),
+                ("no library", {"plex": self.PLEX, "jellyfin": self.JF}, {}, []), ("a server with no address", {"plex": self.PLEX, "jellyfin": {}}, {"a": {}}, [])):
+            got = T.ls_uncounted_plays(dict(conf, leaving_soon={"libraries": libs}))
+            self.assertEqual(got, [f"Plays on {w}." for w in want], case)
+        self.assertEqual(T.ls_uncounted_plays(None), [])
+
+    def test_the_confirm_page_says_it_for_the_ticked_libraries(self):
+        self.cfg["jellyfin"] = {"url": "http://127.0.0.1:9", "sections": {}}
+        self.cfg["tautulli"] = {"url": "http://127.0.0.1:9", "api_key_env": "TAUTULLI_API_KEY"}
+        self.write_cfg()
+        words = "Plays on Jellyfin aren&#x27;t counted for libraries on Plex."
+        with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "k" * 32, "TAUTULLI_API_KEY": "t" * 32}):
+            _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertIsInstance(res, dict, res)
+        self.assertEqual(res["preview"]["uncounted"], ["Plays on Jellyfin aren't counted for libraries on Plex."])
+        self.assertIn(words, S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
+        self.assertNotIn("aren&#x27;t counted", S.render_ls_delete_confirm("delete", dict(res["preview"], uncounted=[]), [], False))
+        page = S.render_leaving_soon({"enabled": True, "grace_days": 14, "uncounted": res["preview"]["uncounted"]})
+        self.assertIn(words, page)
+        self.assertIn("only on the library", page)
+        page = S.render_leaving_soon({"enabled": True, "grace_days": 14, "uncounted": []})
+        self.assertNotIn("counted for libraries", page)
+        self.assertNotIn("only on the library", page)
+
+
+class TakenOut:
+    """1.2.7: a title someone took out of the collection by hand, with no sync since. The state still calls it "in". Each
+    subclass is one server and one kind of title; collection() changes what its server lists"""
+    SEL, N, KEY, SERVER = "radarr:tmdb:101", "radarr", "tmdb:101", "Plex"
+
+    def members(self, rks):
+        """the collection's members now; None: there is no such collection"""
+        rk = "890" if self.N == "radarr" else "891"
+        if rks is None:
+            self.plex.collections.pop(rk)
+        else:
+            self.plex.collections[rk]["members"] = list(rks)
+
+    def hook(self, what):
+        """from now on the server answers the read of the collection's members with what(the real answer)"""
+        real = self.plex.handle
+
+        def handle(method, path, q, token):
+            got = real(method, path, q, token)
+            return what(got) if path.startswith("/library/collections/") and path.endswith("/children") else got
+        self.plex.handle = handle
+
+    def cut(self, got):
+        d = got[1]["MediaContainer"]
+        return 200, {"MediaContainer": dict(d, totalSize=50, Metadata=d["Metadata"] if not self.reads else [])}
+
+    def writes(self):
+        return [c for c in self.arr(self.N).calls if c[0] != "GET"]
+
+    def refused(self, why):
+        """the confirm page says why, and the press sends nothing"""
+        rc, res, _ = self.ls_delete(self.SEL, preview=True)
+        self.assertEqual((rc, res["preview"]["rows"]), (0, []))
+        self.assertIn(why, res["preview"]["refused"][0]["why"])
+        rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual(rc, 2)
+        self.assertIn(why, res)
+        self.assertEqual(self.writes(), [])
+        self.assertFalse(self.state()["instances"][self.N]["entries"][self.KEY].get("deleted_at"))
+
+    def test_taken_out_by_hand_is_kept(self):
+        self.members(["99"])
+        self.refused(f"taken out of the 'Leaving Soon' collection in {self.SERVER}")
+        self.members([])
+        self.refused("taken out of the 'Leaving Soon' collection")
+
+    def test_no_such_collection_any_more_keeps_it(self):
+        self.members(None)
+        self.refused(f"{self.SERVER} has no 'Leaving Soon' collection now")
+
+    def test_still_in_it_is_deleted(self):
+        rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
+        self.assertTrue(self.deletes(self.arr(self.N)))
+
+    def test_taken_out_while_the_batch_runs(self):
+        """in it on the confirm page and at the press's first look, out right before its own delete"""
+        real, seen = T.ls_last_played_now, []
+
+        def late(*a, **k):
+            seen.append(1)
+            self.members(["99"])
+            return real(*a, **k)
+        with mock.patch.object(T, "ls_last_played_now", late):
+            rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual((rc, bool(seen)), (2, True))
+        self.assertIn("FAILED 1", res)
+        self.assertIn("taken out of the 'Leaving Soon' collection", res)
+        self.assertEqual(self.writes(), [])
+
+    def test_a_collection_that_cannot_be_read_in_full_keeps_it(self):
+        """never the list as it was: an error, an answer with no list, one that stops short of its own total"""
+        real = self.server().handle
+        for case, what in (("down", lambda got: (500, {})), ("no list", lambda got: (200, {})), ("cut short", self.cut)):
+            self.server().handle, self.reads = real, 0
+
+            def counted(got, what=what):
+                try:
+                    return what(got)
+                finally:
+                    self.reads += 1
+            self.hook(counted)
+            with self.subTest(case):
+                self.refused(f"the 'Leaving Soon' collection in {self.SERVER} couldn't be read just now")
+
+    def server(self):
+        return self.plex
+
+    KIND = "movie"
+
+
+class TakenOutPlexMovie(TakenOut, F.LsBase):
+    def test_a_smart_collection_or_two_of_one_name_keep_it(self):
+        self.plex.collections["890"]["smart"] = True
+        self.refused("is a smart one now")
+        self.plex.collections["890"]["smart"] = False
+        self.plex.collections["892"] = dict(self.plex.collections["890"])
+        self.refused("couldn't be read just now")
+
+    def test_one_leaving_soon_took_out_itself_may_go(self):
+        """unmonitored after its grace period: the sync took it out of the collection"""
+        self.entry("radarr", "tmdb:101", 1, "11", status="unmonitored", unmonitored_at=NOW - DAY)
+        self.radarr.items[0]["monitored"] = False
+        self.save_state()
+        self.assertNotIn("11", self.plex.members())
+        rc, res, _ = self.ls_delete(self.SEL, understood=True)
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
+
+    def test_one_read_for_a_whole_confirm_page(self):
+        asked = []
+        real = self.plex.handle
+        self.plex.handle = lambda m, p, q, t: (asked.append(p), real(m, p, q, t))[1]
+        self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", preview=True)
+        self.assertEqual(asked.count("/library/collections/890/children"), 1)
+
+    def test_only_the_one_taken_out_stays(self):
+        self.members(["12", "13", "14"])
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", "radarr:tmdb:102", understood=True)
+        self.assertEqual((rc, res["deleted"]), (0, 1))
+        self.assertIn("Alpha (taken out of the 'Leaving Soon' collection in Plex)", res["message"])
+        self.assertEqual([c[1].split("?")[0] for c in self.deletes(self.radarr)], ["/movie/2"])
+
+
+class TakenOutPlexShow(TakenOut, F.LsBase):
+    SEL, N, KEY, KIND = "sonarr:tvdb:501", "sonarr", "tvdb:501", "show"
+
+
+class TakenOutMs(TakenOut):
+    """the same on Jellyfin and Emby, whose one collection holds movies and shows"""
+    MS = "jellyfin"
+
+    def setUp(self):
+        super().setUp()
+        self.ms = M.FakeMS(self.MS)
+        srv = M.FakeMSServer(self.ms)
+        self.addCleanup(srv.close)
+        env = mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": M.KEY["jellyfin"], "EMBY_API_KEY": M.KEY["emby"]})
+        env.start()
+        self.addCleanup(env.stop)
+        self.cfg.pop("plex")
+        self.cfg[self.MS] = {"url": srv.url, "sections": {"Movies": ["radarr"], "Shows": ["sonarr"]}}
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr"].update(server=self.MS)
+        libs["sonarr"].update(server=self.MS, section="Shows", per_season=self.KIND == "season")
+        self.write_cfg()
+        a, s = self.ms.movie(1, "Alpha", 101, NOW - 900 * DAY, year=2001), self.ms.series(50, "Show One", 501)
+        for x in [a] + [self.ms.episode(60 + i, s, sn, i, NOW - 900 * DAY) for i, sn in ((1, 1), (2, 1), (3, 2))]:
+            self.ms.play(x, NOW - 800 * DAY)
+        self.entries = {"radarr": {}, "sonarr": {}}
+        self.entry("radarr", "tmdb:101", 1, a)
+        self.entry("sonarr", "tvdb:501", 1, s, **({"seasons": [1]} if self.KIND == "season" else {}))
+        self.save_state()
+        self.box = M.hexid(990)
+        self.ms.items[self.box] = {"Id": self.box, "Name": "Leaving Soon", "Type": "BoxSet", "_members": [a, s], "_lib": None}
+
+    def server(self):
+        return self.ms
+
+    def members(self, rks):
+        if rks is None:
+            self.ms.items.pop(self.box)
+        else:                                                # another title is still in it
+            self.ms.items[self.box]["_members"] = [M.hexid(60)] if rks else []
+
+    def hook(self, what):
+        real = self.ms.handle
+
+        def handle(method, path, q, *a):
+            got = real(method, path, q, *a)
+            return what(got) if q.get("ParentId") == self.box else got
+        self.ms.handle = handle
+
+    def cut(self, got):
+        return 200, {"Items": got[1]["Items"] if not self.reads else [], "TotalRecordCount": 50}
+
+
+class TakenOutPlexSeason(TakenOut, PerSeason):
+    SEL, N, KEY, KIND = "sonarr:tvdb:501", "sonarr", "tvdb:501", "season"
+
+
+for _t in [x for x in dir(PerSeason) if x.startswith("test_") and not hasattr(TakenOut, x)]:
+    setattr(TakenOutPlexSeason, _t, None)                    # its setup only: those tests run in their own class
+for _ms in ("jellyfin", "emby"):
+    for _kind, _sel in (("movie", ("radarr:tmdb:101", "radarr", "tmdb:101")), ("show", ("sonarr:tvdb:501", "sonarr", "tvdb:501")),
+                        ("season", ("sonarr:tvdb:501", "sonarr", "tvdb:501"))):
+        _name = f"TakenOut{_ms.title()}{_kind.title()}"
+        globals()[_name] = type(_name, (TakenOutMs, F.LsBase), {"MS": _ms, "SERVER": _ms.title(), "KIND": _kind, "SEL": _sel[0],
+                                                              "N": _sel[1], "KEY": _sel[2], "__module__": __name__})
 
 
 class Page(SC.Page):

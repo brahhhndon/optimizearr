@@ -1886,6 +1886,22 @@ def ls_server(conf, n):
     return str((conf["libraries"].get(n) or {}).get("server") or conf.get("default_server") or "plex")
 
 
+def ls_uncounted_plays(c, names=None):
+    """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): it asks only a library's own
+    media server. Plex's plays do count for a library on Jellyfin or Emby when Tautulli tells them. c: the config;
+    names: these libraries only (the confirm page's)"""
+    c = c if isinstance(c, dict) else {}
+    libs = (c.get("leaving_soon") if isinstance(c.get("leaving_soon"), dict) else {}).get("libraries")
+    libs = libs if isinstance(libs, dict) else {}
+    on = {ls_lib_server(c, v) for n, v in libs.items() if not str(n).startswith("_") and (names is None or n in names)}
+    out = []
+    for other in [k for k in LS_SERVERS if isinstance(c.get(k), dict) and c[k].get("url")]:
+        blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other} and not (other == "plex" and c.get("tautulli"))]
+        if blind:
+            out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}.")
+    return out
+
+
 def ls_client(model, srv):
     pc = MediaServerClient(srv, model.c[srv]) if srv != "plex" else PlexClient(model.c["plex"])
     pc.whole = True                     # a list cut short raises: nothing unread counts as "none"
@@ -3468,17 +3484,44 @@ def _ls_recheck(model, conf, names, sels, now_ts, fresh=False):
     return clients, comps, watch, seerr, ls_window(conf, model)
 
 
+def ls_not_in_collection(model, conf, n, k, e, comp, read=None):
+    """why a title the state calls "in" must not be deleted, by the collection as its media server lists it now ('' when it
+    is still in it, or when Leaving Soon unmonitored it and took it out itself). A title someone took out by hand is kept
+    from that moment, not from the next sync (1.2.7). A collection that is gone, smart or can't be read in full holds
+    nothing. read: {(server, what the collection belongs to): the collection or the refusal}, one read for a whole confirm page"""
+    if e.get("status") != "in":
+        return ""
+    srv, name = ls_server(conf, n), conf["collection"]
+    label = LS_LABEL.get(srv, srv)
+    key = (srv, "" if srv != "plex" else comp["section"]["key"])
+    read = {} if read is None else read
+    if key not in read:
+        try:
+            read[key] = ls_find_collection(ls_client(model, srv), comp["section"], name) or \
+                f"{label} has no {name!r} collection now, so it counts as taken out"
+        except (RuntimeError, Abort, *NO_ANSWER_ERRORS) as err:
+            read[key] = f"the {name!r} collection in {label} couldn't be read just now ({redact(err)[:100]})"
+    col = read[key]
+    if isinstance(col, str):
+        return col
+    if col["smart"]:
+        return f"the {name!r} collection in {label} is a smart one now, so nobody can tell what is still in it"
+    rks = {str(x) for x in (e.get("rk"), ((comp.get("plex") or {}).get(k) or {}).get("rk")) if x}
+    return "" if rks & col["members"] else f"taken out of the {name!r} collection in {label}"
+
+
 def _ls_delete_run(model, args, conf, sels, names, jpath, out):
     now_ts = time.time()
     st = read_ls_state(model)
     clients, comps, watch, seerr, window = _ls_recheck(model, conf, names, sels, now_ts,
                                                        not getattr(args, "preview", False))
-    rows, refused, others = [], [], {}
+    rows, refused, others, cols = [], [], {}, {}
     for n, k in sels:
         inst = st["instances"].get(n) or {}
         e = (inst.get("entries") or {}).get(k)
         why = ls_delete_refusal(model, conf, n, k, e, inst.get("held") or {}, comps[n], now_ts) if e else \
             "not in Leaving Soon"
+        why = why or ls_not_in_collection(model, conf, n, k, e, comps[n], cols)
         title = (e or {}).get("title") or k
         if why:
             refused.append({"instance": n, "key": k, "title": title, "why": why})
@@ -3511,7 +3554,7 @@ def _ls_delete_run(model, args, conf, sels, names, jpath, out):
         if freed is not None and len(whole) < len(rows):
             freed["partial"] = len(rows) - len(whole)        # per-season rows: their seasons' files aren't counted
         return out(ok=True, preview={"rows": rows, "refused": refused, "recycle": recycle, "total": total,
-                                     "freed": freed,
+                                     "freed": freed, "uncounted": ls_uncounted_plays(model.c, {r["instance"] for r in rows}),
                                      "seerr": bool(model.c.get("seerr")), "cap": min(conf["delete"]["max_per_batch"],
                                                                                      LS_DELETE_HARD_MAX),
                                      "import_exclusion": conf["delete"]["add_import_exclusion"]})
@@ -3792,6 +3835,16 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         why = ls_delete_path_refusal(model, cli, cur)
         if why:
             return False, f"{r['title']}: {why}; its files are not deleted"
+    files = None
+    if seasons is not None:
+        try:                                    # 1.2.7: an answer that is no list is no "nothing left to delete"
+            files = get_list(cli, f"/episodefile?seriesId={int(r['id'])}")
+        except (RuntimeError, *NO_ANSWER_ERRORS) as err:
+            return False, f"{r['title']}: its files could not be read ({redact(err)[:100]}); nothing changed"
+    # the last read before the first write: someone can take it out while the confirm page is open
+    why = ls_not_in_collection(model, conf, n, k, e, c)
+    if why:
+        return False, f"{r['title']}: {why}; not deleted"
     info = {"title": str(r["title"])[:120], "instance": n, "id": r["id"], "key": k, "path": str(r.get("path") or ""),
             "size": r.get("size"), "seasons": seasons, "recycle_bin": recycle.get(n) or None}
     _ActJournal.current_item = r["id"]
@@ -3824,10 +3877,6 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         if still:
             return True, f"{r['title']} ({_gb_words(r.get('size'))}; Radarr/Sonarr still lists it: look again)"
         return True, f"{r['title']} ({_gb_words(r.get('size'))})"
-    try:                                        # 1.2.7: an answer that is no list is no "nothing left to delete"
-        files = get_list(cli, f"/episodefile?seriesId={int(r['id'])}")
-    except (RuntimeError, *NO_ANSWER_ERRORS) as err:
-        return False, f"{r['title']}: its files could not be read ({redact(err)[:100]}); nothing changed"
     files = [f for f in files if f.get("seasonNumber") in seasons and _plain_int(f.get("id"))]
     cli.journal = _LsDeleteJournal(jpath, f"Leaving Soon: delete {r['title']} season(s) "
                                           f"{', '.join(str(s) for s in seasons)}", dict(info, files=len(files)))

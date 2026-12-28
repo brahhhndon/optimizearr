@@ -1930,6 +1930,13 @@ def ls_filter(d, q):
     return dict(d, last_run=dict(lr, libraries=libs_)), f
 
 
+def ls_uncounted_words(lines):
+    """the plays a second media server has that Leaving Soon doesn't see (arrtool.ls_uncounted_plays), as one warning"""
+    lines = [str(x) for x in lines or []]
+    return (" ".join(lines) + " A title someone watched only there can look unwatched, so check the list before you "
+            "delete anything.") if lines else ""
+
+
 def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
     """/leaving-soon: read-only. The titles in (or about to enter) the Plex collection, each with its reason and
     grace deadline. Never a Run now for the job (it writes to Plex); commands are shown to paste. q: the request's
@@ -1946,6 +1953,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
         out.append(f"<section class=warn><p>{settings_links_html(d['needs_server'])}</p></section>")
     if d.get("plex_owner_plays_only"):
         out.append(f"<section class=warn><p>{_e(LS_OWNER_PLAYS_WORDS)}</p></section>")
+    if d.get("uncounted"):
+        out.append(f"<section class=warn><p>{_e(ls_uncounted_words(d['uncounted']))}</p></section>")
     j = d.get("job") or {}
     _, pill = job_pill("leaving-soon", j)
     out.append(ls_summary_html(d))
@@ -1961,7 +1970,8 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          "yourself, on a confirm page, after its grace period. The collection itself is never deleted.",
          "Watching or requesting a title takes it out again at the next sync" + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
-             if d.get("plex_owner_plays_only") else "."),
+             if d.get("plex_owner_plays_only") else
+             " (only on the library's own media server, see above)." if d.get("uncounted") else "."),
          *[LS_MS_PLAYS_WORDS.format(label=arrtool.LS_LABEL[k]) for k in d.get("ms_kinds") or []
            if k in arrtool.LS_LABEL],
          *(["Pinning the collection to Home (plex_promote) is Plex only: Jellyfin and Emby have no Home or "
@@ -2650,6 +2660,7 @@ def render_ls_delete_confirm(op, p, sels, seerr_on):
                        + "</li>" for n, v in sorted(rec.items()))
         cap = _int(p.get("cap"))
         body = (f"<h2>{head}</h2>" + ls_playing_warning(rows) +
+                (f"<div class='banner warn' role=alert>{_e(ls_uncounted_words(p['uncounted']))}</div>" if p.get("uncounted") else "") +
                 f"<div class='banner bad' role=alert><b>{'This title and its' if one else 'These titles and their'} "
                 "files are deleted.</b>"
                 + (f" {_e(' and '.join(no_bin))} {'has' if len(no_bin) == 1 else 'have'} no Recycle Bin: "

@@ -12484,6 +12484,7 @@ class Service(PushRetry):
         out["stray"], out["read_only_rules"] = ls_blocking_libraries(self.cfg)       # why it can't be turned on (APPS-6)
         out["servers"] = sorted(set(ls_lib_servers(self.cfg).values()))
         out["ms_kinds"] = ls_ms_kinds(self.cfg)
+        out["uncounted"] = arrtool.ls_uncounted_plays(self.cfg)
         out["promote_plex_only"] = bool(any(arrtool.ls_promote_flags(conf)) and
                                         set(ls_lib_servers(self.cfg).values()) - {"plex"})
         return out
