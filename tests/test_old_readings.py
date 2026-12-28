@@ -169,7 +169,7 @@ class WhyItFailed(C.ServiceBase):
         rows, page = self.night(svc)
         self.assertEqual([r["change"] for r in rows if r["bad"]], ["radarr isn't answering: is it running?"])
         self.assertIn("radarr isn't answering", page)
-        self.assertIn("1 failed (Library audit)", page)
+        self.assertIn("Failed: Library audit.", page)
 
     def test_no_key_and_no_long_line(self):
         svc = self.service(jobs={"audit": {"at": "02:00"}})

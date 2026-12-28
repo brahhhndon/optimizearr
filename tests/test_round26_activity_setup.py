@@ -358,7 +358,7 @@ class LastNightInFourLines(unittest.TestCase):
     def test_the_words(self):
         self.assertEqual(self.said(self.page()), [
             "3 files came in: 2 upgraded, 1 imported.", "The search looked for 3 titles and grabbed 1.",
-            "Jobs: 1 failed (2 lines), 1 needs a setting, 2 found something. Done by jobs: 1 line.",
+            "Jobs: 1 failed (2 lines), 1 needs a setting, 2 found something. Failed: Library audit. Done by jobs: 1 line.",
             "Buttons and Applies: 1 Apply, 1 Restore, 1 button pressed."])
 
     def test_every_number_is_the_lines_its_link_shows(self):
