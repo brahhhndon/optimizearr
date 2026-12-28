@@ -96,7 +96,7 @@ log: `kubectl logs -n media deploy/optimizearr`), a token, or **No login on this
   `service.allowed_hosts` on Settings → General.
 - **Ingress.** It is off by default. If you turn it on, keep it on an internal ingress class, set a page password
   first, and never route it through a public tunnel.
-- **Webhooks** (Radarr/Sonarr/Plex → Optimizearr) are LAN only. The service refuses calls that carry proxy headers
+- **Webhooks** (Radarr, Sonarr, Tautulli, Seerr, Jellyfin or Emby → Optimizearr) are LAN only. The service refuses calls that carry proxy headers
   (`X-Forwarded-For`, `CF-Connecting-IP`) or that come from a non-private address. Point your arrs at the Service
   name (`http://optimizearr.media.svc:8484/...`, with that name in `allowed_hosts`), not at an ingress.
   In-cluster pod addresses are private, so these calls pass.

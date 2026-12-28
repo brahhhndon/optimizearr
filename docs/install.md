@@ -301,12 +301,14 @@ python3 tools/generate.py           # writes dist/: TRaSH-layout CF JSON, config
 ## Updating
 
 Pull the new image (pin `:v<VERSION>` to update on purpose), restart the container, then run `doctor`, `audit` and
-`plan` and read the plan before applying it. Updating from 1.1.0 to 1.1.1, the first plan creates four formats
-(the x264 Bluray size and season pack rules and `x264 WEBRip (other group, release)`), updates a few more, moves each
-scored Managed profile's until score from 5600 to 3700 (unless the library sets its own), and lists any file that
-would drop into an upgrade target under `FILES DEMOTED`, which `apply` refuses without `--confirm-demotions`. The
-overlay file only adds, and the upgrade search's guards are on. Nothing is written until you apply. The full list is at
-the top of the [changelog](../CHANGELOG.md).
+`plan` and read the plan before applying it. Nothing is written until you apply. Each version's part of the
+[changelog](../CHANGELOG.md) says under "After the update" whether there is something to apply.
+
+- **To 1.2.11 from 1.2.10:** nothing to apply.
+- **To 1.2.10 or later from an older version:** run the plan and Apply. Movies then stop upgrading at 4,100 instead of
+  3,700 (unless the library sets its own number), and releases named NOGRP or NoGroup are no longer blocked. The plan
+  lists the files that can be replaced again under `FILES DEMOTED`; Apply asks for a tick, and `apply` on the command
+  line refuses without `--confirm-demotions`. The upgrade search waits until you Apply, for TV too.
 
 ### Going back a version
 

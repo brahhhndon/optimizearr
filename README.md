@@ -22,7 +22,7 @@
   <b>Nothing changes until you press a button or apply a plan you have read.</b><br>
   Every library starts <i>Read only</i>. Changed your mind? <b>Undo an apply &rarr; Restore&hellip;</b> puts the formats,
   profiles and naming settings back. <a href="docs/install.md#undoing-and-uninstalling">What to undo before you remove it</a>.<br>
-  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;8,000&nbsp;offline&nbsp;tests</sub>
+  <sub>Every&nbsp;setting&nbsp;and&nbsp;button&nbsp;works&nbsp;without&nbsp;JavaScript · Python&nbsp;standard&nbsp;library&nbsp;only · over&nbsp;14,000&nbsp;offline&nbsp;tests</sub>
 </p>
 
 <p align="center">
@@ -128,7 +128,8 @@ formats added to your own profiles). Everything starts Read only.
 Whisparr, library deletes on a schedule, a torrent client other than qBittorrent, Transmission, Deluge or rTorrent, or the page on the open
 internet (it is built for your LAN; webhooks refuse public addresses).
 
-**Limits:** one download client and one media server of each kind, single sign-on through ForwardAuth only, no full
+**Limits:** up to six qBittorrent, SABnzbd, NZBGet and Bazarr servers each, and one of every other download client and media
+server; single sign-on through ForwardAuth only, no full
 4K ladder.
 
 ## Quick start
@@ -201,7 +202,7 @@ naming fix soon after. The upgrade search replaces files only once you turn it o
 | **What runs on its own?** | Checks that only read, and the re-check a minute after each fix or Settings save. Queue cleaning runs every 30 minutes but only reports. Every writer starts off; turning one on is a red confirm that names what it will do |
 | **A way to stop everything?** | **Report only** (Settings → General) holds every writer at once: nothing is sent to an arr, a client, a media server or the disk, jobs run as reports, and a banner shows on every page |
 | **What deletes library files?** | Only buttons you press, each with a confirm page, a cap and a re-check just before |
-| **What deletes torrent files?** | A queue item's **Remove…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
+| **What deletes torrent files?** | A queue item's **Remove…**, Queue's **Remove the N flagged downloads…**, **Undo this search run…**, a torrent's **Remove with files…** (rTorrent's only into the quarantine), and queue cleaning once you tick its *remove*. That one also takes a public torrent's files unless you turn **Removing torrents from the client** off |
 | **Usenet?** | Never deleted, moved or blocklisted; only taken off the arr's queue |
 | **Cross-seeds, private trackers?** | Kept in the client when files are shared or [hardlinked](docs/glossary.md#hardlink), when marked [private](docs/glossary.md#private-trackers), or when privacy can't be read. Share limits are never lowered |
 | **Read only libraries?** | No plan, apply or scheduled job writes there unless you allow it. The page's one-title buttons (Search, Grab, Remove…, Replace file…, Delete this copy…) and the Apps fixes still work there, behind their confirm pages |
@@ -326,7 +327,7 @@ While a torrent still seeds the old file, both copies take space.
 Optimizearr is written with heavy AI assistance (Claude), directed and reviewed by its maintainer, and runs every
 night on the maintainer's own Unraid server. What keeps that honest:
 
-- **Over 8,000 offline tests** run on every change, and CI won't publish an image if one fails.
+- **Over 14,000 offline tests** run on every change, and CI won't publish an image if one fails.
 - **Live tests**, run by hand before a release, send each torrent-client write and its Undo to real Transmission,
   Deluge, rTorrent and qBittorrent. The Jellyfin and Emby date fix was tried once on a real server of each. NZBGet and
   Lidarr have only met made-up answers.
