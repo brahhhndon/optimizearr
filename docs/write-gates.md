@@ -390,6 +390,23 @@ everywhere.
   app that doesn't answer, also one that stops in the middle of the check, is still `VERIFY FAILED`. With no Managed library at all and at least one that answered,
   `verify` says `VERIFY NOT NEEDED`: exit 1, no `verified.json`, the sweep locked, the same as waiting. After round 1 the page queues the second **plan** by itself (a
   plan only reads); the second Apply is the owner's button, as every Apply is.
+- **A movie that waits for its Lossless copy (1.2.7).** On 2026-12-28 the owner agreed that this one difference no longer
+  fails the check. In a Managed Radarr library, a planned move from a base profile to that profile's Lossless copy (and the
+  copy's profile, when only such a move needs it) is counted apart: `verify` passes with `(1 movie waits to move to its
+  Lossless copy: plan, then Apply)`, and `drift` ends clean with the same words. `lossless_waiting` proves each move again on
+  what was read. A title in a profile that isn't in the list, a movie listed twice or two profiles with one name count as
+  before. Every other difference still fails, also beside such a movie: a move out of Lossless, into Keep or Efficient, a
+  score, a format. The move itself is still only made by Apply.
+  The upgrade search never sends such a movie, in any lane (`hold_lossless`), and asks again right before each search
+  (`lossless_now`). A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
+  The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
+  waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
+  for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
+- **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
+  a title the plan didn't move, a copy only that title needs, and how many changes a held part counts are left out of the
+  compare, of the demotion check and of the check after. Such a title isn't moved: the next plan has it. The plan keeps the
+  ids of the titles it moves on their own (`moved`), so a move taken out of the file by hand still fails the check after the
+  writes, as does a title that something else puts in another profile while Apply writes.
 - **An update's own changes (1.1.6).** When only a new version's formats or rank data differ from what the apps hold,
   `verify` says `VERIFY WAITING - the sweep is locked until you apply: Optimizearr X has N changes to apply in M
   libraries`, and `drift` says `DRIFT WAITING`. Both still exit 1, `verified.json` is taken away and the sweep and the
@@ -2320,6 +2337,13 @@ it wrongly.
     known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
     Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
     to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
+  - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
+    there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
+    usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
+    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
+    its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
+    (hashes and sizes only). Not for malware: that row leaves the queue at once, and its torrent stays in the client.
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:

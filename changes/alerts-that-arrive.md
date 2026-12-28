@@ -11,5 +11,7 @@
   again from the guides: `ok` alone never said that.
 - **One title the media server refuses no longer silences Leaving Soon's notices.** What a stopped run didn't say goes out
   with the next one.
+- **A household target gets every Leaving Soon notice.** A run a little under a day after the last one kept its notice for
+  the digest, which such a target doesn't get.
 - **Leaving Soon's notices name the season and give each title its own date**, soonest first. "Nothing is deleted" is said
   only while Delete is off.

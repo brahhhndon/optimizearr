@@ -5555,7 +5555,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         # the way out, right here: the check to run, or the config backups when the config can't be read
         if "no passing config check" in hold:
             way = post_form("/jobs/run", {"job": "verify", "back": "/queue"}, "Check config now", "small pri")
-        elif UPDATE_WAITING_RX.search(hold):              # 1.1.6: this version's own changes
+        elif UPDATE_WAITING_RX.search(hold) or is_lossless_hold(hold):      # 1.1.6: this version's own changes; 1.2.7: a move
             way = (("" if PLAN_READY_FN() else post_form("/changes/plan", {}, "Run plan", "small pri") + " ")
                    + "<a class='btn small' href='/changes'>Changes to apply →</a>")
         elif hold == CHECK_STALE_HOLD:
@@ -5564,7 +5564,7 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             way = "<a class='btn small' href='/system/logs?job=verify&amp;level=error'>Config check log →</a>"
         else:
             way = "<a class='btn small' href='/settings?tab=general#config-backups'>Config backups →</a>"
-        amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold)      # a wait: nothing failed
+        amber = hold == CHECK_STALE_HOLD or UPDATE_WAITING_RX.search(hold) or is_lossless_hold(hold)     # a wait: nothing failed
         out.append(f"<section class={'warn' if amber else 'bad'}><p>{_e(paused_sentence(hold))}</p><p>{way}</p></section>")
     notes = []                           # (bad|warn, html): the page's notices, one line each in one box
     usenet_only = q.get("proto") == "usenet"
@@ -5609,9 +5609,11 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                           "back": "/queue"}, "It's on purpose", "small") + "</div></section>")
     # 1.2.1: the one cause that keeps every torrent, and its way out, once and not on every row
     for said, todo in sorted({untold_client_help(r.get("keep_in_client")) for r in rep["rows"]} - {("", "")}):
-        inside, shut = said.startswith("It is in"), said.startswith("A file or folder")
+        inside, shut = said.startswith("It is in"), said.startswith(("A file or folder", "The files of another", "Other torrents' files"))
+        share = "It may use the same files. " if said.startswith(("The files of another", "The file list of another")) else \
+            "They may use the same files. " if said.startswith("Other torrents") else "Another torrent there may use the same files. "
         notes.append(("warn", f"<b>{'A torrent stays' if inside else 'Torrents stay'} in {'its' if inside else 'their'} client.</b> "
-                              f"{_e(said)}. {'' if inside else 'Another torrent there may use the same files. '}{_e(todo)} "
+                              f"{_e(said)}. {'' if inside else share}{_e(todo)} "
                               + (f"<a class='btn small' href='{FOLDERS_HREF}'>Folders →</a>" if inside or shut else
                                  "<a class='btn small' href='/settings?tab=integrations'>Integrations →</a>")))
     if _int(rep.get("later")):

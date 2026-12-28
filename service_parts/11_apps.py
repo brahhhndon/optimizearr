@@ -2484,6 +2484,8 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
                 # the sweep's group opened, scrolled to its pace row (job-sweep-pace)
                 held = (f"<b>Skip titles a search can't fix</b> is on (<a href='{schedule_href('sweep')}-pace'>"
                         "Settings → Schedule</a>). Lowering or removing that format's score in Radarr/Sonarr ends it.")
+            elif sk == arrtool.LOSSLESS_WAIT_SKIP:
+                held = "Run plan on <a href='/changes#plan'>Changes</a>, then press Apply."
             elif sk.startswith("naming fix not applied"):
                 held = ("Its library's file names don't carry the codec yet: finish the <a href='/naming'>Naming "
                         "fix</a> first.")

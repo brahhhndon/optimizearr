@@ -1318,7 +1318,8 @@ def ls_hand_over(model, conf, done, comps, seerr, now_ts):
             print(f"LEAVING SOON FOR {h}: {text}", flush=True)
     warns = ls_warn_list(conf)
     for v, rep, just in done.values():
-        ls_due_warnings(v["entries"], just, warns, now_ts, True)
+        # a show with no season left was named in no notice, so it isn't marked as warned either
+        ls_due_warnings({k: e for k, e in v["entries"].items() if e.get("seasons") != []}, just, warns, now_ts, True)
         for x in rep["entered"]:
             v["entries"][x["key"]].pop("unsaid", None)
         for k in rep["shrink_keys"]:
@@ -2096,10 +2097,11 @@ def _leaving_soon_run(model, args, conf, names):
                   + (" ..." if len(rep["owner"]) > 8 else ""))
         for f in rep["failed"]:
             print(f"  FAILED: {f}")
-        if args.apply:
-            ls_print_said(rep)
     for line in promote:
         print(f"  {line}")
+    if args.apply:                             # last of all: the service reads the end of a long run's lines
+        for rep in report.values():
+            ls_print_said(rep)
     ls_hand_over(model, conf, done, {n: c for comp in comps.values() for n, c in comp.items()}, seerr, now_ts)
     jpath = journal.path if journal and os.path.exists(journal.path) else None
     if jpath:

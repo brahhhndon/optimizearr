@@ -94,6 +94,18 @@ class QueueCleanPerLibraryHold:
         self.assertEqual(held["sonarr"], T.NOT_UPGRADE_LIB_WHY["edits"].format(lib="sonarr"))
         self.assertEqual(held["radarr-archive"], "general")          # not listed (Read only, never checked): held
 
+    def test_a_movie_that_waits_for_its_lossless_copy_holds_every_library(self):
+        """1.2.7: the config check passes then; before, it failed, and that held them all"""
+        p = T.state_path(self.model, "verified.json")
+        with open(p) as fh:
+            ver = json.load(fh)
+        I.wjson(p, dict(ver, to_lossless={"radarr-archive": 1}))
+        self.queue()
+        rc, out = self.run_cmd(T.cmd_queue_clean, apply=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.dels(), ["/queue/1?"])                 # the malware one still goes, by the owner's own press
+        self.assertIn("a movie in radarr-archive waits to move to its Lossless copy", self.held()[2])
+
     def test_each_other_result_holds_with_its_own_reason(self):
         for tok, words in (("edits", "found formats edited in radarr"), ("down", "couldn't reach radarr"),
                            ("key", "the key for radarr was refused")):

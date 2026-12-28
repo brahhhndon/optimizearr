@@ -123,6 +123,9 @@ versions.
   confirm flag: `apply --confirm-deletes`, `apply --confirm-demotions`, `restore --understood`,
   `queue-clean --understood`).
 - **Sweep:** never start `sweep --apply` without a passing `verify` or with guards (queue, disk, mover, parity) off.
+  One difference doesn't fail `verify` (the owner's yes, 2026-12-28; [docs/write-gates.md](docs/write-gates.md)): a movie that
+  only waits to move to its Lossless copy. The sweep never searches it, and queue cleaning's removals stay paused. Never
+  widen it.
   With a `static` connection the cache, mover and parity guards don't run (the queue, indexer, arr-health and
   other guards do, plus any `sweep.disk_guards`); say so first. Never turn the container's sweep on until the page
   shows `VERIFY PASSED` for the current config and the guards work (or the owner has heard that the cache, mover and
