@@ -70,6 +70,12 @@ class StorageWalker:
         self.max_files, self.seen, self.stopped = max_files, 0, False
         self.forbid = [os.path.normpath(x) for x in forbid]
         self.entered = []                  # every folder walked, for the tests
+        self.unread = {}                   # 1.2.6: the folders that couldn't be read, or not whole, in the order met
+
+    def failed(self, e, folder=None):
+        """os.walk's onerror, and a file of folder that can't be looked at: gone since it was listed is no failure"""
+        if not not_there(e):
+            self.unread[os.path.normpath(str(folder or e.filename))] = True
 
     def forbidden(self, path):
         return usenet_forbidden(path, self.forbid) or \
@@ -83,7 +89,7 @@ class StorageWalker:
                 self.forbidden(os.path.realpath(root)) or not os.path.isdir(root):
             return
         prune = {os.path.normpath(x) for x in prune}
-        for d, dirs, files in os.walk(root, followlinks=False):
+        for d, dirs, files in os.walk(root, followlinks=False, onerror=self.failed):
             self.entered.append(d)
             dirs[:] = sorted(x for x in dirs if not self.forbidden(os.path.join(d, x))
                              and os.path.normpath(os.path.join(d, x)) not in prune
@@ -96,7 +102,8 @@ class StorageWalker:
                 p = os.path.join(d, f)
                 try:
                     st = os.lstat(p)
-                except OSError:
+                except OSError as e:
+                    self.failed(e, d)
                     continue
                 if (st.st_mode & 0o170000) == 0o100000:
                     yield p, st
@@ -557,6 +564,12 @@ def folder_delete_refusal(model, path, others, unread):
     mine = _both_paths(sc, path)
     lp = _map_path(str(path), sc["path_map"]) if sc else None
     here, places = bool(lp) and os.path.isdir(lp), {}
+    if lp and not here and any(o.get("path") for _c, _a, items in others.values() for o in items):
+        try:
+            os.stat(lp)
+        except OSError as e:                         # 1.2.6: it is there and can't be looked at: the checks below would see nothing
+            if not not_there(e):
+                return "its folder can't be read here, and another library may use the same one"
     for x, (cli, app, items) in others.items():
         for o in items:
             if not o.get("path"):
@@ -1317,7 +1330,7 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
     pm, exts = conf["path_map"], conf["video_ext"]
     w = walker or StorageWalker(conf["max_files"], forbid)
     rep = {"untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [], "stopped": None, "files_seen": 0,
-           "roots": []}
+           "roots": [], "unread": [], "unread_count": 0}
     tracked = {}                           # local path -> (instance, item, file)
     for n, d in sorted(per.items()):
         for it, f in d["files"]:
@@ -1446,7 +1459,15 @@ def storage_fs_audit(per, conf, forbid=(), qbit_roots=(), now_ts=None, max_untra
             oldest = st.st_mtime if oldest is None else min(oldest, st.st_mtime)
         rep["recycle_bins"][n] = {"path": rb, "gb": round(size / 1e9, 2), "files": count,
                                   "oldest_days": round((now_ts - oldest) / 86400) if oldest is not None else None}
+        shut = [x for x in w.unread if _path_under(x, os.path.normpath(lr))]
+        if shut and not count:                       # 1.2.6: nothing of it could be read: that isn't an empty bin
+            rep["recycle_bins"][n] = {"path": rb, "note": "couldn't be read: not measured"}
+        elif shut:
+            rep["recycle_bins"][n]["part"] = True
     rep["files_seen"] = w.seen
+    if w.unread:
+        rep["unread"], rep["unread_count"] = list(w.unread)[:UNREAD_MAX], len(w.unread)
+        rep["notes"].append(shut_folders_words(rep["unread"], len(w.unread)) + ". What is in them is missing from these lists")
     if w.stopped:
         rep["stopped"] = (f"stopped walking after storage.max_files ({conf['max_files']}) files: the results are "
                           "partial. Raise max_files to see everything.")
@@ -1920,7 +1941,7 @@ def cmd_storage_audit(model, args):
     space = {n: storage_space(d["app"], d["files"], d["profiles"], d["items"]) for n, d in per.items()
              if not d["error"]}
     fs = {"ran": False, "skipped": None, "untracked": [], "not_linked": [], "recycle_bins": {}, "notes": [],
-          "stopped": None, "files_seen": 0, "roots": []}
+          "stopped": None, "files_seen": 0, "roots": [], "unread": [], "unread_count": 0}
     par_why = storage_parity_running(model) if conf else ""
     if not conf:
         fs["skipped"] = "no storage block, so no folder was walked"
@@ -2011,7 +2032,7 @@ def cmd_storage_audit(model, args):
             if "note" in b:
                 print(f"  RECYCLE BIN {n}: {b['path']} {b['note']}")
             else:
-                print(f"  RECYCLE BIN {n}: {b['gb']:.1f} GB in {b['files']} file(s)"
+                print(f"  RECYCLE BIN {n}: {'at least ' if b.get('part') else ''}{b['gb']:.1f} GB in {b['files']} file(s)"
                       + (f", oldest {b['oldest_days']} d" if b["oldest_days"] is not None else ""))
         for note in f["notes"]:
             print(f"  note: {note}")
@@ -2021,7 +2042,9 @@ def cmd_storage_audit(model, args):
     found = bool(dups or fs["ran"] and (f["untracked_count"] or f["not_linked_count"]))
     print(f"\nSTORAGE AUDIT: {len(dups)} duplicate(s), {n4k} 4K cop{'y' if n4k == 1 else 'ies'}, "
           + (f"{f['untracked_count']} untracked file(s) ({f['untracked_gb']:.1f} GB), {f['not_linked_count']} not "
-             f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)" if fs["ran"] else "file-system checks not run")
+             f"hardlinked ({f['not_linked_gb']:.1f} GB on disk twice)"
+             + (f", {plural_n(f['unread_count'], 'folder')} not read" if f["unread_count"] else "")
+             if fs["ran"] else "file-system checks not run")
           + ". It only reads: nothing was deleted, moved or renamed.")
     return 1 if found else 0
 
@@ -2767,25 +2790,39 @@ def quarantine_forbid(model_or_c):
     return usenet_client_dirs(model_or_c.c if hasattr(model_or_c, "c") else (model_or_c or {}))
 
 
-def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX):
+def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=QUARANTINE_LIST_MAX, unread=None):
     """read-only: every dated quarantine folder under the media roots -> [{"root", "day", "date", "age_days",
     "expired", "files", "bytes", "linked" and "linked_bytes": those of them with another hardlink, "rows": [{"id", "path",
-    "rel", "size", "mtime", "links"}], "listed_all"}], oldest first.
+    "rel", "size", "mtime", "links"}], "listed_all"}], oldest first. unread: a list that gets each folder that couldn't be
+    read, or not whole (1.2.6): a media root that isn't here, its quarantine, a dated folder or one inside it.
     Symlinked folders are not entered, symlinks are not listed, Usenet folders are never walked."""
     today = today or datetime.date.today()
-    out, listed = [], 0
+    out, listed, shut = [], 0, {}
+
+    def is_dir(p):
+        """a folder that is here; one that can't be looked at is named"""
+        try:
+            return stat.S_ISDIR(os.lstat(p).st_mode)
+        except OSError as e:
+            if not not_there(e):
+                shut[p] = True
+            return False
+    for x in sorted({os.path.realpath(x) for x in roots}):
+        if not os.path.isdir(x):
+            shut[x] = True
     for root, qname in [(r, d) for r in sorted({os.path.realpath(x) for x in roots}) for d in QUARANTINE_DIRS]:
         qd = os.path.join(root, qname)
-        if os.path.islink(qd) or not os.path.isdir(qd) or usenet_forbidden(qd, forbid):
+        if usenet_forbidden(qd, forbid) or not is_dir(qd):
             continue
         try:
             days = sorted(os.listdir(qd))
         except OSError:
+            shut[qd] = True
             continue
         for day in days:
             dd = os.path.join(qd, day)
             dt = quarantine_day(day)
-            if dt is None or os.path.islink(dd) or not os.path.isdir(dd):
+            if dt is None or not is_dir(dd):
                 continue
             age = (today - dt).days
             f = {"root": root, "dir": qname, "day": day, "date": dt.isoformat(), "age_days": age,
@@ -2803,8 +2840,13 @@ def quarantine_inventory(roots, forbid=(), today=None, expire_days=30, list_max=
                                       "size": st.st_size, "mtime": int(st.st_mtime), "links": st.st_nlink})
                 else:
                     f["listed_all"] = False
+            if w.unread:
+                f["unread"] = len(w.unread)
+                shut.update(w.unread)
             out.append(f)
     out.sort(key=lambda x: (x["day"], x["root"]))
+    if unread is not None:
+        unread += list(shut)
     return out
 
 
