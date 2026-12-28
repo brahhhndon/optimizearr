@@ -162,8 +162,8 @@ class Move(unittest.TestCase):
         self.assertTrue(rows[0]["ok"])
         self.assertFalse(rows[1]["ok"])                            # the arr still lists it
         self.assertIn("still used", rows[1]["why"])
-        f = {"do": "quarantine", "target": ",".join(self.ids(self.stray, self.kept))}               # 1.2.8 (151)
-        self.assertEqual(S.client_confirm_target(f, self.out[-1]["preview"]), self.ids(self.stray)[0])
+        f = {"do": "quarantine", "target": self.ids(self.stray, self.kept)}               # 1.2.8 (151)
+        self.assertEqual(S.client_confirm_target(f, self.out[-1]["preview"]), self.ids(self.stray))
         self.assertTrue(os.path.exists(self.stray))                # a preview moves nothing
         with self.assertRaises(T.Abort):                           # the danger confirm's tick box
             self.act("quarantine", self.ids(self.stray))

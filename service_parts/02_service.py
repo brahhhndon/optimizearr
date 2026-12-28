@@ -12289,6 +12289,15 @@ class Service(PushRetry):
         self._storage_files_cache = (key, d)
         return d
 
+    def storage_files_held(self):
+        """storage_files' answer when it is in memory and still the file's; None, and nothing is read, when it isn't"""
+        got = getattr(self, "_storage_files_cache", None)
+        try:
+            st = os.stat(os.path.join(self.state_dir, arrtool.STORAGE_FILES))
+        except OSError:
+            return None
+        return got[1] if got and got[0] == (st.st_mtime_ns, st.st_size) else None
+
     def drop_idle_caches(self, idle=None):
         """forget storage-audit's file list when no page has read it for STORAGE_CACHE_IDLE seconds (it can be a few
         hundred MB on a large library; the next Storage page reads it again). Called from tick."""

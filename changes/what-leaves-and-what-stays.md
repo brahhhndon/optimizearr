@@ -9,3 +9,5 @@
 - **Turning off per-season rules gives the whole series a new grace period.** It kept the old date of its one season.
 - **The Monitor and Unmonitor confirms now say that Sonarr turns on every episode of a season,** and the Restore… confirm says how
   many of the titles it monitors again have no file now.
+- **Compare with now on Storage takes less memory on a large library.** It reads only what it compares, and uses the file list the
+  Storage page already holds.

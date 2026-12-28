@@ -1893,11 +1893,28 @@ def read_storage_copy(state_dir, name):
         return None
 
 
+STORAGE_GONE_KEEP = ("lib", "app", "item", "tmdb", "tvdb", "title", "year", "season", "size")      # what storage_gone reads, and path
+
+
+def storage_slim():
+    """an object_hook for json.load that keeps of a file's row only what storage_gone reads, while the list is read: a large list
+    whole takes several times the memory (1.2.8, gone-1). A new one for each read: it keeps one string for each repeated title"""
+    one = {}
+
+    def hook(o):
+        if not isinstance(o.get("path"), str):         # the list itself, or its count of files by library
+            return o
+        out = {k: one.setdefault(o[k], o[k]) if isinstance(o[k], str) else o[k] for k in STORAGE_GONE_KEEP if k in o}
+        out["path"] = os.path.basename(o["path"])
+        return out
+    return hook
+
+
 def storage_copy_files(state_dir, name):
-    """a dated copy as read_storage_files gives the current list, or None when it isn't one or is damaged (1.2.7)"""
+    """a dated copy as read_storage_files(slim=True) gives the current list, or None when it isn't one or is damaged (1.2.7)"""
     data = read_storage_copy(state_dir, name)
     try:
-        d = json.loads(gzip.decompress(data)) if data else None
+        d = json.loads(gzip.decompress(data), object_hook=storage_slim()) if data else None
     except (OSError, ValueError, EOFError, zlib.error):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list) or not isinstance(d.get("libs"), dict):
@@ -2053,14 +2070,15 @@ def keep_storage_copy(model, libs):
     return notes
 
 
-def read_storage_files(state_dir):
-    """-> {"at", "files": [rows], "libs": {library that was read: its files}, or None from an older check} or None"""
+def read_storage_files(state_dir, slim=False):
+    """-> {"at", "files": [rows], "libs": {library that was read: its files}, or None from an older check} or None. slim: rows
+    with only what storage_gone reads"""
     d = statedb.read_snapshot(state_dir, STORAGE_FILES) if os.path.exists(os.path.join(state_dir, STORAGE_FILES)) \
         else None
     try:
         if d is None:
             with gzip.open(os.path.join(state_dir, STORAGE_FILES), "rt", encoding="utf-8") as fh:
-                d = json.load(fh)
+                d = json.load(fh, object_hook=storage_slim() if slim else None)
     except (OSError, ValueError, EOFError):
         return None
     if not isinstance(d, dict) or not isinstance(d.get("files"), list):
