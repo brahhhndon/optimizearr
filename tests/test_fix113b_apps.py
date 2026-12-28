@@ -275,7 +275,7 @@ NOT_BY_NAME = [(t, re.compile(rx, re.I), why) for t, rx, why in (
     (None, r"(?:An? )?(?:address|url|.* address)\b.*", "an address: every app card has one"),
     (None, r".*\b(?:password|token|key|user name|login)\b.*", "a secret or a login: the card's own name finds it"),
     ("integrations", r".* · no Radarr or Sonarr folder in it.*", "one tick for each Plex library, by the library's name"),
-    ("notifications", r"Type|Send", "a part of a target: Notification targets"),
+    ("notifications", r"Type", "a part of a target: Notification targets"),
     ("general", r"Check it, reading|This server has none", "an answer to a safety check: Safety checks finds its card"),
     ("libraries", r".*", "named after a library, a style or a folder: Settings › Libraries is one table"),
     ("import", r".*", "the import's own form"),

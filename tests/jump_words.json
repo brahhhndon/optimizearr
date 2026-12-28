@@ -47,6 +47,6 @@
   ["/settings?tab=schedule&open=sweep#job-sweep-pace", [["", "titles a batch"], ["", "min between batches"], ["", "GB to keep free"], ["", "searched first"], ["", "skip titles a search can't fix"], ["", "Wrong audio language"], ["", "4K HDR fix"], ["", "Broken files"]]],
   ["/settings?tab=schedule&open=posters#job-posters", [["", "new posters a night"]]],
   ["/settings?tab=schedule&open=qbit-category#job-qbit-category", [["", "change the categories"]]],
-  ["/settings?tab=notifications#notify-targets", [["", "Chat id"], ["", "Include titles and details"], ["", "Leaving Soon only, for the household"], ["", "For one requester only"], ["", "Discord: as an embed colored by severity"]]]
+  ["/settings?tab=notifications#notify-targets", [["", "Chat id"], ["", "Include titles and details"], ["", "Leaving Soon only, for the household"], ["", "For one requester only"], ["", "Discord: as an embed colored by severity"], ["", "Send"]]]
  ]
 }
