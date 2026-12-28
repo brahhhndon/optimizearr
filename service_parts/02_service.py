@@ -1532,6 +1532,8 @@ class Service(PushRetry):
         over = ((self.cfg.get("notify") or {}).get("levels") or {})
         for k in (key, key.split(":")[0]):
             if over.get(k) in LEVEL_RANK and over.get(k) != "resolved" and key not in ALWAYS_PUSH:
+                if k != key == DISK_STEADY_ALERT and LEVEL_RANK[over[k]] > LEVEL_RANK["low"]:
+                    continue                     # the disk alert's own level may lower this quiet notice, never raise it
                 return over[k]
         if default:
             return default
@@ -1602,8 +1604,11 @@ class Service(PushRetry):
                 return True
             # sent_to: the targets that took a push of it (_push_done), so its resolved message goes to exactly those
             self.problems[key] = {"since": iso(now), "reminders": 0, "msg": msg[:400], "sent_to": []}
-            # an older "fixed" that still waits would be wrong now, under any of its names
-            self._push_forget(problem_parts(key, self.problems[key]) | {part}, "resolved")
+            # an older "fixed" that still waits would be wrong now, under any of its names. Its target took the alert before
+            # and never heard that it ended: it hears when this one does
+            names = problem_parts(key, self.problems[key]) | {part}
+            self.problems[key]["sent_to"] = sorted({w["id"] for w in self.push_wait if w["level"] == "resolved" and w["key"] in names})
+            self._push_forget(names, "resolved")
         else:
             last = parse_iso(self.alerts.get(key))
             if last and (now - last).total_seconds() < ALERT_EVERY and key not in EVERY_RUN_ALERTS:
@@ -2089,8 +2094,11 @@ class Service(PushRetry):
         if p:                                    # an alert from before 1.1.8 names its libraries only in its text
             held = set(p.get("libs") or DISK_NAMES_RX.findall(str(p.get("msg") or "")) or libs)
         low, calm = [], []
+        away = set(_strs((self.problems.get(APP_DOWN_ALERT) or {}).get("libs"))) - held
         for n, v in libs.items():
             v = forecast_shown(v)
+            if n in away and not v.get("low"):
+                continue                         # 1.2.7: its app doesn't answer, which is said: an old number is no news
             if v.get("days_left") is not None and v["days_left"] < days:
                 if v.get("steady") and not v.get("low"):
                     calm.append((v["days_left"], n))
