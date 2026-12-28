@@ -47,6 +47,16 @@ class FleetAlert(C.ServiceBase):
         self.assertNotIn("fleet problems", svc.problems)
         self.assertIn("fixed: App problems", self.got[-1][0])
 
+    def test_what_was_not_checked_is_not_solved(self):
+        """1.2.10 (S10-3)"""
+        svc = self.svc()
+        self.run_fleet(svc, 1, line(1, 1))
+        self.run_fleet(svc, 0, "NOT CHECKED: prowlarr", line(0, 0))
+        self.assertIn("fleet problems", svc.problems)
+        self.assertEqual(len(self.got), 1, self.got)
+        self.run_fleet(svc, 0, line(0, 0))
+        self.assertNotIn("fleet problems", svc.problems)
+
     def test_no_problem_open_and_nothing_new_says_nothing(self):
         svc = self.svc()
         self.run_fleet(svc, 0, line(26, 0))

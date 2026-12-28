@@ -6,6 +6,7 @@
 # RefreshSeries, the safe command, so the arr notices and applies its own "unmonitor deleted" setting. At most
 # max_per_run (20) per run; the rest wait for the next. It never deletes anything.
 DETECT_DELETIONS_DEFAULTS = {"max_per_run": 20, "instances": None}
+DETECT_EMPTY_RUNS = 3          # empty answers in a row before a library that had titles counts as empty
 DETECT_DELETIONS_STATE = "detect-deletions-state.json"
 DETECT_DELETIONS_REPORT = "detect-deletions.json"
 KNOWN_CONFIG_KEYS.add("detect_deletions")
@@ -64,6 +65,15 @@ def cmd_detect_deletions(model, args):
             if send:
                 new_state[n] = {"at": int(now_ts), "files": cur}
             continue
+        if not cur and prev["files"]:
+            # 1.2.10 (S10-6): "no titles" after some is a list that didn't come, not a library that went: the counts and
+            # the history's start are kept, until it says so DETECT_EMPTY_RUNS times in a row
+            empty = (prev["empty"] if _plain_int(prev.get("empty")) else 0) + 1
+            if empty < DETECT_EMPTY_RUNS:
+                r["error"] = f"not read: it lists no titles, and had {len(prev['files'])}. The last counts are kept"
+                if send:
+                    new_state[n] = dict(prev, empty=empty)
+                continue
         cands = {i: f"{c} → {cur[i]} file(s)" for i, c in prev["files"].items()
                  if _plain_int(c) and c > 0 and i in cur and cur[i] < c}
         # a MissingFromDisk title not refreshed last run (over the cap, or its Refresh failed): its count didn't
@@ -1345,6 +1355,72 @@ def _safe_get(cli, path, default=None):
         return default
 
 
+# 1.2.10 (S10-3): what the settings check reads -> (its words on "not checked: ...", the checks that need it). A check
+# as "name:sev" needs it for its findings of that severity only
+LINT_READS = {
+    "/config/mediamanagement": ("Media Management settings", (
+        "recycle-bin", "propers", "hardlinks", "mediainfo", "episode-title", "root-free")),
+    "/rootfolder": ("root folders", ("recycle-bin:danger", "root-folder", "root-free", "unmapped-folders")),
+    "/remotepathmapping": ("remote path mappings", ("recycle-bin:danger",)),
+    "/customformat": ("custom formats", ("propers", "cf-duplicate", "cf-size-zero")),
+    "/config/downloadclient": ("failed download settings", ("completed-handling", "redownload")),
+    "/config/importlist": ("import list settings", ("import-list-sync",)),
+    "/importlist": ("import lists", ("import-list-sync",)),
+    "/indexer": ("indexers", ("indexer-blocklist",)),
+    "/qualityprofile": ("quality profiles", ("cutoff-score",)),
+    "/config/naming": ("naming", ("naming-space",)),
+    "/downloadclient": ("download clients", ("delay-profile",)),
+    "/delayprofile": ("delay profiles", ("delay-profile",)),
+    "/movie": ("titles", ("availability",)),
+    "/releaseprofile": ("release profiles", ("release-profile",)),
+    "/tag/detail": ("tags", ("unused-tag",)),
+    "/system/task": ("scheduled tasks", ("stuck-task",)),
+    "/system/backup": ("backups", ("backup-age",)),
+    "/config/indexer": ("indexer settings", ()),
+}
+
+
+def read_noted(cli, path, default, missed, kind=None):
+    """_safe_get for the settings check: a read that failed, or an answer that isn't kind (default's own), is noted in
+    missed ({words: checks}, LINT_READS) and never read as "none". The app's own 404 is an address this version lacks:
+    not a failed read (one with a web page in it is a proxy's). An empty /config block is no answer: it has an id"""
+    try:
+        got = cli.get(path)
+    except Exception as e:                           # noqa: BLE001  a report: never stops the fleet check
+        if re.search(r"\bHTTP 404\b(?!\s*<)", str(e)):
+            return default
+        got = None
+    if isinstance(got, kind or type(default)) and (got or not path.startswith("/config/")):
+        return got
+    words, needs = LINT_READS[path]
+    missed[words] = needs
+    return default
+
+
+def keep_unread(insts, prev, missed):
+    """1.2.10 (S10-3): a check that couldn't be read keeps what the last report found (and the settings it read), and one
+    line says what wasn't checked: a finding is gone only when the read behind it worked. insts: this run's,
+    prev: the last report's, missed: {library: {words: checks}}"""
+    was = prev.get("instances") if isinstance(prev.get("instances"), dict) else {}
+    for n, miss in missed.items():
+        r, old = insts.get(n), was.get(n) if isinstance(was.get(n), dict) else {}
+        if not miss or r is None:
+            continue
+        needs = {c for v in miss.values() for c in v}
+        have = {(f["check"], f["msg"]) for f in r["findings"]}
+        kept = [f for f in old.get("findings") or [] if isinstance(f, dict) and
+                {f.get("check"), f"{f.get('check')}:{f.get('sev')}"} & needs and (f["check"], f.get("msg")) not in have]
+        r["findings"] += kept
+        if isinstance(old.get("settings"), dict):
+            r["settings"] = dict(old["settings"], **(r.get("settings") or {}))
+        if "file-loss:danger" in needs and isinstance(old.get("file_loss"), dict):
+            r.setdefault("file_loss", old["file_loss"])
+        r["findings"].append(finding("info", "not-checked", f"not checked: {', '.join(sorted(miss))}"
+                                     + (". What the last check found there is kept" if kept else ""),
+                                     "Press Check again on Apps; if it stays, look in the app's log"))
+        r["findings"].sort(key=lambda x: SEV_ORDER.get(x.get("sev"), 3))
+
+
 def _paths_under(path, roots):
     p = (path or "").rstrip("/") + "/"
     return [r for r in roots if r and p.startswith(r.rstrip("/") + "/")]
@@ -1381,13 +1457,18 @@ def cutoff_titles(findings, items):
                      ". No monitored title uses this profile, so it does nothing now")
 
 
-def lint_instance(model, n, app, cli, now_ts=None):
-    """-> (findings, settings snapshot). Every read is defensive: a field this version lacks is "not checked"."""
+def lint_instance(model, n, app, cli, now_ts=None, missed=None):
+    """-> (findings, settings snapshot). Every read is defensive: a field this version lacks is "not checked", and
+    missed (a dict) gets what couldn't be read (read_noted)."""
     F, S = [], {}
     now_ts = now_ts or time.time()
-    mm = _safe_get(cli, "/config/mediamanagement", {}) or {}
-    roots = [r.get("path") for r in _safe_get(cli, "/rootfolder", []) or []]
-    rpm = [m.get("localPath") for m in _safe_get(cli, "/remotepathmapping", []) or []]
+    missed = {} if missed is None else missed
+
+    def read(path, default):
+        return read_noted(cli, path, default, missed)
+    mm = read("/config/mediamanagement", {})
+    roots = [r.get("path") for r in read("/rootfolder", [])]
+    rpm = [m.get("localPath") for m in read("/remotepathmapping", [])]
     rb = (mm.get("recycleBin") or "").strip()
     if "recycleBin" in mm:
         dl_hit = _paths_under(rb, rpm) or re.search(r"/(usenet|torrents|downloads?)(/|$)", rb, re.I)
@@ -1402,7 +1483,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
         elif not rb:
             F.append(finding("warn", "recycle-bin", "no recycle bin: upgrades and deletes are permanent",
                              f"Set a folder of its own, e.g. /data/recycle/{n}/: Settings → Media Management → Recycling Bin"))
-    cfs = _safe_get(cli, "/customformat", []) or []
+    cfs = read("/customformat", [])
     if mm.get("downloadPropersAndRepacks") not in (None, "doNotPrefer") and \
             any(re.search(r"repack|proper", c.get("name") or "", re.I) for c in cfs):
         F.append(finding("warn", "propers", f"Propers and Repacks is '{arr_value_words(mm['downloadPropersAndRepacks'])}' while a "
@@ -1428,7 +1509,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
                          "Turn on Use Hardlinks instead of Copy: Settings → Media Management"))
     if mm.get("enableMediaInfo") is False:
         F.append(finding("warn", "mediainfo", MEDIAINFO_OFF_WHY, MEDIAINFO_FIX))
-    dlc = _safe_get(cli, "/config/downloadclient", {}) or {}
+    dlc = read("/config/downloadclient", {})
     if dlc.get("enableCompletedDownloadHandling") is False:
         F.append(finding("danger", "completed-handling", "Completed Download Handling is off: nothing imports",
                          "Turn on Completed Download Handling: Settings → Download Clients"))
@@ -1438,14 +1519,14 @@ def lint_instance(model, n, app, cli, now_ts=None):
             F.append(finding("warn", "redownload", f"{what} is off: a removed or failed download is not replaced "
                              "(queue-clean's \"search again\" then does nothing)",
                              f"Turn on {what}: Settings → Download Clients → Failed Download Handling"))
-    il = _safe_get(cli, "/config/importlist", {}) or {}
-    lists = _safe_get(cli, "/importlist", []) or []
+    il = read("/config/importlist", {})
+    lists = read("/importlist", [])
     lvl = il.get("listSyncLevel")
     if lvl and "delete" in str(lvl).lower() and lists:
         F.append(finding("danger", "import-list-sync", f"import list sync level '{lvl}': a title dropped from a list "
                          "is removed with its files", "Set Clean Library Level to Log only: Settings → Import Lists"))
     off, off_ids, own_ids, synced = [], [], [], []
-    for ix in _safe_get(cli, "/indexer", []) or []:
+    for ix in read("/indexer", []):
         fl = {f.get("name"): f.get("value") for f in ix.get("fields") or []
               if f.get("name") == REJECT_BLOCKLISTED_FIELD}
         if fl.get(REJECT_BLOCKLISTED_FIELD) is False and ix.get("protocol") == "torrent" \
@@ -1464,7 +1545,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
                                   **(dict({"prowlarr": "all" if all(synced) else "some"},
                                           **({"own": own_ids[:FIX_TARGETS_MAX]} if own_ids else {})) if any(synced) else {})),
                          names=off))
-    for p in _safe_get(cli, "/qualityprofile", []) or []:
+    for p in read("/qualityprofile", []):
         pos = sum(max(0, fi.get("score") or 0) for fi in p.get("formatItems") or [])
         cut = p.get("cutoffFormatScore")
         if p.get("upgradeAllowed") and cut is not None and pos and cut > pos:
@@ -1473,7 +1554,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
                              "Lower Upgrade Until Custom Format Score: Settings → Profiles",
                              ref={"profile": p.get("id"), "cutoff": cut, "max": pos} if _plain_int(p.get("id")) and
                              _plain_int(pos) else None))
-    nm = _safe_get(cli, "/config/naming", {}) or {}
+    nm = read("/config/naming", {})
     for k, v in nm.items():
         if isinstance(v, str) and k.endswith("Format") and v != v.strip():
             F.append(finding("warn", "naming-space", f"naming {k} has leading/trailing space: {v!r} (folders ending "
@@ -1482,9 +1563,10 @@ def lint_instance(model, n, app, cli, now_ts=None):
         F.append(finding("info", "episode-title", "Episode Title Required is 'always': a fresh episode with a TBA "
                          "title waits up to 12 h for the next refresh", "Set Only for Bulk Season Releases: Settings → "
                          "Media Management → Episode Title Required", ref={"value": "always"}))
-    clients_dl = _safe_get(cli, "/downloadclient", []) or []
+    clients_dl = read("/downloadclient", [])
     protos = {c.get("protocol") for c in clients_dl if c.get("enable")}
-    for d in _safe_get(cli, "/delayprofile", []) or []:
+    delays = read("/delayprofile", [])
+    for d in delays if "download clients" not in missed else []:     # not read: not "no client is enabled"
         pp = d.get("preferredProtocol")
         if pp and pp not in protos and d.get(f"enable{str(pp).capitalize()}", True):
             to = {"usenet": "torrent", "torrent": "usenet"}.get(pp)
@@ -1499,9 +1581,10 @@ def lint_instance(model, n, app, cli, now_ts=None):
                              ref=dict({"delay": d["id"], "protocol": pp, "to": to},
                                       **({} if wait is None else {"wait": wait})) if ok else None))
     if app == "radarr":
-        items = _safe_get(cli, "/movie", []) or []
+        items = read("/movie", [])
         hist = collections.Counter(m.get("minimumAvailability") for m in items if m.get("monitored"))
-        S["minimumAvailability"] = dict(hist)
+        if "titles" not in missed:
+            S["minimumAvailability"] = dict(hist)
         if hist.get("announced"):
             F.append(finding("info", "availability", f"{hist['announced']} monitored movie(s) with Minimum Availability "
                              "'Announced': they can grab cam/telesync releases before release",
@@ -1519,7 +1602,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
             except re.error:
                 return False
         return t.lower() in title.lower()
-    for rp in _safe_get(cli, "/releaseprofile", []) or []:
+    for rp in read("/releaseprofile", []):
         if rp.get("enabled") is False:
             continue
         ign = rp.get("ignored") or []
@@ -1532,14 +1615,15 @@ def lint_instance(model, n, app, cli, now_ts=None):
             F.append(finding("warn", "release-profile", f"release profile '{rp.get('name') or rp.get('id')}' rejects "
                              f"tier release names: {', '.join(bad)}", "Remove those terms: Settings → Profiles → Release Profiles"))
     # hygiene
-    rf = _safe_get(cli, "/rootfolder", []) or []
+    rf = read("/rootfolder", [])
     unm = []
     for r in rf:
         if r.get("accessible") is False:
             F.append(finding("danger", "root-folder", f"root folder {r.get('path')} is not accessible (disk or mount "
                              "missing?)", "Check the array and the container's path mapping"))
         unm += [u.get("name") for u in r.get("unmappedFolders") or []]
-    S["unmapped"] = len(unm)
+    if "root folders" not in missed:
+        S["unmapped"] = len(unm)
     floor = int(mm.get("minimumFreeSpaceWhenImporting") or 0) * 1048576 + ROOT_FREE_MARGIN_GB * 1e9
     for r in rf:
         free = r.get("freeSpace")
@@ -1552,17 +1636,17 @@ def lint_instance(model, n, app, cli, now_ts=None):
         F.append(finding("info", "unmapped-folders", f"{len(unm)} folder{'' if len(unm) == 1 else 's'} in the root "
                          "folders that no title owns: " + ", ".join(unm[:8]) + (" …" if len(unm) > 8 else ""),
                          "Import them with Library Import, or move them out (never deleted by this tool)", names=unm[:8]))
-    for t in _safe_get(cli, "/tag/detail", []) or []:
+    for t in read("/tag/detail", []):
         if not any(v for k, v in t.items() if k.endswith("Ids")):
             F.append(finding("info", "unused-tag", f"tag '{t.get('label')}' is used by nothing",
                              "Delete it: Settings → Tags"))
-    for t in _safe_get(cli, "/system/task", []) or []:
+    for t in read("/system/task", []):
         iv, last = t.get("interval") or 0, parse_utc(t.get("lastExecution"))
         if iv > 0 and last and now_ts - last > 3 * iv * 60 and iv < 7 * 1440:
             F.append(finding("warn", "stuck-task", f"task '{t.get('name')}' last ran {int((now_ts - last) / 3600)} h "
                              f"ago (every {iv} min): the scheduler may be stuck", "Restart the container"))
     # the arr's own backups: Sonarr v5 (and any major upgrade) migrates the database, with no way back but a backup
-    bk = _safe_get(cli, "/system/backup", None)
+    bk = read_noted(cli, "/system/backup", None, missed, list)
     if isinstance(bk, list):
         times = [t for t in (parse_utc(b.get("time")) for b in bk) if t]
         if not times:
@@ -1580,7 +1664,7 @@ def lint_instance(model, n, app, cli, now_ts=None):
                             "skipFreeSpaceCheckWhenImporting", "minimumFreeSpaceWhenImporting", "enableMediaInfo")),
                       (dlc, ("enableCompletedDownloadHandling", "autoRedownloadFailed",
                              "autoRedownloadFailedFromInteractiveSearch")),
-                      (_safe_get(cli, "/config/indexer", {}) or {}, ("rssSyncInterval", "minimumAge", "retention",
+                      (read("/config/indexer", {}), ("rssSyncInterval", "minimumAge", "retention",
                                                                      "maximumSize", "availabilityDelay")),
                       (nm, ("renameEpisodes", "renameMovies", "replaceIllegalCharacters", "colonReplacementFormat",
                             "standardEpisodeFormat", "standardMovieFormat", "seriesFolderFormat", "seasonFolderFormat",
@@ -1589,7 +1673,8 @@ def lint_instance(model, n, app, cli, now_ts=None):
         for k in keys:
             if k in src:
                 S[k] = src[k]
-    S["recycleBin set"] = bool(rb) if "recycleBin" in mm else None
+    if "recycleBin" in mm:                 # not read, or a version without it: no value, so no difference either
+        S["recycleBin set"] = bool(rb)
     return F, S
 
 
@@ -1936,6 +2021,7 @@ def cmd_fleet(model, args):
                               and str(u).startswith(("http://", "https://"))}}
     arr_bases = {}
     titles = {}
+    prev_rep, missed = last_report(model, "fleet.json"), collections.defaultdict(dict)
     for n, (cli, app, ver) in sorted(clients.items()):
         r = {"app": app, "version": ver, "protected": model.protected(n), "health": [], "findings": []}
         if is_holyarrs(getattr(cli, "status_ident", None)):
@@ -1945,11 +2031,12 @@ def cmd_fleet(model, args):
         except Exception as e:
             r["findings"].append(finding("danger", "health", f"cannot read /health: {str(e)[:120]}"))
         try:
-            f, s = lint_instance(model, n, app, cli, now_ts)
+            f, s = lint_instance(model, n, app, cli, now_ts, missed[n])
             r["findings"] += f
             r["settings"] = s
         except Exception as e:
             r["findings"].append(finding("warn", "lint", f"settings not checked: {str(e)[:120]}"))
+            missed[n].update(LINT_READS.values())
         r["ui"] = link_base(re.sub(r"/api/v\d+$", "", getattr(cli, "base", "") or ""))
         # which download clients the arr itself uses (kinds only: no address, no login), for the setup wizard
         r["dl_kinds"] = sorted({k for dc in _safe_get(cli, "/downloadclient", []) or [] if isinstance(dc, dict)
@@ -1979,17 +2066,22 @@ def cmd_fleet(model, args):
                                              f"delete(s) in 7 days: {', '.join(t for t, _ in fl['missing_titles'][:5])}",
                                              "Check those titles' files are where Radarr/Sonarr expects them: Activity → "
                                              "History"))
-        except Exception as e:
-            r["findings"].append(finding("info", "file-loss", f"history not read: {str(e)[:100]}"))
+        except Exception:                    # noqa: BLE001  a report: never stops the fleet check
+            missed[n]["file deletes in its history"] = ("file-loss:danger",)
         r["findings"].sort(key=lambda x: SEV_ORDER.get(x["sev"], 3))
         out["instances"][n] = r
         arr_bases[n] = (cli, app, getattr(cli, "base", ""))
     # recycle bins shared between instances
     rb = collections.defaultdict(list)
     for n, (cli, app, ver) in clients.items():
-        p = ((_safe_get(cli, "/config/mediamanagement", {}) or {}).get("recycleBin") or "").rstrip("/")
+        mm = read_noted(cli, "/config/mediamanagement", {}, missed[n])
+        p = (mm.get("recycleBin") or "").rstrip("/")
         if p:
             rb[p].append(n)
+        if not mm:                          # a bin not read may be the one another library shares
+            for x, v in (prev_rep.get("instances") or {}).items():
+                if any(f.get("check") == "recycle-shared" for f in v.get("findings") or []):
+                    missed[x]["shared recycle bins"] = ("recycle-shared",)
     for p, ns in rb.items():
         if len(ns) > 1:
             for n in ns:
@@ -1998,7 +2090,8 @@ def cmd_fleet(model, args):
                                                                "Give each app its own folder: Settings → Media "
                                                                "Management → Recycling Bin"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
-    out["instances"].update(other_arrs(model, disc, args.only, skip))
+    out["instances"].update(other_arrs(model, disc, args.only, skip, missed=missed))
+    keep_unread(out["instances"], prev_rep, missed)
     out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
     out["coverage"] = []
     for a, b in sorted(fleet_pairs(model, set(titles)).items()):
@@ -2141,6 +2234,9 @@ def cmd_fleet(model, args):
     # what a library that wasn't read had alerted on isn't gone: it is not new when the library answers again
     keys |= {k for k in seen if isinstance(k, str) and "|unreachable|" not in k
              and k.split("|", 1)[0] in out["unreachable"]}
+    # 1.2.10 (S10-3): nor is what a read that failed this time had alerted on, here or in Prowlarr or qBittorrent
+    held = {k for k in seen - keys if isinstance(k, str) and seen_unread(k, out, missed, pcli is not None)}
+    keys |= held
     new = sorted(keys - seen, key=lambda k: ("|unreachable|" not in k, k))
     out["new"] = new
     if getattr(args, "only", None):   # keep what the libraries this run didn't read had already alerted on
@@ -2153,11 +2249,24 @@ def cmd_fleet(model, args):
               + connect_error_words(out["connect_errors"].get(n), lib_app_name(model, n)))
     if first:
         print("LOOK AGAIN: " + ", ".join(first))
+    if held:                               # the service keeps the open problem open (fleet_after)
+        print("NOT CHECKED: " + ", ".join(sorted({k.split("|", 1)[0] for k in held})))
     print(f"\nFLEET: {cnt['danger']} danger, {cnt['warn']} warning(s), {cnt['health_error']} health error(s) on "
           f"{len(out['instances'])} instance(s), {len(new)} new" + (f": {new[0].split('|', 1)[0]} "
                                                                    f"{new[0].split('|')[1]}" if new else "")
           + (f"; {len(out['unreachable_since'])} not reachable" if out["unreachable_since"] else ""))
     return 1 if new else 0
+
+
+def seen_unread(key, out, missed, has_prowlarr):
+    """whether what an alert was for (fleet-seen.json's "where|check|words") sits behind a read that failed this run"""
+    n, check = (key.split("|", 2) + [""])[:2]
+    if n in ("prowlarr", "qbit"):
+        rep = out.get(n)
+        return isinstance(rep, dict) and bool(rep.get("error")) and (n == "qbit" or has_prowlarr)
+    if check == "health":
+        return any(f["check"] in ("health", "unreachable") for f in (out["instances"].get(n) or {}).get("findings") or [])
+    return bool({check, f"{check}:danger"} & {c for v in (missed.get(n) or {}).values() for c in v})
 
 
 DOWN_AGAIN_AFTER = 120                 # seconds a library must stay unread before the Apps check alerts on it

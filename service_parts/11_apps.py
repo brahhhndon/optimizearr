@@ -122,6 +122,7 @@ CHECK_MEANS = {
     "file-loss": "The app deleted files it could no longer find on disk. Many at once means a disk or mount went "
                  "missing.",
     "health": "The app's health could not be read.",
+    "not-checked": "The app didn't answer a part of the check. That says nothing about those settings, good or bad.",
     "unreachable": "This app could not be read at all.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",

@@ -1673,7 +1673,8 @@ class Service(PushRetry):
         elif fleet_open_count(summ):
             if "fleet problems" in self.problems:
                 self.alert("fleet problems", text)
-        else:
+        elif not any(str(x).startswith("NOT CHECKED: ") for x in lines or []):
+            # 1.2.10 (S10-3): what couldn't be read this time isn't solved: the problem stays open
             self.resolve("fleet problems", "the Apps check found nothing wrong any more")
         if any(x.startswith("LOOK AGAIN: ") for x in lines or []) and self.next.get("fleet") is not None:
             self.next["fleet"] = min(self.next["fleet"], end + datetime.timedelta(seconds=FLEET_LOOK_AGAIN))
@@ -12401,6 +12402,7 @@ class Service(PushRetry):
         out["plex_check"] = None if not isinstance(pc, dict) else {
             "at": pc.get("at") if isinstance(pc.get("at"), str) else None, "counts": {str(k): _int(v) for k, v in (pc.get("counts") or {}).items()}
             if isinstance(pc.get("counts"), dict) else {},
+            "not_read": _strs(pc.get("not_read")),
             "instances": {n: {"files": _int(v.get("files")), "missing": _int(v.get("missing")),
                               "in_plex_roots": bool(v.get("in_plex_roots", True))}
                           for n, v in (pc.get("instances") if isinstance(pc.get("instances"), dict) else {}).items()
@@ -12463,7 +12465,8 @@ class Service(PushRetry):
         else:
             out["check"] = {
                 "at": str(pc.get("at") or mc.get("at") or "") or None, "error": None,
-                "watch_read": bool(pc.get("watch_read")),
+                "watch_read": bool(pc.get("watch_read")), "not_read": _strs(pc.get("not_read")),
+                "watch_unread": pc.get("watch_unread") is True,
                 "counts": {str(k): _int(v) for k, v in (pc.get("counts") or {}).items()}
                 if isinstance(pc.get("counts"), dict) else {},
                 "instances": {str(n): {"files": _int(v.get("files")), "missing": _int(v.get("missing")),
@@ -16497,7 +16500,9 @@ class Service(PushRetry):
         for kind in arrtool.MS_KINDS:            # media-check.json: Jellyfin and Emby, one report each
             r = ((mc or {}).get("servers") or {}).get(kind) if isinstance(mc, dict) and \
                 isinstance(mc.get("servers"), dict) else None
-            if isinstance(r, dict) and not r.get("error"):
+            if isinstance(r, dict) and r.get("error"):
+                r = r.get("last")                # 1.2.10: the server didn't answer: what the last good check found stays
+            if isinstance(r, dict):
                 srcs.append((kind, arrtool.MS_LABEL[kind], r))
         sec_lib = {}                     # (server, its library's name) -> the one arr library it holds
         lib_sec = {}                     # (server, arr library) -> the names of its libraries there
