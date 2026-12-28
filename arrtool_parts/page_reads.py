@@ -292,7 +292,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
             else:
                 rows.append(dict(base, lane="missing", reason=LANE_WHY["missing"]))
         elif mf.get("qualityCutoffNotMet") and not noup:
-            rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"]))
+            rows.append(dict(base, lane="cutoff", reason=LANE_WHY["cutoff"], file_ids=[mf["id"]] if mf.get("id") else None))
             f = dict(mf, **((ctx.get("mfile") or {}).get(it["id"]) or {}))
             _cutoff_hold(rows, notes, [f], [f], it, ctx, app)
         return rows
@@ -339,6 +339,7 @@ def _item_wanted(n, cli, app, it, ctx, notes, now_ts):
                 rows.append({"instance": n, "app": app, "id": it["id"], "title": it["title"], "season": sn, "gbh": 0,
                              "lane": lane, "gain": 0, "score": None, "last_search": min(d["last"]) or None,
                              "episodes": sorted(d[lane]), "path": None,
+                             "file_ids": file_id_list(f for f in files.values() if f.get("seasonNumber") == sn),
                              "reason": f"{LANE_WHY[lane]} ({len(d[lane])} episode(s))"})
                 here = [f for f in files.values() if f.get("seasonNumber") == sn]
                 if lane == "cutoff":
@@ -413,7 +414,8 @@ def _plan_rows(rows, lanes):
     """these rows as sweep_plan takes them, one lane after the other -> (lane, row, whether its lane is off). A title
     (a season) is in its first lane only, whether or not a guard holds it there. The caller sets each row's skip
     (plan_skip: an allow can lift its guard) before it asks for the next"""
-    seen, held = set(), set()
+    rows, held = until_gives_way(rows, lanes)
+    seen = set()
     for lane in LANE_ORDER:
         for r in (x for x in rows if x["lane"] == lane):
             if lane == "missing" and r.get("missing") and not r.get("by_episode") and season_key(r) in held:
@@ -599,6 +601,10 @@ def why_not(model, clients, query, season=None, now_ts=None, picks=None, light=F
         for x in fl:
             res["notes"].append(f"{'season ' + str(x['season']) + ': ' if x.get('season') not in ('', None) else ''}"
                                 f"the {x['lane']} lane won't search it: {x['reason']}")
+        for k in until_gives_way(rows, lanes)[1]:     # 1.2.9: not held after all: its place is the cutoff lane's
+            r = next(r for r in rows if r.get("guard") == "until" and season_key(r) == k)
+            res["notes"] = [x for x in res["notes"] if x != (
+                f"season {r['season']}: " if r["season"] not in ("", None) else "") + f"held: {r['guard_why']}"]
         if season is not None:
             rows = [r for r in rows if r["season"] == season]
             res["notes"] = [x for x in res["notes"] if not re.match(r"season \d+", x) or x.startswith(f"season {season}:")]

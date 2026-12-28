@@ -165,7 +165,8 @@ It scores a Keep, Efficient or Lossless copy of a profile named in `score_profil
 Keep copies stay off on purpose.
 
 **What it never replaces (1.1.1).** The upgrade search never makes a library worse than you chose. A target is
-held, listed but never searched, when its file is already at the profile's until score, carries a block format
+held, listed but never searched, when its file is already at the profile's until score (but one under the quality its
+profile wants is searched, in the `cutoff` lane: Radarr/Sonarr still takes a better quality), carries a block format
 (-10000; not when the arr's own quality says SDTV or DVD, or the name says XviD or DivX: that block is certain; nor when every block is a name match, a low-quality group or a dub or audio-description tag), came from a release you picked by hand (Interactive Search) or a manual import, scores more than one tier
 step lower than when it was grabbed (the scores moved, or the file isn't what its release name said; the drop
 made by the low score of **Let the upgrade search replace…** doesn't count), or belongs to a title that is mostly one compact
