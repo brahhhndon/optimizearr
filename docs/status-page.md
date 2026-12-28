@@ -2470,8 +2470,9 @@ Set `notify.ntfy_url` (or `notify.targets` for Gotify, Pushover, Telegram, Slack
 A weekly report is sent at `notify.weekly_at` (`"Sun 09:00"`). Old audits, plans, journals and backups are removed
 after the nightly audit (`service.retention`). Of the backups, `backups_keep` (20) of the backup job's and as many of those an Apply or a
 Restore took are kept, and always each library's newest one and its newest and oldest from before an Apply. Journals
-stay at least 30 days because Undo reads them. When the last cleanup isn't known, was more than 3 days ago or has a time
-later than now, the clock may be wrong: nothing is removed until the next night (1.2.11). A Hide whose time is over by a clock
+stay at least 30 days because Undo reads them. When the audit before isn't known, was more than 3 days ago or has a time
+later than now, the clock may be wrong: nothing is removed until the next night (1.2.11). An audit you run less often, such
+as weekly, cleans up from the fourth time on. A Hide whose time is over by a clock
 that ran ahead comes back when the clock is right again.
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the

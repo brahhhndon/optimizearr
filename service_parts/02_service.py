@@ -349,20 +349,27 @@ CLEANUP_WAIT_H = 20               # and then nothing is removed for so many hour
 
 
 def cleanup_due(last, now):
-    """1.2.11 (C2-3): may tonight's cleanup remove old files? Not when the last one isn't known, is later than now, or is more
-    than CLEANUP_GAP_DAYS ago: the clock may be wrong tonight, and a file looks old by the clock alone. The next night may. An
-    audit that runs less often (weekly) is no jump: a gap up to half as long again as the one before counts as usual.
-    last: the {"at", "gap", "held"} it returned before -> (may it, the new one)"""
+    """1.2.11 (C2-3): may tonight's cleanup remove old files? Not when the night before isn't known, is later than now, or is
+    more than CLEANUP_GAP_DAYS ago: the clock may be wrong tonight, and a file looks old by the clock alone. The next night
+    may. An audit that runs less often (weekly) is no jump: after two such gaps in a row of about the same length, a third up
+    to half as long again counts as usual. last: the {"at", "gaps", "held"} it returned before -> (why not, or "", the new one)"""
     last = last if isinstance(last, dict) else {}
     at, held = parse_iso(last.get("at")), parse_iso(last.get("held"))
     if at is None or at > now:
-        return False, {"at": iso(now), "gap": None, "held": iso(now)}
-    gap, usual = (now - at).total_seconds() / 86400, last.get("gap")
-    if gap > max(CLEANUP_GAP_DAYS, 1.5 * usual if isinstance(usual, (int, float)) and usual > CLEANUP_GAP_DAYS else 0):
-        return False, {"at": iso(now), "gap": gap, "held": iso(now)}
+        return ("the last audit's time is later than now" if at else "the time of the last audit isn't known yet"), \
+            {"at": iso(now), "gaps": [], "held": iso(now)}
+    gap, gaps = (now - at).total_seconds() / 86400, last.get("gaps")
+    gaps = [g for g in gaps if isinstance(g, (int, float))][-2:] if isinstance(gaps, list) else []
+    usual = len(gaps) == 2 and min(gaps) > CLEANUP_GAP_DAYS and max(gaps) <= 1.5 * min(gaps)
+    most = 1.5 * min(gaps) if usual else CLEANUP_GAP_DAYS
+    if gap * 24 >= CLEANUP_WAIT_H:                  # a second audit the same day says nothing about how often it runs
+        gaps = [*gaps[-1:], gap]
+    if gap > most:
+        return f"the last audit was {gap:.0f} days ago, so the clock may be wrong", {"at": iso(now), "gaps": gaps, "held": iso(now)}
     if held is not None and (now - held).total_seconds() < CLEANUP_WAIT_H * 3600:
-        return False, {"at": iso(now), "gap": usual, "held": iso(held)}
-    return True, {"at": iso(now), "gap": gap, "held": None}
+        return f"it waits {CLEANUP_WAIT_H} hours from {held:%m-%d %H:%M}, when the clock may have been wrong", \
+            {"at": iso(now), "gaps": gaps, "held": iso(held)}
+    return "", {"at": iso(now), "gaps": gaps, "held": None}
 
 
 class Service(PushRetry):
@@ -2083,15 +2090,16 @@ class Service(PushRetry):
         # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
         # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
         statedb.backup(self.state_dir, now=self.clock())
-        due, self.housekept = cleanup_due(getattr(self, "housekept", None), self.clock())
-        if not due:
-            self.log("service").write(f"{self.clock():%m-%d %H:%M} retention: nothing removed tonight: the last cleanup isn't known, "
-                                      "or its time is days away from now\n")
+        wait, self.housekept = cleanup_due(getattr(self, "housekept", None), self.clock())
+        if wait:
+            if self.svc.get("retention"):
+                self.log("service").write(f"{self.clock():%m-%d %H:%M} retention: nothing removed tonight: {wait}\n")
             self.state_size = tree_size(self.state_dir)
             return []
-        self.hides_over = {}
-        if getattr(self, "folder_hides", None):
-            self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
+        with self.lock:                             # a page may be taking folder Hides over (_carry_folder_hides)
+            self.hides_over = {}
+            if getattr(self, "folder_hides", None):
+                self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
         # the rows of journals that are gone and past the Undo's 60 days (a backup folder removed by count, or a
         # journals_days under 60: forget_journal_rows was asked once, while they were younger)
         statedb.forget_gone(self.state_dir, self.clock())

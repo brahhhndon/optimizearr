@@ -142,17 +142,53 @@ class ClockJumps(C.ServiceBase):
         def nights(*days):
             last, out = None, []
             for d in days:
-                ok, last = S.cleanup_due(json.loads(json.dumps(last)), t + datetime.timedelta(days=d))
-                out.append(ok)
+                why, last = S.cleanup_due(json.loads(json.dumps(last)), t + datetime.timedelta(days=d))
+                out.append(not why)
             return out
         self.assertEqual(nights(0, 1, 2, 3), [False, True, True, True])
         self.assertEqual(nights(0, 1, 4, 7.1, 8), [False, True, True, False, True])      # 3 days are fine, more are not
         self.assertEqual(nights(0, 1, 40, 41), [False, True, False, True])              # off for a month: one night later
         self.assertEqual(nights(0, 1, 366, 366.5, 2, 3), [False, True, False, False, False, True])
-        self.assertEqual(nights(0, 7, 14, 21, 28), [False, False, True, True, True])    # an audit that runs weekly
-        self.assertEqual(nights(0, 7, 14, 379, 21, 28), [False, False, True, False, False, False])
-        for bad in ("x", [], {"at": 3}, {"at": "x"}, {"at": S.iso(t), "gap": "x", "held": 5}):
+        self.assertEqual(nights(0, 1, 41, 92), [False, True, False, False])             # a long gap makes the next no usual one
+        self.assertEqual(nights(0, 1, 41, 48, 88), [False, True, False, False, False])  # nor do two of different lengths
+        self.assertEqual(nights(0, 7, 14, 21, 21.1, 28), [False, False, False, True, True, True])    # an audit that runs weekly
+        self.assertEqual(nights(0, 31, 59, 90, 120), [False, False, False, True, True])              # monthly
+        self.assertEqual(nights(0, 7, 14, 21, 386, 28, 35, 42, 49), [False, False, False, True, *[False] * 4, True])
+        for bad in ("x", [], {"at": 3}, {"at": "x"}, {"at": S.iso(t), "gaps": "x", "held": 5}, {"at": S.iso(t), "gaps": ["x", 7, None]}):
             S.cleanup_due(bad, t)
+
+    def test_the_log_says_why_nothing_was_removed(self):
+        svc, _near, _old, _there = self.housekeeping()
+
+        def said(**ahead):
+            p = os.path.join(svc.state_dir, "logs", "service.log")
+            n = os.path.getsize(p) if os.path.exists(p) else 0
+            self.night(svc, **ahead)
+            with open(p) as fh:
+                fh.seek(n)
+                return fh.read()
+        self.assertIn("isn't known yet", said())
+        self.assertIn("it waits 20 hours from 1", said(hours=1))
+        self.clock.advance(days=1)
+        said()
+        self.assertIn("the last audit was 365 days ago", said(days=365))
+        self.assertIn("later than now", said())
+        svc.svc["retention"] = None                                              # off: nothing would have been removed
+        self.assertNotIn("nothing removed", said())
+
+    def test_the_hides_are_cleaned_up_under_the_lock(self):
+        svc = self.housekeeping()[0]
+        self.night(svc)
+        self.clock.advance(days=1)
+        held, real = [], svc.lock
+
+        class Hides(dict):
+            def __setitem__(s, k, v):
+                held.append(real._is_owned())
+                dict.__setitem__(s, k, v)
+        svc.folder_hides = Hides(before={}, whole=[])
+        svc.housekeep()
+        self.assertEqual(held, [True])
 
     def test_a_few_seconds_back_changes_nothing(self):
         svc = self.service({"drift": {"every_hours": 6}})

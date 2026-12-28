@@ -343,6 +343,17 @@ class Backup(Base):
         self.assertEqual(sorted(os.listdir(os.path.join(self.sd, D.BACKUP_DIR))),
                          ["optimizearr-20261203.db", "optimizearr-20261204.db", "optimizearr-20261205.db"])
 
+    def test_copies_made_while_the_clock_ran_ahead_push_out_none(self):
+        """1.2.11: they count once their day comes"""
+        for y, day in ((2027, 1), (2027, 2), (2027, 3), (2026, 1), (2026, 2), (2026, 3), (2026, 4)):
+            dest = D.backup(self.sd, keep=3, now=datetime.datetime(y, 12, day))
+            self.assertTrue(os.path.exists(dest), dest)
+        there = lambda: sorted(os.listdir(os.path.dirname(dest)))
+        name = lambda *d: [f"optimizearr-{x}.db" for x in d]
+        self.assertEqual(there(), name(20261202, 20261203, 20261204, 20271201, 20271202, 20271203))
+        dest = D.backup(self.sd, keep=3, now=datetime.datetime(2027, 12, 4))
+        self.assertEqual(there(), name(20271202, 20271203, 20271204))
+
     def test_backup_uses_the_sqlite_backup_api(self):
         T.Journal(os.path.join(self.jd, "actions-20261207.jsonl")).write("r", "PUT", "/m", {}, phase="ok")
         s = D.get(self.sd)
@@ -410,7 +421,7 @@ class Retention(Base):
         os.remove(os.path.join(self.sd, "apply-20260901-020000", "journal.jsonl"))
         svc = types.SimpleNamespace(state_dir=self.sd, svc={}, clock=lambda: datetime.datetime(2026, 12, 17, 4),
                                     log=lambda n: types.SimpleNamespace(write=lambda t: None), state_size=None,
-                                    housekept={"at": "2026-12-16T04:00:00"})
+                                    lock=threading.RLock(), housekept={"at": "2026-12-16T04:00:00"})
         S.Service.housekeep(svc)
         self.assertEqual(self.db_rows("apply-20260901-020000/journal.jsonl"), [])
 
@@ -423,7 +434,8 @@ class Retention(Base):
         D.migrate(self.sd)
         svc = types.SimpleNamespace(state_dir=self.sd, svc={"retention": dict(S.RETENTION_DEFAULT, journals_days=30)},
                                     clock=lambda: now, log=lambda n: types.SimpleNamespace(write=lambda t: None),
-                                    state_size=None, housekept={"at": "2026-12-16T04:00:00"})
+                                    state_size=None, lock=threading.RLock(),
+                                    housekept={"at": "2026-12-16T04:00:00"})
         gone = S.Service.housekeep(svc)
         self.assertEqual(gone, [rel])
         self.assertEqual(self.db_rows(rel), [])

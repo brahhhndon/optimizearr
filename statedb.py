@@ -656,7 +656,8 @@ def jsonl_files(state_dir):
 
 
 def backup(state_dir, keep=BACKUP_KEEP, now=None):
-    """a dated copy in state_dir/db-backups by Connection.backup(), the newest `keep` kept -> its path or None"""
+    """a dated copy in state_dir/db-backups by Connection.backup(), the newest `keep` kept -> its path or None. 1.2.11: a
+    copy dated after today (made while the clock ran ahead) isn't counted until its day comes, so it never pushes out today's"""
     s = get(state_dir)
     if not s:
         return None
@@ -666,7 +667,7 @@ def backup(state_dir, keep=BACKUP_KEEP, now=None):
         os.makedirs(d, exist_ok=True)
         dest = os.path.join(d, f"optimizearr-{(now or datetime.datetime.now()):%Y%m%d}.db")
         s.backup_to(dest)
-        olds = sorted(f for f in os.listdir(d) if re.fullmatch(r"optimizearr-\d{8}\.db", f))
+        olds = sorted(f for f in os.listdir(d) if re.fullmatch(r"optimizearr-\d{8}\.db", f) and f <= os.path.basename(dest))
         for f in olds[:-keep] if keep > 0 else []:
             os.remove(os.path.join(d, f))
         return dest
