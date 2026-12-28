@@ -882,9 +882,6 @@ def key_test_words(lines):
     return " ".join(out)
 
 
-# a connection test's exact error: the brackets that close arrtool's conn_words sentence (one level of brackets
-# inside it, as in "HTTP 401 (wrong API key, or a proxy …)")
-_CONN_DETAIL_RX = re.compile(r"\s*\(((?:[^()]|\([^()]*\))*)\)[.]?\s*\Z")
 # the classes whose fix is the address (its library row or its card), not the key the sentence already names
 _CONN_ADDR_KINDS = ("down", "timeout", "dns", "tls", "webpage", "redirect", "notfound", "notjson", "starting")
 
@@ -895,16 +892,27 @@ def conn_test_html(text, app=None, lib=None):
     ERROR_APP_CARD key or "prowlarr"; lib: a library name. Links come from those names, never from the text."""
     # the row or field already names the key: "radarr API key failed the test: " is left out
     t = _KEY_FAILED_LEAD_RX.sub("", str(text or "").strip())
-    m = _CONN_DETAIL_RX.search(t)
-    plain, detail = (t[:m.start()].rstrip() + ("" if t[:m.start()].rstrip().endswith((".", "?")) else "."),
-                     m.group(1).strip()) if m and m.start() > 0 else (t, "")
-    if detail:              # the bracket is shown under the sentence ("The exact error: …"), not in brackets
-        plain = re.sub(r"\b(is|are) in the brackets\.", r"\1 below.", plain)
+    plain, detail = conn_said(t)
     ew = error_words(t, app, lib)
     where, _ = _error_links(app if isinstance(app, str) and (app in ERROR_APP_CARD or app == "prowlarr") else None,
                             lib)
     fix = f"<a href='{_e(where)}'>Check its address</a>." if ew.kind in _CONN_ADDR_KINDS and (app or lib) else ""
     return error_html(ErrorWords(ew.kind, plain, "", fix, detail))
+
+
+def wiz_key_words(name, lines, typed, kept, based=False):
+    """the setup wizard's step 2: a library's key test that failed, in words that end at its own row (WIZ_ROW_FIX).
+    Settings → Keys would test the address the config still has, so the right key would fail there too. typed: a key
+    was typed (a refused one isn't kept), kept: the one saved before it stays, based: the app named its URL Base"""
+    words = _KEY_FAILED_LEAD_RX.sub("", key_test_words(lines), count=1) or "Its test failed."
+    fix = WIZ_ROW_FIX["base"] if based else WIZ_ROW_FIX.get(error_words(words).kind, "")
+    said, detail = conn_said(words)
+    if KEYS_PAGE_WORDS in said:
+        said = " ".join(x for x in re.split(r"(?<=[.?]) ", said) if KEYS_PAGE_WORDS not in x)
+        fix = fix or WIZ_ROW_FIX["key"]
+    lead = "" if not typed else "the typed key wasn't kept" + (". The one saved before is unchanged. " if kept else
+                                                               ", and no key is saved for it yet. ")
+    return said_with(f"{name}: {lead}{said} {fix}", detail)
 
 
 def key_row_scope(r):

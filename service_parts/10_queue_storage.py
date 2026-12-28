@@ -391,14 +391,17 @@ _FLASH_JOB_RX = re.compile(r"^schedule:([a-z0-9-]{1,40})\Z")
 _FLASH_KEY_RX = re.compile(r"^key:([A-Z][A-Z0-9_]{1,63})\Z")
 
 
+FLASH_HERE = "here"         # a flash whose way out is on the page it is shown on: no link is guessed for it
+
+
 def flash_text(msg, fix="", undo=None):
-    """FlashText for msg: fix kept only when it is a known key or schedule:<job> (else guessed from the words), undo
+    """FlashText for msg: fix kept only when it is a known key, FLASH_HERE or schedule:<job> (else guessed from the words), undo
     only in its one shape: ("hide", row id, a To fix back that hide_back accepts)"""
     plain, detail = split_said(msg)
     t = FlashText(plain)
     t.detail = detail[:ERR_DETAIL_MAX]
     m = _FLASH_JOB_RX.match(str(fix or ""))
-    if fix in FLASH_FIXES or fix in FLASH_FIX_BUTTONS or (m and m.group(1) in JOB_ORDER) \
+    if fix in FLASH_FIXES or fix in FLASH_FIX_BUTTONS or fix == FLASH_HERE or (m and m.group(1) in JOB_ORDER) \
             or _FLASH_KEY_RX.match(str(fix or "")):
         t.fix = fix
     else:
@@ -438,7 +441,8 @@ def flash_err_parts(err):
     if not detail:
         plain, detail = said_parts(plain)
     ew = error_words(detail) if detail else None
-    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" else ""
+    fix = ew.fix if ew and ew.kind in ERROR_WORDS and ew.kind != "notjson" and \
+        getattr(err, "fix", "") != FLASH_HERE else ""
     return plain, fix, detail
 
 
