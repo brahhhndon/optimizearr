@@ -738,6 +738,14 @@ class Page(SC.Page):
         self.assertEqual(page.count("not listed (only the first 3 are)"), 3)       # d's, e's and f's folder
         self.assertNotIn(">empty<", page)
 
+    def test_files_that_stay_are_counted_also_when_none_of_them_is_listed(self):
+        page, ids = self.expire_page(5, a=("m", "20200101", True), b=("m", "20200102", True), c=("m", "20200103", True),
+                                     d=("m", "20200104", False))
+        self.assertEqual(self.pressed(page), [ids["a"], ids["b"], ids["c"]])
+        self.assertIn("1 expired file Empty expired… leaves", page)
+        self.assertIn("Not listed here: only the oldest 3 files are.", page)
+        self.assertNotIn("d.mkv", page)
+
     def test_one_folder_of_young_files_hides_no_expired_one_of_another(self):
         page, ids = self.expire_page(5, a=("a", "20991231", True), b=("a", "20991231", True), c=("a", "20991231", True),
                                      d=("b", "20200101", True))

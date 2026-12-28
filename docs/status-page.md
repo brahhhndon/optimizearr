@@ -2472,7 +2472,7 @@ after the nightly audit (`service.retention`). Of the backups, `backups_keep` (2
 Restore took are kept, and always each library's newest one and its newest and oldest from before an Apply. Journals
 stay at least 30 days because Undo reads them. When the audit before isn't known, was more than 3 days ago or has a time
 later than now, the clock may be wrong: nothing is removed until the next night (1.2.11). An audit you run less often, such
-as weekly, cleans up from the fourth time on. A Hide whose time is over by a clock
+as weekly, cleans up from the fourth time on, so after the update to 1.2.11 nothing is removed for the first three or four. A Hide whose time is over by a clock
 that ran ahead comes back when the clock is right again.
 
 `notify.levels` moves a kind to another level (`{"drift found": "low"}`). The config check, the safety stop, the

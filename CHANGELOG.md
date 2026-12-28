@@ -20,12 +20,16 @@ After the update: nothing to apply. No score, format or profile changed.
   the grab, or another tool pushed the release. Its seed goal isn't known then.
 - **Remove and blocklist… never blocklists when its page said it can't.** A confirm page left open during this update has to be
   opened again.
+- **Removals the safety stop held can go now.** An early episode that stays no longer counts for that stop. So a library it held
+  for being just over the limit can lose up to 25 downloads (your own limit, if you set one) in one run. Each was due before.
 
 **Low space pause**
 
 - **A pause that never arrived is tried again at the next run**, while the torrent still downloads.
 - **After more than 7 days without a run, paused downloads wait for you.** Once space is back an alert says so, and **Start the
   torrents paused for low space…** on To fix starts them. Before, they started by themselves.
+- **A torrent you start again can be paused once more** when Optimizearr got no answer to its first pause, and no run had seen the
+  torrent stopped before you started it.
 
 **Leaving Soon**
 
@@ -35,6 +39,7 @@ After the update: nothing to apply. No score, format or profile changed.
   starts over. After it the title can be deleted. Press Keep to hold it for good.
 - **A hold survives a wrong clock.** A title taken out by hand stays out when the server's clock jumped ahead for a while.
 - **Deleted seasons are counted as seasons,** not as titles.
+- **A confirm page left open during this update has to be opened again.** Its delete is refused.
 
 **Libraries**
 
@@ -52,6 +57,7 @@ After the update: nothing to apply. No score, format or profile changed.
   checked as before, and nothing goes without your press.
 - **One failed read of the file list no longer empties Storage for 15 minutes.** The next page reads it again.
 - **Compare with now** says so when another comparison is running. It waited for minutes before.
+- **Expired files that Empty expired… leaves are counted** also when none of them is among the first 5,000.
 
 **Status and settings**
 

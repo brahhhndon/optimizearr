@@ -100,12 +100,14 @@ class SpaceResumeToFix(SC.Page):
         off = "Pausing for low space is switched off: its next run starts them, whatever the free space."
         stays, no_job = "(turning its job off on Schedule leaves them stopped)", "The job that starts them again is off on Schedule."
         again, none = "starts them again once it is back above", "doesn't start these again: it didn't run for over 7 days"
-        for text, yes, no in ((held(True, True), (none, "Start the torrents paused for low space…"), (again,)),
-                              (held(True, False), (again, "It doesn't start 1 of them", "since it stopped that one"), (none,)),
+        for text, yes, no in ((held(True, True), (none, "Start the torrents paused for low space…"), (again, stays)),
+                              (held(True, False), (again, stays, "It doesn't start 1 of them", "since it stopped that one"), (none,)),
                               (held(False, False), (again,), (none, "doesn't start")),
                               (held(True, True, on=False), (off, stays), ("doesn't start", again)),
                               (held(False, on=False, writes=False), ("To start them, start them in the torrent client",), (off, again, stays)),
                               (held(False), (again, stays), (off, no_job)),
+                              (held(False, writes=False), ("To start them, start them in the torrent client",), (again, stays)),
+                              (held(True, False, writes=False), ("To start them, start them in the torrent client",), (again, "doesn't start")),
                               (held(True, writes=False), (none, "To start them, start them in the torrent client"), (again,))):
             for x in yes:
                 self.assertIn(x, text)

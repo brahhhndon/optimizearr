@@ -1650,12 +1650,13 @@ def _storage_quarantine(d, q):
                            act_form({"do": "quarantine-expire", "target": ",".join(r["id"] for r in take),
                                      "label": f"Empty expired… ({plural(len(take), 'file')})"}, "/storage?view=quarantine",
                                     "danger") + "</p></section>")
-            if stay:
+            if left:                                                       # also when all of them are past the listed ones
                 out.append(f"<details class=hfold><summary>{least}{plural(left, 'expired file')} Empty expired… leaves: "
                            "each may be your only copy</summary><p class=mut>Delete them by hand when you're sure.</p><ul>"
                            + "".join(f"<li>{_e(r.get('rel'))} <span class=mut>({_gb2(r.get('size'))}): {_e(r['stays'])}"
                                      "</span></li>" for r in stay[:200])
-                           + (f"<li class=mut>… and {left - len(stay[:200])} more</li>" if left > len(stay[:200]) else "")
+                           + (f"<li class=mut>… and {left - len(stay[:200])} more</li>" if stay and left > len(stay[:200]) else
+                              f"<li class=mut>Not listed here: only the oldest {arrtool.QUARANTINE_LIST_MAX} files are.</li>" if not stay else "")
                            + "</ul></details>")
         else:
             out.append(f"<p class=mut>{plural(n, 'expired file')} ({_gb2(gb)}). The Empty expired… button is off: "
