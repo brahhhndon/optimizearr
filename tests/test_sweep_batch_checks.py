@@ -211,14 +211,12 @@ class PlanGoesStale(_Sweep):
         self.assertIn("not searched, it has a tag in sweep.exclude_tags: radarr Barbershop", out)
 
     def test_nor_one_in_a_keep_profile_since(self):
-        keep = []
-
         def hook(plan):
-            keep.append(next(p for p in self.radarr.profiles if T.variant_of(p["name"]) == "Keep"))
-            self.movie(qualityProfileId=keep[0]["id"])(plan)
+            self.radarr.profiles.append(dict(self.radarr.profiles[0], id=77, name="1080p · Keep"))
+            self.movie(qualityProfileId=77)(plan)
         out = self.sweep(plan_hook=hook, skip_keep=True)
         self.assertEqual(self.calls, ["radarr:1:"], out)
-        self.assertIn(f"its profile is '{keep[0]['name']}' now", out)
+        self.assertIn("not searched, its profile is '1080p · Keep' now: radarr Barbershop", out)
 
     def sonarr_row(self, **change):
         series = {"id": 1, "monitored": True, "tags": [], "seasons": [{"seasonNumber": 1, "monitored": True}]}
@@ -1649,6 +1647,7 @@ class ResultsOfARun(_Sweep):
         so.wanted_missing_records = [
             {"id": sn * 100 + e, "seriesId": 9, "seasonNumber": sn, "episodeNumber": e, "airDateUtc": "2020-01-01T00:00:00Z",
              "series": {"title": "Pack Show", "qualityProfileId": 1}} for sn in (1, 2) for e in (1, 2, 3)]
+        so.episodes = list(getattr(so, "episodes", [])) + [dict(e, monitored=True) for e in so.wanted_missing_records]
         self.sonarr, self.radarr = so, ra
         self.clients.update(sonarr=(so, "sonarr", "4.0.20"), radarr=(ra, "radarr", "6.4.4"))
         self.sweep(search=T.search_target)

@@ -359,7 +359,7 @@ class Loop(SB._Sweep):
         self.sonarr.releases = list(releases)
         self.sonarr.episodes = [dict(e) for e in EPISODES]
         with mock.patch.object(T, "pack_first_recheck", lambda model, cli, r: ""):
-            return self.sweep(search=T.search_target, plan_hook=self.hook, **sw)
+            return self.sweep(search=T.search_target, plan_hook=self.hook, **dict({"skip_keep": False}, **sw))   # a Keep title
 
     def test_failover_counts_two_searches(self):
         out = self.run_loop()
@@ -390,7 +390,7 @@ class Loop(SB._Sweep):
     def test_a_held_season_is_not_counted(self):
         self.sonarr.releases = []
         with mock.patch.object(T, "pack_first_recheck", lambda model, cli, r: "sweep.skip_file_only is no longer on"):
-            out = self.sweep(search=T.search_target, plan_hook=self.hook)
+            out = self.sweep(search=T.search_target, plan_hook=self.hook, skip_keep=False)
         self.assertIn("pack-first held, nothing sent", out)
         st = {}
         if os.path.exists(self.st_path):
