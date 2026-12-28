@@ -2959,7 +2959,7 @@ def status_tiles(st):
         tile("/changes#plan", "Config check", "passed", f"{lossless_waits(vj['summary'])} for Apply, removals paused", "warn", said)
     elif verify_keep_said(vj.get("summary")):
         said = " ".join(x for x in (verify_keep_said(vj["summary"]), verify_empty_said(vj["summary"])) if x)
-        tile("/changes#plan", "Config check", "passed", "a title can't move to Keep", "warn", said)
+        tile("/changes#plan", "Config check", "passed", "a title can't move to Keep, removals paused", "warn", said)
     elif verify_empty(vj.get("summary")):
         said = verify_empty_said(vj["summary"])
         # every job listed: the default view folds this one away as OK
