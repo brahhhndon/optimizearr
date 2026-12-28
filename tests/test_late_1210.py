@@ -76,7 +76,7 @@ class InTheSearch(JC.SweepState):
     def test_an_app_without_our_formats_isn_t_searched(self):
         """J3-4: the check passed, then Radarr was put back from its own backup"""
         gone = self.radarr.cfs.pop()["name"]
-        with mock.patch.object(T, "search_target", self.fake_search), self.assertRaises(SystemExit) as cm:
+        with mock.patch.object(T, "search_target", self.fake_search), self.assertRaises(T.Abort) as cm:
             self.sweep(only=["radarr"])
         self.assertIn("doesn't hold this tool's formats any more", str(cm.exception))
         self.assertIn(gone, str(cm.exception))
@@ -138,13 +138,20 @@ class ClockAhead(unittest.TestCase):
         self.assertNotIn("own_rest", m)
 
     def test_what_you_pressed_since_stands(self):
-        for ch in ({"key": "radarr:1:", "set": {"next": 0}, "drop": ["manual", "loop_rest", "was_skipped", "own_rest"]},
-                   {"key": "radarr:1:", "set": {"next": NOW + DAY, "manual": "7"}, "drop": ["was_skipped", "own_rest"]}):
-            meta = {"_data_sha": "a", "radarr:1:": {"next": 0, "was_skipped": ["90", NOW + 90 * DAY]}}
+        """Stop skipping, Skip and Skip the whole series, each decided by its own command"""
+        for days, series in ((None, False), ("7", False), ("7", True)):
+            key = "sonarr:1:*" if series else "radarr:1:"
+            meta = {"_data_sha": "a", key: {"next": NOW + 5, "was_skipped": ["90", NOW + 90 * DAY], "own_rest": [2, NOW + 80 * DAY]}}
+            with mock.patch.object(T, "sweep_meta_change", lambda _m, _k, _j, decide: decide(meta)[0]), \
+                    mock.patch.object(T.time, "time", lambda: NOW):
+                ch = T.sweep_snooze_series(self.model, "sonarr", "sonarr", 1, days, "x", "") if series else \
+                    T.sweep_snooze(self.model, "radarr", "radarr", 1, None, days, "x", "")
             T.sweep_change_apply(meta, ch)
             T.save_meta(self.model, meta)
-            m = self.load(NOW)
-            self.assertEqual((m.get("manual"), m["next"]), (ch["set"].get("manual"), ch["set"]["next"]))
+            with mock.patch.object(T.time, "time", lambda: NOW):
+                m = T.load_meta(self.model)[key]
+            self.assertEqual((m.get("manual"), m["next"]), (days, NOW + 7 * DAY if days else 0), (days, series))
+            self.assertNotIn("own_rest", m)
 
     def test_plays_kept_from_the_future_are_read_again(self):
         path = lambda f: os.path.join(self.d, f)                                                          # noqa: E731
@@ -169,7 +176,7 @@ class LeavingSoonSync(unittest.TestCase):
         it = {"id": 1, "title": "Quarry Lane", "tmdbId": 77, "monitored": True}
         conf = {"enabled": True, "unmonitor": True, "libraries": {"radarr": {}}}
         model = types.SimpleNamespace(state_dir=d, c={}, protected=lambda n: False)
-        for synced, offered in ((NOW - 60, 1), (NOW + 5 * DAY, 0)):
+        for synced, offered in ((NOW - 60, 1), (NOW + 60, 1), (NOW + 5 * DAY, 0)):      # + 60: it ended while the plan ran
             st = {"instances": {"radarr": {"synced_at": synced, "entries": {"tmdb:77": entry}, "held": {}}}}
             with mock.patch.object(T, "leaving_soon_conf", return_value=conf), mock.patch.object(T, "read_ls_state", return_value=st), \
                     mock.patch.object(T, "_overlay_variant", return_value=None):

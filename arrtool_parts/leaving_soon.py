@@ -2521,7 +2521,7 @@ def leaving_soon_unmonitor(model, name, app, live, now_ts=None):
     if not due:
         return [], []
     synced = _ts(inst.get("synced_at"))
-    if not synced or not 0 <= now_ts - synced <= LS_SYNC_FRESH:         # in the future: a clock that ran ahead
+    if not synced or abs(now_ts - synced) > LS_SYNC_FRESH:      # far in the future: a clock that ran ahead (a sync can end during a plan)
         return [], [f"leaving soon: {len(due)} title(s) past their grace deadline, but the last good collection sync "
                     f"is {'missing' if not synced else _day(synced)}: run leaving-soon --apply first (it re-checks the "
                     "rules), then plan again"]
