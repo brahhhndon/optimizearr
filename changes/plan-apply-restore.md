@@ -23,4 +23,4 @@
 
 - **Restore into a rebuilt app moves no wrong title.** A rebuilt app numbers its titles anew. New backups know which title
   each number was; a title that doesn't fit keeps its profile and is named. For older backups the confirm says this can't be
-  checked. An app that is still empty counts as rebuilt too.
+  checked. An empty app counts as rebuilt too.
