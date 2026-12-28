@@ -4952,7 +4952,7 @@ INTEGRATION_FIELD_HELP = {
     ("queue_clean", "never_above_percent"): "A stuck torrent this far along or further is never removed from its client (0 = no "
                                             "limit). With a limit set, a stuck torrent below it that is still in "
                                             "qBittorrent's folder for incomplete torrents is deleted with the part it "
-                                            "already has; with 0 those stay.",
+                                            "already has. With 0 those stay.",
     ("queue_clean", "ignore_above_gb"): "A download bigger than this never counts as stalled or slow (0 = no limit).",
     ("queue_clean", "unpack_wait_hours"): "A download waiting to be unpacked is left alone this long.",
     ("queue_clean", "grab_loop_max"): "Radarr/Sonarr stops searching a title again after this many grabs that never "
