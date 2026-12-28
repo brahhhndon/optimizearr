@@ -336,6 +336,14 @@ class Command(Base):
                     self.assertEqual((res["removed"], self.arr.writes()), ([], []))
                     self.assertIn("(finished, imported", res["skipped"][0]["why"])
 
+    def test_each_state_in_words_that_are_true_for_it(self):
+        rec = dict(queued(12, "ABC"))
+        for state, words in (("importPending", "it finished, and waits for its import"), ("importing", "it finished, and is being imported"),
+                             ("importBlocked", "it finished, and its import needs you"), ("imported", "it is imported already"),
+                             ("importFailed", "it finished, and its import failed"), ("failedPending", "it failed"),
+                             ("failed", "it failed"), ("ignored", "Radarr/Sonarr was told to ignore it"), ("downloading", "")):
+            self.assertEqual(T.download_finished(dict(rec, trackedDownloadState=state)), words, state)
+
     def test_a_magnet_link_without_its_files_yet_is_not_finished(self):
         self.arr.queue = [dict(queued(12, "ABC"), size=0, sizeleft=0)]
         self.assertEqual(len(self.go()["preview"]["remove"]), 1)

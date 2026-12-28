@@ -928,10 +928,11 @@ Apply's card on Changes has **Undo this Apply…** too.
 **Undo this search run…** first runs a dry run that sends nothing: it matches the run's searches to Radarr/Sonarr's
 grab history and the live queue, then shows a red confirm listing each download it would take out of the queue
 (title, release, library, download client, what happens to its files), at most 25. Below the list it says what it
-leaves alone and why: finished (Remove… on Queue takes it out), already imported (not touched), no longer in the
+leaves alone and why: finished, failed or ignored (Remove… on Queue takes it out), already imported (not touched), no longer in the
 queue, a Read only library, a download it can't tie to the run with certainty (grabbed from RSS or by hand, too long
-after the search, or after another search of the same title), and a library it couldn't read. Nothing is pre-ticked but the one tick box. A torrent leaves the
-download client with its files unless another torrent shares them or its client can't be read; a Usenet download only
+after the search, or after another search of the same title), a library it couldn't read, and a torrent whose download
+client can't be read or doesn't say how far it is. Nothing is pre-ticked but the one tick box. A torrent leaves the
+download client with its files unless another torrent shares them; a Usenet download only
 leaves the queue. Nothing is blocklisted and no new search starts. Undo: none; Radarr/Sonarr searches for those titles
 again only when asked.
 

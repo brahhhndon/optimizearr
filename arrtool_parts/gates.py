@@ -471,7 +471,11 @@ def queue_record(cli, qid, app=None, item=None):
     return rec
 
 
-FINISHED_STATES = ("importpending", "importblocked", "importing", "imported", "importfailed", "failedpending", "failed", "ignored")
+# an app's words for a download it is done with (lower case): why Undo this search run leaves it alone
+FINISHED_STATES = {"importpending": "it finished, and waits for its import", "importblocked": "it finished, and its import needs you",
+                   "importing": "it finished, and is being imported", "imported": "it is imported already",
+                   "importfailed": "it finished, and its import failed", "failedpending": "it failed", "failed": "it failed",
+                   "ignored": "Radarr/Sonarr was told to ignore it"}
 
 
 def download_finished(rec):
@@ -481,7 +485,9 @@ def download_finished(rec):
     rec = rec if isinstance(rec, dict) else {}
     status, state = (str(rec.get(k) or "").strip().lower() for k in ("status", "trackedDownloadState"))
     size, left = (v if isinstance(v, (int, float)) and not isinstance(v, bool) else None for v in (rec.get("size"), rec.get("sizeleft")))
-    if status == "completed" or state in FINISHED_STATES or (size is not None and size > 0 and left is not None and left <= 0):
+    if state in FINISHED_STATES:
+        return FINISHED_STATES[state]
+    if status == "completed" or (size is not None and size > 0 and left is not None and left <= 0):
         return "it finished, and waits for its import"
     if not status or not state or size is None or left is None:
         return "Radarr/Sonarr doesn't say how far it is"
