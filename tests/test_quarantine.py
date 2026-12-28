@@ -240,6 +240,30 @@ class Move(unittest.TestCase):
                 self.act("quarantine", self.ids(lone), understood=True, snap=snap(lists))
         self.assertTrue(os.path.exists(lone))
 
+    def test_the_torrent_check_goes_by_deluges_own_lists_too(self):
+        """1.2.10 (K1): a torrent renamed by hand in Deluge: its files and their folders are not left behind"""
+        d = os.path.join(self.root, "torrents")
+        for p in ("Rare.1999.mkv", "Pack/a.mkv", "Left.mkv"):
+            touch(os.path.join(d, p))
+        row = {"hash": "h", "name": "My own name", "save_path": "/data/torrents", "client_kind": "deluge"}
+        magnet = dict(row, hash="m", has_metadata=False)
+
+        def audit(lists):
+            snap = dict(self.CLIENT, arr_clients={}, torrents={"h": row, "m": magnet},
+                        clients={"deluge": type("De", (), {"all_files": staticmethod(lists)})()})
+            return T.torrent_audit(snap, {"/data": self.root}, [d], min_age_days=0, max_orphan_share=1, check_links=False)
+        rep = audit(lambda: {"h": ("/data/torrents", [("Rare.1999.mkv", 64, 1), ("Pack/a.mkv", 64, 1)])})
+        self.assertEqual(([os.path.basename(o["path"]) for o in rep["orphans"]], rep.get("orphans_untold")), (["Left.mkv"], None))
+        rep = audit(lambda: {"h": ("/elsewhere", [("x.mkv", 64, 1)])})                   # not in these folders: as before
+        self.assertEqual(len(rep["orphans"]), 3)
+
+        def down():
+            raise T.TorrentClientError("timed out")
+        for lists, why in ((down, "file lists couldn't be read"), (lambda: {}, "no file list for My own name")):
+            rep = audit(lists)
+            self.assertEqual(rep["orphans"], [])
+            self.assertIn(why, rep["orphans_untold"])
+
     def test_a_file_only_the_torrent_check_lists_says_that_no_other_copy_is_known(self):
         """1.2.6 (S3-3): nothing looked for another copy of an orphan in a torrent folder"""
         lone = touch(os.path.join(self.root, "torrents", "Rare.1999.mkv"))

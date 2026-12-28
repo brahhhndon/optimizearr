@@ -1115,7 +1115,7 @@ def copies_left_out_words(files):
     why = ", ".join(f"{_int(n[k])} {w}" + (f" ({', '.join(whose[:10])})" if k == "gone" and whose else "")
                     for k, w in arrtool.LEFT_OUT_WORDS.items() if n[k])
     return f"{plural(sum(n.values()), 'file')} not counted as a copy here: {why}." + (
-        f" Is the storage folder of {and_words(all_[:10])} mounted? Check, then run the Storage check again." if all_ else "")
+        f" Is the storage folder of {and_words(all_[:10])} mounted, or was the file deleted? Check, then run the Storage check again." if all_ else "")
 
 
 def copies_bytes(g, n):

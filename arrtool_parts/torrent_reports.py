@@ -275,10 +275,40 @@ def _size_or_0(path):
     return st.st_size if st else 0
 
 
+def _deluge_paths(snap, path_map):
+    """1.2.10 (H6-3): ([(torrent, a file's path here, or None)], why): every file in Deluge's own lists. A name set by hand in
+    Deluge is only a label, so the path built from it may not be where the files are. why: a list couldn't be read"""
+    rows, out = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"], []
+    if not rows:
+        return out, ""
+    try:
+        lists = _snap_client(snap, rows[0][1]).all_files()
+    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
+        return out, "Deluge's file lists couldn't be read, so a file it uses can't be ruled out"
+    for h, t in rows:
+        save, files = lists.get(str(h).lower(), ("", []))
+        name = str(t.get("name") or h)[:60]
+        if not files and t.get("has_metadata") is False:
+            continue                                             # a magnet link with no file list yet: no files
+        if not files:
+            return out, f"Deluge gives no file list for {name}, so a file it uses can't be ruled out"
+        out += [(name, _map_path(f"{save.rstrip('/')}/{x[0]}", path_map or {}) if save and x[0] and isinstance(x[0], str) else None)
+                for x in files]
+    return out, ""
+
+
+def _orphan_doubt(snap):
+    """1.2.10 (J1-2): why a file that "no torrent has" may still be a torrent's: a client Radarr or Sonarr names isn't read
+    here, or none is set up at all. "" when every client was asked"""
+    if not snap.get("configured"):
+        return "no torrent client is set up here, so a torrent that uses it can't be ruled out"
+    return _untold_client_reason(snap, {}).replace("a cross-seed can't", "a torrent that uses it can't")
+
+
 def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0.5, check_links=True, now_ts=None):
     """-> report dict. Reads the file system only; never deletes, moves or renames. "unread": the folders that couldn't be
     read, or not whole (1.2.6), a torrent folder that isn't here too: what is in them is in no list. "roots": the torrent
-    folders that were looked in"""
+    folders that were looked in. "orphans_untold" (1.2.10): why nothing can be called left behind this time"""
     now_ts = now_ts or time.time()
     rep = {"orphans": [], "bait": [], "not_linked": [], "roots": [], "stopped": None, "unread": [], "unread_count": 0}
     unread = {}
@@ -291,20 +321,27 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
     # holders: every folder a torrent's files are inside of (qBittorrent's "Create subfolder" puts a one-file torrent in
     # a folder it names nowhere, and a category's folder holds many): never left behind
     owned, save_dirs, holders = set(), set(), set()
+
+    def owns(lp):
+        owned.add(lp)
+        up = os.path.dirname(lp)
+        while up not in holders and up != os.path.dirname(up):
+            holders.add(up)
+            up = os.path.dirname(up)
     for _h, t in torrent_rows_all(snap):     # every client's copy of a torrent in several clients owns its files
         for p in (t.get("content_path"), (t.get("save_path") or "").rstrip("/") + "/" + str(t.get("name") or "")):
             lp = _map_path(p, path_map)
             if lp:
-                owned.add(os.path.normpath(lp))
+                owns(os.path.normpath(lp))
                 owned.add(os.path.normpath(lp) + ".!qB")
-                up = os.path.dirname(os.path.normpath(lp))
-                while up not in holders and up != os.path.dirname(up):
-                    holders.add(up)
-                    up = os.path.dirname(up)
         if t.get("category") in cats:
             lp = _map_path(t.get("save_path"), path_map)
             if lp:
                 save_dirs.add(os.path.normpath(lp))
+    listed, untold = _deluge_paths(snap, path_map)
+    for _name, lp in listed:
+        if lp:
+            owns(os.path.normpath(lp))
     roots = [os.path.normpath(r) for r in (roots or sorted(save_dirs))]
     # never the Usenet folders, however they are capitalized ("/Usenet/")
     roots = [r for r in roots if "/usenet/" not in (r + "/").lower()]
@@ -342,6 +379,8 @@ def torrent_audit(snap, path_map, roots=None, min_age_days=7, max_orphan_share=0
             rep["orphans"].append({"path": p, "gb": round(size / 1e9, 2), "age_days": round(age), "hardlinked": links > 1,
                                    "file": os.path.isfile(p) and not os.path.islink(p),
                                    **({"part": True} if len(unread) > was else {})})
+    if untold:
+        rep.update(orphans=[], orphans_untold=untold)
     if entries and len(rep["orphans"]) / entries > max_orphan_share:
         rep["stopped"] = (f"{len(rep['orphans'])} of {entries} entries look orphaned: qbit.path_map is probably wrong. "
                           "Nothing reported.")
@@ -593,6 +632,8 @@ def cmd_torrent_audit(model, args):
         pass
     write_folder_detect(model, clients, snap)
     rep = torrent_audit(snap, pm, roots or None, check_links=links)
+    if rep["orphans"]:
+        rep["orphans_doubt"] = _orphan_doubt(snap)          # 1.2.10: each row says which client wasn't asked
     rep.update(torrent_audit_clients(snap, clients, links))
     if links and "qbit" in (snap.get("clients") or {}):
         # what the qBittorrent buttons would act on; listed here, sent only from the page
@@ -605,6 +646,10 @@ def cmd_torrent_audit(model, args):
         print(f"  !! {shut_folders_words(rep['unread'], rep['unread_count'])}. What is in them is in no list below")
     if rep["stopped"]:
         print(f"SAFETY STOP: {rep['stopped']}")
+    if rep.get("orphans_untold"):
+        print(f"  !! files left behind are not listed: {rep['orphans_untold']}")
+    if rep.get("orphans_doubt"):
+        print(f"  !! {rep['orphans_doubt']}")
     for o in rep["orphans"][:60]:
         print(f"  ORPHAN {o['gb']:7.2f} GB {o['age_days']:4} d{' (hardlinked)' if o['hardlinked'] else ''}"
               f"{' (not all of it could be read)' if o.get('part') else ''}  {o['path']}")

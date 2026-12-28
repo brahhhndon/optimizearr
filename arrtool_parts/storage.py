@@ -2565,34 +2565,13 @@ def quarantine_references(model, clients, snap, per=None):
 
 
 def _deluge_references(snap, refs):
-    """1.2.10 (H6-3): adds every file Deluge lists for its torrents to refs -> "" or why it can't be told. A name set by hand
-    in Deluge is only a label, so the path built from it may not be where the files are"""
-    rows = [(h, t) for h, t in torrent_rows_all(snap) if t.get("client_kind") == "deluge"]
-    if not rows:
-        return ""
-    try:
-        lists = _snap_client(snap, rows[0][1]).all_files()
-    except (QbitError, PermissionError, AttributeError, TypeError, ValueError):
-        return "Deluge's file lists couldn't be read, so a file it uses can't be ruled out"
-    pm = (snap.get("path_maps") or {}).get("deluge")
-    for h, t in rows:
-        save, files = lists.get(str(h).lower(), ("", []))
-        if not files and t.get("has_metadata") is False:
-            continue                                             # a magnet link with no file list yet: no files
-        paths = [_map_path(f"{save.rstrip('/')}/{x[0]}", pm) if save and x[0] and isinstance(x[0], str) else None for x in files]
-        if not paths or not all(paths):
-            return f"Deluge gives no file list or no path here for {str(t.get('name') or h)[:60]}, so a file it uses can't be ruled out"
-        for p in paths:
-            refs.update((os.path.normpath(p), os.path.realpath(p)))
-    return ""
-
-
-def _orphan_doubt(snap):
-    """1.2.10 (J1-2): why a file that "no torrent has" may still be a torrent's: a client Radarr or Sonarr names isn't read
-    here, or none is set up at all. "" when every client was asked"""
-    if not snap.get("configured"):
-        return "no torrent client is set up here, so a torrent that uses it can't be ruled out"
-    return _untold_client_reason(snap, {}).replace("a cross-seed can't", "a torrent that uses it can't")
+    """1.2.10 (H6-3): adds every file Deluge lists for its torrents to refs -> "" or why it can't be told"""
+    paths, why = _deluge_paths(snap, (snap.get("path_maps") or {}).get("deluge"))
+    for name, p in paths:
+        if not p:
+            return f"Deluge's torrent {name} has a file with no path here, so a file it uses can't be ruled out"
+        refs.update((os.path.normpath(p), os.path.realpath(p)))
+    return why
 
 
 def _move_no_replace(src, dst):

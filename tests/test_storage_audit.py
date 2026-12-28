@@ -207,7 +207,7 @@ class Duplicates(StorageBase):
         a = rows("radarr", "", "")
         self.assertEqual(S.copies_left_out_words(a + rows("radarr-b", "gone", "gone")),
                          "2 files not counted as a copy here: 2 not found in the storage folders (radarr-b 2 of 2). "
-                         "Is the storage folder of radarr-b mounted? Check, then run the Storage check again.")
+                         "Is the storage folder of radarr-b mounted, or was the file deleted? Check, then run the Storage check again.")
         one = S.copies_left_out_words(a + rows("radarr-b", "gone", ""))
         self.assertIn("(radarr-b 1 of 2)", one)
         self.assertNotIn("mounted", one)

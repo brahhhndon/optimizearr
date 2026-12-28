@@ -605,6 +605,25 @@ class ToFix(SC.Page):
         self.assertEqual([a["do"] for a in next(i for k, i in items.items() if k.endswith(f":unreg:{H3}"))["acts"]],
                          ["qbit-recheck", "qbit-remove-unreg"])
 
+    def test_a_file_left_behind_is_never_to_be_deleted_by_hand(self):
+        """1.2.10 (K1): the button refuses what the row used to send to a delete by hand"""
+        self.start()
+        self.svc.cfg["quarantine"] = {"enabled": True}
+        os.makedirs(self.svc.state_dir, exist_ok=True)
+        path = os.path.join(self.svc.state_dir, "torrent-audit.json")
+        one = {"path": "/m/torrents/Rare.1999.mkv", "gb": 1, "age_days": 9, "file": True}
+        named = "Radarr also sends torrents to Deluge, which isn't set up here"
+        for more, doubt, end, acts in (({}, "", "first, then quarantine it: that can be undone.", True), ({"file": False}, "", "first.", False),
+                                       ({"hardlinked": True}, "", "first.", False), ({}, named, "first.", False)):
+            I.wjson(path, {"orphans": [dict(one, **more)], "orphans_doubt": doubt})
+            row = next(i for i in self.svc.fix_items() if ":orphan:" in i["id"])
+            self.assertEqual(row["fix"], "It may be left behind by a removed torrent. Check your torrent clients " + end)
+            self.assertEqual((bool(row.get("acts")), named in row["detail"]), (acts, bool(doubt)))
+        I.wjson(path, {"orphans": [], "orphans_untold": "Deluge's file lists couldn't be read"})
+        row = next(i for i in self.svc.fix_items() if i["id"].endswith("orphans-untold"))
+        self.assertTrue(row["info"])
+        self.assertIn("Deluge's file lists couldn't be read", row["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2492,7 +2492,8 @@ it wrongly.
     The confirm names the kept file. A file only torrent-audit lists (an orphan in a torrent folder) has no such check:
     its row in the confirm says that no other copy is known (`no_kept`).
     It is refused while a torrent client that an app names isn't set up here, or none is (1.2.10, `_orphan_doubt`).
-    Every file in Deluge's own lists counts as in use, whatever the torrent is named; unread lists stop the press.
+    Every file in Deluge's own lists counts as in use, whatever the torrent is named; unread lists stop the press. The
+    torrent check goes by the same lists: with one unread it calls nothing left behind, and says why.
   - The quarantine folder is never listed as untracked or orphaned again. Only **Empty expired…** (below) deletes from
     it, and only when the owner presses it.
   - A video's subtitle sidecars beside it (`Movie.srt`, `Movie.en.forced.ass`; `QUARANTINE_SIDECAR_EXT`, at most 30)

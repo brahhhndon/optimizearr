@@ -18589,16 +18589,22 @@ class Service(PushRetry):
                 + ("it" if n_ == 1 else "them") + "), so files left behind and dangerous names there aren't listed.",
                 UNREAD_FIX, files=[short_path(x) for x in shut])
             it_["info"], it_["files_noun"] = True, "folder"
+        if isinstance(ta.get("orphans_untold"), str) and ta["orphans_untold"]:
+            add("storage", None, "orphans-untold", "Files left behind in torrent folders weren't checked",
+                ta["orphans_untold"][:300] + ".", "Check that Deluge answers, then run the torrent check again.")["info"] = True
+        doubt = ta["orphans_doubt"][:300] if isinstance(ta.get("orphans_doubt"), str) else ""
         for o in ta.get("orphans") or [] if isinstance(ta.get("orphans"), list) else []:
             if not isinstance(o, dict) or not isinstance(o.get("path"), str):
                 continue
+            own = o.get("file") and not o.get("hardlinked") and not doubt       # with a client not asked, the press is refused
             add("storage", None, "orphan:" + arrtool.quarantine_id(o["path"]), os.path.basename(o["path"]),
                 f"{gb_words(o.get('gb'))}, {o.get('age_days')} days old · in a torrent folder, no torrent in the clients set up here has it" +
                 (" (hardlinked: the library may still use it)" if o.get("hardlinked") else "") +
-                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else ""),
-                "Check it, then quarantine it (a file) or delete it by hand: it was left behind by a removed torrent.",
+                (" · not all of it could be read, so it may be bigger or hardlinked" if o.get("part") else "") + (f" · {doubt}" if doubt else ""),
+                "It may be left behind by a removed torrent. Check your torrent clients first" + (
+                    ", then quarantine it: that can be undone." if own else "."),
                 kind="orphaned in a torrent folder", path=short_path(o["path"]),
-                acts=self._quarantine_acts([o["path"]]) if o.get("file") and not o.get("hardlinked") else None)
+                acts=self._quarantine_acts([o["path"]]) if own else None)
         if qr["enabled"]:
             ro = [r for r in qr["roots"] if not arrtool.quarantine_writable(r)]
             if ro:
