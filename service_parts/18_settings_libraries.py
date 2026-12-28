@@ -2739,24 +2739,24 @@ def night_summary_html(rows, href, only="", reads=None, filtered=False):
     else:
         search = f"The search grabbed {least('searches', g, False)}{grabbed}" if g else \
             none("search", "The search looked for nothing")
-    jobs = []
+    jobs, named = [], ""
     for k, one, many in (("failed", "failed", "failed"), ("setup", "needs a setting", "need a setting"),
                          ("findings", "found something", "found something")):
         # jobs, not runs: one with several lines (each failed run has its own) says how many its link shows
         logs = sorted({str(e.get("log") or "") for e in night_only(rows, k)})
         c = len(logs)
         if c:
-            # 1.2.7 (F16-3): the failed ones by name, so a night with one bad job says which here
-            named = [job_label(x)[0] for x in logs[:3] if x in JOB_ORDER] if k == "failed" else []
             jobs.append(a(k, f"{c:,} {one if c == 1 else many}"
-                          + (f" ({plural(lines[k], 'line')})" if lines[k] != c else ""))
-                        + (_e(f" ({', '.join(named)}" + (f" and {c - len(named)} more)" if c > len(named) else ")"))
-                           if named else ""))
+                          + (f" ({plural(lines[k], 'line')})" if lines[k] != c else "")))
+            # 1.2.7 (F16-3): the failed ones by name, so a night with one bad job says which here
+            names = [job_label(x)[0] for x in logs[:3] if x in JOB_ORDER] if k == "failed" else []
+            if names:
+                named = f". Failed: {', '.join(names)}" + (f" and {c - len(names)} more" if c > len(names) else "")
     c = len({str(e.get("log") or "") for e in night_only(rows, "worked")})
     if not jobs and c:
         jobs.append(a("worked", f"{c:,} worked" + (f" ({plural(lines['worked'], 'line')})" if lines["worked"] != c else ""))
                     + ", none failed" * (not filtered))
-    said = "Jobs: " + ", ".join(jobs) if jobs else none("job run", "No job ran")
+    said = "Jobs: " + ", ".join(jobs) + _e(named) if jobs else none("job run", "No job ran")
     if lines["changes"]:
         said += ". Done by jobs: " + least("writes", 1, False) + a("changes", plural(lines["changes"], "line"))
     own = [least("writes" if k == "buttons" else "", lines[k], False) + a(k, plural(lines[k], one, many))

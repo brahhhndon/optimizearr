@@ -346,9 +346,9 @@ A few things work the same on every page:
   The row *Queue cleaning stopped itself* is amber, not red. Its safety stop worked and nothing was removed.
   It sits under its own heading, *Stopped itself, nothing removed*, and counts with the problems, not as broken now.
   A safety stop alone makes the verdict, To fix's pill and the phone's dot amber.
-- **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share (it names a library that isn't read any more and so isn't in it), the disk (the free space of the
-  library that fills first, with [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six
-  months) and space saved,
+- **Tiles:** the config check, the upgrade search, app health, tasks, the x265 share (it names a library that isn't read any more
+  and so isn't in it), the disk (the free space of the library that fills first, with
+  [Trends' forecast](trends.md#disk-forecast) of the weeks left, amber under about six months) and space saved,
   each linking to its page (the → at a tile's top right). A tile's value is colored only when something isn't fine; a
   long line under it is cut at a word, whole on hover. The Apps tile names the row that made it red (a library that
   isn't read, Prowlarr's or a client's error; a Lidarr that is only read after the rest). It links to Apps' list of things
