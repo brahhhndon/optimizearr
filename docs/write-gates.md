@@ -1849,7 +1849,8 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
     `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`). That makes
     `plex.watch_history`, `jellyfin.watch_history` and `emby.watch_history` a guard: only the owner turns one off, the default is
-    on, and nothing but false counts as off. A server that lists no library
+    on, and nothing but false counts as off. A Plex that is left out is still asked for its sessions right before each delete
+    (`ls_playing_on_plex`): a title playing there is refused, and no answer refuses nothing. A server that lists no library
     or no title stops the delete too.
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.

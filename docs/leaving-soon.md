@@ -49,7 +49,9 @@ below are the same settings in the config file.
    only on that server is then no longer kept and can be deleted.** The Leaving Soon page and the Delete confirm say that its
    plays aren't counted. A Leaving Soon library that is on that server still reads it. With Plex left out, plays that Tautulli
    has still count, but only when the title has the same name in Plex as in Radarr or Sonarr, and the sync still stops when
-   Tautulli can't be read. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
+   Tautulli can't be read. Plays from before you set up Tautulli are known only to Plex, so they no longer count. Right before
+   each delete Plex is still asked what is playing: a title playing there at that moment is not deleted. A Plex that doesn't
+   answer within 5 seconds stops nothing. Plex without Tautulli tells only the plays of its token's own account, and both pages say that. A server that lists no library or no title stops them too, since its disk may be away. A library that
    mixes movies and TV, or one for home videos, isn't read, and the page names it. Titles there without an id, and played
    episodes under no show, are counted on the page. Plays of a Jellyfin or Emby user that is turned off there don't count.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.

@@ -1957,11 +1957,11 @@ def ls_uncounted_plays(c, names=None):
     for other in [k for k in LS_SERVERS if isinstance(c.get(k), dict) and c[k].get("watch_history") is False]:
         blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other}]
         if blind and other == "plex" and c.get("tautulli"):
-            out.append(f"Plex itself isn't asked for libraries on {' and '.join(blind)}: Read watch history is off for it. Plays "
-                       "that Tautulli has still count when the title has the same name there.")
+            out.append(f"Plex's own plays aren't counted for libraries on {' and '.join(blind)}: Read watch history is off for it. "
+                       f"Plays that Tautulli has still count when the title has the same name there. {LS_PLEX_NOW}")
         elif blind:
             out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}: Read watch history is "
-                       "off for it.")
+                       "off for it." + (f" {LS_PLEX_NOW}" if other == "plex" else ""))
     blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {"plex"}]
     if blind and isinstance(c.get("plex"), dict) and c["plex"].get("url") and not c.get("tautulli") and \
             c["plex"].get("watch_history") is not False:
@@ -2150,6 +2150,7 @@ LS_SERVERS = ("plex", "jellyfin", "emby")
 # the library rules that read Seerr (skip_requested_days and skip_requesters are read as the first two)
 LS_SEERR_RULES = ("not_requested_within_days", "keep_requested_by", "keep_until_requester_watched", "skip_watchlisted")
 LS_LABEL = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"}
+LS_PLEX_NOW = "Delete still holds a title that is playing there at that moment, if Plex answers."
 LS_LEAVE_OUT = {k: f"To leave {LS_LABEL[k]} out, turn its Read watch history off on Settings → Integrations" for k in LS_SERVERS}
 
 
@@ -3859,6 +3860,44 @@ def ls_playing_now(pc, app, rk, seasons):
                                            not _plain_int(x.get(season))) for x in rows)
 
 
+LS_PLEX_NOW_WAIT = 5            # seconds the extra look below waits for a Plex that was left out
+
+
+def ls_playing_on_plex(model, conf, n, app, it, c):
+    """is the title playing on a Plex the owner left out (watch_history false)? Asked right before its delete, as an extra: True
+    holds the title, and a Plex that doesn't answer (it is off) stops nothing and isn't asked again for this library (c). A title is
+    known by its id there, or by its name; of a series any episode counts"""
+    pc = model.c.get("plex")
+    if not isinstance(pc, dict) or pc.get("watch_history") is not False or ls_server(conf, n) == "plex" or c.get("_plex_silent"):
+        return False
+    movie = app == "radarr"
+    name = lambda x, k, y=None: _watch_key("movie" if movie else "show", x.get(k), y)                     # noqa: E731
+    try:
+        pc = PlexClient(pc)
+        pc.timeout = LS_PLEX_NOW_WAIT
+        for x in plex_rows(pc.get("/status/sessions"), "/status/sessions"):
+            if x.get("type") not in (None, "movie" if movie else "episode"):
+                continue
+            named = (name(x, "title", x.get("year")), name(it, "title", it.get("year"))) if movie else \
+                (name(x, "grandparentTitle"), name(it, "title"))
+            if named[0] and named[0] == named[1]:
+                return True
+            rk = str(x.get("ratingKey" if movie else "grandparentRatingKey") or "")
+            if not rk.isdigit():
+                continue
+            try:
+                md = (pc.get(f"/library/metadata/{rk}", includeGuids=1).get("Metadata") or [{}])[0]
+            except PlexNoAnswer:
+                raise
+            except RuntimeError:
+                continue                    # this one can't be told: the others can
+            if ls_key(app, it) in (plex_movie_keys(md) if movie else [f"tvdb:{plex_show_tvdb(md)}"]):
+                return True
+    except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError):
+        c["_plex_silent"] = True
+    return False
+
+
 def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts, srv=None):
     """the one title's last play read again right before its delete, from what the judge reads: its media server
     (Plex lastViewedAt; Jellyfin/Emby each user's LastPlayedDate; what is playing now) and Tautulli when configured
@@ -4023,6 +4062,8 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         return False, f"{r['title']}: its last play could not be read again ({redact(err)[:100]}); not deleted"
     if last2 and _ts(e.get("entered")) and last2 > e["entered"]:
         return False, f"{r['title']}: played since it entered Leaving Soon (read again just now); not deleted"
+    if ls_playing_on_plex(model, conf, n, app, cur, c):
+        return False, f"{r['title']}: it is playing on Plex now; not deleted"
     # that read asks for the media server's own item: a play the lists above missed (another title there) counts too
     extra["last_now"] = last2
     ok, why, _ = ls_judge(model, n, app, cur, c["profiles"], c["lib"], c["plex"], watch, seerr, now_ts, window, extra)
