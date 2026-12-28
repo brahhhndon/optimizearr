@@ -93,7 +93,7 @@ def instances_schema():
                                                      "additionalProperties": {"type": "integer",
                                                                               "minimum": -T.OWN_SCORE_LIMIT,
                                                                               "maximum": T.OWN_SCORE_LIMIT}},
-                                                 # 1.2.9: library -> hold its files with HDR / lossless sound
+                                                 # 1.2.9: library -> hold its files with HDR / lossless sound back from every upgrade search
                                                  **{k: {"type": "object", "patternProperties": {"^_": {}},
                                                         "additionalProperties": BOOL} for k in T.SWEEP_HOLDS.values()},
                                                  # 1.1.1: the upgrade search's guards, on unless false

@@ -2944,7 +2944,7 @@ rule at the top of this file.
     rests; a season only when every file under that quality is one the until score held), carries a block format, came from a
     hand-picked grab or a manual import, scores more than one tier step lower than at its grab, or is in a title that
     is mostly one compact group on a Standard profile (`hold_reason`, read by `plan_skip`). 1.2.9: in a library with
-    `sweep.hold_hdr` or `sweep.hold_lossless` true (off by default) a cutoff target is held too when one of its files has HDR or
+    `sweep.hold_hdr` or `sweep.hold_lossless` true (off by default) a target, own_score's too, is held when one of its files has HDR or
     lossless sound, or the app hasn't read that yet (`held_kind`). Each but the until score
     and these two is on unless the owner sets its key false (`sweep.respect_blocked`, `respect_handpicked`, `respect_score_drift`,
     `respect_compact_collections`; an assistant never does, AGENTS.md rule 8). What they read is `GET /history/since`

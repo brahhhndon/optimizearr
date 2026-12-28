@@ -727,7 +727,7 @@ def sweep_context(model, n, cli, app, sw, items=None, score_ids=None, prov=None)
                              if (model.inst(n) or {}).get("mode") == "tiered" else set()),
            # where the files came from (read_provenance): this library's index, None when its history wasn't read
            "prov": (prov or {}).get(n), "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n, plist)}
+           "rescored": rescored_reader(model, n, plist), **sweep_holds_on(model, sw, n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:
@@ -766,8 +766,9 @@ SWEEP_GUARD_WORDS = {
     "lossless": "your hold on lossless sound",
 }
 # 1.2.9 (the owner's choice of 2026-12-28): Radarr and Sonarr look at the quality before the score, so a better quality
-# can cost a file its HDR or its lossless sound. {guard: the sweep key, {library: true}}: only an explicit true holds a
-# library's files with it back from the search for a better quality (the cutoff lane), and off is the default
+# can cost a file its HDR or its lossless sound, and so can a better score. {guard: the sweep key, {library: true}}: only an
+# explicit true holds a library's files with it back from every lane that looks for a better file (cutoff, x264, cf_score,
+# own_score), and off is the default. The fix lanes and the missing one replace no good file
 SWEEP_HOLDS = {"hdr": "hold_hdr", "lossless": "hold_lossless"}
 DRIFT_STEP = 500                 # one tier step (the ladder's ranks are 500 apart): a drop past it holds the file
 DRIFT_FROM_MIN = 1000            # only a file that was grabbed as something (unknown WEB-DL and up): an unknown x264 that
@@ -799,10 +800,11 @@ def sweep_guards_on(sw):
     return {g: (sw or {}).get(k) is not False for g, k in SWEEP_GUARD_KEYS.items()}
 
 
-def sweep_holds_on(sw, n):
-    """the guards of SWEEP_HOLDS the owner turned on for library n"""
+def sweep_holds_on(model, sw, n):
+    """for hold_reasons' ctx: "keeps", the guards of SWEEP_HOLDS the owner turned on for library n, and what lossless is"""
     maps = {g: (sw or {}).get(k) for g, k in SWEEP_HOLDS.items()}
-    return [g for g, v in maps.items() if isinstance(v, dict) and v.get(n) is True]
+    return {"keeps": [g for g, v in maps.items() if isinstance(v, dict) and v.get(n) is True],
+            "lossless_re": model.d["lossless_audio_re"]}
 
 
 def held_kind(g, files, lossless_re):
@@ -1259,10 +1261,7 @@ def hold_reasons(r, target, season_files, title_files, prof, pname, ctx, app, it
         if cc:
             out.append(("compact", (f"{cc[1]:.0%} of its files are one compact group ({cc[0]}) on '{pname}': that "
                                     f"looks intentional (sweep.{SWEEP_GUARD_KEYS['compact']})")))
-    if (r or {}).get("lane") in ("cutoff", "missing"):      # missing: a season search could replace the files that are there
-        out += [(g, why) for g in sweep_holds_on(ctx.get("sw"), r["instance"])
-                if (why := held_kind(g, season_files, ctx.get("lossless_re")))]
-    return out
+    return out + [(g, why) for g in ctx.get("keeps") or () if (why := held_kind(g, season_files, ctx["lossless_re"]))]
 
 
 def hold_reason(r, target, season_files, title_files, prof, pname, ctx, app, item_id):
@@ -1456,7 +1455,7 @@ def _item_targets(model, n, cli, app, it, ctx, notes=None):
         sf = (ctx.get("mfile") or {}).get(it["id"]) or {}
         if "customFormats" in sf:                   # the guards read the scored file's formats and its import time
             mf["customFormats"] = sf["customFormats"]
-        for k in ("dateAdded", "id"):
+        for k in ("dateAdded", "id", "mediaInfo"):
             if k not in mf and k in sf:
                 mf[k] = sf[k]
         if it["id"] in ctx["mscore"]:
@@ -1850,7 +1849,8 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
     wanted_targets read already. A file that can't be read leaves its row as it
     was (the hand-picked and drift guards still see a series' files; a movie whose file wasn't read is not held, but for
     the owner's holds of HDR and lossless sound)"""
-    keeps = sweep_holds_on(sw, n)
+    holds = sweep_holds_on(model, sw, n)
+    keeps = holds["keeps"]
     if not any(sweep_guards_on(sw).values()) and not keeps:
         return rows
     pfull = {p["id"]: p for p in plist if isinstance(p, dict) and "id" in p}
@@ -1859,7 +1859,7 @@ def cutoff_guards(model, n, cli, app, sw, rows, plist, prot, index, season_files
         R = Builder(model, n).build()
         names = {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)}
     ctx = {"sw": sw, "prov": index, "compact_names": names, "label_cost": label_cost_reader(model, n, app, R),
-           "rescored": rescored_reader(model, n, plist), "orig": movies, "lossless_re": model.d["lossless_audio_re"]}
+           "rescored": rescored_reader(model, n, plist), "orig": movies, **holds}
     if app == "radarr":
         try:
             mfile = movie_files(cli, [r["id"] for r in rows])
@@ -1901,7 +1901,7 @@ def label_holds_reader(model, n, cli, app, profs, label):
     index = read_provenance(model, {n: (cli, app, None)}, sw).get(n)
     R = Builder(model, n).build()
     ctx = {"sw": sw, "prov": index, "compact_names": {R["tier_cf"][t] for t in COMPACT_TIERS if R["tier_cf"].get(t)},
-           "rescored": rescored_reader(model, n, list(profs.values()))}
+           "rescored": rescored_reader(model, n, list(profs.values())), **sweep_holds_on(model, sw, n)}
     cost = label_cost_reader(model, n, app, R)
     meta = read_json_quiet(state_path(model, "sweep-meta.json"))
     series = {}

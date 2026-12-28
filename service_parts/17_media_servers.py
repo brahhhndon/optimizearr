@@ -3085,12 +3085,12 @@ def search_first_confirm(cfg, lib, do, seen):
 
 
 # 1.2.9 (the owner's choice of 2026-12-28): two ticks a library, off by default: its files with HDR, or with lossless
-# sound, are kept from the search for a better quality (arrtool.SWEEP_HOLDS)
+# sound, are kept from every search for a better file (arrtool.SWEEP_HOLDS)
 SWEEP_HOLD_WORDS = (
-    "Radarr and Sonarr look at quality before score. So when a file is below the quality its profile wants, the Cutoff unmet search "
-    "can replace it with a better quality that has no HDR or no lossless sound. Ticked, that search leaves the library's files "
-    "with it alone, and files whose picture or sound the app hasn't read yet. In a season, one such file is enough. The searches for a "
-    "better score still look for them, and Radarr and Sonarr can still replace one by themselves.")
+    "A file with a better quality or a better score can come without the HDR or the lossless sound you have now. Ticked, the "
+    "upgrade search never looks for a better file for the library's files with it, nor for files whose picture or sound the app hasn't "
+    "read yet. In a season, one such file is enough. Radarr and Sonarr can still take a release that comes by on its own. The "
+    "fixes for a wrong language, poor 4K HDR and broken files still search.")
 
 
 def _sweep_holds_form(f, sw, cfg):

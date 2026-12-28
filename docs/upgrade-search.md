@@ -183,11 +183,13 @@ quality before score, so a 1080p file with a lower score may replace a good 720p
 upgrade search's row, both off by default (1.2.9): **hold files with HDR** (`sweep.hold_hdr`) and **hold files with lossless
 sound** (`sweep.hold_lossless`).
 
-- Ticked, the Cutoff unmet search leaves the library's files with HDR, or with lossless sound, alone: also the files that
-  search took before 1.2.9. A file whose picture or sound Radarr or Sonarr hasn't read yet is left alone too.
-- In a season, one such file is enough. Its missing episodes are then searched one by one.
-- The searches for a better score still look for these files, and Radarr and Sonarr can still replace one by themselves
-  when a better release turns up.
+- Ticked, every search for a better file (Cutoff unmet, x264, low score, Your own scores) leaves the library's files with
+  HDR, or with lossless sound, alone: also files it took before 1.2.9. A file whose picture or sound Radarr or Sonarr
+  hasn't read yet is left alone too.
+- In a season, one such file is enough. Its missing episodes are then searched one by one. Your own scores still looks for
+  the season's other episodes, a few at a time and by episode.
+- What remains: Radarr and Sonarr can still take a release that comes by on its own, and a search you start by hand
+  can replace the file. The fix searches (wrong audio language, 4K HDR fix, broken files) still look for theirs.
 - To fix → **Held by the upgrade search's guards** lists what they hold. **Let the upgrade search replace this…** doesn't
   lift them: untick the library, and the next run searches its files again.
 

@@ -443,7 +443,7 @@ def _protected_context(model, n, cli, app, sw, prov):
     plist = cli.get("/qualityprofile") or []
     ctx = {"sw": sw, "pfull": {p["id"]: p for p in plist}, "profs": {p["id"]: p["name"] for p in plist}, "mfile": {},
            "prov": prov, "compact_names": set(), "tier_names": set(), "label_cost": label_cost_reader(model, n, app, None),
-           "rescored": rescored_reader(model, n, plist), "lossless_re": model.d["lossless_audio_re"]}
+           "rescored": rescored_reader(model, n, plist), **sweep_holds_on(model, sw, n)}
     try:
         ctx["tags"] = sweep_tag_sets(cli, sw)
     except Exception:                                    # noqa: BLE001  set but not read: every title is left out
@@ -627,8 +627,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             continue
         if n not in prov_cache and any(sweep_guards_on(sw).values()):
             prov_cache.update(read_provenance(model, {n: clients[n]}, sw, now_ts))   # never read yet: read now
-        ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model,
-                   lossless_re=model.d["lossless_audio_re"])
+        ctx = dict(sweep_context(model, n, cli, app, sw, score_ids=[], prov=prov_cache), model=model)
         res["profile"] = ctx["profs"].get(it.get("qualityProfileId"), "?")
         res["policy"] = variant_of(res["profile"]) or "Standard"
         if app == "radarr":

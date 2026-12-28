@@ -282,7 +282,7 @@ KNOWN_SWEEP_KEYS = {"skip_guards", "batch", "pause", "max_queue", "max_cache_pct
                     "library_priority",
                     # 1.2.0: search by the owner's own scores: a number per library (own_score.py)
                     "own_score_under",
-                    # 1.2.9: {library: true}: its files with HDR / lossless sound aren't searched for a better quality
+                    # 1.2.9: {library: true}: its files with HDR / lossless sound are left alone by the upgrade search
                     "hold_hdr", "hold_lossless"}
 # "cloudflare": Optimizearr's own keys, plus cfcache.Config's (the cookie cache the container runs when proxy is true)
 CLOUDFLARE_KEYS = {"proxy", "url", "timeout", "fail_closed", "solver_url", "port", "cache_ttl_minutes",

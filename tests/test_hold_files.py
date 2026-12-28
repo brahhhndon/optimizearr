@@ -1,5 +1,5 @@
 """1.2.9: "hold files with HDR" and "hold files with lossless sound" (sweep.hold_hdr, sweep.hold_lossless): a choice per
-library, off by default, that keeps such files from the search for a better quality. Made-up data, offline.
+library, off by default, that keeps such files from every search for a better file. Made-up data, offline.
 Run: python3 -m unittest tests.test_hold_files -v"""
 import io, json, os, re, sys, unittest
 from contextlib import redirect_stdout
@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 import _testenv  # noqa: E402,F401  each test starts clean (tests/_testenv.py)
 import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
+import test_own_score as O  # noqa: E402
 import test_results_129 as R  # noqa: E402
 import test_safety_confirms_settings as SC  # noqa: E402
 import test_sweep_guards as G  # noqa: E402
@@ -88,6 +89,63 @@ class TakenBefore(G.CutoffLane):
 only_its_own(TakenBefore, G.CutoffLane)
 
 
+class OtherLanes(G._Radarr):
+    """the x264 and cf_score lanes, which look for a better score"""
+
+    def lanes(self, mid, info, **sw):
+        f = next(f for f in self.radarr.files if f["movieId"] == mid) if mid == 1 else self.movie_x265(mid, 600)
+        f["mediaInfo"] = {"videoCodec": "x264" if mid == 1 else "x265", **info}
+        r = self.row(mid, **sw)
+        self.assertEqual(r["lane"], {1: "x264", 3: "cf_score"}[mid])
+        return r.get("guard")
+
+    def test_off_and_on(self):
+        for mid in (1, 3):
+            for sw in OFF:
+                self.assertEqual([self.lanes(mid, x, **sw) for x in (HDR, LOSSLESS, {})], [None] * 3, (mid, sw))
+            self.assertEqual([self.lanes(mid, x, **BOTH) for x in (HDR, LOSSLESS, {}, SDR)], ["hdr", "lossless", "hdr", None])
+            self.assertEqual((self.lanes(mid, HDR, **ON_SOUND), self.lanes(mid, LOSSLESS, **ON_HDR)), (None, None))
+
+    def test_the_fix_searches_and_missing_movies_stay_as_they_are(self):
+        f = next(f for f in self.radarr.files if f["movieId"] == 1)
+        f["mediaInfo"] = {"videoCodec": "x264", **HDR}
+        self.radarr.wanted_missing_records = [{"id": 9, "title": "Example Movie", "qualityProfileId": 1}]
+        for sw in ({}, BOTH):
+            (r,) = T.wanted_targets(self.model, {"radarr": self.clients["radarr"]}, dict(R.SW, **sw), "missing")
+            self.assertIsNone(r.get("guard"))
+
+
+class OwnNumber(O.OwnBase):
+    """own_score: files under the number its owner set"""
+
+    def held(self, **sw):
+        infos = {1: HDR, 2: LOSSLESS, 3: SDR, 4: {}}
+        arr = O.OwnArr("radarr", [O.movie(i) for i in infos], [O.mfile(i, 100, mediaInfo=x) for i, x in infos.items()],
+                       history=[r for i in infos for r in O.grab(i, 100)])
+        sw = dict(sw, own_score_under={self.LIB: 1600})
+        self.model.c["sweep"] = sw
+        ctx = T.own_score_read(self.model, self.LIB, arr, "radarr", sw, T.read_provenance(self.model, self.lib(arr), sw).get(self.LIB))
+        return {it["id"]: [g for g, _w in T.own_score_holds(ctx, it, f, 1600)] for it, (f,) in ctx["titles"]}
+
+    def test_off_and_on(self):
+        for sw in ({}, {"hold_hdr": {self.LIB: False}}, {"hold_hdr": {self.LIB: 1}}, BOTH):         # BOTH: other libraries
+            self.assertEqual(self.held(**sw), {1: [], 2: [], 3: [], 4: []}, sw)
+        self.assertEqual(self.held(hold_hdr={self.LIB: True}), {1: ["hdr"], 2: [], 3: [], 4: ["hdr"]})
+        self.assertEqual(self.held(hold_lossless={self.LIB: True}), {1: [], 2: ["lossless"], 3: [], 4: ["lossless"]})
+
+
+class LowScore(G._Radarr):
+    def test_the_low_score_buttons_dry_run_says_it_stays_held(self):
+        f = self.movie_x265(3, 600)
+        f["mediaInfo"] = {"videoCodec": "x265", **HDR}
+        cli, it = self.clients["radarr"][0], {"id": 3, "qualityProfileId": 1}
+        profs = {p["id"]: p for p in self.radarr.profiles}
+        for sw, want in (({}, []), (ON_HDR, ["hdr"])):
+            self.model.c["sweep"] = dict(R.SW, respect_handpicked=False, respect_score_drift=False, **sw)
+            holds = T.label_holds_reader(self.model, "radarr", cli, "radarr", profs, "LEGACYREPLACE")
+            self.assertEqual([g for g, _w in holds(f, it)], want)
+
+
 class Season(G.HeldSeason):
     def two(self, info):
         """episode 1 is an ordinary file, episode 2 has `info`"""
@@ -115,6 +173,13 @@ class Season(G.HeldSeason):
         (r,) = self.plan(**BOTH)
         self.assertEqual((r["lane"], r["skip"], T.season_search(r), len(r["episodes"])), ("missing", "", True, 4))
 
+    def test_the_search_for_a_better_score_too(self):
+        for sw, want in (({}, None), (ON_SOUND, None), (ON_HDR, "hdr")):
+            self.sonarr._scored_file = lambda f: f
+            self.show([dict(self.FILE, mediaInfo=SDR), dict(self.FILE, id=32, relativePath="Season 01/e2.mkv", mediaInfo=HDR)])
+            (r,) = [r for r in self.plan(**sw) if r["lane"] == "cf_score"]
+            self.assertEqual(r.get("guard"), want, sw)
+
     def test_off_the_season_is_searched(self):
         for sw in OFF:
             self.two(HDR)
@@ -138,6 +203,9 @@ class WhyNot(W.WhyNot):
         h = S.why_not_sentence(t)
         self.assertIn("which you hold for this library", h)
         self.assertIn("open=sweep#hold-files", h)
+        f.pop("qualityCutoffNotMet")                                    # the x264 search: the same words
+        self.radarr.profiles[0]["cutoffFormatScore"] = 9999
+        self.assertEqual([(x["lane"], x["skip"]) for x in self.one("Fast Five")["targets"]], [("x264", skip)])
 
 
 only_its_own(WhyNot, W.WhyNot)
@@ -171,7 +239,7 @@ class Form(unittest.TestCase):
         h = S.sweep_holds_field({}, ["bravo", "<b>x</b>"])
         self.assertNotIn(" checked", h)
         self.assertNotIn("<b>x</b>", h)
-        self.assertIn("quality before score", h)
+        self.assertIn("a release that comes by on its own", h)
         self.assertEqual(S.sweep_holds_field({"hold_hdr": {"bravo": 1}}, ["bravo"]).count(" checked"), 0)
         self.assertEqual(S.sweep_holds_field({"hold_hdr": {"bravo": True}}, ["bravo"]).count(" checked"), 1)
         typed = S.schedule_typed_values({"hold_shown": "1", "hold_lossless_bravo": "on"})
