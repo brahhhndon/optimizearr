@@ -2302,6 +2302,12 @@ it wrongly.
     known torrent folder and outside every Usenet folder, symlinks resolved. A second hard link anywhere keeps it.
     Then the torrent and its partial file may go, through the same queue DELETE. Only for a qBittorrent torrent known
     to be unfinished; the category change and the torrent buttons (`qbit_files_ok`) still refuse it.
+  - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
+    there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
+    usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
+    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    snapshot; after that the torrent stays, in the queue too (`queue_hold_staying`), and the next snapshot goes on from the sizes kept in
+    `state/torrent-file-sizes.json` (hashes and sizes only).
   - **A torrent that never got a byte** (`never_downloaded`, 1.2.6, the owner's yes of 2026-12-27) has no file another
     torrent could share, so queue cleaning may remove and blocklist it although nothing of it is on disk. qBittorrent
     only, and only when all of this holds:
