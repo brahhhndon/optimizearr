@@ -80,6 +80,80 @@ class ClockJumps(C.ServiceBase):
         with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
             self.assertIn("the clock went back", fh.read())
 
+    def housekeeping(self):
+        """a service with old and new state files and a Hide that has 20 days left"""
+        svc = self.service({})
+        sd, t = svc.state_dir, self.clock.t
+        os.makedirs(os.path.join(sd, "journals"), exist_ok=True)
+        near = [f"journals/actions-{t:%Y%m%d}.jsonl", f"audit-{t:%Y%m%d}-040000.md", f"plan-{t:%Y%m%d}-040000.json"]
+        old = "audit-20200101-040000.md"
+        for f in [*near, old]:
+            open(os.path.join(sd, f), "w").close()
+        svc.ignored["area:lib:x"] = S.iso(t + datetime.timedelta(days=20))
+        svc.ignored_for["area:lib:x"] = "file:1"
+        there = lambda: [f for f in [*near, old] if os.path.exists(os.path.join(sd, f))]
+        return svc, near, old, there
+
+    def night(self, svc, **ahead):
+        """one audit's cleanup and the save after it, `ahead` of the right time"""
+        right = self.clock.t
+        self.clock.t += datetime.timedelta(**ahead)
+        svc.housekeep()
+        svc.save()
+        self.clock.t = right
+
+    def test_a_clock_a_year_ahead_for_one_night_removes_nothing(self):
+        """1.2.11 (C2-3): journals, audit, plan and Hide are all still there once the clock is right again"""
+        svc, near, old, there = self.housekeeping()
+        self.night(svc)
+        self.assertEqual(there(), [*near, old])                                  # the first night after the update: not known yet
+        self.clock.advance(days=1)
+        self.night(svc)
+        self.assertEqual(there(), near)
+        open(os.path.join(svc.state_dir, old), "w").close()
+        self.clock.advance(days=1)
+        self.night(svc, days=365)
+        self.assertNotIn("area:lib:x", svc.ignored)                              # by that clock its time is over
+        self.night(svc, days=365, hours=2)                                       # a second audit that night: still nothing
+        self.assertEqual(there(), [*near, old])
+        with open(svc.state_path) as fh:
+            self.assertIn("area:lib:x", json.load(fh)["hides_over"])
+        self.clock.advance(days=1)
+        svc2 = self.service({})            # a restart with the clock right again
+        self.assertIn("area:lib:x", svc2.ignored)
+        self.assertEqual(svc2.ignored_for, {"area:lib:x": "file:1"})
+        self.night(svc2)
+        self.assertEqual(there(), [*near, old])
+        self.assertIn("area:lib:x", svc2.ignored)
+        self.clock.advance(days=1)
+        self.night(svc2)                                                         # the next normal night cleans
+        self.assertEqual(there(), near)
+        self.assertIn("area:lib:x", svc2.ignored)
+        self.clock.advance(days=20)
+        self.night(svc2)
+        self.assertEqual((svc2.ignored, list(svc2.hides_over)), ({}, ["area:lib:x"]))
+        self.clock.advance(days=1)
+        self.night(svc2)
+        self.assertEqual((svc2.hides_over, svc2.ignored_for), ({}, {}))          # and a Hide whose time is over goes then
+
+    def test_which_nights_may_clean_up(self):
+        t = datetime.datetime(2026, 12, 8, 4, 0)
+
+        def nights(*days):
+            last, out = None, []
+            for d in days:
+                ok, last = S.cleanup_due(json.loads(json.dumps(last)), t + datetime.timedelta(days=d))
+                out.append(ok)
+            return out
+        self.assertEqual(nights(0, 1, 2, 3), [False, True, True, True])
+        self.assertEqual(nights(0, 1, 4, 7.1, 8), [False, True, True, False, True])      # 3 days are fine, more are not
+        self.assertEqual(nights(0, 1, 40, 41), [False, True, False, True])              # off for a month: one night later
+        self.assertEqual(nights(0, 1, 366, 366.5, 2, 3), [False, True, False, False, False, True])
+        self.assertEqual(nights(0, 7, 14, 21, 28), [False, False, True, True, True])    # an audit that runs weekly
+        self.assertEqual(nights(0, 7, 14, 379, 21, 28), [False, False, True, False, False, False])
+        for bad in ("x", [], {"at": 3}, {"at": "x"}, {"at": S.iso(t), "gap": "x", "held": 5}):
+            S.cleanup_due(bad, t)
+
     def test_a_few_seconds_back_changes_nothing(self):
         svc = self.service({"drift": {"every_hours": 6}})
         svc.tick()

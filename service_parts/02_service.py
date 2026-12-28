@@ -344,6 +344,27 @@ def wanted_keep(new, old):
     return dict(new, kept=kept) if kept else new
 
 
+CLEANUP_GAP_DAYS = 3              # more days than this since the last nightly cleanup: the clock may have jumped
+CLEANUP_WAIT_H = 20               # and then nothing is removed for so many hours (a night), a second audit that day or not
+
+
+def cleanup_due(last, now):
+    """1.2.11 (C2-3): may tonight's cleanup remove old files? Not when the last one isn't known, is later than now, or is more
+    than CLEANUP_GAP_DAYS ago: the clock may be wrong tonight, and a file looks old by the clock alone. The next night may. An
+    audit that runs less often (weekly) is no jump: a gap up to half as long again as the one before counts as usual.
+    last: the {"at", "gap", "held"} it returned before -> (may it, the new one)"""
+    last = last if isinstance(last, dict) else {}
+    at, held = parse_iso(last.get("at")), parse_iso(last.get("held"))
+    if at is None or at > now:
+        return False, {"at": iso(now), "gap": None, "held": iso(now)}
+    gap, usual = (now - at).total_seconds() / 86400, last.get("gap")
+    if gap > max(CLEANUP_GAP_DAYS, 1.5 * usual if isinstance(usual, (int, float)) and usual > CLEANUP_GAP_DAYS else 0):
+        return False, {"at": iso(now), "gap": gap, "held": iso(now)}
+    if held is not None and (now - held).total_seconds() < CLEANUP_WAIT_H * 3600:
+        return False, {"at": iso(now), "gap": usual, "held": iso(held)}
+    return True, {"at": iso(now), "gap": gap, "held": None}
+
+
 class Service(PushRetry):
     def __init__(self, config_path, runner=None, clock=datetime.datetime.now, notifier=None, overlay_path=None,
                  safe_mode_ok=False):
@@ -477,17 +498,22 @@ class Service(PushRetry):
         self.state_size = None
         self.proxy_seen = st.get("proxy_seen")
         self.proxy_last = st.get("proxy_last") or self.proxy_seen
-        self.ignored = prune_ignored(st.get("ignored"), clock())
+        # 1.2.11 (C2-3): when the nightly cleanup last ran (cleanup_due), and the Hides whose time is over, kept until a
+        # cleanup night: after a jump of the clock they are back
+        self.housekept = st.get("housekept") if isinstance(st.get("housekept"), dict) else {}
+        hides = {k: v for m in ("hides_over", "ignored") for k, v in prune_ignored(st.get(m), datetime.datetime.min).items()}
+        self.ignored = prune_ignored(hides, clock())
+        self.hides_over = {k: v for k, v in hides.items() if k not in self.ignored}
         # 1.1.2 (67): a hidden row tied to one file (Replaced with worse) -> the file it was hidden for; a new import
         # brings the row back
         self.ignored_for = {k: v for k, v in (st.get("ignored_for") or {}).items()
-                            if isinstance(k, str) and isinstance(v, str) and k in self.ignored} \
+                            if isinstance(k, str) and isinstance(v, str) and k in hides} \
             if isinstance(st.get("ignored_for"), dict) else {}
         self._hide_tokens = None         # no To fix list built yet (_hide_ready)
         # 1.1.3: Hides on folder rows from before a title's folders became one row (_carry_folder_hides); None: not read yet
         fh = st.get("folder_hides") if isinstance(st.get("folder_hides"), dict) else None
         self.folder_hides = None if fh is None else {
-            "before": prune_ignored(fh.get("before"), clock()), "whole": _strs(fh.get("whole"))}
+            "before": prune_ignored(fh.get("before"), datetime.datetime.min), "whole": _strs(fh.get("whole"))}
         self.fix_seen = dict(st.get("fix_seen") or {})
         self.digest = list(st.get("digest") or [])
         self.last_digest = st.get("last_digest") or iso(clock())
@@ -2052,10 +2078,20 @@ class Service(PushRetry):
             self.send_digest(now)
 
     def housekeep(self):
-        """after the nightly audit, remove state files past service.retention; logged, never the newest backup"""
+        """after the nightly audit, remove state files past service.retention; logged, never the newest backup. Nothing goes on
+        the night after a jump of the clock (cleanup_due)"""
         # 1.1.0: a dated copy of the state database by Connection.backup() (never a file copy of a live WAL file),
         # so a file-level backup of /config holds a consistent one; the newest statedb.BACKUP_KEEP are kept
         statedb.backup(self.state_dir, now=self.clock())
+        due, self.housekept = cleanup_due(getattr(self, "housekept", None), self.clock())
+        if not due:
+            self.log("service").write(f"{self.clock():%m-%d %H:%M} retention: nothing removed tonight: the last cleanup isn't known, "
+                                      "or its time is days away from now\n")
+            self.state_size = tree_size(self.state_dir)
+            return []
+        self.hides_over = {}
+        if getattr(self, "folder_hides", None):
+            self.folder_hides["before"] = prune_ignored(self.folder_hides["before"], self.clock())
         # the rows of journals that are gone and past the Undo's 60 days (a backup folder removed by count, or a
         # journals_days under 60: forget_journal_rows was asked once, while they were younger)
         statedb.forget_gone(self.state_dir, self.clock())
@@ -2314,13 +2350,16 @@ class Service(PushRetry):
         if getattr(self, "safe_mode", None):
             return          # state stays as the last good start left it: safe mode runs on a stand-in config
         with self.lock:
-            self.ignored = prune_ignored(self.ignored, self.clock())
+            hides = {**(getattr(self, "hides_over", None) or {}), **self.ignored}
+            self.ignored = prune_ignored(hides, self.clock())
+            self.hides_over = {k: v for k, v in hides.items() if k not in self.ignored}
             ifor = getattr(self, "ignored_for", None) or {}
-            self.ignored_for = {k: v for k, v in ifor.items() if k in self.ignored}
+            self.ignored_for = {k: v for k, v in ifor.items() if k in hides}
             data = {"jobs": self.jobs, "alerts": self.alerts, "problems": self.problems, "digest": self.digest,
                     "push_wait": self.push_wait,
                     "alert_said": self.alert_said, "disk_steady": self.disk_steady_told,
                     "last_digest": self.last_digest, "last_weekly": self.last_weekly, "ignored": self.ignored,
+                    "hides_over": self.hides_over, "housekept": getattr(self, "housekept", None) or {},
                     "first_start": getattr(self, "first_start", None),
                     "ignored_for": self.ignored_for, "folder_hides": getattr(self, "folder_hides", None),
                     "update_check": self.update_info, "tool_version": arrtool.VERSION,

@@ -409,7 +409,8 @@ class Retention(Base):
         D.read_lines(self.sd, "apply-20260901-020000/journal.jsonl")
         os.remove(os.path.join(self.sd, "apply-20260901-020000", "journal.jsonl"))
         svc = types.SimpleNamespace(state_dir=self.sd, svc={}, clock=lambda: datetime.datetime(2026, 12, 17, 4),
-                                    log=lambda n: types.SimpleNamespace(write=lambda t: None), state_size=None)
+                                    log=lambda n: types.SimpleNamespace(write=lambda t: None), state_size=None,
+                                    housekept={"at": "2026-12-16T04:00:00"})
         S.Service.housekeep(svc)
         self.assertEqual(self.db_rows("apply-20260901-020000/journal.jsonl"), [])
 
@@ -422,7 +423,7 @@ class Retention(Base):
         D.migrate(self.sd)
         svc = types.SimpleNamespace(state_dir=self.sd, svc={"retention": dict(S.RETENTION_DEFAULT, journals_days=30)},
                                     clock=lambda: now, log=lambda n: types.SimpleNamespace(write=lambda t: None),
-                                    state_size=None)
+                                    state_size=None, housekept={"at": "2026-12-16T04:00:00"})
         gone = S.Service.housekeep(svc)
         self.assertEqual(gone, [rel])
         self.assertEqual(self.db_rows(rel), [])
