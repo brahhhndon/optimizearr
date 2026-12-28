@@ -392,6 +392,11 @@ def test_key(model, env):
                 out.append((s["label"], None, "saved; no test for this one (the next audit uses it)"))
                 continue
             out.append((s["label"], True, msg))
+        except UrlBaseMissing as e:              # only a Radarr, Sonarr or Prowlarr key's test raises it
+            msg = AddressSaid(f"{app} answers at {_conn_url(e.address)}, not at {_conn_url(s['url'])}: its URL Base is missing "
+                              f"from the address. (HTTP {e.code}, redirected to its URL Base)")
+            msg.address = e.address
+            out.append((s["label"], False, msg))
         except ConnWords as e:                   # already said in conn_words' shape (a wrong app on that address)
             out.append((s["label"], False, redact(str(e)).replace(os.environ.get(env) or "\0", "[redacted]")[:600]))
         except SystemExit as e:                  # PlexClient dies on a missing key
@@ -468,6 +473,11 @@ def cmd_test_client(model, args):
     return 1
 
 
+class AddressSaid(str):
+    """a failed test's words, with the address the app answered at instead (cmd_test_key prints it on its own line)"""
+    address = ""
+
+
 def _test_arr_key(slot, key, allowed=None):
     """a Radarr/Sonarr (/api/v3) or Prowlarr (/api/v1) key: one GET /system/status with a protected (read-only)
     client, no retries -> "Radarr 5.x answered" (and, for an untested major or HolyArrs, version_words' sentence),
@@ -475,7 +485,11 @@ def _test_arr_key(slot, key, allowed=None):
     url = str(slot.get("url") or "").strip().rstrip("/")
     base = (re.sub(r"/api/v1\Z", "", url, flags=re.I) + "/api/v1") if slot["kind"] == "prowlarr" else api_base(url)
     try:
-        st = Client(base, key, "?", slot["label"], True, retry_waits=[], timeout=15).get("/system/status")
+        c = Client(base, key, "?", slot["label"], True, retry_waits=[], timeout=15)
+        c.opener = _TEST_OPENER
+        st = c.get("/system/status")
+    except UrlBaseMissing:
+        raise
     except Exception as e:                                   # noqa: BLE001  said in words by conn_words
         raise RuntimeError(str(e).replace(key, "[redacted]")) from None
     want = "prowlarr" if slot["kind"] == "prowlarr" else str(slot.get("app") or "").lower()
@@ -503,6 +517,8 @@ def cmd_test_key(model, args):
     res = test_key(model, args.env)
     for label, ok, msg in res:
         print(f"  {'OK    ' if ok else 'FAILED' if ok is False else 'SAVED '} {label}: {msg}")
+        if getattr(msg, "address", "") and redact(msg.address) == msg.address:
+            print(f"  ADDRESS {msg.address}")
     bad = [r for r in res if r[1] is False]
     print(f"TEST KEY: {'FAILED' if bad else 'OK'} {args.env}")
     return 1 if bad else 0

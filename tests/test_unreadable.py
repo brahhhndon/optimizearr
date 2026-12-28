@@ -1,7 +1,7 @@
 """1.2.6: a folder that can't be read is never taken for an empty one: the two removals of queue cleaning that look at the
 disk (C: it never got a byte, D: below the limit), the torrent check, the storage check and the Quarantine page.
 Run: python3 -m unittest tests.test_unreadable"""
-import contextlib, datetime, errno, io, json, os, shutil, sys, types, unittest
+import contextlib, datetime, errno, io, json, os, shutil, sys, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -229,7 +229,7 @@ class GoneMount(_Callers):
         super().setUp()
         self.lists = {"o1": [{"name": "Theirs/b.mkv", "size": 1}], "f1": [{"name": "Film/a.mkv", "size": 1}]}
         self.qb = Q.FakeQb(files=self.lists)
-        self.torrents["o1"]["progress"] = 1
+        self.torrents["o1"]["progress"] = self.torrents["f1"]["progress"] = 1
         self.where, self.memory = os.path.join(self.t, "other"), os.path.join(self.root, "sizes.json")
         os.symlink(self.mine, os.path.join(self.where, "Theirs/b.mkv"))
         self.all_keep("cross-seeded: symlinked from")
@@ -307,6 +307,84 @@ class GoneMount(_Callers):
                     self.goes()
             with mock.patch.dict(self.torrents["o1"], progress=0.5, state=state):
                 self.all_keep(self.MISSING)                      # it says both: not known to have nothing
+
+    def test_one_that_started_over_at_nothing(self):
+        """1.2.10: its client checked it while the disk was away. What it did before is still said"""
+        self.gone()
+        for state in ("downloading", "stalledDL", "forcedDL", "queuedDL"):
+            for said in ({"uploaded": 9}, {"downloaded": 9}, {"seeding_time": 60}, {"completion_on": time.time() - 9999}):
+                with mock.patch.dict(self.torrents["o1"], dict(said, progress=0, state=state)):
+                    self.all_keep(self.MISSING)
+        for said in ({"uploaded": 0}, {"downloaded": None}, {"seeding_time": True}, {"completion_on": -1}, {"completion_on": 4294967295}):
+            with mock.patch.dict(self.torrents["o1"], dict(said, progress=0, state="stalledDL")):
+                self.goes()
+        self.lists["o1"] = [{"name": "Theirs/b.mkv", "size": 5}]
+        self.forget()
+        with mock.patch.dict(self.torrents["o1"], uploaded=9, progress=0, state="stalledDL"):
+            self.goes()                                                  # no file of this one's size: it keeps nothing
+
+    def test_one_that_started_over_and_has_something_here(self):
+        """1.2.10: the old files are under the mount that is away. New pieces under their names, or an .nfo, are no sign of them"""
+        self.gone()
+        o = self.torrents["o1"]
+        o.update(size=1000, state="downloading")
+        nfo = self.write("Theirs/info.nfo", 20)
+        for piece in (None, "Theirs/b.mkv.!qB", "Theirs/b.mkv"):
+            p = self.write(piece, 1) if piece else None
+            for progress, left in ((0, 1000), (0.3, 700), (None, None)):
+                for said in ({"seeding_time": 60}, {"completion_on": time.time() - 9999}):
+                    with mock.patch.dict(o, dict(said, progress=progress, amount_left=left)):
+                        self.all_keep(self.MISSING)
+            with mock.patch.dict(o, progress=0, amount_left=1000, uploaded=9):
+                self.all_keep(self.MISSING)
+            if p:
+                os.remove(p)
+        self.write("Theirs/b.mkv", 1)
+        with mock.patch.dict(o, progress=0.02, amount_left=980, downloaded=20, uploaded=9):
+            self.goes()                                                  # never finished: an ordinary download, and it is here
+        o.update(progress=1, amount_left=0, size=21, seeding_time=60)    # finished again: its files here are its files
+        self.goes()
+        os.remove(nfo)
+
+    def test_an_unfinished_one_counts_with_its_full_size(self):
+        """1.2.10: 1 of its 1,000 bytes is here, and the other torrent lists the file of 1,000"""
+        self.gone()
+        f = self.torrents["f1"]
+        self.lists.update(f1=[{"name": "Film/a.mkv", "size": 1000}], o1=[{"name": "Theirs/b.mkv", "size": 1000}])
+        for progress in (0.001, None):
+            f["progress"] = progress
+            self.all_keep(self.MISSING)
+        self.assertEqual(self.asked().count("f1"), 6)                    # once in each snapshot
+        f["progress"] = 1                                                # finished: its size here is the size
+        self.goes()
+        self.assertEqual(self.asked(), [])
+        f["progress"] = 0.5
+        self.lists["f1"] = [{"name": "Film/a.mkv", "size": 999}, {"name": "Film/none.txt", "size": 0}]
+        self.lists["o1"].append({"name": "Theirs/none.txt", "size": 0})  # an empty file says nothing
+        self.forget()
+        self.goes()
+        with mock.patch.object(T, "AWAY_SECONDS", 0):
+            self.all_keep(T.KEEP_LATE)
+        self.qb.fail = True                                              # the other's list is remembered, its own isn't
+        self.all_keep("the file list of Film couldn't be read just now)")
+        self.qb.fail = False
+        for bad in ([], [{"name": "Film/a.mkv"}], None):
+            self.lists["f1"] = bad
+            self.all_keep("its own file list gives no sizes")
+        self.torrents = {k: v for k, v in self.torrents.items() if k == "f1"}
+        self.qb.calls.clear()
+        self.goes()                                                      # nobody's files are missing: nothing to ask
+        self.assertEqual(self.asked(), [])
+
+    def test_an_unfinished_one_beside_one_with_some_files_here(self):
+        self.gone()
+        self.torrents["f1"]["progress"] = 0.5
+        self.torrents["o1"].update(size=5000, amount_left=0)
+        self.write("Theirs/info.nfo")
+        self.lists.update(f1=[{"name": "Film/a.mkv", "size": 1000}], o1=[{"name": "Theirs/b.mkv", "size": 1000}])
+        self.all_keep(self.MISSING)
+        self.write("Theirs/b.mkv", 5)
+        self.goes()
 
     def test_one_whose_files_are_here_keeps_nothing(self):
         """another size or not is no matter then: the walk sees every link. An unfinished file has its own ending"""

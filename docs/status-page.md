@@ -47,9 +47,12 @@ Welcome's sentence and links back to the steps before it.
    was added with and tested there, before the last step's Save adds it). A key field whose key is already saved says
    *paste to replace (saved)* (a user name field, *type to replace (saved)*); leave it blank to keep the saved one. One
    whose variable another library or app already reads is taken out, and step 2 names it and says which one reads
-   that variable. **Add one by hand** sits above Back and Next. A library the last Apps check couldn't read (at the
-   address it still has) gets an amber note on its row: a pill by the kind of error (**not reachable** when nothing
-   answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
+   that variable. When Radarr or Sonarr sends the test (or Next's `/ping`) on to its own URL Base, the address lacks it:
+   the test fails, names the address to use, and the row gets a **Use http://…/radarr** button. Nothing changes the
+   address until you press it. On a new setup a library that still has the example address has **I don't use this
+   one**: the last step's Save then leaves it out (**Use it after all** brings it back). **Add one by hand** sits
+   above Back and Next. A library the last Apps check couldn't read (at the address it still has) gets an amber note on
+   its row: a pill by the kind of error (**not reachable** when nothing answered, **key refused**, **answered with an error**, else **couldn't be read**) and the reason; a line under the
    table says the notes are from the last Apps check and that Save and test on the row (static) or Check apps again
    on Apps reads it again. A key test that passes on this step after that check clears the row's note. The step bar
    marks step 2 amber while a note is left.
@@ -156,7 +159,9 @@ Welcome's sentence and links back to the steps before it.
    change, **Done: back to Setup** closes the wizard as Not now does.
 
 The answers are kept in `state/wizard-draft.json` (names, addresses and choices only, never a key, a password or a
-cookie), so the wizard can be left and picked up again. When the settings it sets changed somewhere else since, those
+cookie), so the wizard can be left and picked up again. An address a step refused is shown again without a login and without
+what followed a `?` or `#`: neither goes into that file. The confirm page saves only the answers it lists: when another
+tab changed one since, nothing is saved and the last step shows them again. When the settings it sets changed somewhere else since, those
 answers are dropped and every step says so: Save never puts an old setting back. A re-run starts from the config as it is and lists
 only what would change. Nothing reaches `instances.json` until **Save…**, which goes through a confirm page and the same
 config save as Settings: the model check, the old file kept in `state/config-backups`, and the reload. It never

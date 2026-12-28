@@ -128,7 +128,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     Efficient, Lossless or style copy that nothing scores. The title stays where it is, and the upgrade search still leaves a
     movie alone that belongs in a Lossless copy, and a title of the Keep list that can't move to its Keep copy (`keep_held_ids`,
     asked again right before each search): both stay where their file can be replaced. The check passes and names them in its
-    result, amber on the page. A movie whose move into a Lossless copy is held pauses queue cleaning like one that waits for Apply;
+    result, amber on the page. Either one pauses queue cleaning, like a movie that waits for Apply (`to_lossless`, `to_keep`);
   - the size floor (`PUT /qualitydefinition/update`, or the profiles on Sonarr 5).
 
   - **Whose formats these are (1.1.10).** `<state>/format-owners.json` (`arrtool_parts/owners.py`; names, ids, hashes
@@ -417,7 +417,8 @@ everywhere.
   monitored, and what its tags say, whether its profile is one that `delete_profiles` names, and, with `sweep.skip_keep`, whether it is a Keep one. A library or a movie that can't be read for it isn't searched. Never widen it to another kind of move.
   The yes is for the upgrade search alone. Queue cleaning's own removals stay paused in every library while such a movie
   waits (`lossless_hold`, from the check's line and `verified.json` `to_lossless`), since a removal can make Radarr search
-  for that movie. "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
+  for that movie. A title of the Keep list whose move there is held pauses them the same way (`keep_hold`, `to_keep`, 1.2.8).
+  "Not an upgrade" stays held in every library too, also for the page's **Remove the N flagged downloads…**.
 - **A title that arrives between plan and Apply (1.2.7).** `apply` still compares the plan with one made now. Only a move of
   a title the plan didn't move, a copy only that title needs, and how many changes a held part counts are left out of the
   compare, of the demotion check and of the check after. Such a title isn't moved: the next plan has it. The plan keeps the
@@ -793,8 +794,11 @@ everywhere.
   or the typed-fields copy (`WIZ_TYPED_RX`). qBittorrent's user name and password (`QBIT_USER`, `QBIT_PASSWORD`) are
   such variables and optional: the wizard names them in the qbit block (`user_env`, `pass_env`) only once one was
   saved there, so a blank login never reaches the config.
-  On step 2 (static connection) each library's row holds a `key~NAME` field, saved by its **Save and test** or by
-  Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
+  On step 2 (static connection) a refused key is put right in its row (`wiz_key_words`): the answer has no link to
+  Keys, which would test the config's old address. A redirect to the app's own URL Base fails the test and isn't
+  followed, so the key goes nowhere else (`_BaseRedirect`: same scheme, host and port, and the same path under it); the
+  row's **Use …** button (`go=base~NAME`) only fills the draft's address in, from what the test read, never from the form.
+  Each library's row holds a `key~NAME` field, saved by its **Save and test** or by Next (`Service.wizard_key_test`: the Keys gate's own `save_key`, bound to the address typed for it, then
   `test-key --url NAME=URL`; a typed key whose test fails is not kept). A library added by hand on that step (in the
   draft, not yet in the config) has the same row and the same path: its variable counts as the config's only for
   that save, bound to the address it was added with, and it is tested with `test-key --draft-lib
@@ -807,7 +811,11 @@ everywhere.
   the config already uses. Taken out before Save, its key is listed on Keys as unused, with Remove….
 - **Setup wizard → Save…** (`POST /wizard`, `go=save`, `wizard_save`) is not a new write: it is the forms above
   (`instance_add`, `general`, `integration`, `integration_many`, `job_on` only for a job that only reads), each checked
-  by `config_mutation`. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
+  by `config_mutation`; and `instance_remove`, only for a library of a first-start config that still has the example
+  address and that the owner marked **I don't use this one** on step 2 (`wiz_may_unuse`, checked again at Save; its
+  refusals are Remove…'s own). A key saved for it stays, listed on Keys as unused. The confirm page's form carries a mark
+  of the answers it lists (`answers`, `wizard_draft_mark`): other answers, or a browser's form without the mark, are
+  refused; a script (no HTML asked for) may leave the mark out, and then saves the answers as they are. `general` also takes `conn_host` (the server's address for a local connection, step 2) and
   a library's mode `addon` (Language guards only); a 4K library (`arrtool.is_4k_conf`) is never made `tiered`, there,
   on Settings → Libraries or in staging, and the model check and the plan refuse it too. `integration_many` writes
   only a `WIZARD_MANY` block (Bazarr) not yet in the config: one to six addresses, each with its default
@@ -2376,7 +2384,12 @@ it wrongly.
   - **Another torrent's files are missing here** (`_away_reason`, 1.2.7: more stays): their mount may be gone, and symlinks
     there are out of sight. Such a torrent keeps this one when its client lists a file of the same size, or gives no
     usable list. With another size it keeps nothing (files that were cleaned up while their torrents stayed). Not asked:
-    one that waits at 0%, and a magnet link without metadata. The lists are read for at most `AWAY_SECONDS` (20) a
+    one that waits at 0% and never had data, and a magnet link without metadata. Since 1.2.10 one that started over at 0% (its
+    client checked it while the disk was away) is asked when its client says it once downloaded, uploaded, seeded or finished
+    (`_had_data`). One that started over counts as missing whatever lies at its path (`_started_over`), until it is at 100%
+    again: that may be new pieces in the bare folder. And a torrent that isn't finished is compared by the sizes its own client lists too (`_own_sizes`): its
+    file here is smaller than the one the other torrent lists. Its limit: a client that says nothing of the past.
+    The lists are read for at most `AWAY_SECONDS` (20) a
     snapshot. When that time is over, or a client doesn't give a list, the torrent stays for now: queue cleaning holds
     its row for the next run (`queue_hold_staying`), which goes on from the sizes kept in `state/torrent-file-sizes.json`
     (hashes and sizes only). Since 1.2.8 also a torrent that has only some of its files here (`_payload_short`: its folder holds

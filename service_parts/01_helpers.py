@@ -295,6 +295,21 @@ def split_said(text):
     return t.strip(), ""
 
 
+WIZ_OTHER_ANSWERS = ("The setup's answers changed after you opened the confirm page, in another tab or window. Nothing was "
+                     "saved. Check them below, then press Save… again.")
+
+
+def wizard_draft_mark(draft):
+    """a mark of the setup wizard's answers: its confirm page carries it, and Save saves only those"""
+    return hashlib.sha256(json.dumps(draft or {}, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def said_join(msgs):
+    """several messages (said_with's or plain ones) as one: every plain sentence first, then every exact error"""
+    parts = [split_said(m) for m in msgs]
+    return said_with(" ".join(p for p, _d in parts if p), " · ".join(d for _p, d in parts if d))
+
+
 # raw tool or Python output (an "http://" in a sentence is not): said_parts puts only this in words
 _SAID_RAW_RX = re.compile(r"\[Errno|<urlopen|Traceback|\b[A-Z]\w*(?:Error|Exception)\b|\bSTOP:|\bBLOCKED:|CRASHED|[{}]|"
                           r"/api/|exited with code|\bHTTP (?:Error )?\d{3}\b|\berrno\b|\bconnection refused\b|"
@@ -1777,7 +1792,8 @@ def verify_keep_said(summary):
     m = re.search(r"\((\d+) titles? can't move to Keep: run plan\)", str(summary or ""))
     n = int(m.group(1)) if m else 0
     return "" if not n else (f"{n} title{' on your Keep list can' if n == 1 else 's on your Keep list can'}'t move to Keep: Changes, Run plan "
-                             f"says why. The upgrade search leaves {'it' if n == 1 else 'them'} alone until then.")
+                             f"says why. The upgrade search leaves {'it' if n == 1 else 'them'} alone until then, and queue cleaning's "
+                             "own removals are paused.")
 
 
 def lossless_waits(summary):
@@ -1806,7 +1822,7 @@ def lossless_hold(summary, ver):
     d = (ver or {}).get("to_lossless")
     n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
     if not n and not verify_lossless_said(summary):
-        return None
+        return keep_hold(summary, ver)
     m = re.search(r"\((\d+) movies? wait", str(summary or ""))
     n = n or int(m.group(1))
     return (f"{LOSSLESS_HOLD}{n} movie{' waits' if n == 1 else 's wait'} to move to {'its' if n == 1 else 'their'} Lossless copy, "
@@ -1814,8 +1830,20 @@ def lossless_hold(summary, ver):
             "check passes with no such movie")
 
 
+def keep_hold(summary, ver):
+    """1.2.8: the same while a title of the Keep list can't move there: it stays where its file can be replaced"""
+    d = (ver or {}).get("to_keep")
+    n = sum(max(1, _int(c)) for c in d.values()) if isinstance(d, dict) else 1 if d else 0
+    m = re.search(r"\((\d+) titles? can't move to Keep: run plan\)", str(summary or ""))
+    n = n or int(m.group(1) if m else 0)
+    return None if not n else (f"{LOSSLESS_HOLD}{n} title{'' if n == 1 else 's'} on your Keep list can't move to Keep, and a removal can start "
+                               "a new search. Run plan on Changes: it says what to change first. They start again once the config check "
+                               "passes with no such title")
+
+
 def is_lossless_hold(hold):
-    return str(hold or "").startswith(LOSSLESS_HOLD) and "Lossless copy, and a removal" in str(hold)
+    """a hold because of a move that waits (Lossless) or is held (Keep): nothing failed"""
+    return str(hold or "").startswith(LOSSLESS_HOLD) and ", and a removal can start a new search. Run plan" in str(hold)
 
 
 def verify_empty_said(summary):
