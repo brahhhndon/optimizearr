@@ -114,7 +114,8 @@ to a household or to one requester keep the link to the start page, because thos
 Apps check problems stay open while the check still finds a serious finding, an app health error or a library it
 can't read, and are "fixed" only when none is left; something new is pushed even while an older one is open. A library
 that doesn't answer is looked at again 4 minutes later, and only then alerted on, so a restart sends nothing. The config
-check does the same with a second look 10 minutes later; the upgrade search waits meanwhile.
+check does the same with a second look 10 minutes later; the upgrade search waits meanwhile. A job that failed in between
+and doesn't run again by itself, such as Leaving Soon, has its own alert once that look passes.
 
 **Radarr or Sonarr not answering is one problem** (1.2.7, alert key `app not answering`), whatever fails because of it. One
 push names the library and the jobs that failed on it, and one says that it answers again, after the first check that reads

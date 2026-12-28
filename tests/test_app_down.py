@@ -259,11 +259,43 @@ class TheSecondLook(Night):
         self.until(3, 38)
         self.assertTrue(svc.sweep["blocked"])                  # the search waits all the same
         self.assertEqual(svc.jobs["leaving-soon"]["rc"], 2)
-        self.until(8)
         self.assertEqual(self.pushes, [])
+        self.until(8)
         self.assertEqual(svc.problems, {})
         self.assertFalse(svc.sweep["blocked"])
         self.assertEqual(svc.jobs["audit"]["rc"], 0)
+        # Leaving Soon writes, so it doesn't run again by itself: its usual low alert says that it failed, and nothing else
+        self.assertEqual([t for t, _m in self.pushes], ["Leaving Soon sync failed"])
+        self.assertIn("no library answered", self.pushes[0][1])
+        self.assertEqual(sum(n == "leaving-soon" for n, _a in self.ran), 1)
+
+    def test_what_had_its_own_alert_has_no_second_one(self):
+        svc = self.start({"leaving-soon": {"at": "03:32", "enabled": True}})
+        for held, want in ((False, []), (True, ["Leaving Soon sync failed"])):
+            svc.jobs["leaving-soon"] = {"rc": 2, "summary": "STOP: no library answered (radarr)",
+                                        "lib_down": {"libs": ["radarr"], "at": S.iso(self.clock()), "held": held}}
+            svc._libs_back(self.clock(), ["radarr"])
+            self.assertEqual([t for t, _m in self.pushes], want)
+        svc._libs_back(self.clock(), ["radarr"])
+        self.assertEqual(len(self.pushes), 1)
+        svc.jobs["audit"] = dict(svc.jobs["leaving-soon"], lib_down={"libs": ["radarr"], "at": S.iso(self.clock()), "held": True})
+        svc.queue.append("audit")                              # it only reads, and runs again already
+        svc._libs_back(self.clock(), ["radarr"])
+        self.assertEqual(len(self.pushes), 1)
+
+    def test_a_short_restart_with_only_checks_says_nothing(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "audit": {"at": "03:34", "enabled": True}})
+        self.stop(3.49, 3.6)
+        self.until(8)
+        self.assertEqual((self.pushes, svc.problems), ([], {}))
+
+    def test_a_job_the_one_alert_named_has_no_second_one(self):
+        svc = self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "leaving-soon": {"at": "03:32", "enabled": True}})
+        self.stop(3.4, 5)
+        self.until(12)
+        self.assertEqual(svc.problems, {})
+        self.assertIn("Leaving Soon", self.pushes[0][1])
+        self.assertNotIn("Leaving Soon sync failed", [t for t, _m in self.pushes])
 
     def test_still_away_is_one_push(self):
         self.start({"verify": {"at": "03:30"}, "fleet": {"every_hours": 6}, "leaving-soon": {"at": "03:32", "enabled": True}})

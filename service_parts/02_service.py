@@ -1711,10 +1711,12 @@ class Service(PushRetry):
     def _libs_back(self, end, back):
         """1.2.7 (U8-2): these libraries answer again: every job that failed on one runs again, once, when it only reads
         and is on (_recheck_on: never a writer, never a search), and the "isn't answering" problem ends with its last
-        library. The config check waits until all of its own are back (_verify_app_back)"""
-        back, again = set(back), []
+        library. The config check waits until all of its own are back (_verify_app_back). A job that failed while that
+        check's second look was to come, and doesn't run again by itself, is said now: it missed its turn"""
+        back, again, missed = set(back), [], []
         if not back:
             return
+        said = _strs((self.problems.get(APP_DOWN_ALERT) or {}).get("jobs"))
         with self.lock:
             for n, j in list(self.jobs.items()):
                 mark = down_mark(j, back=False)
@@ -1725,6 +1727,10 @@ class Service(PushRetry):
                 if self._runs_when_back(n) and n not in self.queue and self.running != n:
                     self.recheck_due[n] = min(end, self.recheck_due.get(n, end))
                     again.append(n)
+                elif mark.get("held") and n not in said and not self._runs_when_back(n):
+                    missed.append((n, j))
+        for n, j in missed:
+            self.alert(f"job failed: {n}", f"{j.get('summary') or 'it gave no reason'} (exit code {j.get('rc')})")
         if again:
             self._recheck_save()
             self.log("service").write(f"{end:%m-%d %H:%M} {and_words(sorted(back))} read again: "
@@ -1825,6 +1831,9 @@ class Service(PushRetry):
         if not p and name != "fleet" and self._verify_looks_again(mark["libs"]):
             self.log("service").write(f"{end:%m-%d %H:%M} {name} got no answer from {and_words(mark['libs'])} (said if the "
                                       "config check's second look fails too)\n")
+            if name not in ("verify", "drift"):
+                with self.lock:                  # said by itself when that look passes and nothing runs it again (_libs_back)
+                    self.jobs[name] = dict(self.jobs[name], lib_down=dict(mark, held=True))
             return True
         if not p and name not in ("verify", "fleet"):
             if name == "drift":
