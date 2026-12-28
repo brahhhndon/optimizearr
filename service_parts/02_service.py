@@ -14253,6 +14253,8 @@ class Service(PushRetry):
                 # the same sentence the confirm page's box showed (Remove with files names where the files go)
                 raise ValueError(f"tick \"{danger_check(do, arrtool.qbit_quarantine_mode(self.cfg or {}))}\" "
                                  "first: nothing was changed")
+            if do in arrtool.QBIT_DANGER_ACTIONS and not f.get("keep"):
+                raise ValueError(arrtool.QBIT_NO_WORD[:1].upper() + arrtool.QBIT_NO_WORD[1:] + ".")
             args = args + ["--understood"]
         if do == "queue-remove" and f.get("keep") == "1":
             pass    # 1.1.3 (B-07): --keep-torrent, so no file is deleted: no tick, and never --understood

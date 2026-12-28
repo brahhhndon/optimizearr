@@ -1623,7 +1623,10 @@ def qbit_targets(raw, cap, one=False):
 
 QBIT_KEEP_ID = 12                    # characters of a hash the page sends for a torrent whose files stay: the form stays small
 QBIT_TO_QUARANTINE = "q"             # first in the same list: the page said the files go to the quarantine
-QBIT_KEEP_RX = re.compile(r"(?:q|[0-9a-f]{12})(?:,[0-9a-f]{12})*\Z")
+QBIT_TO_DELETE = "d"                 # or that they are deleted. One of the two is always first: a page that says neither is an old one
+QBIT_KEEP_RX = re.compile(r"[qd](?:,[0-9a-f]{12})*\Z")
+QBIT_NO_WORD = ("that confirm page doesn't say which files stay (it is from before an update): nothing was sent. Reload the page it came "
+                "from and press the button again")
 QBIT_KEPT_AS_SAID = "the confirm page said they stay"
 
 
@@ -1635,12 +1638,12 @@ def qbit_keep_as_said(raw, do, hashes, to_q=False):
         return ()
     said = tuple(str(raw).split(","))
     if do not in QBIT_DANGER_ACTIONS or not QBIT_KEEP_RX.match(str(raw)) or \
-            not all(any(h.startswith(k) for h in hashes) for k in said if k != QBIT_TO_QUARANTINE):
-        die("--keep-files: the first 12 characters of hashes in --target, with a Remove with files button: nothing was sent")
+            not all(any(h.startswith(k) for h in hashes) for k in said[1:]):
+        die("--keep-files: q or d, then the first 12 characters of hashes in --target, with a Remove with files button: nothing was sent")
     if QBIT_TO_QUARANTINE in said and not to_q:
         die("the confirm page said the files go to the quarantine, and that is off now, so they would be deleted: nothing was "
             "sent. Press the button again to see what it would do")
-    return tuple(k for k in said if k != QBIT_TO_QUARANTINE)
+    return said[1:]
 
 
 def qbit_plan(do, hashes, snap, ctx):
@@ -1946,6 +1949,8 @@ def act_qbit(model, args, jpath, out, snap=None, clients=None):
         return act_space_resume(model, args, jpath, out)
     if do in QBIT_DANGER_ACTIONS and not preview and not getattr(args, "understood", False):
         die("tick \"I understand the files are deleted for good\" first: nothing was sent")
+    if do in QBIT_DANGER_ACTIONS and not preview and not getattr(args, "keep_files", None):
+        die(QBIT_NO_WORD)
     raw = getattr(args, "target", None)
     hashes = None if do == "qbit-undo" else qbit_targets(raw, cap, one=do == "qbit-recheck")
     if do == "qbit-undo" and not QBIT_BATCH_RX.match(str(raw or "")):

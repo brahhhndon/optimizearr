@@ -136,8 +136,8 @@ def cli_parser():
                          "confirm page said it stays)")
     sp.add_argument("--keep-files", dest="keep_files", metavar="HASHES",
                     help="qbit-remove-*-files: the torrents whose files stay whatever a fresh check says (the first 12 "
-                         "characters of each hash; the confirm page said they stay). q first: refused when the files "
-                         "wouldn't go to the quarantine any more")
+                         "characters of each hash; the confirm page said they stay). Needed without --preview. First d "
+                         "(the others are deleted) or q (they go to the quarantine: refused when they wouldn't any more)")
     sp.add_argument("--file", type=int); sp.add_argument("--after", choices=("search", "unmonitor"))
     sp.add_argument("--fname", help="delete-file: the file's name as the button's row had it. Another file under that number "
                                     "now: refused")
