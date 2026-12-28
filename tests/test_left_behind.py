@@ -1,7 +1,7 @@
 """1.2.6: downloads left behind in the torrent client (backlog 125 to 127). A stuck torrent that must stay in its client
 stays in the app's queue too. Offline, on the adversarial tests' fake Radarr and Sonarr.
 Run: python3 -m unittest tests.test_left_behind"""
-import json, os, shutil, sys, time, types, unittest
+import contextlib, io, json, os, shutil, sys, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -831,6 +831,96 @@ class EarlyImport(unittest.TestCase):
                   dict(self.rec("readme.mkv"), data=None)):
             self.assertIsNone(T.early_import(r, rel))
         self.assertIsNone(T.early_import(self.rec("readme.mkv"), ""))        # its grab isn't known
+
+    REL = "Quiet.Pines.S06E06.The.Long.Night.1080p.AMZN.WEB-DL.DDP5.1.H.264-GRP"
+
+    def fit(self, name, rel, series, **ep):
+        return T.name_fits(name + ".mkv", rel, {"title": series}, [ep])
+
+    def test_a_number_or_a_common_word_is_no_sign(self):
+        """1.2.10: "1080", "264" and "web" are in nearly every release name, so these gave no row"""
+        for f in ("readme", "readme1", "readme 6", "read me 2", "sample", "sample 2", "web", "web-dl", "1080p", "h264",
+                  "WEB.h264.1080p", "AMZN.WEB-DL.DDP5.1.H.264", "x265.10bit", "video1", "movie 3", "new 2026 movie",
+                  "Other.Film.2024.1080p.WEB.h264", "install codec 1", "00001", "12", "password 123", "setup2", "download"):
+            got = T.early_import(self.rec("C:\\downloads\\x\\" + f + ".mkv"), self.REL)
+            self.assertEqual((got or {}).get("file"), f + ".mkv", f)
+            self.assertIsNone(T.early_import(self.rec(f + ".mkv"), ""), f)          # its grab isn't known
+
+    def test_good_early_files_give_no_row(self):
+        air = "2026-12-31T04:30:00Z"
+        cases = [
+            (self.REL, "Quiet Pines", {"seasonNumber": 6, "episodeNumber": 6}, (
+                "Quiet.Pines.S06E06.1080p.WEB.h264-GRP", "s06e06", "6x06", "e06", "Episode 6", "606", "0606", "06", "6", "quiet pines",
+                "quietpines606.1080p", "grp-quietpines.s06e06", "x-GRP", "The Long Night", "long.night.2160p.x265", "S06.Part.6.1080p",
+                "Quiet.Pines.606.720p.HDTV.x264", "qp.s06e05e06")),
+            ("Late.Desk.2026.12.30.Some.Guest.1080p.WEB.h264-GRP", "Late Desk", {
+                "seasonNumber": 12, "episodeNumber": 70, "airDate": "2026-12-30", "airDateUtc": air}, (
+                "late.desk.2026.12.30", "2026-12-30", "20261230", "261230", "1230", "Some.Guest.1080p")),
+            ("[Subs] Blade Garden - 1071 (1080p) [ABCD1234]", "Blade Garden", {
+                "seasonNumber": 21, "episodeNumber": 180, "absoluteEpisodeNumber": 1071}, (
+                "[Subs] Blade Garden - 1071 (1080p) [ABCD1234]", "1071", "[Subs] 1071 [1080p]", "bg_1071_1080p_hevc_10bit")),
+            ("[Subs] Blade Garden S2 - 05 [1080p]", "Blade Garden", {
+                "seasonNumber": 1, "episodeNumber": 17, "absoluteEpisodeNumber": 17, "sceneSeasonNumber": 2, "sceneEpisodeNumber": 5}, (
+                "05", "205", "17v2", "Ep05")),
+            ("Quiet.Pines.S00E12.Behind.the.Pines.1080p.WEB.h264-GRP", "Quiet Pines", {"seasonNumber": 0, "episodeNumber": 12}, (
+                "Quiet.Pines.S00E12", "Behind the Pines", "special 12", "12.1080p")),
+            ("1923.S02E03.1080p.WEB.h264-GRP", "1923", {"seasonNumber": 2, "episodeNumber": 3}, ("1923.1080p.web", "1923.203", "203")),
+            ("ER.S20E02.1080p.WEB.h264-GRP", "ER", {"seasonNumber": 20, "episodeNumber": 2}, ("er.web.h264", "er.2002", "2002.1080p")),
+            ("9-1-1.S09E04.1080p.WEB.h264-GRP", "9-1-1", {"seasonNumber": 9, "episodeNumber": 4}, ("911.904", "9-1-1.web")),
+            ("Web.Therapy.S01E02.1080p.WEB.h264-GRP", "Web Therapy", {"seasonNumber": 1, "episodeNumber": 2}, ("web.therapy", "web")),
+            ("The.Who.Knows.S01E02.1080p.WEB-GRP", "The Who Knows", {"seasonNumber": 1, "episodeNumber": 2}, ("who.knows.1080p",)),
+            ("Elan.Vital.S01E02.1080p.WEB-GRP", "\u00c9lan Vital", {"seasonNumber": 1, "episodeNumber": 2}, ("elan.vital",)),
+            ("Titan.S01E05.1080p.WEB-GRP", "\u9032\u6483", {"seasonNumber": 1, "episodeNumber": 5}, ("\u9032\u6483 05",))]
+        for rel, title, ep, names in cases:
+            for f in names:
+                self.assertEqual(self.fit(f, rel, title, **ep), "fits", (title, f))
+        for f in ("a8f3c9d2e1b04f7788aa12", "kJ3hf82KslQ0pZx91mNb"):         # scrambled: it says nothing, so no row
+            self.assertNotEqual(self.fit(f, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
+            self.assertIsNone(T.early_import(self.rec(f + ".mkv"), self.REL), f)
+        self.assertEqual(self.fit("kJ3hf82KslQ0pZx91mNb", self.REL, "Quiet Pines"), "coded")
+
+    def test_the_episodes_own_title_fits(self):
+        """the release often leaves it out, and a file inside is named by it alone"""
+        rel = "Quiet.Pines.S06E06.1080p.WEB.h264-GRP"
+        ep = {"seasonNumber": 6, "episodeNumber": 6, "title": "The Long Night"}
+        for f in ("The Long Night", "the.long.night.1080p", "thelongnight", "long_night-x265", "night.1080p"):
+            self.assertEqual(self.fit(f, rel, "Quiet Pines", **ep), "fits", f)
+            self.assertEqual(self.fit(f, rel, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated", f)
+        self.assertEqual(self.fit("the 1080p", rel, "Quiet Pines", **ep), "unrelated")
+        self.assertEqual(self.fit("part 99", rel, "Quiet Pines", **dict(ep, title="99")), "fits")
+        self.assertEqual(self.fit("web", rel, "Quiet Pines", **dict(ep, title="The Web")), "unrelated")       # a tag says nothing
+        for t in (None, "", 7, "\u9032\u6483"):
+            self.assertEqual(self.fit("readme", rel, "Quiet Pines", **dict(ep, title=t)), "unrelated", t)
+
+    def test_an_error_here_never_switches_the_grab_loops_off(self):
+        """without them a removal searches again, however often the title failed"""
+        grab = dict(self.rec(""), eventType="grabbed", sourceTitle=self.REL, id=1)
+        recs = [grab, dict(self.rec("/data/readme.mkv"), id=2)]
+        for i in range(3):
+            recs += [dict(grab, id=10 + i, downloadId=f"F{i}", episodeId=9),
+                     {"id": 20 + i, "eventType": "downloadFailed", "downloadId": f"F{i}", "seriesId": 3, "episodeId": 9,
+                      "date": "2026-12-20T02:00:00Z", "data": {"message": "x"}}]
+
+        class Cli:
+            def get(self, path):
+                return [r for r in recs if f"eventType={r['eventType']}" in path]
+        now, early = T.parse_utc("2026-12-21T00:00:00Z"), []
+        good = T.grab_loops(Cli(), "sonarr", now_ts=now, early=early)
+        self.assertEqual((len(good), len(early)), (1, 1))
+        early, said = [], io.StringIO()
+        with mock.patch.object(T, "early_import", side_effect=TypeError("Quiet Pines")), contextlib.redirect_stdout(said):
+            self.assertEqual(T.grab_loops(Cli(), "sonarr", now_ts=now, early=early), good)
+        self.assertEqual(early, [])
+        self.assertIn("couldn't be judged (TypeError)", said.getvalue())
+        self.assertNotIn("Quiet", said.getvalue())
+
+    def test_a_number_counts_only_when_it_is_the_episodes(self):
+        for n, want in (("6", "fits"), ("606", "fits"), ("7", "unrelated"), ("1080", "unrelated"), ("2026", "unrelated")):
+            self.assertEqual(self.fit(n, self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), want, n)
+        self.assertEqual(self.fit("1071", self.REL, "Quiet Pines", seasonNumber=6, episodeNumber=6), "unrelated")
+        self.assertEqual(self.fit("2026", "Quiet.Pines.2026.S06E06.1080p.WEB-GRP", "Quiet Pines", seasonNumber=6, episodeNumber=6),
+                         "unrelated")                       # the release's year is in any file of that year
+        self.assertEqual(self.fit("x", self.REL, "", seasonNumber=None, episodeNumber=None), "unrelated")     # nothing known
 
     def test_from_the_same_history_as_the_grab_loops(self):
         grab = dict(self.rec(""), eventType="grabbed", sourceTitle="Quiet.Pines.S06E06.1080p.WEB.h264-GRP", id=1)

@@ -224,7 +224,8 @@ class QueueClean(RV.Base):
 
     def mark_verified(self):
         """verify passed on exactly this config: 'not an upgrade' removals are allowed"""
-        T.write_json_atomic(T.state_path(self.model, "verified.json"), {"desired_hash": T.desired_hash(self.model)})
+        T.write_json_atomic(T.state_path(self.model, "verified.json"), {
+            "desired_hash": T.desired_hash(self.model), "instances": sorted(self.model.c["instances"])})
 
     def run_clean(self, apply=False):
         return self.run_cmd(T.cmd_queue_clean, apply=apply)
@@ -232,6 +233,20 @@ class QueueClean(RV.Base):
     def report(self):
         with open(os.path.join(self.model.state_dir, "queue-clean.json")) as fh:
             return json.load(fh)
+
+    def test_the_preview_says_which_library_it_could_not_read(self):
+        """1.2.10"""
+        for down, want in (({}, []), ({"radarr": "HTTP 503"}, ["radarr"])):
+            self.model.connect_errors = down
+            rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+            self.assertEqual(json.loads(out.strip().splitlines()[-1])["unread"], want)
+            self.assertEqual(json.loads(out.strip().splitlines()[-1])["cut"], [])
+        self.model.connect_errors = {}
+        real = T.queue_read
+        with mock.patch.object(T, "queue_read", lambda cli, *a, **k: dict(real(cli, *a, **k), **(
+                {"totalRecords": 9999} if cli is self.radarr else {}))):
+            rc, out = self.run_cmd(T.cmd_queue_clean, apply=False, preview=True)
+        self.assertEqual(json.loads(out.strip().splitlines()[-1])["cut"], ["radarr"])
 
     def test_dry_run_then_apply_with_strikes(self):
         self.radarr.queue = [blocked(1, "Caution: Found executable file with extension: '.exe'"),

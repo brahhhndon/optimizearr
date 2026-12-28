@@ -1092,7 +1092,7 @@ class Service(PushRetry):
             except (OSError, ValueError):
                 return {}
         sp = load(arrtool.SPACE_PAUSE_STATE)
-        held = sp.get("paused") if isinstance(sp.get("paused"), dict) else {}
+        held = arrtool.held_ours(sp.get("paused") if isinstance(sp.get("paused"), dict) else {})
         if held:
             last = sp.get("last") if isinstance(sp.get("last"), dict) else {}
             add("torrents", None, "space-pause", f"{plural(len(held), 'torrent')} stopped while free space was low",
@@ -1960,6 +1960,7 @@ class Service(PushRetry):
         held = st.get("paused", {}) if isinstance(st, dict) else None
         if not isinstance(held, dict):
             return
+        held = arrtool.held_ours(held)
         if not held:
             self._resolve(key, "Pausing for low space is turned off and holds no stopped torrents")
             return
@@ -2602,9 +2603,10 @@ class Service(PushRetry):
                 self.log(name).write(f"{start:%m-%d %H:%M} after Apply: only {', '.join(only)} (the others keep "
                                      "their last results)\n")
             argv = JOB_ARGS[name] + extra
-            if self.report_only_on() and "--apply" in argv:
-                # Report only: a writer runs as its own dry run (arrtool refuses any write anyway)
-                argv = [a for a in argv if a != "--apply"]
+            if self.report_only_on() and {"--apply", "--refresh"} & set(argv):
+                # Report only: a writer runs as its own dry run (arrtool refuses any write anyway). detect-deletions'
+                # word is --refresh (1.2.10): with it, the first title to refresh ended the run as a failure
+                argv = [a for a in argv if a not in ("--apply", "--refresh")]
                 self.log(name).write(f"{start:%m-%d %H:%M} Report only is on: {name} runs as a report, nothing "
                                      "is sent\n")
             rc, lines = self.runner.run(name, self.flags() + argv, self.log(name),
@@ -5948,6 +5950,9 @@ class Service(PushRetry):
                               f"The exact error: {arrtool.redact(e)}")[:400])
         if res == WEB_PAGE_RESULT:
             raise ValueError(f"The test didn't arrive. {delivery_words(res, kind)}")
+        with self.lock:
+            if self._push_open(target_id(t), self.clock()):
+                self.save()
         return f"Test sent to the {NOTIFY_TYPE_WORDS.get(kind, kind)} target."
 
     def test_key(self, env, draft=None, manual=None):
@@ -6283,6 +6288,8 @@ class Service(PushRetry):
     def remove_webhook(self, source):
         if source not in WEBHOOK_SOURCES:
             raise ValueError("unknown webhook source")
+        if not self.auth_on():                   # 1.2.10: "No login on this network" lets anyone at home press here
+            raise ValueError("set a password first: webhooks are removed only on a page that has a login")
         with self.secrets_lock:
             d = self._store()
             hooks = self._hooks(d)
@@ -13811,12 +13818,13 @@ class Service(PushRetry):
             held = res.get("not_upgrade_held")
             held = sorted((str(k), w) for k, w in held.items() if isinstance(w, str) and w) \
                 if isinstance(held, dict) else []
-            raise ValueError("nothing to remove: a fresh check of the queue flags no download for removal now" +
+            raise ValueError(("no download to remove was found, but " + queue_unread_words(res) if queue_unread_words(res) else
+                              "nothing to remove: a fresh check of the queue flags no download for removal now") +
                              (" (safety stop: " + "; ".join(map(str, res.get("safety_stop"))) + ")"
                               if res.get("safety_stop") else "") +
                              "".join(f". Downloads flagged 'not an upgrade' are kept for now in {k}: {w}"
                                      for k, w in held[:20]))
-        return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX),
+        return {"rows": rows[:QUEUE_BULK_MAX], "more": max(0, len(rows) - QUEUE_BULK_MAX), "unread": queue_unread_words(res),
                 "safety_stop": [str(x) for x in res.get("safety_stop") or []][:10],
                 "not_upgrade_hold": res.get("not_upgrade_hold"), "not_upgrade_held": res.get("not_upgrade_held")}
 
@@ -18749,7 +18757,7 @@ class Service(PushRetry):
                 mp = json.load(fh)
         except (OSError, ValueError):
             mp = {}
-        held = mp.get("paused") if isinstance(mp, dict) and isinstance(mp.get("paused"), dict) else {}
+        held = arrtool.held_ours(mp.get("paused") if isinstance(mp, dict) and isinstance(mp.get("paused"), dict) else {})
         if held:
             last = mp.get("last") if isinstance(mp.get("last"), dict) else {}
             add("torrents", None, "mover-pause", f"{plural(len(held), 'torrent')} stopped for the Unraid mover",

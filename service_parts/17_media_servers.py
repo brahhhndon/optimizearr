@@ -1635,7 +1635,7 @@ SCHEDULE_WRITER_DOES = {
     "plex-addedat": "changes Plex: puts original added dates back after upgrades",
     "leaving-soon": "changes the Leaving Soon collection in your media server",
     "media-addedat": "changes Jellyfin/Emby: puts original added dates back after upgrades",
-    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run)",
+    "detect-deletions": "sends Radarr/Sonarr's Refresh for titles that lost files (at most 20 a run), in Read only libraries too",
     "mover-pause": "stops and starts seeding torrents on the cache around the Unraid mover",
     "space-pause": "stops downloading torrents while free space is low and starts them again when it is back",
     # both its switches: on, it looks; its own tick (indexer_retest_apply) lets it send. Turned on with that tick on
