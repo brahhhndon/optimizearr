@@ -561,45 +561,188 @@ class PerSeason(F.LsBase):
 
 
 class SecondServer(F.LsBase):
-    """1.2.7: plays on another media server than the library's own aren't read; the pages say so, only where it is true"""
-    PLEX, JF, EMBY = {"url": "http://p"}, {"url": "http://j"}, {"url": "http://e"}
+    """1.2.8 (F-1): a play on another media server than the library's own keeps a title, for the rules, on the confirm page and
+    right before the delete. KIND is the Jellyfin or Emby beside Plex; OWN the server Leaving Soon's libraries use"""
+    KIND, OWN = "jellyfin", "plex"
 
-    def test_which_plays_are_not_counted(self):
-        for case, conf, libs, want in (
-                ("one server", {"plex": self.PLEX}, {"a": {}}, []),
-                ("a Plex library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {}}, ["Jellyfin aren't counted for libraries on Plex"]),
-                ("Tautulli knows only Plex", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {}},
-                 ["Jellyfin aren't counted for libraries on Plex"]),
-                ("a Jellyfin library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {"server": "jellyfin"}},
-                 ["Plex aren't counted for libraries on Jellyfin"]),
-                ("the same with Tautulli", {"plex": self.PLEX, "jellyfin": self.JF, "tautulli": {"url": "x"}}, {"a": {"server": "jellyfin"}}, []),
-                ("both kinds of library", {"plex": self.PLEX, "jellyfin": self.JF}, {"a": {}, "b": {"server": "jellyfin"}},
-                 ["Plex aren't counted for libraries on Jellyfin", "Jellyfin aren't counted for libraries on Plex"]),
-                ("three", {"plex": self.PLEX, "jellyfin": self.JF, "emby": self.EMBY, "tautulli": {"url": "x"}},
-                 {"a": {}, "b": {"server": "jellyfin"}},
-                 ["Jellyfin aren't counted for libraries on Plex", "Emby aren't counted for libraries on Plex and Jellyfin"]),
-                ("no library", {"plex": self.PLEX, "jellyfin": self.JF}, {}, []), ("a server with no address", {"plex": self.PLEX, "jellyfin": {}}, {"a": {}}, [])):
-            got = T.ls_uncounted_plays(dict(conf, leaving_soon={"libraries": libs}))
-            self.assertEqual(got, [f"Plays on {w}." for w in want], case)
-        self.assertEqual(T.ls_uncounted_plays(None), [])
-
-    def test_the_confirm_page_says_it_for_the_ticked_libraries(self):
-        self.cfg["jellyfin"] = {"url": "http://127.0.0.1:9", "sections": {}}
-        self.cfg["tautulli"] = {"url": "http://127.0.0.1:9", "api_key_env": "TAUTULLI_API_KEY"}
+    def setUp(self):
+        super().setUp()
+        self.ms = M.FakeMS(self.KIND)
+        self.mss = M.FakeMSServer(self.ms)
+        self.addCleanup(self.mss.close)
+        env = mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": M.KEY["jellyfin"], "EMBY_API_KEY": M.KEY["emby"]})
+        env.start()
+        self.addCleanup(env.stop)
+        self.cfg[self.KIND] = {"url": self.mss.url, "sections": ["Movies", "Shows"]}
+        libs = self.cfg["leaving_soon"]["libraries"]
+        libs["radarr"]["server"] = libs["sonarr"]["server"] = self.OWN
+        if self.OWN != "plex":
+            libs["sonarr"]["section"] = "Shows"
         self.write_cfg()
-        words = "Plays on Jellyfin aren&#x27;t counted for libraries on Plex."
-        with mock.patch.dict(os.environ, {"JELLYFIN_API_KEY": "k" * 32, "TAUTULLI_API_KEY": "t" * 32}):
-            _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.ids = [self.ms.movie(10 + i, t, 100 + i, NOW - 900 * DAY, year=2000 + i)
+                    for i, t in enumerate(("Alpha", "Bravo", "Charlie", "Delta"), 1)]
+        self.show = self.ms.series(50, "Show One", 501)
+        self.eps = [self.ms.episode(60 + i, self.show, s, i, NOW - 900 * DAY) for i, s in ((1, 1), (2, 1), (3, 2))]
+        for x in self.ids + self.eps:
+            self.ms.play(x, NOW - 800 * DAY)
+        if self.OWN != "plex":
+            for i, x in enumerate(self.ids, 1):
+                self.entry("radarr", f"tmdb:{100 + i}", i, x)
+            self.entry("sonarr", "tvdb:501", 1, self.show)
+            self.save_state()
+            self.ms.items[M.hexid(990)] = {"Id": M.hexid(990), "Name": "Leaving Soon", "Type": "BoxSet",
+                                           "_members": self.ids + [self.show], "_lib": None}
+
+    def play(self, what, ago=1):
+        """watched on the other server: "movie" (Alpha) or "show\""""
+        if self.OWN == "plex":
+            self.ms.play(self.ids[0] if what == "movie" else self.eps[2], NOW - ago * DAY, uid=M.UID2)
+        else:
+            self.plex.items["11" if what == "movie" else "51"]["lastViewedAt"] = NOW - ago * DAY
+
+    OTHER = property(lambda self: "Plex" if self.OWN != "plex" else self.KIND.title())
+
+    def refused(self, sel, why):
+        rc, res, _ = self.ls_delete(sel, preview=True)
+        self.assertEqual((rc, res["preview"]["rows"]), (0, []))
+        self.assertIn(why, res["preview"]["refused"][0]["why"])
+        rc, res, _ = self.ls_delete(sel, understood=True)
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.deletes(self.radarr) + self.deletes(self.sonarr), [])
+
+    def test_a_play_on_the_other_server_keeps_it(self):
+        for what, sel in (("movie", "radarr:tmdb:101"), ("show", "sonarr:tvdb:501")):
+            self.play(what)
+            self.refused(sel, f"last played 1 d ago on {self.OTHER}")
+        rc, res, _ = self.ls_delete("radarr:tmdb:102", understood=True)            # nobody watched this one anywhere
         self.assertIsInstance(res, dict, res)
-        self.assertEqual(res["preview"]["uncounted"], ["Plays on Jellyfin aren't counted for libraries on Plex."])
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
+
+    def test_the_sync_takes_it_out_again(self):
+        self.play("movie")
+        rc, _res, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+        self.assertEqual(rc, 0, out)
+        e = self.state()["instances"]["radarr"]["entries"]
+        self.assertEqual((e["tmdb:101"]["status"], e["tmdb:102"]["status"]), ("removed", "in"))
+        self.assertIn(self.OTHER, e["tmdb:101"]["left_why"])
+
+    def test_a_play_there_never_picks_a_title(self):
+        """watched only there, 400 days ago: not "never played", and no "watched over 365 days ago" on its own server"""
+        lib = self.cfg["leaving_soon"]["libraries"]["radarr"]
+        lib.update(watched_more_than_days=365, never_played_added_more_than_days=180)
+        self.write_cfg()
+        self.play("movie", 400)
+        if self.OWN == "plex":
+            self.plex.items["11"]["lastViewedAt"] = None
+        else:
+            self.ms.played = {k: v for k, v in self.ms.played.items() if k[1] != self.ids[0]}
+        self.refused("radarr:tmdb:101", f"last played 400 d ago on {self.OTHER}")
+
+    def test_a_play_while_the_confirm_page_is_open(self):
+        """the last read, right before the delete: watched there since the lists were read"""
+        comp = T.leaving_soon_compute
+        with mock.patch.object(T, "leaving_soon_compute", lambda *a, **k: (comp(*a, **k), self.play("movie", 0))[0]):
+            rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("read again just now", res)
+
+    def test_playing_there_right_now(self):
+        if self.OWN == "plex":
+            self.ms.sessions = [{"NowPlayingItem": {"Id": self.ids[0]}}]
+        else:
+            self.plex.sessions = [{"ratingKey": "11"}]
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, self.deletes(self.radarr)), (2, []))
+        self.assertIn("read again just now", res)
+
+    def test_a_server_that_is_off_stops_the_delete_and_says_which(self):
+        fake = self.ms if self.OWN == "plex" else self.plex
+        real = fake.handle
+        lists = "/Items" if self.OWN == "plex" else "/library/sections"
+        for case, got in (("down", (500, {})), ("no list", (200, {}))):
+            fake.handle = lambda m, p, *a, got=got: got if lists in p else real(m, p, *a)
+            for how in ({"preview": True}, {"understood": True}):
+                rc, res, _ = self.ls_delete("radarr:tmdb:101", **how)
+                self.assertEqual(rc, 2, case)
+                self.assertIn(f"{self.OTHER}'s plays couldn't be read, and one there can keep a title", res)
+            rc, _r, out = self.run_cmd(T.cmd_leaving_soon, apply=True, show=0, undo=None, title=None)
+            self.assertEqual(rc, 1, case)
+            self.assertIn(f"{self.OTHER}'s plays couldn't be read", out)
+        self.assertEqual(self.deletes(self.radarr), [])
+        self.assertEqual(self.state()["instances"]["radarr"]["entries"]["tmdb:101"]["status"], "in")
+
+    def test_a_title_the_other_server_does_not_have(self):
+        if self.OWN == "plex":
+            self.ms.items.pop(self.ids[0])
+        else:
+            self.plex.items.pop("11")
+        rc, res, _ = self.ls_delete("radarr:tmdb:101", understood=True)
+        self.assertEqual((rc, res["deleted"]), (0, 1), res)
+
+
+class SecondServerEmby(SecondServer):
+    KIND = "emby"
+
+
+class SecondServerPlex(SecondServer):
+    """the libraries are on Jellyfin, and Plex is the other one"""
+    OWN = "jellyfin"
+
+    def test_played_on_a_day_plex_does_not_know(self):
+        self.plex.items["11"].update(lastViewedAt=None, viewCount=2)
+        self.refused("radarr:tmdb:101", "Plex has it too and can't say when it was last played")
+
+
+class SecondServerJellyfin(SecondServer):
+    def test_no_users_list_holds_it(self):
+        self.ms.play(self.ids[0], None)
+        self.ms.played = {k: dict(v, LastPlayedDate=None) for k, v in self.ms.played.items()}
+        self.refused("radarr:tmdb:101", "Jellyfin has it too and can't say when it was last played")
+
+    def test_a_season_of_a_show_kept_by_season(self):
+        """a play there counts for every season"""
+        out = T.ls_judge
+        rows = {"jellyfin": {"tvdb:501": [{"rk": "x", "last": NOW - DAY, "played": True}]}}
+        seen = []
+
+        def own(*a, **k):
+            seen.append((a[-1] or {}).get("last_now"))
+            return (False, "no season matches", None) if seen[-1] else (True, "S1", 1)
+        with mock.patch.object(T, "_ls_judge_own", own):
+            got = out(None, "sonarr", "sonarr", {"tvdbId": 501}, {}, {}, {}, None, None, NOW, 365, {"others": rows})
+        self.assertEqual((got[0], got[1], seen), (False, "last played 1 d ago on Jellyfin", [None, NOW - DAY]))
+
+    def test_watch_history_off_leaves_it_out_and_the_pages_say_so(self):
+        self.play("movie")
+        self.cfg["jellyfin"]["watch_history"] = False
+        self.write_cfg()
+        self.ms.requests.clear()
+        _rc, res, _ = self.ls_delete("radarr:tmdb:101", preview=True)
+        self.assertEqual(([r["key"] for r in res["preview"]["rows"]], self.ms.requests), (["tmdb:101"], []))
+        said = ["Plays on Jellyfin aren't counted for libraries on Plex: Read watch history is off for it."]
+        self.assertEqual(res["preview"]["uncounted"], said)
+        words = "Plays on Jellyfin aren&#x27;t counted for libraries on Plex: Read watch history is off for it."
         self.assertIn(words, S.render_ls_delete_confirm("delete", res["preview"], ["radarr:tmdb:101"], False))
         self.assertNotIn("aren&#x27;t counted", S.render_ls_delete_confirm("delete", dict(res["preview"], uncounted=[]), [], False))
-        page = S.render_leaving_soon({"enabled": True, "grace_days": 14, "uncounted": res["preview"]["uncounted"]})
+        page = S.render_leaving_soon({"enabled": True, "grace_days": 14, "uncounted": said})
         self.assertIn(words, page)
-        self.assertIn("only on the library", page)
+        self.assertIn("a play on a server whose watch history", page)
         page = S.render_leaving_soon({"enabled": True, "grace_days": 14, "uncounted": []})
         self.assertNotIn("counted for libraries", page)
-        self.assertNotIn("only on the library", page)
+        self.assertNotIn("a play on a server whose watch history", page)
+
+    def test_which_plays_are_not_counted(self):
+        px, on, off = {"url": "http://p"}, {"url": "http://j"}, {"url": "http://j", "watch_history": False}
+        for case, conf, libs, want in (
+                ("every server is asked", {"plex": px, "jellyfin": on}, {"a": {}}, []),
+                ("off", {"plex": px, "jellyfin": off}, {"a": {}}, ["Jellyfin aren't counted for libraries on Plex"]),
+                ("its own library still reads it", {"plex": px, "jellyfin": off}, {"a": {"server": "jellyfin"}}, []),
+                ("two libraries", {"plex": px, "jellyfin": on, "emby": off}, {"a": {}, "b": {"server": "jellyfin"}},
+                 ["Emby aren't counted for libraries on Plex and Jellyfin"]),
+                ("no library", {"plex": px, "jellyfin": off}, {}, [])):
+            got = T.ls_uncounted_plays(dict(conf, leaving_soon={"libraries": libs}))
+            self.assertEqual(got, [f"Plays on {w}: Read watch history is off for it." for w in want], case)
+        self.assertEqual(T.ls_uncounted_plays(None), [])
 
 
 class TakenOut:

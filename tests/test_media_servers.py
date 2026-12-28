@@ -113,6 +113,8 @@ class FakeMS:
                 continue
             if types and x["Type"] not in types:
                 continue
+            if q.get("Ids") and x["Id"] not in q["Ids"].split(","):
+                continue
             if q.get("Filters") == "IsPlayed" and not (self.played.get((uid, x["Id"])) or {}).get("Played"):
                 continue
             rows.append(self.public(x, uid))
@@ -844,6 +846,7 @@ class LeavingSoonMS(LS.Base):
         self.ms.play(self.ms.episode(62, s, 1, 1, NOW - 950 * DAY), NOW - 900 * DAY)
         self.ms.items[hexid(52)]["ParentIndexNumber"] = season
         self.ms.played.pop((UID, hexid(52)), None)
+        self.plex.items["51"]["lastViewedAt"] = None                  # nor on Plex, whose plays count too (1.2.8)
         if played:
             self.ms.play(hexid(52), played)
 

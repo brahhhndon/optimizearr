@@ -1795,7 +1795,9 @@ webhook. Each step is checked when the button is pressed and again when it runs;
     title's first write: one that is no longer in it was taken out by hand, and is kept. A collection that is gone, smart,
     double or not read in full refuses every title that depends on it; the list the last sync saved never stands in for it.
     Only a title Leaving Soon unmonitored and took out itself needs no collection.
-  - Plays on a second kind of media server aren't read (`ls_uncounted_plays`): the page and the confirm warn of it.
+  - Every other media server in the config is asked too (1.2.8, `ls_other_plays`, and `ls_last_played_now` right before the
+    delete): a play there only ever keeps a title. One that can't be read refuses the whole delete. Only a server with
+    `watch_history: false` is left out, and the page and the confirm say so (`ls_uncounted_plays`).
   - It refuses a whole-title delete whose folder is in a Usenet or `sab`/`nzbget` `path_map` folder, is or holds a root folder,
     or is outside the arr's root folders.
   - It refuses a title (whole or per season) when any other configured library has files in the same folder, inside it or

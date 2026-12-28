@@ -1971,7 +1971,7 @@ def render_leaving_soon(d, libs=None, note="", err="", ov=None, q=None):
          "Watching or requesting a title takes it out again at the next sync" + (
              " (in Plex without Tautulli: only the token's own account's plays count, see above)."
              if d.get("plex_owner_plays_only") else
-             " (only on the library's own media server, see above)." if d.get("uncounted") else "."),
+             " (a play on a server whose watch history isn't read doesn't count, see above)." if d.get("uncounted") else "."),
          *[LS_MS_PLAYS_WORDS.format(label=arrtool.LS_LABEL[k]) for k in d.get("ms_kinds") or []
            if k in arrtool.LS_LABEL],
          *(["Pinning the collection to Home (plex_promote) is Plex only: Jellyfin and Emby have no Home or "

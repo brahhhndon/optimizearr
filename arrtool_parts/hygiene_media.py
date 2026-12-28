@@ -1242,6 +1242,8 @@ def ms_libraries(mc):
     """the server's movie and TV libraries -> [{key, title, type (movie/show), locations}]"""
     d = mc.get("/Library/VirtualFolders")
     rows = d.get("Items") if isinstance(d, dict) else d
+    if mc.whole and not isinstance(rows, list):          # Leaving Soon: no list isn't "no library"
+        raise RuntimeError(f"{mc.label} /Library/VirtualFolders: the answer has no list of libraries")
     out = []
     for x in rows or []:
         if not isinstance(x, dict):

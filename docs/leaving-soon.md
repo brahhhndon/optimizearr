@@ -41,9 +41,11 @@ below are the same settings in the config file.
    counts the account the token belongs to. With it, both are used (the later play wins). Jellyfin and Emby: every
    user's own played state (each user's last play of a title, from the server), for all the users the API key can
    see; disabled users are left out. No Tautulli is needed for them.
-   **With two kinds of media server**, a library asks only its own: a play on Jellyfin or Emby doesn't count for a library
-   on Plex, nor one on Emby for a library on Jellyfin. Plex's plays count for a library on Jellyfin or Emby only through
-   Tautulli, by the title's name. The Leaving Soon page and the Delete confirm say which plays aren't counted.
+   **With two kinds of media server**, all of them are asked: a play on any of them can keep a title, and never picks one.
+   Titles are matched by their TMDB or TVDB id, so a title without one there isn't seen. A play of a series on another
+   server counts for all its seasons. A server that is off or can't be read stops the sync and the delete, and the page
+   says which one: a play there may be the reason to keep a title. To leave a Jellyfin or Emby out, turn its **Read watch
+   history** off (`"watch_history": false`). The Leaving Soon page and the Delete confirm then say that its plays aren't counted.
 3. Optional: `seerr`, needed for `not_requested_within_days` and `keep_requested_by`.
 4. A `leaving_soon` block (see `config/instances.example.json`):
 
@@ -127,7 +129,7 @@ is kept 30 days a season, not for good. With `per_season` each season has its ow
 - A series whose history in Sonarr can't be read stays; the others are still judged.
 
 The last read before a delete keeps the same rules: an item or season the server doesn't list any more is not deleted.
-**What counts as a play there** is any play on the library's own media server since the title entered Leaving Soon, by
+**What counts as a play there** is any play since the title entered Leaving Soon, on any media server you set up, by
 anyone, finished or not:
 
 - one that is running now, from the media server's own list of sessions (Plex, Jellyfin and Emby)

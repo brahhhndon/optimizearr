@@ -494,6 +494,31 @@ def ls_find_collection(pc, sec, title):
 
 
 def ls_judge(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, window, extra=None):
+    """_ls_judge_own, then the other media servers' plays (extra["others"], ls_other_plays): asked only of a title that is a
+    candidate already, so a play there can keep a title and never pick one. A series kept by season: it counts for each season"""
+    args = (model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, window)
+    got = _ls_judge_own(*args, extra)
+    rows = [(srv, r) for srv, d in ((extra or {}).get("others") or {}).items() for r in d.get(ls_key(app, it)) or []] if got[0] else []
+    if not rows:
+        return got
+    tr = extra.get("_trace")
+    dark = next((srv for srv, r in rows if r.get("unread") or r.get("undated") or r.get("played") and not r.get("last")), None)
+    last, srv = max(((r.get("last") or 0, srv) for srv, r in rows), default=(0, ""))
+    if dark:
+        why = f"{LS_LABEL[dark]} has it too and can't say when it was last played"
+    elif not last:
+        return got
+    else:
+        again = _ls_judge_own(*args, dict(extra, last_now=max(last, extra.get("last_now") or 0), _trace=None))
+        if again[0]:
+            return again
+        why = f"last played {(now_ts - last) / 86400:.0f} d ago on {LS_LABEL[srv]}"
+    if tr is not None:
+        tr.append(("other media servers", False, why))
+    return False, why, None
+
+
+def _ls_judge_own(model, name, app, it, profiles, lib, plex, watch, seerr, now_ts, window, extra=None):
     """-> (True, reason, sort key) when a title is a candidate, else (False, why, None). Every exclusion is checked
     before a rule matches: Keep, not monitored, no file, not in the Plex section, too new, played recently, requested
     recently or by a kept user, on a watchlist, not yet watched by its requester or by every listed user, the Sonarr
@@ -1066,6 +1091,7 @@ def leaving_soon_compute(model, clients, pc, conf, names, now_ts, watch=None, se
         for k, v in (opts.get("more") or {}).items():
             if k in ("watchlist", "plays", "people"):
                 extra[k] = v
+        extra["others"] = {s: d for s, d in ((opts.get("more") or {}).get("others") or {}).items() if s != ls_server(conf, n)}
         if lib.get("skip_watchlisted") and (opts.get("more") or {}).get("watchlist_note"):
             extra["notes"].append(opts["more"]["watchlist_note"])
         if isinstance(pc, MediaServerClient) and (lib.get("keep_until_requester_watched") or
@@ -1865,9 +1891,9 @@ def ls_more_needs(conf, names):
 
 
 def _ls_more_inputs(model, conf, names, now_ts):
-    """the watchlists (skip_watchlisted) and each user's plays (the per-user rules), read only when a rule needs
-    them. A source a rule needs that can't be read stops the run, as _leaving_soon_inputs does."""
-    need, out = ls_more_needs(conf, names), {}
+    """the other media servers' plays (ls_other_plays), and, read only when a rule needs them, the watchlists
+    (skip_watchlisted) and each user's plays (the per-user rules). A source a rule needs that can't be read stops the run, as _leaving_soon_inputs does."""
+    need, out = ls_more_needs(conf, names), {"others": ls_other_plays(model, conf, names)}
     if need["watchlist"]:
         out["watchlist"], out["watchlist_note"] = ls_watchlists_known(model, now_ts)
     # per-user rules: a Plex library's plays come from Tautulli; Jellyfin's and Emby's from the server itself
@@ -1887,18 +1913,42 @@ def ls_server(conf, n):
 
 
 def ls_uncounted_plays(c, names=None):
-    """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): it asks only a library's own
-    media server. Plex's plays do count for a library on Jellyfin or Emby when Tautulli tells them. c: the config;
-    names: these libraries only (the confirm page's)"""
+    """the plays Leaving Soon doesn't see, a sentence for each server they are on ([] when it sees all): every media server is
+    asked (ls_other_plays), but for a Jellyfin or Emby whose watch history the owner turned off. A library on that server still
+    reads its own. c: the config; names: these libraries only (the confirm page's)"""
     c = c if isinstance(c, dict) else {}
     libs = (c.get("leaving_soon") if isinstance(c.get("leaving_soon"), dict) else {}).get("libraries")
     libs = libs if isinstance(libs, dict) else {}
     on = {ls_lib_server(c, v) for n, v in libs.items() if not str(n).startswith("_") and (names is None or n in names)}
     out = []
-    for other in [k for k in LS_SERVERS if isinstance(c.get(k), dict) and c[k].get("url")]:
-        blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other} and not (other == "plex" and c.get("tautulli"))]
+    for other in [k for k in LS_SERVERS if k != "plex" and isinstance(c.get(k), dict) and c[k].get("watch_history") is False]:
+        blind = [LS_LABEL[k] for k in LS_SERVERS if k in on - {other}]
         if blind:
-            out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}.")
+            out.append(f"Plays on {LS_LABEL[other]} aren't counted for libraries on {' and '.join(blind)}: Read watch history is "
+                       "off for it.")
+    return out
+
+
+def ls_other_plays(model, conf, names):
+    """1.2.8: what the media servers that aren't a library's own say of its titles -> {server: {state key: [each item's row, as
+    ls_plex_section gives it]}}. Every movie or TV library there is read. One that can't be read raises: its plays aren't known, and
+    not known is never "not played". A server with watch_history off is left out (ls_uncounted_plays says so)"""
+    out = {}
+    for srv in (["plex"] if isinstance(model.c.get("plex"), dict) else []) + ms_watch_sources(model):
+        want = {"movie" if model.inst(n)["app"] == "radarr" else "show" for n in names if ls_server(conf, n) != srv}
+        if not want:
+            continue
+        try:
+            pc, got = ls_client(model, srv), collections.defaultdict(list)
+            secs = [{"key": str(d.get("key")), "title": d.get("title"), "type": d.get("type")} for d in
+                    plex_rows(pc.get("/library/sections"), "/library/sections", "Directory")] if srv == "plex" else ms_libraries(pc)
+            for sec in secs:
+                if sec["type"] in want:
+                    for k, r in ls_plex_section(pc, sec).items():
+                        got[k] += r.get("rows") or [r]
+        except (RuntimeError, Abort, OSError, ValueError, AttributeError, TypeError) as e:
+            raise RuntimeError(f"{LS_LABEL[srv]}'s plays couldn't be read, and one there can keep a title: {redact(str(e))[:120]}") from None
+        out[srv] = dict(got)
     return out
 
 
@@ -3665,13 +3715,13 @@ def ls_playing_now(pc, app, rk, seasons):
                                            not _plain_int(x.get(season))) for x in rows)
 
 
-def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts):
+def ls_last_played_now(model, conf, n, app, rk, seasons, window, now_ts, srv=None):
     """the one title's last play read again right before its delete, from what the judge reads: its media server
     (Plex lastViewedAt; Jellyfin/Emby each user's LastPlayedDate; what is playing now) and Tautulli when configured
     (Plex). Any play counts, by any user, finished or not. seasons: only those seasons' plays (per_season). -> epoch or
     None (not played). Raises RuntimeError when a source can't be read or doesn't hold the title or one of the seasons:
-    not known is never "not played"."""
-    srv = ls_server(conf, n)
+    not known is never "not played". srv: another media server that has the title too (1.2.8), with its own rk there"""
+    srv = srv or ls_server(conf, n)
     rk = str(rk or "")
     if not re.fullmatch(r"[0-9A-Za-z-]{1,64}", rk):
         raise RuntimeError("its media server item is unknown")
@@ -3822,6 +3872,9 @@ def ls_delete_one(model, conf, r, clients, comps, watch, seerr, window, now_ts, 
         # the item as listed now, not as it entered: Jellyfin gives an upgraded movie a new id
         last2 = ls_last_played_now(model, conf, n, app, (c.get("plex") or {}).get(k, {}).get("rk") or e.get("rk"),
                                    seasons, window, time.time())
+        for srv, d in (extra.get("others") or {}).items():       # 1.2.8: and on each other server that has it, any season
+            for x in d.get(k) or []:
+                last2 = max(last2 or 0, ls_last_played_now(model, conf, n, app, x.get("rk"), None, window, time.time(), srv) or 0) or None
     except (RuntimeError, Abort, OSError) as err:
         return False, f"{r['title']}: its last play could not be read again ({redact(err)[:100]}); not deleted"
     if last2 and _ts(e.get("entered")) and last2 > e["entered"]:
