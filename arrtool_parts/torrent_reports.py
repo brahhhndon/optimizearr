@@ -117,7 +117,7 @@ def cmd_blocklist_report(model, args):
         for b in bl:
             src = b.get("sourceTitle") or ""
             j = blocklist_removal(b, mine[n], "movieId" if app == "radarr" else "seriesId")
-            reason = f"queue-clean: {j['category']}" if j else (b.get("message") or "?")[:60]
+            reason = f"queue-clean: {j['category']}" if j else (app_words(str(b.get("message") or "")) or "?")[:60]
             by_reason[reason] += 1
             ix = b.get("indexer") or "?"
             by_ix[ix] += 1
@@ -129,7 +129,7 @@ def cmd_blocklist_report(model, args):
                 stalled_good.append({"release": src, "why": j["category"], "tier": tr[0], "date": b.get("date"), "id": b.get("id"),
                                      "item": b.get("movieId") if app == "radarr" else b.get("seriesId"),
                                      "title": ((b.get("movie") or b.get("series") or {}).get("title")),
-                                     "protocol": b.get("protocol"), "message": (b.get("message") or "")[:200]})
+                                     "protocol": b.get("protocol"), "message": app_words(str(b.get("message") or ""))[:200]})
         total += len(bl)
         out["instances"][n] = {"count": len(bl), "by_reason": by_reason.most_common(), "by_indexer": by_ix.most_common(),
                                "indexer_gone": dict(gone), "stalled_good_tier": stalled_good[:100]}

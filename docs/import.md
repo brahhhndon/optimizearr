@@ -78,8 +78,9 @@ have them yet.
   listed, not mapped (only `search_unmet_cutoff`'s days between searches become `sweep.recheck_days`). Turn the old ones
   off before you turn ours on.
 
-After you Apply, nothing imported writes yet: an import never turns a writer on, so queue cleaning only reports and
-the upgrade search and Leaving Soon stay off. Compare what they would do (the Queue page, a dry run of the upgrade
+After you Apply, nothing imported writes yet: an import never turns a writer on, so while queue cleaning's removals are off it
+only reports, and an upgrade search or Leaving Soon that is off stays off. One that is on already uses the imported settings at
+its next run: the import and Changes say so for queue cleaning and the upgrade search. Compare what they would do (the Queue page, a dry run of the upgrade
 search, the Leaving Soon list) with what the old tool did for a day or two. Then turn the old tool's job off,
 and only after that turn on Optimizearr's writes on Settings → Schedule. Run one queue cleaner, one upgrade search
 and one Leaving Soon cleaner, never two at once. Remove the old container once Status has shown a clean run with the

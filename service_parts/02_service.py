@@ -8693,7 +8693,7 @@ class Service(PushRetry):
             vjob = self._job_view("verify")
         if vjob.get("rc") not in (0, None):
             vjob["diffs"] = self.verify_diffs()     # S05-06: Changes says how many differences the check found
-        return {"edits": edits, "files": sorted(self.pending_files()),
+        return {"edits": edits, "files": sorted(self.pending_files()), "import_on": import_writers_on(self.cfg),
                 "describe": [describe_edit(e) for e in edits],
                 "plan": dict(pr, tool_moved=moved,
                              stale=bool(pr) and (pr.get("edits") != edits or bool(pr.get("config_moved")) or bool(moved)),
@@ -14816,8 +14816,8 @@ class Service(PushRetry):
                     pass
             files["README.txt"] = (
                 "Optimizearr support bundle\n\nWhat is inside: config.json (keys, tokens, passwords, user names and "
-                "webhook paths replaced; every host name and IP address replaced by host-N / ip-N; URL paths "
-                "dropped), versions.json, jobs.json (each job's last result), last-verify.txt and last-drift.txt, "
+                "webhook paths replaced; the host names of its addresses and every IP address replaced by host-N / ip-N, the "
+                "trackers and indexers it lists by tracker-N; URL paths dropped), versions.json, jobs.json (each job's last result), last-verify.txt and last-drift.txt, "
                 f"and the last {BUNDLE_LOG_LINES} lines of each log, passed through the same redaction.\n"
                 "Never inside: secrets.json, any API key, the page token or password.\n" +
                 ("Library titles are INCLUDED (the box was ticked), with overlay.json.\n" if include_titles else

@@ -3952,7 +3952,7 @@ def support_bundle_html(on):
         return ("<section id=support><h2>Support bundle</h2><p class=mut>Offered once the page has a login: set a "
                 "password on <a href='/settings?tab=login'>Settings → Login</a>.</p></section>")
     return ("<section id=support><h2>Support bundle</h2>" + help_list(
-        ["The config, with keys, passwords, host names and IP addresses replaced.",
+        ["The config, with keys, passwords, host names, tracker names and IP addresses replaced.",
          "Versions, each job's last result, the output of the last config check and of Edits in Radarr or Sonarr, "
          "and the end of each log, redacted.",
          # L9 (1.0.6): no file names in the words (the names stay on hover)

@@ -645,6 +645,19 @@ class Removals(F.QueueClean):
         rc, out = self.run_cmd(T.cmd_removal_regret)
         self.assertIn("REMOVAL REGRET: 1 of 1", out)
 
+    def test_an_address_in_a_blocklist_message_is_masked(self):
+        rows = [{"instance": "radarr", "release": "M.1080p.x265-SEV", "category": "stalled", "title": "M"}]
+        said = "no answer from https://ix.example/get/madeupkey"
+        self.radarr.blocklist = [{"id": i, "sourceTitle": r, "indexer": "PublicIdx", "message": said}
+                                 for i, r in enumerate((rows[0]["release"], "Other.x264-G"))]
+        self.radarr.indexers = [{"name": "PublicIdx"}]
+        with mock.patch.object(T, "queue_clean_removals", lambda *a, **k: rows):
+            self.run_cmd(T.cmd_blocklist_report)
+        with open(T.state_path(self.model, "blocklist-report.json")) as fh:
+            rep = json.load(fh)["instances"]["radarr"]
+        self.assertIn(["no answer from https://ix.example/[address hidden]", 1], rep["by_reason"])
+        self.assertEqual([x["message"] for x in rep["stalled_good_tier"]], ["no answer from https://ix.example/[address hidden]"])
+
     def test_good_releases_blocked_as_slow_are_listed_too(self):
         """R1-7: a slow removal blocklists as a stalled one does"""
         rows = [{"instance": "radarr", "release": f"M{i}.1080p.x265-SEV", "category": c, "title": "M"}

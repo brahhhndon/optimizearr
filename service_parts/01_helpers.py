@@ -4230,7 +4230,7 @@ def backup_cached(svc, cache_name, bs, field, build):
 
 BUNDLE_LOG_LINES = 200
 BUNDLE_TITLE_KEYS = {"title", "release", "file", "sourceTitle", "series_title", "movie_title", "filename"}
-_SENSITIVE_KEY = re.compile(r"key|token|pass|secret|cookie|auth|webhook|topic|user|login|session|hash|salt|"
+_SENSITIVE_KEY = re.compile(r"key|token|pass|secret|cookie|auth|webhook|topic|user|login|session|hash|salt|chat_?id|"
                             r"requested_by|requester|email", re.I)
 _URL_RX = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,10})://(?:[^/\s@'\"<>]+@)?(\[[0-9a-f:.]+\]|[^/\s:'\"<>?#]+)"
                      r"(:\d{1,5})?([^\s'\"<>]*)")
@@ -4295,6 +4295,8 @@ class Scrubber:
             if key and not key.startswith("_") and _SENSITIVE_KEY.search(key) and not key.endswith("_env") and \
                     key not in ("token_for",):
                 return "[redacted]"
+            if key == "trackers" or key.endswith("_indexers"):       # 1.2.10: which private trackers someone uses
+                return self._name("tracker", obj)
             t = arrtool.redact(obj)
             t = _URL_RX.sub(lambda m: f"{m.group(1)}://{self._name('host', m.group(2))}{m.group(3) or ''}" +
                             ("/[path]" if (m.group(4) or "").strip("/") else ""), t)

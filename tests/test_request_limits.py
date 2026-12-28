@@ -179,6 +179,17 @@ class Scrubber(unittest.TestCase):
         # times, :: in code, a loopback: left alone
         self.assertEqual(sc.text("at 12:30:45 std::vector a::b ::1"), "at 12:30:45 std::vector a::b ::1")
 
+    def test_trackers_and_a_chat_id_are_hidden(self):
+        """1.2.10 (J2-4): which private trackers someone uses; how many there are stays"""
+        cfg = {"queue_clean": {"ignore": {"trackers": ["one.example", "two.example"]}, "keep_in_client_indexers": ["My Indexer"]},
+               "qbit_writes": {"category_moves": {"rules": [{"trackers": ["one.example"], "to": "tv"}]}},
+               "notify": {"targets": [{"chat_id": "-1001234"}]}}
+        out = S.Scrubber().config(cfg)
+        self.assertEqual(out["queue_clean"], {"ignore": {"trackers": ["tracker-1", "tracker-2"]},
+                                              "keep_in_client_indexers": ["tracker-3"]})
+        self.assertEqual(out["qbit_writes"]["category_moves"]["rules"], [{"trackers": ["tracker-1"], "to": "tv"}])
+        self.assertEqual(out["notify"]["targets"], [{"chat_id": "[redacted]"}])
+
     def test_requested_by_keys_are_redacted(self):
         out = S.Scrubber().config({"leaving_soon": {"libraries": {"radarr": {"keep_requested_by": ["Alex Example"]}}},
                                    "x": {"requested_by": "Pat", "email": "p@example.com"}})

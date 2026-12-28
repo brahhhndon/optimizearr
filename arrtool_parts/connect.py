@@ -365,8 +365,7 @@ def other_arr_read(n, app, base, key, make_client=None, missed=None):
     if is_holyarrs(st):
         r["findings"].append(finding("warn", "holyarrs", HOLYARRS_MSG))
     try:
-        r["health"] = [{k: h.get(k) for k in ("source", "type", "message")} for h in cli.get("/health") or []
-                       if isinstance(h, dict)]
+        r["health"] = health_rows(cli.get("/health"))
     except Exception as e:
         r["findings"].append(finding("warn", "health", f"cannot read /health: {redact(str(e))[:100]}"))
     try:

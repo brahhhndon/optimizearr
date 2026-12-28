@@ -2673,7 +2673,7 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
         return out(ok=True, preview={"do": "quarantine-undo", "rows": rows, "batch": b})
     report_only_gate("a quarantine move back")
     j = _ActJournal(jpath, f"Quarantine undo {b}: {plural_n(sum(r['ok'] for r in rows), 'file')}")
-    moved, failed = 0, []
+    moved, failed = 0, [f"{os.path.basename(r['dst'])}: {r['why']}" for r in rows if not r["ok"]]   # 1.2.10: said too
     for r in [x for x in rows if x["ok"]]:
         if os.path.lexists(r["dst"]):
             failed.append(f"{os.path.basename(r['dst'])}: a file is at its old place again")
@@ -2693,8 +2693,10 @@ def _quarantine_undo(model, jpath, b, preview, out, batch, roots, forbid):
             continue
         j.write("quarantine", "MOVE", "rename", None, phase="ok", quarantine=summ)
         moved += 1
-    return out(ok=True, message=f"Moved {plural_n(moved, 'file')} back from the quarantine" +
-               (f"; not moved: {'; '.join(failed[:3])}" if failed else ""))
+    return out(ok=moved > 0, message=(f"Moved {plural_n(moved, 'file')} back from the quarantine" if moved else
+                                      "Nothing was moved back from the quarantine") +
+               (f"; not moved: {'; '.join(failed[:3])}" + (f"; and {len(failed) - 3} more" if len(failed) > 3 else "")
+                if failed else ""))
 
 
 # subtitle files that belong to a video beside it (Movie.srt, Movie.en.srt, Movie.en.forced.srt): a quarantined video

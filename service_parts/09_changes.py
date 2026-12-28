@@ -3662,7 +3662,9 @@ def render_changes(cs, choices, msg="", pick=None, note="", at=None, nxt=None, o
                 # a move reads as a sentence: "Move PixelForge to x264 Tier 2." (the caveat under it is one too)
                 d = "M" + str(d)[1:] + ("." if "blk'>" in staged_edit_links(e) else "")
             d = re.sub(r" \((?:instances|overlay)\.json\)\Z", "", str(d))
-            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}</span>"
+            on = "".join(import_part_note(k, cs["import_on"]) for k in cs.get("import_on") or ()
+                         if e.get("kind") == "import" and k in (e.get("blocks") or {}))
+            li = (f"<li><span>{_e(d)}{staged_edit_links(e)}{on}</span>"
                   f"{post_form('/changes/remove', unstage_fields(i, e), 'Unstage', 'small')}</li>")
             (fk_ if isinstance(e, dict) and e.get("kind") == "fmtkeep" else rows_).append(li)
         out.append("<ul class=staged>" + "".join(rows_) + "</ul>" if rows_ else "")

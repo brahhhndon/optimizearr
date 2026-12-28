@@ -469,8 +469,7 @@ def cmd_act_send(model, args):
         b = blocklist_entry(cli, app, args.item, blk)
         if getattr(args, "preview", False):
             return out(ok=True, preview={"release": str(b.get("sourceTitle") or "")[:300],
-                                         "date": str(b.get("date") or "")[:25], "message": str(b.get("message") or
-                                                                                               "")[:300],
+                                         "date": str(b.get("date") or "")[:25], "message": app_words(str(b.get("message") or ""))[:300],
                                          "indexer": str(b.get("indexer") or "")[:80],
                                          "protocol": str(b.get("protocol") or "")})
         cli.unblock = f"/blocklist/{blk}"
@@ -1922,7 +1921,7 @@ def usenet_findings(snap, arr_queue, arr_imported, path_map=None, stuck_hours=6,
     for h in snap.get("history") or []:
         st = h.get("status")
         if st == "Failed":
-            msg = re.sub(r"\d+", "#", str(h.get("fail_message") or "failed"))[:90]
+            msg = re.sub(r"\d+", "#", app_words(str(h.get("fail_message") or "failed")))[:90]     # masked before the digits go
             fails[msg] += 1
         elif st in SAB_BUSY:
             busy.append(h)

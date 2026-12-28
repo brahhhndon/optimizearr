@@ -213,6 +213,12 @@ def app_words(text):
     return _ADDRESS_REST_RX.sub(r"\1/[address hidden]", redact(text))
 
 
+def health_rows(rows):
+    """an app's /health lines as a report keeps them: its words through app_words (1.2.10), a key in an address is none"""
+    return [{"source": h.get("source"), "type": h.get("type"), "message": app_words(str(h.get("message") or ""))}
+            for h in rows or [] if isinstance(h, dict)]
+
+
 ACT_PASSTHROUGH_KEYS = frozenset({"guid"})   # a release's guid goes back to the arr byte for byte on Grab; many
 #                                              indexers' guids hold a 32-hex id the key pattern would hide
 

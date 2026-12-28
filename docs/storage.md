@@ -206,7 +206,7 @@ and the turn-on confirm say the same.
   name (`Film.mkv` beside `Film.mp4`): they may be that one's (1.2.10).
 - A file left behind in a torrent folder goes only when every torrent client your apps name is set up here, and Deluge's own
   file lists don't have it (1.2.10).
-- At most `quarantine.max_per_confirm` (20) files a press, each journaled before it moves.
+- At most `quarantine.max_per_confirm` (20) files a press, and up to 30 subtitle files beside each video on top, each journaled before it moves.
 - **Undo:** To fix → Storage ideas → **Move back…** (the same button is beside the dated folder on Storage →
   Quarantine) puts the files back exactly where they were for 30 days after the move, and refuses if something
   already sits at the old path. It works only while quarantine is on.

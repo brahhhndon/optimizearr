@@ -316,6 +316,17 @@ class Fleet(RV.Base):
         self.assertEqual(rc, 0, out)                 # same problem: no second alert
         self.assertIn("0 new", out.splitlines()[-1])
 
+    def test_an_address_in_a_health_line_is_masked(self):
+        real = self.sonarr.get
+
+        def get(path, *a, **k):
+            if path == "/health":
+                return [{"source": "IndexerStatusCheck", "type": "warning", "message": "failed: https://ix.example/get/madeupkey"}]
+            return real(path, *a, **k)
+        with mock.patch.object(self.sonarr, "get", get):
+            _, _, rep = self.fleet()
+        self.assertEqual([h["message"] for h in rep["instances"]["sonarr"]["health"]], ["failed: https://ix.example/[address hidden]"])
+
     def test_old_losses_are_only_info(self):
         self.sonarr.history = self.missing(30, hours_ago=48)
         rc, out, rep = self.fleet()

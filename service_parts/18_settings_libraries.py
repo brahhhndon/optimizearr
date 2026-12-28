@@ -1106,8 +1106,14 @@ def import_part_title(name):
                                            else name)
 
 
-def import_part_note(name):
-    return f"<p class=mut>{_e(IMPORT_BLOCK_NOTES[name])}</p>" if name in IMPORT_BLOCK_NOTES else ""
+def import_writers_on(cfg):
+    """the imported blocks whose own writer is on already (1.2.10): what is imported acts at its next run"""
+    return [k for k, on in (("queue_clean", queue_removals_on(cfg)), ("sweep", not sweep_on_turning_on(cfg or {}))) if on]
+
+
+def import_part_note(name, on=()):
+    said = (IMPORT_ON_NOTES if name in on else IMPORT_BLOCK_NOTES).get(name)
+    return f"<p class=mut>{_e(said)}</p>" if said else ""
 
 
 def import_to_words(to):
@@ -1125,6 +1131,8 @@ def import_intro_lead():
 # 6.6: a part's one line, said under it (a part that turns nothing on is still only settings)
 IMPORT_BLOCK_NOTES = {"sweep": "These are the upgrade search's settings only: the search itself stays off until you "
                                "turn it on yourself on Settings → Schedule."}
+IMPORT_ON_NOTES = {"sweep": "The upgrade search is on, so these settings act at its next run after Apply.",
+                   "queue_clean": "Queue cleaning's removals are on, so these rules act at its next run after Apply."}
 
 
 def render_import_tab(v, auth):
@@ -1199,7 +1207,7 @@ def render_import_tab(v, auth):
         # 1.F26: the parts as a list, no tick boxes and no second Stage these: it is on Changes already
         out.append("<ul>" + "".join(
             f"<li><span title='{_e(name)}'>{_e(import_part_title(name))}</span>"
-            f"{import_part_words(name, r.get('mapped') or [])}{import_part_note(name)}</li>"
+            f"{import_part_words(name, r.get('mapped') or [])}{import_part_note(name, v.get('import_on') or ())}</li>"
             for name in list(blocks) + [f"instances.{k}" for k in insts]) + "</ul>"
             "<p class=mut>To import it again with other parts, take it out on Changes first, then Read the file "
             "again.</p>")
@@ -1208,7 +1216,7 @@ def render_import_tab(v, auth):
         rows = "".join(
             f"<tr><td><label><input type=checkbox name=part value='{_e(pid)}' checked> "
             f"<span title='{_e(name)}'>{_e(import_part_title(name))}</span></label></td>"
-            f"<td>{import_part_words(name, r.get('mapped') or [])}{import_part_note(name)}"
+            f"<td>{import_part_words(name, r.get('mapped') or [])}{import_part_note(name, v.get('import_on') or ())}"
             f"<details class=hmore><summary>As config (JSON)</summary><pre>{_e(_import_json(val))}</pre></details>"
             "</td></tr>"
             for pid, name, val in parts)

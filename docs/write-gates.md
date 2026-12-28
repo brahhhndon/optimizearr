@@ -2499,7 +2499,7 @@ it wrongly.
     go with it in the same batch, each checked by the same mover rules (one an arr or a torrent uses stays); a video
     that doesn't move takes none. Two videos of one name (`Movie.mkv`, `Movie.mp4`) keep them. Undo moves them back with it.
   - Journaled (source, destination, size, mtime) before the move. At most `quarantine.max_per_confirm` (20, hard max
-    100) a confirm.
+    100) a confirm; the sidecars come on top.
   - The media share is mounted read-only by default; the page names the exact Unraid template change (Media share,
     `/host/media`, Access Mode Read/Write). Don't change the template's default to read-write.
 - **Empty expired…** (off until `quarantine.cleanup_enabled`, a switch of its own on Settings → Rules → Quarantine rules:

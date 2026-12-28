@@ -189,6 +189,16 @@ class Move(unittest.TestCase):
         with self.assertRaises(T.Abort):
             self.act("quarantine-undo", batch)                         # once
 
+    def test_move_back_says_which_files_stayed(self):
+        """1.2.10 (J2-5): a file that fails the check at the press was in neither count, and none moved read as done"""
+        self.act("quarantine", self.ids(self.stray), understood=True)
+        batch = self.out[-1]["batch"]
+        touch(self.stray, "new")
+        self.act("quarantine-undo", batch)
+        self.assertIs(self.out[-1]["ok"], False)
+        self.assertIn("Nothing was moved back from the quarantine; not moved: " + os.path.basename(self.stray) + ": a file is at",
+                      self.out[-1]["message"])
+
     CLIENT = {"configured": True, "ok": True, "path_maps": {}, "torrents": {}}
 
     def test_an_orphan_needs_every_torrent_client(self):

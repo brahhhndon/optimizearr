@@ -1954,7 +1954,7 @@ def prowlarr_report(pcli, arrs, failing_hours=6, now_ts=None):
         if extra:
             F.append(finding("warn", "prowlarr-extra", f"{n} has {', '.join(extra)} that Prowlarr no longer syncs "
                              "to it", "Run Sync App Indexers: Prowlarr → Settings → Apps", names=extra))
-    summary = {"health": [{k: h.get(k) for k in ("source", "type", "message")} for h in health],
+    summary = {"health": health_rows(health),
                "indexers": [{"name": ix.get("name"), "enable": ix.get("enable"),
                              "tags": [tags.get(t, t) for t in ix.get("tags") or []]} for ix in ixs],
                "apps": [{k: r[k] for k in ("name", "impl", "syncLevel", "tags")} for r in app_rows],
@@ -2027,7 +2027,7 @@ def cmd_fleet(model, args):
         if is_holyarrs(getattr(cli, "status_ident", None)):
             r["findings"].append(finding("warn", "holyarrs", HOLYARRS_MSG))
         try:
-            r["health"] = [{k: h.get(k) for k in ("source", "type", "message")} for h in cli.get("/health") or []]
+            r["health"] = health_rows(cli.get("/health"))
         except Exception as e:
             r["findings"].append(finding("danger", "health", f"cannot read /health: {str(e)[:120]}"))
         try:
