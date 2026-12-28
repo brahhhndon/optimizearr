@@ -430,6 +430,24 @@ class TheApply(LosslessBase):
         self.assertIn("POST-APPLY CHECKS FAILED", out)
         self.assertNotIn("arrived or moved since the plan", out)
 
+    def test_a_keep_staged_after_the_plan_makes_it_an_old_plan(self):
+        """the title itself didn't change: its new move is the owner's, and the plan on the page doesn't show it"""
+        self.settle()
+        self.radarr.profiles[0]["cutoffFormatScore"] += 7
+        path, plan, _out = self.plan()
+        it = next(x for x in self.radarr.items if x["qualityProfileId"] == 1)
+        with open(self.overlay, encoding="utf-8") as fh:
+            ov = json.load(fh)
+        lists = ov["instances"].setdefault("radarr", {}).setdefault("variants", {})
+        lists["Keep"] = [*(lists.get("Keep") or []), {"title": it["title"], "year": it["year"]}]
+        RV.I.wjson(self.overlay, ov)
+        state, self.model = self.model.state_dir, T.Model(config_path=RV.I.CONFIG, overlay_path=self.overlay)
+        self.model.state_dir = state
+        n = len(self.radarr.writes)
+        with self.assertRaisesRegex(T.Abort, "made with a different overlay"):
+            self.run_cmd(T.cmd_apply, planfile=path, confirm_deletes=True)
+        self.assertEqual(len(self.radarr.writes), n)
+
     def test_a_plan_without_its_own_list_calls_no_move_late(self):
         self.settle()
         self.radarr.profiles[0]["cutoffFormatScore"] += 7

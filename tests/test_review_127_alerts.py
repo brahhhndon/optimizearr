@@ -66,7 +66,7 @@ class Levels(P.Base):
 
 class Household(P.Base):
     def test_two_runs_a_little_under_a_day_apart_are_both_sent(self):
-        self.svc.cfg["notify"]["targets"] = [{"type": "webhook", "url_env": "PR_HOME", "only": ["leaving soon"]}]
+        self.svc.cfg["notify"]["targets"] = [{"type": "webhook", "url_env": "PR_HOME", "details": True, "only": ["leaving soon"]}]
         for tag in ("NEW", "DUE", "SHRINK"):
             with self.subTest(tag):
                 self.got.clear()
