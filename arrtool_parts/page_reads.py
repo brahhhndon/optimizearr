@@ -211,14 +211,23 @@ WHY_NOT_MAX = 10
 
 
 def _title_key(s):
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    """a title to compare: no accents, case, punctuation or spaces, in any alphabet ("Amélie" is "amelie")"""
+    t = "".join(c for c in unicodedata.normalize("NFKD", str(s or "")) if not unicodedata.combining(c))
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", t).casefold())
 
 
 def match_titles(items, query):
-    """the movies or series a --title names: "Title" or "Title (2011)". Exact title first (any punctuation or case),
-    then every title that contains it"""
+    """the movies or series a --title names: "Title", "Title (2011)" or "Title 2011". Exact title first (any
+    punctuation, accents or case), then every title that contains it"""
     m = re.match(r"^(.*?)\s*\((\d{4})\)\s*\Z", query.strip())
-    name, year = (m.group(1), int(m.group(2))) if m else (query.strip(), None)
+    if m:
+        return _match_titles(items, m.group(1), int(m.group(2)))
+    got = _match_titles(items, query.strip())
+    m = None if got else re.match(r"^(.+?)[\s,]+(\d{4})\Z", query.strip())     # a number in the title itself goes first
+    return _match_titles(items, m.group(1), int(m.group(2))) if m else got
+
+
+def _match_titles(items, name, year=None):
     q = _title_key(name)
     if not q:
         return []
@@ -674,6 +683,7 @@ def title_file_row(f):
     res = str(mi.get("resolution") or "") or (f"{q['resolution']}p" if _plain_int(q.get("resolution")) else "")
     ac, ch = str(mi.get("audioCodec") or ""), mi.get("audioChannels")
     return {"id": f.get("id") if _plain_int(f.get("id")) else None,
+            "cutoff_unmet": f.get("qualityCutoffNotMet") is True,
             "name": os.path.basename(path.replace("\\", "/"))[:300], "relative": rel[:400], "path": path[:600],
             "scene": str(f.get("sceneName") or "")[:300],
             "season": f.get("seasonNumber") if _plain_int(f.get("seasonNumber")) else None,
@@ -897,6 +907,13 @@ def title_info(model, n, cli, app, item_id, why=False, ver=None):
                                                            ("cinemas", "inCinemas")) if it.get(f)}
         if isinstance(it.get("isAvailable"), bool):
             out["available"] = it["isAvailable"]
+    # 1.2.7: which kinds of search are off, and the owner's own number for this library: the page promises no search
+    # that Why not says won't happen
+    sw = dict(model.c.get("sweep") or {})
+    lanes = sweep_lanes(sw)
+    out["lanes_off"] = [x for x in LANE_ORDER if lanes.get(x) == 0]
+    if lanes.get(OWN_SCORE) != 0 and own_score_ok(model, n, sw) and n in own_score_numbers(sw):
+        out["own_under"] = own_score_numbers(sw)[n]
     best = title_profile_best(model, n, prof)
     if best:
         out["profile_best"], out["profile_top"] = best

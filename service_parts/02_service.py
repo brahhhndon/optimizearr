@@ -16743,7 +16743,7 @@ class Service(PushRetry):
     def libs(self):
         """{library: {"app", "mode"}} for the libraries in the config: which page buttons each row may have"""
         return {n: {"app": c.get("app"), "mode": c.get("mode"), "rename": c.get("rename") is True,
-                    "archived": c.get("archived") is True} for n, c in
+                    "archived": c.get("archived") is True, **({"small_files": True} if small_files_on(c) else {})} for n, c in
                 ((self.cfg or {}).get("instances") or {}).items() if isinstance(c, dict)}
 
     def _act_ok(self, n):

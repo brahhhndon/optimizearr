@@ -995,15 +995,23 @@ VARIANT_DOES = {"Keep": "Keep this copy: the file you have stops being replaced.
                 "Efficient": "Efficient: this title prefers smaller files."}
 
 
+def small_files_skip(n, libs):
+    """1.2.7: the per-title choices library n is not offered: Efficient in a "Smallest files" library, where its upgrades
+    stop earlier than the library's own, so it can keep a bigger file"""
+    inst = (libs or {}).get(n)
+    return ("Efficient",) if isinstance(inst, dict) and inst.get("small_files") is True else ()
+
+
 def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, only=None, current=(), staged=(),
-                    short=False):
+                    short=False, skip=()):
     """"Stage: Keep this copy" / "Stage: Efficient (prefer smaller)" for a title, where that library takes them (ov: overlay_choices).
     The page resolves the TVDB/TMDB id itself when the form comes back; these fields only name the title.
     only: the one variant a row is about (a watch row's Keep or Efficient), never the other's button. On a title
     page (back): current, the variants already in effect for it (its profile, or its library's overlay list), get no
     button; staged, the ones waiting on Changes, a "waiting on Changes →" pill instead; and one line says what each
     does. short: a list's rows, where one line above says what Efficient does: the button names it only
-    ("Stage: Efficient"), so 25 rows don't each repeat "(prefer smaller)" (review 3, B8)"""
+    ("Stage: Efficient"), so 25 rows don't each repeat "(prefer smaller)" (review 3, B8). skip: choices this library
+    isn't offered (small_files_skip); one already in effect or staged still shows its way back"""
     if not ov or instance not in ov:
         return ""
     if only:
@@ -1013,7 +1021,7 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
     elif not (back and TITLE_BACK_RX.match(str(back))):
         # a list's rows offer Keep and Efficient only (1.1.1): a style and Standard need to know where the title sits,
         # which its title page does (and To fix's bars offer the styles for ticked rows)
-        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS]}
+        ov = {instance: [v for v in ov[instance] if v in OVERLAY_VARIANTS and v not in skip]}
         if not ov[instance]:
             return ""
     fields = {"instance": instance, "item": "" if item is None else item, "title": title or "",
@@ -1026,7 +1034,7 @@ def overlay_buttons(ov, instance, item=None, title="", year=None, back=None, onl
         # 1.1.1: Standard, the way back to the library's own ladder, for a title in Keep, Efficient or a style
         held_in = cur & set(ov[instance])
         for v in list(ov[instance]) + (["Standard"] if held_in and "Standard" not in cur else []):
-            if v in cur:
+            if v in cur or (v in skip and v not in stg):
                 continue
             does.append(variant_does(v))
             if v in stg:

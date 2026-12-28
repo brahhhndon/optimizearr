@@ -519,7 +519,8 @@ Dictionarry differences, and titles that never find anything.
 - **Review one by one** (`/fix/review`) shows one card at a time with its buttons, Previous, Next and Hide (30 days
   or for good); under the card it links **Hidden**, where a hidden row is shown again. Each tab with three or more
   rows starts with **Review all N one by one** (Problems, Suggestions and Storage ideas alike), which walks the whole
-  tab; an area's own page has **Review one by one →** for its rows.
+  tab; an area's own page has **Review one by one →** for its rows. Hide goes on to the card that comes after, and after the
+  last card the review says it is done.
 - **Sort:** each tab has a row of plain links under its filter: Suggested order, Title A–Z, Newest first, Biggest
   saving (when a row names a size) and Library (when its rows come from more than one). Storage ideas start at the
   biggest saving, each advice band said once; Suggestions list and open the sections that wait on a decision first
@@ -1154,7 +1155,9 @@ back to the page it was opened from and its library (with a **disk use →** lin
   up) or needs you. A row under Suggestions never makes a title *needs you*: the page says *Nothing urgent: 1
   suggestion in Diagnostics* (1.1.3). A target above the most the profile can give a release (its best rank plus every other
   positive format) says so and links **Profiles**; a target above the best rank's own score, but within reach of
-  bonus formats, says a release reaches it only with bonus formats and links Profiles too. A missing title that
+  bonus formats, says a release reaches it only with bonus formats and links Profiles too. From 1.2.7 it goes by what
+  Why not goes by: it promises no search that is skipped, resting, off on Settings → Schedule, or not done in that kind of
+  library, and a file under the quality cutoff is never *at target*, whatever it scores. A missing title that
   isn't monitored says nothing looks for it; a series with no aired episode says so; a file whose score isn't known,
   and a profile with no upgrade-until score, each get a sentence. A recent import reads **Upgraded** only for the
   same movie or the same episode scoring higher; otherwise *New episode S03E02 added*, *Replaced by a lower-scoring
@@ -1193,7 +1196,8 @@ back to the page it was opened from and its library (with a **disk use →** lin
   upgrade search, and **Stage: Keep this copy** / **Stage: Efficient** / **Stage: style <name>** for each of the
   library's own styles (1.1.1), plus **Stage: Standard** for a title held in Keep, Efficient or a style (back to the
   library's own ladder; the overlay lists only add, so this is the way out). No button for the choice already in effect,
-  and *waiting on Changes →* for one already staged; one line says what each does. **Why no upgrade?** (a link)
+  and *waiting on Changes →* for one already staged; one line says what each does. A library on **Smallest files** isn't
+  offered Efficient: its upgrades would stop earlier there than the library's own. **Why no upgrade?** (a link)
   runs only when you press it, as a panel on the same page.
 - **Interactive Search** results start with *Your file now: <group> <codec>, score N*; a release scoring lower is
   tinted (neutral) and marked *below yours* (that sentence only when there are rows). With nothing found, it links **Indexers** and **Why no upgrade?**.
