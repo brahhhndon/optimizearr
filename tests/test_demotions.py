@@ -254,11 +254,14 @@ class Demotions(RV.Base):
             {"name": "Legacy import x264", "score": 3700, "was": 3700, "until": 4100,
              "profiles": plan["demotions"]["labels"][RADARR][0]["profiles"]}]}, out)
         self.assertIn("1080p", plan["demotions"]["labels"][RADARR][0]["profiles"])
-        self.assertIn("'Legacy import x264' (3700) is no longer kept: upgrades stop at 4100 after this Apply, 3700 today", out)
+        self.assertIn("'Legacy import x264' (3700) is no longer kept in " + ", ".join(plan["demotions"]["labels"][RADARR][0]["profiles"]) +
+                      ": upgrades stop at 4100 after this Apply, 3700 today", out)
         pd = {"demotions": S.plan_demotions_of(plan)}
         for h in (S.first_line_html(pd), S.apply_confirm_text({"plan": ""}, dict(pd, libraries=[
                 {"instance": "radarr", "changes": 1}]), {})):
-            self.assertIn("radarr: Legacy import x264 is no longer kept.", h)
+            self.assertIn("radarr: Legacy import x264 is no longer kept in " + S.quoted_names(
+                plan["demotions"]["labels"][RADARR][0]["profiles"]) + ".</b>", h)
+            self.assertIn("“1080p”", h)
             self.assertIn("Its 3,700 points are at or over the line where upgrades stop today (3,700)", h)
             self.assertIn("place it as never replaced on the <a href='/ladder?lib=radarr'>Ladder</a>, then plan again", h)
         # with no file list the label is named too
@@ -278,6 +281,16 @@ class Demotions(RV.Base):
             _, plan, out = self.plan()
             self.assertNotIn("labels", plan["demotions"], (live, own, until0, th))
             self.assertNotIn("no longer kept", out)
+
+    def test_a_profile_that_kept_nothing_names_no_label(self):
+        """1.2.10 (V1): a new profile stops upgrades at 0 and scores no format: no label was ever kept there"""
+        for until0, live in ((0, 0), (0, 3700), (None, 3700), (3700, 0)):
+            self.label_at(live, 3700, until0)
+            _, plan, out = self.plan()
+            self.assertNotIn("1080p", [p for x in (plan["demotions"].get("labels") or {}).get(RADARR, ()) for p in x["profiles"]],
+                             (until0, live))
+        self.label_at(3700)                                                  # and one that did still does
+        self.assertIn("1080p", self.plan()[1]["demotions"]["labels"][RADARR][0]["profiles"])
 
     def test_labels_on_a_first_apply_are_not_named(self):
         self.label_at(3700)

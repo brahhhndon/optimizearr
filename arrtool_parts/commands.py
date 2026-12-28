@@ -1110,7 +1110,8 @@ def labels_unkept(model, live, cfs_after, profiles_after, R):
         old = {fi.get("format"): fi.get("score") or 0 for fi in p0.get("formatItems") or [] if isinstance(fi, dict)}
         for fi in p1.get("formatItems") or []:
             sc = (fi.get("score") or 0) if isinstance(fi, dict) and fi.get("format") in ids else 0
-            if sc > 0 and old.get(fi.get("format"), 0) >= was and was <= sc < until:
+            # a stop score that isn't set, or a label with no score there, kept nothing
+            if 0 < was <= min(sc, old.get(fi.get("format"), 0)) and sc < until:
                 out.setdefault((str(ids[fi["format"]]), sc, was, until), []).append(str(p1.get("name") or ""))
     return [{"name": k[0], "score": k[1], "was": k[2], "until": k[3], "profiles": ps} for k, ps in sorted(out.items())]
 
@@ -1165,7 +1166,7 @@ def describe_demotions(dem):
         L.append(f"  !! {u['instance']:30} NOT CHECKED: {u['why']}")
     for n, rows in (dem.get("labels") or {}).items():
         for x in rows:
-            L.append(f"  !! {n:30} '{x['name']}' ({x['score']}) is no longer kept: upgrades stop at {x['until']} after this Apply, "
+            L.append(f"  !! {n:30} '{x['name']}' ({x['score']}) is no longer kept in {', '.join(x['profiles'])}: upgrades stop at {x['until']} after this Apply, "
                      f"{x['was']} today, so better releases can replace its files. To keep them, place it as never replaced "
                      "on the Ladder, then plan again")
     for n, r in dem.get("instances", {}).items():

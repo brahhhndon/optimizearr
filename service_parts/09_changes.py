@@ -3101,7 +3101,8 @@ def plan_demotions_of(plan):
            "unchecked": [{"instance": str(u.get("instance") or ""), "why": str(u.get("why") or "")}
                          for u in dm.get("unchecked") or [] if isinstance(u, dict)], "instances": {}}
     for n, rows in dm["labels"].items() if isinstance(dm.get("labels"), dict) else ():
-        got = [{"name": str(x.get("name") or ""), "score": _int(x.get("score")), "was": _int(x.get("was")), "until": _int(x.get("until"))}
+        got = [{"name": str(x.get("name") or ""), "score": _int(x.get("score")), "was": _int(x.get("was")), "until": _int(x.get("until")),
+                "profiles": _strs(x.get("profiles"))}
                for x in rows if isinstance(x, dict)] if isinstance(rows, list) else []
         if got:
             out.setdefault("labels", {})[str(n)] = got
@@ -3154,7 +3155,7 @@ def first_line_html(pd):
     can be after Apply, by its name (arrtool.labels_unkept)"""
     dm = (pd or {}).get("demotions") if isinstance(pd, dict) else None
     out = "".join(
-        f"<p class=warn data-unkept><b>{_e(n)}: {_e(x['name'])} is no longer kept.</b> Its {fmt_n(x['score'])} points are at or "
+        f"<p class=warn data-unkept><b>{_e(n)}: {_e(x['name'])} is no longer kept in {quoted_names(x['profiles'])}.</b> Its {fmt_n(x['score'])} points are at or "
         f"over the line where upgrades stop today ({fmt_n(x['was'])}), so its files are never replaced. After Apply that line is "
         f"{fmt_n(x['until'])}, and better releases can replace them. To keep them, place it as never replaced on the "
         f"<a href='{_e(page_url(LADDER_PATH, lib=n))}'>Ladder</a>, then plan again.</p>"
