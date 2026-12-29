@@ -1589,7 +1589,8 @@ def render_settings(rows, auth, msg="", err="", hooks=None, tab=None, view=None,
     if tab not in ("keys", "login"):
         out.append(render_config_tab(tab, view or {}, auth))
         if tab == "integrations" and hooks is not None and auth:
-            out.append(render_webhooks(hooks, auth))
+            out.append(render_webhooks(hooks, auth, list((view or {}).get("blocks"))
+                                       if isinstance((view or {}).get("blocks"), dict) else None))
         return page("Settings", "".join(out), doc_title=doc, intro=SETTINGS_TAB_INTRO)
     if tab == "keys":
         if auth is None:
@@ -3735,6 +3736,7 @@ def indexer_flags_html(flags):
                     for f in flags)
 
 
+IX_FEW_WORDS = "too new to judge"        # a flag that waits for more queries (arrtool INDEXER_MIN_QUERIES)
 IX_FLAG_WORDS = {"SLOW": "slow", "ZERO-YIELD": "nothing grabbed", "FAILING": "failing", "DISABLED": "backed off by Prowlarr"}
 
 
@@ -3998,6 +4000,27 @@ def _dicts(x):
     return [v for v in x if isinstance(v, dict)] if isinstance(x, list) else []
 
 
+POST_AGE_WORDS = {0: "Under 1 year", 365: "1 to 5 years", 1825: "5 to 10 years", 3650: "Over 10 years"}
+
+
+def post_age_html(t):
+    """1.3.0 (M3-3): Usenet grabs and failures by the age of the post (arrtool.post_age_table), from POST_AGE_MIN finished
+    ones. The advice only when an older post fails more often by more than chance, and it is the owner's to set"""
+    rows = [r for r in _dicts((t or {}).get("rows")) if r.get("from") in POST_AGE_WORDS] if isinstance(t, dict) else []
+    if not rows or _int(t.get("finished")) < arrtool.POST_AGE_MIN:
+        return ""
+    worse = t.get("worse_from")
+    advice = (f"<p><b>Posts older than {plural(worse // 365, 'year')} fail more often</b>, by more than chance. Your Usenet "
+              "provider may no longer have them. To skip posts older than it keeps, set <b>Retention</b> (Usenet, in days) in "
+              "Radarr and Sonarr: Settings → Indexers.</p>") if worse in POST_AGE_WORDS and worse else ""
+    return ("<section id=ix-age><h2>Usenet: failures by age of the post</h2><p class=mut>Finished grabs of the same report. "
+            "The age is the post's when it was grabbed. Nothing is changed from here.</p>" + advice +
+            "<table><tr><th>age of the post</th><th class=num>grabs</th><th class=num>failed</th></tr>" + "".join(
+                f"<tr><td>{POST_AGE_WORDS[r['from']]}</td><td class=num>{g:,}</td><td class=num>{f:,}"
+                f"{f' ({round(100 * f / g)}%)' if g else ''}</td></tr>"
+                for r in rows for g, f in ((_int(r.get("grabs")), _int(r.get("failed"))),)) + "</table></section>")
+
+
 def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     health, sync = indexer_health_parts(fleet, q, scorecard_suggested_numbers(rep))
     if not isinstance(rep, dict) or not isinstance(rep.get("indexers"), list):
@@ -4013,7 +4036,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
     grabs_p = (f"<p class=mut>From the last Indexers report, counted {_when(rep.get('at'))}: "
                f"{plural(rep.get('grabs'), 'grab')} Radarr and Sonarr recorded in the last "
                f"{_e(whole_days(rep.get('days')))} days. A grab counts as imported OK once it was imported. "
-               "Failed and removed ones count against it. Ones still downloading don't count yet. Prowlarr's own grab "
+               "Failed and removed ones count against it. A removal that isn't the indexer's fault doesn't: an unmonitored "
+               "title, your own rules, a deleted title, or files the download client lost. Ones still downloading don't count yet. Prowlarr's own grab "
                "count, in its indexer health table, also holds grabs Radarr and Sonarr didn't record, so the two differ.</p>")
     out = []
     ix = [r for r in rep["indexers"] if isinstance(r, dict)]
@@ -4044,7 +4068,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                   sort_th("imported OK", "ok", sort, d, href, "num") +
                   "<th class=num>hours to import (typical / slowest 10%)</th>" +
                   sort_th("x265", "x265", sort, d, href, "num") + ("<th>removed</th>" if rem_col or len(ix) < 2 else "")
-                  + sort_th("priority (lower is tried first)", "priority", sort, d, href) + "</tr>"))
+                  + sort_th("priority (lower wins a tie)", "priority", sort, d, href) + "</tr>"))
     # Prowlarr's own ids, by indexer name, from the same report (never from a request): "Set priority to 50 (lowest)…" is the
     # Apps page's indexer-priority gate (it sets the lowest priority, 50, behind its confirm page)
     ih_ = rep.get("indexer_health") if isinstance(rep.get("indexer_health"), dict) else {}
@@ -4066,7 +4090,7 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         pr = r.get("priority")
         sug = r.get("suggest")
         # the suggestion in the page's neutral accent: a move up (a smaller number) and a move down look alike on
-        # purpose, neither is a problem; the header says lower is tried first
+        # purpose, neither is a problem; the header says lower wins a tie
         lw = left_by.get(str(r.get("indexer")))
         arrow = (f" <span class='mut sugoff' title='{_e(lw)}'>→ {_e(sug)} <span class=nw>(left out)</span></span>"
                  if lw else f" <b class=sugp>→ {_e(sug)}</b>")
@@ -4089,7 +4113,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<tr><td>{_e(r.get('indexer'))}</td><td class=num>{_int(r.get('grabs'))}</td>"
                    f"<td class='num {cls}'>{_e(ok if ok is not None else '-')}{'%' if ok is not None else ''}</td>"
                    f"<td class=num>{_h(r.get('median_h'))} / {_h(r.get('p90_h'))}</td><td class=num>{_int(r.get('x265'))}%</td>"
-                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "") + f"<td>{prs}</td></tr>")
+                   + (f"<td class=mut>{rem}</td>" if rem_col or len(ix) < 2 else "")
+                   # the priority now: the cell's text goes on ("25 → 10"), and the page script would read it as no number
+                   + f"<td data-sort='{_e(pr) if isinstance(pr, (int, float)) else '-'}'>{prs}</td></tr>")
     if not none_shown:
         out.append("</table></div>")
     # the page shows a priority button when a row of this table has one, or the health rows below do
@@ -4128,13 +4154,14 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
               "an indexer that is off in Prowlarr or whose definition is gone." if batch else None),
              ("It shows each change and asks first. Apps → Changed from this page undoes them." if batch
               else "Its button sets 50, the lowest, in Prowlarr (it asks first). Any other number you set yourself: "
-              "Prowlarr → Indexers → edit → Priority (lower is tried first)." if btn else
-              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower is tried "
-              "first).")],
+              "Prowlarr → Indexers → edit → Priority (lower wins a tie)." if btn else
+              "Nothing changes until you set them yourself: Prowlarr → Indexers → edit → Priority (lower wins a "
+              "tie).")],
             lead="The suggested priorities run from 10, for the indexer whose grabs most often import, to 40, for "
                  "the one whose grabs most often fail."))
     out.append("</section>")
     out.append(indexer_stalls_html(ix_shown, rep.get("stalls_from")))
+    out.append("" if q else post_age_html(rep.get("post_age")))
     ih = rep.get("indexer_health")
     # the Apps check really has health rows (not just an error box or a "Nothing matches" line): only then are the
     # flags and backoffs left to its table; otherwise the scorecard's copy keeps them, so they show somewhere
@@ -4148,7 +4175,9 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
         out.append(f"<details class=hfold{' open' if q else ''}><summary>All indexers: speed, queries and Cloudflare"
                    "</summary>" if health
                    else "<section><h2>Prowlarr indexer health</h2>")
-        if ih.get("error"):
+        if str(ih.get("error") or "").startswith("no Prowlarr found"):
+            out.append(PROWLARR_NOT_SET_UP)                 # an optional app: the words Apps has for it
+        elif ih.get("error"):
             out.append(f"<div class='warn errbox'>{error_fix_html(ih['error'], 'prowlarr')}</div>")
         rows_all = [r for r in ih.get("rows") if isinstance(r, dict)] if isinstance(ih.get("rows"), list) else []
         rows = row_filter(rows_all, q, ("name",))
@@ -4178,7 +4207,8 @@ def _render_scorecard(rep, sort, d, fleet, q, extra=""):
                        + ("<th>Cloudflare cache</th>" if cf_col else "") + "</tr>")
             for r in rows:
                 flags = [str(f) for f in r["flags"]] if isinstance(r.get("flags"), list) else []
-                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else "-")
+                fl = indexer_flags_html(flags) or ("<span class=mut>off</span>" if r.get("enable") is False else
+                                                   f"<span class=mut>{IX_FEW_WORDS}</span>" if r.get("few") is True else "-")
                 if r.get("disabled_till"):
                     fl += f" <span class=mut>till {_when(r['disabled_till'], True)}, as of the scorecard</span>"
                 cf = "; ".join(f"{_e(c.get('state'))} {_e(c.get('host'))} {_e(c.get('left'))}".strip()
@@ -5052,6 +5082,12 @@ def fleet_tasks_note(rep, libs):
             + (f" ({_e(tw)})" if tw else "") + "</div>")
 
 
+PROWLARR_NOT_SET_UP = ("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
+                       "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
+                       "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
+                       "here.</p>")
+
+
 def prowlarr_set_up(rep):
     """the fleet report's Prowlarr block, or {} when Prowlarr isn't set up at all (an optional app that isn't
     there is not a thing to look at, nor an error)"""
@@ -5584,10 +5620,7 @@ def render_fleet(rep, disk=None, libs=None, recent=None, note="", err="", detect
             # the section is "Prowlarr" whatever its container is called: the container's name is never a label
             if pr.get("error") and str(pr["error"]).startswith("no Prowlarr found"):
                 # an optional app that isn't set up is not an error
-                body.append("<p class=mut>Prowlarr: not set up (optional). Add its address on <a href='/settings?"
-                            "tab=integrations&amp;open=prowlarr#int-prowlarr'>Settings → Integrations</a> and its key "
-                            "on <a href='/settings?tab=keys'>Settings → Keys</a>. Its indexers' health then shows "
-                            "here.</p>")
+                body.append(PROWLARR_NOT_SET_UP)
             elif pr.get("error"):
                 body.append(f"<div class='bad errbox'>Prowlarr could not be read: {error_fix_html(pr['error'], 'prowlarr')}</div>")
             prows = prowlarr_display_rows(pr)
@@ -5985,7 +6018,7 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                      + (f" <span class=mut>({_int(r['failed_grabs']):,} failed)</span>" if _int(r.get("failed_grabs")) else "")
                      + "</td>",
             "avg": f"<td class=num>{answer_time(r.get('avg_ms'))}</td>",
-            "flags": f"<td>{indexer_flags_html(fl) or '<span class=mut>-</span>'}</td>",
+            "flags": f"<td>{indexer_flags_html(fl) or f'<span class=mut>{IX_FEW_WORDS if r.get("few") is True else "-"}</span>'}</td>",
             "act": f"<td class='act ixact'>{btns}</td>"}
     every = [cells(r) for r in ixs]
     keys, same = same_columns([k for k, _ in cols], [c for _, c in every], keep=("name", "queries"),
@@ -6027,7 +6060,8 @@ def render_fleet_indexers(rep, total=None, suggested=None):
                                   f"{'asks' if len(labels) == 1 else 'ask'} first (the same buttons as on Apps). "
                                   "Anything else: " if labels else "To change an indexer: ")
                + "Prowlarr → Indexers" + (f": {opn}" if opn else ".") + "</p>"
-               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit), <b>nothing grabbed</b> "
+               + ("<p class=mut>Flags: <b>slow</b> (the average answer is over the limit: a priority makes no search faster, "
+                  "only turning it off does), <b>nothing grabbed</b> "
                   "(queried, but no grabs), <b>failing</b> (many of its queries failed), <b>backed off by Prowlarr</b> "
                   "(Prowlarr has switched it off for a while).</p>" if "flags" in keys else ""))
     return "".join(out)
@@ -6051,7 +6085,7 @@ def indexer_health_acts(r):
             if a.get("target") != "all" and a["do"] not in seen:
                 seen.add(a["do"])
                 out.append(a)
-    order = {"prowlarr-retest": 0, "indexer-priority": 1, "indexer-disable": 2}
+    order = {"prowlarr-retest": 0, "indexer-disable": 1, "indexer-priority": 2}
     return sorted(out, key=lambda a: order.get(a["do"], 9))
 
 

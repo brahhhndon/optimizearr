@@ -206,7 +206,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
   - Changes to apply: rank moves, score overrides, decisions. A rank move (`/changes/move`) is staged from the Ladder
     only (1.1.2, the owner's decision of 2026-12-21): its **Move a release group** form, its Suggested ranks and its
     Ranks in use Stage buttons, each with `back=ladder` and `lib` (where the press lands, a checked name); What if,
-    Changes, To fix (Stage: block this group), TRaSH compare and Dictionarry only link to it with the move
+    Changes, To fix (Stage: block this group), Other guides only link to it with the move
     filled in by a GET, and `tests/test_1_1_2_ladder_only_staging.py` renders every demo page to prove no other page
     has a form for it, nor for a rank's place, a legacy label or your own ranks. It stages only the move into the pending `rank-moves.json`
     (group → rank, plus removals; tier `shipped` takes the owner's move out), never a copy of the tier data; Apply
@@ -313,7 +313,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     plan's answer held under 90% of the titles the last audit saw. `OUTBOUND MOVES SUPPRESSED` itself is unchanged: moves
     stay held until a plan finds every entry. Not for page script (`JS_POSTS`). Undo: Unstage on Changes.
   - Stage: block this group on To fix is the usual `/changes/move` staging, pressed on the Ladder (the To fix row links
-    there, filled in). The Dictionarry tab, under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
+    there, filled in). Dictionarry's rows under the Ladder's Other guides (`/dict`, from `dict-watch.json`) and To fix's Dictionarry
     rows link the same way: a group Dictionarry bans
     that you rank → `lq`; a group it tiers that you list as LQ → `none` (out of LQ). Group and tier pass the usual
     `/changes/move` checks; nothing else is written.
@@ -332,7 +332,7 @@ The rules that hold for every row (AGENTS.md, "Page writes"):
     `keep_formats` keeps a format from being adopted, renamed or deleted. Undo: Decide later or Unstage.
   - **TRaSH "I disagree on purpose"** (`POST /changes/ack`, `key`, `on=1`) stages adding
     one `kind:group` key to `trash_watch.acknowledged` in the pending `instances.json`; **Un-acknowledge** (`on=0`,
-    TRaSH compare's Acknowledged view) stages taking one out. The key is checked against the last trash-watch
+    Other guides' Acknowledged list) stages taking one out. The key is checked against the last trash-watch
     report (adding: a row it lists, not yet acknowledged) or the live config's list (taking out); never free text.
     Plan → Apply writes it like any staged change; it changes only this tool's config, never an arr.
   - **Templates page**: `POST /changes/template` stages one TRaSH or Dictionarry quality-profile

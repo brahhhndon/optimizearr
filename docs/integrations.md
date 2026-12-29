@@ -197,7 +197,8 @@ Bazarr's settings endpoint is never read (it holds provider passwords).
 it is set, they refuse any address not on it, an IP address too: put the host Optimizearr uses for the app (the one in
 its address here) on the list. SABnzbd may refuse a host name such as a container's (HTTP 403, "Hostname verification
 failed"): use its IP address, or add the name to `host_whitelist` in SABnzbd (Config → Specials). While SABnzbd refuses,
-the upgrade search waits.
+the upgrade search waits. From 5.2, SABnzbd also refuses calls that come through a proxy it doesn't trust: add the proxy's
+address to `xff_trusted_hosts` there, with `verify_xff_header` on.
 
 Bazarr, SABnzbd and NZBGet may each be several servers: their card on Settings → Integrations has **Add another
 Bazarr…** (SABnzbd…, NZBGet…). Its confirm page is a config save like any card's (the old file is kept under Config

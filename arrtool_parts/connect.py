@@ -514,6 +514,34 @@ def other_arrs(model, disc, only=None, skip=(), make_client=None, missed=None):
     return out
 
 
+OTHER_NOT_FOUND_DAYS = 30
+
+
+def other_arrs_not_found(prev, found, only, skip, at, missed):
+    """1.3.0 (171e): {name: record} for each Lidarr, Readarr or Whisparr the last Apps check knew and discovery didn't find
+    now. Not found is not removed: its container may be stopped. It keeps its row, with what the last check found, for
+    OTHER_NOT_FOUND_DAYS. prev: the last report; at: this one's time; missed: as other_arrs"""
+    out = {}
+    for n, r in (prev.get("instances") if isinstance(prev.get("instances"), dict) else {}).items():
+        if n in found or n in skip or (only and n not in only) or not isinstance(r, dict) or \
+                r.get("app") not in OTHER_ARR_API or not r.get("read_only"):
+            continue
+        since = str(r.get("not_found_since") or at)[:40]
+        try:
+            if datetime.datetime.fromisoformat(at) - datetime.datetime.fromisoformat(since) > \
+                    datetime.timedelta(days=OTHER_NOT_FOUND_DAYS):
+                continue
+        except (TypeError, ValueError):
+            since = at                                       # a damaged date starts again
+        out[n] = {"app": r["app"], "version": r.get("version"), "protected": True, "read_only": True, "health": [],
+                  "settings": {}, "ui": r.get("ui"), "not_found_since": since, "findings": [
+                      finding("info", "not-found", f"not found now (first missed {since[:10]})",
+                              f"Start it if it is stopped. If you removed it, this row goes away {OTHER_NOT_FOUND_DAYS} days "
+                              "after it was first missed")]}
+        missed.setdefault(n, {}).update(OTHER_READS.values())
+    return out
+
+
 def connect_lidarr(model, only=None, missed=None):
     """{name: (client, "lidarr", version)} for queue-clean. Lidarr is never in the config, so it is protected:
     report only, unless queue_clean.protected_libraries lists it (then one queued download may be removed).

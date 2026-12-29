@@ -290,7 +290,7 @@ class SmallOnes(unittest.TestCase):
         rep = {"at": "2026-12-20T10:00:00", "rows": [{"kind": "group", "group": "BiOMA", "ours": ["x264 list extra_t3"],
                                                       "theirs": "Tier 01", "why": "x"}]}
         try:
-            h = S.render_trash(rep)
+            h = S.render_guides(rep, None)
         except Exception:                                   # an odd row shape for this report: the helper alone
             h = ""
         self.assertNotIn("extra_t3", h)

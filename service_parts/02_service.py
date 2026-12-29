@@ -4202,7 +4202,7 @@ class Service(PushRetry):
         key, on = str(edit.get("key") or "").lower()[:80], edit.get("on") in (True, "1", "on", "true")
         listed, acked = self.trash_ack_choices()
         if on and key not in listed:
-            raise ValueError("that difference is not on the TRaSH page any more: run the TRaSH check again")
+            raise ValueError("that difference is not on Other guides any more: run the TRaSH check again")
         if not on and key not in acked:
             raise ValueError("that entry is not in trash_watch.acknowledged")
         return {"kind": "ack", "key": key, "on": on}
@@ -17352,12 +17352,12 @@ class Service(PushRetry):
                 it_ = add("trash", None, key, str(r.get("group")),
                           (f"{lbl_}: " if lbl_ else "") + rank_named_note(r, kind_ if not lbl_ else ""),
                           GUIDE_STAGED_FIX if vw["staged"] else GUIDE_NOTE_FIX if vw["note"] else
-                          "Open it on the TRaSH page: it shows TRaSH's tier beside yours and, for a rank, links "
+                          "Open it on Other guides: it shows TRaSH's tier beside yours and, for a rank, links "
                           "to the Ladder with the move filled in. Or, if you disagree on purpose, stage I disagree "
                           "on purpose: it stops being listed.",
                           link="/changes" if vw["staged"] else
                           (page_url("/trash", open=f"t-{kind_}") + f"#t-{kind_}") if kind_ in TRASH_KIND_LABELS
-                          else "/trash", go="Open Changes" if vw["staged"] else "Open on the TRaSH page",
+                          else "/trash", go="Open Changes" if vw["staged"] else "Open on Other guides",
                           stage={"action": TRASH_ACK_POST, "fields": {"key": key, "on": "1"},
                                  "label": "I disagree on purpose"}
                           if TRASH_ACK_RX.match(key) and not vw["staged"] else None)
@@ -20321,11 +20321,26 @@ class Service(PushRetry):
         return sorted(x[:100] for x in names if x)[:60]
 
     def client_setup(self):
-        """Queue: the qBittorrent and SABnzbd blocks to paste when no download client is in the config, else "" """
+        """Queue: the blocks to paste when no download client is in the config, else "": those of the clients the apps
+        list (arr-settings' last snapshot). When none is known: qBittorrent and SABnzbd, SABnzbd first when the
+        last queue read held Usenet downloads only"""
         cfg = self.cfg or {}
         if any(cfg.get(k) for k in ("qbit", "sab", "transmission", "deluge", "rtorrent", "nzbget")):
             return ""
-        return setup_snippet("qbit") + setup_snippet("sab")
+        kinds = dict({v: k for k, v in arrtool.ARR_DL_IMPL.items()}, Sabnzbd="sab")
+        listed = []
+        for n in cfg.get("instances") or {}:
+            snap = arrtool.read_json_quiet(os.path.join(self.state_dir, arrtool.ARR_SETTINGS_DIR, f"{n}.json")) \
+                if arrtool.INSTANCE_NAME_RX.match(str(n)) else None
+            sec = snap.get("sections") if isinstance(snap, dict) and isinstance(snap.get("sections"), dict) else {}
+            got = sec.get("download_clients") if isinstance(sec.get("download_clients"), dict) else {}
+            listed += [kinds[str(c.get("implementation"))] for c in got.values() if isinstance(c, dict) and
+                       c.get("enable") is not False and str(c.get("implementation")) in kinds]
+        if not listed:
+            rows = (self.report("queue") or {}).get("rows")
+            proto = {str(r.get("protocol") or "") for r in rows if isinstance(r, dict)} if isinstance(rows, list) else set()
+            listed = ("sab", "qbit") if proto == {"usenet"} else ("qbit", "sab")
+        return "".join(setup_snippet(k) for k in dict.fromkeys(listed))
 
     def off_pages(self):
         """sidebar pages for features that aren't set up: {path: why}. They stay reachable (each says how to turn

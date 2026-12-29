@@ -9,6 +9,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _testenv  # noqa: F401,E402
 from _scripts import assert_scripts_ok  # noqa: E402  the page script contract (1.1.0)
+import arrtool as T  # noqa: E402
 import service as S  # noqa: E402
 import test_decisions as D  # noqa: E402
 
@@ -44,6 +45,10 @@ CLASSES = (
     ("[Errno 2] No such file or directory: '/host/cache'", "missing"),
     ("GET /api: HTTP 400 (the app refused this host name: add radarr to the app's allowed hosts; in SABnzbd, to host_whitelist) x",
      "host"),
+    ("SABnzbd: HTTP 403 on /api (the app refused this host name: add sab to the app's allowed hosts; in SABnzbd, to host_whitelist)",
+     "host"),                                                # 1.3.0: said its key was refused
+    ("SABnzbd: HTTP 403 on /api" + T.host_refused_hint(403, "denied - X-Forwarded-For received from 172.20.0.9, which is not in "
+                                                       "xff_trusted_hosts", "http://sab.example/"), "proxy"),
     ("local connection: connection.host (the server's address) is not set", "setup"),
     ("CRASHED: see the traceback above", "bug"),
     ("audit exited with code 2: KeyError: 'qualityProfileId'", "bug"),

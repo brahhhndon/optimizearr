@@ -1565,7 +1565,7 @@ def act_fix(model, args, jpath, out):
                      "after": r["now"] if r["keep"] else r["after"]} for r in rows]
             kept = [r["name"] for r in rows if r["keep"]]
             return out(ok=True, preview={"title": "Set the suggested priorities in Prowlarr?", "rows": show,
-                                         "note": "Only Priority changes, on each indexer listed; lower is tried first."
+                                         "note": "Only Priority changes, on each indexer listed; lower wins a tie."
                                                  + (f" Left as they are (changed in Prowlarr since the scorecard read "
                                                     f"them): {', '.join(kept)}." if kept else "") + gone_w})
         done, refused = [], []

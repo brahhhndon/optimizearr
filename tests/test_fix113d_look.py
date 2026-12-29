@@ -118,7 +118,7 @@ class Guides(G.Guides):
         """LOOK-14"""
         svc = self.svc_()
         v = svc.guide_views()
-        h = S.render_dict(svc.report("dict"), view=lambda r: v("dict", r))
+        h = S.render_guides(None, svc.report("dict"), view=v)
         a = re.findall(r"<a class='?([^'>]*)'? href='[^']*'>Open What if →</a>", h)
         self.assertTrue(a)
         self.assertTrue(all("nw" in x.split() for x in a), a)

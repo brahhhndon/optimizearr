@@ -8,7 +8,7 @@
 - 1.F30 the scorecard's backoff time through _when, marked "as of the scorecard"; dropped when the Apps check is shown.
 - 1.F31 "⚠ failing" only with the failing flag. 1.F32 empty values sort last both ways. 1.F33 codec tags and cut-off
   pieces of a group's name are left out, and the page says so. 1.F34 "1 of 13 shown" and the bulk button covers all.
-- 2.F3 the suggested priority in a neutral color, header "(lower is tried first)". 2.F11 the groups' imported OK %
+- 2.F3 the suggested priority in a neutral color, header "(lower wins a tie)". 2.F11 the groups' imported OK %
   colored and named like the indexer table. 2.F17 in-step sync rows folded into one line of names.
 - 3.F24 the buttons are named only when a row has them. 3.F36 "Fakes on To fix" only while there are fake-senders.
   7.F15 the Cleanuparr note sits with the release groups' table."""
@@ -208,7 +208,7 @@ class Look(unittest.TestCase):
         self.assertIn("20 <b class=sugp>→ 40</b>", page)
         self.assertIn("25 <b class=sugp>→ 10</b>", page)
         self.assertNotIn("<b class=warn>→", page)
-        self.assertIn(">Priority (lower is tried first)<", page)
+        self.assertIn(">Priority (lower wins a tie)<", page)
         self.assertIn("b.sugp{color:var(--info)", S.CSS)
 
     def test_group_ok_is_colored_and_named_like_the_indexer_table(self):
