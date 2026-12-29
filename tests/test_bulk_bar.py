@@ -561,6 +561,27 @@ class Http(D.HttpBase):
             self.assertFalse(rx.match(bad), bad)
         self.assertEqual(S.fix_bulk_what({"do": "ms-refresh", "server": "emby"}), "Refresh in Emby")
 
+    def test_21_ticked_items_never_go_out_in_one_press(self):
+        """1.3.0 (M7-1): the limit holds on the server, whatever the page or a forged form sends"""
+        self.rows = [dict(row(n), acts=[{"do": "ms-refresh", "server": "jellyfin", "rk": f"{n:032x}", "title": f"Made Up {n}",
+                                         "label": "Refresh in Jellyfin/Emby…"}]) for n in range(1, 22)]
+        ck = self.login()
+        self.svc.cfg["jellyfin"] = {"url": "http://jf:8096"}
+        form = [("kind", "ms-refresh"), ("back", "/fix?area=search")] + [("id", r["id"]) for r in self.rows]
+        code, body, _ = self.post(ck, form)
+        self.assertEqual(code, 200)
+        keys = re.findall(r"name=cmd value='([^']+)'", body.decode())
+        self.assertEqual(len(keys), 20)                                 # the confirm page lists 20, the 21st waits
+        every = [S.fix_bulk_key({"do": "ms-refresh", "server": "jellyfin", "rk": f"{n:032x}"}) for n in range(1, 22)]
+        self.assertEqual(set(keys), set(every[:20]))
+        self.post(ck, form + [("confirmed", "1"), ("understood", "1")] + [("cmd", k) for k in every])
+        self.assertEqual(self.ran, [])                                  # 21 in a forged list: the whole press is refused
+        self.assertIn("nothing was sent", list(self.svc.flash.values())[-1])
+        self.post(ck, form + [("confirmed", "1")] + [("cmd", k) for k in keys])
+        self.assertEqual(self.ran, [])                                  # without the tick box: nothing
+        self.post(ck, form + [("confirmed", "1"), ("understood", "1")] + [("cmd", k) for k in keys])
+        self.assertEqual(len(self.ran), 20)
+
     def test_key_library_agrees_with_arrtool_instance_names(self):
         # the confirm's library part is arrtool's own instance-name pattern: what one accepts, the other does
         rx = S.FIX_BULK_ACT_KEY_RX
