@@ -822,13 +822,15 @@ class Sync(Base):
         inst = self.state()["instances"]["radarr"]
         self.assertTrue(T.ls_hold_over(inst["held"]["tmdb:102"], NOW + 31 * DAY))
         # until the next sync nothing of it is offered either
-        inst["entries"]["tmdb:102"]["deadline"] = NOW - 1
+        inst["entries"]["tmdb:102"].update(entered=NOW - 20 * DAY, deadline=NOW - 6 * DAY)
         inst["synced_at"] = NOW
-        st = self.state()
-        st["instances"]["radarr"] = inst
-        I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
-        rows, _ = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", {"items": self.radarr.items}, NOW)
-        self.assertNotIn("tmdb:102", [r["key"] for r in rows])
+        hold = inst["held"]["tmdb:102"]
+        for h, offered in (({}, True), ({"tmdb:102": hold}, False)):
+            st = self.state()
+            st["instances"]["radarr"] = dict(inst, held=h)
+            I.wjson(os.path.join(self.cfg["state_dir"], T.LEAVING_SOON_STATE), st)
+            rows, _ = T.leaving_soon_unmonitor(self.model(), "radarr", "radarr", {"items": self.radarr.items}, NOW)
+            self.assertEqual("tmdb:102" in [r["key"] for r in rows], offered)
         rc, out = self.run_ls(apply=True)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("12", self.plex.members("Leaving Soon", "1"))
