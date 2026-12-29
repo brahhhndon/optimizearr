@@ -367,7 +367,8 @@ class Library(Live):
         self.assertEqual(self.ev("location.search + location.hash"), "?lib=made-up&tab=problems#one")
         self.ev("location.reload()")
         self.assertTrue(self.until("performance.getEntriesByType('navigation')[0].type === 'reload'"))
-        self.assertEqual(PAGE.gets[-1], "/fix?lib=made-up&tab=problems")
+        # the last page asked for: the browser may ask for the font after it
+        self.assertEqual([x for x in PAGE.gets if x.startswith("/fix")][-1], "/fix?lib=made-up&tab=problems")
         self.open("/fix", body=FILTERS)
         self.assertEqual(self.ev("location.search"), "?lib=")
         self.open("/fix?lib=other", body=self.PICK)
