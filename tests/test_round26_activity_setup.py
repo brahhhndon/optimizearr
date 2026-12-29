@@ -456,7 +456,8 @@ class LastNightInFourLines(unittest.TestCase):
     def test_a_run_too_long_to_read_says_at_least(self):
         ev, night = night_of_rows()
         f = {"journal": "res-label-20261215-010000.jsonl", "path": "/none", "rows": 1000, "writes": 1000, "unknown": 2}
-        for more, words in ((True, ("<td>at least 1000</td>", "at least 2 without a result")), (False, ("<td>1000</td>", ">2 without a result"))):
+        for more, words in ((True, (">at least 1000</div>", "at least 2 without a result")),
+                            (False, (">1000</div>", ">2 without a result"))):
             h = self.page(night, ev, kind="", files=[dict(f, more=more)], cmd=lambda c: c)
             for w in words:
                 self.assertIn(w, h)
