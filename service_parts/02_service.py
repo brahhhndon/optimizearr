@@ -14244,6 +14244,15 @@ class Service(PushRetry):
         return [e for e in self.press_cuts if (at := parse_iso(e["at"])) and
                 (now - at).total_seconds() < PRESS_CUT_DAYS * 86400]
 
+    def hide_press_cut(self, ident):
+        """1.3.0: Hide on a cut-off press's line on Status: the owner looked. Only this tool's own note goes"""
+        with self.lock:
+            left = [e for e in self.press_cuts if press_cut_id(e) != ident]
+            if len(left) == len(self.press_cuts):
+                raise ValueError("That line is gone already.")
+            self.press_cuts = left
+            self._press_save()
+
     @contextlib.contextmanager
     def press_running(self, f):
         """around one press's work: a stop waits for it, and one that sends something is on PRESS_FILE while it runs. Once

@@ -2739,6 +2739,13 @@ def old_lists_html(rows, soon=None):
             f"<ol class=todo>{''.join(rows)}</ol></details></li>"]
 
 
+PRESS_CUT_ID = "press-cut:"      # 1.3.0: + the line's own hash: Hide on a cut-off press's line (Service.hide_press_cut)
+
+
+def press_cut_id(e):
+    return PRESS_CUT_ID + hashlib.sha256(json.dumps([e.get(k) for k in ("do", "at") + PRESS_SAME]).encode()).hexdigest()[:16]
+
+
 def press_cut_html(rows):
     """1.2.9 (C10-1): the presses the last stop cut off, as list items: "Replace file of X was cut off when Optimizearr stopped (pressed
     14:02)."""
@@ -2748,7 +2755,9 @@ def press_cut_html(rows):
         t = _e(e.get("title") or "")
         t = f"<a href='{_e(page_url('/title', lib=n, id=i))}'>{t or 'its title'}</a>" if n and i else t
         out.append(f"<li><b>{_e(e.get('name') or 'A button')}</b>{' of ' + t if t else ''} was cut off when Optimizearr stopped "
-                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again.</li>")
+                   f"(pressed {_e(short_when(local_dt(e.get('at'))))}). It may be half done: look before you press it again. "
+                   + post_form("/fix/ignore", {"id": press_cut_id(e), "days": "forever"}, "Hide", "small",
+                               aria=f"Hide this line: {str(e.get('name') or 'a button')[:80]}") + "</li>")
     return "".join(out)
 
 

@@ -2978,6 +2978,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/fix/ignore":
             try:
                 f = self._form()
+                if str(f.get("id") or "").startswith(PRESS_CUT_ID) and f.get("days") == "forever":
+                    self.service.hide_press_cut(f["id"])
+                    return self._send(303, "hidden", extra={"Location": flash_to("/", "msg", self.service.flash_error(
+                        "Line hidden. Nothing else changed."))})
                 if f.get("days") not in ("0", "30", "7", "90", "forever"):
                     raise ValueError("days must be 0, 7, 30, 90 or forever")
                 hid = next((str(r.get("what") or "") for r in self._fix_rows() if r["id"] == f.get("id")), "") if f.get("review") else ""

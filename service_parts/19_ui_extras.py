@@ -2866,6 +2866,8 @@ def script_form_refusal(path, f):
     if path == "/fix/ignore":
         if f.get("days") not in FIX_IGNORE_DAYS:
             return "days must be 0, 7, 30, 90 or forever"
+        if str(f.get("id") or "").startswith(PRESS_CUT_ID):
+            return "this line changes the page around it: press it on the page"
         if f.get("id") == PRIVATE_TRACKERS_ID:
             return "this answer goes on to another page: press it on the page"
         if str(f.get("id") or "").startswith(UPLOAD_CAP_ID):
