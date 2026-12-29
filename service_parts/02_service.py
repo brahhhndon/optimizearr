@@ -3016,11 +3016,13 @@ class Service(PushRetry):
         """the clock went back (NTP after a start with a wrong clock, the owner setting it): times worked out
         against the old clock would wait for it to come round again, with nothing running and nothing said. Every
         job is rescheduled from now, and stamps in the future (run-now and webhook limits, the upgrade search's restart, the
-        last digest and weekly report) are brought back to now."""
+        last digest and weekly report) are brought back to now. When only the clocks changed for winter (1.3.0, C12-4), a
+        job with a time of day keeps its next one: the hour that comes twice has had its run. That isn't said as a jump"""
         back = prev - now
+        zone = clocks_changed_back(prev, now)
         with self.lock:
             for n in JOB_ORDER:
-                if self.next.get(n) is not None:
+                if self.next.get(n) is not None and not (zone and job_by_the_clock(self.job_spec(n))):
                     self.next[n] = next_run(self.job_spec(n), now, min(parse_iso((self.jobs.get(n) or {}).get("last"))
                                                                        or now, now))
             ra = self.sweep.get("restart_at")
@@ -3042,6 +3044,8 @@ class Service(PushRetry):
             self.disk_steady_told = {n: iso(now) if (parse_iso(t) or now) > now else t for n, t in self.disk_steady_told.items()}
             self.side_retry.clear()
         self._update_stamps_back(now, back)
+        if zone:
+            return
         self.log("service").write(f"{now:%m-%d %H:%M} the clock went back {back} (it read {prev:%Y-%m-%d %H:%M}): "
                                   "every job rescheduled from now\n")
 

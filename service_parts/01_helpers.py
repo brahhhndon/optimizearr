@@ -1452,6 +1452,21 @@ def cron_words(line):
     return f"cron {re.sub(chr(92) + 's+', ' ', str(line).strip())}"
 
 
+def clocks_changed_back(prev, now):
+    """did local time go back from prev to now only because the clocks changed for winter? now is then the second time
+    this hour comes (fold, which the system's clock sets), and the step is no bigger than the change itself"""
+    if not now.fold or prev.fold:
+        return False
+    first, second = now.replace(fold=0).astimezone().utcoffset(), now.astimezone().utcoffset()
+    return prev - now <= first - second
+
+
+def job_by_the_clock(spec):
+    """does the job run at a time of day ("at", or a cron line that names hours), not every so many minutes or hours?"""
+    f = arrtool.cron_fields(str(spec.get("cron")).strip()) if spec.get("cron") else None
+    return len(f[1]) < 24 if f else "at" in spec
+
+
 CRON_BACK_DAYS = 32                 # how far back a cron line's last due time is looked for: a monthly one is found
 
 

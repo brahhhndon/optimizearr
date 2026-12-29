@@ -1,6 +1,6 @@
 """The service and sweep survive clock jumps, signals, a second container, a full disk and killed writes.
 Run from the tool folder:  python3 -m unittest discover -s tests -v"""
-import datetime, json, os, signal, socket, subprocess, sys, tempfile, threading, types, unittest
+import datetime, json, os, signal, socket, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -79,6 +79,39 @@ class ClockJumps(C.ServiceBase):
         self.assertEqual(self.runner.calls, ["drift", "drift"])                # runs again on the corrected clock
         with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
             self.assertIn("the clock went back", fh.read())
+
+    def test_the_hour_that_comes_twice_runs_a_job_once(self):
+        """1.3.0 (C12-4): clocks go back at 02:00 on 2026-11-01 in New York"""
+        was = os.environ.get("TZ")
+
+        def back():
+            os.environ.pop("TZ", None) if was is None else os.environ.__setitem__("TZ", was)
+            time.tzset()
+        self.addCleanup(back)
+        os.environ["TZ"] = "America/New_York"
+        time.tzset()
+        d = datetime.datetime
+        self.clock.t = d(2026, 11, 1, 1, 20)
+        svc = self.service({"drift": {"at": "01:30"}, "audit": {"cron": "35 1 * * *"}, "verify": {"at": "03:30"}, "fleet": {"every_hours": 1}})
+        svc.jobs["fleet"]["last"] = S.iso(self.clock.t)
+        svc.next["fleet"] = d(2026, 11, 1, 2, 20)
+        svc.tick()
+        self.clock.t = d(2026, 11, 1, 1, 58)
+        svc.tick()
+        svc.tick()
+        self.assertEqual(sorted(self.runner.calls), ["audit", "drift"])
+        self.clock.t = d(2026, 11, 1, 1, 3, fold=1)
+        svc.tick()
+        self.assertEqual((svc.next["drift"], svc.next["audit"]), (d(2026, 11, 2, 1, 30), d(2026, 11, 2, 1, 35)))
+        self.assertEqual(svc.next["verify"], d(2026, 11, 1, 3, 30))
+        self.assertLessEqual(svc.next["fleet"], d(2026, 11, 1, 2, 3))               # every hour: from now, not an hour longer
+        self.clock.t = d(2026, 11, 1, 1, 50, fold=1)
+        svc.tick()
+        self.assertEqual(sorted(self.runner.calls), ["audit", "drift"])
+        with open(os.path.join(self.cfg["state_dir"], "logs", "service.log")) as fh:
+            self.assertNotIn("the clock went back", fh.read())
+        self.assertFalse(S.clocks_changed_back(d(2026, 11, 1, 5, 0), d(2026, 11, 1, 1, 3, fold=1)))      # more than the change
+        self.assertFalse(S.clocks_changed_back(d(2026, 11, 1, 1, 58), d(2026, 11, 1, 1, 3)))             # someone set it
 
     def housekeeping(self):
         """a service with old and new state files and a Hide that has 20 days left"""
