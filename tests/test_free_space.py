@@ -617,6 +617,20 @@ class KeptTwice(unittest.TestCase):
     def test_one_file_in_both_libraries_adds_nothing(self):
         self.assertEqual(self.twice(kept("films", 1, 1, 10, shared=["b"]), kept("b", 2, 2, 10, shared=["films"])), (0, 0, 0, "empty"))
 
+    def test_one_file_in_two_of_three_libraries_counts_once(self):
+        ep = lambda lib, i, gb, **kw: kept(lib, i, i, gb, app="sonarr", season=1, name="T - S01E01", **kw)       # noqa: E731
+        three = [ep("a", 1, 10, shared=["b"]), ep("b", 2, 10, shared=["a"]), ep("c", 3, 12)]
+        self.assertEqual(self.twice(*three), (10.0, 1, 1, "ok"))
+        w = words(S.storage_hogs_summary(three, {}))
+        self.assertRegex(w, r"22 GB in 2 files ?\. 1 file that another library lists too counts once\.")
+        # two files of their own, the same size: both count
+        two = [ep("a", 1, 10), ep("b", 2, 10), ep("c", 3, 12)]
+        self.assertEqual(self.twice(*two), (20.0, 2, 1, "ok"))
+        self.assertIn("32 GB in 3 files", words(S.storage_hogs_summary(two, {})))
+        # four libraries, two files in pairs
+        four = [ep("a", 1, 10, shared=["b"]), ep("b", 2, 10, shared=["a"]), ep("c", 3, 10, shared=["d"]), ep("d", 4, 10, shared=["c"])]
+        self.assertEqual(len(T.files_once(four)), 2)
+
     def test_a_4k_and_an_hd_copy_are_another_way(self):
         four = kept("films-4k", 1, 1, 60, res="3840x2160")
         self.assertEqual(self.twice(kept("films", 1, 1, 10), four), (0, 0, 0, "empty"))

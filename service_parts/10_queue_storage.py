@@ -924,9 +924,11 @@ def storage_hogs_summary(files, libs=None):
     """Space hogs' plain answer: how much the library files take, how much of it is x264 in libraries the upgrade
     search covers (their size, never a promise of what comes back: A10), and where to free space now. 1.2.0: what the
     replacements saved stands on Upgrades only"""
-    per = kept_with(files, "per", lambda: _storage_per_lib(files))
+    # 1.3.0 (F8-6): a file that two libraries list is on the disk once
+    per = kept_with(files, "per", lambda: _storage_per_lib(arrtool.files_once(files)))
     if not per:
         return ""
+    twice = kept_with(files, "twice", lambda: len(files or ()) - len(arrtool.files_once(files)))
     count = sum(v[0] for v in per.values())
     total, x264 = sum(v[1] for v in per.values()), sum(v[2] for v in per.values())
     shrink, mine = "", 0
@@ -950,6 +952,7 @@ def storage_hogs_summary(files, libs=None):
     ro = (f" ({plural(ro_n, 'file')} in Read only libraries, which Trends doesn't count)" if ro_n else "")
     # review 3 (B8): one fact a line: the total (and what Trends leaves out), the x264 share, then where to free space
     shrink = shrink[2:] + ".<br>" if shrink.startswith("; ") else ""
+    ro += (f". {plural(twice, 'file')} that another library lists too {'counts' if twice == 1 else 'count'} once" if twice else "")
     return (f"<p class=pans><b>{_e(size_text(total))} in {plural(count, 'file')}</b>{ro}.<br>{shrink}To free space "
             "now, see <a href='/storage?view=space'>Free up space →</a><br>What upgrades saved so far is on "
             "<a href='/upgrades'>Upgrades →</a></p>")
@@ -1172,7 +1175,13 @@ COPIES_SPLIT_WORDS = "different episodes in each, or file names without a clear 
 def copies_back(g):
     """the space the headline and the 'back' column count: a pair's HD copy (only when the pair is shown), else only
     the copies kept twice at the same resolution (a 1080p beside a 4K in a three-library title doesn't count)"""
-    return copies_reclaim(g) if copies_is_4k_pair(g) else sum(copies_twice_bytes(g, n) for n in copies_same_kind(g))
+    return copies_reclaim(g) if copies_is_4k_pair(g) else copies_goes_bytes(g)
+
+
+def copies_goes_bytes(g):
+    """the bytes of every file of a copies group that can go. 1.3.0 (F8-6): two of its libraries can list one file, which
+    comes back once"""
+    return sum(_int(r.get("size")) for r in arrtool.files_once([r for n, (both, _own) in copies_twice(g).items() for r in both]))
 
 
 def copies_smaller_words(g):
@@ -1181,7 +1190,7 @@ def copies_smaller_words(g):
     the sonarr copy goes (a whole series is deleted in Sonarr)'"""
     twice = copies_twice(g)
     each = copies_same_kind(g)
-    back = sum(copies_twice_bytes(g, n) for n in each)
+    back = copies_goes_bytes(g)
     doubt = arrtool.copies_rule(g.get("app"), g["copies"])["doubt"]
     if doubt and back:
         return f"At least {_gb2(back)} back, but {arrtool.copies_doubt_words(doubt)}"
