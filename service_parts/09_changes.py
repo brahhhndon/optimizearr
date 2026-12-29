@@ -4100,7 +4100,7 @@ def explain_verdict(r):
 
 
 # 1.F52: the arr scores a name only for a title in its library ({app}: the app's name)
-EXPLAIN_UNSCORED = ("{app} scores a name only for a title that is in the library. This name isn't tied to one of "
+EXPLAIN_UNSCORED = ("A name gets a score in {app} only for a title that is in the library. This name isn't tied to one of "
                     "the titles in {libs}, so {it} 0 although the formats match. Explain a release of a title you "
                     "have to see its real score.")
 

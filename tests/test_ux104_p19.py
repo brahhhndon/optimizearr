@@ -899,7 +899,7 @@ class ExplainPage(unittest.TestCase):
             h = S.render_explain(self.one(tier, 75, True), "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
             self.assertIn("no rank matched", h, tier)
             self.assertIn("href='/what-if?group=NOBODY'>place it in What if →</a>", h, tier)
-            self.assertNotIn("scores a name only", h)
+            self.assertNotIn("A name gets a score", h)
 
     def test_a_ranked_answer_says_its_rank(self):
         h = S.render_explain(self.one("x265 SEV", 4700, True), "A.Film.2020.1080p.BluRay.x265-SEV", None, ["radarr"])
@@ -908,7 +908,7 @@ class ExplainPage(unittest.TestCase):
 
     def test_zero_from_the_arr_is_explained(self):
         h = S.render_explain(self.one("", 0, False), "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
-        self.assertIn("Radarr scores a name only for a title that is in the library. This name isn't tied to one of "
+        self.assertIn("A name gets a score in Radarr only for a title that is in the library. This name isn't tied to one of "
                       "the titles in radarr, so it says 0", html.unescape(text(h)))
         self.assertIn("(Radarr says 0: the title isn't in this library)", h[h.index("<p class=verdict>"):])
 
@@ -918,10 +918,15 @@ class ExplainPage(unittest.TestCase):
         res["instances"].append(dict(res["instances"][0], instance="radarr-uhd",
                                      live=dict(res["instances"][0]["live"], score=75, matched_title=True)))
         h = S.render_explain(res, "A.Film.2020.1080p.BluRay.x264-NOBODY", None, ["radarr"])
-        self.assertEqual(h.count("scores a name only"), 1)
+        self.assertEqual(h.count("A name gets a score"), 1)
+        self.assertIn("A name gets a score in Radarr only", text(h))
         self.assertIn("the titles in 3 libraries (radarr, radarr-kids, radarr-4k), so they say 0", text(h))
         self.assertEqual(h.count("(Radarr says 0: the title isn't in this library)"), 3)
-        self.assertLess(h.index("scores a name only"), h.index("<h2>radarr</h2>"))
+        self.assertLess(h.index("A name gets a score"), h.index("<h2>radarr</h2>"))
+
+    def test_two_apps_in_one_sentence(self):
+        rows = [dict(self.one("", 0, False)["instances"][0], app=a, instance=a) for a in ("radarr", "sonarr")]
+        self.assertIn("A name gets a score in Radarr and Sonarr only for", text(S.explain_unscored_note(rows)))
 
     def test_your_file_first_and_the_other_libraries_folded(self):
         """1.2.5 (F9-7)"""
@@ -935,7 +940,7 @@ class ExplainPage(unittest.TestCase):
         self.assertLess(h.index("class=yourfile"), h.index("class=verdict"))
         self.assertLess(h.index("<h2>radarr</h2>"), fold)
         self.assertLess(fold, h.index("<h2>radarr-kids</h2>"))
-        self.assertLess(fold, h.index("scores a name only"))                  # their reason is in the fold with them
+        self.assertLess(fold, h.index("A name gets a score"))                  # their reason is in the fold with them
         self.assertEqual(h.count("<details"), h.count("</details>"))
         # a library picked by you, or the title in none of them: nothing is folded
         self.assertNotIn("id=elsewhere", S.render_explain(res, t, "radarr", libs))
@@ -1128,7 +1133,7 @@ class BigDemo(unittest.TestCase):
         self.assertIn("radarr", heads)
         self.assertIn("This looks like a movie release", h)
         # 1.F52: the other Radarr libraries don't hold it and say 0, with the reason
-        self.assertIn("scores a name only for a title that is in the library", h)
+        self.assertIn("only for a title that is in the library", h)
         # 1.2.5 (F9-7): those are folded, under the one that says what the release means for your file
         self.assertIn(f"{held.count(False)} other libraries: the title isn't there</summary>", h)
         self.assertEqual(h.count("class=yourfile"), held.count(True))

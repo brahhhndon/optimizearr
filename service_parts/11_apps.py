@@ -2236,9 +2236,11 @@ def why_not_card(t, libs, ov, back, buttons=True, link=True, state=None, lib="",
         out.append(f"<p>File: {_e(f)}" + (f" <span class=mut>(the best-ranked group scores "
                                            f"{_e(f'{pb:,}' if isinstance(pb, int) else pb)} in this profile)</span>"
                                            if pb is not None else "") + "</p>")
-    notes = _strs(t.get("notes"))
+    # 1.3.0 (F9-8): a title off the list has its reason in the sentence already
+    notes = [n for n in why_notes_grouped(_strs(t.get("notes")))
+             if t.get("targets") or n != str(t.get("verdict") or "").removeprefix("not a sweep target: ")]
     if notes:
-        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in why_notes_grouped(notes)) + "</ul>")
+        out.append("<ul>" + "".join(f"<li class=mut>{why_words_html(n)}</li>" for n in notes) + "</ul>")
     tg = [x for x in t.get("targets") or [] if isinstance(x, dict)] if isinstance(t.get("targets"), list) else []
     if tg:
         out.append("<details class=wndet><summary>Details</summary>")

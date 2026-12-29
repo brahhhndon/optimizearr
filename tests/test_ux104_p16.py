@@ -354,6 +354,19 @@ class WhyNot(unittest.TestCase):
             self.assertNotIn("(" + verdict[:10], h)
             self.assertIn("Nothing to do", h)                               # 1.3.0: each ends with its step
 
+    def test_the_reason_is_said_once(self):
+        """1.3.0 (F9-8)"""
+        why, more = "its file isn't x264, and Radarr gave no score for it", "the hdr lane won't search it: x"
+        t = {"title": "X", "instance": "radarr", "id": 1, "monitored": True, "targets": [], "notes": [why, more],
+             "verdict": "not a sweep target: " + why}
+        h = visible(S.why_not_card(t, {}, {}, "/why-not"))
+        self.assertEqual((h.count("gave no score for it"), h.count("search it: x")), (1, 1))
+        self.assertNotIn("<ul>", S.why_not_card(dict(t, notes=[why]), {}, {}, "/why-not", buttons=False))
+        # several seasons with one reason stay named, and with a target the notes are the only place
+        two = ["season 1: not monitored in Sonarr", "season 2: not monitored in Sonarr"]
+        self.assertIn("seasons 1, 2: not monitored", S.why_not_card(dict(t, notes=two, verdict="not a sweep target: " + two[0]), {}, {}, "/why-not"))
+        self.assertIn(S.why_words_html(why), S.why_not_card(dict(t, targets=[self.target()], verdict="due"), {}, {}, "/why-not"))
+
     def test_each_reason_off_the_list_ends_with_its_step(self):
         """1.3.0 (F9-5): every reason arrtool gives, each with a step of its own"""
         for note, step in (("season 1: it would be in the missing lane, which is off (sweep.lanes.missing is 0)", "give that kind of search a daily"),
