@@ -377,7 +377,8 @@ parity check.
   rTorrent keeps no seeding time, so an indexer seed-time target keeps its torrents in the client.
 - **Done seeding** (the buttons on To fix) goes by the rules Radarr and Sonarr use. Transmission: the torrent's own idle limit
   is its seeding time goal, for the apps write one there; when the indexer asks for longer, that counts. It isn't one when the
-  indexer asks for a ratio alone, or when its goal couldn't be read. The idle limit of the whole session is no goal.
+  indexer asks for a ratio alone, or when its goal isn't known: it couldn't be read, or
+  the grab is more than 120 days old. The idle limit of the whole session is no goal.
   rTorrent: the indexer's seed settings, with the time since the torrent finished, only while it is seeding now.
   A goal or a time that isn't known keeps the torrent.
 - **NZBGet:** POST JSON-RPC to `<url>/jsonrpc`. The queue and history are mapped onto SABnzbd's shape, so
