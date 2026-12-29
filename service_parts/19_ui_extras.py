@@ -160,6 +160,7 @@ JOB_BLURB = {
 # text (JOB_BLURB below keeps the label and swaps in the words without the markers). "Reads only." or "Changes things:"
 # first, then what it looks at, what it does when it finds something and where to see it.
 SCHEDULE_LINKS = {
+    "catmoves": "/settings?tab=rules&open=category_moves#category-moves",
     "integ": "/settings?tab=integrations", "queue": "/queue", "apps": "/apps", "trash": "/trash", "dict": "/dict",
     "templates": "/templates", "media": "/media", "plex": "/media?server=plex", "indexers": "/indexers",
     "storage": "/storage", "upgrades": "/upgrades", "search": "/search", "leaving": "/leaving-soon",

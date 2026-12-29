@@ -206,12 +206,8 @@ class Page(VR.Base):
         """1.3.0 (F19-7): read only, asked for by the job's name, with the reason for each torrent left alone"""
         self.go()
         ck = self.set_password()
-        with open(self.svc.config_path) as fh:
-            c = json.load(fh)
-        c.setdefault("qbit_writes", {})["category_moves"] = {"rules": [{"from": "radarr", "to": "seed"}]}
-        with open(self.svc.config_path, "w") as fh:
-            json.dump(c, fh)
-        self.svc.load_config(force=True)
+        self.svc.save_config(lambda c: c.setdefault("qbit_writes", {}).update(
+            category_moves={"rules": [{"from": "radarr", "to": "seed"}]}), "test")
         said = {"space-pause": "would stop 1 downloading torrent: 12.0 GB free, below 50 GB\n  Some.Release\n",
                 "qbit-category": "".join(f"  LEAVE Left.{i} (radarr -> seed): not finished\n" for i in range(60)) +
                 "qbit-category: would move 1 torrent (report only)\n  MOVE  Done.One: radarr -> seed\n"}

@@ -1753,8 +1753,8 @@ APPLY_TICK = {
 }
 # what qbit-category's tick also needs, said under it only once its checklist (writer_parts_html) isn't showing
 APPLY_TICK_NEEDS = {"qbit-category": "It moves torrents only in a torrent client whose buttons are on ([[integ|Settings "
-                                     "→ Integrations]], on its card), by the rules on Settings → Rules → Torrent jobs ([[g:category|"
-                                     "Category moves ↗]])."}
+                                     "→ Integrations]], on its card), by the rules on their own card ([[catmoves|"
+                                     "Settings → Rules → Category moves]])."}
 # mover-pause and space-pause have no page switch of their own: what else they need, said on their Schedule row
 PAUSE_JOB_NEEDS = {
     "mover-pause": "It needs: (1) a torrent client with its buttons on (Settings → Integrations, on its card); "

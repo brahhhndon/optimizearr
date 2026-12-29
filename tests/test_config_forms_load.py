@@ -197,7 +197,8 @@ class IntegrationCards(Base):
                     with self.subTest(f"{blk}.{key}={v}"):
                         cfg = self.base()
                         try:
-                            mutate, _ = S.integration_mutation({"block": blk, key: v}, cfg)
+                            mutate, _ = S.integration_mutation(dict(
+                                {"slow_days": "3"} if (key, v) == ("categories.slow", "on") else {}, **{"block": blk, key: v}), cfg)
                         except ValueError as e:
                             self.assertIsInstance(e, S.NothingToSave)
                             self.assertEqual(str(e), S.NOTHING_TO_SAVE_WORDS)
