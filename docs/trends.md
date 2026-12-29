@@ -149,8 +149,8 @@ Recycle Bin and stops seeding, and new downloads fill the disk too.
 ## Weekly report
 
 **Trends → Weekly report** (`/report/weekly`) is the week on one page: the x265 share against four weeks ago (one
-number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades the
-upgrade report counted (its own window, 30 days by default, and said so), what needs you on To fix (and how much is
+number, to one decimal, the same the push sends), the backlog and its trend in whole numbers, the upgrades of
+the last 7 days (with the upgrade report's own window, 30 days by default, in small print), what needs you on To fix (and how much is
 new this week), and what the jobs did: titles the upgrade search searched, upgrades imported, space saved by replacements in 7 days (the
 upgrades and the other replacements apart, with the change in free space and the Recycle Bins),
 the last queue clean-up, storage and watch-history findings, the best and worst indexer by share of grabs imported (one

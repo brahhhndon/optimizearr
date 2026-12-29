@@ -743,7 +743,9 @@ def render_weekly(d, ago=0):
             ftc = tab_counts({a: n for a, n in d["to_fix"].items() if a not in oldp}
                              if isinstance(d.get("to_fix"), dict) else {})
             ups = _int((d.get("upgrades") or {}).get("up")) if isinstance(d.get("upgrades"), dict) else 0
-            # the one tile that isn't this week: its label says its span
+            # 1.3.0 (F1-5): the last 7 days, with the report's own 30 days as the small print; a report from before 1.1.3
+            # has no week's count: then the one tile that isn't this week, and its label says its span
+            ups7 = d.get("upgrades_7d") if isinstance(d.get("upgrades_7d"), dict) else None
             # I22: short enough for one line on a phone tile ("Upgrades, last 30 days" left "days" alone)
             # R19-04: Status' own split (broken now, more problems, to decide), so both pages say one number
             sp = d.get("needs_split") if isinstance(d.get("needs_split"), dict) else None
@@ -760,7 +762,9 @@ def render_weekly(d, ago=0):
                 dec_ = decide_count(d.get("to_fix") if isinstance(d.get("to_fix"), dict) else {}, old_)
                 need_n = ftc["problems"] + dec_
                 sub = f"{plural(ftc['problems'], 'problem')}, {decide_words(dec_)}"
-            tiles += [(f"Upgrades, {_int(d.get('upgrades_days')) or 30} days", f"{ups:,}", "better copies imported"),
+            span = _int(d.get("upgrades_days")) or 30
+            tiles += [(f"Upgrades, {span} days", f"{ups:,}", "better copies imported") if ups7 is None else
+                      ("Upgrades, 7 days", f"{_int(ups7.get('up')):,}", f"better copies imported; {ups:,} in {span} days"),
                       ("Needs you", f"{need_n:,}", sub)]
         out.append("<div class='wtop wkly'>" + arc_gauge(share, "x265 share", f"{share}%" if share is not None else None,
                                                   cls="share", under=under)

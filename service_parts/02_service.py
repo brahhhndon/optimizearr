@@ -16179,6 +16179,11 @@ class Service(PushRetry):
             c = v.get("counts") if isinstance(v, dict) else None
             for k, x in (c.items() if isinstance(c, dict) else []):
                 cnt[k] += _int(x)
+        # 1.3.0 (F1-5): the week's own upgrades, when every library's report counts them (one from before 1.1.3 doesn't)
+        week7 = [v.get("counts_7d") for v in (up.get("instances") or {}).values() if isinstance(v, dict)] \
+            if isinstance(up.get("instances"), dict) else []
+        cnt7 = collections.Counter({k: sum(_int(c.get(k)) for c in week7) for k, _w in UPGRADE_KIND_WORDS}) \
+            if week7 and all(isinstance(c, dict) for c in week7) else None
         try:
             with open(os.path.join(self.state_dir, "sweep-state.json")) as fh:
                 ss = json.load(fh)
@@ -16228,9 +16233,12 @@ class Service(PushRetry):
                   if isinstance(v, dict) and isinstance(v.get("space"), dict) and isinstance(v["space"].get("7"), dict)]
         # the upgrade report counts its own window (30 days by default): its numbers say so, never "this week"
         up_days = _int(up.get("days")) if _int(up.get("days")) > 0 else 30
+
+        def kinds(c):
+            return ", ".join(f"{c[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS if c.get(k)) or "nothing imported"
         robots = [f"titles searched by the upgrade search in 7 days: {searched:,}",
-                  f"upgrades imported in {up_days} days: " + (", ".join(f"{cnt[k]:,} {w}" for k, w in UPGRADE_KIND_WORDS
-                                                                     if cnt.get(k)) or "nothing imported")]
+                  f"upgrades imported in {up_days} days: {kinds(cnt)}" if cnt7 is None else
+                  f"upgrades imported in 7 days: {kinds(cnt7)} (in {up_days} days {kinds(cnt)})"]
         links = ["/search", "/upgrades"]
         if removals:
             robots.append(f"queue clean-up, last run ({'removed' if q.get('applied') else 'report only, would remove'}): "
@@ -16326,8 +16334,9 @@ class Service(PushRetry):
                 "no library read this week" if libs else "no audit history yet")
         if fresh and len(fresh) < len(libs):
             head += f" · {plural(len(libs) - len(fresh), 'library', 'libraries')} not read lately"     # no name: a push's headline
-        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days"
-                 + (f" · {split_words((broken, more))}" if broken or more else " · no problems")
+        head += (f" · {plural(cnt.get('up', 0), 'upgrade')} in {up_days} days" if cnt7 is None else
+                 f" · {plural(cnt7['up'], 'upgrade')} in 7 days") + (
+                 (f" · {split_words((broken, more))}" if broken or more else " · no problems")
                  + f" · {decide_words(decide)}")
         return {"week": week_name(now), "at": iso(now), "headline": head, "x265_pct": share, "x265_pct_4w": then,
                 "libraries": libs, "not_checked": ro, "needs_you": needs, "needs_areas": needs_areas, "to_fix": fixc,
@@ -16335,7 +16344,7 @@ class Service(PushRetry):
                 "old_decide": sum(_int(fixc.get(a)) for a in old_dec), "old_decide_areas": sorted(old_dec),
                 "old_problem_areas": sorted(old_prob),
                 "robots": robots,
-                "upgrades": dict(cnt),
+                "upgrades": dict(cnt), "upgrades_7d": None if cnt7 is None else dict(cnt7),
                 "upgrades_days": up_days, "robot_links": links, "saved_7d": sum(wsaved) if wsaved else None,
                 "weeks_back": history_weeks_back(self.state_dir, cur, skip=_ro_now, only=self.history_libs())}
 
