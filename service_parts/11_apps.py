@@ -124,6 +124,7 @@ CHECK_MEANS = {
     "health": "The app's health could not be read.",
     "not-checked": "The app didn't answer a part of the check. That says nothing about those settings, good or bad.",
     "unreachable": "This app could not be read at all.",
+    "not-found": "The last check found this app and this one didn't. That doesn't say it was removed.",
     "prowlarr-definition": "Prowlarr no longer has this indexer's definition, so it can't work and can't be fixed or "
                            "re-added as it is.",
     "prowlarr-proxy": "Cloudflare-protected indexers go to the solver without this container's cookie cache, so each "

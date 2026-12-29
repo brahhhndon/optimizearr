@@ -1508,7 +1508,8 @@ button at all.
   on its confirm page); the summary's "N more" fold says the worst it holds. The arrs' **Allowed Hosts** health
   message (recent versions raise it on every default install) is an optional note, said once under the summary for
   every app it names: never a warning, never counted, never amber on Status. Lidarr, Readarr and Whisparr are only in
-  their own section (with their state); archived copies (an `_archive…` or `_old-…` folder) of any app are left out of
+  their own section (with their state); one that discovery no longer finds stays listed there as *Not found* for 30 days;
+  archived copies (an `_archive…` or `_old-…` folder) of any app are left out of
   every count and comparison. **Settings that differ between siblings** compares each library within its kind, as the
   matrix does (Radarr, Radarr 4K, Sonarr, Sonarr 4K), names each setting as the matrix does, shows "No majority" (":
   split evenly" when every value has as many libraries; every library's value listed, none called the odd one out; a

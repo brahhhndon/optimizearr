@@ -504,7 +504,7 @@ CHECK_WORDS = {
     "delay-profile": "Delay profile without a client", "release-profile": "Release profile rejects good names",
     "availability": "Grabs before release", "unused-tag": "Unused tag", "stuck-task": "Scheduled task stuck",
     "backup-age": "Old or missing backups", "file-loss": "Files deleted as missing", "health": "Health not read",
-    "unreachable": "Not reachable", "prowlarr-definition": "Indexer definition missing",
+    "unreachable": "Not reachable", "not-found": "Not found", "prowlarr-definition": "Indexer definition missing",
     "prowlarr-proxy": "Solver proxy skips the cache",
     "prowlarr-failing": "Indexer failing in Prowlarr", "indexer-failing": "Indexer searches failing",
     "indexer-slow": "Slow indexer", "indexer-zero-yield": "Indexer that never yields a grab",

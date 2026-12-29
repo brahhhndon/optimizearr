@@ -2163,6 +2163,7 @@ def cmd_fleet(model, args):
                                                                "Management → Recycling Bin"))
     # Lidarr, Readarr, Whisparr: read-only (health, version, naming and media-management settings)
     out["instances"].update(other_arrs(model, disc, args.only, skip, missed=missed))
+    out["instances"].update(other_arrs_not_found(prev_rep, out["instances"], args.only, skip, out["at"], missed))
     keep_unread(out["instances"], prev_rep, missed)
     out["drift"] = sibling_drift(out["instances"], fs.get("baseline"), model)
     out["coverage"] = []
