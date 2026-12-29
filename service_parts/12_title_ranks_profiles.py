@@ -3942,7 +3942,7 @@ def render_fix_review(items, area, i=0, ov=None, arrs=None, libs=None, note="", 
         means += f"<p class=mut><a href='{_e(it['also'])}'>See it under Audio language →</a></p>"
     where = f"<p class=mut>{_e(FIX_AREAS.get(it['area'], it['area']))}</p>" if every else ""
     if it.get("arr_says"):
-        means += f"<p class='mut arrsays'>{_e(arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
+        means += f"<p class='mut arrsays'>{_e(it.get('arr_app') or arr_word(it.get('library')))} says: {_e(str(it['arr_says'])[:300])}</p>"
     out.append(f"<p class=arealinks2><a href='{_e(back_list)}'>← Back to the list</a></p>")
     out.append(f"<section class='card rvcard'><h2>{_e(lbl)} <span class=mut>{i + 1} of {len(rows)}</span></h2>"
                f"<progress class=rvp value={i + 1} max={len(rows)} aria-label='{i + 1} of {len(rows)}'></progress>"

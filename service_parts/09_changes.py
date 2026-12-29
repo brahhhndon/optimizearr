@@ -5198,14 +5198,14 @@ def queue_noimport_note(r, libs):
     """a Needs you row with no Import… button: why, in one line for the Why cell (not squeezed into the buttons'
     column), and where to import it instead. "" when the row has Import…"""
     lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
-    app = APP_NAMES.get(str(lib_.get("app") or ""), "Radarr/Sonarr")
-    if r.get("protocol") == "usenet":
+    app = queue_app(r, libs)
+    if r.get("protocol") == "usenet" and app != "Lidarr":
         if str(lib_.get("ui") or "").startswith(("http://", "https://")):
             return ""       # the group's lead line says why and where; Open in <app> ↗ on the row goes there
         # one short line; the reason is the group's lead line (QUEUE_USENET_NOIMPORT) and this line's hover
-        return (f"<span title='{_e(QUEUE_USENET_NOIMPORT)}'>No Import… here: import it in {_e(app)} (Activity → "
-                "Queue → Manual Import).</span>")
-    return f"Import it in {_e(app)} → Activity → Queue → Manual Import."
+        return (f"<span title='{_e(QUEUE_USENET_NOIMPORT)}'>Import it in {_e(app)}: Activity → Queue → Manual "
+                "Import.</span>")
+    return f"Import it in {_e(app)}: Activity → Queue → Manual Import."
 
 
 def queue_import_withheld(r):
@@ -5228,7 +5228,7 @@ def queue_title_cell(r, libs, name=""):
         return title_link(name or queue_name(r), r.get("instance"), queue_item(r), libs) + queue_rel_html(r.get("release"))
     # unmatched: the release name in the title's place, wrapping only between its parts, then a quiet line saying so
     return (f"<span class=unmatched>{wrap_name(queue_name(r))}</span>"
-            "<div class=mut>Radarr/Sonarr couldn't match it to a title</div>")
+            f"<div class=mut>{_e(queue_app(r, libs))} couldn't match it to a title</div>")
 
 
 def queue_act_cell(r, libs, marks, rid, q=None):
@@ -5249,7 +5249,7 @@ def queue_act_cell(r, libs, marks, rid, q=None):
         out = "".join(act_form(a, back, "pri") for a in main)
         if not imp:
             lib_ = (libs or {}).get(str(r.get("instance") or ""), {})
-            app = APP_NAMES.get(str(lib_.get("app") or ""), "Radarr/Sonarr")
+            app = queue_app(r, libs)
             ui = str(lib_.get("ui") or "")
             # the arr's own queue first, where Manual Import is (the address is the Apps check's, never a request's)
             # why there is no Import… is said in the Why cell (queue_noimport_note), not here
@@ -5826,7 +5826,10 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
                                                                          "version of the tool"))
         bl = bl and arrtool.queue_blocklists(cat, rep.get("settings") if isinstance(rep.get("settings"), dict) else {})
         # what already says "never removed" / "no strikes": how only adds what to do
-        how = "Import… here, or decide in Radarr/Sonarr (Activity → Queue)" if cat == "needs_you" else \
+        how = ("Import… here, or decide in {0} (Activity → Queue)" if any(
+            a.get("do") == "import" for r in rows for a in queue_acts(r, libs, marks)) else
+            "Import by hand in {0}: Activity → Queue → Manual Import").format(" or ".join(sorted(
+                {queue_app(r, libs) for r in rows}))) if cat == "needs_you" else \
             "Radarr/Sonarr imports it once the title is known" if cat == "will_resolve" else \
             "Check the release in {0}. Remove it there if it is a fake".format(" or ".join(a.capitalize() for a in sorted(
                 {str((libs or {}).get(r.get("instance"), {}).get("app") or "") for r in rows} & {"radarr", "sonarr"})
@@ -5867,7 +5870,8 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
         gone_w = queue_gone_words(rows, marks, rep.get("at"))
         if gone_w:
             intro += f"<p class='mut qgone'>{_e(gone_w)} Rows already off the queue stay listed until the next check.</p>"
-        if cat == "needs_you" and any(queue_import_withheld(r) for r in rows):
+        if cat == "needs_you" and any(
+                queue_import_withheld(r) and queue_app(r, libs) != "Lidarr" for r in rows):
             # review 3 (C21): why a Usenet download has no Import… is folded under the lead, not a seven-line block
             intro += ("<details class='hmore qusnet'><summary>Why a Usenet download has no Import…</summary>"
                       f"<p class=mut>{_e(sentence(QUEUE_USENET_NOIMPORT))}.</p></details>")
@@ -5928,15 +5932,15 @@ def render_queue(rep, hold, cmd, bar="", import_cmd=None, libs=None, note="", er
             if nimp:
                 ia_html = f"<p class='mut qnoimp'>{nimp}</p>" + ia_html
             # a Needs you row: the plain why first (as To fix says it), the arr's own words kept under it
-            plain_ = queue_reason_words(r.get("detail"), r.get("instance"), r.get("size"),
-                                        any(a.get("do") == "import" for a in r_acts)) if cat == "needs_you" else ""
+            plain_ = queue_reason_words(r.get("detail"), r.get("instance"), r.get("size"), any(
+                a.get("do") == "import" for a in r_acts), queue_app(r, libs)) if cat == "needs_you" else ""
             said = str(r.get("detail") or "")
             sz = _QR_SIZE.search(said)
             if plain_ and sz and re.sub(r"\s", " ", sz.group(1)) in re.sub(r"\s", " ", plain_):
                 # the plain words already give the size: the arr's own text without the appended "(the file is …)"
                 said = re.sub(r"\s{2,}", " ", _QR_SIZE.sub("", said)).strip()
             # 1.0.6 L5: the Why cell starts with a capital, as every other row's (x265 keeps its small x)
-            why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(arr_word(r.get('instance')))} says: "
+            why_html = (f"{_e(plain_)}<div class='mut qsaid'>{_e(queue_app(r, libs))} says: "
                         f"{_e(said)}</div>" if plain_ and said else _e(why_case(r.get("detail") or "")))
             rid = queue_row_id(r)
             xs.append({"r": r, "rid": rid, "mark": mark, "title": queue_title_cell(r, libs), "whys": why_html,

@@ -2030,7 +2030,8 @@ PAGE_INTRO = {
                "Skip the ticked for 30 days… and others.\0Each lists every command and asks first, a few at a time."),
     "Queue": ("Downloads in Radarr/Sonarr, sorted by what happens next. Use it when a download is stuck.",
               "Only rows marked 'Needs you' need a hand: press Import… (it shows what it would import and asks "
-              "first), or import them in Radarr/Sonarr. Remove… takes a stuck download out, after a confirm page."),
+              "first). A row without that button is imported by hand in its own app, Lidarr's too: Activity → Queue → "
+              "Manual Import. Remove… takes a stuck download out, after a confirm page."),
     "Upgrades": ("Every file Radarr/Sonarr replaced or added in the last 30 days, how much better it scored, and "
                  "titles that were replaced with worse or went back and forth. Use it to check last night's "
                  "upgrades. It only reads, apart from the buttons. Scores are the ones Radarr/Sonarr recorded when each "

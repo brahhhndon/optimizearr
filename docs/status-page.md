@@ -748,7 +748,7 @@ at 13:53"), not as stalled; its row stays until the next check, and Strikes list
   and **Remove from the queue, keep the torrent…** (an amber confirm: Radarr/Sonarr forgets the download, the
   torrent and its files stay in the client and keep seeding, nothing is blocklisted; no undo, and Radarr/Sonarr may
   grab it again). Every queued release has an Explain link. A needs-you row without Import…
-  says so in one line in its Why cell ("No Import… here: import it in Radarr (Activity → Queue → Manual Import).");
+  says so in one line in its Why cell ("Import it in Radarr: Activity → Queue → Manual Import.");
   for a Usenet one whose Import… was withheld the reason (Remove Completed not known off) and where to import it are
   in the Needs you group's lead line, the row has **Open in Radarr ↗** instead of that line (when the arr's address is
   known), and it offers no import-as command either. A Needs you row's Why says the arr's reason in plain words

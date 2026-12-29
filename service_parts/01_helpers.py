@@ -3332,6 +3332,22 @@ STORAGE_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)[a-z-]*:[0-9a
 FOLDER_ROW_RX = re.compile(r"^storage:.*:((?:untracked|not_linked)-dir:[0-9a-f]{16})\Z", re.S)
 
 
+def queue_app(r, libs=None):
+    """1.3.0 (opt-1018): the app a queued download is in, by its own name (the queue report's, the config's, or the
+    library name's); "Radarr/Sonarr" when none says it"""
+    n = str(r.get("instance") or "").lower()
+    a = str(r.get("app") or ((libs or {}).get(r.get("instance")) or {}).get("app") or
+            next((x for x in ("radarr", "sonarr", "lidarr") if n.startswith(x)), ""))
+    return a.capitalize() if a in ("radarr", "sonarr", "lidarr") else "Radarr/Sonarr"
+
+
+def queue_fix_words(app, can):
+    """a download waiting for a person on To fix: what to do, in its own app's words. can: the row has Import…"""
+    end = f" It finished downloading, but {app} didn't import it."
+    return (("Press Import…: it shows what it would import and asks first." if can else
+             f"Import it by hand in {app}: Activity → Queue → Manual Import.") + end)
+
+
 def path_id(path):
     """a folder or file as part of a row's id"""
     return hashlib.sha1(path.encode("utf-8", "surrogatepass")).hexdigest()[:16]

@@ -6835,7 +6835,7 @@ def _render_fix(items, area=None, show_ignored=False, ov=None, tab=None, sort=No
             means += loop_card
             ttl = fix_titles_html(i, libs, f"fix-{a}")
             if i.get("arr_says"):
-                means += f"<div class='mut arrsays'>{_e(arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
+                means += f"<div class='mut arrsays'>{_e(i.get('arr_app') or arr_word(i.get('library')))} says: {_e(str(i['arr_says'])[:300])}</div>"
             if i.get("exact"):
                 # 1.0.8: the plain words first, the exact text the check wrote kept in a fold (round 18)
                 means += (f"<details class=errd><summary>The exact change</summary><code>{_e(str(i['exact'])[:400])}"

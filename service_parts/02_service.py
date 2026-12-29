@@ -15019,7 +15019,8 @@ class Service(PushRetry):
                     # a Needs you download: the plain why, and that it is probably fine (Import… keeps it)
                     ny = r.get("category") == "needs_you"
                     app = str(((self.libs() or {}).get(instance) or {}).get("app") or "") if ny else ""
-                    plain_ = queue_reason_words(r.get("detail"), instance, r.get("size"), False) if ny else ""
+                    plain_ = queue_reason_words(r.get("detail"), instance, r.get("size"), False,
+                                                queue_app(r, self.libs())) if ny else ""
                     why = " ".join(x for x in (plain_ or str(r.get("detail") or "")[:300], queue_keep_words(r, app))
                                    if x)
                     return {"why": why, "private": bool(qb.get("private")),
@@ -16747,14 +16748,13 @@ class Service(PushRetry):
         for r in q.get("rows") or []:
             if r.get("category") == "needs_you":
                 raw = str(r.get("detail") or r.get("release") or "")
-                plain_ = queue_reason_words(raw, r.get("instance"))
-                add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
-                    qname(r), plain_ or raw,
-                    "Press Import…: it shows what it would import and asks first. These finished downloading, but "
-                    "Radarr/Sonarr didn't import them. A download without Import… is imported by hand in Radarr/Sonarr (Activity → "
-                    "Queue → Manual Import).",
-                    link=f"/queue#{queue_row_id(r)}", acts=queue_acts(r, self.libs(), qmarks),
-                    arr_says=raw if plain_ else None)["qcat"] = "needs_you"
+                acts_ = queue_acts(r, self.libs(), qmarks)
+                can_, app_ = any(a.get("do") == "import" for a in acts_), queue_app(r, self.libs())
+                plain_ = queue_reason_words(raw, r.get("instance"), can_import=can_, app=app_)
+                it_ = add("queue", r.get("instance"), r.get("downloadId") or r.get("id") or r.get("title"),
+                          qname(r), plain_ or raw, queue_fix_words(app_, can_), link=f"/queue#{queue_row_id(r)}", acts=acts_,
+                          arr_says=raw if plain_ else None)
+                it_["qcat"], it_["arr_app"] = "needs_you", app_
         done_ = [x for x in q.get("qb_only") or [] if isinstance(x, dict) and x.get("left_kind") == "finished"] \
             if isinstance(q.get("qb_only"), list) else []
         ef = self.report("early-fakes") or {}
