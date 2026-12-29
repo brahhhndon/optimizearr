@@ -671,6 +671,7 @@ TEMPLATES_REPORT = "profile-templates.json"
 TRASH_QP_LIST = "https://api.github.com/repos/TRaSH-Guides/Guides/contents/docs/json/{app}/quality-profiles"
 TRASH_QP_RAW = "https://raw.githubusercontent.com/TRaSH-Guides/Guides/master/docs/json/{app}/quality-profiles/{name}"
 TRASH_QP_FILE_RX = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}\.json\Z")
+TRASH_QP_TEST = "base-profile.json"      # TRaSH's own test profile, not one to use
 DICT_SITE = "https://dictionarry.dev/"
 TEMPLATE_MAX_PER_APP = 80           # files per app per source: TRaSH has about 40
 TEMPLATE_MAX_ITEMS = 60             # entries in one template's quality list
@@ -737,7 +738,7 @@ def trash_templates(fetch=None):
             notes.append(f"TRaSH {app}: can't list the templates ({e})")
             continue
         names = sorted(str(x.get("name")) for x in listing if isinstance(x, dict) and x.get("type") == "file"
-                       and TRASH_QP_FILE_RX.match(str(x.get("name") or ""))) if isinstance(listing, list) else []
+                       and x.get("name") != TRASH_QP_TEST and TRASH_QP_FILE_RX.match(str(x.get("name") or ""))) if isinstance(listing, list) else []
         if len(names) > TEMPLATE_MAX_PER_APP:
             notes.append(f"TRaSH {app}: {len(names)} templates, only the first {TEMPLATE_MAX_PER_APP} read")
             names = names[:TEMPLATE_MAX_PER_APP]

@@ -3,7 +3,7 @@ tool's own quality_profiles entries (read-only, public GETs only), and the Templ
 library's base profile into the pending instances.json (looked up again by id, never from the form; refused on
 protect, unusable templates and the wrong app; checked by the model). Offline: fake fetches.
 Run: python3 -m unittest discover -s tests -v"""
-import json, os, sqlite3, sys, unittest, unittest.mock, urllib.error
+import json, os, re, sqlite3, sys, unittest, unittest.mock, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -99,6 +99,23 @@ class Convert(unittest.TestCase):
             if not t["unusable"]:
                 self.assertEqual(T.profile_conf_errors("x", {"app": t["app"], "mode": "tiered",
                                                              "quality_profiles": {"P": t["value"]}}), [], t["id"])
+
+    def test_the_test_profile_is_skipped_and_a_description_is_whole(self):
+        """1.3.0 (F11-5): TRaSH's base-profile.json is a profile they test with"""
+        read = []
+
+        def fetch(url, limit=None):
+            read.append(url)
+            if "api.github.com" in url:
+                return json.dumps([{"name": n, "type": "file"} for n in ("base-profile.json", "web.json")]).encode()
+            return json.dumps(TRASH_RADARR).encode()
+        tpls, _ = T.trash_templates(fetch)
+        self.assertEqual([t["id"] for t in tpls], ["trash:radarr:web", "trash:sonarr:web"])
+        self.assertFalse([u for u in read if u.endswith("base-profile.json")])
+        h = S.render_templates({"at": "2026-12-08T05:40:00", "templates": tpls, "notes": []}, {})
+        self.assertIn("<div class=mut>Covers: - WEBDL 1080p</div>", h)
+        long = [dict(tpls[0], about="word " * 100)]
+        self.assertRegex(S.render_templates({"at": "x", "templates": long, "notes": []}, {}), r"word…</div>")
 
     def test_dictionarry(self):
         tpls, notes = T.dict_templates(dict_db())

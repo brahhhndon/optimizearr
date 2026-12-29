@@ -3171,6 +3171,12 @@ def template_qualities_text(v):
     return out
 
 
+def template_about(about, most=240):
+    """a template's description as one line: its lines joined, a long one cut after a whole word"""
+    t = " ".join(str(about or "").split())
+    return t if len(t) <= most else t[:most].rsplit(" ", 1)[0] + "…"
+
+
 def template_targets(profiles, app, only_4k=()):
     """[(value, label)] for the Stage form: each base profile of each library of this app that may be staged (never
     a protected one, of one in only_4k just its 4K profiles: template_fit), from the Apps check's last
