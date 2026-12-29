@@ -787,7 +787,7 @@ class Model:
     def lang_named_re(self, template, app=None):
         """a template of data/tiers.json with its language words, release words and sound formats filled in. app: for
         lang_tag_template, which also takes what may stand between the two in that app's names (lang_tag_between)"""
-        return template.format(**(self.d["lang_tag_between"][app] if app else {}), **{k: self.rx(v) for k, v in (
+        return template.format(between=self.d["lang_tag_between"][app] if app else "", **{k: self.rx(v) for k, v in (
             ("langs", "lang_words"), ("origs", "lang_dual_originals"), ("marks", "lang_marks"), ("tracks", "lang_mark_tracks"),
             ("sounds", "lang_mark_sounds"), ("track", "sound_track"), ("eng", "english_track"))})
 
