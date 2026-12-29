@@ -118,6 +118,28 @@ class FixtureTests(unittest.TestCase):
                     c.search("Movie 2019 Japanese " + (w * 40)[:300] + tail)
                     self.assertLess(time.perf_counter() - t, 0.25, f"{rx[:60]} on {w!r}")
 
+    def test_a_long_name_of_two_repeated_parts_is_read_quickly(self):
+        """1.3.0 (C9-1): "[Hindi " over and over, then "+" over and over, took a language condition 0.2 s at 1,000
+        characters and 3 s at 2,000. The answers stay the same"""
+        import time
+        for app in ("radarr", "sonarr"):
+            cfs = T.Builder(self.model, INST[app]).build()["cfs"]
+            rxs = {T.sval(s) for n in ("Not original language", "Dual audio (extra language)", "Foreign language code (block)",
+                                       "Foreign dub (RU/UA)", "Audio description") for s in cfs.get(n, {}).get("specifications", ())
+                   if s["implementation"] == "ReleaseTitleSpecification"}
+            self.assertGreater(len(rxs), 6)
+            for rx in rxs:
+                c = re.compile(rx, re.I)
+                for a in ("[Hindi ", "[Hindi", "[", "Tamil ", "ENG ", "1080p HIN ", "AD ", "Rus "):
+                    for b in ("+", ",", "& ", "[", "]", "HIN+", "."):
+                        t = time.process_time()
+                        c.search("Movie 2019 " + (a * 500)[:500] + (b * 500)[:500])
+                        self.assertLess(time.process_time() - t, 0.1, f"{rx[:60]} on {a!r} then {b!r}")
+        rx = [T.sval(s) for s in cfs["Dual audio (extra language)"]["specifications"] if s["name"] == "Language codes"][0]
+        for t, want in (("Movie 2019 [Hindi + English] 1080p", True), ("Movie 2019 [x, Tamil & Telugu]", True),
+                        ("Movie 2019 [Hindi] [a + b]", False), ("Movie 2019 [Hindi 5.1", False)):
+            self.assertEqual(bool(re.search(rx, t, re.I)), want, t)
+
     def tiebreakers(self, app, bluray, season_pack=False):
         """every positive tie-breaker one release can carry at once, per app and source: edition, the highest repack,
         the source bonus, lossless and surround audio (two audio tracks), the Criterion Collection and, for a season

@@ -47,7 +47,7 @@
   ["English first, a release word after", "(?:\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{origs})(?=[ ._-]+(?:{marks})(?![A-Za-z]))"]
  ],
  "lang_beside_english_sound": ["Dual audio, a plain sound format after", "(?:\\bDUAL[ ._-]?AUDIO\\b.*|\\bENG(?:LISH)?(?:(?:[\\W_]+(?:{track}))+[\\W_]+|[\\W_]*[+&,/][\\W_]*)|(?:\\b[12]\\d{{3}}\\b|\\bS\\d+E\\d+).*\\bENG(?:LISH)?[\\W_]+)(?:{langs})(?=[ ._-]+(?:{sounds})(?![A-Za-z]))"],
- "dual3_template": "(?:\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|双语|雙語|\\[[^\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]]*[+&,][^\\]]*\\]|\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|HDTV|BDRip)))",
+ "dual3_template": "(?:\\b(?:ENG[ ._+-]+(?:{l3})|(?:{l3})[ ._+-]+(?:ENG|{l3}))\\b|\\b\\d{{3,4}}p\\b.*?(?<!-)\\b(?:{l3})\\b(?=[ ._+\\])-]+(?:DDP?|DD\\+?|EAC3|AC3|AAC|Atmos|TrueHD|DTS|FLAC|Opus|Multi|DL|H[ .]?26[45]|x26[45]|HEVC)(?![A-Za-z]))|\\bPT[ ._-]?BR\\b|双语|雙語|\\[[^\\[\\]]*\\b(?:Hindi|Tamil|Telugu|Malayalam|Kannada|Bengali|Marathi|Punjabi)\\b[^\\]+&,]*[+&,][^\\]]*\\]|\\b(?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)[ ._+-](?:FR|EN|ES|IT|DE|PL|CZ|SK|NL|PT|RU|UA|HU|TR)\\b(?=[ ._-]+(?:\\d{{3,4}}p|WEB|Blu-?Ray|HDTV|BDRip)))",
  "risky_names": [
   "SEV",
   "SAMPA",
