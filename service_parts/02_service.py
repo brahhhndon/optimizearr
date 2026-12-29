@@ -16995,7 +16995,9 @@ class Service(PushRetry):
             if gs_:
                 items[-1]["gspec"] = gs_
         reslabel = self.reslabel_rows()
-        for n, hid, sn, pr, rs in hdr_fix_groups(self.report("hdr")):
+        hdr_rows = hdr_fix_groups(self.report("hdr"))
+        hdr_was = hdr_fix_was(hdr_rows)
+        for n, hid, sn, pr, rs in hdr_rows:
             r, c = rs[0], len(rs)
             rng = f"{r.get('range')} · " if r.get("range") else ""
             rl = reslabel.get(f"hdr:{n}:{hid}")
@@ -17010,6 +17012,8 @@ class Service(PushRetry):
                 gate={"action": RESLABEL_POST, "fields": {"id": f"hdr:{n}:{hid}"}, "label": f"Set to {rl['res']}p…",
                       "cls": "pri"} if rl and rl["ok"] else None)
             it_["parts"] = [file_part(x.get("file") or x.get("name"), sn) for x in rs]
+            if (n, hid) in hdr_was:
+                it_["was"] = [f"hdr:{n}:{hdr_was[(n, hid)]}"]
             if not hdr_counts(_strs(r.get("problems"))):
                 it_["info"] = True
             if rl and rl["ok"]:
@@ -17536,16 +17540,19 @@ class Service(PushRetry):
 
     def fix_row_carry(self, items):
         """N8's one-time carry-over: a row whose id changed form (it lists its earlier ids in "was") takes over the
-        Hide its old id had, once: the old entry is moved, so it never applies twice. State only; saved when one moved"""
-        moved = False
+        Hide its old id had, once: the old entry is moved, so it never applies twice (1.3.0: one old row that stood for
+        two rows of now hides both). State only; saved when one moved"""
+        moved, took = False, {}
         with self.lock:                  # save() walks self.ignored under the lock from other threads
             moved = self._carry_folder_hides(items)
             for it in items:
                 if it["id"] in self.ignored or it.get("was_dirs"):
                     continue
                 for w in it.get("was") or ():
-                    if isinstance(w, str) and w != it["id"] and w in self.ignored:
-                        self.ignored[it["id"]] = self.ignored.pop(w)
+                    if isinstance(w, str) and w != it["id"] and (w in self.ignored or w in took):
+                        if w in self.ignored:
+                            took[w] = self.ignored.pop(w)
+                        self.ignored[it["id"]] = took[w]
                         moved = True
                         break
         if moved:

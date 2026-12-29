@@ -3367,8 +3367,8 @@ UNTRACKED_KIND = {"second": "second copy", "not-matched": "not matched", "no-tit
 def hdr_fix_groups(hd):
     """the 4K HDR check's report as To fix rows: [(library, row id part, season, problems text, [its files' rows])].
     A title's (or season's) files with the same problems are one row; one id per row: a season's files can share a
-    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p); the first keeps the plain id, so
-    a row hidden before stays hidden"""
+    range with different problems (a 1920x1080 and a 1920x1040 file labeled 2160p). 1.3.0 (F2-3): a title is the app's
+    own id, so two movies of one name are two rows; a report without ids keeps the name (hdr_fix_was: the ids before)"""
     out = []
     insts = (hd or {}).get("instances") if isinstance(hd, dict) else None
     for n, v in sorted(insts.items() if isinstance(insts, dict) else []):
@@ -3376,8 +3376,8 @@ def hdr_fix_groups(hd):
         for r in (v.get("rows") or []) if isinstance(v, dict) and isinstance(v.get("rows"), list) else []:
             if not isinstance(r, dict) or r.get("sdr"):    # 1.1.3: an upscale or an SDR release, as it was picked
                 continue
-            k = (_key(r.get("title")), r.get("season") if isinstance(r.get("season"), int) else None,
-                 "; ".join(_strs(r.get("problems"))))
+            k = (f"i{_int(r['item_id'])}" if _int(r.get("item_id")) > 0 else _key(r.get("title")),
+                 r.get("season") if isinstance(r.get("season"), int) else None, "; ".join(_strs(r.get("problems"))))
             seen.setdefault(k, []).append(r)
         ids = set()
         for (t, sn, pr), rs in seen.items():
@@ -3386,6 +3386,24 @@ def hdr_fix_groups(hd):
                 hid += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
             ids.add(hid)
             out.append((n, hid, sn, pr, rs))
+    return out
+
+
+def hdr_fix_was(groups):
+    """{(library, row id part): the part that row had before 1.3.0}, for hdr_fix_groups' rows: the name in place of the
+    app's id, one row for every title of that name with the same problems. A Hide of that row carries over to each"""
+    out, one, ids = {}, {}, set()
+    for n, hid, sn, pr, rs in groups:
+        t = _key(rs[0].get("title"))
+        old = one.get((n, t, sn, pr))
+        if old is None:
+            old = f"{t}|{sn}|{rs[0].get('range')}"
+            if (n, old) in ids:
+                old += "|" + hashlib.sha1(pr.encode("utf-8", "replace")).hexdigest()[:8]
+            ids.add((n, old))
+            one[(n, t, sn, pr)] = old
+        if old != hid:
+            out[(n, hid)] = old
     return out
 
 

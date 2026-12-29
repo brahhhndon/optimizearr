@@ -365,7 +365,7 @@ HDR = {"at": "2026-12-14T10:00:00", "instances": {
 
 class Page(D.HttpBase):
     PW = "correct horse battery"
-    ROW = "hdr:radarr:Made Up Ride|None|"
+    ROW = "hdr:radarr:i7|None|"
 
     def start(self, token=None, **service):
         super().start(token, **service)
@@ -409,12 +409,12 @@ class Page(D.HttpBase):
         rows = self.svc.reslabel_rows()
         r = rows[self.ROW]
         self.assertEqual((r["library"], r["res"], r["files"], r["ok"]), ("radarr", 1080, [(12, 19, "1920x800")], True))
-        self.assertEqual(rows["hdr:radarr:Made Up Walk|None|"]["res"], 720)
-        self.assertFalse(rows["hdr:radarr:Made Up Old|None|"]["ok"])                       # older report
-        self.assertFalse(rows["hdr:radarr-archive:Made Up Shelf|None|"]["ok"])             # read only
-        self.assertIn("Read only", rows["hdr:radarr-archive:Made Up Shelf|None|"]["why"])
-        self.assertFalse(rows["hdr:made-up-lib:Made Up Ghost|None|"]["ok"])                # not in the config
-        self.assertNotIn("hdr:radarr:Made Up Vision|None|DV", rows)                        # another kind of row
+        self.assertEqual(rows["hdr:radarr:i8|None|"]["res"], 720)
+        self.assertFalse(rows["hdr:radarr:i9|None|"]["ok"])                       # older report
+        self.assertFalse(rows["hdr:radarr-archive:i9|None|"]["ok"])             # read only
+        self.assertIn("Read only", rows["hdr:radarr-archive:i9|None|"]["why"])
+        self.assertFalse(rows["hdr:made-up-lib:i7|None|"]["ok"])                # not in the config
+        self.assertNotIn("hdr:radarr:i10|None|DV", rows)                        # another kind of row
 
     def test_buttons_only_on_eligible_rows(self):
         self.start()
@@ -423,13 +423,13 @@ class Page(D.HttpBase):
         acts = S.fix_actions(items[self.ROW], back="/fix?area=hdr")
         self.assertIn(f"action='{S.RESLABEL_POST}'", acts)
         self.assertIn("Set to 1080p…", acts)
-        self.assertIn("Set to 720p…", S.fix_actions(items["hdr:radarr:Made Up Walk|None|"], back="/fix?area=hdr"))
+        self.assertIn("Set to 720p…", S.fix_actions(items["hdr:radarr:i8|None|"], back="/fix?area=hdr"))
         # 1.0.6 V5: one advice for every such row (the band is shared): the row's own button names the size
         self.assertTrue(items[self.ROW]["fix"].startswith("Press the row's Set to button: "))
-        for rid in ("hdr:radarr-archive:Made Up Shelf|None|", "hdr:radarr:Made Up Old|None|",
-                    "hdr:radarr:Made Up Vision|None|DV", "hdr:made-up-lib:Made Up Ghost|None|"):
+        for rid in ("hdr:radarr-archive:i9|None|", "hdr:radarr:i9|None|",
+                    "hdr:radarr:i10|None|DV", "hdr:made-up-lib:i7|None|"):
             self.assertNotIn(S.RESLABEL_POST, S.fix_actions(items[rid], back="/fix?area=hdr"), rid)
-        self.assertIn("isn't offered here: this library is Read only", items["hdr:radarr-archive:Made Up Shelf|None|"]["fix"])
+        self.assertIn("isn't offered here: this library is Read only", items["hdr:radarr-archive:i9|None|"]["fix"])
         # the section's bar: Set the ticked to their real size…, sent with the ticked row ids
         h = S.render_fix(list(items.values()), area="hdr")
         self.assertIn(f"formaction='{S.RESLABEL_POST}'", h)
@@ -492,7 +492,7 @@ class Page(D.HttpBase):
             rc, out = c.run_cmd(T.cmd_fix_resolution_label, **vars(o))
             return subprocess.CompletedProcess(args, rc, out, "")
         self.svc.act_runner = run
-        ids = [("id", self.ROW), ("id", "hdr:radarr:Made Up Walk|None|")]
+        ids = [("id", self.ROW), ("id", "hdr:radarr:i8|None|")]
         page = self.req("POST", S.RESLABEL_POST, self.html(ck), ids)[1].decode()
         self.assertIn("Left as they are", page)
         files = re.findall(r"name=file value='([^']*)'", page)
@@ -515,8 +515,8 @@ class Page(D.HttpBase):
     def test_ticked_rows_keep_only_what_can_be_set(self):
         self.start()
         ck = self.login()
-        form = [("id", self.ROW), ("id", "hdr:radarr:Made Up Walk|None|"), ("id", "hdr:radarr:Made Up Vision|None|DV"),
-                ("id", "hdr:radarr-archive:Made Up Shelf|None|"), ("back", "/fix?area=hdr"), ("days", "30")]
+        form = [("id", self.ROW), ("id", "hdr:radarr:i8|None|"), ("id", "hdr:radarr:i10|None|DV"),
+                ("id", "hdr:radarr-archive:i9|None|"), ("back", "/fix?area=hdr"), ("days", "30")]
         code, body, _ = self.req("POST", S.RESLABEL_POST, self.html(ck), form)
         self.assertEqual(code, 200)
         self.assertEqual(self.argv(0)[3:], ["--file=radarr:12:19:1920x800", "--file=radarr:13:19:1280x536"])
@@ -525,8 +525,8 @@ class Page(D.HttpBase):
     def test_unknown_or_ineligible_rows_are_refused(self):
         self.start()
         ck = self.login()
-        for row in ("hdr:radarr-archive:Made Up Shelf|None|", "hdr:made-up-lib:Made Up Ghost|None|",
-                    "hdr:radarr:Made Up Old|None|", "hdr:radarr:Made Up Ride|None| --apply", ""):
+        for row in ("hdr:radarr-archive:i9|None|", "hdr:made-up-lib:i7|None|",
+                    "hdr:radarr:i9|None|", "hdr:radarr:i7|None| --apply", ""):
             for extra in ({}, {"confirmed": "1", "understood": "1"}):
                 code, _, h = self.req("POST", S.RESLABEL_POST, self.html(ck), dict(extra, id=row))
                 self.assertEqual(code, 303, row)
@@ -537,7 +537,7 @@ class Page(D.HttpBase):
         self.start()
         ck = self.login()
         with mock.patch.object(S, "RESLABEL_MAX", 1):
-            argv, left, over = self.svc.reslabel_argv([self.ROW, "hdr:radarr:Made Up Walk|None|"])
+            argv, left, over = self.svc.reslabel_argv([self.ROW, "hdr:radarr:i8|None|"])
         self.assertEqual([a for a in argv if a.startswith("--file=")], ["--file=radarr:12:19:1920x800"])
         self.assertEqual((left, over), (0, 1))
         self.assertTrue(ck)
