@@ -92,7 +92,7 @@ def queue_review(model, n, cli, app, episode_files=None):
     # only the guards this library has: language_blocks (code tags, Polish voice-over, AI dubs), language_guards (RU/UA dubs)
     lang_parts = ([model.lang_code_re(), model.rx("polish_voiceover"), model.ai_dub_re()]
                   if model.feat(n, "language_blocks") else []) + \
-        ([model.rx("foreign")] if language_guards_on(model.inst(n) or {}) else [])
+        ([model.rx(k) for k in ("foreign", "foreign_multi", "rus_ukr")] if language_guards_on(model.inst(n) or {}) else [])
     langre = re.compile("|".join(lang_parts), re.I) if lang_parts else None
     for dl, rs in by_dl.items():
         r = rs[0]
@@ -2958,7 +2958,10 @@ def explain_size_span(cli, app, prof, live, info, title):
         cfs = None
     if not isinstance(cfs, list):
         return None
-    title = str((info.get("simpleReleaseTitle") if app == "radarr" else info.get("releaseTitle")) or live.get("title") or title)
+    if app == "radarr":
+        title = str(info.get("simpleReleaseTitle") or radarr_release_title(str(live.get("title") or title)))
+    else:
+        title = str(info.get("releaseTitle") or live.get("title") or title)
     had = {c.get("name") for c in live.get("customFormats") or [] if isinstance(c, dict)}
     # the top-level list is the one it scored with; the one in the parsed info is from before the app's own corrections
     who = live.get("movie" if app == "radarr" else "series")

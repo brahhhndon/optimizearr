@@ -12,7 +12,7 @@
       "negate": false,
       "required": true,
       "fields": {
-        "value": "\\b(dv|dovi|dolby[ .]?V(ision)?)\\b"
+        "value": "\\b(hdr(10(p(lus)?)?)?)?(dv(5|p[578])?|dovi(p?[578])?|dolby[ .]?v(ision)?)(hdr(10(p(lus)?)?|vivid)?)?\\b"
       }
     },
     {
@@ -48,7 +48,7 @@
       "negate": true,
       "required": true,
       "fields": {
-        "value": "\\bHDR(\\b|\\d)"
+        "value": "\\bHDR(\\b|\\d|Vivid|dv|dovi|dolby[ .]?v(ision)?)|\\b(dv|dovi|dolby[ .]?v(ision)?)HDR|\\b(dvp|dovip?)[78]\\b"
       }
     },
     {

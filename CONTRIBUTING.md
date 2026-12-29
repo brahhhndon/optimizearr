@@ -184,6 +184,19 @@ python3 tools/vendor_trash.py ../Guides --check   # exit 1 when the copy differs
 
 Read the diff, run the tests, and commit the file.
 
+Once before each round of score changes, look at what TRaSH changed since our copies:
+
+```bash
+python3 tools/trash_diff.py ../Guides             # writes nothing
+python3 tools/trash_diff.py ../Guides --check     # exit 1 when something is neither taken in nor kept on purpose
+```
+
+It lists the 4K and anime pack formats whose conditions, `trash_id` or TRaSH score differ, the two copied files that would
+change (`data/trash-formats.json`, and `data/trash-ids.json` from `tools/vendor_trash_ids.py`), and release groups none of our
+1080p lists has. Take in what fits by hand in `data/tiers.json`, each new group with a line in `tests/fixtures.json`, then run
+`tools/generate.py`, `tools/gen_docs.py` and `tools/gen_samples.py`. A difference we want goes in `tests/trash-kept.json` with its
+reason; an entry that no longer differs is an error. All copies name one TRaSH commit: refresh them together.
+
 ## Screenshots
 
 The README's screenshots are the real status page served on 127.0.0.1 with made-up sample data; nothing talks to an

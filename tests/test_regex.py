@@ -42,7 +42,9 @@ class FixtureTests(unittest.TestCase):
         cfs = list(R["cfs"].values())
         names = set(R["cfs"])
         fails = []
-        for case in self.fx[app]:
+        # a Radarr release is scored without the movie's name: the whole name is read too, so title words stay tested
+        whole = [dict(c, ctx=dict(c.get("ctx") or {}, filename="")) for c in self.fx[app] if app == "radarr" and not c.get("file")]
+        for case in self.fx[app] + whole:
             got = fixture_formats(cfs, case, app)
             if "score" in case:
                 total = sum(R["scores"].get(n, 0) for n in got)
@@ -107,7 +109,8 @@ class FixtureTests(unittest.TestCase):
         cfs = T.Builder(self.model, INST["radarr"]).build()["cfs"]
         rxs = {T.sval(s) for n in ("Not original language", "Dual audio (extra language)") for s in cfs[n]["specifications"]
                if s["implementation"] == "ReleaseTitleSpecification"}
-        self.assertEqual(len(rxs), 6)
+        rxs |= {self.model.lang_named_re(self.model.d["lang_tag_template"], "sonarr")}
+        self.assertEqual(len(rxs), 7)
         for rx in rxs:
             self.assertLess(len(rx), 1000, rx[:60])
             c = re.compile(rx, re.I)
@@ -117,6 +120,28 @@ class FixtureTests(unittest.TestCase):
                     t = time.perf_counter()
                     c.search("Movie 2019 Japanese " + (w * 40)[:300] + tail)
                     self.assertLess(time.perf_counter() - t, 0.25, f"{rx[:60]} on {w!r}")
+
+    def test_a_long_name_of_two_repeated_parts_is_read_quickly(self):
+        """1.3.0 (C9-1): "[Hindi " over and over, then "+" over and over, took a language condition 0.2 s at 1,000
+        characters and 3 s at 2,000. The answers stay the same"""
+        import time
+        for app in ("radarr", "sonarr"):
+            cfs = T.Builder(self.model, INST[app]).build()["cfs"]
+            rxs = {T.sval(s) for n in ("Not original language", "Dual audio (extra language)", "Foreign language code (block)",
+                                       "Foreign dub (RU/UA)", "Audio description") for s in cfs.get(n, {}).get("specifications", ())
+                   if s["implementation"] == "ReleaseTitleSpecification"}
+            self.assertGreater(len(rxs), 6)
+            for rx in rxs:
+                c = re.compile(rx, re.I)
+                for a in ("[Hindi ", "[Hindi", "[", "Tamil ", "ENG ", "1080p HIN ", "AD ", "Rus "):
+                    for b in ("+", ",", "& ", "[", "]", "HIN+", "."):
+                        t = time.process_time()
+                        c.search("Movie 2019 " + (a * 500)[:500] + (b * 500)[:500])
+                        self.assertLess(time.process_time() - t, 0.1, f"{rx[:60]} on {a!r} then {b!r}")
+        rx = [T.sval(s) for s in cfs["Dual audio (extra language)"]["specifications"] if s["name"] == "Language codes"][0]
+        for t, want in (("Movie 2019 [Hindi + English] 1080p", True), ("Movie 2019 [x, Tamil & Telugu]", True),
+                        ("Movie 2019 [Hindi] [a + b]", False), ("Movie 2019 [Hindi 5.1", False)):
+            self.assertEqual(bool(re.search(rx, t, re.I)), want, t)
 
     def tiebreakers(self, app, bluray, season_pack=False):
         """every positive tie-breaker one release can carry at once, per app and source: edition, the highest repack,
@@ -382,6 +407,40 @@ class EfficientRefusesPenalties(unittest.TestCase):
 
 
 
+class RadarrReleaseTitle(unittest.TestCase):
+    """1.3.0 (S13-3): Radarr puts "A.Movie" in place of a movie's name before it scores a release, not for a file"""
+    def test_the_name_ends_where_radarr_ends_it(self):
+        for t, want in (
+                ("Kievan.Rus.2012.1080p.BluRay.x264-DON", "A.Movie.2012.1080p.BluRay.x264-DON"),
+                ("Kievan Rus (2012) (1080p BluRay x265 Tigole) [QxR]", "A Movie (2012) (1080p BluRay x265 Tigole) [QxR]"),
+                ("Orchard.2049.2017.1080p.WEB-GRP", "A.Movie.2017.1080p.WEB-GRP"),
+                ("Orchard.Final.Cut.1982.1080p.BluRay-GRP", "A Movie.Final.Cut.1982.1080p.BluRay-GRP"),
+                ("Orchard.German.2018.1080p.BluRay-GRP", "A Movie.German.2018.1080p.BluRay-GRP"),
+                ("The.German.Orchard.2013.1080p.BluRay-GRP", "A.Movie.2013.1080p.BluRay-GRP"),
+                ("Orchard [2004] 1080p BDRip-GRP", "A Movie [2004] 1080p BDRip-GRP"),
+                ("[Group] Quiet Orchard (1993) [1080p]", "[Group] A Movie (1993) [1080p]"),
+                ("[site.org] Quiet.Orchard.1987.1080p.H.265-EDGE2020", "[site.org] A.Movie.1987.1080p.H.265-EDGE2020"),
+                ("Quiet.Orchard.1080p.WEB-GRP", "Quiet.Orchard.1080p.WEB-GRP")):
+            self.assertEqual(T.radarr_release_title(t), want)
+
+    def test_only_a_radarr_release_is_read_without_its_name(self):
+        m = T.Model(config_path=CONFIG, overlay_path=OVERLAY)
+        t, ctx = "The.MP3.Orchard.2019.1080p.BluRay.x264-DON", {"languages": ["English"], "original": "English"}
+        cfs = list(T.Builder(m, INST["radarr"]).build()["cfs"].values())
+        self.assertNotIn("LQ titles (block)", T.evaluate(cfs, t, "radarr", **ctx))
+        for fn in ("", t + ".mkv"):
+            self.assertIn("LQ titles (block)", T.evaluate(cfs, t, "radarr", filename=fn, **ctx))
+        cfs = list(T.Builder(m, INST["sonarr"]).build()["cfs"].values())
+        self.assertIn("LQ titles (block)", T.evaluate(cfs, "The.MP3.Orchard.S01E02.1080p.WEB.x264-DON", "sonarr", **ctx))
+
+    def test_a_long_name_is_read_quickly(self):
+        import time
+        for t in ("a." * 400, "[a" * 400, "German." * 100, "2011" * 200, "-" * 800, "Extended." * 80 + "x", "a" * 800):
+            t0 = time.process_time()
+            T.radarr_release_title(t)
+            self.assertLess(time.process_time() - t0, 0.25, t[:12])
+
+
 class ScoreNames(unittest.TestCase):
     """tests/score_names.json: good and bad release names with their scores, so a changed pattern shows every score it moves"""
     def test_each_name_has_its_score(self):
@@ -393,11 +452,15 @@ class ScoreNames(unittest.TestCase):
         fails, scores, seen = [], {"radarr": set(), "sonarr": set()}, set()
         for row in d["names"]:
             app, ctx = row["app"], row.get("ctx") or {"languages": ["English"], "original": "English"}
-            got = T.evaluate(ready[app], row["t"], app, **ctx)
-            s = sum(built[app]["scores"].get(n, 0) for n in got)
-            scores[app].add(s < 0)
-            if s != row["score"]:
-                fails.append(f"{s} (want {row['score']}) for {row['t']!r} {ctx} (got {sorted(got)})")
+            if "release" in row:
+                self.assertNotEqual(row["release"], row["score"], row["t"])
+            # filename="": the whole name, title words too. A Radarr release is scored without the movie's name
+            for want, over in ((row["score"], {"filename": ""}), (row.get("release", row["score"]), {})):
+                got = T.evaluate(ready[app], row["t"], app, **over, **ctx)
+                s = sum(built[app]["scores"].get(n, 0) for n in got)
+                scores[app].add(s < 0)
+                if s != want:
+                    fails.append(f"{s} (want {want}) for {row['t']!r} {ctx} {over} (got {sorted(got)})")
             if "was" in row:                              # a move says why
                 self.assertNotEqual(row["was"], row["score"], row["t"])
                 self.assertIn(row["why"], d["reasons"])
@@ -477,6 +540,30 @@ class IdTagAfterTheGroup(unittest.TestCase):
                     got = T.evaluate(new, scene, app, filename=fn)
                     self.assertEqual((len(got), bool(T.evaluate(old, scene, app, filename=fn))), (1, True), (a, z))
         self.assertGreater(checked, 1000)
+
+    def test_two_encoder_names_before_utr_score_the_same_wherever_the_list_breaks(self):
+        """1.3.0 (129): the "Not UTR" list is cut in parts for its length. Of two names side by side, the one whose own
+        "(... Name) [UTR]" form it is decides, whichever part each is in: the same answers as the list in one piece"""
+        for app, (_c, _s, _t, head) in self.apps.items():
+            b = T.Builder(self.m, INST[app])
+            cfs = {n: c for n, c in b.build()["cfs"].items() if any(s["name"].startswith("Not UTR") for s in c["specifications"])}
+            for names in [self.m.d["x265_tiers"][t]["names"] for t in ("qxr", "taoe", "tigole")] + [b.x265br_names()]:
+                own = [n for n in names if n.lower() in b.utr_named()]
+                whole = re.compile(b.utr_exclusion_regex(own, True), re.I)
+                parts = [re.compile(T.sval(s), re.I) for s in b.tier_specs(own, exclude=["UTR"], compact=True) if "Not UTR" in s["name"]]
+                self.assertEqual(len(parts) > 1, len(own) > 60, len(own))
+                for x in own:
+                    for y in own + ["NOBODY"]:
+                        for t in (f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {x} {y}) [UTR]",
+                                  f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {x} {y}) UTR"):
+                            self.assertEqual(any(r.search(t) for r in parts), bool(whole.search(t)), t)
+            for c in cfs.values():
+                for s in c["specifications"]:
+                    if s["name"].startswith("Not UTR"):
+                        self.assertLessEqual(len(T.sval(s)), 900, c["name"])
+            got = [T.evaluate(T.prepare_cfs(cfs.values()), f"{head} (1080p BluRay x265 HEVC 10bit AAC 5.1 {p}) [UTR]", app)
+                   for p in ("QxR Celdra", "Celdra QxR", "Celdra")]
+            self.assertEqual(got, [{"x265 QxR", T.X265_BLURAY_CFS[0]}] * 3)
 
     def test_a_word_of_the_title_is_no_group(self):
         for app, (_c, _s, _t, head) in self.apps.items():

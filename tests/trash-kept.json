@@ -1,0 +1,76 @@
+{
+ "_what": "Pack formats of data/tiers.json that differ from TRaSH's on purpose (tools/trash_diff.py). theirs: TRaSH's side as it was judged",
+ "formats": [
+  {
+   "pack": "anime",
+   "format": "Anime Web Tier 05",
+   "why": "TRaSH's condition has a typing slip (-ZigZab) and misses the group ZigZag",
+   "theirs": {
+    "radarr": "f100aa99eb0d",
+    "sonarr": "3df19c499d70"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "DV Boost",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "28ef0587b132",
+    "sonarr": "8892edd912d0"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "HDR",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "494b24182c1d",
+    "sonarr": "fb5ac1ffc306"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "HDR10+ Boost",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "0427b862f3be",
+    "sonarr": "5fa5aca2a957"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "DV (w/o HDR fallback)",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "c398ab747e55",
+    "sonarr": "7d14eed03402"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "HLG",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "f3da63c6e2ef",
+    "sonarr": "560fea20b369"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "SDR (no WEBDL)",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "94897ff99daa",
+    "sonarr": "a321c8f2ad05"
+   }
+  },
+  {
+   "pack": "uhd",
+   "format": "Generated Dynamic HDR",
+   "why": "ours also reads names in one word (DVHDR10, DVP5, HDRVivid, PQ10, HLG10), theirs doesn't",
+   "theirs": {
+    "radarr": "3dfb9a0ef94e"
+   }
+  }
+ ]
+}

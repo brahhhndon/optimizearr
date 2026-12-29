@@ -134,6 +134,23 @@ class TrialBuild(CH.Base):
             memo = {}
             for _ in range(2):
                 self.assertEqual(S._TrialBuilder(m, lib, memo).build(), S.arrtool.Builder(m, lib).build())
+        # 1.3.0 (P8-2): the lists they need are worked out once for all builds, and what one build does to its copy stays its own
+        lib, memo, asked = "sonarr", {}, []
+        for fn in ("_trusted265_groups", "_utr_encoder_names", "_utr_named"):
+            was = getattr(S.arrtool.Builder, fn)
+            p = mock.patch.object(S.arrtool.Builder, fn, lambda b, fn=fn, was=was: asked.append(fn) or was(b))
+            p.start()
+            self.addCleanup(p.stop)
+        for _ in range(3):
+            b = S._TrialBuilder(m, lib, memo)
+            b.build()
+            b.trusted265_groups().clear()
+            b.utr_encoder_names().clear()
+            b.utr_named().clear()
+            for x in b.tier_specs(["Prof"]) + b.group_tier_specs("lq", ["PSA"]):
+                x["fields"][0]["value"] = x["name"] = "changed"
+        self.assertEqual(sorted(asked), ["_trusted265_groups", "_utr_encoder_names", "_utr_named"])
+        self.assertEqual(S._TrialBuilder(m, lib, memo).build(), S.arrtool.Builder(m, lib).build())
         opts = {k: S.rank_place_options(m, "sonarr", k) for k in ("qxr", "tigole")}
         S.LADDER_PLACES_OK.clear()
         built, real = [], S.arrtool.Builder.build

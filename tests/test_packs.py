@@ -1,7 +1,7 @@
 """Opt-in preset packs (data/tiers.json "packs": uhd = 4K HDR/DV/Atmos, anime): fixtures for every pack format, the
 scoring promises in each pack's checks, validation, and plan -> apply -> verify on in-memory arrs. Packs are off unless
 an addon instance names one, so none of this touches the 1080p tiers."""
-import copy, io, json, os, shutil, sys, tempfile, unittest
+import copy, io, json, os, re, shutil, sys, tempfile, unittest
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -171,12 +171,46 @@ class PackData(PackBase):
                     for fn in (f"{x}[AMZN WEBDL-2160p][DV HDR10][EAC3 5.1][h265]-GRP{ext}", (rel[:-4] if rel.endswith(".mp4") else rel) + ext):
                         self.assertGreaterEqual(self.score_of(app, rel, filename=fn), self.score_of(app, rel), (rel, fn))
 
+    # every way a release writes HDR or Dolby Vision, and what a 4K library reads in it: the formats of a WEB release
+    # (a Blu-ray with Dolby Vision always has the HDR10 layer). 1.3.0 (119, C2-4): the 1080p block reads the same names
+    DV_HDR = ("DV.HDR", "DV.HDR10", "DoVi.HDR10", "DVHDR", "DVHDR10", "DoViHDR10", "HDRDV", "HDR10DV", "HDR10.DV", "DolbyVisionHDR",
+              "DVP7", "DVP8", "DoVi8", "DoViP8")
+    DV_HDR_PLUS = ("DV.HDR10+", "DVHDR10+", "DVHDR10P", "DVHDR10Plus", "HDR10PlusDV", "HDR10+DV", "HDR10P.DV")
+    DV_ONLY = ("DV", "DoVi", "Dolby.Vision", "DolbyVision", "DVP5", "DV5", "DVp5", "DoVi5", "DoViP5")
+    HDR_ONLY = ("HDR", "HDR10", "HDRVivid", "PQ", "PQ10")
+    HDR_PLUS = ("HDR10+", "HDR10P", "HDR10Plus")
+    HLG = ("HLG", "HLG10")
+
+    def test_every_hdr_and_dolby_vision_name_is_read_the_same_everywhere(self):
+        block = re.compile(self.model.rx("hdr"), re.I)
+        dv, hdr, plus = {"DV Boost"}, {"HDR"}, {"HDR10+ Boost"}
+        picture = dv | hdr | plus | {"HLG", "DV (w/o HDR fallback)", "SDR (no WEBDL)"}
+        for app, h in (("radarr", "Movie.2019"), ("sonarr", "Show.S01E01")):
+            cfs = list(self.built(app, "uhd")["cfs"].values())
+            for words, web, disc in ((self.DV_HDR, dv | hdr, dv | hdr), (self.DV_HDR_PLUS, dv | hdr | plus, dv | hdr | plus),
+                                     (self.DV_ONLY, dv | {"DV (w/o HDR fallback)"}, dv | hdr), (self.HDR_ONLY, hdr, hdr),
+                                     (self.HDR_PLUS, hdr | plus, hdr | plus), (self.HLG, hdr | {"HLG"}, hdr | {"HLG"}),
+                                     (("SDR", "10bit", "DVDRip", "DVB", "Advent"), set(), {"SDR (no WEBDL)"})):
+                for w in words:
+                    for src, want in (("WEB-DL", web), ("BluRay", disc)):
+                        t = f"{h}.2160p.{src}.{w}.DDP5.1.H.265.MP4-GRP"
+                        with self.subTest(t=t):
+                            got = T.evaluate(cfs, t, app)
+                            self.assertEqual(got & picture, want)
+                            self.assertEqual("MP4 release" in got, bool(want & (dv | hdr)) and "HLG" not in want)
+                            self.assertEqual(bool(block.search(t)), bool(want & (dv | hdr)))
+
     def test_anime_drops_the_dual_audio_guards(self):
         for app in ("radarr", "sonarr"):
             names = set(self.built(app, "anime")["cfs"])
             self.assertFalse(names & {"Dual audio (extra language)", "Dual audio (English title)",
                                       "Language code tag (not original)", "Polish voice-over (block)"})
             self.assertLessEqual({"Foreign dub (RU/UA)", "Not original language"}, names)
+            # 1.3.0 (S13-5): MULTi on an anime release means Japanese and more, elsewhere it is still refused
+            for pack, want in (("anime", False), ("uhd", True)):
+                got = T.evaluate(list(self.built(app, pack)["cfs"].values()), "Orchard.Knights.S01E05.MULTi.1080p.WEB-DL.H.264-VARYG",
+                                 app, languages=["Japanese"], original="Japanese")
+                self.assertEqual("Foreign dub (RU/UA)" in got, want, (app, pack))
             uhd = set(self.built(app, "uhd")["cfs"])
             self.assertLessEqual(set(T.ADDON_LANGUAGE + T.ADDON_LANGUAGE_BLOCKS), uhd)
 
