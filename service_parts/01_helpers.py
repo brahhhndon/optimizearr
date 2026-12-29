@@ -4689,6 +4689,7 @@ PAGE_CACHE_SKIP = frozenset({"posters"})     # state folders no cached value rea
 WEBHOOK_RATE = (200, 60)             # at most 200 calls per source per 60 s (a season's import is one an episode, often two);
                                      # more get 429 and queue nothing. However many come, WEBHOOK_JOB_EVERY holds the jobs
 TITLE_BUSY_AGAIN = 5                 # seconds until a title page refused by another lookup tries again by itself
+LOGIN_WRONG_MAX = 50                 # addresses the service log names for wrong passwords; more are "other addresses"
 WEBHOOK_SETTLE = 30                  # seconds a queued job waits, so a burst of events queues it once
 WEBHOOK_JOB_EVERY = 300              # at least this long between two webhook runs of one job
 RECHECK_KEEP = 24 * 3600         # seconds a fix is remembered (its "still found after the fix" line)

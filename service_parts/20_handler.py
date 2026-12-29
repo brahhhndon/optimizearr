@@ -2754,6 +2754,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(429, "too many login attempts at once; wait a few seconds\n",
                                   extra={"Retry-After": "5"})
             if not ok:
+                svc.note_wrong_login(self._peer())
                 return self._login_page(
                     ("That isn't the token. " if svc.token else "That password isn't right. ") +
                     "Check Caps Lock and try again; if it's lost, the steps are below.", nxt=nxt, lost_open=True)

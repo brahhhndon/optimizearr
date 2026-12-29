@@ -443,6 +443,7 @@ class Service(PushRetry):
         self._rechecks = {}              # Broken now's Check again answers (1.1.2, 72): in memory only
         self.config_write_lock = threading.Lock()
         self.proxy_seen = None
+        self.login_wrong = {}                # {address: [wrong answers since its last log line, when that was]} (S6-4)
         self.proxy_untrusted = None          # (proxy address, when): in memory only, for the status page
         st, self.state_damaged = self._state_read()
         self.runner = runner or Runner([sys.executable, ARRTOOL])
@@ -2298,6 +2299,33 @@ class Service(PushRetry):
         return {"free": {str(d): free_change(self.state_dir, d, end, only) for d in days},
                 "bins": recycle_bins_total(self.report("storage"), lib), "lib": lib or None}
 
+    def note_wrong_login(self, addr):
+        """1.3.0 (S6-4): a wrong password on /login, for the service log: how many and from which address, never what was
+        typed. The first is said at once, more from the same address once an hour (_wrong_logins_tick), at most
+        LOGIN_WRONG_MAX addresses by name"""
+        addr = addr if re.match(r"^[0-9A-Fa-f:.]{2,64}\Z", str(addr or "")) else "an unknown address"
+        with self.lock:
+            if addr not in self.login_wrong and len(self.login_wrong) >= LOGIN_WRONG_MAX:
+                addr = "other addresses"
+            self.login_wrong.setdefault(addr, [0, None])[0] += 1
+        self._wrong_logins_tick(self.clock())
+
+    def _wrong_logins_tick(self, now):
+        """one line an address that has wrong passwords to say and wasn't named in the last hour; one with nothing more
+        in that hour is forgotten"""
+        said = []
+        with self.lock:
+            for a, (n, at) in list(self.login_wrong.items()):
+                if at is not None and 0 <= (now - at).total_seconds() < 3600:
+                    continue
+                if n:
+                    said.append((a, n))
+                    self.login_wrong[a] = [0, now]
+                else:
+                    del self.login_wrong[a]
+        for a, n in said:
+            self.log("service").write(f"{now:%m-%d %H:%M} {plural(n, 'wrong password')} from {a}\n")
+
     def proxy_untrusted_warning(self):
         """the address of a reverse proxy the page is reached through while it has a login but the proxy isn't a
         listed service.trusted_proxy (seen in the last day), or None. Every login through it then seems to come from
@@ -3134,6 +3162,7 @@ class Service(PushRetry):
             self._settle_problems()
             self._side("saved keys", self._note_store, now)
             self._sweep_poll(now)
+            self._side("wrong passwords", self._wrong_logins_tick, now)
             self._side("digest", self._maybe_digest, now)
             self._side("weekly report", self._maybe_weekly, now)
             self._side("update check", self._maybe_update_check, now)
