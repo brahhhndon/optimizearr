@@ -18,7 +18,7 @@ except Exception:                            # noqa: BLE001
     CHROME = ""
 
 PULSE = {"v": 1, "gen": "g0", "state": "s0", "running": None, "nav": {"links": {}, "groups": [], "mfix": None},
-         "foot": [], "queue": [], "batch": None}
+         "foot": [], "queue": [], "batch": None, "checked": []}
 KEYS = {"End": ("End", 35, ""), "Enter": ("Enter", 13, "\r"), "Tab": ("Tab", 9, ""), "Escape": ("Escape", 27, ""),
         "ArrowDown": ("ArrowDown", 40, ""), "ArrowUp": ("ArrowUp", 38, "")}
 ALT, CTRL, META, SHIFT = 1, 2, 4, 8
@@ -637,6 +637,37 @@ class OwnReload(Live):
         PAGE.body = BAR + section("one", [fix_row("a2")], True)
         self.moved()
         self.assertEqual(self.at(), "BODY")
+
+
+class OwnCheck(Live):
+    """X8-4: the page's own Check again"""
+    BODY = ("<form class='inline tba' method=post action='/jobs/run'><input type=hidden name=job value=fleet>"
+            "<input type=hidden name=via value=toolbar><button>Check again</button></form>"
+            "<input name=typed id=typed form=held><form id=held method=post action='/x'></form>")
+    SPOT = "document.querySelector('.live-upd').textContent"
+    ROW = {"pos": "1", "job": "fleet", "label": "Apps check", "chip": False, "state": "waiting", "src": "Run now",
+           "time": "", "log": False, "since": None, "started": None, "age": None}
+
+    def test_checking_then_checked_just_now(self):
+        self.open("/apps", body=self.BODY)
+        self.ev("document.getElementById('typed').value = 'x'")     # the owner's words hold the reload
+        PAGE.pulse = dict(PULSE, state="s1", gen="g1", queue=[self.ROW])
+        self.assertEqual(self.until(self.SPOT), "Checking…")
+        PAGE.pulse = dict(PULSE, state="s2", gen="g2", checked=["fleet"])
+        self.assertTrue(self.until(self.SPOT + " === 'Updated: reload'"))
+        self.ev("document.getElementById('typed').value = ''")
+        self.ev("window.oldPage = true")
+        # nothing holds it: the page loads itself again, and says at once that it was checked
+        self.assertTrue(self.until("!window.oldPage && " + self.SPOT + " === 'Checked just now'", 20))
+        PAGE.pulse = dict(PULSE, state="s2", gen="g3")
+        self.assertTrue(self.until(self.SPOT + " === ''"))
+
+    def test_a_check_that_failed_or_another_job_says_nothing_of_it(self):
+        self.open("/apps", body=self.BODY)
+        PAGE.pulse = dict(PULSE, gen="g1", queue=[self.ROW])
+        self.assertTrue(self.until(self.SPOT + " === 'Checking…'"))
+        PAGE.pulse = dict(PULSE, gen="g2", queue=[dict(self.ROW, job="audit")], checked=["verify"])
+        self.assertTrue(self.until(self.SPOT + " === ''"))
 
 
 if __name__ == "__main__":

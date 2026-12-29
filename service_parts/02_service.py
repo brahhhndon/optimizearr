@@ -19804,11 +19804,27 @@ class Service(PushRetry):
                 files.append(None)
         return hashlib.sha1(repr((jobs, run, files)).encode("utf-8", "replace")).hexdigest()[:16]
 
+    def just_checked(self):
+        """the jobs that ended well within the last minute: they ran and could read what they check, whether or not
+        they found something. One that failed, was held or needs a setting is not named: nothing was checked"""
+        with self.lock:
+            now, jobs = self.clock(), {n: dict(self.jobs.get(n) or {}) for n in JOB_ORDER if n != self.running}
+        out = []
+        for n, j in jobs.items():
+            at, took = parse_iso(j.get("last")), j.get("duration")
+            if at is None or not isinstance(took, (int, float)) or j.get("not_read"):
+                continue
+            ago = (now - at).total_seconds() - took
+            if -5 <= ago < JUST_CHECKED_S and job_pill(n, j)[0] in ("ok", "findings", "counted"):
+                out.append(n)
+        return out
+
     def pulse_view(self, tok=None, act=True):
         """GET /ui/api/pulse (the page script polls it, with its ETag): the sidebar's badges, the menu's To fix count,
         the sidebar foot and the header's running pill, each as the page draws them (nav_badge_spec, menu_fix_spec,
         nav_foot_rows, running_spec); Tasks' Running and queued rows (run_queue_rows) and the last Run all's lines;
-        "state" (pulse_state) and "gen" (a digest of the rest). tok: a slow button's Working… page asks whether its
+        "checked", the jobs that ended well within the last minute (just_checked: "Checked just now" beside the page's
+        heading); "state" (pulse_state) and "gen" (a digest of the rest). tok: a slow button's Working… page asks whether its
         result is in (act=False for a viewer: that page is the owner's). No key, path, title or setting: only what
         the sidebar and Tasks already show"""
         ns = self.nav_state() or {}
@@ -19826,7 +19842,11 @@ class Service(PushRetry):
             rq, rb = self.run_queue_view(), self.run_batch_view()
         except Exception:                    # noqa: BLE001
             rq, rb = [], None
-        out = {"v": 1, "state": self.pulse_state(), "running": running_spec(ns.get("running")),
+        try:
+            checked = self.just_checked()
+        except Exception:                    # noqa: BLE001
+            checked = []
+        out = {"v": 1, "state": self.pulse_state(), "checked": checked, "running": running_spec(ns.get("running")),
                "nav": {"links": links, "groups": [nav_group_spec(g, [u for u, _ in xs], badges) for g, xs in NAV_MORE],
                        "mfix": menu_fix_spec(fix_count, badges), "more": nav_more_spec(badges)},
                "foot": nav_foot_rows(badges.get("foot")), "queue": run_queue_rows(rq, rb),
