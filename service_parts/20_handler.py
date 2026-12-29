@@ -1642,7 +1642,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               "text/html; charset=utf-8")
         if path == SEARCH_UNDO_PATH:
             # Undo → Undo this search run… (the owner's approval of 2026-12-21): the run's dry run behind Working…,
-            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box
+            # then its red confirm. Reads only; the confirm's form is the one POST, with the tick box. 1.3.0: a login
+            # that can only look starts no dry run: that asks Radarr and Sonarr about every title of the run
+            if self._viewer:
+                return self._send(403, "viewer login: this login can only look, not change anything\n")
             return self._search_undo_get(q)
         if path == UNDO_APPLY_PICK_PATH:
             # core-19 (the owner's approval of 2026-12-21): one Apply's libraries, to pick one; reads only. Its form is
