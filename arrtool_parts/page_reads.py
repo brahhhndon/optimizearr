@@ -690,7 +690,7 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             k = target_key(r)
             if off:
                 res["notes"].append(f"{'season ' + str(r['season']) + ': ' if r['season'] != '' else ''}"
-                                    f"would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
+                                    f"it would be in the {lane} lane, which is off (sweep.lanes.{lane} is 0)")
                 continue
             if light and unread:
                 _not_unread(r)
@@ -744,7 +744,8 @@ def _why_not(model, clients, query, season=None, now_ts=None, picks=None, light=
             t["lane_today"] = lane_count_today(meta, lane, now_ts)
             t["lane_per_day"] = lanes.get(lane)
             res["targets"].append(t)
-        res["notes"].sort(key=lambda x: int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1)
+        # what is still to come says nothing about the files there are: last, so it is the reason only when it is the one reason
+        res["notes"].sort(key=lambda x: (" not aired yet" in x, int(m.group(1)) if (m := re.match(r"season (\d+)", x)) else -1))
         res["verdict"] = _why_verdict(res)
     waits = [h for h in hist if h.get("wait")]
     last = hist[-1] if hist else None

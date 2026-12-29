@@ -2427,6 +2427,35 @@ def why_off_list_words(t, link=True):
     return "there is nothing to upgrade or fetch under the current rules"
 
 
+# 1.3.0 (F9-5): what to do about each reason a title is off the list (arrtool's own words for it), the first that fits
+_WHY_KINDS_HREF = f"<a href='{schedule_href('sweep')}-pace'>Settings → Schedule</a>"
+_WHY_OFF_STEPS = tuple((re.compile(rx), step) for rx, step in (
+    (r"a protected library|the sweep only searches tiered", "Nothing to do, unless you want another kind of library: "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"lane, which is off|lane is off \(", f"To have it searched, give that kind of search a daily number on {_WHY_KINDS_HREF}."),
+    (r"has upgrades turned off", "To let better copies in, turn Upgrades Allowed on for that profile on <a href='/profiles'>Profiles</a>."),
+    (r"is a Keep variant", "Nothing to do if you want to keep this copy. Otherwise give it another profile in Radarr or Sonarr."),
+    (r"in the library's delete_profiles", ""),                       # these words end with their own step
+    (r"tags couldn't be read|gave no scores? for|could not read", "Check again later. If it stays, see <a href='/apps'>Apps</a>."),
+    (r"none of the tags", "To have it searched, give it one of those tags in Radarr or Sonarr."),
+    (r"a tag in sweep\.", "To have it searched, take that tag off in Radarr or Sonarr."),
+    (r"scores no x265 tier", "To have better copies looked for, tick its profile under "
+     "<a href='/settings?tab=libraries'>Settings → Libraries</a>."),
+    (r"still score as unknown", "Rename them first: <a href='/naming'>Naming fix</a>."),
+    (r"specials?\b.*sweep\.skip_specials", "Nothing to do, unless you want specials searched too (a setting in the config file)."),
+    (r"season \d+: not monitored|season \d+: the series isn't monitored|its season is no longer", "To have it searched, monitor it in Sonarr."),
+    (r"left to RSS", "Nothing to do: Radarr and Sonarr take new releases by themselves, and the search follows after those days."),
+    (r"not released yet|not aired yet", "Nothing to do until it is out."),
+    (r"at or above the best tier|is under sweep\.cf_score_min_gain|nothing to upgrade or fetch", "Nothing to do."),
+))
+
+
+def why_off_list_step(t):
+    """what to do about the reason why_off_list_words gives, as HTML; "" when that ends with its own step"""
+    said = str(t.get("verdict") or "") or " ".join(_strs(t.get("notes"))[:1])
+    return next((step for rx, step in _WHY_OFF_STEPS if rx.search(said)), "Its title page says what you can change.")
+
+
 _WHY_EPS_RX = re.compile(r"\((\d{1,5}) episode\(s\)\)")
 
 
@@ -2456,8 +2485,7 @@ def why_not_sentence(t, buttons=False, state=None, lib="", idle=""):
     if not tg:
         why = why_off_list_words(t, link=not (state or {}).get("stop_lib"))      # the title page's own words end with it
         return (f"<p class=pans><span class=ln>It isn't on the upgrade search's list: {why}.</span>"
-                + (f" <span class=ln>{unmon}</span>" if unmon else "") + (f" <span class=ln>{close}</span>" if close
-                                                                        else "") + "</p>")
+                + "".join(f" <span class=ln>{x}</span>" for x in (unmon, close or ("" if unmon else why_off_list_step(t))) if x) + "</p>")
     x = next((y for y in tg if y.get("queued")), None) or next((y for y in tg if not y.get("skip")), None) or tg[0]
     bits = []
     where = f"Season {x['season']}" if x.get("season") not in (None, "") else "It"
